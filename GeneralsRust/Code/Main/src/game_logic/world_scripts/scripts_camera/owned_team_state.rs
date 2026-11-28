@@ -12,25 +12,21 @@ impl GameLogic {
         engine: &ScriptEngine,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(player_name) = self
-            .get_player(player_id)
-            .map(|player| player.map_side.map_player_name.clone())
-        else {
+        if self.get_player(player_id).is_none() {
             return Ok(());
-        };
-        let context = self.script_context();
+        }
         let team_factory = self.team_factory.clone();
         let mut driver = super::script_execution_driver::HostScriptExecutionDriver::with_effects(
             self,
             engine,
             ui.reborrow(),
         );
-        team_factory.update_generic_scripts_for_controller_with_driver(
+        let (frame, mut program) = driver.script_program(engine);
+        engine.interpreter().run_generic_team_scripts(
             player_id,
-            Some(&player_name),
-            engine,
-            context,
-            &mut driver,
+            frame,
+            &team_factory,
+            &mut program,
         )
     }
 

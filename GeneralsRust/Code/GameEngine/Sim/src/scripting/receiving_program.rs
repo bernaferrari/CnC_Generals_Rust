@@ -6,7 +6,9 @@ use super::interpreter::ScriptInterpreter;
 use super::object_actions::ObjectAction;
 use super::player_actions::PlayerAction;
 use super::program::{Condition, ScriptAction};
-use super::program_execution::{ScriptConditionQueries, ScriptDifficulty, ScriptProgramDriver};
+use super::program_execution::{
+    ScriptConditionQueries, ScriptDifficulty, ScriptProgramDriver, execute_action_chain,
+};
 pub use super::receiving_queries::{ScriptConditionFallback, ScriptDriverQueries};
 use super::sequential_scripts::{SequentialProgramDriver, StandaloneSequentialActors};
 use super::world::ScriptOwnerQuery;
@@ -37,6 +39,7 @@ pub trait ScriptProgramFallback {
     ) -> Result<ScriptActionResult, ScriptError>;
     fn execute_object_action(&self, action: ObjectAction<'_>) -> ScriptActionResult;
     fn player_difficulty(&self, name: &str) -> Option<ScriptDifficulty>;
+    fn team_player(&self, team: u32) -> Option<String>;
     fn condition_team_after(&self, name: &str, after: Option<u32>) -> Option<u32>;
     fn resolve_sequence_actors(
         &self,
@@ -72,6 +75,27 @@ impl<'a, F> ReceivingScriptProgram<'a, F> {
             world,
             fallback,
         }
+    }
+}
+
+impl<F: ScriptProgramFallback> ReceivingScriptProgram<'_, F> {
+    /// C++ ScriptEngine::friend_executeAction. Resolve the controller at the
+    /// action boundary, since the condition can change it before this call.
+    pub fn execute_team_actions(
+        &mut self,
+        action: &ScriptAction,
+        team: Option<u32>,
+        frame: u32,
+    ) -> GameLogicResult<()> {
+        let interpreter = self.interpreter;
+        interpreter.observe_object_count_changed_frame(self.world);
+        let player = team.and_then(|id| match self.world.team_current_player(id) {
+            ScriptOwnerQuery::Present(player) => player,
+            ScriptOwnerQuery::Missing => None,
+            ScriptOwnerQuery::Unavailable => self.fallback.team_player(id),
+        });
+        let _restore = interpreter.enter_team_call(team, player);
+        execute_action_chain(interpreter, Some(action), frame, self).map(|_| ())
     }
 }
 

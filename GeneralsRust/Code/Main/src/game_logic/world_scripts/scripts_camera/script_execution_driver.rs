@@ -3614,9 +3614,12 @@ impl GameLogic {
         script: &mut generals_sim::scripting::program::Script,
         player_name: Option<&str>,
     ) -> bool {
-        let context = self.script_context();
         let mut driver = HostScriptExecutionDriver::with_interpreter(self, engine);
-        engine.evaluate_conditions_with_driver(script, None, player_name, context, &mut driver)
+        let (frame, mut program) = driver.script_program(engine);
+        engine
+            .interpreter()
+            .evaluate_call_conditions(script, None, player_name, frame, &mut program)
+            .unwrap_or(false)
     }
 }
 

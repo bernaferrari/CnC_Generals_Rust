@@ -79,6 +79,10 @@ impl<'engine> ScriptProgramFallback for LegacyScriptProgram<'engine> {
             .map(|difficulty| ScriptDifficulty::from(AIDifficulty::from(difficulty)))
     }
 
+    fn team_player(&self, team: u32) -> Option<String> {
+        self.engine.standalone_team_player(team)
+    }
+
     fn condition_team_after(&self, name: &str, after: Option<u32>) -> Option<u32> {
         self.engine
             .team_factory

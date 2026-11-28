@@ -16,41 +16,10 @@ impl ScriptEngine {
         context: ScriptContext,
         driver: &mut dyn ScriptExecutionDriver,
     ) -> bool {
-        self.evaluate_conditions_with_driver_checked(script, team_id, player_name, context, driver)
-            .unwrap_or(false)
-    }
-
-    /// Checked form used by synchronous owner callbacks that preserve the
-    /// original condition-error logging and continuation policy.
-    pub(crate) fn evaluate_conditions_with_driver_checked(
-        &self,
-        script: &mut Script,
-        team_id: Option<TeamID>,
-        player_name: Option<&str>,
-        context: ScriptContext,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<bool, String> {
-        let saved_player = self.get_current_player_name();
-        let _restore = self.runtime.preserve_team_call();
-        // CPP thisTeam replaces the explicit player with its controller;
-        // a null controller falls back to the interpreter's current player.
-        let player = if let Some(id) = team_id {
-            match driver.team_current_player(id) {
-                ScriptOwnerQuery::Present(player) => {
-                    player.or_else(|| saved_player)
-                }
-                ScriptOwnerQuery::Missing | ScriptOwnerQuery::Unavailable => {
-                    log::warn!("Condition evaluation has no driving controller for team {id}");
-                    return Ok(false);
-                }
-            }
-        } else {
-            player_name
-                .map(str::to_owned)
-                .or_else(|| saved_player)
-        };
-        self.runtime.set_team_call(team_id, player);
-        self.evaluate_condition_tree(script, context, driver)
+        self.with_script_program(context, driver, |runtime, frame, program| {
+            runtime.evaluate_call_conditions(script, team_id, player_name, frame, program)
+        })
+        .unwrap_or(false)
     }
 
     pub(crate) fn evaluate_standalone_conditions_checked(

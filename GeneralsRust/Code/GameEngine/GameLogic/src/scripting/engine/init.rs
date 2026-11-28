@@ -285,15 +285,8 @@ impl ScriptEngine {
         context: ScriptContext,
         driver: &mut dyn ScriptExecutionDriver,
     ) -> GameLogicResult<()> {
-        self.runtime.observe_object_count_changed_frame(driver);
-        let current_player = team_id.and_then(|id| match driver.team_current_player(id) {
-            ScriptOwnerQuery::Present(player) => player,
-            ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self.standalone_team_player(id),
-        });
-        let _restore = self.runtime.enter_team_call(team_id, current_player);
-        self.with_script_program(context, driver, |runtime, frame, program| {
-            program_execution::execute_action_chain(runtime, Some(action), frame, program).map(|_| ())
+        self.with_script_program(context, driver, |_, frame, program| {
+            program.execute_team_actions(action, team_id, frame)
         })
     }
 

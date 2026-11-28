@@ -610,22 +610,6 @@ impl TeamPrototype {
         })
     }
 
-    pub(crate) fn take_or_load_generic_script_runtime_owned(
-        &self,
-        index: usize,
-        script_engine: &crate::scripting::engine::ScriptEngine,
-    ) -> Result<Option<GenericScriptRuntimeLease>, GenericScriptRuntimeBusy> {
-        let Some(script_name) = self.get_generic_script(index).map(ToString::to_string) else {
-            return Ok(None);
-        };
-        if script_name.is_empty() {
-            return Ok(None);
-        }
-        self.take_generic_script_runtime_with_loader(index, || {
-            script_engine.find_script_duplicate_by_name(&script_name)
-        })
-    }
-
     pub fn set_units_info(&mut self, index: usize, info: CreateUnitsInfo) {
         if index >= MAX_UNIT_TYPES {
             return;

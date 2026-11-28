@@ -20,6 +20,7 @@ use super::program::{Condition, OrCondition, Script, ScriptAction, ScriptActionT
 use super::readiness_actions::ReadinessAction;
 use super::sequence_actions::SequenceAction;
 use super::sequential_scripts::is_sequential_only_action;
+use super::world::ScriptOwnerQuery;
 use super::{ScriptActionResult, ScriptError};
 use crate::time::LOGIC_HZ;
 use crate::{GameLogicError, GameLogicResult};
@@ -188,27 +189,7 @@ fn evaluate_script(
     driver: &mut impl ScriptProgramDriver,
     deactivate_on_false_action: bool,
 ) -> GameLogicResult<()> {
-    let condition_true = evaluate_conditions(script.condition.as_deref_mut(), |condition| {
-        let local = interpreter
-            .try_evaluate_local_condition(condition)
-            .and_then(|value| {
-                if value.is_some() {
-                    return Ok(value);
-                }
-                let mut queries = driver.condition_queries();
-                if let Some(value) =
-                    interpreter.try_evaluate_media_condition(condition, frame, &mut queries)?
-                {
-                    return Ok(Some(value));
-                }
-                interpreter.try_evaluate_receiving_condition(condition, frame, &mut queries)
-            })
-            .map_err(|error| GameLogicError::Configuration(format!("Script condition error: {error}")))?;
-        match local {
-            Some(value) => Ok(value),
-            None => driver.evaluate_world_condition(condition),
-        }
-    })?;
+    let condition_true = evaluate_script_conditions(interpreter, script, frame, driver)?;
     let actions = if condition_true {
         script.action.as_deref()
     } else if let Some(action) = script.action_false.as_deref() {
@@ -228,6 +209,64 @@ fn evaluate_script(
         None => {}
     }
     Ok(())
+}
+
+impl ScriptInterpreter {
+    /// C++ ScriptEngine::evaluateConditions, used by generic hooks and
+    /// production conditions that are evaluated outside the ordinary walk.
+    pub fn evaluate_call_conditions(
+        &self,
+        script: &mut Script,
+        team: Option<u32>,
+        player_name: Option<&str>,
+        frame: u32,
+        driver: &mut impl ScriptProgramDriver,
+    ) -> GameLogicResult<bool> {
+        let saved_player = self.current_player();
+        let _restore = self.preserve_team_call();
+        let player = if let Some(id) = team {
+            match driver.receiving_world().team_current_player(id) {
+                ScriptOwnerQuery::Present(player) => player,
+                ScriptOwnerQuery::Missing | ScriptOwnerQuery::Unavailable => {
+                    log::warn!("Condition evaluation has no driving controller for team {id}");
+                    return Ok(false);
+                }
+            }
+        } else {
+            player_name.map(str::to_owned)
+        };
+        self.set_team_call(team, player.or(saved_player));
+        evaluate_script_conditions(self, script, frame, driver)
+    }
+}
+
+fn evaluate_script_conditions(
+    interpreter: &ScriptInterpreter,
+    script: &mut Script,
+    frame: u32,
+    driver: &mut impl ScriptProgramDriver,
+) -> GameLogicResult<bool> {
+    evaluate_conditions(script.condition.as_deref_mut(), |condition| {
+        let local = interpreter
+            .try_evaluate_local_condition(condition)
+            .and_then(|value| {
+                if value.is_some() {
+                    return Ok(value);
+                }
+                let mut queries = driver.condition_queries();
+                if let Some(value) =
+                    interpreter.try_evaluate_media_condition(condition, frame, &mut queries)?
+                {
+                    return Ok(Some(value));
+                }
+                interpreter.try_evaluate_receiving_condition(condition, frame, &mut queries)
+            })
+            .map_err(|error| GameLogicError::Configuration(format!("Script condition error: {error}")))?;
+        match local {
+            Some(value) => Ok(value),
+            None => driver.evaluate_world_condition(condition),
+        }
+    })
 }
 
 /// Evaluate OR-of-AND branches in the authored order. Empty branches are false.

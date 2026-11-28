@@ -204,145 +204,6 @@ impl TeamFactoryHandle {
             .transfer_team_prototype_controller(team_id, controller))
     }
 
-    /// Run one controller's Team generic-script phase with the receiving
-    /// interpreter and driver. This deliberately bypasses TeamFactoryGuard:
-    /// generic callbacks execute synchronously in caller order, after the
-    /// factory lock is released, and never drain unrelated factory callbacks.
-    pub fn update_generic_scripts_for_controller_with_driver(
-        &self,
-        controller: u32,
-        current_player_name: Option<&str>,
-        script_engine: &crate::scripting::engine::ScriptEngine,
-        context: generals_sim::scripting::context::ScriptContext,
-        driver: &mut dyn crate::scripting::engine::ScriptExecutionDriver,
-    ) -> crate::GameLogicResult<()> {
-        let prototypes = self
-            .with_read_without_flushing(|factory| {
-                factory.owned_team_prototypes_for_controller(controller)
-            })
-            .unwrap_or_else(|error| error.into_inner());
-
-        for prototype in prototypes {
-            // C++ opens each prototype's TeamInstanceList only when the
-            // Player::update cursor reaches it. A prior hook can create an
-            // instance for a later prototype during this same player pass.
-            let teams = self
-                .with_read_without_flushing(|factory| {
-                    factory.generic_script_teams_for_owned_prototype(controller, &prototype)
-                })
-                .unwrap_or_else(|error| error.into_inner());
-            for team in teams {
-                let team_id = match team.read() {
-                    Ok(team) => team.get_id(),
-                    Err(error) => error.into_inner().get_id(),
-                };
-                for script_index in 0..MAX_GENERIC_SCRIPTS {
-                    // Once Team::updateGenericScripts starts, it continues
-                    // the current instance's remaining slots synchronously.
-                    if !self.owns_generic_instance(&prototype, &team) {
-                        break;
-                    }
-                    let should_attempt = match team.read() {
-                        Ok(team) => team.should_attempt_generic_script(script_index),
-                        Err(error) => error
-                            .into_inner()
-                            .should_attempt_generic_script(script_index),
-                    };
-                    if !should_attempt {
-                        continue;
-                    }
-
-                    let script_name = prototype
-                        .get_generic_script(script_index)
-                        .map(|name| name.to_string())
-                        .unwrap_or_default();
-                    if script_name.is_empty() {
-                        match team.write() {
-                            Ok(mut team) => team.disable_generic_script_attempt(script_index),
-                            Err(error) => error
-                                .into_inner()
-                                .disable_generic_script_attempt(script_index),
-                        }
-                        continue;
-                    }
-
-                    let mut script = match prototype
-                        .take_or_load_generic_script_runtime_owned(script_index, script_engine)
-                    {
-                        Ok(Some(script)) => script,
-                        Err(crate::team::GenericScriptRuntimeBusy::InFlight) => {
-                            return Err(crate::GameLogicError::Configuration(format!(
-                                "Team generic script '{}' was reentered while its runtime was active",
-                                script_name
-                            )));
-                        }
-                        Ok(None) => {
-                            match team.write() {
-                                Ok(mut team) => team.disable_generic_script_attempt(script_index),
-                                Err(error) => error
-                                    .into_inner()
-                                    .disable_generic_script_attempt(script_index),
-                            }
-                            continue;
-                        }
-                    };
-
-                    // Team generic hooks call evaluateConditions directly. They
-                    // bypass executeScript's root active/difficulty/periodic gates.
-                    let condition_true = match script_engine
-                        .evaluate_conditions_with_driver_checked(
-                            &mut script,
-                            Some(team_id),
-                            current_player_name,
-                            context.clone(),
-                            driver,
-                        ) {
-                        Ok(condition_true) => condition_true,
-                        Err(error) => {
-                            log::warn!(
-                                "Team generic script '{}' evaluation failed for team '{}': {}",
-                                script_name,
-                                prototype.get_name(),
-                                error
-                            );
-                            continue;
-                        }
-                    };
-
-                    let still_eligible = match team.read() {
-                        Ok(team) => team.should_attempt_generic_script(script_index),
-                        Err(error) => error
-                            .into_inner()
-                            .should_attempt_generic_script(script_index),
-                    };
-                    if condition_true
-                        && still_eligible
-                        && self.owns_generic_instance(&prototype, &team)
-                    {
-                        if script.is_one_shot() {
-                            // C++ consumes a one-shot before the synchronous action.
-                            match team.write() {
-                                Ok(mut team) => team.disable_generic_script_attempt(script_index),
-                                Err(error) => error
-                                    .into_inner()
-                                    .disable_generic_script_attempt(script_index),
-                            }
-                        }
-                        if let Some(action) = script.get_action().cloned() {
-                            script_engine.friend_execute_action_with_driver_checked(
-                                &action,
-                                Some(team_id),
-                                context.clone(),
-                                driver,
-                            )?;
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// Whether an admitted eligible slot has a non-empty definition and thus
     /// requires the receiving session's interpreter for its scheduled phase.
     pub fn generic_scripts_require_interpreter_for_controller(&self, controller: u32) -> bool {
@@ -364,15 +225,6 @@ impl TeamFactoryHandle {
                 })
         })
         .unwrap_or_else(|error| error.into_inner())
-    }
-
-    fn owns_generic_instance(
-        &self,
-        prototype: &Arc<TeamPrototype>,
-        team: &Arc<RwLock<Team>>,
-    ) -> bool {
-        self.with_read_without_flushing(|factory| factory.owns_generic_instance(prototype, team))
-            .unwrap_or_else(|error| error.into_inner())
     }
 
     /// Resolve a team without constructing `TeamFactoryGuard`: its Drop
@@ -423,6 +275,70 @@ impl TeamFactoryHandle {
     /// Replace contents only at an explicit whole-world boundary.
     pub fn replace_for_world_boundary(&self, next: TeamFactory) -> TeamFactory {
         self.inner.replace_for_world_boundary(next)
+    }
+}
+
+impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamFactoryHandle {
+    type Prototype = Arc<TeamPrototype>;
+    type Team = Arc<RwLock<Team>>;
+
+    fn prototypes(&self, controller: u32) -> Vec<Self::Prototype> {
+        self.with_read_without_flushing(|factory| {
+            factory.owned_team_prototypes_for_controller(controller)
+        })
+        .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn teams(&self, controller: u32, prototype: &Self::Prototype) -> Vec<Self::Team> {
+        self.with_read_without_flushing(|factory| {
+            factory.generic_script_teams_for_owned_prototype(controller, prototype)
+        })
+        .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn owns_team(&self, prototype: &Self::Prototype, team: &Self::Team) -> bool {
+        self.with_read_without_flushing(|factory| factory.owns_generic_instance(prototype, team))
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn team_id(&self, team: &Self::Team) -> u32 {
+        team.read().unwrap_or_else(PoisonError::into_inner).get_id()
+    }
+
+    fn should_attempt(&self, team: &Self::Team, slot: usize) -> bool {
+        team.read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .should_attempt_generic_script(slot)
+    }
+
+    fn disable_attempt(&self, team: &Self::Team, slot: usize) {
+        team.write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .disable_generic_script_attempt(slot);
+    }
+
+    fn prototype_name<'a>(&self, prototype: &'a Self::Prototype) -> &'a str {
+        prototype.get_name().as_str()
+    }
+
+    fn script_name<'a>(&self, prototype: &'a Self::Prototype, slot: usize) -> Option<&'a str> {
+        prototype.get_generic_script(slot).map(AsciiString::as_str)
+    }
+
+    fn take_runtime(
+        &self,
+        prototype: &Self::Prototype,
+        slot: usize,
+        load: impl FnOnce() -> Option<Script>,
+    ) -> crate::GameLogicResult<Option<impl DerefMut<Target = Script>>> {
+        prototype
+            .take_generic_script_runtime_with_loader(slot, load)
+            .map_err(|GenericScriptRuntimeBusy::InFlight| {
+                let name = self.script_name(prototype, slot).unwrap_or_default();
+                crate::GameLogicError::Configuration(format!(
+                    "Team generic script '{name}' was reentered while its runtime was active"
+                ))
+            })
     }
 }
 

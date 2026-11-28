@@ -13,6 +13,7 @@ pub mod creation_actions;
 pub mod driver;
 pub mod events;
 pub mod frame;
+pub mod generic_team_scripts;
 pub mod interpreter;
 pub mod lifecycle_actions;
 pub mod map_actions;
