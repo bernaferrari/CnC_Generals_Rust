@@ -6,10 +6,11 @@ use super::program::{ScriptAction, ScriptActionType};
 use super::special_power_actions::NamedSpecialPowerCountdown;
 use super::world::{
     HostScriptGarrisonEnterExitRequest as Garrison, ScriptNamedCommand, ScriptNamedRuntimeRequest,
-    ScriptOwnerQuery, ScriptPlayerTeamRelationship, ScriptTeamRelationship, ScriptWaterRequest,
-    TeamPolicyChange,
+    ScriptOwnerQuery, ScriptPlayerTeamRelationship, ScriptRenderPolicy, ScriptTeamRelationship,
+    ScriptWaterRequest, TeamPolicyChange,
 };
 use super::{ScriptActionResult, ScriptError};
+use crate::GameLogicResult;
 use game_engine::common::game_common::{LOGICFRAMES_PER_SECONDS_REAL, Relationship};
 
 /// Authored REL_ENEMY, REL_NEUTRAL and REL_FRIEND ordinals.
@@ -42,6 +43,27 @@ pub fn script_hulk_lifetime_frames(action: &ScriptAction) -> Result<i32, ScriptE
     Ok(if seconds < 0.0 { -1 } else { frames as i32 })
 }
 
+impl ScriptRenderPolicy {
+    /// Decode ScriptActions.cpp:6536–6541 and :7451–7453.
+    pub fn decode(action: &ScriptAction) -> Result<Option<Self>, ScriptError> {
+        let parameter = || {
+            action
+                .get_parameter(0)
+                .ok_or_else(|| ScriptError::missing_parameter(0))
+        };
+        Ok(Some(match action.action_type {
+            ScriptActionType::OptionsSetParticleCapMode => {
+                Self::DynamicLod(parameter()?.get_int() != 0)
+            }
+            ScriptActionType::SetInfantryLightingOverride => {
+                Self::InfantryLightScale(parameter()?.get_real())
+            }
+            ScriptActionType::ResetInfantryLightingOverride => Self::InfantryLightScale(-1.0),
+            _ => return Ok(None),
+        }))
+    }
+}
+
 impl ScriptInterpreter {
     /// Apply an effect in the receiving world. `None` leaves the standalone
     /// compatibility implementation responsible for the action.
@@ -57,6 +79,9 @@ impl ScriptInterpreter {
                 world.named_special_power_countdown(request, self.script_object_id()),
                 action.action_type,
             ));
+        }
+        if let Some(policy) = ScriptRenderPolicy::decode(action)? {
+            return finish_world_effect(world.set_render_policy(policy));
         }
 
         let parameter = |slot| {
@@ -317,14 +342,20 @@ impl ScriptInterpreter {
             }
             _ => return Ok(None),
         };
-        result
-            .map(|result| {
-                result
-                    .map(|()| ScriptActionResult::Success)
-                    .map_err(|error| ScriptError::ExecutionFailed(error.to_string()))
-            })
-            .transpose()
+        finish_world_effect(result)
     }
+}
+
+fn finish_world_effect(
+    result: Option<GameLogicResult<()>>,
+) -> Result<Option<ScriptActionResult>, ScriptError> {
+    result
+        .map(|result| {
+            result
+                .map(|()| ScriptActionResult::Success)
+                .map_err(|error| ScriptError::ExecutionFailed(error.to_string()))
+        })
+        .transpose()
 }
 
 fn acknowledge_named_effect(

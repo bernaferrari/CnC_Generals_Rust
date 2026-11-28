@@ -260,6 +260,13 @@ pub enum TeamPolicyChange<'a> {
     AttackPriority(&'a str),
 }
 
+/// Authored settings read by the receiving match's presentation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScriptRenderPolicy {
+    DynamicLod(bool),
+    InfantryLightScale(f32),
+}
+
 /// C++ ScriptActions player construction toggles; the raw selector is kept
 /// until the receiving owner resolves it against the current interpreter.
 #[derive(Debug, Clone, PartialEq, Eq)]

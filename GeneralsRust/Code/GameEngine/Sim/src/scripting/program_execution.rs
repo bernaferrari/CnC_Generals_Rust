@@ -629,7 +629,8 @@ mod tests {
                 &mut self,
                 action: &ScriptAction,
             ) -> GameLogicResult<ScriptActionResult> {
-                assert_eq!(action.action_type, ScriptActionType::DebugMessageBox);
+                assert_eq!(action.action_type, ScriptActionType::OptionsSetParticleCapMode);
+                assert_eq!(action.get_parameter(0).unwrap().get_int(), 0);
                 assert_eq!(self.interpreter.condition_team(), Some(23));
                 assert_eq!(
                     self.interpreter
@@ -719,7 +720,9 @@ mod tests {
             action.add_parameter(number(amount)).unwrap();
             script.append_action(Box::new(action));
         }
-        script.append_action(Box::new(ScriptAction::new(ScriptActionType::DebugMessageBox)));
+        let mut particle_cap = ScriptAction::new(ScriptActionType::OptionsSetParticleCapMode);
+        particle_cap.add_parameter(number(0)).unwrap();
+        script.append_action(Box::new(particle_cap));
         script.append_action(Box::new(call));
 
         let interpreter = ScriptInterpreter::new(1);

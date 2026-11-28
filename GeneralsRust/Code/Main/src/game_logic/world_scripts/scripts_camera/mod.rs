@@ -202,6 +202,8 @@ mod owned_team_state;
 mod path_admission;
 #[cfg(test)]
 mod prerequisite_owner_tests;
+#[cfg(test)]
+mod render_policy_owner_tests;
 mod script_action_effects;
 mod script_execution_driver;
 mod script_runtime_camera;

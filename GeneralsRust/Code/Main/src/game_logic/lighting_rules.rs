@@ -55,6 +55,28 @@ fn authored(row: [f32; 9]) -> TerrainLighting {
     }
 }
 impl super::GameLogic {
+    pub(in crate::game_logic) fn apply_script_render_policy(
+        &mut self,
+        policy: generals_sim::scripting::world::ScriptRenderPolicy,
+    ) {
+        use generals_sim::scripting::world::ScriptRenderPolicy;
+
+        match policy {
+            ScriptRenderPolicy::DynamicLod(enabled) => self.set_show_dynamic_lod(enabled),
+            ScriptRenderPolicy::InfantryLightScale(scale) => {
+                self.lighting_definitions.effective.infantry_override = scale;
+            }
+        }
+    }
+
+    pub(crate) fn apply_draw_dynamic_lod(&self, average_fps: f32) {
+        game_engine::common::game_engine::GameEngine::apply_draw_dynamic_lod(
+            self.world_services.common(),
+            average_fps,
+            self.show_dynamic_lod(),
+        );
+    }
+
     /// Admit the application-selected dynamic debris skip mask to this world.
     /// A separate generation counter then follows this world's OCL creation
     /// order rather than the process-global GameLODManager counter.

@@ -197,34 +197,6 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_set_infantry_lighting_override(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let setting = self.get_real_param(action, 0)?;
-        if setting != -1.0 && setting <= 0.0 {
-            log::warn!(
-                "Invalid infantry lighting override {}; expected -1.0 or > 0.0",
-                setting
-            );
-        }
-        if let Ok(mut gd) = global_data::write_safe() {
-            gd.script_override_infantry_light_scale = setting;
-        }
-        log::debug!("Setting infantry lighting override to {}", setting);
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_reset_infantry_lighting_override(
-        &mut self,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        if let Ok(mut gd) = global_data::write_safe() {
-            gd.script_override_infantry_light_scale = -1.0;
-        }
-        log::debug!("Resetting infantry lighting override to -1.0");
-        Ok(ScriptActionResult::Success)
-    }
-
     // ============================================================================
     // CONSTRUCTION/TECHTREE ACTION IMPLEMENTATIONS
     // ============================================================================

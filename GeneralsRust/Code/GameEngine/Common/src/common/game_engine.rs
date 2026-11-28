@@ -839,9 +839,11 @@ impl GameEngine {
     }
 
     /// C++ `GameLODManager::findDynamicLODLevel(averageFPS)`.
-    pub fn find_dynamic_lod_level(average_fps: f32) -> crate::common::ini::DynamicGameLODLevel {
+    fn find_dynamic_lod_level(
+        manager: &crate::common::ini::ini_game_lod::GameLODManager,
+        average_fps: f32,
+    ) -> crate::common::ini::DynamicGameLODLevel {
         use crate::common::ini::DynamicGameLODLevel;
-        let manager = crate::common::ini::get_game_lod_manager();
         let ifps = average_fps as i32;
         for level in [
             DynamicGameLODLevel::VeryHigh,
@@ -860,16 +862,25 @@ impl GameEngine {
     }
 
     /// C++ `W3DDisplay::draw` (1652-1659): find+set, or force VERY_HIGH when off.
-    pub fn apply_draw_dynamic_lod(average_fps: f32) {
-        use crate::common::ini::{DynamicGameLODLevel, set_dynamic_lod_level};
-        let enable = global_data::read_safe()
-            .map(|data| data.writable.enable_dynamic_lod)
-            .unwrap_or(true);
-        if enable {
-            set_dynamic_lod_level(Self::find_dynamic_lod_level(average_fps));
+    pub fn apply_draw_dynamic_lod(
+        common: &crate::common::common_services::CommonServices,
+        average_fps: f32,
+        show_dynamic_lod: bool,
+    ) {
+        use crate::common::ini::DynamicGameLODLevel;
+        let enabled = common
+            .system
+            .runtime_global_data
+            .read()
+            .writable
+            .enable_dynamic_lod;
+        let mut manager = common.ini.game_lod.write();
+        let level = if enabled && show_dynamic_lod {
+            Self::find_dynamic_lod_level(&manager, average_fps)
         } else {
-            set_dynamic_lod_level(DynamicGameLODLevel::VeryHigh);
-        }
+            DynamicGameLODLevel::VeryHigh
+        };
+        manager.set_dynamic_lod_level(level);
     }
 
     pub fn get_performance_metrics(&self) -> &PerformanceMetrics {
@@ -2117,35 +2128,22 @@ mod tests {
 
     #[test]
     fn find_dynamic_lod_level_matches_cpp_min_fps_walk() {
-        match crate::test_process::run_bounded(
-            module_path!(),
-            "find_dynamic_lod_level_matches_cpp_min_fps_walk",
-        ) {
-            crate::test_process::TestProcess::ParentVerified => return,
-            crate::test_process::TestProcess::Child => {}
-        }
-        use crate::common::ini::{DynamicGameLODLevel, get_game_lod_manager_mut};
-        {
-            let mut manager = get_game_lod_manager_mut();
-            manager.dynamic_game_lod_info[DynamicGameLODLevel::Low.to_index().unwrap()].min_fps =
-                10;
-            manager.dynamic_game_lod_info[DynamicGameLODLevel::Medium.to_index().unwrap()]
-                .min_fps = 20;
-            manager.dynamic_game_lod_info[DynamicGameLODLevel::High.to_index().unwrap()].min_fps =
-                30;
-            manager.dynamic_game_lod_info[DynamicGameLODLevel::VeryHigh.to_index().unwrap()]
-                .min_fps = 40;
-        }
+        use crate::common::ini::ini_game_lod::{DynamicGameLODLevel, GameLODManager};
+        let mut manager = GameLODManager::new();
+        manager.dynamic_game_lod_info[DynamicGameLODLevel::Low.to_index().unwrap()].min_fps = 10;
+        manager.dynamic_game_lod_info[DynamicGameLODLevel::Medium.to_index().unwrap()].min_fps = 20;
+        manager.dynamic_game_lod_info[DynamicGameLODLevel::High.to_index().unwrap()].min_fps = 30;
+        manager.dynamic_game_lod_info[DynamicGameLODLevel::VeryHigh.to_index().unwrap()].min_fps = 40;
         assert_eq!(
-            GameEngine::find_dynamic_lod_level(45.0),
+            GameEngine::find_dynamic_lod_level(&manager, 45.0),
             DynamicGameLODLevel::VeryHigh
         );
         assert_eq!(
-            GameEngine::find_dynamic_lod_level(35.0),
+            GameEngine::find_dynamic_lod_level(&manager, 35.0),
             DynamicGameLODLevel::High
         );
         assert_eq!(
-            GameEngine::find_dynamic_lod_level(5.0),
+            GameEngine::find_dynamic_lod_level(&manager, 5.0),
             DynamicGameLODLevel::Low
         );
     }

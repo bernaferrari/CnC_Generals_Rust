@@ -747,16 +747,6 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_options_set_particle_cap_mode(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let mode = self.get_int_param(action, 0)?;
-        TheGameLogic::set_show_dynamic_lod(mode != 0);
-        log::debug!("Setting particle cap mode to {}", mode);
-        Ok(ScriptActionResult::Success)
-    }
-
     pub(crate) fn do_exit_specific_building(
         &mut self,
         action: &ScriptAction,

@@ -162,21 +162,6 @@ impl TheGameLogic {
         }
     }
 
-    /// Get whether dynamic LOD is enabled.
-    pub fn get_show_dynamic_lod() -> Bool {
-        crate::system::game_logic::try_get_game_logic()
-            .and_then(|m| m.lock().ok())
-            .map(|logic| logic.get_show_dynamic_lod())
-            .unwrap_or(true)
-    }
-
-    /// Set whether dynamic LOD is enabled.
-    pub fn set_show_dynamic_lod(enabled: Bool) {
-        if let Some(Ok(mut logic)) = crate::system::game_logic::try_get_game_logic().map(|m| m.lock()) {
-            logic.set_show_dynamic_lod(enabled);
-        }
-    }
-
     /// Get whether scoring is enabled.
     pub fn is_scoring_enabled() -> Bool {
         crate::system::game_logic::try_get_game_logic()

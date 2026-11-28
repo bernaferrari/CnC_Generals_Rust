@@ -41,6 +41,18 @@ impl ScriptInterpreter {
 
         match action.action_type {
             NoOp => {}
+            DebugMessageBox => {
+                let message = name(0)?;
+                log::info!("[DEBUG MESSAGE BOX] {}", message);
+            }
+            DebugString => {
+                let message = name(0)?;
+                log::debug!("[DEBUG STRING] {}", message);
+            }
+            DebugCrashBox => {
+                let message = name(0)?;
+                log::error!("[DEBUG CRASH] {}", message);
+            }
             TeamCollectNearbyForTeam => {
                 // ScriptActions.cpp:3127 is a debug diagnostic only.
                 name(0)?;
@@ -187,5 +199,31 @@ impl ScriptInterpreter {
                 }
             })
             .is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scripting::program::{Parameter, ParameterType};
+
+    #[test]
+    fn debug_actions_validate_messages_and_continue_inside_the_interpreter() {
+        let interpreter = ScriptInterpreter::new(1);
+        let execute = |action: &ScriptAction| {
+            interpreter.try_execute_control_action(action, |_, _| {}, |_| None, |_| None)
+        };
+        for kind in [
+            ScriptActionType::DebugMessageBox,
+            ScriptActionType::DebugString,
+            ScriptActionType::DebugCrashBox,
+        ] {
+            let mut action = ScriptAction::new(kind);
+            assert!(execute(&action).is_err());
+            action
+                .add_parameter(Parameter::with_string(ParameterType::TextString, "Probe".into()))
+                .unwrap();
+            assert!(execute(&action).unwrap());
+        }
     }
 }

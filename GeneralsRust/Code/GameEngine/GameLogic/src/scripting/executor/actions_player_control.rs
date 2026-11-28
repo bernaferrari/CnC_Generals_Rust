@@ -1,4 +1,4 @@
-//! Player economy, subroutine, and debug actions from ScriptActions.cpp.
+//! Player economy and subroutine actions from ScriptActions.cpp.
 
 use super::*;
 use crate::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
@@ -177,33 +177,6 @@ impl ScriptActionDispatcher<'_> {
             );
         }
 
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_debug_message_box(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let message = self.get_string_param(action, 0)?;
-        log::info!("[DEBUG MESSAGE BOX] {}", message);
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_debug_string(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let message = self.get_string_param(action, 0)?;
-        log::debug!("[DEBUG STRING] {}", message);
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_debug_crash_box(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let message = self.get_string_param(action, 0)?;
-        log::error!("[DEBUG CRASH] {}", message);
         Ok(ScriptActionResult::Success)
     }
 }

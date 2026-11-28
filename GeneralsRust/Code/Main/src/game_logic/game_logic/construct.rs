@@ -26,6 +26,14 @@ impl GameLogic {
         self.show_behind_building_markers = enabled;
     }
 
+    pub(crate) fn show_dynamic_lod(&self) -> bool {
+        self.show_dynamic_lod
+    }
+
+    pub(crate) fn set_show_dynamic_lod(&mut self, enabled: bool) {
+        self.show_dynamic_lod = enabled;
+    }
+
     pub(in crate::game_logic) fn drain_warehouse_set_value_requests(&self) -> Vec<(String, i32)> {
         self.mission_scripts.drain_warehouse_set_values()
     }
@@ -153,6 +161,7 @@ impl GameLogic {
             frame: 0,
             draw_icon_ui: true,
             show_behind_building_markers: true,
+            show_dynamic_lod: true,
             replay_pending: crate::command_system::ReplayPendingState::default(),
             frame_objects_changed_trigger_areas: std::cell::Cell::new(0),
             host_guard_area_occupancy: Default::default(),
@@ -946,6 +955,7 @@ impl GameLogic {
         self.native_hulk_max_lifetime_override = -1;
         self.draw_icon_ui = true;
         self.show_behind_building_markers = true;
+        self.show_dynamic_lod = true;
         self.weapon_definitions = self.weapon_definition_base.clone();
         self.locomotor_definitions
             .set_admitted(self.locomotor_definition_base.clone());

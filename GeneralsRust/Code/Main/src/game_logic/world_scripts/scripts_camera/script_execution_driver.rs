@@ -435,6 +435,14 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         Some(Ok(()))
     }
 
+    fn set_render_policy(
+        &mut self,
+        policy: generals_sim::scripting::world::ScriptRenderPolicy,
+    ) -> Option<generals_sim::GameLogicResult<()>> {
+        self.world.apply_script_render_policy(policy);
+        Some(Ok(()))
+    }
+
     fn override_hulk_lifetime(&mut self, frames: i32) -> Option<generals_sim::GameLogicResult<()>> {
         self.world.native_hulk_max_lifetime_override = frames;
         Some(Ok(()))

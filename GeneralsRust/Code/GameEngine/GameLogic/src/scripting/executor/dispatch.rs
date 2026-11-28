@@ -447,6 +447,12 @@ impl ScriptActionDispatcher<'_> {
         if let Some(request) = NamedSpecialPowerCountdown::decode(action)? {
             return Ok(self.do_named_special_power_countdown(request));
         }
+        if let Some(policy) = generals_sim::scripting::world::ScriptRenderPolicy::decode(action)? {
+            self.context
+                .borrowed_engine()
+                .apply_standalone_render_policy(policy);
+            return Ok(ScriptActionResult::Success);
+        }
 
         // Dispatch to the appropriate handler based on action type
         let result = match action_type {
@@ -552,6 +558,9 @@ impl ScriptActionDispatcher<'_> {
             | ScriptActionType::PlayerCreateTeamFromCapturedUnits
             | ScriptActionType::ObjectlistAddobjecttype
             | ScriptActionType::ObjectlistRemoveobjecttype
+            | ScriptActionType::DebugMessageBox
+            | ScriptActionType::DebugString
+            | ScriptActionType::DebugCrashBox
             | ScriptActionType::EnableScript
             | ScriptActionType::DisableScript
             | ScriptActionType::CameraFadeAdd
@@ -567,9 +576,6 @@ impl ScriptActionDispatcher<'_> {
                 .borrowed_engine()
                 .execute_local_control_action(action, driver),
             ScriptActionType::CallSubroutine => self.do_call_subroutine(action),
-            ScriptActionType::DebugMessageBox => self.do_debug_message_box(action),
-            ScriptActionType::DebugString => self.do_debug_string(action),
-            ScriptActionType::DebugCrashBox => self.do_debug_crash_box(action),
 
             // ============================================================================
             // ADDITIONAL TEAM ACTIONS
@@ -815,12 +821,6 @@ impl ScriptActionDispatcher<'_> {
                 self.do_water_change_height_over_time(action)
             }
             ScriptActionType::SetCaveIndex => self.do_set_cave_index(action),
-            ScriptActionType::SetInfantryLightingOverride => {
-                self.do_set_infantry_lighting_override(action)
-            }
-            ScriptActionType::ResetInfantryLightingOverride => {
-                self.do_reset_infantry_lighting_override()
-            }
 
             // ============================================================================
             // CONSTRUCTION/TECHTREE ACTIONS
@@ -880,9 +880,6 @@ impl ScriptActionDispatcher<'_> {
             }
             ScriptActionType::OptionsSetDrawiconUiMode => {
                 self.do_options_set_draw_icon_ui_mode(action)
-            }
-            ScriptActionType::OptionsSetParticleCapMode => {
-                self.do_options_set_particle_cap_mode(action)
             }
             ScriptActionType::ExitSpecificBuilding => self.do_exit_specific_building(action),
             ScriptActionType::EnableScoring => self.do_enable_scoring(),

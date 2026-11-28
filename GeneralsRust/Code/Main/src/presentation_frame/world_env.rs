@@ -78,7 +78,7 @@ struct FrozenGlobalLights {
 
 fn infantry_light_scale_for(global_data: &AuthoredGlobalData, time_index: usize) -> f32 {
     // C++ W3DScene.cpp:856-860 — script override wins when not -1.
-    if (global_data.script_override_infantry_light_scale - (-1.0)).abs() > f32::EPSILON {
+    if global_data.script_override_infantry_light_scale != -1.0 {
         global_data.script_override_infantry_light_scale
     } else {
         global_data
@@ -146,7 +146,7 @@ fn freeze_receiving_lighting(logic: &GameLogic) -> Option<FrozenGlobalLights> {
     let terrain = std::array::from_fn(|i| {
         PresentationPrimaryGlobalLight::from_authored(&rules.terrain[index][i], i < count)
     });
-    let infantry_scale = if (rules.infantry_override - (-1.0)).abs() > f32::EPSILON {
+    let infantry_scale = if rules.infantry_override != -1.0 {
         rules.infantry_override
     } else {
         rules.infantry_light_scale[index]

@@ -195,6 +195,8 @@ pub struct GameLogic {
     pub(crate) draw_icon_ui: bool,
     /// C++ GameLogic::m_showBehindBuildingMarkers, including cinematic overrides.
     pub(crate) show_behind_building_markers: bool,
+    /// C++ GameLogic::m_showDynamicLOD, read by the receiving display.
+    pub(super) show_dynamic_lod: bool,
 
     /// Simulation frame counter
     pub(crate) frame: u32,

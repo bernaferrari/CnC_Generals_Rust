@@ -1191,7 +1191,7 @@ impl CnCGameEngine {
     /// C++ `W3DDisplay::updateAverageFPS` + `findDynamicLODLevel` / force VERY_HIGH.
     pub(super) fn apply_live_draw_dynamic_lod(&mut self) {
         let average = self.average_fps_tracker.note_frame();
-        game_engine::common::game_engine::GameEngine::apply_draw_dynamic_lod(average);
+        self.game_logic.apply_draw_dynamic_lod(average);
     }
 }
 

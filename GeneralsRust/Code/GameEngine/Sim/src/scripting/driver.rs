@@ -164,6 +164,10 @@ pub trait ScriptExecutionDriver {
         None
     }
 
+    fn set_render_policy(&mut self, _policy: ScriptRenderPolicy) -> Option<GameLogicResult<()>> {
+        None
+    }
+
     /// CPP4793/4814: missing objects or AI do not start the sequential timer.
     fn named_frame_command(
         &mut self,
