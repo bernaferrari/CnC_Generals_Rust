@@ -7,6 +7,7 @@ use super::special_power_actions::NamedSpecialPowerCountdown;
 use super::world::{
     HostScriptGarrisonEnterExitRequest as Garrison, ScriptNamedCommand, ScriptNamedRuntimeRequest,
     ScriptOwnerQuery, ScriptPlayerTeamRelationship, ScriptTeamRelationship, ScriptWaterRequest,
+    TeamPolicyChange,
 };
 use super::{ScriptActionResult, ScriptError};
 use game_engine::common::game_common::{LOGICFRAMES_PER_SECONDS_REAL, Relationship};
@@ -70,6 +71,18 @@ impl ScriptInterpreter {
 
         let kind = action.get_action_type();
         let result = match kind {
+            TeamAvailableForRecruitment
+            | TeamIncreasePriority
+            | TeamDecreasePriority
+            | TeamApplyAttackPrioritySet => {
+                let team = name(0)?;
+                let change = match kind {
+                    TeamAvailableForRecruitment => TeamPolicyChange::Recruitable(int(1)? != 0),
+                    TeamApplyAttackPrioritySet => TeamPolicyChange::AttackPriority(name(1)?),
+                    _ => TeamPolicyChange::ProductionPriority { success: kind == TeamIncreasePriority },
+                };
+                world.team_policy(team, change, self)
+            }
             TeamSetState => world.set_team_state(
                 name(0)?,
                 name(1)?,

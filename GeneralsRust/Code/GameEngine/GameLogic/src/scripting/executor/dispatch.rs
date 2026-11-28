@@ -548,7 +548,11 @@ impl ScriptActionDispatcher<'_> {
             // SCRIPT CONTROL ACTIONS
             // ============================================================================
             ScriptActionType::NoOp => Ok(ScriptActionResult::Success),
-            ScriptActionType::EnableScript
+            ScriptActionType::TeamCollectNearbyForTeam
+            | ScriptActionType::PlayerCreateTeamFromCapturedUnits
+            | ScriptActionType::ObjectlistAddobjecttype
+            | ScriptActionType::ObjectlistRemoveobjecttype
+            | ScriptActionType::EnableScript
             | ScriptActionType::DisableScript
             | ScriptActionType::CameraFadeAdd
             | ScriptActionType::CameraFadeSubtract
@@ -590,7 +594,6 @@ impl ScriptActionDispatcher<'_> {
             ScriptActionType::TeamAvailableForRecruitment => {
                 self.do_team_available_for_recruitment(action)
             }
-            ScriptActionType::TeamCollectNearbyForTeam => self.do_team_collect_nearby(action),
             ScriptActionType::TeamMergeIntoTeam => self.do_team_merge(action),
             ScriptActionType::TeamFlash => self.do_team_flash(action),
             ScriptActionType::TeamFlashWhite => self.do_team_flash_white(action),
@@ -799,10 +802,6 @@ impl ScriptActionDispatcher<'_> {
                 self.do_player_garrison_all_buildings(action)
             }
             ScriptActionType::PlayerExitAllBuildings => self.do_player_exit_all_buildings(action),
-            ScriptActionType::PlayerCreateTeamFromCapturedUnits => {
-                self.do_player_create_team_from_captured_units(action)
-            }
-
             // ============================================================================
             // DISPLAY/UI ACTIONS
             // ============================================================================
@@ -842,15 +841,6 @@ impl ScriptActionDispatcher<'_> {
             // ============================================================================
             ScriptActionType::SetStoppingDistance => self.do_set_stopping_distance(action),
 
-            // ============================================================================
-            // OBJECT LIST ACTIONS
-            // ============================================================================
-            ScriptActionType::ObjectlistAddobjecttype => {
-                self.do_object_list_add_object_type(action)
-            }
-            ScriptActionType::ObjectlistRemoveobjecttype => {
-                self.do_object_list_remove_object_type(action)
-            }
             ScriptActionType::ObjectAllowBonuses => self.do_object_allow_bonuses(action),
             ScriptActionType::DeleteAllUnmanned => self.do_delete_all_unmanned(action),
             ScriptActionType::ScriptingOverrideHulkLifetime => {

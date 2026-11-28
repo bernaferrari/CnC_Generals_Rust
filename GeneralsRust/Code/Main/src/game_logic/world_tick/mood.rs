@@ -14,30 +14,35 @@ impl GameLogic {
         engine: &gamelogic::scripting::engine::ScriptEngine,
     ) {
         let mut names = std::collections::BTreeSet::new();
+        let mut need_inherit = Vec::new();
         let ids: Vec<_> = self.objects.registered().map(|(&id, _)| id).collect();
         for id in ids {
             let set_name = engine.get_object_attack_priority_set(id.0);
-            if let Some(name) = &set_name {
+            if let Some(name) = set_name.as_ref().filter(|name| !name.is_empty()) {
                 names.insert(name.clone());
             }
             if let Some(unit) = self.objects.get_mut(&id) {
+                if set_name.is_none() && unit.is_alive() && unit.has_ai_update_interface() {
+                    need_inherit.push(id);
+                }
                 unit.attack_priority_set = set_name.filter(|name| !name.is_empty());
             }
         }
 
+        for id in need_inherit {
+            self.inherit_team_ai_defaults(id);
+            if let Some(name) = self
+                .objects
+                .get(&id)
+                .and_then(|unit| unit.attack_priority_set.as_ref())
+            {
+                names.insert(name.clone());
+            }
+        }
         for name in names {
             if let Some(info) = engine.shared_attack_info(&name) {
                 self.publish_attack_priority(info);
             }
-        }
-        let need_inherit: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.attack_priority_set.is_none() && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
-        for id in need_inherit {
-            self.inherit_team_ai_defaults(id);
         }
     }
 

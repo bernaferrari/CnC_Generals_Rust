@@ -1990,7 +1990,7 @@ impl AIPlayer {
     }
 
     /// `(active, proto_ai_recruitable, recruitability_set, priority, override_recruitable)`.
-    fn leftover_source_team_state(
+    fn source_team_recruitment_state(
         &self,
         name: &str,
         team_id: Option<u32>,
@@ -2007,11 +2007,12 @@ impl AIPlayer {
             .as_ref()
             .map(|p| p.is_ai_recruitable())
             .unwrap_or(false);
-        let team = if let Some(id) = team_id {
-            factory.find_team_by_id(id)
-        } else {
-            factory.find_team_instances(name).into_iter().next()
-        };
+        // Both regular and skirmish recruitment consult the object's actual
+        // Team. Older name-only rows can still resolve their prototype.
+        let team = team_id
+            .and_then(|id| factory.find_team_by_id(id))
+            .filter(|team| team.read().ok().is_some_and(|team| team.get_name() == name))
+            .or_else(|| factory.find_team_instances(name).into_iter().next());
         if let Some(team) = team {
             if let Ok(tg) = team.read() {
                 return (
@@ -2073,9 +2074,8 @@ impl AIPlayer {
                 object.team_instance_name.clone()
             };
             let is_default = Self::source_is_default_team(game_logic, object);
-            let source_instance = self.ordinary_timing.and(object.team_instance_id);
             let (active, proto_ai, recruitability_set, source_priority, override_recruitable) =
-                self.leftover_source_team_state(&source_name, source_instance);
+                self.source_team_recruitment_state(&source_name, object.team_instance_id);
             // C++: do not steal from a team still building (Team.cpp:2333-2335).
             if !active {
                 continue;

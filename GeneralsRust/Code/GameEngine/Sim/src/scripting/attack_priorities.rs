@@ -141,13 +141,18 @@ impl AttackPriorityTable {
     }
 
     pub fn assign(&mut self, object: u32, set: &str) {
-        // Zero is the original invalid object ID.
-        if object == 0 {
-            return;
-        }
         if set.is_empty() {
             self.remove_assignment(object);
         } else {
+            self.assign_effective(object, set);
+        }
+    }
+
+    /// An empty effective set means default targeting was selected explicitly.
+    /// An absent entry can still inherit its team's prototype.
+    pub fn assign_effective(&mut self, object: u32, set: &str) {
+        // Zero is the original invalid object ID.
+        if object != 0 {
             self.object_sets.insert(object, set.to_owned());
         }
     }

@@ -1210,6 +1210,14 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
                 .apply_owned_team_panic(team, path, calling, condition),
         )
     }
+    fn team_policy(
+        &mut self,
+        team: &str,
+        change: generals_sim::scripting::world::TeamPolicyChange<'_>,
+        interpreter: &generals_sim::scripting::interpreter::ScriptInterpreter,
+    ) -> Option<generals_sim::GameLogicResult<()>> {
+        Some(self.world.apply_owned_script_team_policy(team, change, interpreter))
+    }
     fn team_wander(
         &mut self,
         team: &str,

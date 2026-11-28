@@ -382,9 +382,7 @@ impl XferSnapshot for ScriptEngine {
                         let mut set_name = String::new();
                         xfer.xfer_object_id(&mut object_id)?;
                         xfer.xfer_ascii_string(&mut set_name)?;
-                        if !set_name.is_empty() {
-                            priorities.assign(object_id, &set_name);
-                        }
+                        priorities.assign_effective(object_id, &set_name);
                     }
                 }
                 XferMode::Invalid => return Err(XferStatus::ModeUnknown),

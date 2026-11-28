@@ -141,9 +141,7 @@ impl ScriptInterpreter {
         );
         priorities.clear_assignments();
         for (id, name) in &tail.object_attack_priority_sets {
-            if !name.is_empty() {
-                priorities.assign(*id, name);
-            }
+            priorities.assign_effective(*id, name);
         }
         frame.mission_timers.end_game = tail.end_game_timer;
         frame.mission_timers.close_window = tail.close_window_timer;

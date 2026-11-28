@@ -1137,6 +1137,15 @@ pub trait ScriptExecutionDriver {
     ) -> Option<GameLogicResult<()>> {
         None
     }
+
+    fn team_policy(
+        &mut self,
+        _team: &str,
+        _change: TeamPolicyChange<'_>,
+        _interpreter: &ScriptInterpreter,
+    ) -> Option<GameLogicResult<()>> {
+        None
+    }
     fn team_wander(
         &mut self,
         _team: &str,

@@ -41,6 +41,22 @@ impl ScriptInterpreter {
 
         match action.action_type {
             NoOp => {}
+            TeamCollectNearbyForTeam => {
+                // ScriptActions.cpp:3127 is a debug diagnostic only.
+                name(0)?;
+            }
+            PlayerCreateTeamFromCapturedUnits => {
+                // ScriptActions.cpp:5861 makes no changes to the team.
+                name(0)?;
+                name(1)?;
+            }
+            ObjectlistAddobjecttype | ObjectlistRemoveobjecttype => {
+                self.edit_object_type_list(
+                    name(0)?,
+                    name(1)?,
+                    action.action_type == ObjectlistAddobjecttype,
+                );
+            }
             EnableScript | DisableScript => {
                 let name = name(0)?;
                 let enabled = action.action_type == EnableScript;
@@ -89,6 +105,29 @@ impl ScriptInterpreter {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    fn edit_object_type_list(&self, list: &str, name: &str, add: bool) {
+        use super::object_types::ObjectTypes;
+        use game_engine::common::ascii_string::AsciiString;
+        use std::collections::hash_map::Entry;
+
+        let name = AsciiString::from(name);
+        let mut frame = self.frame_mut();
+        let entry = frame.object_types.entry(list.to_owned());
+        if add {
+            entry
+                .or_insert_with(|| ObjectTypes::with_list_name(AsciiString::from(list)))
+                .add_object_type(name);
+        } else if let Entry::Occupied(mut list) = entry {
+            // The original only diagnoses a missing type in debug builds.
+            if list.get().is_in_set(&name) {
+                list.get_mut().remove_object_type(&name);
+            }
+            if list.get().list_size() == 0 {
+                list.remove();
+            }
+        }
     }
 
     pub fn set_priority_default(&self, set: &str, priority: i32) -> bool {

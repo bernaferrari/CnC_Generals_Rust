@@ -2079,12 +2079,7 @@ fn active_attack_priority_and_object_list_actions_mutate_the_live_engine() {
             .expect("remove-list action"),
         ScriptActionResult::Success
     );
-    assert!(
-        !engine
-            .get_object_types(list_name)
-            .expect("list remains allocated after removal")
-            .is_in_set(&AsciiString::from(object_type))
-    );
+    assert!(engine.get_object_types(list_name).is_none());
 
     let mut allow_bonuses = ScriptAction::new(ScriptActionType::ObjectAllowBonuses);
     allow_bonuses

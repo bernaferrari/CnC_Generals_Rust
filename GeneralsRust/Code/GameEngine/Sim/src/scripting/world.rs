@@ -253,6 +253,13 @@ pub enum ScriptAiPlayerRequest<'a> {
     },
 }
 
+/// Script changes whose target is an existing concrete Team.
+pub enum TeamPolicyChange<'a> {
+    Recruitable(bool),
+    ProductionPriority { success: bool },
+    AttackPriority(&'a str),
+}
+
 /// C++ ScriptActions player construction toggles; the raw selector is kept
 /// until the receiving owner resolves it against the current interpreter.
 #[derive(Debug, Clone, PartialEq, Eq)]

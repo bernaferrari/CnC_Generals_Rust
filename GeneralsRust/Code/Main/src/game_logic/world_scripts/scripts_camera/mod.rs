@@ -209,6 +209,9 @@ mod script_state;
 mod script_team_actions;
 mod script_unit_actions;
 mod team_guard;
+mod team_policy;
+#[cfg(test)]
+mod team_policy_owner_tests;
 mod team_stop;
 
 #[cfg(test)]

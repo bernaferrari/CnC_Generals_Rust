@@ -1784,7 +1784,9 @@ fn parse_script_engine_xfer_tail(
         let mut set_name = String::new();
         map_xfer(xfer.xfer_object_id(&mut object_id))?;
         map_xfer(xfer.xfer_ascii_string(&mut set_name))?;
-        if object_id != 0 && !set_name.is_empty() {
+        // An empty set explicitly selects default targeting. An absent row
+        // leaves the object eligible to inherit its team's prototype.
+        if object_id != 0 {
             tail.object_attack_priority_sets.push((object_id, set_name));
         }
     }
@@ -2398,7 +2400,7 @@ mod tests {
         let mut persist = WorldPersistV18::default();
         persist.script_engine_tail = Some(ScriptContinuation {
             attack_priorities: vec![("Heroes".into(), 10, vec![("AmericaRanger".into(), 20)])],
-            object_attack_priority_sets: vec![(42, "Heroes".into())],
+            object_attack_priority_sets: vec![(42, "Heroes".into()), (43, String::new())],
             end_game_timer: 30,
             close_window_timer: 12,
             named_objects: vec![("NamedHero".into(), 42)],
@@ -2428,7 +2430,10 @@ mod tests {
         let decoded = parse_script_engine_block(&cursor.into_inner()).expect("parse");
         let tail = decoded.tail.expect("v8 tail");
         assert_eq!(tail.attack_priorities[0].0, "Heroes");
-        assert_eq!(tail.object_attack_priority_sets[0], (42, "Heroes".into()));
+        assert_eq!(
+            tail.object_attack_priority_sets,
+            [(42, "Heroes".into()), (43, String::new())]
+        );
         assert_eq!(tail.end_game_timer, 30);
         assert_eq!(tail.close_window_timer, 12);
         assert_eq!(tail.named_objects[0], ("NamedHero".into(), 42));

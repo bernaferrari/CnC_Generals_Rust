@@ -246,6 +246,45 @@ fn object_list_actions_are_visible_to_the_next_script_in_the_same_walk() {
 }
 
 #[test]
+fn removing_the_final_object_type_restores_literal_lookup_in_the_same_walk() {
+    use generals_sim::scripting::object_types::ObjectTypes;
+
+    let mut world = world();
+    world
+        .create_object_for_player(FACILITY, 1, Vec3::ZERO)
+        .unwrap();
+    let member = "UnusedObjectType";
+    let mut edit = ScriptAction::new(ScriptActionType::ObjectlistRemoveobjecttype);
+    edit.add_parameter(Parameter::with_string(
+        ParameterType::ObjectTypeList,
+        CANDIDATE.into(),
+    ))
+    .unwrap();
+    edit.add_parameter(Parameter::with_string(
+        ParameterType::ObjectType,
+        member.into(),
+    ))
+    .unwrap();
+    let engine = engine_with_scripts(vec![
+        script(
+            Condition::new(ConditionType::ConditionTrue),
+            edit,
+            "DropLastListEntry",
+        ),
+        script(
+            condition(PLAYER, CANDIDATE),
+            increment(),
+            "ObserveLiteralType",
+        ),
+    ]);
+    let mut list = ObjectTypes::with_list_name(CANDIDATE.into());
+    list.add_object_type(member.into());
+    engine.set_object_types(CANDIDATE.into(), list);
+    assert_eq!(tick(&engine, &mut world), 1);
+    assert!(engine.get_object_types(CANDIDATE).is_none());
+}
+
+#[test]
 fn object_list_xfer_tail_preserves_future_query() {
     let mut world = world();
     world

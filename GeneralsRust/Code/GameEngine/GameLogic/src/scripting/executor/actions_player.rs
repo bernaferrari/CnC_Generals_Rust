@@ -349,20 +349,6 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_player_create_team_from_captured_units(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let player_name = self.get_string_param(action, 0)?;
-        let team_name = self.get_string_param(action, 1)?;
-        log::debug!(
-            "Player '{}' creating team '{}' from captured units",
-            player_name,
-            team_name
-        );
-        Ok(ScriptActionResult::Success)
-    }
-
     pub(super) fn do_player_rank(
         &mut self,
         request: ScriptPlayerRankRequest,

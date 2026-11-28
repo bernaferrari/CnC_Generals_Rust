@@ -1043,15 +1043,6 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_team_collect_nearby(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let team_name = self.get_string_param(action, 0)?;
-        log::debug!("Team '{}' collecting nearby units", team_name);
-        Ok(ScriptActionResult::Success)
-    }
-
     pub(crate) fn do_team_merge(
         &mut self,
         action: &ScriptAction,

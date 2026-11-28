@@ -1190,10 +1190,6 @@ impl SnapshotBuilder {
         if let Some(value) = native_lifecycle.hulk_max_lifetime_override {
             game_logic.native_hulk_max_lifetime_override = value;
         }
-        // CPP AIUpdate::xfer resolves the saved attack-info name on LOAD.
-        // The receiving interpreter tail is now restored; rebind object names
-        // and definitions before the first AI/script observer can select a target.
-        game_logic.sync_attack_priority_from_script_engine();
         super::super::garrison_firepoint_persist::apply(&records, game_logic)?;
         super::super::stealth_detector_persist::apply(&records, game_logic)?;
 
@@ -1247,6 +1243,9 @@ impl SnapshotBuilder {
         if !restored_team_energy {
             game_logic.restore_player_power();
         }
+        // Resolve saved attack assignments and prototype inheritance after
+        // the restored Team roster has attached each object's exact Team.
+        game_logic.sync_attack_priority_from_script_engine();
         // Recreating objects may consume random values; install the saved
         // continuation only after every restore operation succeeds. This is
         // instance state, including for callers of the direct builder API.

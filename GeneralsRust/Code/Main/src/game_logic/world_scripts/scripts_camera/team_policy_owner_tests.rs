@@ -1,0 +1,308 @@
+use super::script_execution_driver::HostScriptExecutionDriver;
+use super::*;
+use generals_sim::scripting::context::ScriptContext;
+use generals_sim::scripting::program::{
+    Parameter, ParameterType, ScriptAction, ScriptActionType, THIS_TEAM,
+};
+
+const SOURCE: &str = "PolicySource";
+const DESTINATION: &str = "PolicyDestination";
+const UNIT: &str = "PolicyInfantry";
+const SET: &str = "PolicyAttackSet";
+
+fn fixture() -> (GameLogic, [u32; 2], [ObjectId; 2], ObjectId) {
+    let mut world = GameLogic::new();
+    world.add_player(
+        Player::new(1, Team::USA, "PolicyOwner", false).with_script_identity("PolicyOwner"),
+    );
+    world.add_ai_opponent(1, Team::USA, crate::ai::AIDifficulty::Medium);
+    let mut unit = ThingTemplate::new(UNIT);
+    unit.add_kind_of(KindOf::Infantry).set_health(100.0);
+    unit.set_authored_ai_update_interface(Some(true));
+    world.templates.insert(unit.name.clone(), unit);
+    let mut non_ai = ThingTemplate::new("PolicyBuilding");
+    non_ai.add_kind_of(KindOf::Structure).set_health(100.0);
+    non_ai.set_authored_ai_update_interface(Some(false));
+    world.templates.insert(non_ai.name.clone(), non_ai);
+
+    let teams = {
+        let mut factory = world.team_factory.lock().unwrap();
+        for (name, priority) in [(SOURCE, 7), (DESTINATION, 20), ("UnusedPolicy", 1)] {
+            factory
+                .init_team_owned(name.into(), "PolicyOwner".into(), false, None, Some(1))
+                .unwrap();
+            let mut proto = (*factory.find_team_prototype(name).unwrap()).clone();
+            proto.set_production_priority(priority);
+            proto.set_production_priority_success_increase(3);
+            proto.set_production_priority_failure_decrease(2);
+            proto.set_ai_recruitable(true);
+            proto.set_units_info(
+                0,
+                gamelogic::team::CreateUnitsInfo {
+                    min_units: 1,
+                    max_units: 1,
+                    unit_thing_name: UNIT.into(),
+                },
+            );
+            factory.replace_team_prototype(proto);
+        }
+        [0, 1].map(|_| {
+            let team = factory.create_inactive_team(SOURCE).unwrap();
+            let mut team = team.write().unwrap();
+            team.set_active();
+            team.get_id()
+        })
+    };
+    let objects = teams.map(|team| {
+        let id = world
+            .create_object_for_player(UNIT, 1, Vec3::new(5.0, 0.0, 5.0))
+            .unwrap();
+        assert!(world.set_host_object_team(id, team).unwrap());
+        id
+    });
+    let non_ai = world
+        .create_object_for_player("PolicyBuilding", 1, Vec3::ZERO)
+        .unwrap();
+    assert!(world.set_host_object_team(non_ai, teams[0]).unwrap());
+    world
+        .with_owned_script_engine(|engine, _| {
+            assert!(engine.interpreter().set_priority_default(SET, 17));
+        })
+        .unwrap();
+    (world, teams, objects, non_ai)
+}
+
+fn run(
+    world: &mut GameLogic,
+    calling: Option<u32>,
+    condition: Option<u32>,
+    opcode: ScriptActionType,
+    team: &str,
+    parameter: Option<Parameter>,
+) {
+    let mut action = ScriptAction::new(opcode);
+    action
+        .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
+        .unwrap();
+    if let Some(parameter) = parameter {
+        action.add_parameter(parameter).unwrap();
+    }
+    world
+        .with_owned_script_engine(|engine, world| {
+            engine.interpreter().set_condition_team(condition);
+            engine
+                .friend_execute_action_with_driver_checked(
+                    &action,
+                    calling,
+                    ScriptContext::at_frame(0),
+                    &mut HostScriptExecutionDriver::with_interpreter(world, engine),
+                )
+                .unwrap();
+            engine.interpreter().set_condition_team(None);
+        })
+        .unwrap();
+}
+
+fn recruitability(world: &GameLogic, team: u32) -> (bool, bool) {
+    let team = world
+        .team_factory
+        .lock()
+        .unwrap()
+        .find_team_by_id(team)
+        .unwrap();
+    let team = team.read().unwrap();
+    (team.is_recruitability_set(), team.is_recruitable())
+}
+
+fn prototype_priority(world: &GameLogic, name: &str) -> i32 {
+    world
+        .team_factory
+        .lock()
+        .unwrap()
+        .find_team_prototype(name)
+        .unwrap()
+        .get_production_priority()
+}
+
+#[test]
+fn authored_recruitability_is_consumed_by_the_exact_team_instance() {
+    let (mut owner, teams, units, _) = fixture();
+    let (peer, peer_teams, peer_units, _) = fixture();
+    assert_eq!((teams, units), (peer_teams, peer_units));
+    // TEAM applies to the matching caller before the same-named condition.
+    run(
+        &mut owner,
+        Some(teams[1]),
+        Some(teams[0]),
+        ScriptActionType::TeamAvailableForRecruitment,
+        SOURCE,
+        Some(Parameter::with_int(ParameterType::Boolean, 0)),
+    );
+    assert_eq!(recruitability(&owner, teams[1]), (true, false));
+    assert!(!recruitability(&owner, teams[0]).0);
+    assert!(!recruitability(&peer, peer_teams[1]).0);
+
+    assert!(owner.recruit_owned_specific_ai_team_with_ui(1, DESTINATION, 500.0, None, &mut None));
+    assert_eq!(
+        owner.host_object(units[0]).unwrap().team_instance_name,
+        DESTINATION
+    );
+    assert_eq!(
+        owner.host_object(units[1]).unwrap().team_instance_id,
+        Some(teams[1])
+    );
+    assert_eq!(
+        peer.host_object(peer_units[0]).unwrap().team_instance_id,
+        Some(peer_teams[0])
+    );
+}
+
+#[test]
+fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
+    let (mut owner, teams, units, non_ai) = fixture();
+    let (mut peer, peer_teams, peer_units, _) = fixture();
+    assert_eq!((teams, units), (peer_teams, peer_units));
+    run(
+        &mut owner,
+        None,
+        Some(teams[0]),
+        ScriptActionType::TeamIncreasePriority,
+        THIS_TEAM,
+        None,
+    );
+    assert_eq!(prototype_priority(&owner, SOURCE), 10);
+    run(
+        &mut owner,
+        Some(teams[0]),
+        None,
+        ScriptActionType::TeamDecreasePriority,
+        THIS_TEAM,
+        None,
+    );
+    assert_eq!(prototype_priority(&owner, SOURCE), 8);
+    run(
+        &mut owner,
+        None,
+        None,
+        ScriptActionType::TeamIncreasePriority,
+        "UnusedPolicy",
+        None,
+    );
+    assert_eq!(prototype_priority(&owner, "UnusedPolicy"), 1);
+    assert!(
+        owner
+            .team_factory
+            .lock()
+            .unwrap()
+            .find_team_instances("UnusedPolicy")
+            .is_empty()
+    );
+
+    let attack = |world: &mut GameLogic, team, set: &str| {
+        run(
+            world,
+            Some(team),
+            None,
+            ScriptActionType::TeamApplyAttackPrioritySet,
+            THIS_TEAM,
+            Some(Parameter::with_string(
+                ParameterType::AttackPrioritySet,
+                set.into(),
+            )),
+        );
+    };
+    attack(&mut owner, teams[0], SET);
+    assert_eq!(
+        owner
+            .host_object(units[0])
+            .unwrap()
+            .attack_priority_set
+            .as_deref(),
+        Some(SET)
+    );
+    assert!(
+        owner
+            .host_object(units[1])
+            .unwrap()
+            .attack_priority_set
+            .is_none()
+    );
+    assert!(
+        owner
+            .host_object(non_ai)
+            .unwrap()
+            .attack_priority_set
+            .is_none()
+    );
+    owner.sync_attack_priority_from_script_engine();
+    assert_eq!(
+        owner
+            .attack_priority_info_for(units[0])
+            .unwrap()
+            .default_priority,
+        17
+    );
+    assert!(owner.attack_priority_info_for(units[1]).is_none());
+    assert!(
+        owner
+            .host_object(non_ai)
+            .unwrap()
+            .attack_priority_set
+            .is_none()
+    );
+    assert_eq!(prototype_priority(&peer, SOURCE), 7);
+    assert!(peer.attack_priority_info_for(peer_units[0]).is_none());
+
+    attack(&mut owner, teams[0], "MissingPrioritySet");
+    assert!(
+        owner
+            .host_object(units[0])
+            .unwrap()
+            .attack_priority_set
+            .is_none()
+    );
+    let fresh = owner.create_object_for_player(UNIT, 1, Vec3::Y).unwrap();
+    assert!(owner.set_host_object_team(fresh, teams[1]).unwrap());
+    owner.sync_attack_priority_from_script_engine();
+    assert!(owner.attack_priority_info_for(units[0]).is_none());
+    assert!(owner.attack_priority_info_for(units[1]).is_none());
+    assert_eq!(
+        owner.attack_priority_info_for(fresh).unwrap().get_name(),
+        SET
+    );
+    run(
+        &mut owner,
+        Some(teams[0]),
+        None,
+        ScriptActionType::TeamAvailableForRecruitment,
+        THIS_TEAM,
+        Some(Parameter::with_int(ParameterType::Boolean, 0)),
+    );
+
+    let builder = crate::save_load::SnapshotBuilder::new();
+    let save = builder.create_world_snapshot(&owner).unwrap();
+    let encoded = bincode_legacy::serialize(&save).unwrap();
+    let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
+    builder.restore_from_snapshot(&decoded, &mut peer).unwrap();
+    assert_eq!(prototype_priority(&peer, SOURCE), 8);
+    assert_eq!(recruitability(&peer, teams[0]), (true, false));
+    assert!(!recruitability(&peer, teams[1]).0);
+    peer.with_owned_script_engine(|engine, _| {
+        let priorities = engine.interpreter().attack_priorities();
+        assert_eq!(priorities.assigned_set(units[0].0), Some(""));
+        assert_eq!(priorities.assigned_set(units[1].0), Some(""));
+    })
+    .unwrap();
+    assert!(peer.attack_priority_info_for(units[0]).is_none());
+    assert!(peer.attack_priority_info_for(units[1]).is_none());
+    assert!(
+        peer.host_object(non_ai)
+            .unwrap()
+            .attack_priority_set
+            .is_none()
+    );
+    assert_eq!(
+        peer.attack_priority_info_for(fresh).unwrap().get_name(),
+        SET
+    );
+}
