@@ -4,10 +4,11 @@ use game_engine::common::random_value::SessionRandom;
 use game_engine::common::rts::science::ScienceType;
 use game_engine::common::game_common::Relationship;
 use gamelogic::scripting::ScriptSurfacesAllowed;
-use gamelogic::scripting::engine::ScriptEngine;
+use gamelogic::scripting::engine::{LegacyScriptProgram, ScriptEngine};
 use generals_sim::scripting::context::ScriptContext;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
+use generals_sim::scripting::receiving_program::ReceivingScriptProgram;
 use generals_sim::scripting::world::{
     ScriptAiPlayerRequest, ScriptAttacker, ScriptBridgeStatus, ScriptCameraRequest,
     ScriptCommandButton, ScriptConditionTeam, ScriptDamageSource, ScriptDisplayRequest, ScriptNamedCommand,
@@ -91,10 +92,18 @@ impl<'a> HostScriptExecutionDriver<'a> {
                 "Script frame requires the session's interpreter".into(),
             )
         })?;
+        let (frame, mut program) = self.script_program(engine);
+        engine.interpreter().advance_frame(frame, &mut program)
+    }
+
+    pub(super) fn script_program<'call>(
+        &'call mut self,
+        engine: &'call ScriptEngine,
+    ) -> (u32, ReceivingScriptProgram<'call, LegacyScriptProgram<'call>>) {
         let context = self.world.script_context();
-        engine.with_script_program(context, self, |runtime, frame, program| {
-            runtime.advance_frame(frame, program)
-        })
+        let frame = context.current_frame;
+        let fallback = engine.script_program_fallback(context);
+        (frame, ReceivingScriptProgram::new(engine.interpreter(), self, fallback))
     }
 
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
@@ -3539,11 +3548,9 @@ impl GameLogic {
         object: ObjectId,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let context = self.script_context();
         let mut driver = HostScriptExecutionDriver::with_effects(self, engine, ui.reborrow());
-        let result = engine.with_script_program(context, &mut driver, |runtime, frame, program| {
-            runtime.run_object_subroutine(name, object.0, frame, program)
-        });
+        let (frame, mut program) = driver.script_program(engine);
+        let result = engine.interpreter().run_object_subroutine(name, object.0, frame, &mut program);
         if let Err(error) = result {
             log::error!("attached object script failed: {error}");
         }

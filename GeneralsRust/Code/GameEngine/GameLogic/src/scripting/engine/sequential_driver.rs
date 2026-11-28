@@ -9,15 +9,12 @@ pub struct CoreSequentialActors<'a> {
     projected_object: Option<ScriptObjectStatus>,
 }
 
-impl<'engine> SequentialProgramDriver for ScriptProgramWorld<'engine, '_> {
-    type StandaloneActors = CoreSequentialActors<'engine>;
-
-    fn resolve_standalone_sequence_actors(
-        &self,
+impl<'engine> CoreSequentialActors<'engine> {
+    fn resolve(
+        engine: &'engine ScriptEngine,
         object_id: Option<u32>,
         team_id: Option<TeamID>,
-    ) -> Self::StandaloneActors {
-        let engine = self.engine;
+    ) -> Self {
         let team = team_id.and_then(|id| engine.standalone_team_by_id(id));
         let object = object_id.and_then(|id| engine.object_registry.get_object(id));
         let projected_object = if object.is_none() {
@@ -137,11 +134,10 @@ impl ScriptEngine {
     #[cfg(test)]
     fn evaluate_sequential_scripts_canonical_for_test(&self) -> GameLogicResult<()> {
         let mut driver = CanonicalScriptExecutionDriver;
-        let context = std::cell::RefCell::new(ScriptContext::at_frame(self.owning_logic_frame()));
-        let mut execution = ScriptExecution::new(&context, &mut driver);
-        let frame = execution.frame;
-        let mut program = ScriptProgramWorld::new(self, &mut execution);
-        self.runtime.advance_sequences(frame, &mut program)
+        let context = ScriptContext::at_frame(self.owning_logic_frame());
+        self.with_script_program(context, &mut driver, |runtime, frame, program| {
+            runtime.advance_sequences(frame, program)
+        })
     }
 
     #[cfg(test)]

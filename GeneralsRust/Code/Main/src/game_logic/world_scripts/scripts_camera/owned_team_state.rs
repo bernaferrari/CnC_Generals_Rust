@@ -48,15 +48,19 @@ impl GameLogic {
             self.get_player(id)
                 .map(|player| player.map_side.map_player_name.clone())
         });
-        let context = self.script_context();
         let mut driver = super::script_execution_driver::HostScriptExecutionDriver::with_effects(
             self,
             engine,
             ui.reborrow(),
         );
-        engine.with_script_program(context, &mut driver, |runtime, frame, program| {
-            runtime.run_team_subroutine(name, Some(team_id), player_name.as_deref(), frame, program)
-        })?;
+        let (frame, mut program) = driver.script_program(engine);
+        engine.interpreter().run_team_subroutine(
+            name,
+            Some(team_id),
+            player_name.as_deref(),
+            frame,
+            &mut program,
+        )?;
         Ok(())
     }
 

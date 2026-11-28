@@ -32,7 +32,7 @@ pub use generals_sim::scripting::attack_priorities::{AttackPriorityInfo, MAX_ATT
 use generals_sim::scripting::context::ScriptContext;
 pub use generals_sim::scripting::continuation::ScriptContinuation as ScriptEngineXferTail;
 use generals_sim::scripting::continuation::{difficulty_from_wire, difficulty_to_wire};
-use generals_sim::scripting::frame::{ScriptFade, ScriptFrame, ScriptFrameDriver};
+use generals_sim::scripting::frame::{ScriptFade, ScriptFrame};
 pub use generals_sim::scripting::frame::BreezeInfo;
 use generals_sim::scripting::events::{PlayerEventKind, ScriptEvents, TimedMediaKind};
 pub use generals_sim::scripting::frame::TFade;
@@ -41,9 +41,7 @@ pub use generals_sim::scripting::map_reveals::{NamedReveal, NamedRevealOperation
 use generals_sim::scripting::program_execution::{
     self, ScriptDifficulty, ScriptProgramDriver,
 };
-use generals_sim::scripting::sequential_scripts::{
-    SequentialProgramDriver, StandaloneSequentialActors,
-};
+use generals_sim::scripting::sequential_scripts::StandaloneSequentialActors;
 #[cfg(test)]
 use generals_sim::scripting::sequential_scripts::is_sequential_only_action;
 pub use generals_sim::scripting::sequential_scripts::{SequentialScript, SequentialScriptSnapshot};

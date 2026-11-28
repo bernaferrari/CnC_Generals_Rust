@@ -46,25 +46,6 @@ impl ScriptExecutionDriver for CanonicalScriptExecutionDriver {
     }
 }
 
-struct ScriptExecution<'a> {
-    frame: u32,
-    context: &'a std::cell::RefCell<ScriptContext>,
-    driver: &'a mut dyn ScriptExecutionDriver,
-}
-
-impl<'a> ScriptExecution<'a> {
-    fn new(
-        context: &'a std::cell::RefCell<ScriptContext>,
-        driver: &'a mut dyn ScriptExecutionDriver,
-    ) -> Self {
-        Self {
-            frame: context.borrow().current_frame,
-            context,
-            driver,
-        }
-    }
-}
-
 /// C++ Scripts.h skirmish trigger names.
 pub(crate) use generals_sim::scripting::{
     ENEMY_INNER_PERIMETER, ENEMY_OUTER_PERIMETER, INNER_PERIMETER, MY_INNER_PERIMETER,

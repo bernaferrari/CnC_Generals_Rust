@@ -29,15 +29,10 @@ impl ScriptEngine {
     pub fn initialize_named_cache_on_first_update(&self, driver: &mut dyn ScriptExecutionDriver) {
         let first_update = self.runtime.frame_mut().take_first_update();
         if first_update {
-            self.initialize_named_cache(driver);
+            generals_sim::scripting::receiving_program::initialize_named_cache(driver, || {
+                self.create_named_cache();
+            });
         }
-    }
-
-    fn initialize_named_cache(&self, driver: &mut dyn ScriptExecutionDriver) {
-        if driver.initialize_named_cache().is_none() {
-            self.create_named_cache();
-        }
-        log::info!("ScriptEngine first update: named cache populated");
     }
 
     /// Populate the NamedObjectTracker from currently registered objects.
@@ -67,74 +62,5 @@ impl ScriptEngine {
         // objects here both changes cache timing and re-enters initializing
         // objects; createNamedCache belongs to the first script update.
         self.set_frame_object_count_changed(self.owning_logic_frame());
-    }
-}
-
-impl ScriptFrameDriver for ScriptProgramWorld<'_, '_> {
-    fn create_named_cache(&mut self) {
-        self.engine.initialize_named_cache(self.execution.driver);
-    }
-
-    fn destroy_win_lose_window(&mut self) -> GameLogicResult<()> {
-        self.engine
-            .destroy_recorded_window_with_driver(self.execution.driver)?;
-        self.execution.driver.after_action()
-    }
-
-    fn queue_clear_game_data(&mut self) {
-        use game_engine::common::message_stream::GameMessageType;
-        log::info!("End game timer expired, appending MSG_CLEAR_GAME_DATA");
-        if self.execution.driver.enqueue_clear_game_data().is_none()
-            && let Ok(mut stream) = self.engine.common.application.message_stream.write()
-        {
-            stream.append_message(GameMessageType::ClearGameData);
-        }
-    }
-
-    fn side_player(&mut self, side: usize) -> Option<String> {
-        match self.execution.driver.side_script_current_player(side) {
-            ScriptOwnerQuery::Present(player) => player,
-            ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self
-                .standalone_player_names
-                .get_or_insert_with(|| self.engine.standalone_side_player_names())
-                .get(side)
-                .cloned()
-                .flatten(),
-        }
-    }
-
-    fn update_teams(&mut self, interpreter: &ScriptInterpreter) -> GameLogicResult<()> {
-        if let Some(result) = self.execution.driver.update_team_states(interpreter) {
-            return result;
-        }
-        let query = self.engine.host_query();
-        if let Some(world) = query.world() {
-            // The standalone factory still has generic-script callbacks that
-            // read its local compatibility scope when the guard is released.
-            self.engine.with_active(|| {
-                crate::system::engine_stores::with_world_services(world, || {
-                    if let Ok(mut factory) = self.engine.team_factory.lock() {
-                        factory.update(&query);
-                    }
-                });
-                crate::team::dispatch_pending_team_script_events(
-                    world,
-                    self.engine,
-                    self.execution.frame,
-                );
-            });
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "script_profiling")]
-    fn frame_completed(&mut self) {
-        let elapsed = self.started_at.elapsed().as_secs_f64();
-        let mut inner = self.engine.lock_inner_mut();
-        inner.stats.cur_update_time = elapsed;
-        inner.stats.total_update_time += elapsed;
-        inner.stats.num_frames += 1.0;
-        inner.stats.max_update_time = inner.stats.max_update_time.max(elapsed);
     }
 }

@@ -1,274 +1,201 @@
-// Bind the script interpreter to the world receiving its queries and effects.
+// Standalone callbacks for simulation script execution.
 
 use crate::scripting::executor::{
     ScriptActionDispatcher, ScriptActionResult, ScriptConditionEvaluator, ScriptError,
 };
 use game_engine::common::system::kind_of::KindOfMask;
-use generals_sim::scripting::media_conditions::ScriptMediaQueries;
 use generals_sim::scripting::object_actions::ObjectAction;
 use generals_sim::scripting::player_actions::PlayerAction;
-use generals_sim::scripting::player_area_supply_conditions::ScriptAreaSupplyQueries;
-use generals_sim::scripting::player_census_conditions::ScriptCensusQueries;
-use generals_sim::scripting::player_event_conditions::ScriptPlayerEventQueries;
 use generals_sim::scripting::program_execution::ScriptConditionQueries;
-use generals_sim::scripting::world::HostScriptPlayerCensus;
+use generals_sim::scripting::receiving_program::{
+    ReceivingScriptProgram, ScriptConditionFallback, ScriptDriverQueries, ScriptProgramFallback,
+};
 
-/// Core adapter for observations and effects that still use the legacy executor.
-pub struct ScriptProgramWorld<'engine, 'context> {
+pub type ScriptProgramWorld<'a> = ReceivingScriptProgram<'a, LegacyScriptProgram<'a>>;
+
+pub struct LegacyScriptProgram<'engine> {
     engine: &'engine ScriptEngine,
-    execution: &'engine mut ScriptExecution<'context>,
-    dispatcher: ScriptActionDispatcher<'engine>,
-    evaluator: ScriptConditionEvaluator<'engine>,
+    context: std::cell::RefCell<ScriptContext>,
+    side_players: Option<Vec<Option<String>>>,
     #[cfg(feature = "script_profiling")]
     started_at: Instant,
-    standalone_player_names: Option<Vec<Option<String>>>,
 }
 
-impl<'engine, 'context> ScriptProgramWorld<'engine, 'context> {
-    fn new(
-        engine: &'engine ScriptEngine,
-        execution: &'engine mut ScriptExecution<'context>,
-    ) -> Self {
-        Self {
-            engine,
-            dispatcher: ScriptActionDispatcher::new(engine, execution.context),
-            evaluator: ScriptConditionEvaluator::new(engine, execution.context),
-            execution,
-            #[cfg(feature = "script_profiling")]
-            started_at: Instant::now(),
-            standalone_player_names: None,
-        }
-    }
-}
+impl<'engine> ScriptProgramFallback for LegacyScriptProgram<'engine> {
+    type SequentialActors = CoreSequentialActors<'engine>;
 
-impl ScriptProgramDriver for ScriptProgramWorld<'_, '_> {
-    fn difficulty(&self) -> ScriptDifficulty {
-        let current_player = self.engine.get_current_player_name();
-        current_player
-            .as_deref()
-            .and_then(|name| match self.execution.driver.current_player_ai_difficulty(name) {
-                ScriptOwnerQuery::Present(difficulty) => Some(difficulty),
-                ScriptOwnerQuery::Missing => None,
-                ScriptOwnerQuery::Unavailable => {
-                    self.engine.standalone_player_difficulty(name).map(|difficulty| {
-                        use generals_sim::scripting::frame::AIDifficulty;
-                        ScriptDifficulty::from(AIDifficulty::from(difficulty))
-                    })
-                }
-            })
-            .unwrap_or_else(|| ScriptDifficulty::from(self.engine.interpreter().frame().difficulty))
+    fn condition_fallback(&self) -> &dyn ScriptConditionFallback {
+        self.engine
     }
 
-    fn condition_team_after(&self, name: &str, after: Option<TeamID>) -> Option<TeamID> {
-        match self.execution.driver.condition_team_after(name, after) {
-            ScriptOwnerQuery::Present(id) => id,
-            ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self
-                .engine
-                .team_factory
-                .lock()
-                .ok()
-                .and_then(|factory| factory.condition_team_after(name, after)),
-        }
-    }
-
-    fn condition_queries(&mut self) -> impl ScriptConditionQueries + '_ {
-        self.engine.condition_queries(self.execution.driver)
-    }
-
-    fn evaluate_world_condition(&mut self, condition: &mut Condition) -> GameLogicResult<bool> {
+    fn evaluate_world_condition(
+        &self,
+        condition: &mut Condition,
+        world: &mut dyn ScriptExecutionDriver,
+    ) -> GameLogicResult<bool> {
         self.engine
             .with_active(|| {
-                self.evaluator
-                    .evaluate_world_condition_truth_with_driver(condition, self.execution.driver)
+                ScriptConditionEvaluator::new(self.engine, &self.context)
+                    .evaluate_world_condition_truth_with_driver(condition, world)
             })
             .map_err(|e| GameLogicError::Configuration(format!("Script condition error: {e}")))
     }
 
-    fn execute_world_action(&mut self, action: &ScriptAction) -> GameLogicResult<ScriptActionResult> {
+    fn execute_world_action(
+        &self,
+        action: &ScriptAction,
+        world: &mut dyn ScriptExecutionDriver,
+    ) -> GameLogicResult<ScriptActionResult> {
         self.engine
             .with_active(|| {
-                self.dispatcher
-                    .execute_legacy_action_with_driver(action, self.execution.driver)
+                ScriptActionDispatcher::new(self.engine, &self.context)
+                    .execute_legacy_action_with_driver(action, world)
             })
             .map_err(|e| GameLogicError::Configuration(format!("Script action error: {e}")))
     }
 
-    fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
-        self.execution.driver
-    }
-
-    fn execute_standalone_player_action(
-        &mut self,
+    fn execute_player_action(
+        &self,
         action: PlayerAction<'_>,
+        world: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         self.engine.with_active(|| {
-            self.dispatcher
-                .execute_standalone_player_action(action, self.execution.driver)
+            ScriptActionDispatcher::new(self.engine, &self.context)
+                .execute_standalone_player_action(action, world)
         })
     }
 
-    fn execute_standalone_object_action(&mut self, action: ObjectAction<'_>) -> ScriptActionResult {
+    fn execute_object_action(&self, action: ObjectAction<'_>) -> ScriptActionResult {
+        self.engine.with_active(|| {
+            ScriptActionDispatcher::new(self.engine, &self.context)
+                .execute_standalone_object_action(action)
+        })
+    }
+
+    fn player_difficulty(&self, name: &str) -> Option<ScriptDifficulty> {
+        use generals_sim::scripting::frame::AIDifficulty;
         self.engine
-            .with_active(|| self.dispatcher.execute_standalone_object_action(action))
+            .standalone_player_difficulty(name)
+            .map(|difficulty| ScriptDifficulty::from(AIDifficulty::from(difficulty)))
     }
 
-    fn timer_random_int(&self, low: i32, high: i32) -> i32 {
-        script_timer_random_int(self.execution.driver, low, high)
+    fn condition_team_after(&self, name: &str, after: Option<u32>) -> Option<u32> {
+        self.engine
+            .team_factory
+            .lock()
+            .ok()
+            .and_then(|factory| factory.condition_team_after(name, after))
     }
 
-    fn timer_random_real(&self, low: f32, high: f32) -> f32 {
-        script_timer_random_real(self.execution.driver, low, high)
+    fn resolve_sequence_actors(
+        &self,
+        object: Option<u32>,
+        team: Option<u32>,
+    ) -> Self::SequentialActors {
+        CoreSequentialActors::resolve(self.engine, object, team)
     }
 
-    fn script_activation_changed(&self, name: &str, active: bool) {
-        self.engine.notify_script_activation(name, active);
+    fn random_int(&self, low: i32, high: i32) -> i32 {
+        game_engine::common::random_value::get_game_logic_random_value(low, high)
+    }
+
+    fn random_real(&self, low: f32, high: f32) -> f32 {
+        game_engine::common::random_value::get_game_logic_random_value_real(low, high)
     }
 
     fn priority_template_name(&self, name: &str) -> Option<String> {
-        script_priority_template_name(self.execution.driver, name)
+        legacy_priority_template_name(name)
     }
 
     fn priority_templates_with_kind(&self, kind: KindOfMask) -> Option<Vec<String>> {
-        script_priority_templates_with_kind(self.execution.driver, kind)
+        legacy_priority_template_names_of_kind(kind)
     }
 
-    fn after_action(&mut self) -> GameLogicResult<()> {
-        self.execution.driver.after_action()
+    fn create_named_cache(&self) {
+        self.engine.create_named_cache();
+    }
+
+    fn destroy_win_lose_window(&self) -> GameLogicResult<()> {
+        self.engine.destroy_standalone_win_lose_window()
+    }
+
+    fn queue_clear_game_data(&self) {
+        use game_engine::common::message_stream::GameMessageType;
+        if let Ok(mut stream) = self.engine.common.application.message_stream.write() {
+            stream.append_message(GameMessageType::ClearGameData);
+        }
+    }
+
+    fn side_player(&mut self, side: usize) -> Option<String> {
+        self.side_players
+            .get_or_insert_with(|| self.engine.standalone_side_player_names())
+            .get(side)
+            .cloned()
+            .flatten()
+    }
+
+    fn update_teams(&self) -> GameLogicResult<()> {
+        let query = self.engine.host_query();
+        if let Some(world) = query.world() {
+            // The standalone factory still dispatches callbacks in its scope.
+            let frame = self.context.borrow().current_frame;
+            self.engine.with_active(|| {
+                crate::system::engine_stores::with_world_services(world, || {
+                    if let Ok(mut factory) = self.engine.team_factory.lock() {
+                        factory.update(&query);
+                    }
+                });
+                crate::team::dispatch_pending_team_script_events(world, self.engine, frame);
+            });
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "script_profiling")]
+    fn frame_completed(&self) {
+        let elapsed = self.started_at.elapsed().as_secs_f64();
+        let mut inner = self.engine.lock_inner_mut();
+        inner.stats.cur_update_time = elapsed;
+        inner.stats.total_update_time += elapsed;
+        inner.stats.num_frames += 1.0;
+        inner.stats.max_update_time = inner.stats.max_update_time.max(elapsed);
     }
 }
 
-struct ScriptWorldConditions<'a> {
-    engine: &'a ScriptEngine,
-    driver: &'a mut dyn ScriptExecutionDriver,
-}
-
-impl ScriptConditionQueries for ScriptWorldConditions<'_> {
-    fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
-        self.driver
-    }
-
+impl ScriptConditionFallback for ScriptEngine {
     fn can_observe_transport(&self) -> bool {
-        // Preserve the legacy evaluator's error for an exclusive observation
-        // requested during an existing ScriptEngineInner loan.
-        self.engine.inner.try_borrow_mut().is_ok()
+        // The standalone evaluator admits the observation only outside an
+        // existing ScriptEngineInner loan.
+        self.inner.try_borrow_mut().is_ok()
     }
-}
 
-impl ScriptMediaQueries for ScriptWorldConditions<'_> {
     fn audio_duration_ms(&self, name: &str) -> f32 {
-        self.driver
-            .script_audio_duration_ms(name)
-            .unwrap_or_else(|| self.engine.standalone_audio_duration_ms(name))
+        self.standalone_audio_duration_ms(name)
     }
 
-    fn music_track_completed(&mut self, name: &str, times: i32) -> Result<bool, ScriptError> {
-        if let Some(result) = self.driver.music_track_completed(name, times) {
-            return result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()));
-        }
-        if let Some(Some(finished)) = self.engine.with_execution_read(|engine| {
-            engine
-                .action_handler()
-                .map(|handler| engine.with_active(|| handler.has_music_track_completed(name, times)))
+    fn music_track_completed(&self, name: &str, times: i32) -> bool {
+        if let Some(Some(finished)) = self.with_execution_read(|engine| {
+            engine.action_handler().map(|handler| {
+                engine.with_active(|| handler.has_music_track_completed(name, times))
+            })
         }) {
-            return Ok(finished);
+            return finished;
         }
-        Ok(self.engine.owning_world_services().is_some_and(|world| {
-            TheAudio::of(&world).has_music_track_completed(name, times)
-        }))
+        self.owning_world_services()
+            .is_some_and(|world| TheAudio::of(&world).has_music_track_completed(name, times))
     }
 }
 
-impl ScriptPlayerEventQueries for ScriptWorldConditions<'_> {
-    fn player_slot(
-        &mut self,
-        player: &str,
-        mask: u32,
-        current_player: Option<&str>,
-    ) -> ScriptOwnerQuery<usize> {
-        self.driver.script_event_player_slot(player, mask, current_player)
-    }
-
-    fn named_source(&self, unit: &str, this_object: Option<u32>) -> Option<u32> {
-        match self.driver.named_object_id(unit, this_object) {
-            ScriptOwnerQuery::Present(id) => Some(id),
-            ScriptOwnerQuery::Missing | ScriptOwnerQuery::Unavailable => None,
-        }
-    }
-
-    fn science_source(
-        &mut self,
-        player: &str,
-        mask: u32,
-        science: &str,
-        current_player: Option<&str>,
-    ) -> ScriptOwnerQuery<(usize, Option<ScienceType>)> {
-        self.driver.player_acquired_science_source(player, mask, science, current_player)
-    }
-}
-
-impl ScriptCensusQueries for ScriptWorldConditions<'_> {
-    fn census(
-        &mut self, player: &str, mask: u32, current: Option<&str>, scope: ScriptPlayerCensusScope,
-    ) -> ScriptOwnerQuery<(i32, HostScriptPlayerCensus)> {
-        self.driver.player_census(player, mask, current, scope)
-    }
-
-    fn count_changed_frame(&self) -> Option<u32> {
-        match self.driver.object_count_changed_frame() {
-            ScriptOwnerQuery::Present(frame) => Some(frame),
-            ScriptOwnerQuery::Missing | ScriptOwnerQuery::Unavailable => None,
-        }
-    }
-
-    fn template_exists(&self, name: &str) -> ScriptOwnerQuery<bool> {
-        self.driver.literal_template_exists(name)
-    }
-
-    fn template_count(&self, player: i32, names: &[String], ignore_dead: bool) -> ScriptOwnerQuery<Option<i32>> {
-        self.driver.player_template_count(player, names, ignore_dead)
-    }
-
-    fn player_count_active(&self, player: i32) -> bool {
-        self.driver.player_count_active(player)
-    }
-
-    fn can_build_any(&mut self, player: &str, mask: u32, names: &[String], current: Option<&str>) -> ScriptOwnerQuery<(u32, bool)> {
-        self.driver.skirmish_player_can_build_any(player, mask, names, current)
-    }
-}
-
-impl ScriptAreaSupplyQueries for ScriptWorldConditions<'_> {
-    fn outside_preflight(
-        &mut self, player: &str, mask: u32, area: &str, current: Option<&str>,
-    ) -> ScriptOwnerQuery<(u32, bool)> {
-        self.driver.player_outside_area_preflight(player, mask, area, current)
-    }
-
-    fn area_value(
-        &mut self, player: &str, mask: u32, area: &str, current: Option<&str>, query: ScriptPlayerAreaQuery<'_>,
-    ) -> ScriptOwnerQuery<ScriptPlayerAreaCensus> {
-        self.driver.player_area_value(player, mask, area, current, query)
-    }
-
-    fn supply_source(
-        &mut self, player: &str, mask: u32, current: Option<&str>, query: ScriptSupplyQuery,
-    ) -> ScriptOwnerQuery<(u32, bool)> {
-        self.driver.player_supply_source(player, mask, current, query)
-    }
-}
-
-fn script_priority_template_name(
-    driver: &dyn ScriptExecutionDriver,
-    name: &str,
-) -> Option<String> {
+fn script_priority_template_name(driver: &dyn ScriptExecutionDriver, name: &str) -> Option<String> {
     match driver.literal_template_exists(name) {
         ScriptOwnerQuery::Present(true) => Some(name.to_owned()),
         ScriptOwnerQuery::Present(false) | ScriptOwnerQuery::Missing => None,
-        ScriptOwnerQuery::Unavailable => {
-            TheThingFactory::find_template(name).map(|template| template.get_name().to_string())
-        }
+        ScriptOwnerQuery::Unavailable => legacy_priority_template_name(name),
     }
+}
+
+fn legacy_priority_template_name(name: &str) -> Option<String> {
+    TheThingFactory::find_template(name).map(|template| template.get_name().to_string())
 }
 
 fn script_priority_templates_with_kind(
@@ -278,10 +205,12 @@ fn script_priority_templates_with_kind(
     match driver.priority_templates_with_kind(kind) {
         ScriptOwnerQuery::Present(names) => Some(names),
         ScriptOwnerQuery::Missing => None,
-        ScriptOwnerQuery::Unavailable => {
-            legacy_priority_template_names(|template| template.is_any_kind_of_bits(kind.bits()))
-        }
+        ScriptOwnerQuery::Unavailable => legacy_priority_template_names_of_kind(kind),
     }
+}
+
+fn legacy_priority_template_names_of_kind(kind: KindOfMask) -> Option<Vec<String>> {
+    legacy_priority_template_names(|template| template.is_any_kind_of_bits(kind.bits()))
 }
 
 fn legacy_priority_template_names(
@@ -326,25 +255,38 @@ pub(crate) fn script_timer_random_real(
 }
 
 impl ScriptEngine {
-    /// Lend the simulation interpreter and receiving program adapter to one
-    /// operation. Only retained compatibility callbacks install an active engine.
+    /// Bind the compatibility operations to one script invocation. Creating
+    /// the adapter does not publish an engine or borrow a legacy store.
+    pub fn script_program_fallback(&self, context: ScriptContext) -> LegacyScriptProgram<'_> {
+        LegacyScriptProgram {
+            engine: self,
+            context: std::cell::RefCell::new(context),
+            side_players: None,
+            #[cfg(feature = "script_profiling")]
+            started_at: Instant::now(),
+        }
+    }
+
     pub fn with_script_program<R>(
         &self,
         context: ScriptContext,
         driver: &mut dyn ScriptExecutionDriver,
-        execute: impl FnOnce(&ScriptInterpreter, u32, &mut ScriptProgramWorld<'_, '_>) -> R,
+        execute: impl FnOnce(&ScriptInterpreter, u32, &mut ScriptProgramWorld<'_>) -> R,
     ) -> R {
-        let context = std::cell::RefCell::new(context);
-        let mut execution = ScriptExecution::new(&context, driver);
-        let frame = execution.frame;
-        execute(&self.runtime, frame, &mut ScriptProgramWorld::new(self, &mut execution))
+        let frame = context.current_frame;
+        let mut program = ReceivingScriptProgram::new(
+            self.interpreter(),
+            driver,
+            self.script_program_fallback(context),
+        );
+        execute(self.interpreter(), frame, &mut program)
     }
 
     pub(crate) fn condition_queries<'a>(
         &'a self,
         driver: &'a mut dyn ScriptExecutionDriver,
     ) -> impl ScriptConditionQueries + 'a {
-        ScriptWorldConditions { engine: self, driver }
+        ScriptDriverQueries::new(driver, self)
     }
 
     pub(crate) fn execute_local_control_action(
@@ -362,7 +304,8 @@ impl ScriptEngine {
             Ok(ScriptActionResult::Success)
         } else {
             Err(ScriptError::ExecutionFailed(format!(
-                "Expected interpreter control, got {:?}", action.action_type,
+                "Expected interpreter control, got {:?}",
+                action.action_type,
             )))
         }
     }
@@ -388,7 +331,8 @@ impl ScriptEngine {
     }
 
     fn standalone_player_difficulty(&self, name: &str) -> Option<crate::player::GameDifficulty> {
-        let key = self.common
+        let key = self
+            .common
             .name_key_namespace
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -397,6 +341,11 @@ impl ScriptEngine {
             .read()
             .ok()
             .and_then(|list| list.find_player_by_name_key(key))
-            .and_then(|player| player.read().ok().map(|player| player.get_player_difficulty()))
+            .and_then(|player| {
+                player
+                    .read()
+                    .ok()
+                    .map(|player| player.get_player_difficulty())
+            })
     }
 }

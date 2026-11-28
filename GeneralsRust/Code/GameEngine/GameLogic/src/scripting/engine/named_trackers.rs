@@ -172,6 +172,10 @@ impl ScriptEngine {
         if let Some(result) = driver.destroy_win_lose_window() {
             return result;
         }
+        self.destroy_standalone_win_lose_window()
+    }
+
+    fn destroy_standalone_win_lose_window(&self) -> GameLogicResult<()> {
         if let Some(handler) = self.action_handler() {
             self.with_active(|| handler.destroy_win_lose_window())
         } else {
