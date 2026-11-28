@@ -4,10 +4,12 @@ use game_engine::common::random_value::SessionRandom;
 use game_engine::common::rts::science::ScienceType;
 use game_engine::common::game_common::Relationship;
 use gamelogic::scripting::ScriptSurfacesAllowed;
-use gamelogic::scripting::engine::{ScriptEngine, ScriptProgramWorld};
+use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::scripting::context::ScriptContext;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
+use generals_sim::scripting::interpreter::ScriptInterpreter;
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
+use generals_sim::scripting::receiving_program::ReceivingScriptProgram;
 use generals_sim::scripting::world::{
     ScriptAiPlayerRequest, ScriptAttacker, ScriptBridgeStatus, ScriptCameraRequest,
     ScriptCommandButton, ScriptConditionTeam, ScriptDamageSource, ScriptDisplayRequest, ScriptNamedCommand,
@@ -91,16 +93,24 @@ impl<'a> HostScriptExecutionDriver<'a> {
                 "Script frame requires the session's interpreter".into(),
             )
         })?;
-        engine.advance_bound_script_frame(self.world.script_context(), self)
+        self.with_script_program(engine, |runtime, frame, program| {
+            runtime.advance_frame(frame, program).map(|_| ())
+        })
     }
 
-    pub(super) fn script_program<'call>(
-        &'call mut self,
-        engine: &'call ScriptEngine,
-    ) -> (u32, ScriptProgramWorld<'call>) {
-        let context = self.world.script_context();
-        let frame = context.current_frame;
-        (frame, engine.bind_script_program(context, self))
+    pub(super) fn with_script_program<R>(
+        &mut self,
+        engine: &ScriptEngine,
+        execute: impl FnOnce(&ScriptInterpreter, u32, &mut ReceivingScriptProgram<'_>) -> R,
+    ) -> R {
+        if self.uses_receiving_script_bindings() {
+            let runtime = engine.interpreter();
+            let frame = self.world.frame;
+            let mut program = ReceivingScriptProgram::new(runtime, self);
+            execute(runtime, frame, &mut program)
+        } else {
+            engine.with_script_program(self.world.script_context(), self, execute)
+        }
     }
 
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
@@ -243,7 +253,7 @@ impl HostScriptExecutionDriver<'_> {
 
 impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn uses_receiving_script_bindings(&self) -> bool {
-        !self.uses_legacy_network_player_bindings()
+        !self.world.uses_legacy_script_bindings()
     }
 
     fn presentation_world(
@@ -1855,7 +1865,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         object_types: &[String],
         current_player: Option<&str>,
     ) -> ScriptOwnerQuery<(u32, bool)> {
-        if self.uses_legacy_network_player_bindings() {
+        if self.world.uses_legacy_script_bindings() {
             return ScriptOwnerQuery::Unavailable;
         }
         let Some(player) = self
@@ -2098,7 +2108,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         mask: u32,
         current_player: Option<&str>,
     ) -> ScriptOwnerQuery<usize> {
-        if self.uses_legacy_network_player_bindings() {
+        if self.world.uses_legacy_script_bindings() {
             return ScriptOwnerQuery::Unavailable;
         }
         // The installed offline script list and notifications use the host ID.
@@ -3018,7 +3028,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         context: Option<u32>,
     ) -> generals_sim::GameLogicResult<ScriptOwnerQuery<u32>> {
-        if self.uses_legacy_network_player_bindings() {
+        if self.world.uses_legacy_script_bindings() {
             return Ok(ScriptOwnerQuery::Unavailable);
         }
         Ok(match self.world.resolve_owned_script_team(name, calling, context)? {
@@ -3598,8 +3608,9 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let mut driver = HostScriptExecutionDriver::with_effects(self, engine, ui.reborrow());
-        let (frame, mut program) = driver.script_program(engine);
-        let result = engine.interpreter().run_object_subroutine(name, object.0, frame, &mut program);
+        let result = driver.with_script_program(engine, |runtime, frame, program| {
+            runtime.run_object_subroutine(name, object.0, frame, program)
+        });
         if let Err(error) = result {
             log::error!("attached object script failed: {error}");
         }
@@ -3664,11 +3675,11 @@ impl GameLogic {
         player_name: Option<&str>,
     ) -> bool {
         let mut driver = HostScriptExecutionDriver::with_interpreter(self, engine);
-        let (frame, mut program) = driver.script_program(engine);
-        engine
-            .interpreter()
-            .evaluate_call_conditions(script, None, player_name, frame, &mut program)
-            .unwrap_or(false)
+        driver.with_script_program(engine, |runtime, frame, program| {
+            runtime
+                .evaluate_call_conditions(script, None, player_name, frame, program)
+                .unwrap_or(false)
+        })
     }
 }
 
@@ -3679,10 +3690,11 @@ impl crate::game_logic::GameLogic {
         action: &generals_sim::scripting::program::ScriptAction,
     ) {
         self.with_owned_script_engine(|engine, world| {
-            let context = world.script_context();
             let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-            engine
-                .friend_execute_action_with_driver_checked(action, None, context, &mut driver)
+            driver
+                .with_script_program(engine, |_, frame, program| {
+                    program.execute_team_actions(action, None, frame)
+                })
                 .unwrap();
         })
         .unwrap();
@@ -3712,10 +3724,10 @@ impl GameLogic {
     pub(crate) fn initialize_receiving_named_cache_for_fixture(&mut self) {
         self.with_owned_script_engine(|engine, world| {
             let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-            let (_, mut program) = driver.script_program(engine);
-            engine
-                .interpreter()
-                .initialize_named_cache_on_first_update(&mut program)
+            driver
+                .with_script_program(engine, |runtime, _, program| {
+                    runtime.initialize_named_cache_on_first_update(program)
+                })
                 .expect("fixture supplies its named-object cache");
         })
         .expect("fixture owns its real interpreter");

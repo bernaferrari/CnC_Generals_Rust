@@ -18,9 +18,7 @@ use game_engine::common::system::kind_of::KindOfMask;
 
 /// Operations that still require the standalone engine after the receiving
 /// world declines them. The program calls these at the original callback slot.
-pub trait ScriptProgramFallback {
-    type SequentialActors: StandaloneSequentialActors;
-
+pub trait ScriptProgramFallback<'session> {
     fn condition_fallback(&self) -> &dyn ScriptConditionFallback;
     fn evaluate_world_condition(
         &self,
@@ -45,7 +43,7 @@ pub trait ScriptProgramFallback {
         &self,
         object: Option<u32>,
         team: Option<u32>,
-    ) -> Self::SequentialActors;
+    ) -> Box<dyn StandaloneSequentialActors + 'session>;
     fn random_int(&self, low: i32, high: i32) -> i32;
     fn random_real(&self, low: f32, high: f32) -> f32;
     fn priority_template_name(&self, name: &str) -> Option<String>;
@@ -57,29 +55,37 @@ pub trait ScriptProgramFallback {
     fn update_teams(&self) -> GameLogicResult<()>;
 }
 
-pub struct ReceivingScriptProgram<'a, F> {
+pub struct ReceivingScriptProgram<'a> {
     interpreter: &'a ScriptInterpreter,
     world: &'a mut dyn ScriptExecutionDriver,
-    fallback: Option<F>,
+    fallback: Option<&'a mut dyn ScriptProgramFallback<'a>>,
 }
 
-impl<'a, F> ReceivingScriptProgram<'a, F> {
-    /// Bind the compatibility adapter only for callers that use its stores.
+impl<'a> ReceivingScriptProgram<'a> {
+    /// Bind execution to a world that supplies all authored observations and effects.
     pub fn new(
         interpreter: &'a ScriptInterpreter,
         world: &'a mut dyn ScriptExecutionDriver,
-        fallback: impl FnOnce() -> F,
     ) -> Self {
-        let fallback = (!world.uses_receiving_script_bindings()).then(fallback);
         Self {
             interpreter,
             world,
-            fallback,
+            fallback: None,
         }
     }
-}
 
-impl<F: ScriptProgramFallback> ReceivingScriptProgram<'_, F> {
+    pub fn with_fallback(
+        interpreter: &'a ScriptInterpreter,
+        world: &'a mut dyn ScriptExecutionDriver,
+        fallback: &'a mut dyn ScriptProgramFallback<'a>,
+    ) -> Self {
+        Self {
+            interpreter,
+            world,
+            fallback: Some(fallback),
+        }
+    }
+
     /// C++ ScriptEngine::friend_executeAction. Resolve the controller at the
     /// action boundary, since the condition can change it before this call.
     pub fn execute_team_actions(
@@ -100,7 +106,7 @@ impl<F: ScriptProgramFallback> ReceivingScriptProgram<'_, F> {
     }
 }
 
-impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_, F> {
+impl ScriptProgramDriver for ReceivingScriptProgram<'_> {
     fn difficulty(&self) -> ScriptDifficulty {
         self.interpreter
             .current_player()
@@ -126,8 +132,8 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
     fn condition_queries(&mut self) -> impl ScriptConditionQueries + '_ {
         let fallback = self
             .fallback
-            .as_ref()
-            .map(ScriptProgramFallback::condition_fallback);
+            .as_deref()
+            .map(|fallback| fallback.condition_fallback());
         ScriptDriverQueries::new(self.world, fallback)
     }
 
@@ -235,8 +241,8 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
     }
 }
 
-impl<F: ScriptProgramFallback> SequentialProgramDriver for ReceivingScriptProgram<'_, F> {
-    type StandaloneActors = F::SequentialActors;
+impl<'a> SequentialProgramDriver for ReceivingScriptProgram<'a> {
+    type StandaloneActors = Box<dyn StandaloneSequentialActors + 'a>;
 
     fn resolve_standalone_sequence_actors(
         &self,
@@ -249,7 +255,7 @@ impl<F: ScriptProgramFallback> SequentialProgramDriver for ReceivingScriptProgra
     }
 }
 
-impl<F: ScriptProgramFallback> ScriptFrameDriver for ReceivingScriptProgram<'_, F> {
+impl ScriptFrameDriver for ReceivingScriptProgram<'_> {
     fn create_named_cache(&mut self) -> GameLogicResult<()> {
         if self.world.initialize_named_cache().is_none() {
             self.fallback

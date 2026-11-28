@@ -21,13 +21,9 @@ impl GameLogic {
             engine,
             ui.reborrow(),
         );
-        let (frame, mut program) = driver.script_program(engine);
-        engine.interpreter().run_generic_team_scripts(
-            player_id,
-            frame,
-            &team_factory,
-            &mut program,
-        )
+        driver.with_script_program(engine, |runtime, frame, program| {
+            runtime.run_generic_team_scripts(player_id, frame, &team_factory, program)
+        })
     }
 
     /// Run a Team script with this session's interpreter and calling context
@@ -49,14 +45,9 @@ impl GameLogic {
             engine,
             ui.reborrow(),
         );
-        let (frame, mut program) = driver.script_program(engine);
-        engine.interpreter().run_team_subroutine(
-            name,
-            Some(team_id),
-            player_name.as_deref(),
-            frame,
-            &mut program,
-        )?;
+        driver.with_script_program(engine, |runtime, frame, program| {
+            runtime.run_team_subroutine(name, Some(team_id), player_name.as_deref(), frame, program)
+        })?;
         Ok(())
     }
 

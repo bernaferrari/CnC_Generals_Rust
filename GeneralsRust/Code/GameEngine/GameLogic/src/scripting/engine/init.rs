@@ -168,8 +168,6 @@ impl ScriptEngine {
             control_bar_bridge: Arc::clone(services.control_bar_bridge()),
             control_bar_ui_hooks: Arc::clone(services.control_bar_ui_hooks()),
             runtime: ScriptInterpreter::new(Self::MAX_PLAYER_COUNT, names),
-            #[cfg(feature = "script_profiling")]
-            stats: std::cell::RefCell::new(ScriptStats::default()),
         })
     }
 
@@ -499,10 +497,6 @@ impl ScriptEngine {
     /// Reset the script engine
     pub fn reset(&mut self) {
         self.runtime.reset();
-        #[cfg(feature = "script_profiling")]
-        {
-            *self.stats.get_mut() = ScriptStats::default();
-        }
     }
 
     /// C++ `ScriptEngine::newMap` (`ScriptEngine.cpp:5409-5473`).

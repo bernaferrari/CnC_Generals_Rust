@@ -8,13 +8,6 @@ impl HostScriptExecutionDriver<'_> {
         &player.map_side.map_player_name
     }
 
-    pub(super) fn uses_legacy_network_player_bindings(&self) -> bool {
-        matches!(
-            self.world.game_mode,
-            GameMode::Multiplayer | GameMode::Lan | GameMode::Internet | GameMode::Replay
-        )
-    }
-
     pub(in super::super) fn script_player_id(
         &self,
         token: &str,
@@ -101,6 +94,13 @@ impl HostScriptExecutionDriver<'_> {
 }
 
 impl GameLogic {
+    pub(in crate::game_logic) fn uses_legacy_script_bindings(&self) -> bool {
+        matches!(
+            self.game_mode,
+            GameMode::Multiplayer | GameMode::Lan | GameMode::Internet | GameMode::Replay
+        )
+    }
+
     pub(in super::super) fn owned_skirmish_script_enemy(&mut self, current: u32) -> Option<u32> {
         self.query_owned_ai_enemy(current)
             .filter(|&enemy| self.get_player(enemy).is_some())

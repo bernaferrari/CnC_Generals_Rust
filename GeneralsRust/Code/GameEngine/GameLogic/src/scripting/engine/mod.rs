@@ -32,7 +32,7 @@ use generals_sim::scripting::context::ScriptContext;
 pub use generals_sim::scripting::continuation::ScriptContinuation as ScriptEngineXferTail;
 use generals_sim::scripting::continuation::{difficulty_from_wire, difficulty_to_wire};
 use generals_sim::scripting::frame::{ScriptFade, ScriptFrame};
-pub use generals_sim::scripting::frame::BreezeInfo;
+pub use generals_sim::scripting::frame::{BreezeInfo, ScriptStats};
 use generals_sim::scripting::events::{PlayerEventKind, ScriptEvents, TimedMediaKind};
 pub use generals_sim::scripting::frame::TFade;
 use generals_sim::scripting::presentation::ScriptActionHandler;
@@ -52,8 +52,6 @@ pub use generals_sim::scripting::variables::{
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
-#[cfg(feature = "script_profiling")]
-use std::time::Instant;
 
 /// Wave 348: host-only path has no dual-world factory objects.
 #[inline]

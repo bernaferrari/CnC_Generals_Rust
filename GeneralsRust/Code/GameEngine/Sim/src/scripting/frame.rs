@@ -10,6 +10,14 @@ use crate::{GameLogicResult, time::LOGIC_HZ};
 pub use generals_game_domain::AIDifficulty;
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScriptStats {
+    pub num_frames: f64,
+    pub total_update_time: f64,
+    pub max_update_time: f64,
+    pub cur_update_time: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TFade {
     None = 0,
@@ -273,6 +281,8 @@ impl ScriptInterpreter {
         frame: u32,
         driver: &mut impl ScriptFrameDriver,
     ) -> GameLogicResult<bool> {
+        #[cfg(feature = "script_profiling")]
+        let started_at = std::time::Instant::now();
         self.observe_object_count_changed_frame(driver.receiving_world());
         self.initialize_named_cache_on_first_update(driver)?;
         if self.frame_mut().mission_timers.tick_close_window() {
@@ -299,6 +309,15 @@ impl ScriptInterpreter {
         driver.update_teams(self)?;
         self.frame_mut().ui_interactions.clear();
         self.advance_sequences(frame, driver)?;
+        #[cfg(feature = "script_profiling")]
+        {
+            let elapsed = started_at.elapsed().as_secs_f64();
+            let mut stats = self.stats.borrow_mut();
+            stats.cur_update_time = elapsed;
+            stats.total_update_time += elapsed;
+            stats.num_frames += 1.0;
+            stats.max_update_time = stats.max_update_time.max(elapsed);
+        }
         Ok(true)
     }
 }

@@ -55,11 +55,12 @@ impl CnCGameEngine {
             &mut |player, position| logic.receiving_audio_cell_shroud_clear(player, position),
             |name| audio_owner.and_then(|owner| owner.receiving_audio_event_info(name)),
         );
-        if let (Some(event), Some(audio)) = (
+        if let (Some(mut event), Some(audio)) = (
             admitted,
             self.subsystem_manager
                 .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>(),
         ) {
+            logic.bind_receiving_audio_object(&mut event);
             audio.queue_admitted_event(event);
         }
     }

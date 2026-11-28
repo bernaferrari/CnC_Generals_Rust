@@ -769,7 +769,7 @@ impl AudioManagerSubsystem {
         // Wave 528: presentation FireSound loop stop is stop-only (no replay).
         let admitted = std::mem::take(&mut self.queued_events);
         for admitted in admitted {
-            let (event, locality) = admitted.into_parts();
+            let (event, locality, object) = admitted.into_parts();
             if event.stop {
                 self.stop_looping_audio(
                     event.object_id.map(|id| id.0),
@@ -820,7 +820,7 @@ impl AudioManagerSubsystem {
                                 &self.audio_instance,
                                 event.event_type.as_str(),
                                 position,
-                                event.object_id.map(|id| id.0),
+                                object.as_ref(),
                                 event.player_index,
                                 &locality,
                                 event
@@ -2717,6 +2717,65 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].object_id, Some(crate::game_logic::ObjectId(41)));
         assert_eq!(requests[0].event_type, "AuthoredWorldA");
+    }
+
+    #[test]
+    fn queued_object_audio_uses_receiving_birth_at_the_device() {
+        use crate::game_logic::{AudioEventRequest, GameLogic, Team, ThingTemplate};
+        use game_engine::common::audio::{AudioEventInfo, AudioManager, AudioType};
+        use std::sync::{Arc, Mutex};
+
+        let scene = |x| {
+            let mut world = GameLogic::new();
+            let mut template = ThingTemplate::new("QueuedSoundActor");
+            template.set_health(100.0);
+            world.templates.insert(template.name.clone(), template);
+            let id = world
+                .create_object("QueuedSoundActor", Team::USA, glam::Vec3::new(x, 0.0, 0.0))
+                .unwrap();
+            (world, id)
+        };
+        let (world, id) = scene(7.0);
+        let (peer, peer_id) = scene(11.0);
+        assert_eq!(id, peer_id);
+        let actual = &world.host_object(id).unwrap().visual_draw_identity_token;
+        let other = &peer.host_object(id).unwrap().visual_draw_identity_token;
+
+        let mut device = AudioManager::new();
+        device.init();
+        device.register_audio_event_info(AudioEventInfo {
+            audio_name: "QueuedObjectCue".into(),
+            sound_type: AudioType::SoundEffect,
+            volume: 1.0,
+            ..Default::default()
+        });
+        let device = Arc::new(Mutex::new(device));
+        let mut audio = AudioManagerSubsystem::new();
+        audio.bind_common_audio_device(Arc::clone(&device));
+
+        let mut request = AudioEventRequest::new("QueuedObjectCue").with_object(id);
+        request.script_audio_policy = Some(Default::default());
+        let mut request = crate::game_logic::audio_dispatch_impl::admit_audio_request(
+            request,
+            None,
+            &mut |_, _| true,
+        )
+        .unwrap();
+        peer.with_own_services(|| world.bind_receiving_audio_object(&mut request));
+        audio.queue_admitted_event(request);
+        audio.update_receiving_audio(None, &mut Default::default()).unwrap();
+        assert_eq!(audio.common_audio_handles.len(), 1);
+
+        let mut found = false;
+        let mut device = device.lock().unwrap();
+        device.refresh_receiving_object_audio_positions(&audio.common_audio_handles, |source, identity| {
+            assert_eq!(source, id.0);
+            assert_eq!(identity.as_ptr(), Arc::as_ptr(actual));
+            assert_ne!(identity.as_ptr(), Arc::as_ptr(other));
+            found = true;
+            Some((game_engine::common::audio::Coord3D { x: 17.0, y: 0.0, z: 0.0 }, -1))
+        });
+        assert!(found);
     }
 
     #[test]

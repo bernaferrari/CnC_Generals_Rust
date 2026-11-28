@@ -11,9 +11,7 @@ use generals_sim::scripting::receiving_program::{
     ReceivingScriptProgram, ScriptConditionFallback, ScriptDriverQueries, ScriptProgramFallback,
 };
 
-pub type ScriptProgramWorld<'a> = ReceivingScriptProgram<'a, LegacyScriptProgram<'a>>;
-
-pub struct LegacyScriptProgram<'engine> {
+struct LegacyScriptProgram<'engine> {
     engine: &'engine ScriptEngine,
     context: std::cell::RefCell<ScriptContext>,
     side_players: Option<Vec<Option<String>>>,
@@ -64,9 +62,7 @@ mod standalone_render_policy_tests {
     }
 }
 
-impl<'engine> ScriptProgramFallback for LegacyScriptProgram<'engine> {
-    type SequentialActors = CoreSequentialActors<'engine>;
-
+impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
     fn condition_fallback(&self) -> &dyn ScriptConditionFallback {
         self.engine
     }
@@ -138,8 +134,8 @@ impl<'engine> ScriptProgramFallback for LegacyScriptProgram<'engine> {
         &self,
         object: Option<u32>,
         team: Option<u32>,
-    ) -> Self::SequentialActors {
-        CoreSequentialActors::resolve(self.engine, object, team)
+    ) -> Box<dyn StandaloneSequentialActors + 'engine> {
+        Box::new(CoreSequentialActors::resolve(self.engine, object, team))
     }
 
     fn random_int(&self, low: i32, high: i32) -> i32 {
@@ -287,29 +283,25 @@ pub(crate) fn script_timer_random_real(
 }
 
 impl ScriptEngine {
-    /// Bind one script invocation to the supplied match. The program creates
-    /// standalone callbacks only when the match uses legacy bindings.
-    pub fn bind_script_program<'a>(
-        &'a self,
-        context: ScriptContext,
-        driver: &'a mut dyn ScriptExecutionDriver,
-    ) -> ScriptProgramWorld<'a> {
-        ReceivingScriptProgram::new(self.interpreter(), driver, || LegacyScriptProgram {
-            engine: self,
-            context: std::cell::RefCell::new(context),
-            side_players: None,
-        })
-    }
-
+    /// Supply standalone callbacks for the lifetime of one compatibility walk.
     pub fn with_script_program<R>(
         &self,
         context: ScriptContext,
         driver: &mut dyn ScriptExecutionDriver,
-        execute: impl FnOnce(&ScriptInterpreter, u32, &mut ScriptProgramWorld<'_>) -> R,
+        execute: impl FnOnce(&ScriptInterpreter, u32, &mut ReceivingScriptProgram<'_>) -> R,
     ) -> R {
         let frame = context.current_frame;
-        let mut program = self.bind_script_program(context, driver);
-        execute(self.interpreter(), frame, &mut program)
+        let runtime = self.interpreter();
+        if driver.uses_receiving_script_bindings() {
+            return execute(runtime, frame, &mut ReceivingScriptProgram::new(runtime, driver));
+        }
+        let mut fallback = LegacyScriptProgram {
+            engine: self,
+            context: std::cell::RefCell::new(context),
+            side_players: None,
+        };
+        let mut program = ReceivingScriptProgram::with_fallback(runtime, driver, &mut fallback);
+        execute(runtime, frame, &mut program)
     }
 
     pub(crate) fn condition_queries<'a>(

@@ -101,7 +101,7 @@ impl GameLogic {
             for name in names {
                 let mut event = event.clone();
                 event.event_type = name;
-                let Some(event) = crate::game_logic::audio_dispatch_impl::admit_audio_request(
+                let Some(mut event) = crate::game_logic::audio_dispatch_impl::admit_audio_request(
                     event,
                     locality.as_ref(),
                     &mut |player, position| {
@@ -110,6 +110,7 @@ impl GameLogic {
                 ) else {
                     continue;
                 };
+                self.bind_receiving_audio_object(&mut event);
                 if let Some(obj_id) = event.object_id {
                     if let Some(pos) = event.position {
                         log::trace!(
@@ -131,6 +132,20 @@ impl GameLogic {
             }
         }
         outgoing
+    }
+
+    pub(crate) fn bind_receiving_audio_object(
+        &self,
+        event: &mut crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest,
+    ) {
+        if !self.uses_legacy_script_bindings() && !event.stop {
+            // A source removed before admission uses the request's last pose.
+            // A surviving source follows its exact object birth in the audio phase.
+            event.bind_receiving_object(|id| {
+                let object = self.objects.get_registered(&ObjectId(id))?;
+                Some((Arc::clone(&object.visual_draw_identity_token), object.get_position()))
+            });
+        }
     }
 
     pub(crate) fn receiving_audio_locality(
@@ -280,7 +295,7 @@ impl GameLogic {
 
     /// Project this roster into its trigger owner without callbacks under the guard.
     /// C++ Object.cpp:2563–2635 preserves integer pose, skips and frame edges.
-    fn project_host_trigger_flags(&self) {
+    pub(super) fn reconcile_script_trigger_edges(&self) {
         let objects = self.host_objects();
         if objects.registered_is_empty() {
             return;
@@ -534,7 +549,7 @@ impl GameLogic {
     }
 
     fn inject_host_script_query_snapshot_bound(&self) {
-        self.project_host_trigger_flags();
+        self.reconcile_script_trigger_edges();
         let mut snap = self.build_host_script_query_snapshot();
         // Legacy snapshot geometry is projected from the same receiving
         // polygon owner; first name wins, like PolygonTriggerList lookup.

@@ -189,24 +189,21 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
     owner
         .with_owned_script_engine(|engine, world| {
             let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-            let (_, mut program) = driver.script_program(engine);
-            for (frame, wait) in [(1, 2), (2, 1), (3, 0)] {
-                engine
-                    .interpreter()
-                    .advance_sequences(frame, &mut program)
+            driver.with_script_program(engine, |runtime, _, program| {
+                for (frame, wait) in [(1, 2), (2, 1), (3, 0)] {
+                    runtime.advance_sequences(frame, program)
+                        .unwrap();
+                    assert!(engine.get_flag("CallerContinued").unwrap().value);
+                    assert!(engine.get_flag("TargetContinued").is_none());
+                    let heads = engine.snapshot_sequential_scripts();
+                    assert_eq!(heads.len(), 1);
+                    assert_eq!(heads[0].team_id, destination);
+                    assert_eq!(heads[0].frames_to_wait, wait);
+                }
+                runtime.advance_sequences(4, program)
                     .unwrap();
-                assert!(engine.get_flag("CallerContinued").unwrap().value);
-                assert!(engine.get_flag("TargetContinued").is_none());
-                let heads = engine.snapshot_sequential_scripts();
-                assert_eq!(heads.len(), 1);
-                assert_eq!(heads[0].team_id, destination);
-                assert_eq!(heads[0].frames_to_wait, wait);
-            }
-            engine
-                .interpreter()
-                .advance_sequences(4, &mut program)
-                .unwrap();
-            assert!(engine.get_flag("TargetContinued").unwrap().value);
+                assert!(engine.get_flag("TargetContinued").unwrap().value);
+            });
         })
         .unwrap();
     assert_eq!(

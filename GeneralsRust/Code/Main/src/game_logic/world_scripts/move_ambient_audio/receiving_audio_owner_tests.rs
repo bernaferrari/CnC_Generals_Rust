@@ -271,7 +271,7 @@ fn live_retry_uses_the_receiving_audio_observation_for_same_id_peers() {
         1,
         "the receiving peer retries its culled loop"
     );
-    let (event, _) = peer_events.into_iter().next().unwrap().into_parts();
+    let (event, _, _) = peer_events.into_iter().next().unwrap().into_parts();
     assert_eq!(event.event_type, "SharedReceivingLoop");
     assert_eq!(event.object_id, Some(id));
     assert!(event.is_looping);

@@ -934,7 +934,7 @@ impl PresentationFrame {
         let n = events.len();
         for mut event in events {
             event.script_audio_policy = Some(receiving_world.queued_audio_events.policy().clone());
-            let Some(event) = crate::game_logic::audio_dispatch_impl::admit_audio_request(
+            let Some(mut event) = crate::game_logic::audio_dispatch_impl::admit_audio_request(
                 event,
                 Some(&locality),
                 &mut |player, position| {
@@ -943,6 +943,7 @@ impl PresentationFrame {
             ) else {
                 continue;
             };
+            receiving_world.bind_receiving_audio_object(&mut event);
             if let Some(obj_id) = event.object_id {
                 if let Some(pos) = event.position {
                     log::trace!(

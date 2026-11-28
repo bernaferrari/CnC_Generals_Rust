@@ -2,7 +2,7 @@
 
 use super::interpreter::ScriptInterpreter;
 use super::program::Script;
-use super::receiving_program::{ReceivingScriptProgram, ScriptProgramFallback};
+use super::receiving_program::ReceivingScriptProgram;
 use crate::GameLogicResult;
 use game_engine::common::rts::team::MAX_GENERIC_SCRIPTS;
 use std::ops::DerefMut;
@@ -35,7 +35,7 @@ impl ScriptInterpreter {
         controller: u32,
         frame: u32,
         factory: &impl GenericTeamScripts,
-        program: &mut ReceivingScriptProgram<'_, impl ScriptProgramFallback>,
+        program: &mut ReceivingScriptProgram<'_>,
     ) -> GameLogicResult<()> {
         for prototype in factory.prototypes(controller) {
             // Open the instance list when this prototype is reached. An earlier

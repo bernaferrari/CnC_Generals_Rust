@@ -104,15 +104,6 @@ pub(crate) fn qualify_trigger_area_name(
     Some(area_name.to_string())
 }
 
-/// Script execution statistics
-#[derive(Debug, Clone, Default)]
-pub struct ScriptStats {
-    pub num_frames: f64,
-    pub total_update_time: f64,
-    pub max_update_time: f64,
-    pub cur_update_time: f64,
-}
-
 /// Legacy gameplay and Xfer adapter for the receiving scripting runtime.
 pub struct ScriptEngine {
     /// Roster of the world that constructed this engine, for Core rank actions.
@@ -136,8 +127,6 @@ pub struct ScriptEngine {
     control_bar_bridge: Arc<RwLock<Option<Arc<crate::control_bar::ControlBarBridge>>>>,
     control_bar_ui_hooks: Arc<Mutex<Option<Arc<dyn crate::control_bar::ControlBarUiHooks>>>>,
     runtime: ScriptInterpreter,
-    #[cfg(feature = "script_profiling")]
-    stats: std::cell::RefCell<ScriptStats>,
 }
 
 impl ScriptEngine {

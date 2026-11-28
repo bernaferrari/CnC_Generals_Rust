@@ -24,27 +24,14 @@ impl ScriptEngine {
         }
     }
 
-    /// Run a frame from a host that already provides its callback scope.
-    pub fn advance_bound_script_frame(
+    fn advance_bound_script_frame(
         &self,
         context: ScriptContext,
         driver: &mut dyn ScriptExecutionDriver,
     ) -> GameLogicResult<()> {
-        #[cfg(feature = "script_profiling")]
-        let started_at = Instant::now();
-        let _completed = self.with_script_program(context, driver, |runtime, frame, program| {
-            runtime.advance_frame(frame, program)
-        })?;
-        #[cfg(feature = "script_profiling")]
-        if _completed {
-            let elapsed = started_at.elapsed().as_secs_f64();
-            let mut stats = self.stats.borrow_mut();
-            stats.cur_update_time = elapsed;
-            stats.total_update_time += elapsed;
-            stats.num_frames += 1.0;
-            stats.max_update_time = stats.max_update_time.max(elapsed);
-        }
-        Ok(())
+        self.with_script_program(context, driver, |runtime, frame, program| {
+            runtime.advance_frame(frame, program).map(|_| ())
+        })
     }
 
     /// Populate the NamedObjectTracker from currently registered objects.

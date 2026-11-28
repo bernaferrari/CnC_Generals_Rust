@@ -41,6 +41,8 @@ impl<F: FnOnce()> Drop for RestoreOnDrop<F> {
 /// driver call, so synchronous subroutines and team callbacks can re-enter.
 pub struct ScriptInterpreter {
     templates: ScriptTemplateCatalog,
+    #[cfg(feature = "script_profiling")]
+    pub(super) stats: RefCell<super::frame::ScriptStats>,
     invocation: Invocation,
     frame: RefCell<ScriptFrame>,
     attack_priorities: RefCell<AttackPriorityTable>,
@@ -63,6 +65,8 @@ impl ScriptInterpreter {
         attack_priorities.ensure_default();
         Self {
             templates: ScriptTemplateCatalog::new(names),
+            #[cfg(feature = "script_profiling")]
+            stats: RefCell::default(),
             invocation: Invocation::default(),
             frame: RefCell::new(frame),
             attack_priorities: RefCell::new(attack_priorities),
@@ -103,6 +107,10 @@ impl ScriptInterpreter {
     }
 
     pub fn reset(&mut self) {
+        #[cfg(feature = "script_profiling")]
+        {
+            *self.stats.get_mut() = Default::default();
+        }
         self.events.clear();
         self.presentation.reset();
         self.current_track_name.get_mut().clear();
@@ -168,6 +176,11 @@ impl ScriptInterpreter {
 
     pub fn frame(&self) -> Ref<'_, ScriptFrame> {
         self.frame.borrow()
+    }
+
+    #[cfg(feature = "script_profiling")]
+    pub fn stats(&self) -> super::frame::ScriptStats {
+        *self.stats.borrow()
     }
 
     pub fn frame_mut(&self) -> RefMut<'_, ScriptFrame> {

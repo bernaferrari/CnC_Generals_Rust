@@ -582,7 +582,7 @@ impl ScriptEngine {
     /// Get statistics string
     #[cfg(feature = "script_profiling")]
     pub fn get_stats(&self) -> String {
-        let stats = self.stats.borrow();
+        let stats = self.runtime.stats();
         let avg_time = if stats.num_frames > 0.0 {
             stats.total_update_time / stats.num_frames
         } else {
@@ -802,7 +802,7 @@ impl ScriptEngine {
         #[cfg(feature = "script_profiling")]
         {
             let stats = self.get_stats();
-            let cur = self.stats.borrow().cur_update_time as f32;
+            let cur = self.runtime.stats().cur_update_time as f32;
             (stats, cur, 0.0, 0.0)
         }
         #[cfg(not(feature = "script_profiling"))]

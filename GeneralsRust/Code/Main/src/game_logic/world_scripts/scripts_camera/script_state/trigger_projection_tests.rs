@@ -171,9 +171,15 @@ fn trigger_projection_authored_update_keeps_same_id_owners_skip_and_two_frame_ed
             let (mut a, id, projectile, inert) = world(true);
             let (mut b, b_id, _, _) = world(false);
             assert_eq!(id, b_id);
+            let compatibility_a = gamelogic::scripting::HostScriptQuery::of(&a.world_services);
+            let compatibility_b = gamelogic::scripting::HostScriptQuery::of(&b.world_services);
+            assert!(!compatibility_a.host_script_query_has_any());
+            assert!(!compatibility_b.host_script_query_has_any());
             check_update(&mut a, "Scout", ConditionType::NamedEnteredArea, true);
             let saved_a = state(&a);
             check_update(&mut b, "Scout", ConditionType::NamedInsideArea, false);
+            assert!(!compatibility_a.host_script_query_has_any());
+            assert!(!compatibility_b.host_script_query_has_any());
             assert_eq!(state(&a), saved_a);
             check_update(&mut a, "Scout", ConditionType::NamedInsideArea, true);
             check_update(&mut a, "Peer", ConditionType::NamedEnteredArea, false);

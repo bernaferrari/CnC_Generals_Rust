@@ -493,8 +493,28 @@ pub struct LiveAudioPlayer {
 pub(crate) struct AdmittedAudioRequest {
     request: crate::game_logic::AudioEventRequest,
     locality: game_engine::common::audio::AudioSubmissionLocality,
+    object: Option<AdmittedAudioObject>,
 }
+
+#[derive(Debug, Clone)]
+pub(crate) struct AdmittedAudioObject {
+    pub(crate) id: u32,
+    pub(crate) receiving: Option<(std::sync::Arc<()>, glam::Vec3)>,
+}
+
 impl AdmittedAudioRequest {
+    pub(crate) fn bind_receiving_object(
+        &mut self,
+        lookup: impl FnOnce(u32) -> Option<(std::sync::Arc<()>, glam::Vec3)>,
+    ) {
+        self.object = self.object.take().and_then(|object| {
+            lookup(object.id).map(|receiving| AdmittedAudioObject {
+                id: object.id,
+                receiving: Some(receiving),
+            })
+        });
+    }
+
     pub(crate) fn refresh_script_bus(
         &mut self,
         volumes: game_engine::common::audio::script_policy::ScriptAudioVolumes,
@@ -512,8 +532,9 @@ impl AdmittedAudioRequest {
     ) -> (
         crate::game_logic::AudioEventRequest,
         game_engine::common::audio::AudioSubmissionLocality,
+        Option<AdmittedAudioObject>,
     ) {
-        (self.request, self.locality)
+        (self.request, self.locality, self.object)
     }
 }
 impl std::ops::Deref for AdmittedAudioRequest {
@@ -810,9 +831,17 @@ pub(crate) fn admit_audio_request_with_info_lookup(
         }
     }
     let captured = receiving_submission_locality(owner.unwrap_or(-1), locality);
+    let object = event
+        .object_id
+        .filter(|id| id.0 != 0)
+        .map(|id| AdmittedAudioObject {
+            id: id.0,
+            receiving: None,
+        });
     Some(AdmittedAudioRequest {
         request: event,
         locality: captured,
+        object,
     })
 }
 

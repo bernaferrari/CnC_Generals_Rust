@@ -208,7 +208,7 @@ pub(crate) fn play_admitted_sound_at(
     instance: &game_engine::common::audio::AudioInstance,
     event_name: &str,
     position_host_yup: Option<(f32, f32, f32)>,
-    object_id: Option<u32>,
+    object: Option<&crate::game_logic::audio_dispatch_impl::AdmittedAudioObject>,
     player_index: Option<i32>,
     locality: &game_engine::common::audio::AudioSubmissionLocality,
     policy: &game_engine::common::audio::script_policy::ScriptAudioPolicy,
@@ -220,8 +220,14 @@ pub(crate) fn play_admitted_sound_at(
     if let Some(player) = player_index {
         event.set_player_index(player);
     }
-    if let Some(id) = object_id.filter(|&id| id != 0) {
-        event.set_object_id(id);
+    if let Some(object) = object {
+        if let Some((identity, pose)) = &object.receiving {
+            let position =
+                game_engine::common::system::geometry::host_yup_to_cpp_zup(pose.x, pose.y, pose.z);
+            event.set_receiving_object_spatial_owner(object.id, identity, position);
+        } else {
+            event.set_object_id(object.id);
+        }
     } else if let Some((x, y, z)) = position_host_yup {
         let position = game_engine::common::system::geometry::host_yup_to_cpp_zup(x, y, z);
         event.set_position(&position);

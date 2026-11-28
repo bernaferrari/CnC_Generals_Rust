@@ -36,14 +36,15 @@ fn every_offline_action_uses_the_receiving_dispatcher_with_missing_subjects() {
             world
                 .with_owned_script_engine(|engine, world| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-                    let (frame, mut program) = driver.script_program(engine);
-                    // Dispatch directly so the sequential-only actions can check their
-                    // absent actor instead of being rejected by the ordinary list walk.
-                    if let Err(error) =
-                        dispatch_action(engine.interpreter(), &action, frame, &mut program)
-                    {
-                        rejected.push((kind, error.to_string()));
-                    }
+                    driver.with_script_program(engine, |runtime, frame, program| {
+                        // Dispatch directly so the sequential-only actions can check their
+                        // absent actor instead of being rejected by the ordinary list walk.
+                        if let Err(error) =
+                            dispatch_action(runtime, &action, frame, program)
+                        {
+                            rejected.push((kind, error.to_string()));
+                        }
+                    });
                 })
                 .unwrap();
         }

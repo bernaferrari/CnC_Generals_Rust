@@ -355,16 +355,14 @@ impl GameLogic {
         team_id: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        engine.friend_execute_action_with_driver_checked(
-            action,
-            team_id,
-            self.script_context(),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::with_effects(
-                self,
-                engine,
-                ui.reborrow(),
-            ),
-        )
+        let mut driver = super::script_execution_driver::HostScriptExecutionDriver::with_effects(
+            self,
+            engine,
+            ui.reborrow(),
+        );
+        driver.with_script_program(engine, |_, frame, program| {
+            program.execute_team_actions(action, team_id, frame)
+        })
     }
 }
 

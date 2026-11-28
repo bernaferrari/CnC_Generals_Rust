@@ -218,5 +218,5 @@ fn offline_frame_runs_receiving_callbacks_without_publishing_a_legacy_engine() {
         .unwrap();
     assert_eq!((driver.caches, driver.team_updates), (1, 1));
     #[cfg(feature = "script_profiling")]
-    assert_eq!(engine.stats.borrow().num_frames, 1.0);
+    assert_eq!(engine.interpreter().stats().num_frames, 1.0);
 }

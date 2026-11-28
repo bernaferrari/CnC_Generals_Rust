@@ -32,9 +32,11 @@ impl GameLogic {
         self.mission_scripts
             .set_script_local_player_id(self.local_player_id());
 
-        // Host script path: named-unit/team/area queries hit HOST objects.
-        // Crate evaluator sees the name→id map + query snapshot (no crate Objects).
-        self.inject_host_script_query_snapshot();
+        if self.uses_legacy_script_bindings() {
+            self.inject_host_script_query_snapshot();
+        } else {
+            self.reconcile_script_trigger_edges();
+        }
 
         // Increment script frame counter
         self.mission_script_counter += 1;
