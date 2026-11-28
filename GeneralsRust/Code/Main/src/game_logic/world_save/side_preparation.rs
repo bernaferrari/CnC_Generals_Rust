@@ -83,8 +83,8 @@ impl GameLogic {
                     )?
                     .read_entire_and_close()
                     .ok()?;
-                let templates = if let Some(engine) = self.owned_script_engine.as_ref() {
-                    engine.script_template_lookup()
+                let templates = if let Some(interpreter) = self.script_interpreter() {
+                    interpreter.template_lookup()
                 } else {
                     self.world_services
                         .scripts()
@@ -94,7 +94,7 @@ impl GameLogic {
                         .and_then(|engine| {
                             engine
                                 .as_ref()
-                                .map(|engine| engine.script_template_lookup())
+                                .map(|engine| engine.interpreter().template_lookup())
                         })
                         .unwrap_or_default()
                 };

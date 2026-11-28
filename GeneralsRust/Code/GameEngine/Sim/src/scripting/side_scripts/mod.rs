@@ -72,7 +72,7 @@ enum SubroutineLookup {
 
 /// Temporarily owns one executing Script.  Dropping it reinstalls the node at
 /// the original linked-list position before its enclosing list store restores
-/// to `ScriptEngineInner`.
+/// to the interpreter.
 struct DetachedScript<'a> {
     active_lists: &'a std::cell::RefCell<ListState>,
     location: ScriptLocation,

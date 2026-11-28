@@ -128,18 +128,6 @@ mod tests {
     }
 
     #[test]
-    fn public_unit_emptied_dispatch_reports_engine_borrow_conflict() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
-        let state = std::cell::RefCell::new(ScriptContext::at_frame(4));
-        let mut evaluator = ScriptConditionEvaluator::new(&engine, &state);
-        let mut driver = TransportDriver { frame: 4, count: 0 };
-        let result = engine.with_inner(|_| {
-            evaluator.evaluate_condition_with_driver(&mut emptied_condition(), &mut driver)
-        });
-        assert!(matches!(result, Err(ScriptError::EvaluationFailed(_))));
-    }
-
-    #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn public_unit_emptied_unavailable_driver_fallback_uses_context_frame_and_owner() {
         let module = module_path!();

@@ -170,14 +170,13 @@ impl ScriptInterpreter {
                 let mask = parameter(condition, 1)?.get_object_status().bits();
                 fact.status_bits & mask != 0
             }
-            UnitEmptied => {
-                if !queries.can_observe_transport() {
-                    return Err(ScriptError::EvaluationFailed(
+            UnitEmptied => self
+                .try_observe_transport_empty(fact.id, frame, fact.contain_count as usize)
+                .ok_or_else(|| {
+                    ScriptError::EvaluationFailed(
                         "Script engine state is borrowed while observing transport history".into(),
-                    ));
-                }
-                self.observe_transport_empty(fact.id, frame, fact.contain_count as usize)
-            }
+                    )
+                })?,
             _ => {
                 let token = parameter(condition, usize::from(!building))?.get_string();
                 let query =

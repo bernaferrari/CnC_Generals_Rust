@@ -621,7 +621,7 @@ pub fn breadth_scripts_victory_hooks() -> BreadthCategoryResult {
         let Some(path) = resolved else {
             continue;
         };
-        match crate::game_logic::script_loader::load_map_scripts(&path) {
+        match logic.read_authored_map_scripts(&path, None) {
             Ok(Some(result)) => {
                 scripts_loaded = result.total_scripts > 0 || !result.script_lists.is_empty();
                 map_used = path;

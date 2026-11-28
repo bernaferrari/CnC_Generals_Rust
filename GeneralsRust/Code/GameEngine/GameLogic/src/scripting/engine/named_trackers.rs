@@ -414,69 +414,16 @@ impl ScriptEngine {
     }
 
     /// Freeze only definition keys for one script read/write operation, in C++ enum order.
-    pub fn script_template_lookup(
-        &self,
-    ) -> generals_sim::scripting::program::ScriptTemplateLookup {
-        self.with_inner(|inner| {
-            generals_sim::scripting::program::ScriptTemplateLookup::from_keys(
-                inner
-                    .templates
-                    .conditions()
-                    .iter()
-                    .map(|t| t.base.internal_name_key)
-                    .collect(),
-                inner
-                    .templates
-                    .actions()
-                    .iter()
-                    .map(|t| t.base.internal_name_key)
-                    .collect(),
-            )
-        })
+    pub fn script_template_lookup(&self) -> ScriptTemplateLookup {
+        self.runtime.template_lookup()
     }
 
-    /// Clone an action template from this interpreter's catalog.
     pub fn get_action_template(&self, index: usize) -> Option<ActionTemplate> {
-        self.with_inner(|inner| inner.templates.actions().get(index).cloned())
+        self.runtime.templates().actions().get(index).cloned()
     }
 
-    /// Clone a condition template from this interpreter's catalog.
     pub fn get_condition_template(&self, index: usize) -> Option<ConditionTemplate> {
-        self.with_inner(|inner| inner.templates.conditions().get(index).cloned())
-    }
-
-    pub fn find_condition_type_by_name_key(&self, name_key: u32) -> Option<ConditionType> {
-        self.with_inner(|inner| {
-            inner
-                .templates
-                .conditions()
-                .iter()
-                .enumerate()
-                .find_map(|(idx, template)| {
-                    if template.base.internal_name_key == name_key {
-                        ConditionType::from_u32(idx as u32)
-                    } else {
-                        None
-                    }
-                })
-        })
-    }
-
-    pub fn find_action_type_by_name_key(&self, name_key: u32) -> Option<ScriptActionType> {
-        self.with_inner(|inner| {
-            inner
-                .templates
-                .actions()
-                .iter()
-                .enumerate()
-                .find_map(|(idx, template)| {
-                    if template.base.internal_name_key == name_key {
-                        ScriptActionType::from_u32(idx as u32)
-                    } else {
-                        None
-                    }
-                })
-        })
+        self.runtime.templates().conditions().get(index).cloned()
     }
 
     pub fn append_sequential_script(&self, script: SequentialScript) {
@@ -635,22 +582,21 @@ impl ScriptEngine {
     /// Get statistics string
     #[cfg(feature = "script_profiling")]
     pub fn get_stats(&self) -> String {
-        self.with_inner(|inner| {
-        let avg_time = if inner.stats.num_frames > 0.0 {
-            inner.stats.total_update_time / inner.stats.num_frames
+        let stats = self.stats.borrow();
+        let avg_time = if stats.num_frames > 0.0 {
+            stats.total_update_time / stats.num_frames
         } else {
             0.0
         };
 
         format!(
             "ScriptEngine Stats: Frames: {:.0}, Total Time: {:.6}s, Avg Time: {:.6}s, Max Time: {:.6}s, Current: {:.6}s",
-            inner.stats.num_frames,
-            inner.stats.total_update_time,
+            stats.num_frames,
+            stats.total_update_time,
             avg_time,
-            inner.stats.max_update_time,
-            inner.stats.cur_update_time
+            stats.max_update_time,
+            stats.cur_update_time
         )
-            })
     }
 
     /// Get statistics (no profiling version)
@@ -720,8 +666,7 @@ impl ScriptEngine {
         frame: u32,
         count: usize,
     ) -> Option<bool> {
-        let _inner = self.inner.try_borrow_mut().ok()?;
-        Some(self.runtime.observe_transport_empty(object, frame, count))
+        self.runtime.try_observe_transport_empty(object, frame, count)
     }
 
     fn clear_destroyed_object_references(&self, object_id: ObjectID) {
@@ -857,7 +802,7 @@ impl ScriptEngine {
         #[cfg(feature = "script_profiling")]
         {
             let stats = self.get_stats();
-            let cur = self.with_inner(|inner| inner.stats.cur_update_time as f32);
+            let cur = self.stats.borrow().cur_update_time as f32;
             (stats, cur, 0.0, 0.0)
         }
         #[cfg(not(feature = "script_profiling"))]

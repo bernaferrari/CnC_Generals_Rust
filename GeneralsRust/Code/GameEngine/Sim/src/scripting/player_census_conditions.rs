@@ -244,6 +244,7 @@ impl ScriptInterpreter {
 
 #[cfg(test)]
 mod tests {
+    use game_engine::common::name_key_generator::NameKeyNamespace;
     use super::*;
     use crate::scripting::program::{Parameter, ParameterType};
 
@@ -284,8 +285,8 @@ mod tests {
 
     #[test]
     fn lost_type_history_is_local_and_only_samples_a_resolved_type() {
-        let mut interpreter = ScriptInterpreter::new(2);
-        let peer = ScriptInterpreter::new(2);
+        let mut interpreter = ScriptInterpreter::new(2, &mut NameKeyNamespace::new());
+        let peer = ScriptInterpreter::new(2, &mut NameKeyNamespace::new());
         let observe = |interpreter: &ScriptInterpreter, count, active| {
             let mut condition = Condition::new(ConditionType::PlayerLostObjectType);
             for (kind, value) in [

@@ -42,10 +42,8 @@ fn presentation_callbacks_follow_the_receiving_interpreter_across_map_and_reset(
     first.set_action_handler(Some(first_recorder.clone()));
     second.set_action_handler(Some(second_recorder.clone()));
 
-    first.with_inner(|_| {
-        first.create_win_lose_window("Menus/Victorious.wnd");
-        first.set_campaign_victorious(true);
-    });
+    first.create_win_lose_window("Menus/Victorious.wnd");
+    first.set_campaign_victorious(true);
     second.create_win_lose_window("Menus/Defeat.wnd");
     first.new_map();
     assert_eq!(first.current_win_lose_window().as_deref(), Some("Menus/Victorious.wnd"));
@@ -1275,16 +1273,9 @@ fn same_script_reentry_is_explicit_and_restores_the_live_node() {
 }
 
 #[test]
-fn with_active_script_engine_ref_skips_while_inner_mut_live() {
+fn with_active_script_engine_ref_skips_while_simulation_state_is_exclusively_borrowed() {
     let engine = ScriptEngine::new_in_published_world().unwrap();
     engine.with_active(|| {
-        {
-            let _guard = engine.lock_inner_mut();
-            assert!(
-                with_active_script_engine_ref(|e| e.get_counter("").is_some()).is_none(),
-                "shared TLS ref must skip while exclusive inner borrow is live"
-            );
-        }
         {
             let _frame = engine.runtime.frame_mut();
             assert!(with_active_script_engine_ref(|e| e.get_counter("")).is_none());

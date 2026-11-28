@@ -167,12 +167,9 @@ impl ScriptEngine {
             owner_world: Arc::downgrade(services),
             control_bar_bridge: Arc::clone(services.control_bar_bridge()),
             control_bar_ui_hooks: Arc::clone(services.control_bar_ui_hooks()),
-            runtime: ScriptInterpreter::new(Self::MAX_PLAYER_COUNT),
-            inner: std::cell::RefCell::new(ScriptEngineInner {
-                templates: ScriptTemplateCatalog::new(names),
-                #[cfg(feature = "script_profiling")]
-                stats: ScriptStats::default(),
-            }),
+            runtime: ScriptInterpreter::new(Self::MAX_PLAYER_COUNT, names),
+            #[cfg(feature = "script_profiling")]
+            stats: std::cell::RefCell::new(ScriptStats::default()),
         })
     }
 
@@ -504,7 +501,7 @@ impl ScriptEngine {
         self.runtime.reset();
         #[cfg(feature = "script_profiling")]
         {
-            self.inner.get_mut().stats = ScriptStats::default();
+            *self.stats.get_mut() = ScriptStats::default();
         }
     }
 

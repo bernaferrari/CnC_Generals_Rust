@@ -38,11 +38,11 @@ impl ScriptEngine {
         #[cfg(feature = "script_profiling")]
         if _completed {
             let elapsed = started_at.elapsed().as_secs_f64();
-            let mut inner = self.lock_inner_mut();
-            inner.stats.cur_update_time = elapsed;
-            inner.stats.total_update_time += elapsed;
-            inner.stats.num_frames += 1.0;
-            inner.stats.max_update_time = inner.stats.max_update_time.max(elapsed);
+            let mut stats = self.stats.borrow_mut();
+            stats.cur_update_time = elapsed;
+            stats.total_update_time += elapsed;
+            stats.num_frames += 1.0;
+            stats.max_update_time = stats.max_update_time.max(elapsed);
         }
         Ok(())
     }

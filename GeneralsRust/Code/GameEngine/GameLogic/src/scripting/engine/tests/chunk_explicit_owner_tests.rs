@@ -16,17 +16,18 @@ fn decode(engine: &mut ScriptEngine, condition: bool) -> ScriptList {
     } else {
         "PRIVATE_CODEC_VICTORY"
     });
-    engine.with_inner_mut(|inner| {
+    {
+        let templates = engine.runtime.templates_mut();
         if condition {
-            inner.templates.condition_mut(ConditionType::ConditionTrue).unwrap()
+            templates.condition_mut(ConditionType::ConditionTrue).unwrap()
                 .base
                 .internal_name_key = key;
         } else {
-            inner.templates.action_mut(ScriptActionType::Victory).unwrap()
+            templates.action_mut(ScriptActionType::Victory).unwrap()
                 .base
                 .internal_name_key = key;
         }
-    });
+    }
     let mut output = DataChunkOutput::new();
     output.open_data_chunk("PlayerScriptsList", 1);
     output.open_data_chunk("ScriptList", 1);

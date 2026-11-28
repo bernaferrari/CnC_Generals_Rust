@@ -201,12 +201,6 @@ impl<'engine> ScriptProgramFallback for LegacyScriptProgram<'engine> {
 }
 
 impl ScriptConditionFallback for ScriptEngine {
-    fn can_observe_transport(&self) -> bool {
-        // The standalone evaluator admits the observation only outside an
-        // existing ScriptEngineInner loan.
-        self.inner.try_borrow_mut().is_ok()
-    }
-
     fn audio_duration_ms(&self, name: &str) -> f32 {
         self.standalone_audio_duration_ms(name)
     }

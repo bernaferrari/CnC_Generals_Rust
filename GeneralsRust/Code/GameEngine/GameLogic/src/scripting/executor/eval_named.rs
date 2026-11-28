@@ -956,7 +956,7 @@ impl ScriptConditionEvaluator<'_> {
 
         // The fallback queries the canonical object path, but edge history still
         // belongs to the exact engine borrowed by this evaluator. A live
-        // ScriptEngineInner borrow is an evaluation error, never a false fact.
+        // observation history borrow is an evaluation error, never a false fact.
         let frame = self.context.with_state(|context| context.current_frame);
         let Some(emptied) = self
             .context

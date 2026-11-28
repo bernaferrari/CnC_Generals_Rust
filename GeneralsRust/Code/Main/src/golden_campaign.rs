@@ -25,7 +25,7 @@
 //! campaign script action parity.
 
 //! Wave 957: host_object/host_objects authority dual-read seal.
-use crate::game_logic::script_loader::{find_map_file, load_map_scripts};
+use crate::game_logic::script_loader::find_map_file;
 use crate::game_logic::victory_conditions::{MapVictoryRules, VictoryType, victory_rules_for_map};
 use crate::game_logic::{GameLogic, GameMode, Resources};
 use crate::map_frame_scenario::resolve_first_map;
@@ -245,9 +245,9 @@ fn register_mission(manager: &mut CampaignManager, map_name: &str) {
         .insert(MISSION_ID.into(), sample_mission(map_name));
 }
 
-fn count_scripts_in_map(path: &Path) -> (bool, usize) {
+fn count_scripts_in_map(world: &GameLogic, path: &Path) -> (bool, usize) {
     let key = path.to_str().unwrap_or_default();
-    match load_map_scripts(key) {
+    match world.read_authored_map_scripts(key, None) {
         Ok(Some(result)) => (true, result.total_scripts),
         Ok(None) => (true, 0),
         Err(_) => (false, 0),
@@ -324,7 +324,7 @@ pub fn run_golden_campaign_ex(
             };
             let scripts = resolved
                 .as_ref()
-                .map_or((false, 0), |(_, path)| count_scripts_in_map(path));
+                .map_or((false, 0), |(_, path)| count_scripts_in_map(&logic, path));
             (resolved, scripts)
         });
     let (campaign_map_identity, campaign_map_path) = match &campaign_resolved {

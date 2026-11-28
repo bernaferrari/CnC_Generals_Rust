@@ -114,12 +114,6 @@ pub struct ScriptStats {
 }
 
 /// Legacy gameplay and Xfer adapter for the receiving scripting runtime.
-///
-/// Adapter state lives in `RefCell<ScriptEngineInner>` so nested
-/// `CALL_SUBROUTINE` (C++ runs the callee immediately) can re-enter through
-/// `&ScriptEngine` + `lock_inner_mut` without minting a second `&mut ScriptEngine`.
-/// `RefCell` enforces exclusive/shared borrows; `with_inner` cannot alias a
-/// live `lock_inner_mut` (that used to be a comment-only rule over `UnsafeCell`).
 pub struct ScriptEngine {
     /// Roster of the world that constructed this engine, for Core rank actions.
     players: Arc<RwLock<crate::player::PlayerList>>,
@@ -142,42 +136,14 @@ pub struct ScriptEngine {
     control_bar_bridge: Arc<RwLock<Option<Arc<crate::control_bar::ControlBarBridge>>>>,
     control_bar_ui_hooks: Arc<Mutex<Option<Arc<dyn crate::control_bar::ControlBarUiHooks>>>>,
     runtime: ScriptInterpreter,
-    inner: std::cell::RefCell<ScriptEngineInner>,
-}
-
-/// State still interpreted by the standalone and presentation adapters.
-pub struct ScriptEngineInner {
-    templates: ScriptTemplateCatalog,
     #[cfg(feature = "script_profiling")]
-    stats: ScriptStats,
-
-}
-
-/// RAII exclusive borrow of `ScriptEngineInner` from a shared `&ScriptEngine`.
-///
-/// Dropping the `RefMut` ends the exclusive borrow so nested `lock_inner_mut`
-/// can run after the outer section finishes.
-struct InnerMutGuard<'a> {
-    inner: std::cell::RefMut<'a, ScriptEngineInner>,
-}
-
-impl Deref for InnerMutGuard<'_> {
-    type Target = ScriptEngineInner;
-    fn deref(&self) -> &ScriptEngineInner {
-        &self.inner
-    }
-}
-
-impl DerefMut for InnerMutGuard<'_> {
-    fn deref_mut(&mut self) -> &mut ScriptEngineInner {
-        &mut self.inner
-    }
+    stats: std::cell::RefCell<ScriptStats>,
 }
 
 impl ScriptEngine {
     /// Match active read's failure policy without selecting an ambient engine.
     pub(crate) fn with_execution_read<R>(&self, f: impl FnOnce(&Self) -> R) -> Option<R> {
-        if self.inner.try_borrow().is_err() || !self.runtime.can_read_state() {
+        if !self.runtime.can_read_state() {
             None
         } else {
             Some(f(self))
@@ -191,29 +157,6 @@ impl ScriptEngine {
 
     pub(crate) fn standalone_named_object_id(&self, name: &str) -> Option<ObjectID> {
         self.named_objects.get_object_id(name).ok().flatten()
-    }
-
-    /// Scoped shared read of inner state. The `&ScriptEngineInner` cannot escape `f`.
-    ///
-    /// Panics if an `InnerMutGuard` is live (`RefCell` already borrowed).
-    pub fn with_inner<R>(&self, f: impl FnOnce(&ScriptEngineInner) -> R) -> R {
-        f(&self.inner.borrow())
-    }
-
-    /// Exclusive inner access from `&mut ScriptEngine`. Safe: no other alias exists.
-    pub fn with_inner_mut<R>(&mut self, f: impl FnOnce(&mut ScriptEngineInner) -> R) -> R {
-        f(self.inner.get_mut())
-    }
-
-    /// Exclusive inner borrow from `&ScriptEngine` (nested CALL_SUBROUTINE path).
-    ///
-    /// Panics if another `InnerMutGuard` or `with_inner` borrow is live.
-    /// Callers must drop the guard before `dispatcher.execute_action` / nested
-    /// `with_script_engine_mut`, matching C++ immediate nested execution.
-    fn lock_inner_mut(&self) -> InnerMutGuard<'_> {
-        InnerMutGuard {
-            inner: self.inner.borrow_mut(),
-        }
     }
 }
 
@@ -372,7 +315,7 @@ impl ScriptEngine {
 
 /// Run `f` against the currently executing ScriptEngine (nested path), if any.
 ///
-/// Hands out `&ScriptEngine` only. Nested mutations use `lock_inner_mut`
+/// Hands out `&ScriptEngine` only. Nested mutations borrow the interpreter state they need
 /// (no aliased `&mut ScriptEngine`). C++ `CALL_SUBROUTINE` runs immediately.
 pub fn with_active_script_engine_mut<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
     ACTIVE_SCRIPT_ENGINE
@@ -403,7 +346,7 @@ pub fn is_script_engine_active() -> bool {
 /// Mutate the global ScriptEngine with re-entrant nesting support.
 ///
 /// Prefers the TLS active engine (no lock). Otherwise acquires the global
-/// write lock (thread exclusion; mutations are interior via `lock_inner_mut`),
+/// write lock (thread exclusion; mutations use the interpreter’s interior fields),
 /// installs TLS for the duration of `f`, and runs `f` with `&ScriptEngine`.
 ///
 /// Nested `with_script_engine_mut` from inside `f` runs **immediately**

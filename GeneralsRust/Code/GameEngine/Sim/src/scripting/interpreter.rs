@@ -6,12 +6,14 @@ use super::events::{ScriptEventHistory, ScriptEvents};
 use super::frame::{ScriptFrame, ScriptFrameDriver};
 use super::map_reveals::{NamedReveal, NamedReveals};
 use super::presentation::{ScriptActionHandler, ScriptPresentation};
-use super::program::Script;
+use super::program::{Script, ScriptTemplateLookup};
 use super::program_execution::{self, ScriptProgramDriver};
 use super::sequential_scripts::{SequentialProgramDriver, SequentialScript, SequentialScripts};
 use super::side_scripts::SideScripts;
 use super::world::ScriptOwnerQuery;
 use crate::GameLogicResult;
+use game_engine::common::name_key_generator::NameKeyNamespace;
+use game_engine::common::script_templates::ScriptTemplateCatalog;
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -38,6 +40,7 @@ impl<F: FnOnce()> Drop for RestoreOnDrop<F> {
 /// Per-session script execution state. No state borrow is retained across a
 /// driver call, so synchronous subroutines and team callbacks can re-enter.
 pub struct ScriptInterpreter {
+    templates: ScriptTemplateCatalog,
     invocation: Invocation,
     frame: RefCell<ScriptFrame>,
     attack_priorities: RefCell<AttackPriorityTable>,
@@ -53,12 +56,13 @@ pub struct ScriptInterpreter {
 }
 
 impl ScriptInterpreter {
-    pub fn new(player_slots: usize) -> Self {
+    pub fn new(player_slots: usize, names: &mut NameKeyNamespace) -> Self {
         let mut frame = ScriptFrame::default();
         frame.variables.reserve_empty_slots();
         let mut attack_priorities = AttackPriorityTable::new();
         attack_priorities.ensure_default();
         Self {
+            templates: ScriptTemplateCatalog::new(names),
             invocation: Invocation::default(),
             frame: RefCell::new(frame),
             attack_priorities: RefCell::new(attack_priorities),
@@ -72,6 +76,30 @@ impl ScriptInterpreter {
             topple_directions: RefCell::default(),
             transport_observations: RefCell::new(HashMap::new()),
         }
+    }
+
+    pub fn templates(&self) -> &ScriptTemplateCatalog {
+        &self.templates
+    }
+
+    pub fn templates_mut(&mut self) -> &mut ScriptTemplateCatalog {
+        &mut self.templates
+    }
+
+    /// Freeze the ordered keys for a map operation within this session's namespace.
+    pub fn template_lookup(&self) -> ScriptTemplateLookup {
+        ScriptTemplateLookup::from_keys(
+            self.templates
+                .conditions()
+                .iter()
+                .map(|template| template.base.internal_name_key)
+                .collect(),
+            self.templates
+                .actions()
+                .iter()
+                .map(|template| template.base.internal_name_key)
+                .collect(),
+        )
     }
 
     pub fn reset(&mut self) {
@@ -251,14 +279,14 @@ impl ScriptInterpreter {
 
     /// CPP1945 leaves the previous observation visible on every successful
     /// query in the same logic frame.
-    pub fn observe_transport_empty(&self, object: u32, frame: u32, count: usize) -> bool {
-        let mut observations = self.transport_observations.borrow_mut();
+    pub fn try_observe_transport_empty(&self, object: u32, frame: u32, count: usize) -> Option<bool> {
+        let mut observations = self.transport_observations.try_borrow_mut().ok()?;
         let status = observations.entry(object).or_insert((frame, count));
         if status.0 == frame.wrapping_sub(1) && status.1 > 0 && count == 0 {
-            return true;
+            return Some(true);
         }
         *status = (frame, count);
-        false
+        Some(false)
     }
 
     /// The original ScriptConditions transport observations have no Xfer payload.
@@ -479,5 +507,59 @@ impl ScriptInterpreter {
             self.set_condition_target(team, object);
         }));
         self.sequential.advance(self, frame, driver)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scripting::ScriptError;
+    use crate::scripting::program::{Condition, ConditionType, Parameter, ParameterType};
+    use crate::scripting::receiving_queries::ScriptDriverQueries;
+    use crate::scripting::world::HostScriptQueryObject;
+
+    #[test]
+    fn unit_emptied_reports_busy_observations_without_consuming_the_edge() {
+        struct Transport;
+
+        impl ScriptExecutionDriver for Transport {
+            fn named_query_fact(
+                &self,
+                name: &str,
+                _: Option<u32>,
+            ) -> ScriptOwnerQuery<(u32, HostScriptQueryObject)> {
+                ScriptOwnerQuery::Present((
+                    5,
+                    HostScriptQueryObject {
+                        id: 12,
+                        name: name.into(),
+                        ..Default::default()
+                    },
+                ))
+            }
+
+            fn after_action(&mut self) -> GameLogicResult<()> {
+                Ok(())
+            }
+        }
+
+        let runtime = ScriptInterpreter::new(1, &mut NameKeyNamespace::new());
+        assert_eq!(runtime.try_observe_transport_empty(12, 4, 2), Some(false));
+        let mut condition = Condition::new(ConditionType::UnitEmptied);
+        condition
+            .add_parameter(Parameter::with_string(ParameterType::Unit, "Transport".into()))
+            .unwrap();
+        let mut driver = Transport;
+        let mut queries = ScriptDriverQueries::new(&mut driver, None);
+        let observations = runtime.transport_observations.borrow_mut();
+        assert!(matches!(
+            runtime.try_evaluate_receiving_condition(&mut condition, 5, &mut queries),
+            Err(ScriptError::EvaluationFailed(_))
+        ));
+        drop(observations);
+        assert!(matches!(
+            runtime.try_evaluate_receiving_condition(&mut condition, 5, &mut queries),
+            Ok(Some(true))
+        ));
     }
 }

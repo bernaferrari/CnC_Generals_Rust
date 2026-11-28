@@ -204,12 +204,13 @@ impl ScriptInterpreter {
 
 #[cfg(test)]
 mod tests {
+    use game_engine::common::name_key_generator::NameKeyNamespace;
     use super::*;
     use crate::scripting::program::{Parameter, ParameterType};
 
     #[test]
     fn debug_actions_validate_messages_and_continue_inside_the_interpreter() {
-        let interpreter = ScriptInterpreter::new(1);
+        let interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::new());
         let execute = |action: &ScriptAction| {
             interpreter.try_execute_control_action(action, |_, _| {}, |_| None, |_| None)
         };

@@ -40,6 +40,27 @@ fn write_map(
         out.write_byte(value);
     }
     out.write_int(delay_seconds);
+    if grouped.is_some() {
+        use game_engine::common::name_key_generator::NameKeyGenerator;
+        use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+
+        with_world_services(&new_world_services(), || {
+            for (chunk, stored, name) in [
+                ("ScriptAction", ScriptActionType::NoOp, "VICTORY"),
+                (
+                    "ScriptActionFalse",
+                    ScriptActionType::Victory,
+                    "UNREGISTERED_GROUPED_MAP_ACTION",
+                ),
+            ] {
+                out.open_data_chunk(chunk, 2);
+                out.write_int(stored as i32);
+                out.write_name_key(NameKeyGenerator::name_to_key(name));
+                out.write_int(0);
+                out.close_data_chunk();
+            }
+        });
+    }
     let chunks = 3 + usize::from(grouped.is_some()) + usize::from(grouped == Some(true));
     for _ in 0..chunks {
         out.close_data_chunk();
@@ -72,7 +93,28 @@ fn both_map_routes_allocate_authored_groups_in_the_receiving_world() {
         assert_eq!(peer_id.load(Ordering::Relaxed), 40);
         let group = owner.loaded_script_lists[0].first_group.as_ref().unwrap();
         assert_eq!(group.group_name, "Authored group");
-        assert_eq!(group.first_script.as_ref().unwrap().script_name, "Retained authored script");
+        let script = group.first_script.as_ref().unwrap();
+        assert_eq!(script.script_name, "Retained authored script");
+        assert_eq!(
+            script.action.as_ref().unwrap().action_type,
+            ScriptActionType::Victory
+        );
+        assert_eq!(
+            script.action_false.as_ref().unwrap().action_type,
+            ScriptActionType::NoOp
+        );
+
+        let has_unknown_map_action = |services: &gamelogic::system::engine_stores::WorldServices| {
+            services
+                .common()
+                .name_key_namespace
+                .lock()
+                .unwrap()
+                .key_for_name("UNREGISTERED_GROUPED_MAP_ACTION")
+                .is_some()
+        };
+        assert!(has_unknown_map_action(&owner.world_services));
+        assert!(!has_unknown_map_action(&peer.world_services));
     }
 }
 

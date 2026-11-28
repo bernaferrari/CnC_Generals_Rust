@@ -30,30 +30,6 @@ fn load_sides_list_fallback(
     }))
 }
 
-/// Attempt to locate and decode scripts for the provided map.
-pub fn load_map_scripts(map_name: &str) -> LoaderResult<Option<MapScriptLoadResult>> {
-    let templates = current_script_templates();
-    load_map_scripts_with_templates(map_name, &templates)
-}
-
-fn current_script_templates() -> ScriptTemplateLookup {
-    gamelogic::scripting::engine::with_script_engine_ref(|engine| {
-        engine.script_template_lookup()
-    })
-    .unwrap_or_default()
-}
-
-pub(super) fn load_map_scripts_with_templates(
-    map_name: &str,
-    templates: &ScriptTemplateLookup,
-) -> LoaderResult<Option<MapScriptLoadResult>> {
-    NameKeyGenerator::with_namespace(|names| {
-        load_map_scripts_with_catalog(
-            map_name, templates.clone(), names, gamelogic::scripting::new_script_group,
-        )
-    })
-}
-
 pub(super) fn load_map_scripts_with_catalog(
     map_name: &str,
     templates: ScriptTemplateLookup,
@@ -73,18 +49,7 @@ pub(super) fn load_map_scripts_with_catalog(
     load_map_scripts_from_chunky_with_catalog(&chunky, templates, names, new_group)
 }
 
-/// Decode mission scripts from an already-decompressed chunky map.
-/// C++ `TerrainLogic::loadMap` (`TerrainLogic.cpp:1248-1262`) opens the
-/// `.map` once via `CachedFileInputStream` and parses chunks from that stream.
-pub fn load_map_scripts_from_chunky(
-    chunky: &ChunkyMap,
-) -> LoaderResult<Option<MapScriptLoadResult>> {
-    let templates = current_script_templates();
-    load_map_scripts_from_chunky_with_templates(chunky, &templates)
-}
-
-/// Decode against the driving world's frozen template definitions.
-/// No callback or leaf parser consults mutable engine storage.
+#[cfg(test)]
 pub(super) fn load_map_scripts_from_chunky_with_templates(
     chunky: &ChunkyMap,
     templates: &ScriptTemplateLookup,

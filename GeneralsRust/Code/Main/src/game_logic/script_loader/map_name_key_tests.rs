@@ -212,7 +212,10 @@ mod map_name_key_tests {
         for sides in [false, true] {
             assert_eq!(
                 decoded(
-                    load_map_scripts_from_chunky(&document(ordinal, sides, 9))
+                    load_map_scripts_from_chunky_with_templates(
+                        &document(ordinal, sides, 9),
+                        &ScriptTemplateLookup::default(),
+                    )
                         .unwrap()
                         .unwrap()
                 ),

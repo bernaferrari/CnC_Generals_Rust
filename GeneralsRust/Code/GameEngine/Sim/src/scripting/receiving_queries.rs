@@ -15,7 +15,6 @@ use game_engine::common::rts::ScienceType;
 
 /// Compatibility observations used only by conditions with no receiving owner.
 pub trait ScriptConditionFallback {
-    fn can_observe_transport(&self) -> bool;
     fn audio_duration_ms(&self, name: &str) -> f32;
     fn music_track_completed(&self, name: &str, times: i32) -> bool;
 }
@@ -37,11 +36,6 @@ impl<'a> ScriptDriverQueries<'a> {
 impl ScriptConditionQueries for ScriptDriverQueries<'_> {
     fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
         self.world
-    }
-
-    fn can_observe_transport(&self) -> bool {
-        self.fallback
-            .is_none_or(|fallback| fallback.can_observe_transport())
     }
 }
 

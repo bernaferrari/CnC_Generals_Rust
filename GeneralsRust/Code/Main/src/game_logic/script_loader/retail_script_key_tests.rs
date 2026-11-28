@@ -1,7 +1,7 @@
 // Physical asset load evidence. This is a parse trace, not full gameplay parity.
 mod retail_script_key_tests {
     use super::*;
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::GameLogic;
     fn trace_scripts(
         script: Option<&Script>,
         rows: &mut Vec<(
@@ -44,12 +44,9 @@ mod retail_script_key_tests {
     #[ignore = "requires untracked retail map; set GENERALS_SCRIPT_KEY_RETAIL_MAP and run explicitly"]
     fn physical_map_script_key_trace() {
         let path = std::env::var("GENERALS_SCRIPT_KEY_RETAIL_MAP").expect("retail path required");
-        let engine = ScriptEngine::new_in_published_world().unwrap();
-        let catalog = engine.script_template_lookup();
-        let document = load_chunky_map(&path)
-            .unwrap()
-            .expect("physical map exists");
-        let result = load_map_scripts_from_chunky_with_templates(&document, &catalog)
+        let world = GameLogic::new();
+        let result = world
+            .with_own_services(|| world.read_authored_map_scripts(&path, None))
             .unwrap()
             .expect("script chunks exist");
         assert!(result.total_scripts > 0);

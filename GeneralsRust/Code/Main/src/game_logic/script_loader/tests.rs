@@ -406,7 +406,7 @@ End\n";
         let meta = parse_map_settings_from_chunky(&chunky).expect("settings from chunky");
         let bytes_pointer = chunky.bytes.as_ptr();
         let _ = parse_player_start_waypoints_from_chunky(&chunky).expect("starts from document");
-        let _ = load_map_scripts_from_chunky(&chunky).expect("scripts from document");
+        let _ = load_map_scripts_from_chunky_with_templates(&chunky, &ScriptTemplateLookup::default()).expect("scripts from document");
         assert_eq!(
             chunky.bytes.as_ptr(),
             bytes_pointer,

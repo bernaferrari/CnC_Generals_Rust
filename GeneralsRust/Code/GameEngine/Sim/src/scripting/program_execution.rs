@@ -99,10 +99,6 @@ pub trait ScriptConditionQueries:
     ScriptMediaQueries + ScriptPlayerEventQueries + ScriptAreaSupplyQueries
 {
     fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver;
-
-    fn can_observe_transport(&self) -> bool {
-        true
-    }
 }
 
 impl ScriptInterpreter {
@@ -499,6 +495,7 @@ fn pending_resume_frame(frame: u32, frames: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use game_engine::common::name_key_generator::NameKeyNamespace;
     use super::*;
     use crate::scripting::program::{ConditionType, Parameter, ParameterType};
 
@@ -735,7 +732,7 @@ mod tests {
         script.append_action(Box::new(particle_cap));
         script.append_action(Box::new(call));
 
-        let interpreter = ScriptInterpreter::new(1);
+        let interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::new());
         let mut set_score = ScriptAction::new(ScriptActionType::SetCounter);
         set_score.add_parameter(score_name()).unwrap();
         set_score.add_parameter(number(11)).unwrap();

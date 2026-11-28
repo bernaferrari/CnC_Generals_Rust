@@ -1753,6 +1753,38 @@ impl GameLogic {
         self.finish_map_script_foundation();
     }
 
+    pub(crate) fn read_authored_map_scripts(
+        &self,
+        map_name: &str,
+        decoded_map: Option<&super::super::script_loader::ChunkyMap>,
+    ) -> generals_sim::GameLogicResult<Option<super::super::script_loader::MapScriptLoadResult>> {
+        use super::super::script_loader;
+
+        let interpreter = self.script_interpreter().ok_or_else(|| {
+            generals_sim::GameLogicError::Configuration(
+                "Map script admission requires the receiving interpreter loan to be returned"
+                    .into(),
+            )
+        })?;
+        let templates = interpreter.template_lookup();
+        let mut names = self
+            .world_services
+            .common()
+            .name_key_namespace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let services = self.world_services.clone();
+        let new_group = move || services.allocate_script_group();
+        match decoded_map {
+            Some(map) => script_loader::load_map_scripts_from_chunky_with_catalog(
+                map, templates, &mut names, new_group,
+            ),
+            None => script_loader::load_map_scripts_with_catalog(
+                map_name, templates, &mut names, new_group,
+            ),
+        }
+    }
+
     /// Terrain admission provides script definitions before PlayerList::newGame
     /// creates singleton teams. ScriptEngine::newMap is a separate later phase
     /// (GameLogic.cpp 1468-1474), so those callbacks can observe earlier callbacks.
@@ -1774,28 +1806,7 @@ impl GameLogic {
         decoded_map: Option<&super::super::script_loader::ChunkyMap>,
         difficulty: Option<generals_game_domain::AIDifficulty>,
     ) -> bool {
-        let Some(receiving) = self.owned_script_engine.as_ref() else {
-            log::error!(
-                "Map script admission requires the receiving interpreter loan to be returned"
-            );
-            return false;
-        };
-        let templates = receiving.script_template_lookup();
-        let result = {
-            let mut names = self.world_services.common().name_key_namespace.lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let services = self.world_services.clone();
-            let new_group = move || services.allocate_script_group();
-            match decoded_map {
-                Some(map) => super::super::script_loader::load_map_scripts_from_chunky_with_catalog(
-                    map, templates, &mut names, new_group,
-                ),
-                None => super::super::script_loader::load_map_scripts_with_catalog(
-                    map_name, templates, &mut names, new_group,
-                ),
-            }
-        };
-        let result = match result {
+        let result = match self.read_authored_map_scripts(map_name, decoded_map) {
             Ok(result) => result,
             Err(error) => {
                 log::error!("Failed to decode map scripts for '{}': {}", map_name, error);

@@ -288,7 +288,7 @@ fn active_read_query_fails_closed_during_exclusive_borrow() {
     let driving = ScriptEngine::new_in_published_world().expect("driving engine");
 
     driving.with_active_for_test(|| {
-        let _exclusive = driving.lock_inner_mut();
+        let _exclusive = driving.interpreter().frame_mut();
         assert!(!TheScriptEngine::is_game_ending());
         assert!(!TheScriptEngine::is_time_frozen_script());
         assert_eq!(

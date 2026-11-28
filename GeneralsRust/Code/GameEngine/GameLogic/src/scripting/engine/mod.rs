@@ -23,7 +23,6 @@ use futures::executor::block_on;
 #[cfg(test)]
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::ScienceType;
-use game_engine::common::script_templates::ScriptTemplateCatalog;
 use game_engine::common::system::{Xfer, XferMode, XferStatus, XferVersion};
 use game_engine::common::thing::thing_factory::get_thing_factory;
 use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemplate;
@@ -51,7 +50,6 @@ pub use generals_sim::scripting::variables::{
     Counter as TCounter, Flag as TFlag, MAX_COUNTERS, MAX_FLAGS,
 };
 use std::collections::HashMap;
-use std::ops::{Deref, DerefMut}; // InnerMutGuard only; ScriptEngine has no Deref.
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 #[cfg(feature = "script_profiling")]
