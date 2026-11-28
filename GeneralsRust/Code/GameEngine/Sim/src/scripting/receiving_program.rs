@@ -121,15 +121,13 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
     }
 
     fn condition_queries(&mut self) -> impl ScriptConditionQueries + '_ {
-        let fallback = self
-            .world
-            .allows_legacy_condition_fallback()
+        let fallback = (!self.world.uses_receiving_script_bindings())
             .then(|| self.fallback.condition_fallback());
         ScriptDriverQueries::new(self.world, fallback)
     }
 
     fn evaluate_world_condition(&mut self, condition: &mut Condition) -> GameLogicResult<bool> {
-        if self.world.allows_legacy_condition_fallback() {
+        if !self.world.uses_receiving_script_bindings() {
             self.fallback
                 .evaluate_world_condition(condition, self.world)
         } else {

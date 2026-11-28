@@ -137,13 +137,6 @@ impl<'engine> ScriptActionDispatcher<'engine> {
         result
     }
 
-    fn current_script_player_name(&self) -> String {
-        self.context
-            .with_engine_ref(|engine| engine.get_current_player_name())
-            .flatten()
-            .unwrap_or_default()
-    }
-
     /// Return an owned handler before crossing callbacks; no engine/state guard escapes.
     fn current_script_action_handler(
         &self,

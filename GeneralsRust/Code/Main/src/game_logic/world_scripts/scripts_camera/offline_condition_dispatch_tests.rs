@@ -13,7 +13,7 @@ fn every_offline_script_condition_can_evaluate_with_missing_subjects() {
         world
             .with_owned_script_engine(|engine, world| {
                 let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-                assert!(!driver.allows_legacy_condition_fallback());
+                assert!(driver.uses_receiving_script_bindings());
                 let (frame, mut program) = driver.script_program(engine);
                 for value in 0..=ConditionType::NumItems as u32 {
                     let kind = ConditionType::from_u32(value).unwrap();

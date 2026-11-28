@@ -1,5 +1,6 @@
 //! Per-world script trigger history and the geometry contract it uses.
 
+pub mod ai_player_actions;
 pub mod attack_priorities;
 pub mod camera_actions;
 mod camera_requests;

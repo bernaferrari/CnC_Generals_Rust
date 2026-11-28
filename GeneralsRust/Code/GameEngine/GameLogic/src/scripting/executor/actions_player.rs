@@ -519,24 +519,11 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_player_repair_named_structure(
+    pub(super) fn repair_standalone_named_structure(
         &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
+        player_name: &str,
+        structure_name: &str,
     ) -> Result<ScriptActionResult, ScriptError> {
-        let player_name = self.resolve_player_name_token(&self.get_string_param(action, 0)?);
-        let structure_name = self.get_string_param(action, 1)?;
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::RepairNamed {
-                player: &player_name,
-                structure: &structure_name,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned scripted AI player effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
         log::debug!(
             "Player '{}' repairing structure '{}'",
             player_name,
@@ -544,14 +531,14 @@ impl ScriptActionDispatcher<'_> {
         );
 
         let tracker = get_named_object_tracker();
-        let Some(structure_id) = tracker.get_object_id(&structure_name).ok().flatten() else {
+        let Some(structure_id) = tracker.get_object_id(structure_name).ok().flatten() else {
             log::warn!("Named structure '{}' not found for repair", structure_name);
             return Ok(ScriptActionResult::Success);
         };
 
         let __player_list_arc = player_list();
         if let Ok(list_guard) = __player_list_arc.read() {
-            if let Some(player_arc) = list_guard.find_player_by_name(&player_name) {
+            if let Some(player_arc) = list_guard.find_player_by_name(player_name) {
                 if let Ok(mut player_guard) = player_arc.write() {
                     player_guard.repair_structure(structure_id);
                 };
@@ -639,33 +626,16 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_player_select_skillset(
+    pub(super) fn select_standalone_skillset(
         &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
+        player_name: &str,
+        mut skillset: i32,
     ) -> Result<ScriptActionResult, ScriptError> {
-        let Some(player_name) =
-            self.resolve_player_name_token_with_driver(&self.get_string_param(action, 0)?, driver)
-        else {
-            return Ok(ScriptActionResult::Success);
-        };
-        let mut skillset = self.get_int_param(action, 1)?;
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::SelectSkillset {
-                player: &player_name,
-                script_skillset: skillset,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned scripted AI player effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
         log::debug!("Player '{}' selecting skillset {}", player_name, skillset);
 
         let __player_list_arc = player_list();
         if let Ok(list_guard) = __player_list_arc.read() {
-            if let Some(player_arc) = list_guard.find_player_by_name(&player_name) {
+            if let Some(player_arc) = list_guard.find_player_by_name(player_name) {
                 if let Ok(mut player_guard) = player_arc.write() {
                     // Script uses 1-based skillset numbering; AI uses zero-based.
                     skillset -= 1;

@@ -290,7 +290,7 @@ impl ScriptEngine {
         &'a self,
         driver: &'a mut dyn ScriptExecutionDriver,
     ) -> impl ScriptConditionQueries + 'a {
-        let fallback = driver.allows_legacy_condition_fallback()
+        let fallback = (!driver.uses_receiving_script_bindings())
             .then_some(self as &dyn ScriptConditionFallback);
         ScriptDriverQueries::new(driver, fallback)
     }

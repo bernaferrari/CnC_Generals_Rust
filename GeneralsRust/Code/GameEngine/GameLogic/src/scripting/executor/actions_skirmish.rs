@@ -136,133 +136,58 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_skirmish_build_base_defense_front(
+    pub(super) fn execute_standalone_ai_player_request(
         &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
+        request: crate::scripting::engine::ScriptAiPlayerRequest<'_>,
     ) -> Result<ScriptActionResult, ScriptError> {
-        if action.num_parms > 0 {
-            let _ = self.get_string_param(action, 0);
-        }
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::BaseDefense {
-                player: &self.current_script_player_name(),
-                structure: None,
-                flank: false,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned AI action failed: {error}");
+        use crate::scripting::engine::ScriptAiPlayerRequest as Request;
+        match request {
+            Request::BaseDefense { structure, flank, .. } => {
+                self.with_current_player_ai(|ai| {
+                    let _ = match structure {
+                        Some(structure) => ai.build_base_defense_structure(structure, flank),
+                        None => ai.build_base_defense(flank),
+                    };
+                });
             }
-            return Ok(ScriptActionResult::Success);
+            Request::BuildSupplyCenter { player, building, cash, .. } => {
+                self.with_named_player_ai(player, |ai| {
+                    let _ = ai.build_by_supplies(cash, building);
+                });
+            }
+            Request::BuildUpgrade { player, upgrade } => {
+                self.with_named_player_ai(player, |ai| {
+                    let _ = ai.build_upgrade(upgrade);
+                });
+            }
+            Request::BuildNearest { player, building, team, .. } => {
+                self.with_named_player_ai(player, |ai| {
+                    let _ = ai.build_specific_building_nearest_team_by_name(building, team);
+                });
+            }
+            Request::FireSpecialPower { player, power } => {
+                return self.fire_standalone_special_power_at_most_cost(player, power);
+            }
+            Request::BuildTeam { team } => return self.do_build_team(team),
+            Request::RecruitTeam { team, radius } => return self.do_recruit_team(team, radius),
+            Request::RepairNamed { player, structure } => {
+                return self.repair_standalone_named_structure(player, structure);
+            }
+            Request::SelectSkillset { player, script_skillset } => {
+                return self.select_standalone_skillset(player, script_skillset);
+            }
+            Request::SetTeamDelay { player, seconds } => {
+                return self.set_standalone_team_delay(player, seconds);
+            }
         }
-        log::debug!("Skirmish building base defense front");
-        self.with_current_player_ai(|ai_player| {
-            let _ = ai_player.build_base_defense(false);
-        });
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_skirmish_build_base_defense_flank(
+    fn fire_standalone_special_power_at_most_cost(
         &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
+        player_name: &str,
+        power_name: &str,
     ) -> Result<ScriptActionResult, ScriptError> {
-        if action.num_parms > 0 {
-            let _ = self.get_string_param(action, 0);
-        }
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::BaseDefense {
-                player: &self.current_script_player_name(),
-                structure: None,
-                flank: true,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned AI action failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        log::debug!("Skirmish building base defense flank");
-        self.with_current_player_ai(|ai_player| {
-            let _ = ai_player.build_base_defense(true);
-        });
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_skirmish_build_structure_front(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let structure_type = self.get_string_param(action, 0)?;
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::BaseDefense {
-                player: &self.current_script_player_name(),
-                structure: Some(structure_type.as_str()),
-                flank: false,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned AI action failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        log::debug!("Skirmish building structure front '{}'", structure_type);
-        let structure = structure_type.clone();
-        self.with_current_player_ai(|ai_player| {
-            let _ = ai_player.build_base_defense_structure(&structure, false);
-        });
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_skirmish_build_structure_flank(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let structure_type = self.get_string_param(action, 0)?;
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::BaseDefense {
-                player: &self.current_script_player_name(),
-                structure: Some(structure_type.as_str()),
-                flank: true,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned AI action failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        log::debug!("Skirmish building structure flank '{}'", structure_type);
-        let structure = structure_type.clone();
-        self.with_current_player_ai(|ai_player| {
-            let _ = ai_player.build_base_defense_structure(&structure, true);
-        });
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_skirmish_fire_special_power_at_most_cost(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let Some(player_name) = self.resolve_player_name_token_with_driver(
-            &self.get_string_param(action, 0)?,
-            driver,
-        ) else {
-            return Ok(ScriptActionResult::Success);
-        };
-        let power_name = self.get_string_param(action, 1)?;
-        if let Some(result) = driver.ai_player(crate::scripting::engine::ScriptAiPlayerRequest::FireSpecialPower {
-            player: &player_name,
-            power: &power_name,
-        }) {
-            if let Err(error) = result {
-                log::warn!("Owned AI special power action failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
         log::debug!(
             "Skirmish player '{}' firing special power '{}' at most cost",
             player_name,
@@ -282,7 +207,7 @@ impl ScriptActionDispatcher<'_> {
                 return Ok(ScriptActionResult::Success);
             };
             let Ok(store) = __sp_store_arc.read() else { return Ok(ScriptActionResult::Success); };
-            let Some(template) = store.find_special_power_template(&power_name) else {
+            let Some(template) = store.find_special_power_template(power_name) else {
                 return Ok(ScriptActionResult::Success);
             };
 
@@ -298,7 +223,7 @@ impl ScriptActionDispatcher<'_> {
         let Some(player_arc) = player_list()
             .read()
             .ok()
-            .and_then(|list| list.find_player_by_name(&player_name))
+            .and_then(|list| list.find_player_by_name(player_name))
         else {
             log::warn!("Skirmish action: player '{}' not found", player_name);
             return Ok(ScriptActionResult::Success);
@@ -719,128 +644,6 @@ impl ScriptActionDispatcher<'_> {
         } else {
             Ok(ScriptActionResult::Pending(1.0))
         }
-    }
-
-    pub(crate) fn do_ai_player_build_supply_center(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        // C++ doBuildSupplyCenter resolves through getPlayerFromAsciiString:
-        // <This Player> is the script's current player, not the local one.
-        let Some(player_name) = self.resolve_player_name_token_with_driver(
-            &self.get_string_param(action, 0)?,
-            driver,
-        ) else {
-            return Ok(ScriptActionResult::Success);
-        };
-        let building_type = self.get_string_param(action, 1)?;
-        let cash = self.get_int_param(action, 2)?;
-        let current_player = self.context.borrowed_engine().get_current_player_name();
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::BuildSupplyCenter {
-                player: &player_name,
-                building: &building_type,
-                cash,
-                current_player: current_player.as_deref(),
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned scripted supply-center build failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-
-        log::debug!(
-            "AI player '{}' building supply center '{}' with cash {}",
-            player_name,
-            building_type,
-            cash
-        );
-        let building = building_type.clone();
-        self.with_named_player_ai(&player_name, |ai_player| {
-            let _ = ai_player.build_by_supplies(cash, &building);
-        });
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_ai_player_build_upgrade(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let Some(player_name) = self.resolve_player_name_token_with_driver(
-            &self.get_string_param(action, 0)?,
-            driver,
-        ) else {
-            return Ok(ScriptActionResult::Success);
-        };
-        let upgrade_name = self.get_string_param(action, 1)?;
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::BuildUpgrade {
-                player: &player_name,
-                upgrade: &upgrade_name,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned AI action failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        log::debug!(
-            "AI player '{}' building upgrade '{}'",
-            player_name,
-            upgrade_name
-        );
-        let upgrade = upgrade_name.clone();
-        self.with_named_player_ai(&player_name, |ai_player| {
-            let _ = ai_player.build_upgrade(&upgrade);
-        });
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_ai_player_build_type_nearest_team(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        // C++ doBuildTypeNearestTeam: getPlayerFromAsciiString (THIS_PLAYER).
-        let Some(player_name) = self.resolve_player_name_token_with_driver(
-            &self.get_string_param(action, 0)?,
-            driver,
-        ) else {
-            return Ok(ScriptActionResult::Success);
-        };
-        let build_type = self.get_string_param(action, 1)?;
-        let team_name = self.get_string_param(action, 2)?;
-        let engine = self.context.borrowed_engine();
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::BuildNearest {
-                player: &player_name,
-                building: &build_type,
-                team: &team_name,
-                calling: engine.get_calling_team_id(),
-                condition: engine.get_condition_team_id(),
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned AI action failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        log::debug!(
-            "AI player '{}' building '{}' nearest team '{}'",
-            player_name,
-            build_type,
-            team_name
-        );
-
-        let building = build_type.clone();
-        let team = team_name.clone();
-        self.with_named_player_ai(&player_name, |ai_player| {
-            let _ = ai_player.build_specific_building_nearest_team_by_name(&building, &team);
-        });
-        Ok(ScriptActionResult::Success)
     }
 
     pub(crate) fn do_player_units_idle(

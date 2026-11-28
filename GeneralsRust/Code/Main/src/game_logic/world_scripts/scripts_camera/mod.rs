@@ -318,6 +318,8 @@ mod named_attack_team_owner_tests;
 mod script_ai_build;
 #[cfg(test)]
 mod script_ai_build_owner_tests;
+#[cfg(test)]
+mod ai_player_action_owner_tests;
 
 #[cfg(test)]
 mod named_attack_area_owner_tests;

@@ -250,30 +250,11 @@ impl ScriptActionDispatcher<'_> {
     // CONSTRUCTION/TECHTREE ACTION IMPLEMENTATIONS
     // ============================================================================
 
-    pub(crate) fn do_set_base_construction_speed(
+    pub(super) fn set_standalone_team_delay(
         &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
+        player_name: &str,
+        delay_seconds: i32,
     ) -> Result<ScriptActionResult, ScriptError> {
-        let Some(player_name) =
-            self.resolve_player_name_token_with_driver(&self.get_string_param(action, 0)?, driver)
-        else {
-            return Ok(ScriptActionResult::Success);
-        };
-        let delay_seconds = self.get_int_param(action, 1)?;
-        // CPP updateBaseConstructionSpeed calls Player::setTeamDelaySeconds;
-        // the original signed seconds are carried unchanged to the owner.
-        if let Some(result) = driver.ai_player(
-            crate::scripting::engine::ScriptAiPlayerRequest::SetTeamDelay {
-                player: &player_name,
-                seconds: delay_seconds,
-            },
-        ) {
-            if let Err(error) = result {
-                log::warn!("Owned scripted AI player effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
         log::debug!(
             "Setting base construction speed for '{}' to {} seconds",
             player_name,
@@ -282,7 +263,7 @@ impl ScriptActionDispatcher<'_> {
 
         let __player_list_arc = player_list();
         if let Ok(list_guard) = __player_list_arc.read() {
-            if let Some(player_arc) = list_guard.find_player_by_name(&player_name) {
+            if let Some(player_arc) = list_guard.find_player_by_name(player_name) {
                 if let Ok(mut player_guard) = player_arc.write() {
                     player_guard.set_team_delay_seconds(delay_seconds);
                 };

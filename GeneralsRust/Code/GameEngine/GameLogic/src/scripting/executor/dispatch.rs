@@ -4,6 +4,7 @@
 //! Observable script behavior is unchanged.
 
 use super::*;
+use generals_sim::scripting::ai_player_actions::execute_on_receiving_ai;
 use generals_sim::scripting::command_button_actions::ScriptAbilityAction;
 use generals_sim::scripting::creation_actions::CreationAction;
 use generals_sim::scripting::lifecycle_actions::LifecycleAction;
@@ -84,12 +85,16 @@ impl ScriptActionDispatcher<'_> {
     }
 
     pub(crate) fn resolve_player_name_token(&self, raw: &str) -> String {
+        Self::resolve_player_name_in(self.context, raw)
+    }
+
+    fn resolve_player_name_in(context: ExecutionContext<'_>, raw: &str) -> String {
         match raw {
             THE_PLAYER => {
-                if !self.context.is_generals_challenge_campaign() {
+                if !context.is_generals_challenge_campaign() {
                     raw.to_string()
                 } else {
-                    self.context.borrowed_engine().players()
+                    context.borrowed_engine().players()
                         .read()
                         .ok()
                         .and_then(|list| list.get_local_player().cloned())
@@ -101,12 +106,11 @@ impl ScriptActionDispatcher<'_> {
                         .unwrap_or_else(|| raw.to_string())
                 }
             }
-            THIS_PLAYER => self
-                .context
+            THIS_PLAYER => context
                 .with_engine_ref(|engine| engine.get_current_player_name())
                 .flatten()
                 .unwrap_or_else(|| raw.to_string()),
-            LOCAL_PLAYER => self.context.borrowed_engine().players()
+            LOCAL_PLAYER => context.borrowed_engine().players()
                 .read()
                 .ok()
                 .and_then(|list| list.get_local_player().cloned())
@@ -412,6 +416,33 @@ impl ScriptActionDispatcher<'_> {
             return Ok(result);
         }
 
+        let context = self.context;
+        if let Some(result) = context.borrowed_engine().interpreter().dispatch_ai_player_action(
+            action,
+            driver,
+            || context.with_engine_ref(|engine| engine.get_current_player_name()).flatten(),
+            |world, opcode, token, current| {
+                // Standalone repair used the interpreter's legacy bindings.
+                let query = if opcode == ScriptActionType::PlayerRepairNamedStructure {
+                    ScriptOwnerQuery::Unavailable
+                } else {
+                    world.script_player_name_token(token, current)
+                };
+                match query {
+                    ScriptOwnerQuery::Unavailable => ScriptOwnerQuery::Present(Some(
+                        Self::resolve_player_name_in(context, token),
+                    )),
+                    resolved => resolved,
+                }
+            },
+            |world, request| match execute_on_receiving_ai(world, request) {
+                Some(result) => Ok(result),
+                None => self.execute_standalone_ai_player_request(request),
+            },
+        )? {
+            return Ok(result);
+        }
+
         // Dispatch to the appropriate handler based on action type
         let result = match action_type {
             // Team actions
@@ -534,8 +565,17 @@ impl ScriptActionDispatcher<'_> {
             // ============================================================================
             // ADDITIONAL TEAM ACTIONS
             // ============================================================================
-            ScriptActionType::BuildTeam => self.do_build_team(action),
-            ScriptActionType::RecruitTeam => self.do_recruit_team(action),
+            ScriptActionType::BuildTeam => self.execute_standalone_ai_player_request(
+                crate::scripting::engine::ScriptAiPlayerRequest::BuildTeam {
+                    team: &self.get_string_param(action, 0)?,
+                },
+            ),
+            ScriptActionType::RecruitTeam => self.execute_standalone_ai_player_request(
+                crate::scripting::engine::ScriptAiPlayerRequest::RecruitTeam {
+                    team: &self.get_string_param(action, 0)?,
+                    radius: self.get_real_param(action, 1)?,
+                },
+            ),
             ScriptActionType::CreateReinforcementTeam => self.do_create_reinforcement_team(action),
             ScriptActionType::TeamWander => self.do_team_wander(action, driver),
             ScriptActionType::TeamWanderInPlace => self.do_team_wander_in_place(action, driver),
@@ -770,12 +810,6 @@ impl ScriptActionDispatcher<'_> {
             ScriptActionType::PlayerCreateTeamFromCapturedUnits => {
                 self.do_player_create_team_from_captured_units(action)
             }
-            ScriptActionType::PlayerRepairNamedStructure => {
-                self.do_player_repair_named_structure(action, driver)
-            }
-            ScriptActionType::PlayerSelectSkillset => {
-                self.do_player_select_skillset(action, driver)
-            }
 
             // ============================================================================
             // DISPLAY/UI ACTIONS
@@ -808,9 +842,6 @@ impl ScriptActionDispatcher<'_> {
             // ============================================================================
             // CONSTRUCTION/TECHTREE ACTIONS
             // ============================================================================
-            ScriptActionType::SetBaseConstructionSpeed => {
-                self.do_set_base_construction_speed(action, driver)
-            }
             ScriptActionType::TechtreeModifyBuildabilityObject => {
                 self.do_techtree_modify_buildability_object(action)
             }
@@ -851,21 +882,6 @@ impl ScriptActionDispatcher<'_> {
             ScriptActionType::SkirmishMoveToApproachPath => {
                 self.do_skirmish_move_to_approach_path(action)
             }
-            ScriptActionType::SkirmishBuildBaseDefenseFront => {
-                self.do_skirmish_build_base_defense_front(action, driver)
-            }
-            ScriptActionType::SkirmishBuildBaseDefenseFlank => {
-                self.do_skirmish_build_base_defense_flank(action, driver)
-            }
-            ScriptActionType::SkirmishBuildStructureFront => {
-                self.do_skirmish_build_structure_front(action, driver)
-            }
-            ScriptActionType::SkirmishBuildStructureFlank => {
-                self.do_skirmish_build_structure_flank(action, driver)
-            }
-            ScriptActionType::SkirmishFireSpecialPowerAtMostCost => {
-                self.do_skirmish_fire_special_power_at_most_cost(action, driver)
-            }
             ScriptActionType::SkirmishAttackNearestGroupWithValue => {
                 self.do_skirmish_attack_nearest_group_with_value(action)
             }
@@ -877,15 +893,6 @@ impl ScriptActionDispatcher<'_> {
             }
             ScriptActionType::SkirmishWaitForCommandbuttonAvailablePartial => {
                 self.do_skirmish_wait_for_command_button_available_partial(action)
-            }
-            ScriptActionType::AiPlayerBuildSupplyCenter => {
-                self.do_ai_player_build_supply_center(action, driver)
-            }
-            ScriptActionType::AiPlayerBuildUpgrade => {
-                self.do_ai_player_build_upgrade(action, driver)
-            }
-            ScriptActionType::AiPlayerBuildTypeNearestTeam => {
-                self.do_ai_player_build_type_nearest_team(action, driver)
             }
             ScriptActionType::IdleAllUnits => self.do_player_units_idle(true),
             ScriptActionType::ResumeSupplyTrucking => self.do_player_units_idle(false),

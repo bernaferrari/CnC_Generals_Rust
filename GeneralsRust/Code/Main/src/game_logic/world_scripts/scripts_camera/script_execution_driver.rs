@@ -245,8 +245,8 @@ impl HostScriptExecutionDriver<'_> {
 }
 
 impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
-    fn allows_legacy_condition_fallback(&self) -> bool {
-        self.uses_legacy_network_player_bindings()
+    fn uses_receiving_script_bindings(&self) -> bool {
+        !self.uses_legacy_network_player_bindings()
     }
 
     fn presentation_world(

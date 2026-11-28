@@ -25,10 +25,9 @@ use glam::Vec3;
 /// The team-state phase borrows its running interpreter for synchronous
 /// subroutine calls.
 pub trait ScriptExecutionDriver {
-    /// Standalone adapters may supply missing condition observations. A
-    /// receiving match that owns those observations opts out.
-    fn allows_legacy_condition_fallback(&self) -> bool {
-        true
+    /// The receiving match owns script observations and player-name bindings.
+    fn uses_receiving_script_bindings(&self) -> bool {
+        false
     }
 
     /// The native match supplies all authored presentation effects by loan.

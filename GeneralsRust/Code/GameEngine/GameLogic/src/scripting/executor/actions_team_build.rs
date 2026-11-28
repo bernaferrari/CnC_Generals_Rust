@@ -12,9 +12,8 @@ impl ScriptActionDispatcher<'_> {
 
     pub(crate) fn do_build_team(
         &mut self,
-        action: &ScriptAction,
+        team_name: &str,
     ) -> Result<ScriptActionResult, ScriptError> {
-        let team_name = self.get_string_param(action, 0)?;
         log::debug!("Building team '{}'", team_name);
         if super::dual_world_registry_unavailable() {
             return Ok(ScriptActionResult::Success);
@@ -28,13 +27,13 @@ impl ScriptActionDispatcher<'_> {
         let owner_name = published_team_factory
             .lock()
             .ok()
-            .and_then(|factory| factory.find_team_prototype(&team_name))
+            .and_then(|factory| factory.find_team_prototype(team_name))
             .map(|prototype| prototype.get_owner_name().to_string())
             .filter(|owner| !owner.is_empty());
 
         if let Some(owner_name) = owner_name {
             self.with_named_player_ai(&owner_name, |ai_player| {
-                if let Err(error) = ai_player.build_specific_ai_team(&team_name, true) {
+                if let Err(error) = ai_player.build_specific_ai_team(team_name, true) {
                     log::debug!("build_specific_ai_team '{team_name}' for '{owner_name}': {error}");
                 }
             });
@@ -45,10 +44,9 @@ impl ScriptActionDispatcher<'_> {
 
     pub(crate) fn do_recruit_team(
         &mut self,
-        action: &ScriptAction,
+        team_name: &str,
+        recruit_radius: f32,
     ) -> Result<ScriptActionResult, ScriptError> {
-        let team_name = self.get_string_param(action, 0)?;
-        let recruit_radius = self.get_real_param(action, 1)?;
         log::debug!("Recruiting team '{}' radius {}", team_name, recruit_radius);
         if super::dual_world_registry_unavailable() {
             return Ok(ScriptActionResult::Success);
@@ -60,13 +58,13 @@ impl ScriptActionDispatcher<'_> {
         let owner_name = published_team_factory
             .lock()
             .ok()
-            .and_then(|factory| factory.find_team_prototype(&team_name))
+            .and_then(|factory| factory.find_team_prototype(team_name))
             .map(|prototype| prototype.get_owner_name().to_string())
             .filter(|owner| !owner.is_empty());
 
         if let Some(owner_name) = owner_name {
             self.with_named_player_ai(&owner_name, |ai_player| {
-                if let Err(error) = ai_player.recruit_specific_ai_team(&team_name, recruit_radius) {
+                if let Err(error) = ai_player.recruit_specific_ai_team(team_name, recruit_radius) {
                     log::debug!(
                         "recruit_specific_ai_team '{team_name}' for '{owner_name}': {error}"
                     );

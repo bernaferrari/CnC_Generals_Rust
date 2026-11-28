@@ -109,7 +109,7 @@ impl ScriptInterpreter {
     ) -> Result<Option<bool>, super::ScriptError> {
         if let Some(value) = match_outcome_condition(condition, || {
             let world = queries.receiving_world();
-            if world.allows_legacy_condition_fallback() {
+            if !world.uses_receiving_script_bindings() {
                 ScriptOwnerQuery::Unavailable
             } else {
                 world.local_victory_state()
@@ -358,6 +358,11 @@ pub fn dispatch_action(
         ScriptActionResult::Success
     } else if let Some(wait) = interpreter.try_execute_command_button_wait(action, driver)? {
         wait
+    } else if let Some(result) = interpreter
+        .try_execute_receiving_ai_player_action(action, driver.receiving_world())
+        .map_err(|error| GameLogicError::Configuration(format!("Script action error: {error}")))?
+    {
+        result
     } else if let Some(request) = PlayerAction::decode(action)
         .map_err(|error| GameLogicError::Configuration(format!("Script action error: {error}")))?
     {
