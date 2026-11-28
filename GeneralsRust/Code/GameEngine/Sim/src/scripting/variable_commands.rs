@@ -8,8 +8,8 @@ impl ScriptInterpreter {
     pub fn try_execute_variable_action(
         &self,
         action: &ScriptAction,
-        random_int: impl FnOnce(i32, i32) -> i32,
-        random_real: impl FnOnce(f32, f32) -> f32,
+        random_int: impl FnOnce(i32, i32) -> Result<i32, ScriptError>,
+        random_real: impl FnOnce(f32, f32) -> Result<f32, ScriptError>,
     ) -> Result<bool, ScriptError> {
         use ScriptActionType::*;
 
@@ -56,7 +56,7 @@ impl ScriptInterpreter {
                 let (name, low, high) = (name(0)?, int(1)?, int(2)?);
                 // C++ RandomValue.cpp uses a wrapping unsigned span. The stream
                 // handles reversed bounds and selects when a draw is required.
-                let frames = random_int(low, high);
+                let frames = random_int(low, high)?;
                 self.frame_mut().variables.set_timer(name, frames)
             }
             SetRandomMsecTimer => {
@@ -64,7 +64,7 @@ impl ScriptInterpreter {
                 let seconds = if high <= low {
                     high
                 } else {
-                    random_real(low, high)
+                    random_real(low, high)?
                 };
                 self.frame_mut()
                     .variables

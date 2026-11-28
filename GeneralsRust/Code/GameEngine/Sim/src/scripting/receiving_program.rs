@@ -5,7 +5,7 @@ use super::frame::ScriptFrameDriver;
 use super::interpreter::ScriptInterpreter;
 use super::object_actions::ObjectAction;
 use super::player_actions::PlayerAction;
-use super::program::{Condition, ScriptAction};
+use super::program::{Condition, ScriptAction, ScriptActionType};
 use super::program_execution::{
     ScriptConditionQueries, ScriptDifficulty, ScriptProgramDriver, execute_action_chain,
 };
@@ -55,21 +55,22 @@ pub trait ScriptProgramFallback {
     fn queue_clear_game_data(&self);
     fn side_player(&mut self, side: usize) -> Option<String>;
     fn update_teams(&self) -> GameLogicResult<()>;
-    fn frame_completed(&self) {}
 }
 
 pub struct ReceivingScriptProgram<'a, F> {
     interpreter: &'a ScriptInterpreter,
     world: &'a mut dyn ScriptExecutionDriver,
-    fallback: F,
+    fallback: Option<F>,
 }
 
 impl<'a, F> ReceivingScriptProgram<'a, F> {
+    /// Bind the compatibility adapter only for callers that use its stores.
     pub fn new(
         interpreter: &'a ScriptInterpreter,
         world: &'a mut dyn ScriptExecutionDriver,
-        fallback: F,
+        fallback: impl FnOnce() -> F,
     ) -> Self {
+        let fallback = (!world.uses_receiving_script_bindings()).then(fallback);
         Self {
             interpreter,
             world,
@@ -92,7 +93,7 @@ impl<F: ScriptProgramFallback> ReceivingScriptProgram<'_, F> {
         let player = team.and_then(|id| match self.world.team_current_player(id) {
             ScriptOwnerQuery::Present(player) => player,
             ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self.fallback.team_player(id),
+            ScriptOwnerQuery::Unavailable => self.fallback.as_ref()?.team_player(id),
         });
         let _restore = interpreter.enter_team_call(team, player);
         execute_action_chain(interpreter, Some(action), frame, self).map(|_| ())
@@ -107,7 +108,7 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
             .and_then(|name| match self.world.current_player_ai_difficulty(name) {
                 ScriptOwnerQuery::Present(difficulty) => Some(difficulty),
                 ScriptOwnerQuery::Missing => None,
-                ScriptOwnerQuery::Unavailable => self.fallback.player_difficulty(name),
+                ScriptOwnerQuery::Unavailable => self.fallback.as_ref()?.player_difficulty(name),
             })
             .unwrap_or_else(|| self.interpreter.frame().difficulty.into())
     }
@@ -116,20 +117,23 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
         match self.world.condition_team_after(name, after) {
             ScriptOwnerQuery::Present(id) => id,
             ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self.fallback.condition_team_after(name, after),
+            ScriptOwnerQuery::Unavailable => {
+                self.fallback.as_ref()?.condition_team_after(name, after)
+            }
         }
     }
 
     fn condition_queries(&mut self) -> impl ScriptConditionQueries + '_ {
-        let fallback = (!self.world.uses_receiving_script_bindings())
-            .then(|| self.fallback.condition_fallback());
+        let fallback = self
+            .fallback
+            .as_ref()
+            .map(ScriptProgramFallback::condition_fallback);
         ScriptDriverQueries::new(self.world, fallback)
     }
 
     fn evaluate_world_condition(&mut self, condition: &mut Condition) -> GameLogicResult<bool> {
-        if !self.world.uses_receiving_script_bindings() {
-            self.fallback
-                .evaluate_world_condition(condition, self.world)
+        if let Some(fallback) = &self.fallback {
+            fallback.evaluate_world_condition(condition, self.world)
         } else {
             Err(GameLogicError::Configuration(format!(
                 "Receiving match did not supply a result for {:?}",
@@ -142,7 +146,13 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
         &mut self,
         action: &ScriptAction,
     ) -> GameLogicResult<ScriptActionResult> {
-        self.fallback.execute_world_action(action, self.world)
+        let fallback = self.fallback.as_ref().ok_or_else(|| {
+            GameLogicError::Configuration(format!(
+                "Script action error: {}",
+                ScriptError::MissingReceivingEffect(action.action_type),
+            ))
+        })?;
+        fallback.execute_world_action(action, self.world)
     }
 
     fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
@@ -151,27 +161,49 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
 
     fn execute_standalone_player_action(
         &mut self,
+        opcode: ScriptActionType,
         action: PlayerAction<'_>,
     ) -> Result<ScriptActionResult, ScriptError> {
-        self.fallback.execute_player_action(action, self.world)
+        self.fallback
+            .as_ref()
+            .ok_or(ScriptError::MissingReceivingEffect(opcode))?
+            .execute_player_action(action, self.world)
     }
 
-    fn execute_standalone_object_action(&mut self, action: ObjectAction<'_>) -> ScriptActionResult {
-        self.fallback.execute_object_action(action)
+    fn execute_standalone_object_action(
+        &mut self,
+        opcode: ScriptActionType,
+        action: ObjectAction<'_>,
+    ) -> Result<ScriptActionResult, ScriptError> {
+        Ok(self
+            .fallback
+            .as_ref()
+            .ok_or(ScriptError::MissingReceivingEffect(opcode))?
+            .execute_object_action(action))
     }
 
-    fn timer_random_int(&self, low: i32, high: i32) -> i32 {
-        self.world.logic_random().map_or_else(
-            || self.fallback.random_int(low, high),
-            |random| random.next_int(low, high),
-        )
+    fn timer_random_int(&self, low: i32, high: i32) -> Result<i32, ScriptError> {
+        self.world
+            .logic_random()
+            .map(|random| random.next_int(low, high))
+            .or_else(|| {
+                self.fallback
+                    .as_ref()
+                    .map(|fallback| fallback.random_int(low, high))
+            })
+            .ok_or(ScriptError::MissingReceivingRandom)
     }
 
-    fn timer_random_real(&self, low: f32, high: f32) -> f32 {
-        self.world.logic_random().map_or_else(
-            || self.fallback.random_real(low, high),
-            |random| random.next_real(low, high),
-        )
+    fn timer_random_real(&self, low: f32, high: f32) -> Result<f32, ScriptError> {
+        self.world
+            .logic_random()
+            .map(|random| random.next_real(low, high))
+            .or_else(|| {
+                self.fallback
+                    .as_ref()
+                    .map(|fallback| fallback.random_real(low, high))
+            })
+            .ok_or(ScriptError::MissingReceivingRandom)
     }
 
     fn script_activation_changed(&self, name: &str, active: bool) {
@@ -184,7 +216,7 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
         match self.world.literal_template_exists(name) {
             ScriptOwnerQuery::Present(true) => Some(name.to_owned()),
             ScriptOwnerQuery::Present(false) | ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self.fallback.priority_template_name(name),
+            ScriptOwnerQuery::Unavailable => self.fallback.as_ref()?.priority_template_name(name),
         }
     }
 
@@ -192,7 +224,9 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
         match self.world.priority_templates_with_kind(kind) {
             ScriptOwnerQuery::Present(names) => Some(names),
             ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self.fallback.priority_templates_with_kind(kind),
+            ScriptOwnerQuery::Unavailable => {
+                self.fallback.as_ref()?.priority_templates_with_kind(kind)
+            }
         }
     }
 
@@ -208,52 +242,68 @@ impl<F: ScriptProgramFallback> SequentialProgramDriver for ReceivingScriptProgra
         &self,
         object: Option<u32>,
         team: Option<u32>,
-    ) -> Self::StandaloneActors {
-        self.fallback.resolve_sequence_actors(object, team)
+    ) -> Option<Self::StandaloneActors> {
+        self.fallback
+            .as_ref()
+            .map(|fallback| fallback.resolve_sequence_actors(object, team))
     }
 }
 
 impl<F: ScriptProgramFallback> ScriptFrameDriver for ReceivingScriptProgram<'_, F> {
-    fn create_named_cache(&mut self) {
-        initialize_named_cache(self.world, || self.fallback.create_named_cache());
+    fn create_named_cache(&mut self) -> GameLogicResult<()> {
+        if self.world.initialize_named_cache().is_none() {
+            self.fallback
+                .as_ref()
+                .ok_or_else(|| missing_frame_owner("named cache"))?
+                .create_named_cache();
+        }
+        log::info!("ScriptEngine first update: named cache populated");
+        Ok(())
     }
 
     fn destroy_win_lose_window(&mut self) -> GameLogicResult<()> {
-        self.world
-            .destroy_win_lose_window()
-            .unwrap_or_else(|| self.fallback.destroy_win_lose_window())?;
+        self.world.destroy_win_lose_window().unwrap_or_else(|| {
+            self.fallback
+                .as_ref()
+                .ok_or_else(|| missing_frame_owner("window close"))?
+                .destroy_win_lose_window()
+        })?;
         self.world.after_action()
     }
 
-    fn queue_clear_game_data(&mut self) {
+    fn queue_clear_game_data(&mut self) -> GameLogicResult<()> {
         log::info!("End game timer expired, appending MSG_CLEAR_GAME_DATA");
         if self.world.enqueue_clear_game_data().is_none() {
-            self.fallback.queue_clear_game_data();
+            self.fallback
+                .as_ref()
+                .ok_or_else(|| missing_frame_owner("game end"))?
+                .queue_clear_game_data();
         }
+        Ok(())
     }
 
     fn side_player(&mut self, side: usize) -> Option<String> {
         match self.world.side_script_current_player(side) {
             ScriptOwnerQuery::Present(player) => player,
             ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => self.fallback.side_player(side),
+            ScriptOwnerQuery::Unavailable => self.fallback.as_mut()?.side_player(side),
         }
     }
 
     fn update_teams(&mut self, interpreter: &ScriptInterpreter) -> GameLogicResult<()> {
         self.world
             .update_team_states(interpreter)
-            .unwrap_or_else(|| self.fallback.update_teams())
-    }
-
-    fn frame_completed(&mut self) {
-        self.fallback.frame_completed();
+            .unwrap_or_else(|| {
+                self.fallback
+                    .as_ref()
+                    .ok_or_else(|| missing_frame_owner("team states"))?
+                    .update_teams()
+            })
     }
 }
 
-pub fn initialize_named_cache(world: &mut dyn ScriptExecutionDriver, fallback: impl FnOnce()) {
-    if world.initialize_named_cache().is_none() {
-        fallback();
-    }
-    log::info!("ScriptEngine first update: named cache populated");
+fn missing_frame_owner(operation: &str) -> GameLogicError {
+    GameLogicError::Configuration(format!(
+        "Receiving match did not supply its script {operation} owner"
+    ))
 }

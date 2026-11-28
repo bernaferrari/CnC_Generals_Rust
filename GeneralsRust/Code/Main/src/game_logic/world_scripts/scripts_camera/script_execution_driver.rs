@@ -4,11 +4,10 @@ use game_engine::common::random_value::SessionRandom;
 use game_engine::common::rts::science::ScienceType;
 use game_engine::common::game_common::Relationship;
 use gamelogic::scripting::ScriptSurfacesAllowed;
-use gamelogic::scripting::engine::{LegacyScriptProgram, ScriptEngine};
+use gamelogic::scripting::engine::{ScriptEngine, ScriptProgramWorld};
 use generals_sim::scripting::context::ScriptContext;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
-use generals_sim::scripting::receiving_program::ReceivingScriptProgram;
 use generals_sim::scripting::world::{
     ScriptAiPlayerRequest, ScriptAttacker, ScriptBridgeStatus, ScriptCameraRequest,
     ScriptCommandButton, ScriptConditionTeam, ScriptDamageSource, ScriptDisplayRequest, ScriptNamedCommand,
@@ -92,18 +91,16 @@ impl<'a> HostScriptExecutionDriver<'a> {
                 "Script frame requires the session's interpreter".into(),
             )
         })?;
-        let (frame, mut program) = self.script_program(engine);
-        engine.interpreter().advance_frame(frame, &mut program)
+        engine.advance_bound_script_frame(self.world.script_context(), self)
     }
 
     pub(super) fn script_program<'call>(
         &'call mut self,
         engine: &'call ScriptEngine,
-    ) -> (u32, ReceivingScriptProgram<'call, LegacyScriptProgram<'call>>) {
+    ) -> (u32, ScriptProgramWorld<'call>) {
         let context = self.world.script_context();
         let frame = context.current_frame;
-        let fallback = engine.script_program_fallback(context);
-        (frame, ReceivingScriptProgram::new(engine.interpreter(), self, fallback))
+        (frame, engine.bind_script_program(context, self))
     }
 
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
@@ -3015,6 +3012,21 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
     }
 
+    fn script_team_id(
+        &self,
+        name: &str,
+        calling: Option<u32>,
+        context: Option<u32>,
+    ) -> generals_sim::GameLogicResult<ScriptOwnerQuery<u32>> {
+        if self.uses_legacy_network_player_bindings() {
+            return Ok(ScriptOwnerQuery::Unavailable);
+        }
+        Ok(match self.world.resolve_owned_script_team(name, calling, context)? {
+            Some((id, _)) => ScriptOwnerQuery::Present(id),
+            None => ScriptOwnerQuery::Missing,
+        })
+    }
+
     fn script_command_button(&self, name: &str) -> ScriptOwnerQuery<ScriptCommandButton> {
         self.world.script_command_button_definition(name)
     }
@@ -3694,7 +3706,11 @@ impl GameLogic {
     pub(crate) fn initialize_receiving_named_cache_for_fixture(&mut self) {
         self.with_owned_script_engine(|engine, world| {
             let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-            engine.initialize_named_cache_on_first_update(&mut driver);
+            let (_, mut program) = driver.script_program(engine);
+            engine
+                .interpreter()
+                .initialize_named_cache_on_first_update(&mut program)
+                .expect("fixture supplies its named-object cache");
         })
         .expect("fixture owns its real interpreter");
     }

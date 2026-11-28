@@ -533,10 +533,10 @@ impl ScriptActionDispatcher<'_> {
                 .try_execute_variable_action(
                     action,
                     |low, high| {
-                        crate::scripting::engine::script_timer_random_int(driver, low, high)
+                        Ok(crate::scripting::engine::script_timer_random_int(driver, low, high))
                     },
                     |low, high| {
-                        crate::scripting::engine::script_timer_random_real(driver, low, high)
+                        Ok(crate::scripting::engine::script_timer_random_real(driver, low, high))
                     },
                 )
                 .and_then(|handled| {

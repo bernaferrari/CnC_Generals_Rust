@@ -10,29 +10,41 @@ impl ScriptEngine {
         )
     }
 
-    /// Execute the standalone frame with the legacy facades available to its
-    /// callbacks. The native host lends its own program driver directly.
+    /// Advance a script frame on its supplied world. Only standalone callers
+    /// publish a compatibility engine for the duration of the walk.
     pub fn update_with_driver(
         &self,
         context: ScriptContext,
         driver: &mut dyn ScriptExecutionDriver,
     ) -> GameLogicResult<()> {
-        self.with_active(|| {
-            self.with_script_program(context, driver, |runtime, frame, program| {
-                runtime.advance_frame(frame, program)
-            })
-        })
+        if driver.uses_receiving_script_bindings() {
+            self.advance_bound_script_frame(context, driver)
+        } else {
+            self.with_active(|| self.advance_bound_script_frame(context, driver))
+        }
     }
 
-    /// Original first-UPDATE cache phase, shared with explicit receiving startup
-    /// fixtures. No timers, team state or script actions advance in this phase.
-    pub fn initialize_named_cache_on_first_update(&self, driver: &mut dyn ScriptExecutionDriver) {
-        let first_update = self.runtime.frame_mut().take_first_update();
-        if first_update {
-            generals_sim::scripting::receiving_program::initialize_named_cache(driver, || {
-                self.create_named_cache();
-            });
+    /// Run a frame from a host that already provides its callback scope.
+    pub fn advance_bound_script_frame(
+        &self,
+        context: ScriptContext,
+        driver: &mut dyn ScriptExecutionDriver,
+    ) -> GameLogicResult<()> {
+        #[cfg(feature = "script_profiling")]
+        let started_at = Instant::now();
+        let _completed = self.with_script_program(context, driver, |runtime, frame, program| {
+            runtime.advance_frame(frame, program)
+        })?;
+        #[cfg(feature = "script_profiling")]
+        if _completed {
+            let elapsed = started_at.elapsed().as_secs_f64();
+            let mut inner = self.lock_inner_mut();
+            inner.stats.cur_update_time = elapsed;
+            inner.stats.total_update_time += elapsed;
+            inner.stats.num_frames += 1.0;
+            inner.stats.max_update_time = inner.stats.max_update_time.max(elapsed);
         }
+        Ok(())
     }
 
     /// Populate the NamedObjectTracker from currently registered objects.

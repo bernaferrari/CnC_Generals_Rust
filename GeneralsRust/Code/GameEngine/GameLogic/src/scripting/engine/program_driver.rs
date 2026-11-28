@@ -17,8 +17,6 @@ pub struct LegacyScriptProgram<'engine> {
     engine: &'engine ScriptEngine,
     context: std::cell::RefCell<ScriptContext>,
     side_players: Option<Vec<Option<String>>>,
-    #[cfg(feature = "script_profiling")]
-    started_at: Instant,
 }
 
 #[cfg(test)]
@@ -200,15 +198,6 @@ impl<'engine> ScriptProgramFallback for LegacyScriptProgram<'engine> {
         Ok(())
     }
 
-    #[cfg(feature = "script_profiling")]
-    fn frame_completed(&self) {
-        let elapsed = self.started_at.elapsed().as_secs_f64();
-        let mut inner = self.engine.lock_inner_mut();
-        inner.stats.cur_update_time = elapsed;
-        inner.stats.total_update_time += elapsed;
-        inner.stats.num_frames += 1.0;
-        inner.stats.max_update_time = inner.stats.max_update_time.max(elapsed);
-    }
 }
 
 impl ScriptConditionFallback for ScriptEngine {
@@ -304,16 +293,18 @@ pub(crate) fn script_timer_random_real(
 }
 
 impl ScriptEngine {
-    /// Bind the compatibility operations to one script invocation. Creating
-    /// the adapter does not publish an engine or borrow a legacy store.
-    pub fn script_program_fallback(&self, context: ScriptContext) -> LegacyScriptProgram<'_> {
-        LegacyScriptProgram {
+    /// Bind one script invocation to the supplied match. The program creates
+    /// standalone callbacks only when the match uses legacy bindings.
+    pub fn bind_script_program<'a>(
+        &'a self,
+        context: ScriptContext,
+        driver: &'a mut dyn ScriptExecutionDriver,
+    ) -> ScriptProgramWorld<'a> {
+        ReceivingScriptProgram::new(self.interpreter(), driver, || LegacyScriptProgram {
             engine: self,
             context: std::cell::RefCell::new(context),
             side_players: None,
-            #[cfg(feature = "script_profiling")]
-            started_at: Instant::now(),
-        }
+        })
     }
 
     pub fn with_script_program<R>(
@@ -323,11 +314,7 @@ impl ScriptEngine {
         execute: impl FnOnce(&ScriptInterpreter, u32, &mut ScriptProgramWorld<'_>) -> R,
     ) -> R {
         let frame = context.current_frame;
-        let mut program = ReceivingScriptProgram::new(
-            self.interpreter(),
-            driver,
-            self.script_program_fallback(context),
-        );
+        let mut program = self.bind_script_program(context, driver);
         execute(self.interpreter(), frame, &mut program)
     }
 

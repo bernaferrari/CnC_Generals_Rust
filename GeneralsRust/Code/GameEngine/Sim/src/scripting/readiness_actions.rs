@@ -19,6 +19,7 @@ pub enum ReadinessAction<'a> {
     TeamGuardTunnel(&'a str),
     TeamStop(&'a str, bool),
     TimedTeamIdle(&'a str, i32),
+    TimedTeamSpin(&'a str, i32),
     PlayerUnitsIdle(bool),
 }
 
@@ -57,6 +58,7 @@ impl<'a> ReadinessAction<'a> {
             TeamIdleForFramecount | TeamGuardForFramecount => {
                 Self::TimedTeamIdle(name()?, count()?)
             }
+            TeamSpinForFramecount => Self::TimedTeamSpin(name()?, count()?),
             // The C++ dispatcher always supplies the empty player name.
             IdleAllUnits => Self::PlayerUnitsIdle(true),
             ResumeSupplyTrucking => Self::PlayerUnitsIdle(false),
@@ -121,6 +123,19 @@ impl<'a> ReadinessAction<'a> {
                         .map(|admitted| wait(admitted, frames))
                         .map_err(execution_error),
                 );
+            }
+            Self::TimedTeamSpin(team, frames) => {
+                // ScriptActions.cpp:5414 changes the named team's queue head
+                // without replacing its current AI order or waiting on the caller.
+                match world.script_team_id(team, calling, condition) {
+                    Ok(ScriptOwnerQuery::Present(id)) => {
+                        interpreter.sequential().wait_for_team(id, frames);
+                        return Some(Ok(ScriptActionResult::Success));
+                    }
+                    Ok(ScriptOwnerQuery::Missing) => return Some(Ok(ScriptActionResult::Success)),
+                    Ok(ScriptOwnerQuery::Unavailable) => return None,
+                    Err(error) => return Some(Err(execution_error(error))),
+                }
             }
             Self::PlayerUnitsIdle(idle) => world.player_units_idle(idle),
         }?;

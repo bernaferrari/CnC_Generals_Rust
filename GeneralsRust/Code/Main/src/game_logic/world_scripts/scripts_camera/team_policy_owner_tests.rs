@@ -125,6 +125,105 @@ fn prototype_priority(world: &GameLogic, name: &str) -> i32 {
 }
 
 #[test]
+fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
+    use generals_sim::scripting::program::Script;
+    use generals_sim::scripting::sequential_scripts::SequentialScript;
+
+    fn prepare(world: &mut GameLogic, source: u32, moving: ObjectId) -> u32 {
+        let destination = {
+            let mut factory = world.team_factory.lock().unwrap();
+            let team = factory.create_inactive_team(DESTINATION).unwrap();
+            let mut team = team.write().unwrap();
+            team.set_active();
+            team.get_id()
+        };
+        assert!(world.set_host_object_team(moving, destination).unwrap());
+        world
+            .host_object_mut(moving)
+            .unwrap()
+            .restore_ai_state(AIState::Moving);
+        let flag = |name| {
+            let mut action = ScriptAction::new(ScriptActionType::SetFlag);
+            action
+                .add_parameter(Parameter::with_string(ParameterType::Flag, name))
+                .unwrap();
+            action
+                .add_parameter(Parameter::with_int(ParameterType::Boolean, 1))
+                .unwrap();
+            Box::new(action)
+        };
+        let mut spin = ScriptAction::new(ScriptActionType::TeamSpinForFramecount);
+        spin.add_parameter(Parameter::with_string(
+            ParameterType::Team,
+            DESTINATION.into(),
+        ))
+        .unwrap();
+        spin.add_parameter(Parameter::with_int(ParameterType::Int, 3))
+            .unwrap();
+        let mut caller = Script::new();
+        caller.append_action(Box::new(spin));
+        caller.append_action(flag("CallerContinued".into()));
+        let mut target = Script::new();
+        target.append_action(flag("TargetContinued".into()));
+        world
+            .with_owned_script_engine(|engine, _| {
+                for (id, script) in [(source, caller), (destination, target)] {
+                    let mut sequence = SequentialScript::new();
+                    sequence.team_to_exec_on = Some(id);
+                    sequence.script_to_execute_sequentially = Some(Box::new(script));
+                    engine.interpreter().sequential().append(sequence);
+                }
+            })
+            .unwrap();
+        destination
+    }
+
+    let (mut owner, teams, units, _) = fixture();
+    let (mut peer, peer_teams, peer_units, _) = fixture();
+    assert_eq!((teams, units), (peer_teams, peer_units));
+    let destination = prepare(&mut owner, teams[0], units[1]);
+    assert_eq!(
+        prepare(&mut peer, peer_teams[0], peer_units[1]),
+        destination
+    );
+    owner
+        .with_owned_script_engine(|engine, world| {
+            let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
+            let (_, mut program) = driver.script_program(engine);
+            for (frame, wait) in [(1, 2), (2, 1), (3, 0)] {
+                engine
+                    .interpreter()
+                    .advance_sequences(frame, &mut program)
+                    .unwrap();
+                assert!(engine.get_flag("CallerContinued").unwrap().value);
+                assert!(engine.get_flag("TargetContinued").is_none());
+                let heads = engine.snapshot_sequential_scripts();
+                assert_eq!(heads.len(), 1);
+                assert_eq!(heads[0].team_id, destination);
+                assert_eq!(heads[0].frames_to_wait, wait);
+            }
+            engine
+                .interpreter()
+                .advance_sequences(4, &mut program)
+                .unwrap();
+            assert!(engine.get_flag("TargetContinued").unwrap().value);
+        })
+        .unwrap();
+    assert_eq!(
+        owner.host_object(units[1]).unwrap().ai_state(),
+        AIState::Moving
+    );
+    peer.with_owned_script_engine(|engine, _| {
+        assert!(engine.get_flag("CallerContinued").is_none());
+        assert!(engine.get_flag("TargetContinued").is_none());
+        let heads = engine.snapshot_sequential_scripts();
+        assert_eq!(heads.len(), 2);
+        assert!(heads.iter().all(|head| head.frames_to_wait == -1));
+    })
+    .unwrap();
+}
+
+#[test]
 fn authored_recruitability_is_consumed_by_the_exact_team_instance() {
     let (mut owner, teams, units, _) = fixture();
     let (peer, peer_teams, peer_units, _) = fixture();

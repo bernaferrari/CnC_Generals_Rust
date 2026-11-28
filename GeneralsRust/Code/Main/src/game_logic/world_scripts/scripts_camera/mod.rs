@@ -418,6 +418,8 @@ mod waypoint_identity_owner_tests;
 #[cfg(test)]
 mod offline_condition_dispatch_tests;
 #[cfg(test)]
+mod offline_action_dispatch_tests;
+#[cfg(test)]
 mod victory_condition_owner_tests;
 
 #[cfg(test)]

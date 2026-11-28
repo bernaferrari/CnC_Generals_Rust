@@ -88,6 +88,10 @@ pub enum ScriptError {
     ExecutionFailed(String),
     #[error("Evaluation failed: {0}")]
     EvaluationFailed(String),
+    #[error("Receiving match did not handle {0:?}")]
+    MissingReceivingEffect(program::ScriptActionType),
+    #[error("Receiving match did not supply its script timer RNG")]
+    MissingReceivingRandom,
 }
 
 impl ScriptError {

@@ -75,11 +75,16 @@ pub trait ScriptProgramDriver {
     /// Standalone adapter for a player effect declined by the receiving driver.
     fn execute_standalone_player_action(
         &mut self,
+        opcode: ScriptActionType,
         action: PlayerAction<'_>,
     ) -> Result<ScriptActionResult, ScriptError>;
-    fn execute_standalone_object_action(&mut self, action: ObjectAction<'_>) -> ScriptActionResult;
-    fn timer_random_int(&self, low: i32, high: i32) -> i32;
-    fn timer_random_real(&self, low: f32, high: f32) -> f32;
+    fn execute_standalone_object_action(
+        &mut self,
+        opcode: ScriptActionType,
+        action: ObjectAction<'_>,
+    ) -> Result<ScriptActionResult, ScriptError>;
+    fn timer_random_int(&self, low: i32, high: i32) -> Result<i32, ScriptError>;
+    fn timer_random_real(&self, low: f32, high: f32) -> Result<f32, ScriptError>;
     fn script_activation_changed(&self, _name: &str, _active: bool) {}
     fn priority_template_name(&self, _name: &str) -> Option<String> {
         None
@@ -369,14 +374,14 @@ pub fn dispatch_action(
         let current = interpreter.current_player();
         request
             .apply_to(driver.receiving_world(), current.as_deref())
-            .unwrap_or_else(|| driver.execute_standalone_player_action(request))
+            .unwrap_or_else(|| driver.execute_standalone_player_action(action.action_type, request))
             .map_err(|error| GameLogicError::Configuration(format!("Script action error: {error}")))?
     } else if let Some(request) = ObjectAction::decode(action)
         .map_err(|error| GameLogicError::Configuration(format!("Script action error: {error}")))?
     {
         request
             .apply_to(driver.receiving_world(), interpreter)
-            .unwrap_or_else(|| Ok(driver.execute_standalone_object_action(request)))
+            .unwrap_or_else(|| driver.execute_standalone_object_action(action.action_type, request))
             .map_err(|error| {
                 GameLogicError::Configuration(format!("Script action error: {error}"))
             })?
@@ -650,21 +655,26 @@ mod tests {
 
             fn execute_standalone_player_action(
                 &mut self,
+                _opcode: ScriptActionType,
                 _action: PlayerAction<'_>,
             ) -> Result<ScriptActionResult, ScriptError> {
                 panic!("script unexpectedly executed a player action")
             }
 
-            fn execute_standalone_object_action(&mut self, _action: ObjectAction<'_>) -> ScriptActionResult {
+            fn execute_standalone_object_action(
+                &mut self,
+                _opcode: ScriptActionType,
+                _action: ObjectAction<'_>,
+            ) -> Result<ScriptActionResult, ScriptError> {
                 panic!("script unexpectedly executed a standalone object action")
             }
 
-            fn timer_random_int(&self, low: i32, high: i32) -> i32 {
+            fn timer_random_int(&self, low: i32, high: i32) -> Result<i32, ScriptError> {
                 assert_eq!((low, high), (3, 15));
-                9
+                Ok(9)
             }
 
-            fn timer_random_real(&self, _low: f32, _high: f32) -> f32 {
+            fn timer_random_real(&self, _low: f32, _high: f32) -> Result<f32, ScriptError> {
                 panic!("integer timer requested a real draw")
             }
 

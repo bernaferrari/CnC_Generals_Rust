@@ -26,7 +26,8 @@ use glam::Vec3;
 /// The team-state phase borrows its running interpreter for synchronous
 /// subroutine calls.
 pub trait ScriptExecutionDriver {
-    /// The receiving match owns script observations and player-name bindings.
+    /// The receiving match supplies its own script effects, observations and
+    /// player bindings. It does not have access to the standalone adapter.
     fn uses_receiving_script_bindings(&self) -> bool {
         false
     }
@@ -1443,6 +1444,16 @@ pub trait ScriptExecutionDriver {
 
     fn team_name(&self, _id: TeamID) -> ScriptOwnerQuery<String> {
         ScriptOwnerQuery::Unavailable
+    }
+
+    /// Exact runtime team selected by an authored team token.
+    fn script_team_id(
+        &self,
+        _name: &str,
+        _calling: Option<TeamID>,
+        _condition: Option<TeamID>,
+    ) -> GameLogicResult<ScriptOwnerQuery<TeamID>> {
+        Ok(ScriptOwnerQuery::Unavailable)
     }
 
     /// Current state of the receiving team's first/contextual instance.

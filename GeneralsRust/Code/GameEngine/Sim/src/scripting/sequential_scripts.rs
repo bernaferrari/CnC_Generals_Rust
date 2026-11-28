@@ -143,7 +143,7 @@ pub trait SequentialProgramDriver: ScriptProgramDriver {
         &self,
         object: Option<u32>,
         team: Option<u32>,
-    ) -> Self::StandaloneActors;
+    ) -> Option<Self::StandaloneActors>;
 }
 
 struct SequentialProgram<'a, D> {
@@ -178,10 +178,12 @@ impl<D: SequentialProgramDriver> SequentialDriver for SequentialProgram<'_, D> {
         let standalone_team = target
             .team_id
             .filter(|_| team == ScriptOwnerQuery::Unavailable);
-        let standalone = (standalone_object.is_some() || standalone_team.is_some()).then(|| {
+        let standalone = if standalone_object.is_some() || standalone_team.is_some() {
             self.driver
                 .resolve_standalone_sequence_actors(standalone_object, standalone_team)
-        });
+        } else {
+            None
+        };
 
         let registered_object = matches!(object, ScriptOwnerQuery::Present(_))
             || standalone

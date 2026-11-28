@@ -245,41 +245,52 @@ impl ScriptFrame {
 /// World observations and effects for one script frame. Callbacks may re-enter
 /// the interpreter after each state borrow has ended.
 pub trait ScriptFrameDriver: SequentialProgramDriver {
-    fn create_named_cache(&mut self);
+    fn create_named_cache(&mut self) -> GameLogicResult<()>;
     fn destroy_win_lose_window(&mut self) -> GameLogicResult<()>;
-    fn queue_clear_game_data(&mut self);
+    fn queue_clear_game_data(&mut self) -> GameLogicResult<()>;
     fn side_player(&mut self, side: usize) -> Option<String>;
     fn update_teams(&mut self, interpreter: &ScriptInterpreter) -> GameLogicResult<()>;
-    fn frame_completed(&mut self) {}
 }
 
 impl ScriptInterpreter {
-    /// Run the authored phases in C++ UPDATE order on the receiving interpreter.
+    /// Admit named objects once before the first script walk.
+    pub fn initialize_named_cache_on_first_update(
+        &self,
+        driver: &mut impl ScriptFrameDriver,
+    ) -> GameLogicResult<()> {
+        let first_update = self.frame_mut().take_first_update();
+        if first_update && let Err(error) = driver.create_named_cache() {
+            self.frame_mut().first_update = true;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Run the authored phases in C++ UPDATE order. Return false on a frozen
+    /// or ending frame that stops before the full program walk.
     pub fn advance_frame(
         &self,
         frame: u32,
         driver: &mut impl ScriptFrameDriver,
-    ) -> GameLogicResult<()> {
+    ) -> GameLogicResult<bool> {
         self.observe_object_count_changed_frame(driver.receiving_world());
-        if self.frame_mut().take_first_update() {
-            driver.create_named_cache();
-        }
+        self.initialize_named_cache_on_first_update(driver)?;
         if self.frame_mut().mission_timers.tick_close_window() {
             self.presentation().record_window_close(false);
             driver.destroy_win_lose_window()?;
         }
         if self.frame_mut().mission_timers.tick_end_game() {
-            driver.queue_clear_game_data();
+            driver.queue_clear_game_data()?;
         }
 
         {
             let mut state = self.frame_mut();
             if state.freeze_by_debug {
-                return Ok(());
+                return Ok(false);
             }
             state.fade.advance();
             if state.mission_timers.end_game_active() {
-                return Ok(());
+                return Ok(false);
             }
             state.variables.tick();
         }
@@ -288,7 +299,6 @@ impl ScriptInterpreter {
         driver.update_teams(self)?;
         self.frame_mut().ui_interactions.clear();
         self.advance_sequences(frame, driver)?;
-        driver.frame_completed();
-        Ok(())
+        Ok(true)
     }
 }
