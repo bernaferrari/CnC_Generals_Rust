@@ -20,10 +20,6 @@ impl ScriptInterpreter {
 
         let kind = condition.get_condition_type();
         match kind {
-            // ScriptConditions.cpp:1208, 2730 and 2849.
-            MissionAttempts
-            | DefunctPlayerSelectedGeneral
-            | DefunctPlayerSelectedGeneralFromNamed => Ok(Some(false)),
             CameraMovementFinished => Ok(driver.camera_movement_finished()),
             BridgeBroken | BridgeRepaired => {
                 // ScriptConditions.cpp:242–270 reads the aggregate edge first.

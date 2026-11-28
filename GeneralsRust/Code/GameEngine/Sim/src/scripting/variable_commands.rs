@@ -113,7 +113,21 @@ impl ScriptInterpreter {
         };
         let result = match condition.get_condition_type() {
             ConditionType::ConditionTrue => true,
-            ConditionType::ConditionFalse => false,
+            // MissionAttempts and the retired opcodes have no live predicate.
+            ConditionType::ConditionFalse
+            | ConditionType::MissionAttempts
+            | ConditionType::ObsoleteScript1
+            | ConditionType::ObsoleteScript2
+            | ConditionType::DefunctPlayerSelectedGeneral
+            | ConditionType::DefunctPlayerSelectedGeneralFromNamed
+            | ConditionType::NumItems => false,
+            ConditionType::UnitCompletedSequentialExecution
+            | ConditionType::TeamCompletedSequentialExecution => {
+                parameter(0)?;
+                // ScriptEngine.cpp:8074–8085 always returns false, even
+                // when the named actor has finished a sequence.
+                false
+            }
             ConditionType::Counter => {
                 let name = parameter(0)?.get_string();
                 let comparison = ComparisonType::from_i32(parameter(1)?.get_int());

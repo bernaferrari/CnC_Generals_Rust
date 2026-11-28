@@ -245,6 +245,10 @@ impl HostScriptExecutionDriver<'_> {
 }
 
 impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
+    fn allows_legacy_condition_fallback(&self) -> bool {
+        self.uses_legacy_network_player_bindings()
+    }
+
     fn presentation_world(
         &mut self,
     ) -> Option<&mut dyn generals_sim::scripting::presentation_actions::ScriptPresentationWorld> {

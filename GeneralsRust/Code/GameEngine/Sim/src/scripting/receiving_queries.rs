@@ -22,13 +22,13 @@ pub trait ScriptConditionFallback {
 
 pub struct ScriptDriverQueries<'a> {
     world: &'a mut dyn ScriptExecutionDriver,
-    fallback: &'a dyn ScriptConditionFallback,
+    fallback: Option<&'a dyn ScriptConditionFallback>,
 }
 
 impl<'a> ScriptDriverQueries<'a> {
     pub fn new(
         world: &'a mut dyn ScriptExecutionDriver,
-        fallback: &'a dyn ScriptConditionFallback,
+        fallback: Option<&'a dyn ScriptConditionFallback>,
     ) -> Self {
         Self { world, fallback }
     }
@@ -40,7 +40,8 @@ impl ScriptConditionQueries for ScriptDriverQueries<'_> {
     }
 
     fn can_observe_transport(&self) -> bool {
-        self.fallback.can_observe_transport()
+        self.fallback
+            .is_none_or(|fallback| fallback.can_observe_transport())
     }
 }
 
@@ -48,13 +49,18 @@ impl ScriptMediaQueries for ScriptDriverQueries<'_> {
     fn audio_duration_ms(&self, name: &str) -> f32 {
         self.world
             .script_audio_duration_ms(name)
-            .unwrap_or_else(|| self.fallback.audio_duration_ms(name))
+            .unwrap_or_else(|| {
+                self.fallback
+                    .map_or(0.0, |fallback| fallback.audio_duration_ms(name))
+            })
     }
 
     fn music_track_completed(&mut self, name: &str, times: i32) -> Result<bool, ScriptError> {
         match self.world.music_track_completed(name, times) {
             Some(result) => result.map_err(|error| ScriptError::ExecutionFailed(error.to_string())),
-            None => Ok(self.fallback.music_track_completed(name, times)),
+            None => Ok(self
+                .fallback
+                .is_some_and(|fallback| fallback.music_track_completed(name, times))),
         }
     }
 }

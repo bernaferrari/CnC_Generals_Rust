@@ -924,18 +924,6 @@ impl ScriptConditionEvaluator<'_> {
         )))
     }
 
-    pub(crate) fn eval_unit_completed_sequential_execution(
-        &self,
-        condition: &Condition,
-    ) -> Result<ScriptConditionResult, ScriptError> {
-        let unit_name = self.get_condition_string_param(condition, 0)?;
-        log::debug!(
-            "Evaluating if unit '{}' completed sequential execution",
-            unit_name
-        );
-        Ok(ScriptConditionResult::False)
-    }
-
     pub(crate) fn eval_unit_emptied(
         &self,
         condition: &Condition,

@@ -6,6 +6,7 @@ use super::creation_actions::CreationAction;
 use super::driver::ScriptExecutionDriver;
 use super::interpreter::ScriptInterpreter;
 use super::lifecycle_actions::LifecycleAction;
+use super::match_conditions::match_outcome_condition;
 use super::media_conditions::ScriptMediaQueries;
 use super::navigation_actions::NavigationAction;
 use super::object_actions::ObjectAction;
@@ -106,6 +107,16 @@ impl ScriptInterpreter {
         frame: u32,
         queries: &mut impl ScriptConditionQueries,
     ) -> Result<Option<bool>, super::ScriptError> {
+        if let Some(value) = match_outcome_condition(condition, || {
+            let world = queries.receiving_world();
+            if world.allows_legacy_condition_fallback() {
+                ScriptOwnerQuery::Unavailable
+            } else {
+                world.local_victory_state()
+            }
+        }) {
+            return Ok(Some(value));
+        }
         if let Some(value) = self.try_evaluate_player_event(condition, queries)? {
             return Ok(Some(value));
         }

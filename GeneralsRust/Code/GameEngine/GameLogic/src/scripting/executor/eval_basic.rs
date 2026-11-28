@@ -197,30 +197,12 @@ impl ScriptConditionEvaluator<'_> {
             .map(|id| driver.team_name(id))
             .unwrap_or(crate::scripting::engine::ScriptOwnerQuery::Missing);
 
-        let condition_type = condition.get_condition_type();
-        if matches!(
-            condition_type,
-            ConditionType::MultiplayerAlliedVictory
-                | ConditionType::MultiplayerAlliedDefeat
-                | ConditionType::MultiplayerPlayerDefeat
-        ) {
-            use crate::scripting::engine::ScriptOwnerQuery;
-            let owned = match driver.local_victory_state() {
-                ScriptOwnerQuery::Present((victory, allied_defeat, local_defeat)) => {
-                    Some(match condition_type {
-                        ConditionType::MultiplayerAlliedVictory => victory,
-                        ConditionType::MultiplayerAlliedDefeat => allied_defeat,
-                        _ => local_defeat && !allied_defeat,
-                    })
-                }
-                ScriptOwnerQuery::Missing => Some(false),
-                ScriptOwnerQuery::Unavailable => None,
-            };
-            if let Some(value) = owned {
-                return Ok(Self::bool_result(value));
-            }
+        use generals_sim::scripting::match_conditions::match_outcome_condition;
+        if let Some(value) = match_outcome_condition(condition, || driver.local_victory_state()) {
+            return Ok(Self::bool_result(value));
         }
 
+        let condition_type = condition.get_condition_type();
         if let Some(result) = self.eval_standalone_player_event(condition, driver)? {
             return Ok(result);
         }
@@ -231,7 +213,15 @@ impl ScriptConditionEvaluator<'_> {
             | ConditionType::ConditionFalse
             | ConditionType::Counter
             | ConditionType::Flag
-            | ConditionType::TimerExpired => self
+            | ConditionType::TimerExpired
+            | ConditionType::MissionAttempts
+            | ConditionType::ObsoleteScript1
+            | ConditionType::ObsoleteScript2
+            | ConditionType::DefunctPlayerSelectedGeneral
+            | ConditionType::DefunctPlayerSelectedGeneralFromNamed
+            | ConditionType::NumItems
+            | ConditionType::UnitCompletedSequentialExecution
+            | ConditionType::TeamCompletedSequentialExecution => self
                 .context
                 .borrowed_engine()
                 .interpreter()
@@ -239,7 +229,7 @@ impl ScriptConditionEvaluator<'_> {
                 .and_then(|value| {
                     value.map(bool_result).ok_or_else(|| {
                         ScriptError::EvaluationFailed(format!(
-                            "Expected variable condition, got {condition_type:?}"
+                            "Expected local condition, got {condition_type:?}"
                         ))
                     })
                 }),
@@ -315,9 +305,6 @@ impl ScriptConditionEvaluator<'_> {
             ConditionType::TeamExitedAreaPartially => {
                 self.eval_team_exited_area_partially(condition)
             }
-            ConditionType::TeamCompletedSequentialExecution => {
-                self.eval_team_completed_sequential_execution(condition)
-            }
             ConditionType::TeamAllHasObjectStatus => {
                 self.eval_team_all_has_object_status(condition)
             }
@@ -356,9 +343,6 @@ impl ScriptConditionEvaluator<'_> {
             // UNIT CONDITIONS
             // ============================================================================
             ConditionType::UnitHealth => self.eval_unit_health(condition),
-            ConditionType::UnitCompletedSequentialExecution => {
-                self.eval_unit_completed_sequential_execution(condition)
-            }
             ConditionType::UnitEmptied => self.eval_unit_emptied(condition),
             ConditionType::UnitHasObjectStatus => self.eval_unit_has_object_status(condition),
 
@@ -430,7 +414,6 @@ impl ScriptConditionEvaluator<'_> {
             // ============================================================================
             ConditionType::EnemySighted => self.eval_enemy_sighted(condition),
             ConditionType::TypeSighted => self.eval_type_sighted(condition),
-            ConditionType::MissionAttempts => Ok(ScriptConditionResult::False),
             ConditionType::SupplySourceSafe => self.eval_supply_source_safe(condition),
             ConditionType::SupplySourceAttacked => self.eval_supply_source_attacked(condition),
             ConditionType::StartPositionIs => self.eval_start_position_is(condition),
@@ -490,18 +473,6 @@ impl ScriptConditionEvaluator<'_> {
             ConditionType::PlayerHasComparisonUnitKindInTriggerArea => {
                 self.eval_player_has_comparison_unit_kind_in_trigger_area(condition)
             }
-
-            // ============================================================================
-            // OBSOLETE/DEFUNCT CONDITIONS
-            // ============================================================================
-            ConditionType::ObsoleteScript1 => Ok(ScriptConditionResult::False),
-            ConditionType::ObsoleteScript2 => Ok(ScriptConditionResult::False),
-            ConditionType::DefunctPlayerSelectedGeneral => Ok(ScriptConditionResult::False),
-            ConditionType::DefunctPlayerSelectedGeneralFromNamed => {
-                Ok(ScriptConditionResult::False)
-            }
-
-            ConditionType::NumItems => Ok(ScriptConditionResult::False),
         }
     }
 
@@ -1753,18 +1724,6 @@ impl ScriptConditionEvaluator<'_> {
                 }
             }
         }
-        Ok(ScriptConditionResult::False)
-    }
-
-    pub(crate) fn eval_team_completed_sequential_execution(
-        &self,
-        condition: &Condition,
-    ) -> Result<ScriptConditionResult, ScriptError> {
-        let team_name = self.get_condition_string_param(condition, 0)?;
-        log::debug!(
-            "Evaluating if team '{}' completed sequential execution",
-            team_name
-        );
         Ok(ScriptConditionResult::False)
     }
 

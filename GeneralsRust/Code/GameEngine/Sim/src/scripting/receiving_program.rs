@@ -13,7 +13,7 @@ pub use super::receiving_queries::{ScriptConditionFallback, ScriptDriverQueries}
 use super::sequential_scripts::{SequentialProgramDriver, StandaloneSequentialActors};
 use super::world::ScriptOwnerQuery;
 use super::{ScriptActionResult, ScriptError};
-use crate::GameLogicResult;
+use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::system::kind_of::KindOfMask;
 
 /// Operations that still require the standalone engine after the receiving
@@ -121,12 +121,23 @@ impl<F: ScriptProgramFallback> ScriptProgramDriver for ReceivingScriptProgram<'_
     }
 
     fn condition_queries(&mut self) -> impl ScriptConditionQueries + '_ {
-        ScriptDriverQueries::new(self.world, self.fallback.condition_fallback())
+        let fallback = self
+            .world
+            .allows_legacy_condition_fallback()
+            .then(|| self.fallback.condition_fallback());
+        ScriptDriverQueries::new(self.world, fallback)
     }
 
     fn evaluate_world_condition(&mut self, condition: &mut Condition) -> GameLogicResult<bool> {
-        self.fallback
-            .evaluate_world_condition(condition, self.world)
+        if self.world.allows_legacy_condition_fallback() {
+            self.fallback
+                .evaluate_world_condition(condition, self.world)
+        } else {
+            Err(GameLogicError::Configuration(format!(
+                "Receiving match did not supply a result for {:?}",
+                condition.get_condition_type(),
+            )))
+        }
     }
 
     fn execute_world_action(

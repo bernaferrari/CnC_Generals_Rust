@@ -290,7 +290,9 @@ impl ScriptEngine {
         &'a self,
         driver: &'a mut dyn ScriptExecutionDriver,
     ) -> impl ScriptConditionQueries + 'a {
-        ScriptDriverQueries::new(driver, self)
+        let fallback = driver.allows_legacy_condition_fallback()
+            .then_some(self as &dyn ScriptConditionFallback);
+        ScriptDriverQueries::new(driver, fallback)
     }
 
     pub(crate) fn execute_local_control_action(

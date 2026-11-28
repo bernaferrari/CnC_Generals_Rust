@@ -18,6 +18,7 @@ pub mod interpreter;
 pub mod lifecycle_actions;
 pub mod map_actions;
 mod map_conditions;
+pub mod match_conditions;
 pub mod map_reveals;
 pub mod media_actions;
 pub mod media_conditions;
