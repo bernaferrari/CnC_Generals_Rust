@@ -2554,13 +2554,17 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
 
     fn named_special_power_countdown(
         &mut self,
-        name: &str,
-        power_name: &str,
-        action: generals_sim::scripting::program::ScriptActionType,
-        seconds: i32,
+        request: generals_sim::scripting::special_power_actions::NamedSpecialPowerCountdown<'_>,
         this_object: Option<u32>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
-        self.receive_named_special_power_countdown(name, power_name, action, seconds, this_object)
+        if let Some(id) = self
+            .world
+            .owned_named_script_object(request.unit, this_object.map(ObjectId))
+        {
+            self.world
+                .apply_script_special_power_countdown(id, request.power, request.change);
+        }
+        Some(Ok(()))
     }
 
     fn water(
@@ -3206,8 +3210,15 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         Some(())
     }
 
-    fn set_named_cave_index(&mut self, name: &str, index: i32) -> Option<()> {
-        self.world.set_named_cave_index(name, index);
+    fn set_named_cave_index(
+        &mut self,
+        name: &str,
+        index: i32,
+        this_object: Option<u32>,
+    ) -> Option<()> {
+        if let Some(id) = self.world.owned_named_script_object(name, this_object.map(ObjectId)) {
+            self.world.try_set_cave_index(id, index);
+        }
         Some(())
     }
     fn team_presence(

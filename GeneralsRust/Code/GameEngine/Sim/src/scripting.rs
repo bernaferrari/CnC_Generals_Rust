@@ -50,6 +50,7 @@ pub mod sequence_actions;
 pub mod sequential_scripts;
 pub mod side_scripts;
 mod skirmish_conditions;
+pub mod special_power_actions;
 mod team_combat_conditions;
 pub mod team_scripts;
 mod variable_commands;
@@ -58,7 +59,7 @@ pub mod world;
 mod world_effect_actions;
 
 pub use generals_game_domain::polygons::TriggerArea;
-pub use world_effect_actions::relationship_from_script_value;
+pub use world_effect_actions::{relationship_from_script_value, script_hulk_lifetime_frames};
 use std::collections::HashMap;
 
 /// Result from one immediately dispatched script action.

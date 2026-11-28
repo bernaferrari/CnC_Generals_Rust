@@ -4,9 +4,6 @@
 //! Observable script behavior is unchanged.
 
 use super::*;
-use crate::scripting::engine::{
-    ScriptExecutionDriver, ScriptWaterRequest,
-};
 
 impl ScriptActionDispatcher<'_> {
     // ============================================================================
@@ -130,19 +127,11 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn do_water_change_height(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         let water_name = self.get_string_param(action, 0)?;
         let height = self.get_real_param(action, 1)?;
         log::debug!("Changing water '{}' height to {}", water_name, height);
 
-        if let Some(result) = driver.water(ScriptWaterRequest::SetHeight {
-            name: &water_name,
-            height,
-        }) {
-            result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()))?;
-            return Ok(ScriptActionResult::Success);
-        }
         let water_name_ascii = AsciiString::from(water_name.as_str());
         if let Ok(mut terrain) = get_terrain_logic().write() {
             if terrain
@@ -159,7 +148,6 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn do_water_change_height_over_time(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         let water_name = self.get_string_param(action, 0)?;
         let height = self.get_real_param(action, 1)?;
@@ -173,15 +161,6 @@ impl ScriptActionDispatcher<'_> {
             damage
         );
 
-        if let Some(result) = driver.water(ScriptWaterRequest::OverTime {
-            name: &water_name,
-            height,
-            seconds: time,
-            damage,
-        }) {
-            result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()))?;
-            return Ok(ScriptActionResult::Success);
-        }
         let water_name_ascii = AsciiString::from(water_name.as_str());
         if let Ok(mut terrain) = get_terrain_logic().write() {
             terrain.change_water_height_over_time(&water_name_ascii, height, time, damage);
@@ -337,15 +316,10 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn do_command_bar_remove_button_object_type(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         let button_name = self.get_string_param(action, 0)?;
         let object_type = self.get_string_param(action, 1)?;
 
-        if let Some(result) = driver.command_bar_override(&button_name, &object_type, None) {
-            result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()))?;
-            return Ok(ScriptActionResult::Success);
-        }
         let Some(template) = TheObjectFactory::find_template(&object_type) else {
             return Ok(ScriptActionResult::Success);
         };
@@ -379,18 +353,11 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn do_command_bar_add_button_object_type_slot(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         let button_name = self.get_string_param(action, 0)?;
         let object_type = self.get_string_param(action, 1)?;
         let slot_num = self.get_int_param(action, 2)?;
 
-        if let Some(result) =
-            driver.command_bar_override(&button_name, &object_type, Some(slot_num))
-        {
-            result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()))?;
-            return Ok(ScriptActionResult::Success);
-        }
         let Some(template) = TheObjectFactory::find_template(&object_type) else {
             return Ok(ScriptActionResult::Success);
         };

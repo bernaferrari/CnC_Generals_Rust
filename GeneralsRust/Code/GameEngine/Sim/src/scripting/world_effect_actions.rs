@@ -3,12 +3,13 @@
 use super::driver::ScriptExecutionDriver;
 use super::interpreter::ScriptInterpreter;
 use super::program::{ScriptAction, ScriptActionType};
+use super::special_power_actions::NamedSpecialPowerCountdown;
 use super::world::{
     HostScriptGarrisonEnterExitRequest as Garrison, ScriptNamedCommand, ScriptNamedRuntimeRequest,
-    ScriptOwnerQuery, ScriptPlayerTeamRelationship, ScriptTeamRelationship,
+    ScriptOwnerQuery, ScriptPlayerTeamRelationship, ScriptTeamRelationship, ScriptWaterRequest,
 };
 use super::{ScriptActionResult, ScriptError};
-use game_engine::common::game_common::Relationship;
+use game_engine::common::game_common::{LOGICFRAMES_PER_SECONDS_REAL, Relationship};
 
 /// Authored REL_ENEMY, REL_NEUTRAL and REL_FRIEND ordinals.
 pub fn relationship_from_script_value(value: i32) -> Relationship {
@@ -17,6 +18,27 @@ pub fn relationship_from_script_value(value: i32) -> Relationship {
         2 => Relationship::Allies,
         _ => Relationship::Neutral,
     }
+}
+
+pub fn script_hulk_lifetime_frames(action: &ScriptAction) -> Result<i32, ScriptError> {
+    let parameter = action
+        .get_parameter(0)
+        .ok_or_else(|| ScriptError::missing_parameter(0))?;
+    // ScriptActions.cpp:6029–6037 uses Real seconds. The integer form is
+    // also accepted by existing Rust script authors.
+    let real = parameter.get_real();
+    let seconds = if real != 0.0 {
+        real
+    } else {
+        parameter.get_int() as f32
+    };
+    let frames = seconds * LOGICFRAMES_PER_SECONDS_REAL;
+    if !seconds.is_finite() || (frames as f64) > i32::MAX as f64 {
+        return Err(ScriptError::InvalidParameterType(
+            "HULK lifetime must be finite and representable in logic frames".into(),
+        ));
+    }
+    Ok(if seconds < 0.0 { -1 } else { frames as i32 })
 }
 
 impl ScriptInterpreter {
@@ -29,6 +51,13 @@ impl ScriptInterpreter {
     ) -> Result<Option<ScriptActionResult>, ScriptError> {
         use ScriptActionType::*;
 
+        if let Some(request) = NamedSpecialPowerCountdown::decode(action)? {
+            return Ok(acknowledge_named_effect(
+                world.named_special_power_countdown(request, self.script_object_id()),
+                action.action_type,
+            ));
+        }
+
         let parameter = |slot| {
             action
                 .get_parameter(slot)
@@ -36,6 +65,7 @@ impl ScriptInterpreter {
         };
         let name = |slot| parameter(slot).map(|value| value.get_string());
         let int = |slot| parameter(slot).map(|value| value.get_int());
+        let real = |slot| parameter(slot).map(|value| value.get_real());
         let relation = || int(2).map(relationship_from_script_value);
 
         let kind = action.get_action_type();
@@ -67,6 +97,42 @@ impl ScriptInterpreter {
                 ),
             TeamLoadTransports => {
                 world.team_load_transports(name(0)?, self.calling_team(), self.condition_team())
+            }
+            WaterChangeHeight => world.water(ScriptWaterRequest::SetHeight {
+                name: name(0)?,
+                height: real(1)?,
+            }),
+            WaterChangeHeightOverTime => world.water(ScriptWaterRequest::OverTime {
+                name: name(0)?,
+                height: real(1)?,
+                seconds: real(2)?,
+                damage: real(3)?,
+            }),
+            SetCaveIndex => {
+                return Ok(world
+                    .set_named_cave_index(name(0)?, int(1)?, self.script_object_id())
+                    .map(|()| ScriptActionResult::Success));
+            }
+            ScriptingOverrideHulkLifetime => {
+                world.override_hulk_lifetime(script_hulk_lifetime_frames(action)?)
+            }
+            CommandbarRemoveButtonObjecttype | CommandbarAddButtonObjecttypeSlot => {
+                let button = name(0)?;
+                let template = name(1)?;
+                let slot = (kind == CommandbarAddButtonObjecttypeSlot)
+                    .then(|| int(2))
+                    .transpose()?;
+                world.command_bar_override(button, template, slot)
+            }
+            NamedHideSpecialPowerDisplay | NamedShowSpecialPowerDisplay => {
+                return Ok(acknowledge_named_effect(
+                    world.named_superweapon_display(
+                        name(0)?,
+                        kind == NamedShowSpecialPowerDisplay,
+                        self.script_object_id(),
+                    ),
+                    kind,
+                ));
             }
             TeamExitAll => {
                 world.team_exit_all(name(0)?, self.calling_team(), self.condition_team())
@@ -214,6 +280,7 @@ impl ScriptInterpreter {
                 )
             }
             OptionsSetDrawiconUiMode => world.set_draw_icon_ui(int(0)? != 0),
+            OptionsSetOcclusionMode => world.set_show_behind_building_markers(int(0)? != 0),
             ObjectAllowBonuses => {
                 let enable = int(0)? != 0;
                 return Ok(world.set_object_difficulty_bonus(enable).map(|()| {
@@ -245,4 +312,14 @@ impl ScriptInterpreter {
             })
             .transpose()
     }
+}
+
+fn acknowledge_named_effect(
+    result: Option<crate::GameLogicResult<()>>,
+    kind: ScriptActionType,
+) -> Option<ScriptActionResult> {
+    if let Err(error) = result? {
+        log::warn!("Named script action {kind:?} failed: {error}");
+    }
+    Some(ScriptActionResult::Success)
 }

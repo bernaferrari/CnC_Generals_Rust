@@ -304,13 +304,6 @@ impl GameLogic {
     }
 
     /// C++ ScriptActions::doSetCaveIndex named-object lookup.
-    pub fn set_named_cave_index(&mut self, cave_name: &str, new_index: i32) -> bool {
-        let Some(id) = self.find_object_id_by_name(cave_name) else {
-            return false;
-        };
-        self.try_set_cave_index(id, new_index)
-    }
-
     pub fn exit_cave_unit(&mut self, unit_id: ObjectId, exit_cave: ObjectId) -> bool {
         match self.exit_cave_unit_with_effects(unit_id, exit_cave, &mut Default::default()) {
             Ok(exited) => exited,

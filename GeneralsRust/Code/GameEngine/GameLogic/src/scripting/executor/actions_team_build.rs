@@ -755,20 +755,9 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn do_team_wander(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         let team_name = self.get_string_param(action, 0)?;
         let waypoint_path_label = self.get_string_param(action, 1)?;
-        let engine = self.context.borrowed_engine();
-        if let Some(result) = driver.team_wander(
-            &team_name,
-            Some(&waypoint_path_label),
-            engine.get_calling_team_id(),
-            engine.get_condition_team_id(),
-        ) {
-            result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()))?;
-            return Ok(ScriptActionResult::Success);
-        }
         if super::dual_world_registry_unavailable() {
             return Err(ScriptError::ExecutionFailed(
                 "Team wander requires its receiving world".into(),
@@ -831,19 +820,8 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn do_team_wander_in_place(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         let team_name = self.get_string_param(action, 0)?;
-        let engine = self.context.borrowed_engine();
-        if let Some(result) = driver.team_wander(
-            &team_name,
-            None,
-            engine.get_calling_team_id(),
-            engine.get_condition_team_id(),
-        ) {
-            result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()))?;
-            return Ok(ScriptActionResult::Success);
-        }
         if super::dual_world_registry_unavailable() {
             return Err(ScriptError::ExecutionFailed(
                 "Team wander requires its receiving world".into(),
@@ -892,20 +870,9 @@ impl ScriptActionDispatcher<'_> {
     pub(crate) fn do_team_panic(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         let team_name = self.get_string_param(action, 0)?;
         let waypoint_path_label = self.get_string_param(action, 1)?;
-        let engine = self.context.borrowed_engine();
-        if let Some(result) = driver.team_panic(
-            &team_name,
-            &waypoint_path_label,
-            engine.get_calling_team_id(),
-            engine.get_condition_team_id(),
-        ) {
-            result.map_err(|error| ScriptError::ExecutionFailed(error.to_string()))?;
-            return Ok(ScriptActionResult::Success);
-        }
         if super::dual_world_registry_unavailable() {
             return Err(ScriptError::ExecutionFailed(
                 "Team panic requires its receiving world".into(),

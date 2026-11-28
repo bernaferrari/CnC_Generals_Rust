@@ -17,6 +17,7 @@ use generals_sim::scripting::order_actions::OrderAction;
 use generals_sim::scripting::player_actions::PlayerAction;
 use generals_sim::scripting::readiness_actions::ReadinessAction;
 use generals_sim::scripting::sequence_actions::SequenceAction;
+use generals_sim::scripting::special_power_actions::NamedSpecialPowerCountdown;
 use crate::scripting::engine::ScriptOwnerQuery;
 
 /// Core's detached world still supplies name lookup and AI. Sequence state
@@ -443,6 +444,10 @@ impl ScriptActionDispatcher<'_> {
             return Ok(result);
         }
 
+        if let Some(request) = NamedSpecialPowerCountdown::decode(action)? {
+            return Ok(self.do_named_special_power_countdown(request));
+        }
+
         // Dispatch to the appropriate handler based on action type
         let result = match action_type {
             // Team actions
@@ -577,9 +582,9 @@ impl ScriptActionDispatcher<'_> {
                 },
             ),
             ScriptActionType::CreateReinforcementTeam => self.do_create_reinforcement_team(action),
-            ScriptActionType::TeamWander => self.do_team_wander(action, driver),
-            ScriptActionType::TeamWanderInPlace => self.do_team_wander_in_place(action, driver),
-            ScriptActionType::TeamPanic => self.do_team_panic(action, driver),
+            ScriptActionType::TeamWander => self.do_team_wander(action),
+            ScriptActionType::TeamWanderInPlace => self.do_team_wander_in_place(action),
+            ScriptActionType::TeamPanic => self.do_team_panic(action),
             ScriptActionType::TeamStop => self.do_team_stop(action),
             ScriptActionType::TeamStopAndDisband => self.do_team_stop_and_disband(action),
             ScriptActionType::TeamAvailableForRecruitment => {
@@ -724,24 +729,11 @@ impl ScriptActionDispatcher<'_> {
             ScriptActionType::NamedTransferOwnershipPlayer => {
                 self.do_named_transfer_ownership_player(action)
             }
-            ScriptActionType::NamedHideSpecialPowerDisplay => {
-                self.do_named_hide_special_power_display(action, driver)
-            }
-            ScriptActionType::NamedShowSpecialPowerDisplay => {
-                self.do_named_show_special_power_display(action, driver)
-            }
-            ScriptActionType::NamedStopSpecialPowerCountdown => {
-                self.do_named_stop_special_power_countdown(action, driver)
-            }
-            ScriptActionType::NamedStartSpecialPowerCountdown => {
-                self.do_named_start_special_power_countdown(action, driver)
-            }
-            ScriptActionType::NamedSetSpecialPowerCountdown => {
-                self.do_named_set_special_power_countdown(action, driver)
-            }
-            ScriptActionType::NamedAddSpecialPowerCountdown => {
-                self.do_named_add_special_power_countdown(action, driver)
-            }
+            ScriptActionType::NamedHideSpecialPowerDisplay
+            | ScriptActionType::NamedShowSpecialPowerDisplay => self.do_named_superweapon_display(
+                action,
+                action_type == ScriptActionType::NamedShowSpecialPowerDisplay,
+            ),
             ScriptActionType::NamedFireSpecialPowerAtWaypoint => {
                 self.do_named_fire_special_power_at_waypoint(action)
             }
@@ -819,19 +811,11 @@ impl ScriptActionDispatcher<'_> {
             // ============================================================================
             // ENVIRONMENT/WORLD ACTIONS
             // ============================================================================
-            ScriptActionType::WaterChangeHeight => self.do_water_change_height(action, driver),
+            ScriptActionType::WaterChangeHeight => self.do_water_change_height(action),
             ScriptActionType::WaterChangeHeightOverTime => {
-                self.do_water_change_height_over_time(action, driver)
+                self.do_water_change_height_over_time(action)
             }
-            ScriptActionType::SetCaveIndex => {
-                let name = self.get_string_param(action, 0)?;
-                let index = self.get_int_param(action, 1)?;
-                if driver.set_named_cave_index(&name, index).is_some() {
-                    Ok(ScriptActionResult::Success)
-                } else {
-                    self.do_set_cave_index(action)
-                }
-            }
+            ScriptActionType::SetCaveIndex => self.do_set_cave_index(action),
             ScriptActionType::SetInfantryLightingOverride => {
                 self.do_set_infantry_lighting_override(action)
             }
@@ -847,10 +831,10 @@ impl ScriptActionDispatcher<'_> {
             }
             ScriptActionType::WarehouseSetValue => self.do_warehouse_set_value(action),
             ScriptActionType::CommandbarRemoveButtonObjecttype => {
-                self.do_command_bar_remove_button_object_type(action, driver)
+                self.do_command_bar_remove_button_object_type(action)
             }
             ScriptActionType::CommandbarAddButtonObjecttypeSlot => {
-                self.do_command_bar_add_button_object_type_slot(action, driver)
+                self.do_command_bar_add_button_object_type_slot(action)
             }
 
             // ============================================================================
@@ -870,7 +854,7 @@ impl ScriptActionDispatcher<'_> {
             ScriptActionType::ObjectAllowBonuses => self.do_object_allow_bonuses(action),
             ScriptActionType::DeleteAllUnmanned => self.do_delete_all_unmanned(action),
             ScriptActionType::ScriptingOverrideHulkLifetime => {
-                self.do_scripting_override_hulk_lifetime(action, driver)
+                self.do_scripting_override_hulk_lifetime(action)
             }
 
             // ============================================================================
@@ -902,7 +886,7 @@ impl ScriptActionDispatcher<'_> {
             // ============================================================================
             ScriptActionType::EvaSetEnabledDisabled => self.do_eva_set_enabled_disabled(action),
             ScriptActionType::OptionsSetOcclusionMode => {
-                self.do_options_set_occlusion_mode(action, driver)
+                self.do_options_set_occlusion_mode(action)
             }
             ScriptActionType::OptionsSetDrawiconUiMode => {
                 self.do_options_set_draw_icon_ui_mode(action)

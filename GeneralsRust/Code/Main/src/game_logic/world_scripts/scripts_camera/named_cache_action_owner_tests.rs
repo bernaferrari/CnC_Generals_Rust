@@ -60,6 +60,81 @@ fn action(kind: ScriptActionType, strings: &[&str], number: Option<i32>) -> Scri
 }
 
 #[test]
+fn authored_countdown_selects_the_exact_special_power_module() {
+    use super::script_execution_driver::HostScriptExecutionDriver;
+    use generals_sim::scripting::context::ScriptContext;
+
+    let prepare = || {
+        let (mut world, _) = world();
+        let mut template = world.templates["NamedActionWarehouse"].clone();
+        template.name = "CustomPowerWarehouse".into();
+        let mut custom = template.special_power_modules[0].clone();
+        custom.source_index = 7;
+        custom.special_power_template = "CustomAuthoredPower".into();
+        custom.special_power_template_id = 63;
+        custom.command_power = None;
+        template.special_power_modules.push(custom);
+        world.templates.insert(template.name.clone(), template);
+        let id = world
+            .create_object_for_player("CustomPowerWarehouse", 1, Vec3::ZERO)
+            .unwrap();
+        assert!(world.set_host_object_name(id, "CustomPowerBuilding"));
+        assert!(world.add_receiving_named_script_object(id));
+        (world, id)
+    };
+    let (mut owner, id) = prepare();
+    let (peer, peer_id) = prepare();
+    assert_eq!(id, peer_id);
+    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let run = |world: &mut GameLogic, kind, seconds| {
+        engine
+            .friend_execute_action_with_driver_checked(
+                &action(
+                    kind,
+                    &["CustomPowerBuilding", "CustomAuthoredPower"],
+                    seconds,
+                ),
+                None,
+                ScriptContext::at_frame(0),
+                &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
+            )
+            .unwrap();
+    };
+    run(
+        &mut owner,
+        ScriptActionType::NamedSetSpecialPowerCountdown,
+        Some(7),
+    );
+    run(
+        &mut owner,
+        ScriptActionType::NamedStopSpecialPowerCountdown,
+        None,
+    );
+    run(
+        &mut owner,
+        ScriptActionType::NamedAddSpecialPowerCountdown,
+        Some(-3),
+    );
+    assert_eq!(
+        owner.host_object(id).unwrap().authored_special_power_timers[&7],
+        (4.0, 1)
+    );
+    run(
+        &mut owner,
+        ScriptActionType::NamedStartSpecialPowerCountdown,
+        None,
+    );
+    let owner_timers = &owner.host_object(id).unwrap().authored_special_power_timers;
+    assert_eq!(owner_timers[&7], (4.0, 0));
+    assert_eq!(owner_timers.get(&0).copied().unwrap_or_default(), (0.0, 0));
+    let peer_timers = &peer
+        .host_object(peer_id)
+        .unwrap()
+        .authored_special_power_timers;
+    assert_eq!(peer_timers.get(&7).copied().unwrap_or_default(), (0.0, 0));
+}
+
+#[test]
 fn team_panel_flag_updates_energy_before_the_next_named_action() {
     let (mut owner, id) = world_with_energy(Some(20));
     let (peer, peer_id) = world_with_energy(Some(20));

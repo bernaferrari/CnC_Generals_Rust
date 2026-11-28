@@ -873,7 +873,13 @@ fn set_cave_index_uses_supplied_owner() {
         fn after_action(&mut self) -> crate::GameLogicResult<()> {
             Ok(())
         }
-        fn set_named_cave_index(&mut self, name: &str, value: i32) -> Option<()> {
+        fn set_named_cave_index(
+            &mut self,
+            name: &str,
+            value: i32,
+            this_object: Option<u32>,
+        ) -> Option<()> {
+            assert_eq!(this_object, None);
             self.0 = Some((name.into(), value));
             Some(())
         }

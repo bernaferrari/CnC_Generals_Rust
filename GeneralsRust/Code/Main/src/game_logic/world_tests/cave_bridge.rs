@@ -339,6 +339,7 @@ fn set_cave_index_runs_on_the_receiving_host() {
     let mut logic = GameLogic::new();
     let a = create_cave(&mut logic, "CaveScriptA", Vec3::ZERO, 0);
     let b = create_cave(&mut logic, "CaveScriptB", Vec3::new(40.0, 0.0, 0.0), 0);
+    assert!(logic.set_host_object_name(b, "NamedCave"));
     assert_eq!(logic.cave_system.index_of(a), Some(0));
     assert_eq!(logic.cave_system.index_of(b), Some(0));
 
@@ -350,7 +351,7 @@ fn set_cave_index_runs_on_the_receiving_host() {
     action
         .add_parameter(Parameter::with_string(
             ParameterType::Unit,
-            "CaveScriptB".into(),
+            "NamedCave".into(),
         ))
         .expect("cave name");
     action

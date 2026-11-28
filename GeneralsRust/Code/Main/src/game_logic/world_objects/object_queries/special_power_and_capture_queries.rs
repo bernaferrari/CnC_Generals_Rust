@@ -255,27 +255,56 @@ impl GameLogic {
         op: crate::game_logic::NamedSpecialPowerCountdownOp,
         seconds: i32,
     ) -> bool {
-        use crate::command_system::special_power_type_from_template_name;
         use crate::game_logic::NamedSpecialPowerCountdownOp;
+        use generals_sim::scripting::special_power_actions::CountdownChange;
         let Some(object_id) = self.host_object_id_by_script_name(unit_name) else {
             return false;
         };
-        let authored = self.host_object(object_id).and_then(|object| object.thing().template.special_power_modules.iter()
+        let change = match op {
+            NamedSpecialPowerCountdownOp::Stop => CountdownChange::Pause(true),
+            NamedSpecialPowerCountdownOp::Start => CountdownChange::Pause(false),
+            NamedSpecialPowerCountdownOp::Set => CountdownChange::Set(seconds),
+            NamedSpecialPowerCountdownOp::Add => CountdownChange::Add(seconds),
+        };
+        self.apply_script_special_power_countdown(object_id, power_name, change)
+    }
+
+    pub(crate) fn apply_script_special_power_countdown(
+        &mut self,
+        object_id: ObjectId,
+        power_name: &str,
+        change: generals_sim::scripting::special_power_actions::CountdownChange,
+    ) -> bool {
+        use crate::command_system::special_power_type_from_template_name;
+        use generals_sim::scripting::special_power_actions::CountdownChange;
+        let Some(object) = self.host_object(object_id) else {
+            return false;
+        };
+        let authored = object.thing().template.special_power_modules.iter()
             .find(|module| module.special_power_template.eq_ignore_ascii_case(power_name))
             .map(|module| {
-                let shared_remaining = module.shared_n_sync.then(|| self.controlling_player_for_special_power(object)
-                    .map(|player| player.authored_special_power_timers.get(&module.special_power_template.to_ascii_lowercase()).copied().unwrap_or(0.0)))
-                    .flatten();
+                let shared_remaining = if module.shared_n_sync {
+                    self.controlling_player_for_special_power(object).map(|player| {
+                        player.authored_special_power_timers
+                            .get(&module.special_power_template.to_ascii_lowercase())
+                            .copied()
+                            .unwrap_or(0.0)
+                    })
+                } else {
+                    None
+                };
                 (module.source_index, shared_remaining)
-            }));
+            });
         if let Some((index, shared_remaining)) = authored {
             let Some(object) = self.host_object_mut(object_id) else { return false };
             let state = object.authored_special_power_timers.entry(index).or_default();
-            match op {
-                NamedSpecialPowerCountdownOp::Stop => state.1 = state.1.saturating_add(1),
-                NamedSpecialPowerCountdownOp::Start => state.1 = state.1.saturating_sub(1),
-                NamedSpecialPowerCountdownOp::Set => state.0 = seconds.max(0) as f32,
-                NamedSpecialPowerCountdownOp::Add => state.0 = (shared_remaining.unwrap_or(state.0) + seconds as f32).max(0.0),
+            match change {
+                CountdownChange::Pause(true) => state.1 = state.1.saturating_add(1),
+                CountdownChange::Pause(false) => state.1 = state.1.saturating_sub(1),
+                CountdownChange::Set(seconds) => state.0 = seconds.max(0) as f32,
+                CountdownChange::Add(seconds) => {
+                    state.0 = (shared_remaining.unwrap_or(state.0) + seconds as f32).max(0.0);
+                }
             }
             object.refresh_special_power_aggregate_cooldown();
             return true;
@@ -285,21 +314,17 @@ impl GameLogic {
         };
         // An enum adapter must not redirect an authored template name to a
         // different module that happens to share its command family.
-        if self.host_object(object_id).is_some_and(|object|
-            object.thing().template.special_power_module_for_command(&power).is_some()) {
+        if object.thing().template.special_power_module_for_command(&power).is_some() {
             return false;
         }
-        match op {
-            NamedSpecialPowerCountdownOp::Stop => {
-                self.script_pause_special_power_countdown(object_id, &power, true)
+        match change {
+            CountdownChange::Pause(pause) => {
+                self.script_pause_special_power_countdown(object_id, &power, pause)
             }
-            NamedSpecialPowerCountdownOp::Start => {
-                self.script_pause_special_power_countdown(object_id, &power, false)
-            }
-            NamedSpecialPowerCountdownOp::Set => {
+            CountdownChange::Set(seconds) => {
                 self.script_set_special_power_countdown(object_id, &power, seconds)
             }
-            NamedSpecialPowerCountdownOp::Add => {
+            CountdownChange::Add(seconds) => {
                 self.script_add_special_power_countdown(object_id, &power, seconds)
             }
         }

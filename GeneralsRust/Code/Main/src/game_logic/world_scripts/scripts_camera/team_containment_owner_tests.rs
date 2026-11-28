@@ -198,17 +198,71 @@ fn authored_cave_index_driver_updates_exact_owner_network_and_rejects_occupied_s
     assert_eq!(cave, peer_cave);
     owner.host_object_mut(cave).unwrap().name = "CaveB".into();
     peer.host_object_mut(peer_cave).unwrap().name = "CaveB".into();
+    owner.initialize_receiving_named_cache_for_fixture();
+    peer.initialize_receiving_named_cache_for_fixture();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     assert_eq!(
         HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)
-            .set_named_cave_index("CaveB", 3),
+            .set_named_cave_index("CaveB", 3, None),
         Some(())
     );
     assert_eq!(owner.cave_system.index_of(cave), Some(3));
     assert_eq!(peer.cave_system.index_of(cave), Some(0));
     assert!(owner.cave_system.record_enter(3, unit, cave, Team::USA).0);
     HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)
-        .set_named_cave_index("CaveB", 4);
+        .set_named_cave_index("CaveB", 4, None);
+    assert_eq!(owner.cave_system.index_of(cave), Some(3));
+}
+
+#[test]
+fn authored_cave_index_uses_cached_name_or_calling_object() {
+    use generals_sim::scripting::context::ScriptContext;
+    use generals_sim::scripting::program::THIS_OBJECT;
+
+    let prepare = || {
+        let mut world = receiving_world();
+        let cave = world
+            .create_object_for_player("OwnedScriptCave", 1, Vec3::ZERO)
+            .unwrap();
+        assert!(world.set_host_object_name(cave, "CachedCave"));
+        world.initialize_receiving_named_cache_for_fixture();
+        assert!(world.set_host_object_name(cave, "FieldOnlyCave"));
+        (world, cave)
+    };
+    let (mut owner, cave) = prepare();
+    let (mut peer, peer_cave) = prepare();
+    assert_eq!(cave, peer_cave);
+    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let run = |world: &mut GameLogic, name: &str, index| {
+        let mut action = ScriptAction::new(ScriptActionType::SetCaveIndex);
+        action
+            .add_parameter(Parameter::with_string(ParameterType::Unit, name.into()))
+            .unwrap();
+        action
+            .add_parameter(Parameter::with_int(ParameterType::Int, index))
+            .unwrap();
+        engine
+            .friend_execute_action_with_driver_checked(
+                &action,
+                None,
+                ScriptContext::at_frame(0),
+                &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
+            )
+            .unwrap();
+    };
+
+    run(&mut owner, "OwnedScriptCave", 1);
+    run(&mut owner, "FieldOnlyCave", 1);
+    assert_eq!(owner.cave_system.index_of(cave), Some(0));
+    run(&mut owner, "CachedCave", 2);
+    assert_eq!(owner.cave_system.index_of(cave), Some(2));
+
+    let _invocation = engine.interpreter().enter_object_call(cave.0);
+    run(&mut owner, THIS_OBJECT, 3);
+    assert_eq!(owner.cave_system.index_of(cave), Some(3));
+    assert_eq!(peer.cave_system.index_of(peer_cave), Some(0));
+    run(&mut peer, THIS_OBJECT, 4);
+    assert_eq!(peer.cave_system.index_of(peer_cave), Some(4));
     assert_eq!(owner.cave_system.index_of(cave), Some(3));
 }
 

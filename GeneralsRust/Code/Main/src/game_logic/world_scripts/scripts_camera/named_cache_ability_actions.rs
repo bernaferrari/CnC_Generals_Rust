@@ -143,45 +143,4 @@ impl<'a> HostScriptExecutionDriver<'a> {
         }
         Ok(())
     }
-
-    pub(super) fn receive_named_special_power_countdown(
-        &mut self,
-        name: &str,
-        power_name: &str,
-        action: generals_sim::scripting::program::ScriptActionType,
-        seconds: i32,
-        this_object: Option<u32>,
-    ) -> Option<generals_sim::GameLogicResult<()>> {
-        let Some(id) = self
-            .world
-            .owned_named_script_object(name, this_object.map(ObjectId))
-        else {
-            return Some(Ok(()));
-        };
-        let Some(power) = crate::command_system::special_power_type_from_template_name(power_name)
-        else {
-            return Some(Ok(()));
-        };
-        use generals_sim::scripting::program::ScriptActionType;
-        match action {
-            ScriptActionType::NamedStopSpecialPowerCountdown => {
-                self.world
-                    .script_pause_special_power_countdown(id, &power, true);
-            }
-            ScriptActionType::NamedStartSpecialPowerCountdown => {
-                self.world
-                    .script_pause_special_power_countdown(id, &power, false);
-            }
-            ScriptActionType::NamedSetSpecialPowerCountdown => {
-                self.world
-                    .script_set_special_power_countdown(id, &power, seconds);
-            }
-            ScriptActionType::NamedAddSpecialPowerCountdown => {
-                self.world
-                    .script_add_special_power_countdown(id, &power, seconds);
-            }
-            _ => unreachable!("named countdown driver accepts only countdown actions"),
-        }
-        Some(Ok(()))
-    }
 }

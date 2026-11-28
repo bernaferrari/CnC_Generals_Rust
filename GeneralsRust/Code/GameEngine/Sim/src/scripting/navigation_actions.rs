@@ -27,6 +27,11 @@ pub enum NavigationAction<'a> {
     NamedFaceObject(&'a str, &'a str),
     NamedFaceWaypoint(&'a str, &'a str),
     TeamFace(&'a str, TeamFaceTarget<'a>),
+    TeamWander {
+        team: &'a str,
+        path: Option<&'a str>,
+    },
+    TeamPanic(&'a str, &'a str),
     Approach {
         team: &'a str,
         path: &'a str,
@@ -66,6 +71,11 @@ impl<'a> NavigationAction<'a> {
             NamedFaceWaypoint => Self::NamedFaceWaypoint(string(0)?, string(1)?),
             TeamFaceNamed => Self::TeamFace(string(0)?, TeamFaceTarget::Object(string(1)?)),
             TeamFaceWaypoint => Self::TeamFace(string(0)?, TeamFaceTarget::Waypoint(string(1)?)),
+            TeamWander | TeamWanderInPlace => Self::TeamWander {
+                team: string(0)?,
+                path: (kind == TeamWander).then(|| string(1)).transpose()?,
+            },
+            TeamPanic => Self::TeamPanic(string(0)?, string(1)?),
             SkirmishFollowApproachPath | SkirmishMoveToApproachPath => {
                 let team = string(0)?;
                 let path = string(1)?;
@@ -121,6 +131,8 @@ impl<'a> NavigationAction<'a> {
             Self::TeamFace(team, target) => {
                 world.team_face(team, target, object, calling, condition)
             }
+            Self::TeamWander { team, path } => world.team_wander(team, path, calling, condition),
+            Self::TeamPanic(team, path) => world.team_panic(team, path, calling, condition),
             Self::Approach {
                 team,
                 path,

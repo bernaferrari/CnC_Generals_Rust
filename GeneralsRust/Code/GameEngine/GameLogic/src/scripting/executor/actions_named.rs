@@ -700,248 +700,65 @@ impl ScriptActionDispatcher<'_> {
         Ok(ScriptActionResult::Success)
     }
 
-    pub(crate) fn do_named_hide_special_power_display(
+    pub(crate) fn do_named_superweapon_display(
         &mut self,
         action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
+        show: bool,
     ) -> Result<ScriptActionResult, ScriptError> {
-        let unit_name = self.get_string_param(action, 0)?;
-        log::debug!("Hiding special power display for '{}'", unit_name);
-
-        let this_object = self
-            .context
-            .with_engine_ref(|engine| engine.script_object_id())
-            .flatten();
-        if let Some(result) = driver.named_superweapon_display(&unit_name, false, this_object) {
-            if let Err(error) = result {
-                log::warn!("Named display effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
+        let unit = self.get_string_param(action, 0)?;
         let tracker = get_named_object_tracker();
-        if let Ok(Some(object_id)) = tracker.get_object_id(&unit_name) {
-            // Copy the host callback out of the active engine before calling
-            // it.  The callback may immediately re-enter script execution.
-            let handler = self
-                .context
-                .with_engine_ref(|script_engine| script_engine.action_handler())
-                .flatten();
-            if let Some(handler) = handler {
-                if let Err(err) = handler.hide_object_superweapon_display_by_script(object_id) {
-                    log::warn!(
-                        "Script action handler hide_object_superweapon_display_by_script failed: {}",
-                        err
-                    );
+        if let Ok(Some(object_id)) = tracker.get_object_id(&unit)
+            && let Some(handler) = self.current_script_action_handler()
+        {
+            let result = if show {
+                handler.show_object_superweapon_display_by_script(object_id)
+            } else {
+                handler.hide_object_superweapon_display_by_script(object_id)
+            };
+            if let Err(error) = result {
+                log::warn!("Named superweapon display callback failed: {error}");
+            }
+        }
+        Ok(ScriptActionResult::Success)
+    }
+
+    pub(super) fn do_named_special_power_countdown(
+        &mut self,
+        request: generals_sim::scripting::special_power_actions::NamedSpecialPowerCountdown<'_>,
+    ) -> ScriptActionResult {
+        use generals_sim::scripting::special_power_actions::CountdownChange;
+        let unit = request.unit;
+        let power = request.power;
+        match request.change {
+            CountdownChange::Pause(pause) => {
+                self.with_named_special_power_module_mut(unit, power, |module| {
+                    module.pause_countdown(pause);
+                });
+                if let Some(handler) = self.current_script_action_handler() {
+                    let _ = handler.pause_named_special_power_countdown(unit, power, pause);
+                }
+            }
+            CountdownChange::Set(seconds) => {
+                let frames = seconds.saturating_mul(LOGICFRAMES_PER_SECOND as i32);
+                let ready_frame = TheGameLogic::get_frame().saturating_add_signed(frames);
+                self.with_named_special_power_module_mut(unit, power, |module| {
+                    module.set_ready_frame(ready_frame);
+                });
+                if let Some(handler) = self.current_script_action_handler() {
+                    let _ = handler.set_named_special_power_countdown(unit, power, seconds);
+                }
+            }
+            CountdownChange::Add(seconds) => {
+                let frames = seconds.saturating_mul(LOGICFRAMES_PER_SECOND as i32);
+                self.with_named_special_power_module_mut(unit, power, |module| {
+                    module.set_ready_frame(module.get_ready_frame().saturating_add_signed(frames));
+                });
+                if let Some(handler) = self.current_script_action_handler() {
+                    let _ = handler.add_named_special_power_countdown(unit, power, seconds);
                 }
             }
         }
-
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_named_show_special_power_display(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let unit_name = self.get_string_param(action, 0)?;
-        log::debug!("Showing special power display for '{}'", unit_name);
-
-        let this_object = self
-            .context
-            .with_engine_ref(|engine| engine.script_object_id())
-            .flatten();
-        if let Some(result) = driver.named_superweapon_display(&unit_name, true, this_object) {
-            if let Err(error) = result {
-                log::warn!("Named display effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        let tracker = get_named_object_tracker();
-        if let Ok(Some(object_id)) = tracker.get_object_id(&unit_name) {
-            // Copy the host callback out of the active engine before calling
-            // it.  The callback may immediately re-enter script execution.
-            let handler = self
-                .context
-                .with_engine_ref(|script_engine| script_engine.action_handler())
-                .flatten();
-            if let Some(handler) = handler {
-                if let Err(err) = handler.show_object_superweapon_display_by_script(object_id) {
-                    log::warn!(
-                        "Script action handler show_object_superweapon_display_by_script failed: {}",
-                        err
-                    );
-                }
-            }
-        }
-
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_named_stop_special_power_countdown(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let unit_name = self.get_string_param(action, 0)?;
-        let special_power = self.get_string_param(action, 1)?;
-        log::debug!(
-            "Stopping special power countdown '{}' for '{}'",
-            special_power,
-            unit_name
-        );
-
-        let this_object = self
-            .context
-            .with_engine_ref(|engine| engine.script_object_id())
-            .flatten();
-        if let Some(result) = driver.named_special_power_countdown(
-            &unit_name,
-            &special_power,
-            ScriptActionType::NamedStopSpecialPowerCountdown,
-            0,
-            this_object,
-        ) {
-            if let Err(error) = result {
-                log::warn!("Named countdown effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        self.with_named_special_power_module_mut(&unit_name, &special_power, |sp_module| {
-            sp_module.pause_countdown(true);
-        });
-        if let Some(handler) = self.current_script_action_handler() {
-            let _ = handler.pause_named_special_power_countdown(&unit_name, &special_power, true);
-        }
-
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_named_start_special_power_countdown(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let unit_name = self.get_string_param(action, 0)?;
-        let special_power = self.get_string_param(action, 1)?;
-        log::debug!(
-            "Starting special power countdown '{}' for '{}'",
-            special_power,
-            unit_name
-        );
-
-        let this_object = self
-            .context
-            .with_engine_ref(|engine| engine.script_object_id())
-            .flatten();
-        if let Some(result) = driver.named_special_power_countdown(
-            &unit_name,
-            &special_power,
-            ScriptActionType::NamedStartSpecialPowerCountdown,
-            0,
-            this_object,
-        ) {
-            if let Err(error) = result {
-                log::warn!("Named countdown effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        self.with_named_special_power_module_mut(&unit_name, &special_power, |sp_module| {
-            sp_module.pause_countdown(false);
-        });
-        if let Some(handler) = self.current_script_action_handler() {
-            let _ = handler.pause_named_special_power_countdown(&unit_name, &special_power, false);
-        }
-
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_named_set_special_power_countdown(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let unit_name = self.get_string_param(action, 0)?;
-        let special_power = self.get_string_param(action, 1)?;
-        let countdown = self.get_int_param(action, 2)?;
-        log::debug!(
-            "Setting special power countdown '{}' for '{}' to {}s",
-            special_power,
-            unit_name,
-            countdown
-        );
-
-        let this_object = self
-            .context
-            .with_engine_ref(|engine| engine.script_object_id())
-            .flatten();
-        if let Some(result) = driver.named_special_power_countdown(
-            &unit_name,
-            &special_power,
-            ScriptActionType::NamedSetSpecialPowerCountdown,
-            countdown,
-            this_object,
-        ) {
-            if let Err(error) = result {
-                log::warn!("Named countdown effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        let frames = countdown.saturating_mul(LOGICFRAMES_PER_SECOND as i32);
-        let base_frame = TheGameLogic::get_frame();
-        self.with_named_special_power_module_mut(&unit_name, &special_power, |sp_module| {
-            let ready_frame = base_frame.saturating_add_signed(frames);
-            sp_module.set_ready_frame(ready_frame);
-        });
-        if let Some(handler) = self.current_script_action_handler() {
-            let _ =
-                handler.set_named_special_power_countdown(&unit_name, &special_power, countdown);
-        }
-
-        Ok(ScriptActionResult::Success)
-    }
-
-    pub(crate) fn do_named_add_special_power_countdown(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let unit_name = self.get_string_param(action, 0)?;
-        let special_power = self.get_string_param(action, 1)?;
-        let amount = self.get_int_param(action, 2)?;
-        log::debug!(
-            "Adding {}s to special power countdown '{}' for '{}'",
-            amount,
-            special_power,
-            unit_name
-        );
-
-        let this_object = self
-            .context
-            .with_engine_ref(|engine| engine.script_object_id())
-            .flatten();
-        if let Some(result) = driver.named_special_power_countdown(
-            &unit_name,
-            &special_power,
-            ScriptActionType::NamedAddSpecialPowerCountdown,
-            amount,
-            this_object,
-        ) {
-            if let Err(error) = result {
-                log::warn!("Named countdown effect failed: {error}");
-            }
-            return Ok(ScriptActionResult::Success);
-        }
-        let frames = amount.saturating_mul(LOGICFRAMES_PER_SECOND as i32);
-        self.with_named_special_power_module_mut(&unit_name, &special_power, |sp_module| {
-            let new_ready_frame = sp_module.get_ready_frame().saturating_add_signed(frames);
-            sp_module.set_ready_frame(new_ready_frame);
-        });
-        if let Some(handler) = self.current_script_action_handler() {
-            let _ = handler.add_named_special_power_countdown(&unit_name, &special_power, amount);
-        }
-
-        Ok(ScriptActionResult::Success)
+        ScriptActionResult::Success
     }
 
     pub(crate) fn do_named_fire_special_power_at_waypoint(

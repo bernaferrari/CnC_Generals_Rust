@@ -8,7 +8,8 @@ use super::object_appearance_actions::ObjectAppearanceAction;
 use super::object_control_actions::{ForceSelection, NamedSpecialPower};
 use super::object_status_actions::ObjectStatusAction;
 use super::presentation_actions::ScriptPresentationWorld;
-use super::program::{ComparisonType, Script, ScriptActionType};
+use super::program::{ComparisonType, Script};
+use super::special_power_actions::NamedSpecialPowerCountdown;
 use super::program_execution::ScriptDifficulty;
 use super::radar::RadarEventTarget;
 use super::world::*;
@@ -503,10 +504,7 @@ pub trait ScriptExecutionDriver {
     /// tracker or action-handler access. Some includes authoritative absence.
     fn named_special_power_countdown(
         &mut self,
-        _name: &str,
-        _power: &str,
-        _action: ScriptActionType,
-        _seconds: i32,
+        _request: NamedSpecialPowerCountdown<'_>,
         _this_object: Option<ObjectID>,
     ) -> Option<GameLogicResult<()>> {
         None
@@ -1494,7 +1492,12 @@ pub trait ScriptExecutionDriver {
         None
     }
 
-    fn set_named_cave_index(&mut self, _name: &str, _index: i32) -> Option<()> {
+    fn set_named_cave_index(
+        &mut self,
+        _name: &str,
+        _index: i32,
+        _this_object: Option<ObjectID>,
+    ) -> Option<()> {
         None
     }
 
