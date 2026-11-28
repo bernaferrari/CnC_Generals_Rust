@@ -287,10 +287,13 @@ mod prepared_event_tests {
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
     };
+
+    const PLAYER_SCRIPT_NAME: &str = "AuthoredEventPlayer";
+
     fn query(world: &mut crate::game_logic::GameLogic, source: &str) -> bool {
         let mut condition = Condition::new(ConditionType::PlayerBuiltUpgradeFromNamed);
         for (kind, value) in [
-            (ParameterType::Side, "NamedCacheOwner"),
+            (ParameterType::Side, PLAYER_SCRIPT_NAME),
             (ParameterType::Upgrade, "OwnedUpgrade"),
             (ParameterType::Unit, source),
         ] {
@@ -309,13 +312,17 @@ mod prepared_event_tests {
             .unwrap()
     }
     #[test]
-    fn prepared_player_adapter_still_uses_actual_receiving_named_cache_before_consuming_edge() {
+    fn named_player_event_consumes_only_the_receiving_source() {
         crate::game_logic::game_logic::pose_owner_tests::isolated_at(
             module_path!(),
-            "prepared_player_adapter_still_uses_actual_receiving_named_cache_before_consuming_edge",
+            "named_player_event_consumes_only_the_receiving_source",
             || {
                 let (mut owner, id) = world("OwnSource");
                 let (mut peer, peer_id) = world("ForeignOnly");
+                for world in [&mut owner, &mut peer] {
+                    let player = world.players.get_mut(&1).unwrap();
+                    player.map_side.map_player_name = PLAYER_SCRIPT_NAME.into();
+                }
                 first_update(&mut owner);
                 first_update(&mut peer);
                 assert_eq!(id, peer_id);
@@ -323,7 +330,7 @@ mod prepared_event_tests {
                 let mut foreign_player = gamelogic::player::Player::new(1);
                 foreign_player.set_player_name_key(
                     game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(
-                        "NamedCacheOwner",
+                        PLAYER_SCRIPT_NAME,
                     ),
                 );
                 let mut list = gamelogic::player::PlayerList::new();

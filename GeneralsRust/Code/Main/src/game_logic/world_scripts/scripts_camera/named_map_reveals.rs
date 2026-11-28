@@ -82,7 +82,20 @@ impl HostScriptExecutionDriver<'_> {
 impl GameLogic {
     pub(crate) fn recover_legacy_named_reveal_lookers(&mut self) -> GameLogicResult<()> {
         self.with_owned_script_engine(|engine, world| {
-            engine.reapply_named_reveals_with_driver(&mut HostScriptExecutionDriver::new(world))
+            let interpreter = engine.interpreter();
+            let current_player = interpreter.current_player();
+            let mut driver = HostScriptExecutionDriver::new(world);
+            for name in interpreter.named_reveal_names() {
+                // Historical rows can repeat a name. Each lookup uses the first definition.
+                if let Some(reveal) = interpreter.named_reveal(&name) {
+                    driver.apply_receiving_named_reveal(
+                        NamedRevealOperation::Reveal,
+                        &reveal,
+                        current_player.as_deref(),
+                    )?;
+                }
+            }
+            Ok(())
         })
         .unwrap_or(Ok(()))
     }
@@ -93,7 +106,9 @@ mod tests {
     use super::*;
     use crate::game_logic::{Player, Team};
     use crate::save_load::SnapshotBuilder;
-    use crate::save_load::snapshot::persist_v18::restore_persist_v18;
+    use crate::save_load::snapshot::persist_v18::{
+        NamedRevealPersist, WorldPersistV18, restore_persist_v18,
+    };
     use game_engine::map_data::{MapData, MapWaypoint};
     use gamelogic::scripting::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
@@ -278,5 +293,37 @@ mod tests {
         let mut recovered = world(32.0);
         restore_persist_v18(&saved.persist_v18, &mut recovered).unwrap();
         assert_eq!(counters(&recovered), active);
+    }
+
+    #[test]
+    fn legacy_reveal_recovery_uses_the_first_definition_for_each_duplicate_row() {
+        let mut expected = world(32.0);
+        execute(&mut expected, reveal("Look", AUTHORED_SIDE));
+        execute(&mut expected, reveal("Look", AUTHORED_SIDE));
+        assert_eq!(counters(&expected).iter().min(), Some(&-2));
+
+        let first = NamedRevealPersist {
+            reveal_name: "PermanentLook".into(),
+            waypoint_name: "Look".into(),
+            radius_to_reveal: 1.0,
+            player_name: AUTHORED_SIDE.into(),
+        };
+        let persist = WorldPersistV18 {
+            script_named_reveals: vec![
+                first.clone(),
+                NamedRevealPersist {
+                    waypoint_name: "Other".into(),
+                    ..first
+                },
+            ],
+            ..Default::default()
+        };
+        let mut receiver = world(32.0);
+        let peer = world(208.0);
+        let peer_before = counters(&peer);
+        peer.with_own_services(|| restore_persist_v18(&persist, &mut receiver).unwrap());
+
+        assert_eq!(counters(&receiver), counters(&expected));
+        assert_eq!(counters(&peer), peer_before);
     }
 }

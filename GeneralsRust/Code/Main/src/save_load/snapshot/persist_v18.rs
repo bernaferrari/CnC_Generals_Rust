@@ -470,18 +470,8 @@ fn capture_persist_v18_impl(
         ids
     };
 
-    if let Some((counters, flags, sequential, named_reveals, mut tail)) =
-        game_logic.owned_script_engine.as_ref().map(|engine| {
-            let (counters, flags) = engine.snapshot_named_trackers();
-            (
-                counters,
-                flags,
-                engine.snapshot_sequential_scripts(),
-                engine.snapshot_named_reveals(),
-                engine.interpreter().capture_continuation(game_logic.named_script_cache.wire()),
-            )
-        })
-    {
+    if let Some(interpreter) = game_logic.script_interpreter() {
+        let (counters, flags) = interpreter.frame().variables.snapshot();
         persist.script_counters = counters
             .into_iter()
             .map(|(name, value, is_countdown_timer)| ScriptCounterPersist {
@@ -494,7 +484,9 @@ fn capture_persist_v18_impl(
             .into_iter()
             .map(|(name, value)| ScriptFlagPersist { name, value })
             .collect();
-        persist.script_sequential = sequential
+        persist.script_sequential = interpreter
+            .sequential()
+            .snapshot_heads()
             .into_iter()
             .map(|script| SequentialScriptPersist {
                 team_id: script.team_id,
@@ -506,7 +498,8 @@ fn capture_persist_v18_impl(
                 dont_advance_instruction: script.dont_advance_instruction,
             })
             .collect();
-        persist.script_named_reveals = named_reveals
+        persist.script_named_reveals = interpreter
+            .snapshot_named_reveals()
             .into_iter()
             .map(
                 |(reveal_name, waypoint_name, radius_to_reveal, player_name)| NamedRevealPersist {
@@ -517,6 +510,7 @@ fn capture_persist_v18_impl(
                 },
             )
             .collect();
+        let mut tail = interpreter.capture_continuation(game_logic.named_script_cache.wire());
         tail.objects_should_receive_difficulty_bonus = game_logic.objects_receive_difficulty_bonus;
         tail.game_difficulty = match game_logic.get_difficulty() {
             crate::ai::AIDifficulty::Easy => 0,
@@ -854,14 +848,14 @@ pub(super) fn restore_persist_v18_with_scale_encoding(
     game_logic.admit_session_difficulty(script_tail.map_or(1, |tail| tail.game_difficulty));
     game_logic.objects_receive_difficulty_bonus =
         script_tail.is_none_or(|tail| tail.objects_should_receive_difficulty_bonus);
-    if let Some(engine) = &game_logic.owned_script_engine {
-        let _ = engine.restore_named_trackers(&counters, &flags);
-        engine.restore_sequential_scripts(&sequential);
-        engine.restore_named_reveals(&named_reveals);
+    if let Some(interpreter) = game_logic.script_interpreter() {
+        let _ = interpreter.frame_mut().variables.restore(&counters, &flags);
+        interpreter.restore_sequence_heads(&sequential);
+        interpreter.restore_named_reveals(&named_reveals);
         if let Some(tail) = script_tail {
-            engine.interpreter().restore_archive_continuation(tail);
+            interpreter.restore_archive_continuation(tail);
         } else {
-            engine.interpreter().reset_names_for_legacy_load();
+            interpreter.reset_names_for_legacy_load();
         }
     }
 

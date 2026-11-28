@@ -3554,6 +3554,12 @@ impl GameLogic {
             .is_some_and(|engine| engine.is_game_ending())
     }
 
+    pub(crate) fn script_interpreter(
+        &self,
+    ) -> Option<&generals_sim::scripting::interpreter::ScriptInterpreter> {
+        self.owned_script_engine.as_ref().map(|engine| engine.interpreter())
+    }
+
     /// Move the interpreter into one bounded operation; Drop restores it on unwind.
     pub(crate) fn with_owned_script_engine<R>(
         &mut self,

@@ -24,7 +24,7 @@ impl GameLogic {
         if let Some(error) = self.object_retirement_error() {
             return Err(error);
         }
-        if self.owned_script_engine.is_none() {
+        if self.script_interpreter().is_none() {
             return Err(generals_sim::GameLogicError::Configuration(
                 "physical retirement requires the receiving interpreter after its script loan"
                     .into(),
@@ -128,10 +128,9 @@ impl GameLogic {
             self.named_script_cache
                 .remove(id, &object.visual_draw_identity_token);
         }
-        self.owned_script_engine
-            .as_ref()
+        self.script_interpreter()
             .expect("retirement interpreter preflight")
-            .notify_receiving_object_destruction(id.0);
+            .clear_destroyed_object(id.0);
         Ok(Some(object))
     }
 

@@ -47,26 +47,7 @@ impl ScriptEngine {
     }
 
     pub fn restore_sequential_scripts(&self, scripts: &[SequentialScriptSnapshot]) {
-        self.runtime.sequential().restore_heads(scripts.iter().map(|snap| {
-            let mut script = SequentialScript::new();
-            script.object_id = snap.object_id;
-            script.current_instruction = snap.current_instruction;
-            script.times_to_loop = snap.times_to_loop;
-            script.frames_to_wait = snap.frames_to_wait;
-            script.dont_advance_instruction = snap.dont_advance_instruction;
-            script.team_to_exec_on = (snap.team_id != TEAM_ID_INVALID).then_some(snap.team_id);
-            if !snap.script_name.is_empty() {
-                script.script_to_execute_sequentially = Some(Box::new(
-                    self.find_script_clone_by_name(&snap.script_name)
-                        .unwrap_or_else(|| {
-                            let mut stub = Script::new();
-                            stub.script_name = snap.script_name.clone();
-                            stub
-                        }),
-                ));
-            }
-            script
-        }));
+        self.runtime.restore_sequence_heads(scripts);
     }
 
     pub fn increment_counter(&self, name: &str, amount: i32) -> GameLogicResult<()> {
@@ -624,19 +605,6 @@ impl ScriptEngine {
         self.runtime.restore_named_reveals(reveals);
     }
 
-    /// Recover lookers only for a historical archive without the shroud grid.
-    pub fn reapply_named_reveals_with_driver(
-        &self,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        for name in self.runtime.named_reveal_names() {
-            if let Some(reveal) = self.runtime.named_reveal(&name) {
-                self.deliver_named_reveal(NamedRevealOperation::Reveal, &reveal, driver)?;
-            }
-        }
-        Ok(())
-    }
-
     /// Set or clear a named topple direction for scripted objects.
     /// Matches C++ ScriptEngine::setToppleDirection.
     pub fn set_topple_direction(
@@ -754,12 +722,6 @@ impl ScriptEngine {
     ) -> Option<bool> {
         let _inner = self.inner.try_borrow_mut().ok()?;
         Some(self.runtime.observe_transport_empty(object, frame, count))
-    }
-
-    /// Receiving cache ownership is external to this interpreter. Preserve
-    /// only ScriptEngine's original calling/condition pointer cleanup here.
-    pub fn notify_receiving_object_destruction(&self, object_id: ObjectID) {
-        self.clear_destroyed_object_references(object_id);
     }
 
     fn clear_destroyed_object_references(&self, object_id: ObjectID) {

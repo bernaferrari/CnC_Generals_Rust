@@ -6,8 +6,11 @@ use super::{
     frame::{BreezeInfo, ScriptFade, TFade},
     interpreter::ScriptInterpreter,
     object_types::ObjectTypes,
+    program::Script,
+    sequential_scripts::{SequentialScript, SequentialScriptSnapshot},
 };
 use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::rts::team::TEAM_ID_INVALID;
 use generals_game_domain::AIDifficulty;
 use glam::Vec3;
 
@@ -32,6 +35,31 @@ pub const fn difficulty_from_wire(ordinal: i32) -> Option<AIDifficulty> {
 }
 
 impl ScriptInterpreter {
+    /// Rebind each saved head to the first matching script in this session's side lists.
+    pub fn restore_sequence_heads(&self, saved: &[SequentialScriptSnapshot]) {
+        self.sequential().restore_heads(saved.iter().map(|row| {
+            let mut head = SequentialScript::new();
+            head.team_to_exec_on = (row.team_id != TEAM_ID_INVALID).then_some(row.team_id);
+            head.object_id = row.object_id;
+            head.current_instruction = row.current_instruction;
+            head.times_to_loop = row.times_to_loop;
+            head.frames_to_wait = row.frames_to_wait;
+            head.dont_advance_instruction = row.dont_advance_instruction;
+            if !row.script_name.is_empty() {
+                let script = self
+                    .sides()
+                    .find_script(&row.script_name, false, Script::clone)
+                    .unwrap_or_else(|| {
+                        let mut script = Script::new();
+                        script.script_name = row.script_name.clone();
+                        script
+                    });
+                head.script_to_execute_sequentially = Some(Box::new(script));
+            }
+            head
+        }));
+    }
+
     pub fn capture_continuation(&self, named_objects: Vec<(String, u32)>) -> ScriptContinuation {
         let events = self.events().snapshot();
         let frame = self.frame();

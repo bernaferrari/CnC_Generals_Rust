@@ -412,20 +412,6 @@ impl ScriptEngine {
         self.runtime.sides().capture()
     }
 
-    pub fn validate_side_script_continuation(
-        &self,
-        saved: &SideScriptContinuation,
-    ) -> GameLogicResult<()> {
-        self.runtime.sides().validate(saved)
-    }
-
-    pub fn restore_side_script_continuation(
-        &self,
-        saved: &SideScriptContinuation,
-    ) -> GameLogicResult<()> {
-        self.runtime.sides().restore(saved)
-    }
-
     pub fn get_object_count(&self, player_index: i32, type_name: &str) -> i32 {
         self.runtime.frame().object_count(player_index, type_name)
     }

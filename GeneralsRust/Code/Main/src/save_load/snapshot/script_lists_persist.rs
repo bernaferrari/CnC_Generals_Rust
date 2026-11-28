@@ -1,4 +1,4 @@
-//! Native save frame for the receiving ScriptEngine's live side lists.
+//! Native save frame for the simulation's live side lists.
 use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::scripting::side_scripts::SideScriptContinuation;
@@ -12,11 +12,10 @@ fn invalid(error: impl std::fmt::Display) -> SaveLoadError {
 }
 
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
-    let engine = world
-        .owned_script_engine
-        .as_ref()
+    let interpreter = world
+        .script_interpreter()
         .ok_or_else(|| invalid("missing script owner"))?;
-    let saved = engine.capture_side_script_continuation().map_err(invalid)?;
+    let saved = interpreter.sides().capture().map_err(invalid)?;
     let payload =
         bincode::serde::encode_to_vec(&saved, bincode::config::legacy().with_limit::<MAX_BYTES>())
             .map_err(invalid)?;
@@ -74,22 +73,16 @@ pub(super) fn prepare(
     if consumed != decoded.len() {
         return Err(invalid("trailing payload bytes"));
     }
-    let engine = world
-        .owned_script_engine
-        .as_ref()
+    let interpreter = world
+        .script_interpreter()
         .ok_or_else(|| invalid("missing receiver"))?;
-    engine
-        .validate_side_script_continuation(&saved)
-        .map_err(invalid)?;
+    interpreter.sides().validate(&saved).map_err(invalid)?;
     Ok(Some(saved))
 }
 
 pub(super) fn restore(saved: &SideScriptContinuation, world: &GameLogic) -> SaveLoadResult<()> {
-    let engine = world
-        .owned_script_engine
-        .as_ref()
+    let interpreter = world
+        .script_interpreter()
         .ok_or_else(|| invalid("missing receiver"))?;
-    engine
-        .restore_side_script_continuation(saved)
-        .map_err(invalid)
+    interpreter.sides().restore(saved).map_err(invalid)
 }
