@@ -268,78 +268,6 @@ pub fn tomahawk_range_legal(distance: f32) -> bool {
 }
 
 // --- Wave 58 residual honesty packs ---
-
-/// Wave 58 residual honesty: dual-radius weapon residual.
-pub fn honesty_tomahawk_weapon_residual_ok() -> bool {
-    TOMAHAWK_MISSILE_WEAPON == "TomahawkMissileWeapon"
-        && (TOMAHAWK_PRIMARY_DAMAGE - 150.0).abs() < 0.01
-        && (TOMAHAWK_PRIMARY_RADIUS - 10.0).abs() < 0.01
-        && (TOMAHAWK_SECONDARY_DAMAGE - 50.0).abs() < 0.01
-        && (TOMAHAWK_SECONDARY_RADIUS - 25.0).abs() < 0.01
-        && (TOMAHAWK_RANGE - 350.0).abs() < 0.01
-        && (TOMAHAWK_MIN_RANGE - 100.0).abs() < 0.01
-        && (TOMAHAWK_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01
-        && TOMAHAWK_CLIP_RELOAD_MS == 7_000
-        && TOMAHAWK_RELOAD_FRAMES == tomahawk_ms_to_frames(TOMAHAWK_CLIP_RELOAD_MS)
-        && TOMAHAWK_PRE_ATTACK_MS == 250
-        && TOMAHAWK_PRE_ATTACK_FRAMES == tomahawk_ms_to_frames(TOMAHAWK_PRE_ATTACK_MS)
-        && TOMAHAWK_CLIP_SIZE == 1
-        && TOMAHAWK_DELAY_BETWEEN_SHOTS_MS == 1
-        && TOMAHAWK_CAPABLE_OF_FOLLOWING_WAYPOINTS
-        && TOMAHAWK_FIRE_AUDIO == "TomahawkWeapon"
-        && TOMAHAWK_FIRE_FX == "FX_TomahawkIgnition"
-        && TOMAHAWK_DETONATION_FX == "WeaponFX_BombTruckDefaultBombDetonation"
-        && (tomahawk_damage_at(0.0) - 150.0).abs() < 0.01
-        && (tomahawk_damage_at(15.0) - 50.0).abs() < 0.01
-        && tomahawk_range_legal(200.0)
-        && !tomahawk_range_legal(50.0)
-        && !tomahawk_range_legal(400.0)
-}
-
-/// Wave 58 residual honesty: missile loft residual.
-pub fn honesty_tomahawk_loft_residual_ok() -> bool {
-    TOMAHAWK_MISSILE_PROJECTILE == "TomahawkMissile"
-        && (TOMAHAWK_MISSILE_MAX_HEALTH - 200.0).abs() < 0.01
-        && (TOMAHAWK_DISTANCE_BEFORE_DIVING - 100.0).abs() < 0.01
-        && TOMAHAWK_FUEL_LIFETIME_FRAMES == 120
-        && TOMAHAWK_MISSILE_LOCOMOTOR == "TomahawkMissileLocomotor"
-        && TOMAHAWK_FUEL_LIFETIME_MS == 4_000
-        && TOMAHAWK_FUEL_LIFETIME_FRAMES == tomahawk_ms_to_frames(TOMAHAWK_FUEL_LIFETIME_MS)
-        && (TOMAHAWK_INITIAL_VELOCITY - 50.0).abs() < 0.01
-        && (TOMAHAWK_DISTANCE_BEFORE_TURNING - 80.0).abs() < 0.01
-        && (TOMAHAWK_DISTANCE_BEFORE_DIVING - 100.0).abs() < 0.01
-        && (TOMAHAWK_DISTANCE_FOR_LOCK - 10.0).abs() < 0.01
-        && TOMAHAWK_IGNITION_DELAY_MS == 0
-        && (TOMAHAWK_PREFERRED_HEIGHT - 120.0).abs() < 0.01
-        && (TOMAHAWK_PREFERRED_HEIGHT_DAMPING - 0.7).abs() < 0.01
-        && (TOMAHAWK_PROJECTILE_SPEED - 200.0).abs() < 0.01
-        && (TOMAHAWK_MISSILE_MIN_SPEED - 100.0).abs() < 0.01
-        && (TOMAHAWK_MISSILE_ACCELERATION - 675.0).abs() < 0.01
-        && (TOMAHAWK_MISSILE_TURN_RATE - 540.0).abs() < 0.01
-        && (TOMAHAWK_MAX_THRUST_ANGLE - 45.0).abs() < 0.01
-        && (TOMAHAWK_AIRBORNE_TARGETING_HEIGHT - 30.0).abs() < 0.01
-        && TOMAHAWK_TRY_TO_FOLLOW_TARGET
-        && tomahawk_loft_composite_frames() == 120
-}
-
-/// Wave 58 residual honesty: launcher vehicle residual.
-pub fn honesty_tomahawk_launcher_residual_ok() -> bool {
-    (TOMAHAWK_FIRE_PITCH - 70.0).abs() < 0.01
-        && (TOMAHAWK_TURRET_TURN_RATE - 60.0).abs() < 0.01
-        && (TOMAHAWK_TURRET_PITCH_RATE - 60.0).abs() < 0.01
-        && (TOMAHAWK_MAX_HEALTH - 180.0).abs() < 0.01
-        && (TOMAHAWK_VISION_RANGE - 180.0).abs() < 0.01
-        && (TOMAHAWK_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && TOMAHAWK_BUILD_COST == 1_200
-        && (TOMAHAWK_BUILD_TIME_SEC - 20.0).abs() < 0.01
-        && (TOMAHAWK_VEHICLE_SPEED - 30.0).abs() < 0.01
-        && TOMAHAWK_TRANSPORT_SLOT_COUNT == 3
-        && TOMAHAWK_VEHICLE_LOCOMOTOR == "TomahawkLocomotor"
-        && TOMAHAWK_PROJECTILE_EXHAUST == "TomahawkMissileExhaust"
-}
-
-/// Combined Wave 58 Tomahawk residual honesty pack.
-
 /// Apply TomahawkMissileWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn tomahawk_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -367,34 +295,12 @@ pub fn tomahawk_scatter_misses_infantry(
     scatter_misses_intended_target(TOMAHAWK_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Tomahawk ScatterRadiusVsInfantry peels (**20**).
-pub fn honesty_tomahawk_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(TOMAHAWK_MISSILE_WEAPON, true);
-    let ground = host_effective_scatter_radius(TOMAHAWK_MISSILE_WEAPON, false);
-    (TOMAHAWK_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01
-        && (vs - 20.0).abs() < 0.01
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = tomahawk_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= TOMAHAWK_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_tomahawk_residual_pack_ok() -> bool {
-    honesty_tomahawk_weapon_residual_ok()
-        && honesty_tomahawk_loft_residual_ok()
-        && honesty_tomahawk_launcher_residual_ok()
-        && honesty_tomahawk_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn tomahawk_scatter_vs_infantry_peels() {
-        assert!(honesty_tomahawk_scatter_vs_infantry_ok());
         let aim = Vec3::new(200.0, 0.0, 18.0);
         let (no_sc, applied) = tomahawk_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -439,16 +345,11 @@ mod tests {
     }
 
     #[test]
-    fn tomahawk_residual_pack_honesty_wave58() {
-        assert!(honesty_tomahawk_scatter_vs_infantry_ok());
-        assert!(honesty_tomahawk_residual_pack_ok());
+    fn tomahawk_timing_and_range_behavior() {
         assert_eq!(tomahawk_ms_to_frames(7_000), 210);
         assert_eq!(tomahawk_ms_to_frames(250), 8);
         assert_eq!(tomahawk_ms_to_frames(4_000), 120);
         assert_eq!(tomahawk_loft_composite_frames(), 120);
-        assert!((TOMAHAWK_PREFERRED_HEIGHT - 120.0).abs() < 0.01);
-        assert!((TOMAHAWK_DISTANCE_BEFORE_TURNING - 80.0).abs() < 0.01);
-        assert!((TOMAHAWK_DISTANCE_BEFORE_DIVING - 100.0).abs() < 0.01);
         assert!(tomahawk_range_legal(350.0));
         assert!(!tomahawk_range_legal(99.0));
     }

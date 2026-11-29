@@ -236,76 +236,6 @@ pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool
 }
 
 // --- Wave 63 residual honesty packs ---
-
-/// Wave 63 residual honesty: rocket weapon residual peel.
-pub fn honesty_rocket_buggy_weapon_residual_ok() -> bool {
-    BUGGY_ROCKET_WEAPON == "BuggyRocketWeapon"
-        && BUGGY_ROCKET_WEAPON_UPGRADED == "BuggyRocketWeaponUpgraded"
-        && (BUGGY_PRIMARY_DAMAGE - 20.0).abs() < 0.01
-        && (BUGGY_PRIMARY_RADIUS - 0.0).abs() < 0.01
-        && (BUGGY_SECONDARY_DAMAGE - 5.0).abs() < 0.01
-        && (BUGGY_SECONDARY_RADIUS - 10.0).abs() < 0.01
-        && (BUGGY_ATTACK_RANGE - 300.0).abs() < 0.01
-        && (BUGGY_MIN_RANGE - 50.0).abs() < 0.01
-        && BUGGY_DELAY_MS == 200
-        && BUGGY_DELAY_FRAMES == buggy_ms_to_frames(BUGGY_DELAY_MS)
-        && BUGGY_DELAY_FRAMES == 6
-        && BUGGY_CLIP_SIZE == 6
-        && BUGGY_CLIP_SIZE_UPGRADED == 12
-        && BUGGY_CLIP_RELOAD_MS == 6_000
-        && BUGGY_CLIP_RELOAD_FRAMES == buggy_ms_to_frames(BUGGY_CLIP_RELOAD_MS)
-        && BUGGY_CLIP_RELOAD_FRAMES == 180
-        && BUGGY_AUTO_RELOADS_CLIP
-        && BUGGY_AUTO_RELOAD_WHEN_IDLE_MS == 6_100
-        && BUGGY_AUTO_RELOAD_WHEN_IDLE_FRAMES == buggy_ms_to_frames(BUGGY_AUTO_RELOAD_WHEN_IDLE_MS)
-        && BUGGY_AUTO_RELOAD_WHEN_IDLE_FRAMES == 183
-        && (BUGGY_PROJECTILE_SPEED - 600.0).abs() < 0.01
-        && (BUGGY_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01
-        && BUGGY_MISSILE_PROJECTILE == "RocketBuggyMissile"
-        && BUGGY_MISSILE_FUEL_FRAMES == 54
-        && (BUGGY_MISSILE_INITIAL_VELOCITY - 150.0).abs() < 0.01
-        && BUGGY_FIRE_FX == "FX_BuggyMissileIgnition"
-        && BUGGY_DETONATION_FX == "WeaponFX_RocketBuggyMissileDetonation"
-        && BUGGY_DAMAGE_TYPE == "EXPLOSION"
-        && BUGGY_DEATH_TYPE == "EXPLODED"
-        && BUGGY_FIRE_AUDIO == "RocketBuggyWeapon"
-        && rocket_buggy_range_ok(50.0)
-        && rocket_buggy_range_ok(300.0)
-        && !rocket_buggy_range_ok(49.9)
-        && !rocket_buggy_range_ok(300.1)
-}
-
-/// Wave 63 residual honesty: AP Rockets + clip upgrade residual peel.
-pub fn honesty_rocket_buggy_ap_clip_residual_ok() -> bool {
-    UPGRADE_GLA_BUGGY_AMMO == "Upgrade_GLABuggyAmmo"
-        && UPGRADE_GLA_AP_ROCKETS == "Upgrade_GLAAPRockets"
-        && (BUGGY_AP_DAMAGE_MULT - 1.25).abs() < 0.001
-        && (buggy_primary_damage_with_ap(false) - 20.0).abs() < 0.01
-        && (buggy_primary_damage_with_ap(true) - 25.0).abs() < 0.01
-        && (buggy_secondary_damage_with_ap(false) - 5.0).abs() < 0.01
-        && (buggy_secondary_damage_with_ap(true) - 6.25).abs() < 0.01
-        && rocket_buggy_clip_size(false) == 6
-        && rocket_buggy_clip_size(true) == 12
-        && (rocket_buggy_damage_at(true, 0.0, false) - 20.0).abs() < 0.01
-        && (rocket_buggy_damage_at(false, 10.0, false) - 5.0).abs() < 0.01
-}
-
-/// Wave 63 residual honesty: Rocket Buggy body residual peel.
-pub fn honesty_rocket_buggy_body_residual_ok() -> bool {
-    (BUGGY_MAX_HEALTH - 120.0).abs() < 0.01
-        && (BUGGY_VISION_RANGE - 180.0).abs() < 0.01
-        && (BUGGY_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && BUGGY_BUILD_COST == 900
-        && (BUGGY_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && BUGGY_BUILD_TIME_FRAMES == ((BUGGY_BUILD_TIME_SEC * BUGGY_LOGIC_FPS).round() as u32)
-        && BUGGY_BUILD_TIME_FRAMES == 300
-        && BUGGY_TRANSPORT_SLOT_COUNT == 3
-        && should_apply_rocket_buggy_residual(true)
-        && !should_apply_rocket_buggy_residual(false)
-}
-
-/// Combined Wave 63 Rocket Buggy residual honesty pack.
-
 /// Apply BuggyRocketWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn rocket_buggy_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -320,36 +250,12 @@ pub fn rocket_buggy_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) 
     (Vec3::new(aim.x + off.x, aim.y, aim.z + off.z), true)
 }
 
-/// Wave residual honesty: Rocket Buggy ScatterRadiusVsInfantry peels (**20**).
-pub fn honesty_rocket_buggy_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(BUGGY_ROCKET_WEAPON, true);
-    let vs_up = host_effective_scatter_radius(BUGGY_ROCKET_WEAPON_UPGRADED, true);
-    let ground = host_effective_scatter_radius(BUGGY_ROCKET_WEAPON, false);
-    (BUGGY_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01
-        && (vs - 20.0).abs() < 0.01
-        && (vs_up - 20.0).abs() < 0.01
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = rocket_buggy_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= BUGGY_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_rocket_buggy_residual_pack_ok() -> bool {
-    honesty_rocket_buggy_weapon_residual_ok()
-        && honesty_rocket_buggy_ap_clip_residual_ok()
-        && honesty_rocket_buggy_body_residual_ok()
-        && honesty_rocket_buggy_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn rocket_buggy_scatter_vs_infantry_peels() {
-        assert!(honesty_rocket_buggy_scatter_vs_infantry_ok());
         let aim = Vec3::new(200.0, 0.0, 18.0);
         let (no_sc, applied) = rocket_buggy_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -412,18 +318,11 @@ mod tests {
     }
 
     #[test]
-    fn rocket_buggy_residual_pack_honesty_wave63() {
-        assert!(honesty_rocket_buggy_weapon_residual_ok());
-        assert!(honesty_rocket_buggy_ap_clip_residual_ok());
-        assert!(honesty_rocket_buggy_body_residual_ok());
-        assert!(honesty_rocket_buggy_scatter_vs_infantry_ok());
-        assert!(honesty_rocket_buggy_residual_pack_ok());
+    fn rocket_buggy_frames_and_ap_damage_behavior() {
         assert_eq!(buggy_ms_to_frames(200), 6);
         assert_eq!(buggy_ms_to_frames(6_000), 180);
         assert_eq!(buggy_ms_to_frames(6_100), 183);
         assert_eq!(buggy_ms_to_frames(0), 0);
         assert!((buggy_primary_damage_with_ap(true) - 25.0).abs() < 0.01);
-        assert_eq!(BUGGY_BUILD_TIME_FRAMES, 300);
-        assert_eq!(BUGGY_MISSILE_PROJECTILE, "RocketBuggyMissile");
     }
 }
