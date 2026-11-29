@@ -205,6 +205,83 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
+    let mut source = GameLogic::new();
+    let mut template = ThingTemplate::new("BodyArchive");
+    template.body_kind = Some(crate::game_logic::thing::BodyKind::Highlander);
+    source.templates.insert("BodyArchive".into(), template);
+    let id = source
+        .create_object("BodyArchive", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .body_kinds
+        .clone()
+        .expect("typed BDKD continuation must be captured");
+    let typed_order = snapshot
+        .lifecycle_records
+        .object_order
+        .clone()
+        .expect("typed OLST continuation must be captured");
+    assert!(matches!(
+        typed.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(_)
+    ));
+    assert!(matches!(
+        typed_order.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(_)
+    ));
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.body_kinds.as_ref(),
+        Some(&typed),
+        "typed BDKD state must survive compressed archive encoding"
+    );
+    assert_eq!(
+        archive.snapshot.lifecycle_records.object_order.as_ref(),
+        Some(&typed_order),
+        "typed OLST state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"BDKD" || window == b"OLST"),
+        "schema-69 lifecycle tail must not contain legacy BDKD or OLST frames"
+    );
+    assert_eq!(id.0, typed_object_id(&typed));
+    assert_eq!(id, typed_order_id(&typed_order));
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed decode"
+    );
+}
+
+fn typed_object_id(record: &crate::save_load::snapshot::LifecycleRecordSnapshot) -> u32 {
+    let crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(rows) =
+        &record.payload
+    else {
+        panic!("typed BDKD payload expected");
+    };
+    rows[0].object_id.0
+}
+
+fn typed_order_id(record: &crate::save_load::snapshot::LifecycleRecordSnapshot) -> crate::game_logic::ObjectId {
+    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(order) =
+        &record.payload
+    else {
+        panic!("typed OLST payload expected");
+    };
+    order[0]
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();

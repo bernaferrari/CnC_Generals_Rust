@@ -197,7 +197,7 @@ mod tests {
                         .unwrap();
                     assert_eq!(record.version, VERSION);
                     let state: PartitionContinuation =
-                        bincode_legacy::deserialize(record.payload_bytes()).unwrap();
+                        bincode_legacy::deserialize(record.opaque_payload_bytes().unwrap()).unwrap();
                     let mut json = serde_json::to_value(state).unwrap();
                     match kind {
                         0 => json["scalar_cells"]["width"] = serde_json::json!(1),

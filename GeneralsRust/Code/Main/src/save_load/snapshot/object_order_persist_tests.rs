@@ -34,6 +34,22 @@ fn capsule(ids: &[u32]) -> Vec<u8> {
 }
 
 #[test]
+fn typed_order_payload_round_trips_exact_legacy_bits() {
+    let order = vec![ObjectId(300), ObjectId(9), ObjectId(700)];
+    let mut expected = Vec::new();
+    for id in [300u32, 9, 700] {
+        expected.extend_from_slice(&id.to_le_bytes());
+    }
+    let encoded = encode_typed_payload(&order).unwrap();
+    assert_eq!(encoded, expected);
+    assert_eq!(decode_legacy_payload(&expected).unwrap(), order);
+    assert!(decode_legacy_payload(&expected[..5]).is_err());
+    assert!(validate_typed_payload(&order).is_ok());
+    assert!(validate_typed_payload(&[ObjectId(9), ObjectId(9)]).is_err());
+    assert!(validate_typed_payload(&[ObjectId(0)]).is_err());
+}
+
+#[test]
 fn snapshot_admits_records_in_saved_list_order_like_original_xfer() {
     let source = world();
     let builder = SnapshotBuilder::new();
@@ -145,15 +161,17 @@ fn invalid_order_is_rejected_before_mutating_receiving_world() {
     let source = world();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let payload = snapshot
+    let payload = &mut snapshot
         .lifecycle_records
         .object_order
         .as_mut()
         .unwrap()
-        .payload_bytes_mut();
-    // Duplicate the first row.
-    let first = payload[0..4].to_vec();
-    payload[4..8].copy_from_slice(&first);
+        .payload;
+    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(order) = payload else {
+        panic!("schema-69 OLST payload must be typed object IDs");
+    };
+    // Duplicate the first row in typed state.
+    order[1] = order[0];
     let mut receiving = world();
     receiving.set_current_frame(713);
     let before = receiving.objects.ordered_ids().to_vec();

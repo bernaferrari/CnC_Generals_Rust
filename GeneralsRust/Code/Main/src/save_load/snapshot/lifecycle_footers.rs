@@ -499,12 +499,17 @@ pub(super) fn validate_ai_player_queue(
     if ai.frame_version != 1 {
         return Err(SaveLoadError::Corrupted("invalid AIQF footer".into()));
     }
+    let Some(payload) = ai.aitq.opaque_payload_bytes() else {
+        return Err(SaveLoadError::Corrupted(
+            "AITQ lifecycle footer: invalid typed payload representation".into(),
+        ));
+    };
     if ai.aitq.is_counted_tables() {
         return Err(SaveLoadError::Corrupted(
             "AITQ lifecycle footer: invalid counted-table representation".into(),
         ));
     }
-    if u32::try_from(ai.aitq.payload_bytes().len()).is_err() {
+    if u32::try_from(payload.len()).is_err() {
         return Err(SaveLoadError::Corrupted(
             "AITQ lifecycle footer: payload exceeds legacy u32 framing".into(),
         ));
@@ -635,8 +640,8 @@ mod tests {
         assert!(bytes.is_empty());
         let ai = typed.ai_player_queue.expect("typed AI queue footer");
         assert_eq!(ai.frame_version, 1);
-        assert_eq!(ai.aitq.payload_bytes().len() + 24, original_len);
-        assert!(!ai.aitq.payload_bytes().is_empty());
+        assert_eq!(ai.aitq.opaque_payload_bytes().unwrap().len() + 24, original_len);
+        assert!(!ai.aitq.opaque_payload_bytes().unwrap().is_empty());
     }
 
     #[test]

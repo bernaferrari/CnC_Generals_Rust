@@ -182,7 +182,8 @@ pub use lifecycle_footers::{
     NamedUnitHistoryFooterSnapshot, PlayerAcademyFooterSnapshot, PlayerTeamChunksFooterSnapshot,
     SideScriptListsFooterSnapshot,
 };
-pub use lifecycle_records::{LifecycleRecordSnapshot, LifecycleRecordSnapshots};
+pub use body_kind_persist::{BodyKindRecordSnapshot, BodyKindSnapshot};
+pub use lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecordSnapshots};
 pub use lifecycle_tail::{
     ContainLink, LifecycleTail, ProducerLink, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
 };

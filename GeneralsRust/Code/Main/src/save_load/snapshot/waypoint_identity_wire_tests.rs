@@ -202,7 +202,7 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         .ai_teams
         .as_mut()
         .unwrap()
-        .payload_bytes_mut() = owner[TMAI_MAGIC.len() + 8..].to_vec();
+        .opaque_payload_bytes_mut().unwrap() = owner[TMAI_MAGIC.len() + 8..].to_vec();
     let bytes = bincode_legacy::serialize(&malformed).unwrap();
     let malformed = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut receiving, old_id) = world();
