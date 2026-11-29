@@ -651,7 +651,7 @@ impl TheThingFactory {
     }
 
     /// Find template by name using the shared ThingFactory.
-    pub(crate) fn find_template_in(
+    pub fn find_template_in(
         common: &game_engine::common::common_services::CommonServices,
         name: &str,
     ) -> Option<Arc<dyn crate::common::ThingTemplate>> {

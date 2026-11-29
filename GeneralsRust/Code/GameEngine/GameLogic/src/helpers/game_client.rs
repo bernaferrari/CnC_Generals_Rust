@@ -626,6 +626,99 @@ impl TheGameClient {
         Some(id)
     }
 
+    /// C++ `W3DGameClient::createRayEffectByTemplate` visuals from the
+    /// explicit receiving world's ThingFactory namespace.
+    pub fn ray_effect_template_visuals_in(
+        stores: &crate::system::engine_stores::WorldServices,
+        template_name: &str,
+    ) -> Option<RayEffectTemplateVisuals> {
+        let template = TheThingFactory::find_template_in(stores.common(), template_name)?;
+        laser_visuals_from_thing_template(template.as_ref())
+    }
+
+    /// C++ `TheThingFactory->newDrawable` + midpoint + `initLaser`, all in
+    /// the explicitly supplied receiving world.
+    pub fn create_ray_effect_drawable_in(
+        stores: &Arc<crate::system::engine_stores::WorldServices>,
+        template_name: &str,
+        start: &Coord3D,
+        end: &Coord3D,
+    ) -> Option<u32> {
+        let template = TheThingFactory::find_template_in(stores.common(), template_name)?;
+        let id = Self::create_drawable_in(stores, template.as_ref());
+        if id == 0 {
+            return None;
+        }
+        let mid = Coord3D::new(
+            (end.x - start.x) * 0.5 + start.x,
+            (end.y - start.y) * 0.5 + start.y,
+            (end.z - start.z) * 0.5 + start.z,
+        );
+        Self::set_drawable_position_in(stores, id, &mid);
+        Self::init_drawable_laser_in(stores, id, start, end, 0);
+        Some(id)
+    }
+
+    fn set_drawable_position_in(
+        stores: &crate::system::engine_stores::WorldServices,
+        id: u32,
+        position: &Coord3D,
+    ) {
+        let visuals = stores.client_visuals();
+        let mut map = visuals.drawables.lock().unwrap();
+        if let Some(state) = map.get_mut(&id) {
+            state.position = *position;
+            if let Some(drawable) = state.drawable.as_ref() {
+                if let Ok(mut guard) = drawable.write() {
+                    guard.set_transform(Matrix3D::from_translation(*position));
+                }
+            }
+        }
+    }
+
+    /// C++ `LaserUpdate::initLaser` in the explicit receiving world.
+    fn init_drawable_laser_in(
+        stores: &crate::system::engine_stores::WorldServices,
+        id: u32,
+        start: &Coord3D,
+        end: &Coord3D,
+        growth_frames: i32,
+    ) {
+        let visuals = stores.client_visuals();
+        {
+            let mut map = visuals.drawables.lock().unwrap();
+            if let Some(state) = map.get_mut(&id) {
+                state.beam_start = Some(*start);
+                state.beam_end = Some(*end);
+                if growth_frames != 0 {
+                    state.laser_growth_frames = Some(growth_frames);
+                    state.laser_growth_start_frame = Some(stores.logic_frame());
+                }
+            }
+        }
+
+        let Some(drawable) = Self::get_drawable_arc_in(stores, id) else {
+            return;
+        };
+        let Ok(guard) = drawable.read() else {
+            return;
+        };
+        for module in guard.modules() {
+            module.with_module(|module| {
+                if let Some(laser) = module.get_laser_update_interface() {
+                    laser.init_laser(
+                        None,
+                        None,
+                        Some(start.to_array()),
+                        Some(end.to_array()),
+                        String::new(),
+                        growth_frames,
+                    );
+                }
+            });
+        }
+    }
+
     pub fn create_drawable(&self, template: &dyn crate::common::ThingTemplate) -> u32 {
         Self::create_drawable_in(&crate::system::engine_stores::active_services(), template)
     }
@@ -1436,7 +1529,7 @@ impl TheGameClient {
         Self::get_drawable_arc_in(&crate::system::engine_stores::active_services(), id)
     }
 
-    pub(crate) fn get_drawable_arc_in(
+    pub fn get_drawable_arc_in(
         stores: &crate::system::engine_stores::WorldServices,
         id: u32,
     ) -> Option<Arc<RwLock<Drawable>>> {
@@ -1575,6 +1668,18 @@ impl TheGameClient {
 
     pub fn set_drawable_expiration_date(&self, id: u32, frame: UnsignedInt) {
         let stores = crate::system::engine_stores::active_services();
+        let visuals = stores.client_visuals();
+        let mut map = visuals.drawables.lock().unwrap();
+        if let Some(state) = map.get_mut(&id) {
+            state.expiration_frame = Some(frame);
+        }
+    }
+
+    pub fn set_drawable_expiration_date_in(
+        stores: &crate::system::engine_stores::WorldServices,
+        id: u32,
+        frame: UnsignedInt,
+    ) {
         let visuals = stores.client_visuals();
         let mut map = visuals.drawables.lock().unwrap();
         if let Some(state) = map.get_mut(&id) {

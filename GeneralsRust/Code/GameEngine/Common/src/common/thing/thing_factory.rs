@@ -1326,6 +1326,37 @@ pub fn ensure_system_ini_drawable_only_templates() -> bool {
     generic_tracer_template_matches_system_ini()
 }
 
+/// Load the same System.ini drawable-only compatibility templates into an
+/// explicitly supplied Common instance, without consulting the active bag.
+pub fn ensure_system_ini_drawable_only_templates_in(
+    common: &crate::common::common_services::CommonServices,
+) -> bool {
+    let text = read_system_ini_text()
+        .unwrap_or_else(|| SYSTEM_INI_DRAWABLE_ONLY_FALLBACK.to_string());
+    let mut guard = common.thing_factory.lock();
+    if guard.is_none() {
+        *guard = Some(ThingFactory::new());
+    }
+    let Some(factory) = guard.as_mut() else {
+        return false;
+    };
+    factory.load_ini_text(&text);
+    let Some(template) = factory.find_template("GenericTracer", false) else {
+        return false;
+    };
+    let drawable_only = (template.get_kindof_mask()
+        & crate::common::system::kind_of::KindOfMask::DRAWABLE_ONLY.bits() as u64)
+        != 0;
+    let has_tracer_draw = template.get_draw_module_info().iter().any(|entry| {
+        entry.name.as_str().eq_ignore_ascii_case("W3DTracerDraw")
+            && entry
+                .module_tag
+                .as_str()
+                .eq_ignore_ascii_case("ModuleTag_01")
+    });
+    drawable_only && has_tracer_draw
+}
+
 /// True when GenericTracer is DRAWABLE_ONLY with Draw = W3DTracerDraw ModuleTag_01.
 pub fn generic_tracer_template_matches_system_ini() -> bool {
     let Ok(guard) = get_thing_factory() else {

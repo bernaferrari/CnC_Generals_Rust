@@ -37,6 +37,7 @@ use game_engine::common::name_key_generator::{NameKeyGenerator, NameKeyType};
 use gamelogic::common::types::FXListManagerInterface;
 use generals_game_domain::primitives::{Coord3D, FXListId, Matrix3D};
 use gamelogic::object::Object;
+use gamelogic::system::engine_stores::WorldServices;
 
 use crate::display::cinematic_camera::CameraShakeSystem;
 use crate::display::view::{
@@ -45,19 +46,30 @@ use crate::display::view::{
 use crate::effects::decals::DecalManager;
 use crate::effects::fxlist_integration::ParticleSystemFXNugget;
 use crate::effects::particle_manager::{GameClientRandomVariable, get_particle_system_manager_mut};
-use crate::effects::ray_effect_system::create_ray_effect_by_template;
-use crate::effects::tracer_fx::spawn_tracer_drawable_like_cpp;
+use crate::effects::ray_effect_system::{create_ray_effect_by_template, create_ray_effect_by_template_in_world};
+use crate::effects::tracer_fx::{spawn_tracer_drawable_like_cpp, spawn_tracer_drawable_like_cpp_in_world};
 use crate::message_stream::game_message::Coord3D as MessageCoord3D;
 use crate::terrain::scorch_mesh::{add_terrain_scorch, resolve_scorch_type};
 
 #[derive(Clone)]
 struct FXListManagerBridge {
+    world: std::sync::Weak<WorldServices>,
     shroud_visibility: generals_sim::shroud::ShroudVisibility,
 }
 
 impl FXListManagerBridge {
-    fn new(shroud_visibility: generals_sim::shroud::ShroudVisibility) -> Self {
-        Self { shroud_visibility }
+    fn new(
+        world: Option<&Arc<WorldServices>>,
+        shroud_visibility: generals_sim::shroud::ShroudVisibility,
+    ) -> Self {
+        Self {
+            world: world.map_or_else(std::sync::Weak::new, Arc::downgrade),
+            shroud_visibility,
+        }
+    }
+
+    fn world(&self) -> Option<Arc<WorldServices>> {
+        self.world.upgrade()
     }
 }
 
@@ -79,14 +91,26 @@ impl FXListManagerInterface for FXListManagerBridge {
             return;
         };
 
-        fx.do_fx_pos_with_visibility(
-            Some(position),
-            matrix,
-            0.0,
-            None,
-            0.0,
-            &self.shroud_visibility,
-        );
+        if let Some(world) = self.world() {
+            fx.do_fx_pos_with_visibility_in_world(
+                Some(position),
+                matrix,
+                0.0,
+                None,
+                0.0,
+                &self.shroud_visibility,
+                Some(&world),
+            );
+        } else {
+            fx.do_fx_pos_with_visibility(
+                Some(position),
+                matrix,
+                0.0,
+                None,
+                0.0,
+                &self.shroud_visibility,
+            );
+        }
     }
 
     fn do_fx_pos_ex(
@@ -108,14 +132,26 @@ impl FXListManagerInterface for FXListManagerBridge {
             return;
         };
 
-        fx.do_fx_pos_with_visibility(
-            Some(position),
-            matrix,
-            primary_speed,
-            secondary,
-            override_radius,
-            &self.shroud_visibility,
-        );
+        if let Some(world) = self.world() {
+            fx.do_fx_pos_with_visibility_in_world(
+                Some(position),
+                matrix,
+                primary_speed,
+                secondary,
+                override_radius,
+                &self.shroud_visibility,
+                Some(&world),
+            );
+        } else {
+            fx.do_fx_pos_with_visibility(
+                Some(position),
+                matrix,
+                primary_speed,
+                secondary,
+                override_radius,
+                &self.shroud_visibility,
+            );
+        }
     }
 
     fn do_fx_obj(&self, fx_list: FXListId, object_id: generals_game_domain::primitives::ThingId) {
@@ -123,7 +159,14 @@ impl FXListManagerInterface for FXListManagerBridge {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
-        let _ = do_named_fx_obj(&name, Some(object_id), None, Some(&self.shroud_visibility));
+        let world = self.world();
+        let _ = do_named_fx_obj_in_world(
+            &name,
+            Some(object_id),
+            None,
+            Some(&self.shroud_visibility),
+            world.as_ref(),
+        );
     }
 
     fn do_fx_for_object(&self, fx_list: FXListId, object: &Object) {
@@ -138,7 +181,8 @@ impl FXListManagerInterface for FXListManagerBridge {
         // C++ FXList::doFXObj receives the existing Object pointer. Keep the
         // object nugget path (visibility, attachment, bones), and release the
         // catalog lookup guard before any nugget callback.
-        fx.do_fx_obj(Some(object), None);
+        let world = self.world();
+        fx.do_fx_obj_in_world(Some(object), None, world.as_ref());
     }
 
     fn do_fx_for_host_objects(
@@ -161,7 +205,8 @@ impl FXListManagerInterface for FXListManagerBridge {
         if primary.is_shrouded {
             return;
         }
-        fx.do_fx_obj_host(primary, secondary);
+        let world = self.world();
+        fx.do_fx_obj_host_in_world(primary, secondary, world.as_ref());
     }
 
     fn do_fx_obj_with_source(
@@ -174,23 +219,30 @@ impl FXListManagerInterface for FXListManagerBridge {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
-        let _ = do_named_fx_obj(&name, Some(object_id), source_id, Some(&self.shroud_visibility));
+        let world = self.world();
+        let _ = do_named_fx_obj_in_world(
+            &name,
+            Some(object_id),
+            source_id,
+            Some(&self.shroud_visibility),
+            world.as_ref(),
+        );
     }
 }
 
 /// Register the legacy FX manager in a world explicitly admitted to this client.
 pub fn register_fx_list_manager_bridge_for_world(
-    world: &gamelogic::system::engine_stores::WorldServices,
+    world: &Arc<WorldServices>,
 ) {
     gamelogic::helpers::register_fx_list_manager_on(
         world,
-        Arc::new(FXListManagerBridge::new(world.shroud_visibility())),
+        Arc::new(FXListManagerBridge::new(Some(world), world.shroud_visibility())),
     );
 }
 
 pub fn register_fx_list_manager_bridge() {
     let _ = gamelogic::helpers::register_fx_list_manager_for_active_world(|world| {
-        Arc::new(FXListManagerBridge::new(world.shroud_visibility()))
+        Arc::new(FXListManagerBridge::new(Some(world), world.shroud_visibility()))
     });
     game_engine::common::ini::register_fx_list_obj_runtime(Arc::new(DamageFxListRuntime));
     // Ownerless Common hook: the receiving client's drawable bones are not
@@ -238,6 +290,16 @@ fn do_named_fx_obj(
     secondary_id: Option<u32>,
     shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
 ) -> bool {
+    do_named_fx_obj_in_world(name, primary_id, secondary_id, shroud_visibility, None)
+}
+
+fn do_named_fx_obj_in_world(
+    name: &str,
+    primary_id: Option<u32>,
+    secondary_id: Option<u32>,
+    shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
+    world: Option<&Arc<WorldServices>>,
+) -> bool {
     let Some(fx) = with_fx_list_store(|s| s.find_fx_list(name)) else {
         return false;
     };
@@ -249,12 +311,12 @@ fn do_named_fx_obj(
             let source_guard = leftover_secondary
                 .as_ref()
                 .and_then(|source| source.read().ok());
-            fx.do_fx_obj(Some(&*guard), source_guard.as_deref());
+            fx.do_fx_obj_in_world(Some(&*guard), source_guard.as_deref(), world);
         }
         return true;
     }
     if primary_id.is_none() {
-        fx.do_fx_obj(None, None);
+        fx.do_fx_obj_in_world(None, None, world);
         return true;
     }
     let Some(primary) = primary_id.and_then(resolve_host_fx_object) else {
@@ -268,7 +330,7 @@ fn do_named_fx_obj(
         .and_then(|source| source.read().ok())
         .map(|guard| leftover_object_fx_pose(&guard))
         .or_else(|| secondary_id.and_then(resolve_host_fx_object));
-    fx.do_fx_obj_host(&primary, secondary.as_ref());
+    fx.do_fx_obj_host_in_world(&primary, secondary.as_ref(), world);
     true
 }
 
@@ -374,6 +436,48 @@ pub trait FXNugget: Send + Sync + std::any::Any {
         _view: &mut FxViewServices<'_>,
     ) {
         self.do_fx_obj_host(primary, secondary);
+    }
+
+    /// World-bound receiving route. Nuggets with no world-sensitive inputs keep
+    /// the exact legacy behavior by default; tracer/ray override this hook.
+    fn do_fx_pos_with_view_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        primary_mtx: Option<&Matrix3D>,
+        primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        override_radius: f32,
+        view: &mut FxViewServices<'_>,
+        _world: Option<&Arc<WorldServices>>,
+    ) {
+        self.do_fx_pos_with_view(
+            primary,
+            primary_mtx,
+            primary_speed,
+            secondary,
+            override_radius,
+            view,
+        );
+    }
+
+    fn do_fx_obj_with_view_in_world(
+        &self,
+        primary: Option<&Object>,
+        secondary: Option<&Object>,
+        view: &mut FxViewServices<'_>,
+        _world: Option<&Arc<WorldServices>>,
+    ) {
+        self.do_fx_obj_with_view(primary, secondary, view);
+    }
+
+    fn do_fx_obj_host_with_view_in_world(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        view: &mut FxViewServices<'_>,
+        _world: Option<&Arc<WorldServices>>,
+    ) {
+        self.do_fx_obj_host_with_view(primary, secondary, view);
     }
 
     /// C++ `SoundFXNugget::m_soundName`. Other nuggets have none.
@@ -741,6 +845,62 @@ impl FXList {
         );
     }
 
+    /// Positional form bound to the world that owns this FX manager bridge.
+    /// The visibility decision is unchanged; only tracer/ray inputs observe
+    /// that world explicitly.
+    pub fn do_fx_pos_with_visibility_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        primary_mtx: Option<&Matrix3D>,
+        primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        override_radius: f32,
+        shroud_visibility: &generals_sim::shroud::ShroudVisibility,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        if !fx_pos_cell_is_clear_with_visibility(
+            primary,
+            fx_local_player_index(),
+            shroud_visibility,
+        ) {
+            return;
+        }
+        with_tactical_fx_view_services(|view| {
+            self.do_fx_pos_visible_with_view_in_world(
+                primary,
+                primary_mtx,
+                primary_speed,
+                secondary,
+                override_radius,
+                view,
+                world,
+            );
+        });
+    }
+
+    fn do_fx_pos_visible_with_view_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        primary_mtx: Option<&Matrix3D>,
+        primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        override_radius: f32,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        for nugget in &self.nuggets {
+            nugget.do_fx_pos_with_view_in_world(
+                primary,
+                primary_mtx,
+                primary_speed,
+                secondary,
+                override_radius,
+                view,
+                world,
+            );
+        }
+    }
+
     /// The same CPP doFXPos loop, with positional visibility observed by the
     /// driving world before the client receives its immutable effect inputs.
     pub fn do_fx_pos_with_cell_visibility(
@@ -767,12 +927,44 @@ impl FXList {
         });
     }
 
+    pub fn do_fx_obj_in_world(
+        &self,
+        primary: Option<&Object>,
+        secondary: Option<&Object>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        if !fx_obj_is_visible(primary) {
+            return;
+        }
+        with_tactical_fx_view_services(|view| {
+            for nugget in &self.nuggets {
+                nugget.do_fx_obj_with_view_in_world(primary, secondary, view, world);
+            }
+        });
+    }
+
     pub fn do_fx_obj(&self, primary: Option<&Object>, secondary: Option<&Object>) {
         if !fx_obj_is_visible(primary) {
             return;
         }
         with_tactical_fx_view_services(|view| {
             self.do_fx_obj_visible_with_view(primary, secondary, view)
+        });
+    }
+
+    pub fn do_fx_obj_host_in_world(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        if primary.is_shrouded {
+            return;
+        }
+        with_tactical_fx_view_services(|view| {
+            for nugget in &self.nuggets {
+                nugget.do_fx_obj_host_with_view_in_world(primary, secondary, view, world);
+            }
         });
     }
 
@@ -1263,6 +1455,72 @@ impl FXNugget for TracerFXNugget {
         }
         self.spawn_tracer(primary, primary_speed, secondary);
     }
+
+    fn do_fx_pos_with_view_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        primary_mtx: Option<&Matrix3D>,
+        primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        override_radius: f32,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        if world.is_none() {
+            self.do_fx_pos_with_view(
+                primary,
+                primary_mtx,
+                primary_speed,
+                secondary,
+                override_radius,
+                view,
+            );
+            return;
+        }
+        if self.probability <= crate::GameClientRandomValueReal!(&mut *view.client_random.borrow_mut(), 0.0, 1.0) {
+            return;
+        }
+        self.world_position_input(primary, primary_speed, secondary, world);
+    }
+
+    fn do_fx_obj_with_view_in_world(
+        &self,
+        primary: Option<&Object>,
+        secondary: Option<&Object>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        let primary_pos = primary.map(|obj| obj.get_position());
+        let primary_mtx = primary.map(|obj| obj.get_transform_matrix());
+        let secondary_pos = secondary.map(|obj| obj.get_position());
+        self.do_fx_pos_with_view_in_world(
+            primary_pos,
+            primary_mtx.as_ref(),
+            0.0,
+            secondary_pos,
+            0.0,
+            view,
+            world,
+        );
+    }
+
+    fn do_fx_obj_host_with_view_in_world(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        self.do_fx_pos_with_view_in_world(
+            Some(&primary.position),
+            Some(&primary.transform),
+            0.0,
+            secondary.map(|pose| &pose.position),
+            0.0,
+            view,
+            world,
+        );
+    }
 }
 
 impl TracerFXNugget {
@@ -1272,6 +1530,16 @@ impl TracerFXNugget {
         primary_speed: f32,
         secondary: Option<&Coord3D>,
     ) {
+        self.spawn_tracer_in_world(primary, primary_speed, secondary, None);
+    }
+
+    fn spawn_tracer_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
         let (Some(primary), Some(secondary)) = (primary, secondary) else {
             return;
         };
@@ -1280,9 +1548,11 @@ impl TracerFXNugget {
         } else {
             self.speed
         };
-        let current_frame = gamelogic::helpers::TheGameLogic::get_frame();
-        let _ = spawn_tracer_drawable_like_cpp(
-            &self.tracer_name,
+        let current_frame = world.map_or_else(
+            gamelogic::helpers::TheGameLogic::get_frame,
+            |world| world.logic_frame(),
+        );
+        let args = (
             [primary.x, primary.y, primary.z],
             [secondary.x, secondary.y, secondary.z],
             speed,
@@ -1292,6 +1562,42 @@ impl TracerFXNugget {
             self.decay_at,
             current_frame,
         );
+        if let Some(world) = world {
+            let _ = spawn_tracer_drawable_like_cpp_in_world(
+                world,
+                &self.tracer_name,
+                args.0,
+                args.1,
+                args.2,
+                args.3,
+                args.4,
+                args.5,
+                args.6,
+                args.7,
+            );
+        } else {
+            let _ = spawn_tracer_drawable_like_cpp(
+                &self.tracer_name,
+                args.0,
+                args.1,
+                args.2,
+                args.3,
+                args.4,
+                args.5,
+                args.6,
+                args.7,
+            );
+        }
+    }
+
+    fn world_position_input(
+        &self,
+        primary: Option<&Coord3D>,
+        primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        self.spawn_tracer_in_world(primary, primary_speed, secondary, world);
     }
 }
 
@@ -1312,6 +1618,33 @@ impl Default for RayEffectFXNugget {
     }
 }
 
+impl RayEffectFXNugget {
+    fn create_ray_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        secondary: Option<&Coord3D>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        let (Some(primary), Some(secondary)) = (primary, secondary) else {
+            return;
+        };
+        let source = *primary + self.primary_offset;
+        let target = *secondary + self.secondary_offset;
+        let start = [source.x, source.y, source.z];
+        let end = [target.x, target.y, target.z];
+        if let Some(world) = world {
+            let _ = create_ray_effect_by_template_in_world(
+                world,
+                start,
+                end,
+                &self.template_name,
+            );
+        } else {
+            let _ = create_ray_effect_by_template(start, end, &self.template_name);
+        }
+    }
+}
+
 impl FXNugget for RayEffectFXNugget {
     fn do_fx_pos(
         &self,
@@ -1321,15 +1654,58 @@ impl FXNugget for RayEffectFXNugget {
         secondary: Option<&Coord3D>,
         _override_radius: f32,
     ) {
-        let (Some(primary), Some(secondary)) = (primary, secondary) else {
-            return;
-        };
-        let source = *primary + self.primary_offset;
-        let target = *secondary + self.secondary_offset;
-        let _ = create_ray_effect_by_template(
-            [source.x, source.y, source.z],
-            [target.x, target.y, target.z],
-            &self.template_name,
+        self.create_ray_in_world(primary, secondary, None);
+    }
+
+    fn do_fx_pos_with_view_in_world(
+        &self,
+        primary: Option<&Coord3D>,
+        _primary_mtx: Option<&Matrix3D>,
+        _primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        _override_radius: f32,
+        _view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        self.create_ray_in_world(primary, secondary, world);
+    }
+
+    fn do_fx_obj_with_view_in_world(
+        &self,
+        primary: Option<&Object>,
+        secondary: Option<&Object>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        let primary_pos = primary.map(|obj| obj.get_position());
+        let primary_mtx = primary.map(|obj| obj.get_transform_matrix());
+        let secondary_pos = secondary.map(|obj| obj.get_position());
+        self.do_fx_pos_with_view_in_world(
+            primary_pos,
+            primary_mtx.as_ref(),
+            0.0,
+            secondary_pos,
+            0.0,
+            view,
+            world,
+        );
+    }
+
+    fn do_fx_obj_host_with_view_in_world(
+        &self,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
+        view: &mut FxViewServices<'_>,
+        world: Option<&Arc<WorldServices>>,
+    ) {
+        self.do_fx_pos_with_view_in_world(
+            Some(&primary.position),
+            Some(&primary.transform),
+            0.0,
+            secondary.map(|pose| &pose.position),
+            0.0,
+            view,
+            world,
         );
     }
 }
