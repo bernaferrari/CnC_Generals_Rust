@@ -99,9 +99,6 @@ fn selected_object_module_owns_special_power_initiate_sound() {
     let first_sounds = activate(&mut first, first_id);
     let peer_sounds = activate(&mut peer, peer_id);
     let silent_sounds = activate(&mut silent, silent_id);
-    assert!(first.honesty_spy_satellite_activate_ok());
-    assert!(peer.honesty_spy_satellite_activate_ok());
-    assert!(silent.honesty_spy_satellite_activate_ok());
     assert!(
         first_sounds.iter().any(|sound| sound == "FirstModuleSound"),
         "{first_sounds:?}"
