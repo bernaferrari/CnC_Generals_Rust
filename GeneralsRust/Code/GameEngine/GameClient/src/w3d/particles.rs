@@ -70,6 +70,7 @@ impl W3DParticleSystemBridge {
         depth_view: &wgpu::TextureView,
         uniforms: &ParticleUniforms,
         client_random: &mut RandomState,
+        tracer_ray_input: &crate::effects::particle_renderer::TracerRayFxRenderInput<'_>,
     ) {
         if !self.ready_to_render {
             return;
@@ -90,7 +91,7 @@ impl W3DParticleSystemBridge {
         if !smudges.is_empty() {
             renderer.render_decals(encoder, view, depth_view, &smudges, uniforms);
         }
-        renderer.render_tracer_and_ray_fx(encoder, view, depth_view, uniforms);
+        renderer.render_tracer_and_ray_fx(encoder, view, depth_view, uniforms, tracer_ray_input);
 
         // C++ W3DParticleSys.cpp:328/351 — publish source point-group count, not
         // expanded volume-layer / billboard instance statistics.

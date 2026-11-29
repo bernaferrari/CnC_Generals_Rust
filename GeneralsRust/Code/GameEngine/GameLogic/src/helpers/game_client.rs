@@ -249,6 +249,10 @@ pub(crate) struct ClientVisualState {
     pub(crate) texture_aspect_hook: Mutex<Option<fn(&str) -> Option<Real>>>,
     pub(crate) preload_asset_hook: Mutex<Option<fn(&str)>>,
     pub(crate) receives_dynamic_lights_hook: Mutex<Option<fn(ObjectID, bool)>>,
+    /// Type-erased receiving-client legacy tracer/ray owner. GameLogic cannot
+    /// name the GameClient concrete type; installation and downcasting both
+    /// happen in GameClient, scoped to this world rather than the process.
+    pub(crate) legacy_tracer_ray_owner: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
 }
 
 impl Default for ClientVisualState {
@@ -272,8 +276,31 @@ impl Default for ClientVisualState {
             texture_aspect_hook: Mutex::new(None),
             preload_asset_hook: Mutex::new(None),
             receives_dynamic_lights_hook: Mutex::new(None),
+            legacy_tracer_ray_owner: Mutex::new(None),
         }
     }
+}
+
+pub fn install_legacy_tracer_ray_owner_in(
+    world: &Arc<crate::system::engine_stores::WorldServices>,
+    owner: Arc<dyn std::any::Any + Send + Sync>,
+) {
+    *world
+        .client_visuals()
+        .legacy_tracer_ray_owner
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(owner);
+}
+
+pub fn legacy_tracer_ray_owner_in(
+    world: &Arc<crate::system::engine_stores::WorldServices>,
+) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+    world
+        .client_visuals()
+        .legacy_tracer_ray_owner
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
 }
 
 /// A captured world for presentation reads and save/load handoff. Constructing

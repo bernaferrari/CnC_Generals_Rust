@@ -48,6 +48,21 @@ impl GameClient {
     fn draw_display_with_window_owner(&mut self) -> GameClientResult<()> {
         self.run_dual_world_cpu_phases();
         let snow = self.snow_render_state();
+        if let Some(world) = self
+            .visual_world
+            .as_ref()
+            .map(|visual| std::sync::Arc::clone(visual.world_services()))
+        {
+            let frame = world.logic_frame();
+            self.drawables.tracer_ray.lock_tracers().update(frame);
+            crate::effects::ray_effect_system::update_ray_effects_in_world(&world, frame);
+        }
+        let tracer_meshes = self.drawables.tracer_ray.lock_tracers().gpu_meshes();
+        let live_rays = self.drawables.tracer_ray.lock_rays().live_effects();
+        let tracer_ray_input = crate::effects::particle_renderer::TracerRayFxRenderInput {
+            tracer_meshes: &tracer_meshes,
+            rays: &live_rays,
+        };
         if let Some(display) = &self.subsystem_manager.display {
             display
                 .lock()
@@ -63,7 +78,8 @@ impl GameClient {
                     &mut self.render_bridge,
                     &self.drawables.fx,
                     &self.drawables.projected_decals.manager,
-&mut self.client_random,
+                    &mut self.client_random,
+                    Some(&tracer_ray_input),
                 )?;
         }
         Ok(())

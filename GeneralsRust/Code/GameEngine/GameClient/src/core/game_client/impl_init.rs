@@ -419,6 +419,11 @@ impl GameClient {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
             ui.bind_logic_world(visual_world.world_services());
         }
+        gamelogic::helpers::install_legacy_tracer_ray_owner_in(
+            visual_world.world_services(),
+            std::sync::Arc::clone(&self.drawables.tracer_ray)
+                as std::sync::Arc<dyn std::any::Any + Send + Sync>,
+        );
         crate::fx_list::register_fx_list_manager_bridge_for_world(visual_world.world_services());
         self.visual_world = Some(visual_world);
     }
@@ -455,9 +460,8 @@ impl GameClient {
         self.drawables.native_drawable_order.clear();
         self.drawables.ray_effects.reset();
         self.drawables.fx.scene = Default::default();
-        self.drawables.tracers = Default::default();
+        self.drawables.tracer_ray.clear();
         self.drawables.beacons = Default::default();
-        self.drawables.rays = Default::default();
         self.drawables.owned_laser_order.clear();
         self.drawables.drawable_object_map.clear();
         self.drawables.presentation_direct_drawable_bindings.clear();

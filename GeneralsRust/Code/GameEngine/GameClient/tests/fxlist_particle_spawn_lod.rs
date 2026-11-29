@@ -27,6 +27,8 @@ fn fxlist_particle_nugget_trait_apply_spawns_and_honors_delay_and_orient() {
         bone_query: None,
         current_frame: 0,
         local_player_index: 0,
+        shroud_visibility: None,
+        tracer_ray_stores: None,
         client_random: &mut Default::default(),
     };
     FXNugget::do_fx_pos(
@@ -79,6 +81,8 @@ fn fxlist_light_pulse_nugget_creates_display_pulse() {
         bone_query: None,
         current_frame: 0,
         local_player_index: 0,
+        shroud_visibility: None,
+        tracer_ray_stores: None,
         client_random: &mut Default::default(),
     };
     FXNugget::do_fx_pos(
@@ -334,6 +338,8 @@ fn fxlist_terrain_scorch_nugget_calls_add_scorch_with_type_and_radius() {
         bone_query: None,
         current_frame: 12,
         local_player_index: 0,
+        shroud_visibility: None,
+        tracer_ray_stores: None,
         client_random: &mut Default::default(),
     };
     FXNugget::do_fx_pos(
@@ -375,6 +381,8 @@ fn fxlist_terrain_scorch_nugget_does_not_invent_decal_quad() {
         bone_query: None,
         current_frame: 1,
         local_player_index: 0,
+        shroud_visibility: None,
+        tracer_ray_stores: None,
         client_random: &mut Default::default(),
     };
     FXNugget::do_fx_pos(
@@ -399,12 +407,12 @@ fn fxlist_terrain_scorch_nugget_does_not_invent_decal_quad() {
 fn fxlist_tracer_nugget_sets_parms_transform_and_ceil_expiration() {
     use game_client_rust::effects::fxlist_integration::{FXContext, FXNugget, TracerFXNugget};
     use game_client_rust::effects::tracer_fx::{
-        bake_tracer_gpu_mesh, build_tracer_transform, clear_tracer_fx, live_tracer_fx,
-        tracer_distance, tracer_expiration_frames, update_tracer_fx,
+        bake_tracer_gpu_mesh, build_tracer_transform, tracer_distance, tracer_expiration_frames,
     };
+    use game_client_rust::effects::TracerRayEffectStores;
     use glam::Vec3;
 
-    clear_tracer_fx();
+    let effect_stores = TracerRayEffectStores::default();
     let mut nugget = TracerFXNugget::new("GenericTracer".to_string());
     nugget.speed = 10.0;
     nugget.length = 10.0;
@@ -423,11 +431,13 @@ fn fxlist_tracer_nugget_sets_parms_transform_and_ceil_expiration() {
         bone_query: None,
         current_frame: 30,
         local_player_index: 0,
+        shroud_visibility: None,
+        tracer_ray_stores: Some(&effect_stores),
         client_random: &mut Default::default(),
     };
     FXNugget::do_fx_pos(&nugget, primary, None, 0.0, Some(secondary), 0.0, &mut ctx);
 
-    let tracers = live_tracer_fx();
+    let tracers = effect_stores.lock_tracers().live_tracers();
     assert_eq!(tracers.len(), 1);
     let tracer = &tracers[0];
     assert_eq!(tracer.tracer_name, "GenericTracer");
@@ -456,18 +466,17 @@ fn fxlist_tracer_nugget_sets_parms_transform_and_ceil_expiration() {
     assert_eq!(mesh.indices, vec![0, 1, 2, 0, 2, 3]);
     assert_eq!(mesh.vertices[0].color[3], 1.0);
 
-    update_tracer_fx(30);
-    let after = live_tracer_fx();
+    effect_stores.lock_tracers().update(30);
+    let after = effect_stores.lock_tracers().live_tracers();
     assert_eq!(after.len(), 1);
     assert!((after[0].pos[0] - 10.0).abs() < 1e-4);
     assert!((after[0].opacity - 0.8).abs() < 1e-4, "1.0 - 1.0/5 = 0.8");
 
-    update_tracer_fx(35);
+    effect_stores.lock_tracers().update(35);
     assert!(
-        live_tracer_fx().is_empty(),
+        effect_stores.lock_tracers().live_tracers().is_empty(),
         "drawable expires at spawn+ceil frames"
     );
-    clear_tracer_fx();
 }
 
 #[test]
@@ -495,6 +504,8 @@ fn fxlist_view_shake_nugget_uses_tactical_view_cpp_falloff() {
         bone_query: None,
         current_frame: 0,
         local_player_index: 0,
+        shroud_visibility: None,
+        tracer_ray_stores: None,
         client_random: &mut Default::default(),
     };
     FXNugget::do_fx_pos(
@@ -533,11 +544,12 @@ fn fxlist_view_shake_nugget_uses_tactical_view_cpp_falloff() {
 fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
     use game_client_rust::effects::fxlist_integration::{FXContext, FXNugget, RayEffectFXNugget};
     use game_client_rust::effects::ray_effect_system::{
-        MAX_RAY_EFFECTS, bake_ray_effect_gpu_endpoints, create_ray_effect_by_template,
-        live_ray_effects, ray_effect_midpoint, reset_ray_effects,
+        MAX_RAY_EFFECTS, bake_ray_effect_gpu_endpoints, create_ray_effect_by_template_in_state,
+        ray_effect_midpoint,
     };
+    use game_client_rust::effects::TracerRayEffectStores;
 
-    reset_ray_effects();
+    let effect_stores = TracerRayEffectStores::default();
     let mut nugget = RayEffectFXNugget::new("GenericLaser".to_string());
     nugget.primary_offset = Vec3::new(1.0, 2.0, 3.0);
     nugget.secondary_offset = Vec3::new(-1.0, 0.0, 1.0);
@@ -550,6 +562,8 @@ fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
         bone_query: None,
         current_frame: 0,
         local_player_index: 0,
+        shroud_visibility: None,
+        tracer_ray_stores: Some(&effect_stores),
         client_random: &mut Default::default(),
     };
     FXNugget::do_fx_pos(
@@ -562,7 +576,7 @@ fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
         &mut ctx,
     );
 
-    let rays = live_ray_effects();
+    let rays = effect_stores.lock_rays().live_effects();
     assert_eq!(rays.len(), 1);
     let start = [11.0, 22.0, 33.0];
     let end = [49.0, 60.0, 71.0];
@@ -575,43 +589,48 @@ fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
     assert_eq!(b_end, end);
     assert_eq!(b_mid, rays[0].midpoint);
 
-    assert!(create_ray_effect_by_template(start, end, "").is_none());
+    assert!(create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), start, end, "").is_none());
 
-    reset_ray_effects();
+    effect_stores.clear();
     for i in 0..MAX_RAY_EFFECTS {
         assert!(
-            create_ray_effect_by_template([i as f32, 0.0, 0.0], [i as f32, 1.0, 0.0], "Laser")
+            create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), [i as f32, 0.0, 0.0], [i as f32, 1.0, 0.0], "Laser")
                 .is_some()
         );
     }
     assert!(
-        create_ray_effect_by_template([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], "Laser").is_none(),
+        create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], "Laser").is_none(),
         "C++ MAX_RAY_EFFECTS=128 rejects overflow"
     );
-    reset_ray_effects();
+    effect_stores.clear();
 }
 
 #[test]
 fn fxlist_ray_effect_expires_after_max_intensity_plus_fade() {
     use game_client_rust::effects::ray_effect_system::{
-        create_ray_effect_by_template, live_ray_effects, reset_ray_effects, update_ray_effects,
+        create_ray_effect_by_template_in_state, update_ray_effects_in_state,
     };
+    use game_client_rust::effects::TracerRayEffectStores;
 
-    reset_ray_effects();
-    update_ray_effects(10);
-    let ray = create_ray_effect_by_template([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], "GenericLaser")
-        .expect("template present");
-    assert_eq!(live_ray_effects().len(), 1);
+    let effect_stores = TracerRayEffectStores::default();
+    update_ray_effects_in_state(&mut effect_stores.lock_rays(), 10);
+    let ray = create_ray_effect_by_template_in_state(
+        &mut effect_stores.lock_rays(),
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        "GenericLaser",
+    )
+    .expect("template present");
+    assert_eq!(effect_stores.lock_rays().live_effects().len(), 1);
     assert!((ray.width_scalar - 1.0).abs() < 1e-5);
     assert!(ray.expire_frame > ray.created_frame);
 
-    update_ray_effects(ray.fade_start_frame);
-    assert_eq!(live_ray_effects().len(), 1);
+    update_ray_effects_in_state(&mut effect_stores.lock_rays(), ray.fade_start_frame);
+    assert_eq!(effect_stores.lock_rays().live_effects().len(), 1);
 
-    update_ray_effects(ray.expire_frame);
+    update_ray_effects_in_state(&mut effect_stores.lock_rays(), ray.expire_frame);
     assert!(
-        live_ray_effects().is_empty(),
+        effect_stores.lock_rays().live_effects().is_empty(),
         "FXList RayEffect must expire after MaxIntensityLifetime+FadeLifetime"
     );
-    reset_ray_effects();
 }

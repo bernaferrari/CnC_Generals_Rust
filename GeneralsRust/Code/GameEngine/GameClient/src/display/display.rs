@@ -761,6 +761,7 @@ impl Display {
         client_fx: &crate::fx_list::FxClientState,
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
+        tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.draw_with_snow_state(
             Some(snow),
@@ -774,6 +775,7 @@ impl Display {
             client_fx,
             projected_decals,
             client_random,
+            None,
         )
     }
 
@@ -792,6 +794,7 @@ impl Display {
         client_fx: &crate::fx_list::FxClientState,
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
+        tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.draw_with_snow_state(
             Some(snow),
@@ -805,6 +808,7 @@ impl Display {
             client_fx,
             projected_decals,
             client_random,
+            tracer_ray_input,
         )
     }
 
@@ -821,7 +825,10 @@ impl Display {
         client_fx: &crate::fx_list::FxClientState,
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
+        tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let empty_tracer_ray_input = crate::effects::particle_renderer::TracerRayFxRenderInput::empty();
+        let tracer_ray_input = tracer_ray_input.unwrap_or(&empty_tracer_ray_input);
         let (frame, view) = self
             .begin_frame()
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
@@ -1077,6 +1084,7 @@ impl Display {
                         &self.depth_view,
                         &uniforms,
                         client_random,
+                        tracer_ray_input,
                     );
                 }
             }
@@ -1111,6 +1119,7 @@ impl Display {
                 scene_view,
                 &self.depth_view,
                 &uniforms,
+                tracer_ray_input,
             );
         }
 
@@ -1245,6 +1254,7 @@ impl DisplayInterface for Display {
         self.draw_with_snow_state(
             None, fx, renderer, owner, ui, client_frame, None, None, client_fx, projected_decals,
             client_random,
+            None,
         )
     }
 
@@ -1273,6 +1283,7 @@ impl DisplayInterface for Display {
             client_fx,
             projected_decals,
             client_random,
+            None,
         )
     }
 
