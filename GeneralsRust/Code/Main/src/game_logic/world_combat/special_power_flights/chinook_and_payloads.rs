@@ -332,21 +332,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Residual honesty: Combat Chinook load → docked → unload path.
-    pub fn honesty_combat_chinook_load_unload_ok(&self) -> bool {
-        self.combat_chinook.honesty_load_unload_ok()
-    }
-
-    /// Residual honesty: Combat Chinook passenger residual fire.
-    pub fn honesty_combat_chinook_passenger_fire_ok(&self) -> bool {
-        self.combat_chinook.honesty_passenger_fire_ok()
-    }
-
-    /// Residual honesty: Combat Chinook armed-riders weapon-set upgrade.
-    pub fn honesty_combat_chinook_weapon_set_upgrade_ok(&self) -> bool {
-        self.combat_chinook.honesty_weapon_set_upgrade_ok()
-    }
-
     /// C++ TransportContain armed-riders weapon-set residual.
     /// When `armed_riders_upgrade_weapon_set` and any infantry rider has a viable
     /// ranged damage weapon, set WEAPONSET_PLAYER_UPGRADE and bind the passenger

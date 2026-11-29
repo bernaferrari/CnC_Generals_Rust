@@ -3626,8 +3626,8 @@ fn combat_chinook_residual_enter_sets_docked_and_upgrades_weapon_set() {
         "Combat Chinook load must not count as Battle Bus load"
     );
     assert!(
-        game_logic.honesty_combat_chinook_weapon_set_upgrade_ok(),
-        "weapon-set upgrade residual honesty"
+        game_logic.combat_chinook_residual_weapon_set_upgrades() >= 1,
+        "weapon-set upgrade residual counter must advance"
     );
 }
 
