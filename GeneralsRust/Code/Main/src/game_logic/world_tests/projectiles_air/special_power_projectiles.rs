@@ -226,11 +226,11 @@ fn baikonur_launch_door_and_detonation() {
     let bit = door_1_opening_model_bit();
     let obj = logic.objects.get(&tower_id).unwrap();
     assert_ne!(obj.model_condition_bits & (1u128 << bit), 0);
-    assert!(logic.honesty_baikonur_ok());
+    assert!(logic.baikonur_launches().launch_count > 0);
 
     let loc = glam::Vec3::new(100.0, 0.0, 50.0);
     assert!(logic.activate_baikonur_detonation(tower_id, loc));
-    assert!(logic.baikonur_launches().honesty_detonation_ok());
+    assert!(logic.baikonur_launches().detonation_count > 0);
     assert!(
         logic
             .objects

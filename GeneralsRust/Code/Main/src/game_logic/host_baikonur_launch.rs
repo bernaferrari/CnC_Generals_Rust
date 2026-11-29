@@ -45,18 +45,6 @@ impl HostBaikonurLaunchRegistry {
         self.detonation_count = self.detonation_count.saturating_add(1);
         self.last_detonation_pos = Some((x, z));
     }
-
-    pub fn honesty_launch_ok(&self) -> bool {
-        self.launch_count > 0 || self.door_opening_count > 0
-    }
-
-    pub fn honesty_detonation_ok(&self) -> bool {
-        self.detonation_count > 0
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_launch_ok() || self.honesty_detonation_ok()
-    }
 }
 
 #[cfg(test)]
@@ -64,13 +52,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn honesty_tracks_launch_and_detonation() {
+    fn registry_tracks_launch_and_detonation() {
         let mut r = HostBaikonurLaunchRegistry::new();
-        assert!(!r.honesty_host_path_ok());
+        assert_eq!(r.launch_count, 0);
+        assert_eq!(r.door_opening_count, 0);
+        assert_eq!(r.detonation_count, 0);
         r.record_launch_door();
-        assert!(r.honesty_launch_ok());
+        assert_eq!(r.launch_count, 1);
+        assert_eq!(r.door_opening_count, 1);
         r.record_detonation(10.0, 20.0);
-        assert!(r.honesty_detonation_ok());
+        assert_eq!(r.detonation_count, 1);
         assert_eq!(r.last_detonation_pos, Some((10.0, 20.0)));
     }
 }
