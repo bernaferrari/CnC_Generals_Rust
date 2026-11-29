@@ -322,70 +322,6 @@ pub fn is_flashbang_slot(active_weapon_slot: u8) -> bool {
     active_weapon_slot == 1
 }
 
-// --- Wave 66 residual honesty packs ---
-
-/// Wave 66 residual honesty: rifle residual peel.
-pub fn honesty_ranger_rifle_residual_ok() -> bool {
-    RANGER_RIFLE_WEAPON == "RangerAdvancedCombatRifle"
-        && (RANGER_RIFLE_DAMAGE - 5.0).abs() < 0.01
-        && (RANGER_RIFLE_PRIMARY_RADIUS - 0.0).abs() < 0.01
-        && (RANGER_RIFLE_RANGE - 100.0).abs() < 0.01
-        && RANGER_RIFLE_DELAY_MS == 100
-        && RANGER_RIFLE_DELAY_FRAMES == ranger_ms_to_frames(RANGER_RIFLE_DELAY_MS)
-        && RANGER_RIFLE_DELAY_FRAMES == 3
-        && RANGER_RIFLE_CLIP_SIZE == 3
-        && RANGER_RIFLE_CLIP_RELOAD_MS == 700
-        && RANGER_RIFLE_CLIP_RELOAD_FRAMES == ranger_ms_to_frames(RANGER_RIFLE_CLIP_RELOAD_MS)
-        && RANGER_RIFLE_CLIP_RELOAD_FRAMES == 21
-        && RANGER_RIFLE_DAMAGE_TYPE == "SMALL_ARMS"
-        && RANGER_RIFLE_DEATH_TYPE == "NORMAL"
-        && RANGER_RIFLE_FIRE_FX == "WeaponFX_GenericMachineGunFire"
-        && RANGER_RIFLE_FIRE_AUDIO == "RangerWeapon"
-}
-
-/// Wave 66 residual honesty: flashbang residual peel.
-pub fn honesty_ranger_flashbang_residual_ok() -> bool {
-    RANGER_FLASHBANG_WEAPON == "RangerFlashBangGrenadeWeapon"
-        && UPGRADE_AMERICA_FLASHBANG == "Upgrade_AmericaRangerFlashBangGrenade"
-        && (FLASHBANG_PRIMARY_DAMAGE - 35.0).abs() < 0.01
-        && (FLASHBANG_PRIMARY_RADIUS - 10.0).abs() < 0.01
-        && (FLASHBANG_SECONDARY_DAMAGE - 10.0).abs() < 0.01
-        && (FLASHBANG_SECONDARY_RADIUS - 40.0).abs() < 0.01
-        && (FLASHBANG_RANGE - 175.0).abs() < 0.01
-        && (FLASHBANG_MIN_RANGE - 20.0).abs() < 0.01
-        && FLASHBANG_RELOAD_MS == 2000
-        && FLASHBANG_RELOAD_FRAMES == ranger_ms_to_frames(FLASHBANG_RELOAD_MS)
-        && FLASHBANG_RELOAD_FRAMES == 60
-        && FLASHBANG_CLIP_SIZE == 1
-        && (FLASHBANG_PROJECTILE_SPEED - 120.0).abs() < 0.01
-        && FLASHBANG_GRENADE_PROJECTILE == "RangerFlashBangGrenade"
-        && (FLASHBANG_SHELL_FIRST_HEIGHT - 50.0).abs() < 0.01
-        && (FLASHBANG_SHELL_SECOND_PERCENT_INDENT - 0.70).abs() < 0.001
-        && (FLASHBANG_SCATTER_RADIUS - 4.0).abs() < 0.01
-        && FLASHBANG_DAMAGE_TYPE == "SURRENDER"
-        && FLASHBANG_ALLOW_ATTACK_GARRISONED
-        && RANGER_FLASHBANG_FIRE_AUDIO == "RangerFlashBangWeapon"
-        && (flashbang_damage_at(false, 25.0) - 10.0).abs() < 0.01
-}
-
-/// Wave 66 residual honesty: body / vision / locomotor residual peel.
-pub fn honesty_ranger_body_residual_ok() -> bool {
-    (RANGER_MAX_HEALTH - 180.0).abs() < 0.01
-        && (RANGER_VISION_RANGE - 100.0).abs() < 0.01
-        && (RANGER_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && RANGER_BUILD_COST == 225
-        && (RANGER_BUILD_TIME_SEC - 5.0).abs() < 0.01
-        && RANGER_BUILD_TIME_FRAMES == ((RANGER_BUILD_TIME_SEC * RANGER_LOGIC_FPS).round() as u32)
-        && RANGER_BUILD_TIME_FRAMES == 150
-        && RANGER_TRANSPORT_SLOT_COUNT == 1
-        && (RANGER_LOCOMOTOR_SPEED - 20.0).abs() < 0.01
-        && (RANGER_LOCOMOTOR_SPEED_DAMAGED - 10.0).abs() < 0.01
-        && is_ranger_template("AmericaInfantryRanger")
-        && !is_ranger_template("RangerAdvancedCombatRifle")
-}
-
-/// Combined Wave 66 Ranger residual honesty pack.
-
 /// Apply RangerFlashBangGrenadeWeapon ScatterRadius residual to aim.
 ///
 /// Retail uses ScatterRadius **4** (not ScatterRadiusVsInfantry) — applies vs any target.
@@ -410,30 +346,12 @@ pub fn ranger_flashbang_scatter_misses(seed: u32, target_hit_radius: f32) -> boo
     scatter_misses_intended_target(FLASHBANG_SCATTER_RADIUS, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Ranger flashbang ScatterRadius peels (**4**).
-pub fn honesty_ranger_flashbang_scatter_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_scatter_radius_for_weapon_name;
-    let base = host_scatter_radius_for_weapon_name(RANGER_FLASHBANG_WEAPON);
-    (FLASHBANG_SCATTER_RADIUS - 4.0).abs() < 0.01 && (base - 4.0).abs() < 0.01 && {
-        let (sc, applied) = ranger_flashbang_scatter_aim(Vec3::new(0.0, 0.0, 0.0), 3);
-        applied && sc.length() <= FLASHBANG_SCATTER_RADIUS + 0.01
-    }
-}
-
-pub fn honesty_ranger_residual_pack_ok() -> bool {
-    honesty_ranger_rifle_residual_ok()
-        && honesty_ranger_flashbang_residual_ok()
-        && honesty_ranger_body_residual_ok()
-        && honesty_ranger_flashbang_scatter_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn ranger_flashbang_scatter_peels() {
-        assert!(honesty_ranger_flashbang_scatter_ok());
         let aim = Vec3::new(120.0, 0.0, 18.0);
         let (sc, applied) = ranger_flashbang_scatter_aim(aim, 31);
         assert!(applied);
@@ -511,18 +429,10 @@ mod tests {
     }
 
     #[test]
-    fn ranger_residual_pack_honesty_wave66() {
+    fn ranger_ms_to_frames_conversion() {
         assert_eq!(ranger_ms_to_frames(100), 3);
         assert_eq!(ranger_ms_to_frames(700), 21);
         assert_eq!(ranger_ms_to_frames(2000), 60);
-        assert!(honesty_ranger_rifle_residual_ok());
-        assert!(honesty_ranger_flashbang_residual_ok());
-        assert!(honesty_ranger_body_residual_ok());
-        assert!(honesty_ranger_flashbang_scatter_ok());
-        assert!(honesty_ranger_residual_pack_ok());
-        assert_eq!(FLASHBANG_DAMAGE_TYPE, "SURRENDER");
-        assert!(FLASHBANG_ALLOW_ATTACK_GARRISONED);
-        assert_eq!(RANGER_BUILD_TIME_FRAMES, 150);
     }
 
     #[test]

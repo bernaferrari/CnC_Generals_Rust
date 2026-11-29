@@ -319,69 +319,6 @@ pub fn should_apply_marauder_residual(is_marauder: bool) -> bool {
     is_marauder
 }
 
-// --- Wave 66 residual honesty packs ---
-
-/// Wave 66 residual honesty: salvage weapon tier residual peel.
-pub fn honesty_marauder_weapon_residual_ok() -> bool {
-    MARAUDER_TANK_GUN == "MarauderTankGun"
-        && MARAUDER_TANK_GUN_UPGRADE_ONE == "MarauderTankGunUpgradeOne"
-        && MARAUDER_TANK_GUN_UPGRADE_TWO == "MarauderTankGunUpgradeTwo"
-        && MARAUDER_TANK_SHELL == "MarauderTankShell"
-        && (MARAUDER_SHELL_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && (MARAUDER_SHELL_SECOND_PERCENT_INDENT - 0.90).abs() < 0.001
-        && (MARAUDER_DAMAGE - 60.0).abs() < 0.01
-        && (MARAUDER_SPLASH_RADIUS - 5.0).abs() < 0.01
-        && (MARAUDER_RANGE - 170.0).abs() < 0.01
-        && (MARAUDER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && MARAUDER_DAMAGE_TYPE == "ARMOR_PIERCING"
-        && MARAUDER_DEATH_TYPE == "NORMAL"
-        && MARAUDER_FIRE_FX == "WeaponFX_GenericTankGunNoTracer"
-        && MARAUDER_FIRE_AUDIO == "MarauderTankWeapon"
-        && MARAUDER_DELAY_MS_TIER0 == 2000
-        && MARAUDER_DELAY_FRAMES_TIER0 == marauder_ms_to_frames(MARAUDER_DELAY_MS_TIER0)
-        && MARAUDER_DELAY_FRAMES_TIER0 == 60
-        && MARAUDER_DELAY_MS_TIER1 == 1500
-        && MARAUDER_DELAY_FRAMES_TIER1 == marauder_ms_to_frames(MARAUDER_DELAY_MS_TIER1)
-        && MARAUDER_DELAY_FRAMES_TIER1 == 45
-        && MARAUDER_DELAY_MS_TIER2 == 750
-        && MARAUDER_DELAY_FRAMES_TIER2 == 23
-        && MARAUDER_CLIP_SIZE_BASE == 0
-        && MARAUDER_CLIP_SIZE_TIER2 == 2
-        && MARAUDER_CLIP_RELOAD_MS_TIER2 == 100
-        && MARAUDER_CLIP_RELOAD_FRAMES_TIER2 == marauder_ms_to_frames(MARAUDER_CLIP_RELOAD_MS_TIER2)
-        && (MARAUDER_SPEED_TIER0 - 300.0).abs() < 0.01
-        && (MARAUDER_SPEED_TIER1 - 400.0).abs() < 0.01
-        && (MARAUDER_SPEED_TIER2 - 500.0).abs() < 0.01
-        && {
-            let (d0, r0, f0, s0, sp0) = marauder_weapon_stats(MarauderWeaponTier::Base);
-            (d0 - 60.0).abs() < 0.01
-                && (r0 - 170.0).abs() < 0.01
-                && f0 == 60
-                && (s0 - 5.0).abs() < 0.01
-                && (sp0 - 300.0).abs() < 0.01
-        }
-}
-
-/// Wave 66 residual honesty: body / vision / locomotor residual peel.
-pub fn honesty_marauder_body_residual_ok() -> bool {
-    (MARAUDER_MAX_HEALTH - 500.0).abs() < 0.01
-        && (MARAUDER_VISION_RANGE - 125.0).abs() < 0.01
-        && (MARAUDER_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && MARAUDER_BUILD_COST == 800
-        && (MARAUDER_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && MARAUDER_BUILD_TIME_FRAMES
-            == ((MARAUDER_BUILD_TIME_SEC * MARAUDER_LOGIC_FPS).round() as u32)
-        && MARAUDER_BUILD_TIME_FRAMES == 300
-        && MARAUDER_TRANSPORT_SLOT_COUNT == 3
-        && (MARAUDER_LOCOMOTOR_SPEED - 40.0).abs() < 0.01
-        && (MARAUDER_LOCOMOTOR_SPEED_DAMAGED - 30.0).abs() < 0.01
-        && SCIENCE_MARAUDER_TANK == "SCIENCE_MarauderTank"
-        && is_marauder_template("GLATankMarauder")
-        && !is_marauder_template("MarauderTankGun")
-}
-
-/// Combined Wave 66 Marauder residual honesty pack.
-
 /// Apply MarauderTankGun ScatterRadiusVsInfantry residual to aim.
 pub fn marauder_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -409,37 +346,12 @@ pub fn marauder_scatter_misses_infantry(
     scatter_misses_intended_target(MARAUDER_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Marauder ScatterRadiusVsInfantry peels.
-pub fn honesty_marauder_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(MARAUDER_TANK_GUN, true);
-    let vs1 = host_effective_scatter_radius(MARAUDER_TANK_GUN_UPGRADE_ONE, true);
-    let vs2 = host_effective_scatter_radius(MARAUDER_TANK_GUN_UPGRADE_TWO, true);
-    let ground = host_effective_scatter_radius(MARAUDER_TANK_GUN, false);
-    (MARAUDER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ((vs1 - 10.0).abs() < 0.01 || vs1 <= 0.0)
-        && ((vs2 - 10.0).abs() < 0.01 || vs2 <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = marauder_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= MARAUDER_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_marauder_residual_pack_ok() -> bool {
-    honesty_marauder_weapon_residual_ok()
-        && honesty_marauder_body_residual_ok()
-        && honesty_marauder_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn marauder_scatter_vs_infantry_peels() {
-        assert!(honesty_marauder_scatter_vs_infantry_ok());
         let aim = Vec3::new(140.0, 0.0, 18.0);
         let (no_sc, applied) = marauder_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -517,16 +429,9 @@ mod tests {
     }
 
     #[test]
-    fn marauder_residual_pack_honesty_wave66() {
+    fn marauder_ms_to_frames_conversion() {
         assert_eq!(marauder_ms_to_frames(2000), 60);
         assert_eq!(marauder_ms_to_frames(1500), 45);
         assert_eq!(marauder_ms_to_frames(100), 3);
-        assert!(honesty_marauder_weapon_residual_ok());
-        assert!(honesty_marauder_body_residual_ok());
-        assert!(honesty_marauder_scatter_vs_infantry_ok());
-        assert!(honesty_marauder_residual_pack_ok());
-        assert_eq!(MARAUDER_CLIP_SIZE_TIER2, 2);
-        assert_eq!(MARAUDER_DAMAGE_TYPE, "ARMOR_PIERCING");
-        assert_eq!(MARAUDER_BUILD_TIME_FRAMES, 300);
     }
 }

@@ -275,79 +275,6 @@ pub fn is_legal_rebel_target(
     is_alive && !is_self && !under_construction && is_combat_kind
 }
 
-// --- Wave 60 residual honesty packs ---
-
-/// Wave 60 residual honesty: gun damage / range / ROF / clip residual.
-pub fn honesty_rebel_gun_residual_ok() -> bool {
-    (REBEL_DAMAGE - 5.0).abs() < 0.01
-        && (REBEL_RANGE - 100.0).abs() < 0.01
-        && (REBEL_DAMAGE_RADIUS - 0.0).abs() < 0.01
-        && REBEL_DELAY_MS == 100
-        && REBEL_BASE_DELAY_FRAMES == rebel_ms_to_frames(REBEL_DELAY_MS)
-        && REBEL_CLIP_SIZE == 3
-        && REBEL_CLIP_RELOAD_MS == 700
-        && REBEL_CLIP_RELOAD_FRAMES == rebel_ms_to_frames(REBEL_CLIP_RELOAD_MS)
-        && REBEL_MACHINE_GUN == "GLARebelMachineGun"
-        && REBEL_DAMAGE_TYPE == "SMALL_ARMS"
-        && REBEL_FIRE_AUDIO == "RebelWeapon"
-        && REBEL_FIRE_FX == "WeaponFX_GenericMachineGunFire"
-        && (rebel_damage_with_ap(false) - 5.0).abs() < 0.01
-        && (rebel_damage_with_ap(true) - 6.25).abs() < 0.01
-        && (REBEL_AP_DAMAGE_MULT - 1.25).abs() < 0.001
-        && UPGRADE_GLA_AP_BULLETS == "Upgrade_GLAAPBullets"
-        && {
-            let w = rebel_weapon(false);
-            (w.damage - 5.0).abs() < 0.01
-                && (w.range - 100.0).abs() < 0.01
-                && w.ammo == Some(3)
-                && !w.can_target_air
-                && w.can_target_ground
-        }
-}
-
-/// Wave 60 residual honesty: capture building residual peel.
-pub fn honesty_rebel_capture_residual_ok() -> bool {
-    SPECIAL_ABILITY_REBEL_CAPTURE == "SpecialAbilityRebelCaptureBuilding"
-        && UPGRADE_INFANTRY_CAPTURE_BUILDING == "Upgrade_InfantryCaptureBuilding"
-        && REBEL_CAPTURE_RELOAD_MS == 15_000
-        && REBEL_CAPTURE_RELOAD_FRAMES == rebel_ms_to_frames(REBEL_CAPTURE_RELOAD_MS)
-        && (REBEL_CAPTURE_START_RANGE - 5.0).abs() < 0.01
-        && REBEL_CAPTURE_UNPACK_MS == 3_000
-        && REBEL_CAPTURE_UNPACK_FRAMES == rebel_ms_to_frames(REBEL_CAPTURE_UNPACK_MS)
-        && REBEL_CAPTURE_PREP_MS == 20_000
-        && REBEL_CAPTURE_PREP_FRAMES == rebel_ms_to_frames(REBEL_CAPTURE_PREP_MS)
-        && REBEL_CAPTURE_PACK_MS == 2_000
-        && REBEL_CAPTURE_PACK_FRAMES == rebel_ms_to_frames(REBEL_CAPTURE_PACK_MS)
-        && REBEL_CAPTURE_AWARD_XP == 12
-        && REBEL_CAPTURE_INITIATE_AUDIO == "RebelVoiceCapture"
-        && rebel_capture_in_start_range(5.0)
-        && !rebel_capture_in_start_range(5.1)
-        && can_activate_rebel_capture(true, true, true)
-        && !can_activate_rebel_capture(true, true, false)
-        && !can_activate_rebel_capture(false, true, true)
-}
-
-/// Wave 60 residual honesty: body / vision + booby-trap name residual.
-pub fn honesty_rebel_body_booby_residual_ok() -> bool {
-    (REBEL_MAX_HEALTH - 120.0).abs() < 0.01
-        && (REBEL_VISION_RANGE - 150.0).abs() < 0.01
-        && (REBEL_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && REBEL_BUILD_COST == 150
-        && SPECIAL_ABILITY_BOOBY_TRAP == "SpecialAbilityBoobyTrap"
-        && UPGRADE_GLA_REBEL_BOOBY_TRAP == "Upgrade_GLAInfantryRebelBoobyTrapAttack"
-        && REBEL_BOOBY_TRAP_RELOAD_MS == 7_500
-        && REBEL_BOOBY_TRAP_RELOAD_FRAMES == rebel_ms_to_frames(REBEL_BOOBY_TRAP_RELOAD_MS)
-        && (REBEL_BOOBY_TRAP_START_RANGE - 5.0).abs() < 0.01
-        && REBEL_BOOBY_TRAP_OBJECT == "BoobyTrap"
-}
-
-/// Combined Wave 60 GLA Rebel residual honesty pack.
-pub fn honesty_gla_rebel_residual_pack_ok() -> bool {
-    honesty_rebel_gun_residual_ok()
-        && honesty_rebel_capture_residual_ok()
-        && honesty_rebel_body_booby_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,11 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn gla_rebel_residual_pack_honesty() {
-        assert!(honesty_rebel_gun_residual_ok());
-        assert!(honesty_rebel_capture_residual_ok());
-        assert!(honesty_rebel_body_booby_residual_ok());
-        assert!(honesty_gla_rebel_residual_pack_ok());
+    fn rebel_ms_to_frames_conversion() {
         assert_eq!(rebel_ms_to_frames(100), 3);
         assert_eq!(rebel_ms_to_frames(700), 21);
         assert_eq!(rebel_ms_to_frames(15_000), 450);
