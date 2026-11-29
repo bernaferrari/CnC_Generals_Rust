@@ -154,6 +154,50 @@ fn host_save_kind_survives_listing_and_versioned_archive_decode() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
+    let source_rules = crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.8, 0.4)
+        .unwrap();
+    let receiver_rules = crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.5, 0.2)
+        .unwrap();
+    let mut source = GameLogic::new();
+    source.admit_body_damage_baseline(
+        crate::game_logic::body_damage_rules::BodyDamagePolicy::Receiving(source_rules),
+    );
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_footers
+        .body_rules
+        .clone()
+        .expect("typed BDRF continuation must be captured");
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_footers.body_rules.as_ref(),
+        Some(&typed),
+        "typed BDRF state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"BDRF"),
+        "schema-64 lifecycle tail must not contain a legacy BDRF frame"
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.admit_body_damage_baseline(
+        crate::game_logic::body_damage_rules::BodyDamagePolicy::Receiving(receiver_rules),
+    );
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut receiving)
+        .unwrap();
+    assert_eq!(receiving.body_damage_policy(), source.body_damage_policy());
+}
+
+#[test]
 fn mission_save_round_trip_does_not_restore_or_require_gameplay_cash() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

@@ -68,8 +68,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// serde fields, so `lifecycle_tail` shrinks to footer-owned capsules.
 /// Version62 promotes the AIQF/AITQ footer continuation to typed serde.
 /// Version63 promotes the A10F flight registry footer to typed serde.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 63;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 63;
+/// Version64 promotes the BDRF Body rules footer to typed serde.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 64;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 64;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -271,8 +272,8 @@ pub struct WorldSnapshot {
 
     /// Footer-owned lifecycle capsules still awaiting typed promotion. Schema 61
     /// removed every independent prefix record into `lifecycle_records`; schema 62
-    /// removes AIQF/AITQ into `lifecycle_footers`; schema 63 removes A10F,
-    /// so this byte field starts at BDRF or a later footer.
+    /// removes AIQF/AITQ into `lifecycle_footers`; schema 63 removes A10F;
+    /// schema 64 removes BDRF, so this byte field starts at GOTS or a later footer.
     #[serde(default)]
     pub lifecycle_tail: Vec<u8>,
 
@@ -406,9 +407,9 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
 
-    /// Schema-62/63 typed lifecycle footer continuations. AIQF/AITQ and A10F
-    /// are promoted; remaining footer capsules stay in `lifecycle_tail` until
-    /// their own module migrations land.
+    /// Schema-62/63/64 typed lifecycle footer continuations. AIQF/AITQ, A10F,
+    /// and BDRF are promoted; remaining footer capsules stay in `lifecycle_tail`
+    /// until their own module migrations land.
     #[serde(default)]
     pub lifecycle_footers: LifecycleFooterSnapshots,
 
@@ -750,6 +751,11 @@ impl Default for WorldSnapshot {
             &mut world.lifecycle_tail,
             crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
         );
+        super::lifecycle_footers::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
+            &mut world.lifecycle_tail,
+            &mut world.lifecycle_footers,
+        )
+        .expect("default Body rules footer is valid");
         super::garrison_team_identity_persist::ensure_empty_capsule(&mut world.lifecycle_tail)
             .expect("empty Garrison Team identity capsule is serializable");
         // A current empty snapshot is still a valid session value. Encode its

@@ -175,7 +175,8 @@ pub use hotkey_squad_persist::{
     write_control_groups,
 };
 pub use lifecycle_footers::{
-    A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, LifecycleFooterSnapshots,
+    A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
+    LifecycleFooterSnapshots,
 };
 pub use lifecycle_records::{LifecycleRecordSnapshot, LifecycleRecordSnapshots};
 pub use lifecycle_tail::{
