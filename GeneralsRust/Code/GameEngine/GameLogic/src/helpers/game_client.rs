@@ -303,6 +303,50 @@ pub fn legacy_tracer_ray_owner_in(
         .clone()
 }
 
+/// Narrow object-draw input exposed to GameClient for one admitted logic world.
+///
+/// This deliberately hides `ObjectRegistry` and `Object`: callers receive only
+/// the pause bit and the drawable handles needed by the W3D display update.
+/// Enumeration preserves the legacy schedule contract exactly: the registry's
+/// object-ID-sorted object order is retained, objects whose read lock or
+/// drawable link is unavailable are omitted, and region filtering/drawable
+/// write locking remain the caller's responsibility.
+#[derive(Clone)]
+pub struct ClientObjectDrawPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientObjectDrawPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    /// C++ `TheGameLogic->isGamePaused()` for this exact world only.
+    pub fn is_game_paused(&self) -> bool {
+        self.stores
+            .session_flags()
+            .game_paused
+            .load(Ordering::Relaxed)
+    }
+
+    /// Same empty/nonempty answer as the legacy `OBJECT_REGISTRY.is_empty()` gate.
+    pub fn has_objects(&self) -> bool {
+        !self.stores.object_registry().is_empty()
+    }
+
+    /// Drawable candidates in the same order as `OBJECT_REGISTRY.get_all_objects()`.
+    /// Missing object read guards and missing drawable links are skipped here,
+    /// exactly as the legacy client draw loop skipped them.
+    pub fn drawable_candidates_in_object_order(&self) -> Vec<Arc<RwLock<Drawable>>> {
+        self.stores
+            .object_registry()
+            .get_all_objects()
+            .into_iter()
+            .filter_map(|object| object.read().ok().and_then(|obj| obj.get_drawable()))
+            .collect()
+    }
+}
+
 /// A captured world for presentation reads and save/load handoff. Constructing
 /// this handle never publishes a world; the caller chooses its owner explicitly.
 #[derive(Clone)]
@@ -353,6 +397,11 @@ impl ClientVisualHandle {
     /// Narrow shroud mutations pinned to the captured world.
     pub fn shroud_control(&self) -> generals_sim::shroud::ShroudControl {
         self.stores.shroud_control()
+    }
+
+    /// Narrow pause/object-enumeration input pinned to the captured world.
+    pub fn object_draw_port(&self) -> ClientObjectDrawPort {
+        ClientObjectDrawPort::new(Arc::clone(&self.stores))
     }
 
     pub(crate) fn downgrade(&self) -> DrawableVisualOwner {

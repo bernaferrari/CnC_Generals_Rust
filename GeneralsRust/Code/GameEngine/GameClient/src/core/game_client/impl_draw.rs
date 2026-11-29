@@ -46,11 +46,16 @@ impl GameClient {
     /// W3DDisplay freeze/sync/updateViews/particles CPU phases for this client.
     pub(crate) fn run_dual_world_cpu_phases(&mut self) {
         let logic_frame = self.draw_logic_frame_snapshot();
+        let object_draws = self
+            .visual_world
+            .as_ref()
+            .map(|visual| visual.object_draw_port());
         crate::display::client_draw_schedule::run_dual_world_cpu_phases(
             &mut self.draw_schedule,
             &self.tactical_view,
             self.frame,
             logic_frame,
+            object_draws.as_ref(),
         );
     }
 
