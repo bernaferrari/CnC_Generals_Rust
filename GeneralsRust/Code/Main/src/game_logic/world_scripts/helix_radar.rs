@@ -69,6 +69,129 @@ fn looker_mask_for_controller(
     mask
 }
 
+/// Host adapter for the sim-owned booby-trap decision chain. The adapter only
+/// exposes world facts and executes the selected charge's StickyBomb effects;
+/// scan filtering, nearest ordering, module admission, and ally suppression are
+/// owned by `generals_sim::object_death`.
+struct OwnedObjectDeathBoobyTrapHost<'a, 'e, 'x> {
+    world: &'a mut GameLogic,
+    structure_pos: Vec3,
+    via_capture: bool,
+    via_death: bool,
+    effects: &'e mut crate::game_logic::ScriptPresentationEffects<'x>,
+}
+
+impl generals_sim::object_death::ObjectDeathBoobyTrapHost
+    for OwnedObjectDeathBoobyTrapHost<'_, '_, '_>
+{
+    fn booby_trap_target_facts(
+        &mut self,
+        target_id: generals_game_domain::primitives::ObjectID,
+    ) -> Option<generals_sim::object_death::ObjectDeathBoobyTrapTargetFacts> {
+        let target = self.world.objects.get(&ObjectId(target_id))?;
+        Some(
+            generals_sim::object_death::ObjectDeathBoobyTrapTargetFacts {
+                trapped: target.status.booby_trapped,
+                bounding_circle_radius: target.geometry_info().bounding_circle_radius(),
+                off_map: crate::game_logic::host_deliver_payload::is_off_map_residual(
+                    target.get_position(),
+                    self.world.world_min.x,
+                    self.world.world_min.z,
+                    self.world.world_max.x,
+                    self.world.world_max.z,
+                ),
+            },
+        )
+    }
+
+    fn booby_trap_scan_candidates(
+        &mut self,
+        target_id: generals_game_domain::primitives::ObjectID,
+        scan_radius: f32,
+    ) -> Vec<generals_sim::object_death::ObjectDeathBoobyTrapCandidate> {
+        let Some(target_pos) = self
+            .world
+            .objects
+            .get(&ObjectId(target_id))
+            .map(|target| target.get_position())
+        else {
+            return Vec::new();
+        };
+        let ids = self.world.partition_manager.ids_in_radius_iterator_order(
+            target_pos.x,
+            target_pos.z,
+            scan_radius,
+            |_| true,
+        );
+        ids.into_iter()
+            .filter_map(|raw_id| {
+                let object_id = ObjectId(raw_id);
+                let object = self.world.objects.get(&object_id)?;
+                let position = object.get_position();
+                Some(generals_sim::object_death::ObjectDeathBoobyTrapCandidate {
+                    object_id: raw_id,
+                    producer_id: object.producer_id.map(|id| id.0),
+                    is_booby_trap: object.is_kind_of(KindOf::BoobyTrap),
+                    has_sticky_bomb_update: self
+                        .world
+                        .booby_trap_detonation_data(&object.template_name)
+                        .is_some(),
+                    off_map: crate::game_logic::host_deliver_payload::is_off_map_residual(
+                        position,
+                        self.world.world_min.x,
+                        self.world.world_min.z,
+                        self.world.world_max.x,
+                        self.world.world_max.z,
+                    ),
+                    distance: (position.x - target_pos.x).hypot(position.z - target_pos.z),
+                })
+            })
+            .collect()
+    }
+
+    fn booby_trap_trigger_relationship(
+        &mut self,
+        charge_id: generals_game_domain::primitives::ObjectID,
+        trigger_id: generals_game_domain::primitives::ObjectID,
+    ) -> Option<game_engine::common::game_common::Relationship> {
+        let charge_owner = self
+            .world
+            .objects
+            .get(&ObjectId(charge_id))?
+            .owner_player_id;
+        let trigger = self.world.objects.get(&ObjectId(trigger_id))?;
+        let trigger_team_name = if trigger.team_instance_name.is_empty() {
+            self.world
+                .default_host_team_instance_name(trigger.owner_player_id, trigger.team)
+        } else {
+            trigger.team_instance_name.clone()
+        };
+        Some(GameLogic::object_relationship_from_owner_to_team_identity(
+            &self.world.team_factory,
+            &self.world.players,
+            charge_owner,
+            trigger.owner_player_id,
+            trigger.team_instance_id,
+            &trigger_team_name,
+        ))
+    }
+
+    fn detonate_booby_trap_charge(
+        &mut self,
+        target_id: generals_game_domain::primitives::ObjectID,
+        charge_id: generals_game_domain::primitives::ObjectID,
+    ) -> generals_sim::GameLogicResult<u32> {
+        self.world.execute_selected_booby_trap_detonation(
+            ObjectId(target_id),
+            self.structure_pos,
+            ObjectId(charge_id),
+            self.via_capture,
+            self.via_death,
+            self.effects,
+        )
+    }
+}
+
 impl GameLogic {
     // -----------------------------------------------------------------------
     // China Nuclear Tanks residual (death blast + radiation + speed)
@@ -945,76 +1068,52 @@ impl GameLogic {
         via_death: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
-        use crate::game_logic::host_booby_trap::BOOBY_TRAP_SCAN_RANGE;
+        let mut host = OwnedObjectDeathBoobyTrapHost {
+            world: self,
+            structure_pos,
+            via_capture,
+            via_death,
+            effects,
+        };
+        let outcome = generals_sim::object_death::execute_object_death_booby_trap(
+            &mut host,
+            structure_id.0,
+            trigger_unit.map(|id| id.0),
+        )?;
+        Ok(outcome.hits())
+    }
+
+    /// Execute the host-side StickyBombUpdate::detonate effects after sim has
+    /// admitted one exact charge. Damage, FX, status clearing, kill credit,
+    /// and the charge's own death remain ordered host mutations.
+    fn execute_selected_booby_trap_detonation(
+        &mut self,
+        structure_id: ObjectId,
+        structure_pos: Vec3,
+        charge_id: ObjectId,
+        via_capture: bool,
+        via_death: bool,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<u32> {
+        use crate::game_logic::combat::DamageType;
         use crate::game_logic::object::DamageHitContext;
         use crate::game_logic::thing::HostGeometryType;
-        use crate::game_logic::{KindOf, combat::DamageType};
-        use game_engine::common::thing::module::ModuleData;
 
-        // C++ Object::checkAndDetonateBoobyTrap gates on the canonical status
-        // before scanning PartitionManager for a producer-linked charge.
-        let Some((target_birth, target_pos, target_map_status, scan_radius)) =
-            self.objects.get(&structure_id).and_then(|target| {
-                target.status.booby_trapped.then(|| {
-                    let geometry = *target.geometry_info();
-                    (
-                        std::sync::Arc::downgrade(&target.visual_draw_identity_token),
-                        target.get_position(),
-                        crate::game_logic::host_deliver_payload::is_off_map_residual(
-                            target.get_position(),
-                            self.world_min.x,
-                            self.world_min.z,
-                            self.world_max.x,
-                            self.world_max.z,
-                        ),
-                        BOOBY_TRAP_SCAN_RANGE + geometry.bounding_circle_radius(),
-                    )
-                })
-            })
-        else {
+        let Some((target_birth, target_pos)) = self.objects.get(&structure_id).map(|target| {
+            (
+                std::sync::Arc::downgrade(&target.visual_draw_identity_token),
+                target.get_position(),
+            )
+        }) else {
             return Ok(0);
         };
-        let charge_ids = self.partition_manager.ids_in_radius_iterator_order(
-            target_pos.x,
-            target_pos.z,
-            scan_radius,
-            |_| true,
-        );
-        let mut nearby_charges = Vec::new();
-        for raw_id in charge_ids {
-            let charge_id = ObjectId(raw_id);
-            let Some(charge) = self.objects.get(&charge_id) else {
-                continue;
-            };
-            if !charge.is_kind_of(KindOf::BoobyTrap)
-                || crate::game_logic::host_deliver_payload::is_off_map_residual(
-                    charge.get_position(),
-                    self.world_min.x,
-                    self.world_min.z,
-                    self.world_max.x,
-                    self.world_max.z,
-                ) != target_map_status
-                || charge.producer_id != Some(structure_id)
-            {
-                continue;
-            }
-            let position = charge.get_position();
-            let distance = (position.x - target_pos.x).hypot(position.z - target_pos.z);
-            if distance <= scan_radius {
-                nearby_charges.push((
-                    distance,
-                    charge_id,
+        let Some((charge_birth, charge_template_name)) =
+            self.objects.get(&charge_id).map(|charge| {
+                (
                     std::sync::Arc::downgrade(&charge.visual_draw_identity_token),
                     charge.template_name.clone(),
-                    charge.owner_player_id,
-                ));
-            }
-        }
-        // `sort_by` is stable, retaining the receiving PartitionManager's
-        // near-to-far insertion order for equal-distance charges.
-        nearby_charges.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, charge_id, charge_birth, charge_template_name, charge_owner)) =
-            nearby_charges.into_iter().next()
+                )
+            })
         else {
             return Ok(0);
         };
@@ -1036,29 +1135,6 @@ impl GameLogic {
         if weapon_was_authored && weapon.is_none() {
             log::error!("Selected StickyBombUpdate weapon is missing from receiving Weapon.ini");
             return Ok(0);
-        }
-        // Object.cpp:938 checks the selected charge's controlling Player
-        // against the trigger's exact receiving Team.
-        if let Some(trigger_id) = trigger_unit {
-            let Some(trigger) = self.objects.get(&trigger_id) else {
-                return Ok(0);
-            };
-            let trigger_team_name = if trigger.team_instance_name.is_empty() {
-                self.default_host_team_instance_name(trigger.owner_player_id, trigger.team)
-            } else {
-                trigger.team_instance_name.clone()
-            };
-            if Self::object_relationship_from_owner_to_team_identity(
-                &self.team_factory,
-                &self.players,
-                charge_owner,
-                trigger.owner_player_id,
-                trigger.team_instance_id,
-                &trigger_team_name,
-            ) == game_engine::common::game_common::Relationship::Allies
-            {
-                return Ok(0);
-            }
         }
         if !self.object_birth_matches(structure_id, &target_birth)
             || !self.object_birth_matches(charge_id, &charge_birth)

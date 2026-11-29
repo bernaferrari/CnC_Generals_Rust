@@ -548,6 +548,52 @@ fn charge_detonation_is_isolated_between_worlds_with_matching_ids() {
 }
 
 #[test]
+fn trapped_target_death_detonation_is_isolated_between_worlds_with_matching_ids() {
+    let (mut first, first_planter, first_target) = world();
+    let (mut peer, peer_planter, peer_target) = world();
+    assert_eq!((first_planter, first_target), (peer_planter, peer_target));
+    let first_charge = first
+        .spawn_booby_trap_special_object(first_planter, Team::GLA, first_target)
+        .expect("first typed StickyBombUpdate charge");
+    let peer_charge = peer
+        .spawn_booby_trap_special_object(peer_planter, Team::GLA, peer_target)
+        .expect("peer typed StickyBombUpdate charge");
+    assert_eq!(first_charge, peer_charge);
+    install_public_registry(&mut first, first_planter, first_target, Some(first_charge));
+    install_public_registry(&mut peer, peer_planter, peer_target, Some(peer_charge));
+
+    // C++ Object::onDie begins with checkAndDetonateBoobyTrap(NULL). Killing
+    // only the first world's trapped target must select and kill only its
+    // same-ID charge; the peer world's object IDs are not shared state.
+    assert_eq!(first.apply_host_damage(first_target, 1000.0).unwrap(), (true, false));
+
+    assert!(
+        first
+            .host_object(first_charge)
+            .map_or(true, |charge| !charge.is_alive()),
+        "the dying target's receiving charge is killed by StickyBombUpdate"
+    );
+    assert!(
+        !first
+            .host_object(first_target)
+            .unwrap()
+            .has_object_status_bit("BOOBY_TRAPPED"),
+        "detonation clears the first target's trap status"
+    );
+    assert!(
+        peer.host_object(peer_charge).unwrap().is_alive(),
+        "same-ID peer charge survives"
+    );
+    assert!(
+        peer.host_object(peer_target)
+            .unwrap()
+            .has_object_status_bit("BOOBY_TRAPPED"),
+        "same-ID peer target remains trapped"
+    );
+    assert!(peer.host_object(peer_target).unwrap().is_alive());
+}
+
+#[test]
 fn detonation_kills_the_receiving_charge_through_its_authored_die_callback() {
     fn world_with_authored_die() -> (GameLogic, ObjectId, ObjectId) {
         let mut game = GameLogic::new();

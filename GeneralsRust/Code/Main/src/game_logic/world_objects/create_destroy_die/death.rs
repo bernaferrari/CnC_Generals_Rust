@@ -399,14 +399,34 @@ impl GameLogic {
             (!object.status.on_die_started).then_some(object.visual_object_generation)
         });
         let dying_epoch = self.visual_world_epoch;
+        let death_position = self
+            .objects
+            .get(&id)
+            .map(|object| object.get_position())
+            .unwrap_or_default();
         self.object_lifecycle_callback_depth += 1;
-        let mut result = self.begin_object_death_callbacks_with_effects(
-            id,
-            killer,
-            input,
-            topple_interpreter,
-            presentation_effects,
-        );
+        // C++ Object::onDie first checks a producer-linked StickyBomb charge
+        // before running Die modules. The sim seam owns trap/scan/charge/ally
+        // admission; this call executes only the selected host mutations.
+        let mut result = self
+            .detonate_booby_trap_at_with_effects(
+                id,
+                death_position,
+                None,
+                false,
+                true,
+                presentation_effects,
+            )
+            .map(|_| ());
+        if result.is_ok() {
+            result = self.begin_object_death_callbacks_with_effects(
+                id,
+                killer,
+                input,
+                topple_interpreter,
+                presentation_effects,
+            );
+        }
         if result.is_ok()
             && dying_generation.is_some_and(|birth| {
                 self.spawn_identity_matches(id, birth, dying_epoch)
