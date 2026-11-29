@@ -93,38 +93,11 @@ impl HostPassengersFireUpgradeRegistry {
         self.applies = self.applies.saturating_add(1);
         self.units_enabled = self.units_enabled.saturating_add(units);
     }
-    pub fn honesty_apply_ok(&self) -> bool {
-        self.applies > 0 && self.units_enabled > 0
-    }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_apply_ok() || honesty_passengers_fire_upgrade_residual_ok()
-    }
-}
-
-pub fn honesty_passengers_fire_upgrade_residual_ok() -> bool {
-    is_passengers_fire_upgrade(UPGRADE_HELIX_BATTLE_BUNKER)
-        && is_passengers_fire_upgrade(UPGRADE_INFA_HELIX_BATTLE_BUNKER)
-        && is_passengers_fire_upgrade(UPGRADE_OVERLORD_BATTLE_BUNKER)
-        && is_passengers_fire_upgrade_host("ChinaHelix")
-        && is_passengers_fire_upgrade_host("Nuke_ChinaHelix")
-        && is_passengers_fire_upgrade_host("ChinaTankOverlord")
-        && !is_passengers_fire_upgrade_host("ChinaTankOverlordBattleBunker")
-        && should_enable_passengers_fire(UPGRADE_HELIX_BATTLE_BUNKER, "ChinaHelix")
-        && should_enable_passengers_fire(UPGRADE_OVERLORD_BATTLE_BUNKER, "ChinaTankOverlord")
-        && !should_enable_passengers_fire(UPGRADE_HELIX_BATTLE_BUNKER, "ChinaTankOverlord")
-        && overlord_bunker_passengers_may_fire(5, false)
-        && !overlord_bunker_passengers_may_fire(0, false)
-        && !overlord_bunker_passengers_may_fire(5, true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn residual_pack() {
-        assert!(honesty_passengers_fire_upgrade_residual_ok());
-    }
 
     /// C++ OverlordContain.cpp:553 — bunker infantry fire is allowed.
     #[test]

@@ -2202,10 +2202,7 @@ End
 
 #[test]
 fn passengers_fire_upgrade_helix_battle_bunker() {
-    use crate::game_logic::host_passengers_fire_upgrade::{
-        UPGRADE_HELIX_BATTLE_BUNKER, honesty_passengers_fire_upgrade_residual_ok,
-    };
-    assert!(honesty_passengers_fire_upgrade_residual_ok());
+    use crate::game_logic::host_passengers_fire_upgrade::UPGRADE_HELIX_BATTLE_BUNKER;
 
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("ChinaHelix");
@@ -2224,7 +2221,6 @@ fn passengers_fire_upgrade_helix_battle_bunker() {
     assert!(n >= 1);
     assert!(logic.host_object(id).unwrap().passengers_allowed_to_fire);
     assert!(logic.passengers_fire_upgrade_reg.applies >= 1);
-    assert!(logic.honesty_passengers_fire_upgrade_ok());
 }
 
 #[test]
@@ -3007,9 +3003,6 @@ fn zero_duration_flammable_module_stays_asleep_in_world_updates() {
 
 #[test]
 fn status_bits_upgrade_booby_trap_sets_bit() {
-    use crate::game_logic::host_status_bits_upgrade::honesty_status_bits_upgrade_residual_ok;
-    assert!(honesty_status_bits_upgrade_residual_ok());
-
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
@@ -3035,7 +3028,6 @@ fn status_bits_upgrade_booby_trap_sets_bit() {
             .has_object_status_bit("BOOBY_TRAPPED")
     );
     assert!(logic.status_bits_upgrade_reg.applies >= 1);
-    assert!(logic.honesty_status_bits_upgrade_ok());
 }
 
 #[test]

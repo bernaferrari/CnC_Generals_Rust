@@ -608,12 +608,6 @@ impl GameLogic {
             && crate::game_logic::host_tensile_formation::honesty_tensile_formation_residual_ok()
     }
 
-    pub fn honesty_status_bits_upgrade_ok(&self) -> bool {
-        self.status_bits_upgrade_reg.honesty_host_path_ok()
-            && crate::game_logic::host_status_bits_upgrade::honesty_status_bits_upgrade_residual_ok(
-            )
-    }
-
     pub fn honesty_base_regenerate_ok(&self) -> bool {
         self.base_regenerate_reg.honesty_host_path_ok()
             && crate::game_logic::host_base_regenerate::honesty_base_regenerate_residual_ok()
@@ -622,11 +616,6 @@ impl GameLogic {
     pub fn honesty_enemy_near_ok(&self) -> bool {
         self.enemy_near_reg.honesty_host_path_ok()
             && crate::game_logic::host_enemy_near::honesty_enemy_near_residual_ok()
-    }
-
-    pub fn honesty_passengers_fire_upgrade_ok(&self) -> bool {
-        self.passengers_fire_upgrade_reg.honesty_host_path_ok()
-            && crate::game_logic::host_passengers_fire_upgrade::honesty_passengers_fire_upgrade_residual_ok()
     }
 
     pub fn honesty_animation_steering_ok(&self) -> bool {

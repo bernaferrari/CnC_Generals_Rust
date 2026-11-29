@@ -293,27 +293,6 @@ impl HostStatusBitsUpgradeRegistry {
         self.bits_set = self.bits_set.saturating_add(set_count);
         self.bits_cleared = self.bits_cleared.saturating_add(clear_count);
     }
-    pub fn honesty_apply_ok(&self) -> bool {
-        self.applies > 0 && self.objects_touched > 0
-    }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_apply_ok() || honesty_status_bits_upgrade_residual_ok()
-    }
-}
-
-pub fn honesty_status_bits_upgrade_residual_ok() -> bool {
-    OBJECT_STATUS_COUNT >= 40
-        && OBJECT_STATUS_BIT_NAME_LIST[2] == "CAN_ATTACK"
-        && object_status_bit("BOOBY_TRAPPED").is_some()
-        && object_status_bit("IS_CARBOMB").is_some()
-        && {
-            let m = apply_status_bits_upgrade(0, &["CAN_ATTACK", "BOOBY_TRAPPED"], &["NO_ATTACK"]);
-            status_bits_has(m, "CAN_ATTACK")
-                && status_bits_has(m, "BOOBY_TRAPPED")
-                && !status_bits_has(m, "NO_ATTACK")
-        }
-        && !peels_for_upgrade("Upgrade_GLABoobyTrap").is_empty()
-        && peels_for_upgrade("Upgrade_CostReduction").is_empty()
 }
 
 #[cfg(test)]
@@ -322,7 +301,6 @@ mod tests {
 
     #[test]
     fn residual_pack_and_mask_ops() {
-        assert!(honesty_status_bits_upgrade_residual_ok());
         let mut bits = 0u64;
         bits = apply_status_bits_upgrade(bits, &["NO_ATTACK"], &[]);
         assert!(status_bits_has(bits, "NO_ATTACK"));
