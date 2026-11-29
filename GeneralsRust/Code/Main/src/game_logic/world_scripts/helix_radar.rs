@@ -205,22 +205,6 @@ impl GameLogic {
         &self.nuclear_tanks
     }
 
-    pub fn honesty_nuclear_tanks_upgrade_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_upgrade_ok()
-    }
-
-    pub fn honesty_nuclear_tanks_death_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_death_ok()
-    }
-
-    pub fn honesty_nuclear_tanks_radiation_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_radiation_ok()
-    }
-
-    pub fn honesty_nuclear_tanks_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_host_path_ok()
-    }
-
     /// Apply residual NuclearTankDeathWeapon dual-radius blast + SmallRadiationField.
     pub fn apply_nuclear_tanks_death_detonation_at(
         &mut self,
@@ -423,22 +407,6 @@ impl GameLogic {
 
     pub fn booby_trap_objects_spawned(&self) -> u32 {
         self.booby_trap_objects_spawned
-    }
-
-    pub fn honesty_booby_trap_plant_ok(&self) -> bool {
-        self.booby_trap.honesty_plant_ok()
-    }
-
-    pub fn honesty_booby_trap_detonate_ok(&self) -> bool {
-        self.booby_trap.honesty_detonate_ok()
-    }
-
-    pub fn honesty_booby_trap_upgrade_ok(&self) -> bool {
-        self.booby_trap.honesty_upgrade_ok()
-    }
-
-    pub fn honesty_booby_trap_ok(&self) -> bool {
-        self.booby_trap.honesty_host_path_ok()
     }
 
     /// C++ SpecialObject BoobyTrap ThingFactory residual.
@@ -1004,10 +972,6 @@ impl GameLogic {
         for cid in destroy {
             self.destroy_booby_trap_special_object_with_effects(cid, effects);
         }
-    }
-
-    pub fn honesty_booby_trap_special_object_ok(&self) -> bool {
-        self.booby_trap_objects_spawned > 0
     }
 
     /// Detonate residual BoobyTrap on structure (capture / death / special trigger).

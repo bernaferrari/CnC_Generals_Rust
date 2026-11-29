@@ -1136,14 +1136,10 @@ fn bunker_buster_residual_without_upgrade_does_not_bust() {
     game_logic.set_current_frame(20);
     game_logic.update_combat(&[fighter_id, bunker_id, inf_id], LOGIC_FRAME_TIMESTEP);
 
-    assert!(
-        !game_logic.honesty_bunker_buster_ok(),
-        "fail-closed: no upgrade ⇒ no bunker-buster residual"
-    );
     assert_eq!(
         game_logic.bunker_buster_residual().blasts,
         0,
-        "without upgrade blasts must stay 0"
+        "fail-closed: no upgrade ⇒ no bunker-buster residual"
     );
     // Infantry may still be alive inside (normal structure HP damage only).
     let bunker = game_logic.host_object(bunker_id).expect("bunker");

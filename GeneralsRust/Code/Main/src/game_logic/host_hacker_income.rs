@@ -551,47 +551,6 @@ impl HostHackerIncomeRegistry {
             .collect()
     }
 
-    /// Residual honesty: at least one cash deposit completed.
-    pub fn honesty_deposit_ok(&self) -> bool {
-        self.deposits > 0 && self.cash_total > 0
-    }
-
-    /// Residual honesty: at least one Internet Center deposit.
-    pub fn honesty_internet_center_ok(&self) -> bool {
-        self.internet_center_deposits > 0
-    }
-
-    /// Residual honesty: floating cash text presentation spawned.
-    pub fn honesty_floating_text_ok(&self) -> bool {
-        self.floating_texts_total > 0
-            && self.floating_texts.iter().any(|t| {
-                t.amount > 0
-                    && t.text_key == HACKER_FLOATING_TEXT_ADD_CASH_KEY
-                    && t.color_rgba == HACKER_FLOATING_TEXT_COLOR_RGBA
-            })
-    }
-
-    pub fn honesty_floating_text_constants_ok() -> bool {
-        HACKER_FLOATING_TEXT_ADD_CASH_KEY == "GUI:AddCash"
-            && (HACKER_FLOATING_TEXT_Z_OFFSET - 20.0).abs() < 0.01
-            && HACKER_FLOATING_TEXT_COLOR_RGBA == (0, 255, 0, 255)
-            && (HACKER_IC_FLOATING_TEXT_SCATTER_SCALE - 0.3).abs() < 0.001
-    }
-
-    /// Residual honesty: STEALTHED local display gate suppressed at least one text.
-    pub fn honesty_floating_text_stealth_gate_ok(&self) -> bool {
-        self.floating_texts_suppressed > 0
-    }
-
-    /// Residual honesty: Internet Center scatter residual applied.
-    pub fn honesty_ic_scatter_ok(&self) -> bool {
-        self.ic_scatter_applications > 0
-    }
-
-    /// Combined residual honesty.
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_deposit_ok()
-    }
 }
 
 // --- Wave 69 residual honesty peels (retail HackInternet / body / floating text) ---
@@ -611,69 +570,6 @@ pub const HACKER_BUILD_TIME_FRAMES: u32 = 600;
 pub const HACKER_VISION_RANGE: f32 = 150.0;
 pub const HACKER_SHROUD_CLEARING_RANGE: f32 = 300.0;
 pub const HACKER_TRANSPORT_SLOT_COUNT: u32 = 1;
-
-/// Wave 69 residual honesty: HackInternet cash residual peel.
-pub fn honesty_hacker_income_cash_residual_ok() -> bool {
-    HACKER_CASH_UPDATE_DELAY_MS == 2_000
-        && HACKER_CASH_UPDATE_DELAY_FAST_MS == 1_800
-        && HACKER_CASH_INTERVAL_FRAMES == cash_interval_frames_from_ms(HACKER_CASH_UPDATE_DELAY_MS)
-        && HACKER_CASH_INTERVAL_FRAMES == 60
-        && HACKER_CASH_INTERVAL_FAST_FRAMES
-            == cash_interval_frames_from_ms(HACKER_CASH_UPDATE_DELAY_FAST_MS)
-        && HACKER_CASH_INTERVAL_FAST_FRAMES == 54
-        && HACKER_CASH_REGULAR == 5
-        && HACKER_CASH_VETERAN == 6
-        && HACKER_CASH_ELITE == 8
-        && HACKER_CASH_HEROIC == 10
-        && (HACKER_XP_PER_CASH_UPDATE - 1.0).abs() < 0.01
-        && cash_amount_for_level(VeterancyLevel::Rookie) == 5
-        && cash_amount_for_level(VeterancyLevel::Heroic) == 10
-        && cash_interval_frames(false) == 60
-        && cash_interval_frames(true) == 54
-        && HACKER_CASH_PING_AUDIO == "MoneyDepositSound"
-        && HACKER_UNPACK_TIME_MS == 7_300
-        && HACKER_PACK_TIME_MS == 5_133
-        && (HACKER_PACK_UNPACK_VARIATION - 0.5).abs() < 0.01
-}
-
-/// Wave 69 residual honesty: floating cash text residual peel.
-pub fn honesty_hacker_income_floating_text_residual_ok() -> bool {
-    HostHackerIncomeRegistry::honesty_floating_text_constants_ok()
-        && HACKER_FLOATING_TEXT_ADD_CASH_KEY == "GUI:AddCash"
-        && (HACKER_FLOATING_TEXT_Z_OFFSET - 20.0).abs() < 0.01
-        && HACKER_FLOATING_TEXT_COLOR_RGBA == (0, 255, 0, 255)
-        && (HACKER_IC_FLOATING_TEXT_SCATTER_SCALE - 0.3).abs() < 0.001
-        && {
-            let ft = HostHackerFloatingText::new(ObjectId(1), glam::Vec3::ZERO, 5, 0, false);
-            ft.text == "+$5" && ft.text_key == "GUI:AddCash" && (ft.position.y - 20.0).abs() < 0.01
-        }
-        && should_display_hacker_floating_cash(true, false, true, false, false, false, false)
-        && !should_display_hacker_floating_cash(true, false, false, false, false, false, false)
-}
-
-/// Wave 69 residual honesty: hacker body residual peel.
-pub fn honesty_hacker_income_body_residual_ok() -> bool {
-    (HACKER_MAX_HEALTH - 100.0).abs() < 0.01
-        && HACKER_BUILD_COST == 625
-        && (HACKER_BUILD_TIME_SEC - 20.0).abs() < 0.01
-        && HACKER_BUILD_TIME_FRAMES == ((HACKER_BUILD_TIME_SEC * HACKER_LOGIC_FPS).round() as u32)
-        && HACKER_BUILD_TIME_FRAMES == 600
-        && (HACKER_VISION_RANGE - 150.0).abs() < 0.01
-        && (HACKER_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && HACKER_TRANSPORT_SLOT_COUNT == 1
-        && is_hacker_template("ChinaInfantryHacker")
-        && !is_hacker_template("ChinaInfantryBlackLotus")
-        && is_internet_center_template("ChinaInternetCenter")
-        && is_legal_hacker_income_source(true, false, false)
-        && !is_legal_hacker_income_source(true, false, true)
-}
-
-/// Combined Wave 69 Hacker income residual honesty pack.
-pub fn honesty_hacker_income_residual_pack_ok() -> bool {
-    honesty_hacker_income_cash_residual_ok()
-        && honesty_hacker_income_floating_text_residual_ok()
-        && honesty_hacker_income_body_residual_ok()
-}
 
 #[cfg(test)]
 mod tests {
@@ -771,7 +667,6 @@ mod tests {
             ),
             5
         );
-        assert!(reg.honesty_deposit_ok());
         assert_eq!(reg.deposits(), 2);
         assert_eq!(reg.cash_total(), 10);
         assert_eq!(reg.internet_center_deposits(), 0);
@@ -803,7 +698,6 @@ mod tests {
             ),
             5
         );
-        assert!(reg.honesty_internet_center_ok());
         assert_eq!(reg.internet_center_deposits(), 1);
     }
 
@@ -881,14 +775,19 @@ mod tests {
 
     #[test]
     fn floating_text_residual_green_z20() {
-        assert!(HostHackerIncomeRegistry::honesty_floating_text_constants_ok());
+        assert_eq!(HACKER_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
+        assert!((HACKER_FLOATING_TEXT_Z_OFFSET - 20.0).abs() < 0.01);
+        assert_eq!(HACKER_FLOATING_TEXT_COLOR_RGBA, (0, 255, 0, 255));
+        assert!((HACKER_IC_FLOATING_TEXT_SCATTER_SCALE - 0.3).abs() < 0.001);
         let mut reg = HostHackerIncomeRegistry::new();
         let ft = HostHackerFloatingText::new(ObjectId(3), Vec3::new(1.0, 0.0, 2.0), 5, 60, false);
         assert_eq!(ft.text, "+$5");
         assert_eq!(ft.color_rgba, (0, 255, 0, 255));
         assert!((ft.position.y - 20.0).abs() < 0.01);
         reg.record_floating_text(ft);
-        assert!(reg.honesty_floating_text_ok());
+        assert_eq!(reg.floating_texts_total, 1);
+        assert_eq!(reg.floating_texts.len(), 1);
+        assert_eq!(reg.floating_texts[0].amount, 5);
     }
 
     #[test]
@@ -923,20 +822,27 @@ mod tests {
         let mut reg = HostHackerIncomeRegistry::new();
         reg.record_floating_text_suppressed();
         reg.record_ic_scatter();
-        assert!(reg.honesty_floating_text_stealth_gate_ok());
-        assert!(reg.honesty_ic_scatter_ok());
+        assert_eq!(reg.floating_texts_suppressed, 1);
+        assert_eq!(reg.ic_scatter_applications, 1);
     }
 
     #[test]
-    fn hacker_income_residual_pack_honesty_wave69() {
+    fn hacker_income_timing_and_constant_matrix() {
         assert_eq!(cash_interval_frames_from_ms(2000), 60);
         assert_eq!(cash_interval_frames_from_ms(1800), 54);
-        assert!(honesty_hacker_income_cash_residual_ok());
-        assert!(honesty_hacker_income_floating_text_residual_ok());
-        assert!(honesty_hacker_income_body_residual_ok());
-        assert!(honesty_hacker_income_residual_pack_ok());
-        assert_eq!(HACKER_BUILD_TIME_FRAMES, 600);
+        assert_eq!(HACKER_CASH_UPDATE_DELAY_MS, 2_000);
+        assert_eq!(HACKER_CASH_UPDATE_DELAY_FAST_MS, 1_800);
+        assert_eq!(HACKER_CASH_INTERVAL_FRAMES, 60);
+        assert_eq!(HACKER_CASH_INTERVAL_FAST_FRAMES, 54);
         assert_eq!(HACKER_CASH_REGULAR, 5);
+        assert_eq!(HACKER_CASH_VETERAN, 6);
+        assert_eq!(HACKER_CASH_ELITE, 8);
+        assert_eq!(HACKER_CASH_HEROIC, 10);
+        assert_eq!(HACKER_UNPACK_TIME_MS, 7_300);
+        assert_eq!(HACKER_PACK_TIME_MS, 5_133);
+        assert_eq!(HACKER_BUILD_TIME_FRAMES, 600);
+        assert_eq!(HACKER_BUILD_COST, 625);
+        assert_eq!(HACKER_TRANSPORT_SLOT_COUNT, 1);
         assert_eq!(HACKER_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
     }
 

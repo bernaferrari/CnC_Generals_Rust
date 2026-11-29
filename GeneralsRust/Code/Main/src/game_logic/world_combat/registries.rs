@@ -275,22 +275,6 @@ impl GameLogic {
         self.oil_derricks.supply_lines_boost_cash_total()
     }
 
-    /// Residual Hacker / Internet Center honesty: at least one cash ping.
-    /// Fail-closed: not full unpack/pack / floating text.
-    pub fn honesty_hacker_income_ok(&self) -> bool {
-        self.hacker_income.honesty_ok()
-    }
-
-    /// Residual Hacker floating cash text honesty.
-    pub fn honesty_hacker_floating_text_ok(&self) -> bool {
-        self.hacker_income.honesty_floating_text_ok()
-    }
-
-    /// Residual Hacker Internet Center deposit honesty.
-    pub fn honesty_hacker_internet_center_ok(&self) -> bool {
-        self.hacker_income.honesty_internet_center_ok()
-    }
-
     /// Residual Hacker deposit count (observability).
     pub fn hacker_residual_deposits(&self) -> u32 {
         self.hacker_income.deposits()

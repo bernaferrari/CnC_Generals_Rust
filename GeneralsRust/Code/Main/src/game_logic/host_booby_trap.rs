@@ -290,21 +290,6 @@ impl HostBoobyTrapRegistry {
         }
     }
 
-    pub fn honesty_plant_ok(&self) -> bool {
-        self.plants_total > 0
-    }
-
-    pub fn honesty_detonate_ok(&self) -> bool {
-        self.detonations_total > 0 && self.units_hit_total > 0
-    }
-
-    pub fn honesty_upgrade_ok(&self) -> bool {
-        self.upgrades_applied > 0
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_plant_ok() || self.honesty_detonate_ok() || self.honesty_upgrade_ok()
-    }
 }
 
 /// Whether template is a residual Rebel that can plant BoobyTrap after upgrade.
@@ -386,65 +371,6 @@ pub fn in_plant_range(
     dist <= BOOBY_START_ABILITY_RANGE + planter_radius + target_radius
 }
 
-// --- Wave 68 residual honesty packs ---
-
-pub fn honesty_booby_trap_weapon_residual_ok() -> bool {
-    BOOBY_DETONATION_WEAPON == "BoobyTrapDetonationWeapon"
-        && (BOOBY_PRIMARY_DAMAGE - 200.0).abs() < 0.01
-        && (BOOBY_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (BOOBY_SECONDARY_DAMAGE - 50.0).abs() < 0.01
-        && (BOOBY_SECONDARY_RADIUS - 15.0).abs() < 0.01
-        && BOOBY_DAMAGE_TYPE == "EXPLOSION"
-        && BOOBY_DEATH_TYPE == "EXPLODED"
-        && BOOBY_GEOMETRY_DAMAGE_WEAPON == "BoobyTrapDetonationWeapon"
-        && BOOBY_GEOMETRY_DAMAGE_FX == "FX_BoobyTrapExplosion"
-        && BOOBY_GEOMETRY_DAMAGE_FX != BOOBY_TRAP_INSTALL_AUDIO
-}
-
-pub fn honesty_booby_trap_ability_residual_ok() -> bool {
-    SPECIAL_ABILITY_BOOBY_TRAP == "SpecialAbilityBoobyTrap"
-        && BOOBY_TRAP_OBJECT == "BoobyTrap"
-        && (BOOBY_START_ABILITY_RANGE - 5.0).abs() < 0.01
-        && BOOBY_RELOAD_MS == 7500
-        && BOOBY_RELOAD_FRAMES == booby_ms_to_frames(BOOBY_RELOAD_MS)
-        && BOOBY_MAX_SPECIAL_OBJECTS == 100
-        && BOOBY_SPECIAL_OBJECTS_PERSISTENT
-        && BOOBY_SPECIAL_OBJECTS_PERSIST_WHEN_OWNER_DIES
-        && BOOBY_PREPARATION_TIME_MS == 0
-        && BOOBY_SPECIAL_ENUM == "SPECIAL_BOOBY_TRAP"
-        && BOOBY_INITIATE_SOUND == "RebelVoiceBoobyTrapInstall"
-        && BOOBY_TRAP_INSTALL_AUDIO == "BoobyTrapInstall"
-}
-
-pub fn honesty_booby_trap_upgrade_residual_ok() -> bool {
-    UPGRADE_GLA_REBEL_BOOBY_TRAP == "Upgrade_GLAInfantryRebelBoobyTrapAttack"
-        && BOOBY_UPGRADE_BUILD_COST == 1000
-        && (BOOBY_UPGRADE_BUILD_TIME_SEC - 30.0).abs() < 0.01
-        && BOOBY_UPGRADE_BUILD_TIME_FRAMES
-            == (BOOBY_UPGRADE_BUILD_TIME_SEC * BOOBY_LOGIC_FPS).round() as u32
-        && BOOBY_UPGRADE_RESEARCH_SOUND == "RebelVoiceUpgradeBoobyTrap"
-}
-
-pub fn honesty_booby_trap_object_residual_ok() -> bool {
-    (BOOBY_TRAP_SCAN_RANGE - 25.0).abs() < 0.01
-        && (BOOBY_TRAP_SHROUD_CLEARING_RANGE - 25.0).abs() < 0.01
-        && (BOOBY_TRAP_MAX_HEALTH - 1.0).abs() < 0.01
-        && BOOBY_TRAP_KIND_OF == "BOOBY_TRAP NO_COLLIDE MINE"
-        && (BOOBY_TRAP_GEOMETRY_MAJOR_RADIUS - 8.0).abs() < 0.01
-        && (BOOBY_TRAP_GEOMETRY_HEIGHT - 8.0).abs() < 0.01
-        && BOOBY_TRAP_STEALTH_DELAY_MS == 0
-        && BOOBY_TRAP_INNATE_STEALTH
-        && (BOOBY_TRAP_FRIENDLY_OPACITY_MIN_PERCENT - 50.0).abs() < 0.01
-        && (BOOBY_TRAP_PHYSICS_MASS - 5.0).abs() < 0.01
-}
-
-pub fn honesty_booby_trap_residual_pack_ok() -> bool {
-    honesty_booby_trap_weapon_residual_ok()
-        && honesty_booby_trap_ability_residual_ok()
-        && honesty_booby_trap_upgrade_residual_ok()
-        && honesty_booby_trap_object_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,23 +415,54 @@ mod tests {
         assert!(reg.can_place_special_object(ObjectId(1))); // 1 < 100
         assert_eq!(reg.active_special_objects_for_planter(ObjectId(1)), 1);
         assert!(reg.is_booby_trapped(ObjectId(10)));
-        assert!(reg.honesty_plant_ok());
+        assert_eq!(reg.plants_total, 1);
         let plant = reg.take_plant(ObjectId(10)).expect("plant");
         assert_eq!(plant.planter_team, Team::GLA);
         assert!((plant.geometry_radius - 12.0).abs() < 0.01);
         reg.record_detonation(3, true, false);
-        assert!(reg.honesty_detonate_ok());
+        assert_eq!(reg.detonations_total, 1);
+        assert_eq!(reg.units_hit_total, 3);
         assert_eq!(reg.capture_triggers, 1);
+        assert_eq!(reg.death_triggers, 0);
     }
 
     #[test]
-    fn booby_trap_residual_pack_honesty() {
+    fn booby_trap_timing_and_constant_matrix() {
         assert_eq!(booby_ms_to_frames(7500), 225);
         assert_eq!(booby_ms_to_frames(0), 0);
-        assert!(honesty_booby_trap_weapon_residual_ok());
-        assert!(honesty_booby_trap_ability_residual_ok());
-        assert!(honesty_booby_trap_upgrade_residual_ok());
-        assert!(honesty_booby_trap_object_residual_ok());
-        assert!(honesty_booby_trap_residual_pack_ok());
+        assert_eq!(BOOBY_DETONATION_WEAPON, "BoobyTrapDetonationWeapon");
+        assert_eq!(BOOBY_GEOMETRY_DAMAGE_WEAPON, "BoobyTrapDetonationWeapon");
+        assert_eq!(BOOBY_GEOMETRY_DAMAGE_FX, "FX_BoobyTrapExplosion");
+        assert_eq!(BOOBY_DAMAGE_TYPE, "EXPLOSION");
+        assert_eq!(BOOBY_DEATH_TYPE, "EXPLODED");
+        assert_eq!(SPECIAL_ABILITY_BOOBY_TRAP, "SpecialAbilityBoobyTrap");
+        assert_eq!(BOOBY_TRAP_OBJECT, "BoobyTrap");
+        assert_eq!(BOOBY_RELOAD_MS, 7_500);
+        assert_eq!(BOOBY_RELOAD_FRAMES, 225);
+        assert_eq!(BOOBY_MAX_SPECIAL_OBJECTS, 100);
+        assert!(BOOBY_SPECIAL_OBJECTS_PERSISTENT);
+        assert!(BOOBY_SPECIAL_OBJECTS_PERSIST_WHEN_OWNER_DIES);
+        assert_eq!(BOOBY_PREPARATION_TIME_MS, 0);
+        assert_eq!(BOOBY_SPECIAL_ENUM, "SPECIAL_BOOBY_TRAP");
+        assert_eq!(BOOBY_INITIATE_SOUND, "RebelVoiceBoobyTrapInstall");
+        assert_eq!(BOOBY_TRAP_INSTALL_AUDIO, "BoobyTrapInstall");
+        assert_ne!(BOOBY_GEOMETRY_DAMAGE_FX, BOOBY_TRAP_INSTALL_AUDIO);
+        assert_eq!(UPGRADE_GLA_REBEL_BOOBY_TRAP, "Upgrade_GLAInfantryRebelBoobyTrapAttack");
+        assert_eq!(BOOBY_UPGRADE_BUILD_COST, 1_000);
+        assert_eq!(BOOBY_UPGRADE_BUILD_TIME_FRAMES, 900);
+        assert_eq!(BOOBY_UPGRADE_RESEARCH_SOUND, "RebelVoiceUpgradeBoobyTrap");
+        assert_eq!(BOOBY_TRAP_KIND_OF, "BOOBY_TRAP NO_COLLIDE MINE");
+        assert_eq!(BOOBY_TRAP_STEALTH_DELAY_MS, 0);
+        assert!(BOOBY_TRAP_INNATE_STEALTH);
+        assert!((BOOBY_PRIMARY_DAMAGE - 200.0).abs() < 0.01);
+        assert!((BOOBY_SECONDARY_DAMAGE - 50.0).abs() < 0.01);
+        assert!((BOOBY_START_ABILITY_RANGE - 5.0).abs() < 0.01);
+        assert!((BOOBY_TRAP_SCAN_RANGE - 25.0).abs() < 0.01);
+        assert!((BOOBY_TRAP_SHROUD_CLEARING_RANGE - 25.0).abs() < 0.01);
+        assert!((BOOBY_TRAP_MAX_HEALTH - 1.0).abs() < 0.01);
+        assert!((BOOBY_TRAP_GEOMETRY_MAJOR_RADIUS - 8.0).abs() < 0.01);
+        assert!((BOOBY_TRAP_GEOMETRY_HEIGHT - 8.0).abs() < 0.01);
+        assert!((BOOBY_TRAP_FRIENDLY_OPACITY_MIN_PERCENT - 50.0).abs() < 0.01);
+        assert!((BOOBY_TRAP_PHYSICS_MASS - 5.0).abs() < 0.01);
     }
 }

@@ -295,7 +295,7 @@ fn booby_trap_plant_spawns_special_object() {
         .expect("BoobyTrap object");
     logic.booby_trap.set_charge_object(structure, cid);
 
-    assert!(logic.honesty_booby_trap_special_object_ok());
+    assert_eq!(logic.booby_trap_objects_spawned(), 1);
     let charge = logic.host_object(cid).unwrap();
     assert_eq!(charge.template_name, BOOBY_TRAP_OBJECT);
     assert!(charge.booby_trap_special);
@@ -3335,15 +3335,8 @@ fn hacker_internet_center_residual_deposits_cash() {
             .unwrap_or(0),
         HACKER_CASH_REGULAR
     );
-    assert!(
-        game_logic.honesty_hacker_income_ok(),
-        "hacker income residual honesty"
-    );
-    assert!(
-        game_logic.honesty_hacker_internet_center_ok(),
-        "hacker internet center residual honesty"
-    );
     assert_eq!(game_logic.hacker_residual_deposits(), 1);
+    assert_eq!(game_logic.hacker_income().internet_center_deposits(), 1);
     assert_eq!(game_logic.hacker_residual_cash_total(), HACKER_CASH_REGULAR);
 
     // Second fast interval after unpack, again with the following update.
