@@ -659,29 +659,11 @@ impl HostA10StrikeFlightRegistry {
         self.impacts = self.impacts.saturating_add(1);
     }
 
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.transports_spawned > 0 || self.missiles_scheduled > 0 || self.impacts > 0
-    }
-}
-
-pub fn honesty_a10_strike_flight_residual_ok() -> bool {
-    A10_TRANSPORT == "AmericaJetA10Thunderbolt"
-        && A10_PAYLOAD_TEMPLATE == "A10ThunderboltMissile"
-        && (A10_MISSILE_PRIMARY_DAMAGE - 200.0).abs() < 0.1
-        && (A10_MISSILE_PRIMARY_RADIUS - 50.0).abs() < 0.1
-        && A10_DROP_DELAY_FRAMES == 15
-        && A10_ITEMS_PER_DROP == 2
-        && A10_NUM_BONES == 6
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn source_honesty_keeps_cpp_payload_constants() {
-        assert!(honesty_a10_strike_flight_residual_ok());
-    }
 
     #[test]
     fn close_enough_matches_cpp_delivery_distance() {

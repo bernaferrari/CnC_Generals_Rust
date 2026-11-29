@@ -15,18 +15,6 @@ mod initial_transport_payload_owner_tests;
 mod initial_transport_disabled_mask_tests;
 
 impl GameLogic {
-    pub fn honesty_a10_strike_flight_ok(&self) -> bool {
-        crate::game_logic::host_a10_strike_flight::honesty_a10_strike_flight_residual_ok()
-    }
-
-    pub fn honesty_anthrax_bomb_flight_ok(&self) -> bool {
-        crate::game_logic::host_anthrax_bomb_flight::honesty_anthrax_bomb_flight_residual_ok()
-    }
-
-    pub fn honesty_scud_storm_missile_flight_ok(&self) -> bool {
-        crate::game_logic::host_scud_storm_missile_flight::honesty_scud_storm_missile_flight_residual_ok()
-    }
-
     /// Residual honesty: Neutron shell ScatterRadiusVsInfantry applied at least once.
     pub fn honesty_neutron_shell_scatter_ok(&self) -> bool {
         self.neutron_shell_scatter_applied > 0 || self.neutron_shell_scatter_misses > 0

@@ -3109,7 +3109,6 @@ fn anthrax_bomb_flight_drops_payload() {
                 .unwrap_or(true),
         "anthrax bomb should damage nearby units"
     );
-    assert!(logic.honesty_anthrax_bomb_flight_ok());
 }
 
 #[test]

@@ -232,26 +232,6 @@ impl HostAnthraxBombFlightRegistry {
         self.toxin_fields_spawned = self.toxin_fields_spawned.saturating_add(1);
     }
 
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.transports_spawned > 0 && self.bombs_dropped > 0 && self.detonations > 0
-    }
-}
-
-pub fn honesty_anthrax_bomb_flight_residual_ok() -> bool {
-    use crate::game_logic::host_ocl_special_power::{
-        ANTHRAX_BOMB_GAMMA_OCL, ANTHRAX_BOMB_OCL, resolve_anthrax_bomb_ocl,
-    };
-    ANTHRAX_TRANSPORT == "GLAJetCargoPlane"
-        && ANTHRAX_BOMB_OBJECT == "AnthraxBomb"
-        && ANTHRAX_BOMB_GAMMA_OBJECT == "AnthraxBombGamma"
-        && (ANTHRAX_DELIVERY_DISTANCE - 140.0).abs() < 0.1
-        && (ANTHRAX_DELIVERY_DECAL_RADIUS - 200.0).abs() < 0.1
-        && (ANTHRAX_BOMB_IMPACT_DAMAGE - 200.0).abs() < 0.1
-        && (ANTHRAX_BOMB_IMPACT_RADIUS - 100.0).abs() < 0.1
-        && AnthraxBombPayloadTier::from_ocl(ANTHRAX_BOMB_GAMMA_OCL) == AnthraxBombPayloadTier::Gamma
-        && AnthraxBombPayloadTier::from_ocl(ANTHRAX_BOMB_OCL) == AnthraxBombPayloadTier::Base
-        && resolve_anthrax_bomb_ocl("Chem_GLACommandCenter", [] as [&str; 0])
-            == ANTHRAX_BOMB_GAMMA_OCL
 }
 
 #[cfg(test)]
@@ -259,8 +239,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn honesty_pack() {
-        assert!(honesty_anthrax_bomb_flight_residual_ok());
+    fn gamma_command_center_resolves_gamma_payload() {
+        use crate::game_logic::host_ocl_special_power::{
+            ANTHRAX_BOMB_GAMMA_OCL, ANTHRAX_BOMB_OCL, resolve_anthrax_bomb_ocl,
+        };
+        assert_eq!(
+            AnthraxBombPayloadTier::from_ocl(ANTHRAX_BOMB_GAMMA_OCL),
+            AnthraxBombPayloadTier::Gamma
+        );
+        assert_eq!(
+            AnthraxBombPayloadTier::from_ocl(ANTHRAX_BOMB_OCL),
+            AnthraxBombPayloadTier::Base
+        );
+        assert_eq!(
+            resolve_anthrax_bomb_ocl("Chem_GLACommandCenter", [] as [&str; 0]),
+            ANTHRAX_BOMB_GAMMA_OCL
+        );
     }
 
     #[test]

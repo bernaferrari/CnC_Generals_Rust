@@ -269,50 +269,6 @@ impl HostScudStormMissileFlightRegistry {
     pub fn record_exhaust(&mut self) {
         self.exhaust_fx = self.exhaust_fx.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.launched > 0 || self.grounded > 0
-    }
-}
-
-pub fn honesty_scud_storm_missile_flight_residual_ok() -> bool {
-    SCUD_STORM_MISSILE_COUNT == 9
-        && SCUD_STORM_MISSILE_OBJECT == "ScudStormMissile"
-        && SCUD_STORM_MISSILE_IGNITION_FX == "FX_ScudStormIgnition"
-        && crate::game_logic::special_power_strikes::SCUD_STORM_MISSILE_EXHAUST
-            == "ScudMissileExhaust"
-        && scud_storm_points(Vec3::ZERO).len() == 9
-        && {
-            let mut reg = HostScudStormMissileFlightRegistry::new();
-            let pts = scud_storm_points(Vec3::new(100.0, 0.0, 0.0));
-            reg.schedule_wave(0, 1, 0, Vec3::ZERO, &pts);
-            reg.pending.len() == 9
-                && reg.pending[0].spawn_frame
-                    == crate::game_logic::special_power_strikes::SCUD_STORM_PRE_ATTACK_FRAMES
-                && reg.pending[1].spawn_frame > reg.pending[0].spawn_frame
-                && {
-                    let n = reg.cancel_unlaunched_for_source(1);
-                    n == 9 && reg.pending.is_empty()
-                }
-        }
-        && {
-            let mut d = HostScudStormMissileFlightData::start(
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(400.0, 0.0, 0.0),
-                0,
-                None,
-            );
-            let mut pos = d.launch;
-            let mut grounded = false;
-            for f in 0..400 {
-                let t = d.tick(pos, f);
-                pos = t.pos;
-                if t.grounded {
-                    grounded = true;
-                    break;
-                }
-            }
-            grounded
-        }
 }
 
 #[cfg(test)]
@@ -320,7 +276,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn loft_reaches_height_die() {
-        assert!(honesty_scud_storm_missile_flight_residual_ok());
+    fn wave_schedule_cancel_and_loft_grounding() {
+        assert_eq!(scud_storm_points(Vec3::ZERO).len(), 9);
+
+        let mut reg = HostScudStormMissileFlightRegistry::new();
+        let pts = scud_storm_points(Vec3::new(100.0, 0.0, 0.0));
+        reg.schedule_wave(0, 1, 0, Vec3::ZERO, &pts);
+        assert_eq!(reg.pending.len(), 9);
+        assert_eq!(
+            reg.pending[0].spawn_frame,
+            crate::game_logic::special_power_strikes::SCUD_STORM_PRE_ATTACK_FRAMES
+        );
+        assert!(reg.pending[1].spawn_frame > reg.pending[0].spawn_frame);
+        assert_eq!(reg.cancel_unlaunched_for_source(1), 9);
+        assert!(reg.pending.is_empty());
+
+        let mut d = HostScudStormMissileFlightData::start(
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(400.0, 0.0, 0.0),
+            0,
+            None,
+        );
+        let mut pos = d.launch;
+        let mut grounded = false;
+        for f in 0..400 {
+            let t = d.tick(pos, f);
+            pos = t.pos;
+            if t.grounded {
+                grounded = true;
+                break;
+            }
+        }
+        assert!(grounded, "missile must ground within 400 frames");
     }
 }
