@@ -259,9 +259,10 @@ fn hacker_field_residual_deposits_cash_on_interval() {
         "must not queue the UnitCashPing slot token: {:?}",
         game_logic.queued_audio_events
     );
-    assert!(game_logic.honesty_hacker_income_ok());
+    assert_eq!(game_logic.hacker_residual_deposits(), 1);
+    assert_eq!(game_logic.hacker_residual_cash_total(), HACKER_CASH_REGULAR);
     // Field path is not internet-center classified.
-    assert!(!game_logic.honesty_hacker_internet_center_ok());
+    assert_eq!(game_logic.hacker_income().internet_center_deposits(), 0);
     clear_test_template_voices();
 }
 
