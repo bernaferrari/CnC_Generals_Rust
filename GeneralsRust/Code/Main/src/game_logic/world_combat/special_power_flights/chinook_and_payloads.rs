@@ -483,7 +483,7 @@ impl GameLogic {
     }
 
 
-    /// Residual Troop Crawler honesty accessors.
+    /// Residual Troop Crawler counter accessors.
     pub fn troop_crawler_residual_loads(&self) -> u32 {
         self.troop_crawler.loads
     }
@@ -502,23 +502,6 @@ impl GameLogic {
     pub fn record_troop_crawler_residual_unload(&mut self) {
         self.troop_crawler.record_unload();
     }
-    pub fn honesty_troop_crawler_load_unload_ok(&self) -> bool {
-        self.troop_crawler.honesty_load_unload_ok()
-    }
-    pub fn honesty_troop_crawler_wounded_retrieve_ok(&self) -> bool {
-        self.troop_crawler.honesty_wounded_retrieve_ok()
-    }
-
-    pub fn honesty_troop_crawler_assault_deploy_ok(&self) -> bool {
-        self.troop_crawler.honesty_assault_deploy_ok()
-    }
-    pub fn honesty_troop_crawler_initial_payload_ok(&self) -> bool {
-        self.troop_crawler.honesty_initial_payload_ok()
-    }
-    pub fn honesty_troop_crawler_ok(&self) -> bool {
-        self.troop_crawler.honesty_any_ok()
-    }
-
     /// Dock InitialPayload TankHunter × 2 into a Listening Outpost residual.
     ///
     /// Fail-closed: no dock when TankHunter template is missing or capacity full.
