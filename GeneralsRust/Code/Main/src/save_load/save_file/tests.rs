@@ -96,9 +96,11 @@ fn test_save_file_paths() {
 
     let save_path = manager.get_save_path("test_save");
     assert!(save_path.to_string_lossy().contains("test_save"));
-    assert!(save_path
-        .to_string_lossy()
-        .ends_with(&format!(".{}", SAVE_EXTENSION)));
+    assert!(
+        save_path
+            .to_string_lossy()
+            .ends_with(&format!(".{}", SAVE_EXTENSION))
+    );
 
     let temp_path = manager.get_temp_path("test_temp");
     assert!(temp_path.to_string_lossy().contains("test_temp"));
@@ -155,10 +157,10 @@ fn host_save_kind_survives_listing_and_versioned_archive_decode() {
 
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
-    let source_rules = crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.8, 0.4)
-        .unwrap();
-    let receiver_rules = crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.5, 0.2)
-        .unwrap();
+    let source_rules =
+        crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.8, 0.4).unwrap();
+    let receiver_rules =
+        crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.5, 0.2).unwrap();
     let mut source = GameLogic::new();
     source.admit_body_damage_baseline(
         crate::game_logic::body_damage_rules::BodyDamagePolicy::Receiving(source_rules),
@@ -213,6 +215,7 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     let id = source
         .create_object("BodyArchive", Team::USA, Vec3::ZERO)
         .unwrap();
+    source.host_object_mut(id).unwrap().pathfind_layer = 3;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let typed = snapshot
@@ -225,6 +228,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .object_order
         .clone()
         .expect("typed OLST continuation must be captured");
+    let typed_layers = snapshot
+        .lifecycle_records
+        .object_layers
+        .clone()
+        .expect("typed OLYR continuation must be captured");
     assert!(matches!(
         typed.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(_)
@@ -232,6 +240,10 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     assert!(matches!(
         typed_order.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(_)
+    ));
+    assert!(matches!(
+        typed_layers.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::ObjectLayers(_)
     ));
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
@@ -246,16 +258,22 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         Some(&typed_order),
         "typed OLST state must survive compressed archive encoding"
     );
+    assert_eq!(
+        archive.snapshot.lifecycle_records.object_layers.as_ref(),
+        Some(&typed_layers),
+        "typed OLYR state must survive compressed archive encoding"
+    );
     assert!(
         !archive
             .snapshot
             .lifecycle_tail
             .windows(4)
-            .any(|window| window == b"BDKD" || window == b"OLST"),
-        "schema-69 lifecycle tail must not contain legacy BDKD or OLST frames"
+            .any(|window| window == b"BDKD" || window == b"OLST" || window == b"OLYR"),
+        "schema-70 lifecycle tail must not contain legacy BDKD, OLST or OLYR frames"
     );
     assert_eq!(id.0, typed_object_id(&typed));
     assert_eq!(id, typed_order_id(&typed_order));
+    assert_eq!(id, typed_layer_id(&typed_layers));
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -264,21 +282,31 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
 }
 
 fn typed_object_id(record: &crate::save_load::snapshot::LifecycleRecordSnapshot) -> u32 {
-    let crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(rows) =
-        &record.payload
+    let crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(rows) = &record.payload
     else {
         panic!("typed BDKD payload expected");
     };
     rows[0].object_id.0
 }
 
-fn typed_order_id(record: &crate::save_load::snapshot::LifecycleRecordSnapshot) -> crate::game_logic::ObjectId {
-    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(order) =
-        &record.payload
+fn typed_order_id(
+    record: &crate::save_load::snapshot::LifecycleRecordSnapshot,
+) -> crate::game_logic::ObjectId {
+    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(order) = &record.payload
     else {
         panic!("typed OLST payload expected");
     };
     order[0]
+}
+
+fn typed_layer_id(
+    record: &crate::save_load::snapshot::LifecycleRecordSnapshot,
+) -> crate::game_logic::ObjectId {
+    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectLayers(rows) = &record.payload
+    else {
+        panic!("typed OLYR payload expected");
+    };
+    rows[0].object_id
 }
 
 #[test]
@@ -339,7 +367,9 @@ fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
         archive.snapshot.lifecycle_footers, typed,
         "typed schema-66 footer state must survive compressed archive encoding"
     );
-    for tag in [b"NMLF", b"APRO", b"CPAT", b"CPAD", b"SLSR", b"PTSC", b"SINI"] {
+    for tag in [
+        b"NMLF", b"APRO", b"CPAT", b"CPAD", b"SLSR", b"PTSC", b"SINI",
+    ] {
         assert!(
             !archive
                 .snapshot
@@ -362,47 +392,50 @@ fn schema66_typed_footer_validation_duplicates_and_legacy_migration() {
     // Malformed typed bodies are rejected by snapshot validation before any
     // restore phase can mutate a receiver.
     for corrupt in [
-        |bad: &mut WorldSnapshot| bad
-            .lifecycle_footers
-            .player_academy
-            .as_mut()
-            .unwrap()
-            .payload
-            .clear(),
-        |bad: &mut WorldSnapshot| bad
-            .lifecycle_footers
-            .combat_particle_attachments
-            .as_mut()
-            .unwrap()
-            .payload
-            .clear(),
-        |bad: &mut WorldSnapshot| bad
-            .lifecycle_footers
-            .construction_completion
-            .as_mut()
-            .unwrap()
-            .payload
-            .clear(),
-        |bad: &mut WorldSnapshot| bad
-            .lifecycle_footers
-            .side_script_lists
-            .as_mut()
-            .unwrap()
-            .payload
-            .clear(),
-        |bad: &mut WorldSnapshot| bad
-            .lifecycle_footers
-            .player_team_chunks
-            .as_mut()
-            .unwrap()
-            .payload
-            .clear(),
+        |bad: &mut WorldSnapshot| {
+            bad.lifecycle_footers
+                .player_academy
+                .as_mut()
+                .unwrap()
+                .payload
+                .clear()
+        },
+        |bad: &mut WorldSnapshot| {
+            bad.lifecycle_footers
+                .combat_particle_attachments
+                .as_mut()
+                .unwrap()
+                .payload
+                .clear()
+        },
+        |bad: &mut WorldSnapshot| {
+            bad.lifecycle_footers
+                .construction_completion
+                .as_mut()
+                .unwrap()
+                .payload
+                .clear()
+        },
+        |bad: &mut WorldSnapshot| {
+            bad.lifecycle_footers
+                .side_script_lists
+                .as_mut()
+                .unwrap()
+                .payload
+                .clear()
+        },
+        |bad: &mut WorldSnapshot| {
+            bad.lifecycle_footers
+                .player_team_chunks
+                .as_mut()
+                .unwrap()
+                .payload
+                .clear()
+        },
     ] {
         let mut bad = make_snapshot();
         corrupt(&mut bad);
-        assert!(
-            crate::save_load::snapshot::validate_decoded_world_snapshot(&mut bad).is_err()
-        );
+        assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&mut bad).is_err());
     }
 
     // A detached legacy APRO frame remains a migration aid: validation lifts
@@ -414,7 +447,9 @@ fn schema66_typed_footer_validation_duplicates_and_legacy_migration() {
         .expect("typed APRO continuation");
     let mut legacy = make_snapshot();
     legacy.lifecycle_footers.player_academy = None;
-    legacy.lifecycle_tail.extend_from_slice(&typed_academy.payload);
+    legacy
+        .lifecycle_tail
+        .extend_from_slice(&typed_academy.payload);
     legacy.lifecycle_tail.extend_from_slice(&1u32.to_le_bytes());
     legacy
         .lifecycle_tail
@@ -430,15 +465,17 @@ fn schema66_typed_footer_validation_duplicates_and_legacy_migration() {
     // The same frame in both representations is ambiguous and rejected.
     let mut duplicate = make_snapshot();
     duplicate.lifecycle_tail = b"APRO duplicate legacy frame".to_vec();
-    duplicate.lifecycle_tail.extend_from_slice(&typed_academy.payload);
-    duplicate.lifecycle_tail.extend_from_slice(&1u32.to_le_bytes());
+    duplicate
+        .lifecycle_tail
+        .extend_from_slice(&typed_academy.payload);
+    duplicate
+        .lifecycle_tail
+        .extend_from_slice(&1u32.to_le_bytes());
     duplicate
         .lifecycle_tail
         .extend_from_slice(&(typed_academy.payload.len() as u32).to_le_bytes());
     duplicate.lifecycle_tail.extend_from_slice(b"APRO");
-    assert!(
-        crate::save_load::snapshot::validate_decoded_world_snapshot(&mut duplicate).is_err()
-    );
+    assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&mut duplicate).is_err());
 }
 
 #[test]

@@ -157,13 +157,15 @@ mod lifecycle_save_file;
 #[cfg(test)]
 mod tests;
 pub use ai::*;
+pub use body_kind_persist::{BodyKindRecordSnapshot, BodyKindSnapshot};
 pub use builder::*;
 pub use client_drawable::*;
 #[cfg(feature = "game_client")]
 pub(crate) use game_client_save::capture_game_client_archive_excluding_owned;
 pub use game_client_save::{
-    CHUNK_GAME_CLIENT, GameClientArchive, capture_game_client_archive, restore_game_client_from_archive,
-    restore_objectless_from_client_drawables, validate_game_client_archive,
+    CHUNK_GAME_CLIENT, GameClientArchive, capture_game_client_archive,
+    restore_game_client_from_archive, restore_objectless_from_client_drawables,
+    validate_game_client_archive,
 };
 pub use game_state::*;
 pub use gamelogic::system::shroud_manager::{
@@ -176,18 +178,19 @@ pub use hotkey_squad_persist::{
 };
 pub use lifecycle_footers::{
     A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
-    BodyRulesPayloadSnapshot,
-    CombatParticleAttachmentsFooterSnapshot, ConstructionCompletionFooterSnapshot,
-    GarrisonTeamIdentityFooterSnapshot, InitialSkirmishFooterSnapshot, LifecycleFooterSnapshots,
-    NamedUnitHistoryFooterSnapshot, PlayerAcademyFooterSnapshot, PlayerTeamChunksFooterSnapshot,
-    SideScriptListsFooterSnapshot,
+    BodyRulesPayloadSnapshot, CombatParticleAttachmentsFooterSnapshot,
+    ConstructionCompletionFooterSnapshot, GarrisonTeamIdentityFooterSnapshot,
+    InitialSkirmishFooterSnapshot, LifecycleFooterSnapshots, NamedUnitHistoryFooterSnapshot,
+    PlayerAcademyFooterSnapshot, PlayerTeamChunksFooterSnapshot, SideScriptListsFooterSnapshot,
 };
-pub use body_kind_persist::{BodyKindRecordSnapshot, BodyKindSnapshot};
-pub use lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecordSnapshots};
+pub use lifecycle_records::{
+    LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecordSnapshots,
+};
 pub use lifecycle_tail::{
     ContainLink, LifecycleTail, ProducerLink, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
 };
 pub use object::*;
+pub use object_layer_persist::ObjectLayerRecordSnapshot;
 pub use particle_system_save::{
     CHUNK_PARTICLE_SYSTEM, ParticleSystemManagerArchive, capture_particle_system_archive,
     restore_particle_system_from_archive,
@@ -210,8 +213,9 @@ pub use player_team_persist::{
 pub use special_powers::*;
 pub use terrain::*;
 pub use terrain_visual_save::{
-    CHUNK_TERRAIN_VISUAL, PreparedTerrainVisual, admit_receiving_terrain_visual,
-    capture_receiving_terrain_visual_archive, prepare_receiving_terrain_visual, TerrainVisualArchive,
+    CHUNK_TERRAIN_VISUAL, PreparedTerrainVisual, TerrainVisualArchive,
+    admit_receiving_terrain_visual, capture_receiving_terrain_visual_archive,
+    prepare_receiving_terrain_visual,
 };
 pub use types::*;
 pub use w3d_ghost_save::{
