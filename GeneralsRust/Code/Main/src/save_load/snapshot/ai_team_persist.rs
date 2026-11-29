@@ -996,7 +996,8 @@ fn arr_to_vec3(v: [f32; 3]) -> Vec3 {
 fn current_tmai_payload(game_logic: &GameLogic) -> AiTeamPersistPayloadV19 {
     let mut bytes = Vec::new();
     append_to_lifecycle_tail(&mut bytes, game_logic);
-    let mut rest = find_tmai_suffix(&bytes).unwrap();
+    let suffix = find_tmai_suffix(&bytes).unwrap();
+    let mut rest = suffix.as_slice();
     assert_eq!(take_u32(&mut rest).unwrap(), TMAI_VERSION);
     let length = take_u32(&mut rest).unwrap() as usize;
     bincode_legacy::deserialize(&rest[..length]).unwrap()
@@ -1022,11 +1023,16 @@ impl AiTeamPersistPayloadV19 {
 }
 
 #[cfg(test)]
-fn find_tmai_suffix(bytes: &[u8]) -> Option<&[u8]> {
+fn find_tmai_suffix(bytes: &[u8]) -> Option<Vec<u8>> {
     LifecycleRecords::parse(bytes)
         .ok()?
         .get(TMAI_MAGIC)
-        .map(|record| record.body())
+        .map(|record| {
+            let mut body = record.version().to_le_bytes().to_vec();
+            body.extend_from_slice(&(record.payload().len() as u32).to_le_bytes());
+            body.extend_from_slice(record.payload());
+            body
+        })
 }
 
 fn append_u32(out: &mut Vec<u8>, value: u32) {

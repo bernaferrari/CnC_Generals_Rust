@@ -145,15 +145,15 @@ fn invalid_order_is_rejected_before_mutating_receiving_world() {
     let source = world();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let body = &mut snapshot
+    let payload = snapshot
         .lifecycle_records
         .object_order
         .as_mut()
         .unwrap()
-        .body;
-    // Duplicate the first row without changing framing or length.
-    let first = body[8..12].to_vec();
-    body[12..16].copy_from_slice(&first);
+        .payload_bytes_mut();
+    // Duplicate the first row.
+    let first = payload[0..4].to_vec();
+    payload[4..8].copy_from_slice(&first);
     let mut receiving = world();
     receiving.set_current_frame(713);
     let before = receiving.objects.ordered_ids().to_vec();

@@ -255,7 +255,7 @@ mod tests {
             .stealth_grant
             .as_mut()
             .unwrap()
-            .body[8..]
+            .payload_bytes_mut()[..]
             .copy_from_slice(&bytes);
 
         world.host_object_mut(first).unwrap().stealth_frames_granted = 900;

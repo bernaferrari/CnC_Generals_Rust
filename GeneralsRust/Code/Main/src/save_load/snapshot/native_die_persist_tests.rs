@@ -517,12 +517,8 @@ fn replace_ndie(
     version: u32,
     payload: Vec<u8>,
 ) {
-    let mut body = Vec::with_capacity(payload.len() + 8);
-    body.extend_from_slice(&version.to_le_bytes());
-    body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    body.extend_from_slice(&payload);
     snapshot.lifecycle_records.native_die = Some(
-        crate::save_load::snapshot::LifecycleRecordSnapshot { body },
+        crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(version, payload),
     );
 }
 fn v1(snapshot: &mut crate::save_load::snapshot::WorldSnapshot, source: &GameLogic) {

@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 67 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 68 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -29,9 +29,11 @@ Rules:
   `WORLD_SNAPSHOT_DIRECT_XFER_VERSION` when `WorldSnapshot` fields change in a
   way older readers cannot interpret. `validate_direct_world_snapshot_version`
   gates decode.
-- **Module capsules**: schema-61 typed prefix fields store each module's
-  legacy body (`u32 version` plus its framed payload; SPCD keeps counted
-  tables) in `WorldSnapshot.lifecycle_records`. Schema-62 through schema-66
+- **Module capsules**: schema-61 typed prefix fields name each independent
+  record; schema 68 stores each record as an explicit module `u32 version`
+  plus a typed payload-framing variant (`LengthPrefixed` for regular records,
+  `CountedTables` for SPCD). The redundant positional payload length is no
+  longer wire state. Schema-62 through schema-66
   typed footer fields apply the same principle to every lifecycle footer: the
   module-owned frame version (where the legacy frame had one) plus the
   module-owned payload bytes are explicit serde fields, while footer tags,
@@ -122,15 +124,18 @@ not silently reinterpreted. Schema 62 appended `lifecycle_footers` for
 the typed AIQF/AITQ continuation; schema 63 extended that typed footer state
 with A10F; schema 64 extended it with BDRF, schema 65 extended it with GOTS, schema 66
 completed the footer migration with NMLF/APRO/CPAT/CPAD/SLSR/PTSC/SINI, and
-schema 67 changes BDRF from nine opaque payload bytes to decoded typed state;
-each is a deliberate break:
-`validate_direct_world_snapshot_version` accepts exactly world schema 67 and
-rejects v66 and older with `VersionMismatch` before body decode. The archive
+schema 67 changes BDRF from nine opaque payload bytes to decoded typed state,
+and schema 68 changes every v61 lifecycle record body from a uniform opaque
+`version + length + payload` byte string into typed version plus
+payload-framing state; each is a deliberate break:
+`validate_direct_world_snapshot_version` accepts exactly world schema 68 and
+rejects v67 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
-recognizes a `lifecycle_tail` beginning with `CPRJ`, lifts the legacy tag
-index once into `lifecycle_records`, and drains exactly the parsed prefix,
+recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
+index once, strips each redundant length prefix while lifting records into
+schema-68 `lifecycle_records`, and drains exactly the parsed prefix,
 preserving footer bytes. It also recognizes a legacy AIQF footer, validates
 its embedded AITQ length, strips the redundant AIQF/AITQ tags, lifts the
 frame version plus AITQ record body into `lifecycle_footers.ai_player_queue`,
@@ -149,7 +154,7 @@ Each migration rejects duplicate legacy plus typed state. These are migration
 aids, not dual wire compatibility: current writers never emit tagged prefix
 records or any lifecycle footer frame in `lifecycle_tail`.
 
-A schema-67 writer leaves `lifecycle_tail` empty. The historical positional
+A schema-68 writer leaves `lifecycle_tail` empty. The historical positional
 layout, retained only as a migration aid for detached/in-memory values, was:
 
 ```text
@@ -168,11 +173,10 @@ validation lifts each recognized frame exactly once into the corresponding
 `lifecycle_footers` field, validates the typed body, drains exactly that byte
 range, preserves the order of any remaining bytes, and rejects duplicate
 legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
-is not part of typed schema-67 state. Restore still prepares/applies module
+is not part of typed schema-68 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
-compatibility-migration machinery itself, not current save state. The next
-deeper inventory is the legacy module capsule bodies stored inside typed v61
-fields, the remaining opaque footer capsule bodies other than BDRF, opaque
+compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
+payload byte vectors and footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.
