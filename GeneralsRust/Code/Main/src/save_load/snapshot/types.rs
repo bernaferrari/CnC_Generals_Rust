@@ -67,8 +67,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// field. Version61 promotes the 53 independent prefix records to typed
 /// serde fields, so `lifecycle_tail` shrinks to footer-owned capsules.
 /// Version62 promotes the AIQF/AITQ footer continuation to typed serde.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 62;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 62;
+/// Version63 promotes the A10F flight registry footer to typed serde.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 63;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 63;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -270,8 +271,8 @@ pub struct WorldSnapshot {
 
     /// Footer-owned lifecycle capsules still awaiting typed promotion. Schema 61
     /// removed every independent prefix record into `lifecycle_records`; schema 62
-    /// removes AIQF/AITQ into `lifecycle_footers`, so this byte field starts at
-    /// A10F or a later footer.
+    /// removes AIQF/AITQ into `lifecycle_footers`; schema 63 removes A10F,
+    /// so this byte field starts at BDRF or a later footer.
     #[serde(default)]
     pub lifecycle_tail: Vec<u8>,
 
@@ -405,9 +406,9 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
 
-    /// Schema-62 typed lifecycle footer continuations. AIQF/AITQ is the first
-    /// promoted footer; remaining footer capsules stay in `lifecycle_tail`
-    /// until their own module migrations land.
+    /// Schema-62/63 typed lifecycle footer continuations. AIQF/AITQ and A10F
+    /// are promoted; remaining footer capsules stay in `lifecycle_tail` until
+    /// their own module migrations land.
     #[serde(default)]
     pub lifecycle_footers: LifecycleFooterSnapshots,
 

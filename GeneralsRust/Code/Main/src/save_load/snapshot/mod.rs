@@ -174,7 +174,9 @@ pub use hotkey_squad_persist::{
     ClientSaveState, ControlGroupSave, read_control_groups, read_typed_control_groups,
     write_control_groups,
 };
-pub use lifecycle_footers::{AiPlayerQueueFooterSnapshot, LifecycleFooterSnapshots};
+pub use lifecycle_footers::{
+    A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, LifecycleFooterSnapshots,
+};
 pub use lifecycle_records::{LifecycleRecordSnapshot, LifecycleRecordSnapshots};
 pub use lifecycle_tail::{
     ContainLink, LifecycleTail, ProducerLink, apply_lifecycle_tail_to_host, capture_lifecycle_tail,

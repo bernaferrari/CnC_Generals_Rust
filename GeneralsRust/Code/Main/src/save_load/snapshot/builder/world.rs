@@ -298,7 +298,7 @@ impl SnapshotBuilder {
                 )?;
             bytes.drain(..prefix_len);
             let mut footers = crate::save_load::snapshot::LifecycleFooterSnapshots::default();
-            crate::save_load::snapshot::LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(
+            crate::save_load::snapshot::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
                 &mut bytes,
                 &mut footers,
             )?;
@@ -798,9 +798,7 @@ impl SnapshotBuilder {
             game_logic,
         )?;
         let a10_delivery_candidate = super::super::a10_flight_persist::decode_and_validate(
-            lifecycle_tail,
-            &snapshot.objects,
-            &snapshot.special_power_strikes.strikes,
+            snapshot,
             decoded_lifecycle,
             game_logic,
         )?;
