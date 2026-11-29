@@ -43,8 +43,8 @@ Rules:
   instead of its nine-byte positional body. Schema-69 begins decoding typed
   lifecycle-record payload contents: BDKD stores typed
   ObjectId plus optional Body-module-class rows, OLST stores typed ObjectId
-  admission order, and schema 70 stores OLYR as typed ObjectId/current-layer rows plus GMSH as typed
-  ObjectId/geometry rows (exact finite f32 bits), instead of their opaque byte vectors. SLSR/PTSC/SINI store their unescaped
+  admission order, and schema 70 stores OLYR as typed ObjectId/current-layer rows plus GMSH/RDCK as typed
+  ObjectId/geometry and ObjectId/repair-cache rows (exact f32 bits), instead of their opaque byte vectors. SLSR/PTSC/SINI store their unescaped
   module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -135,7 +135,8 @@ payload-framing state, and schema 69 changes the BDKD payload from opaque
 bincode bytes into typed rows (`ObjectId` plus `None` or a typed Body module
 class) and the OLST payload from raw bytes into typed `ObjectId` order; schema 70
 changes the OLYR payload from raw fixed rows into typed (`ObjectId`, layer)
-rows; GMSH stores typed geometry class plus exact extent bits. Each is a deliberate break:
+rows; GMSH stores typed geometry class plus exact extent bits; RDCK stores
+typed owner/history ids plus exact duration/rate bits. Each is a deliberate break:
 `validate_direct_world_snapshot_version` accepts exactly world schema 70 and
 rejects v69 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
@@ -185,6 +186,6 @@ is not part of typed schema-70 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, OLST, OLYR and GMSH, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD, OLST, OLYR, GMSH and RDCK, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

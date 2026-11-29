@@ -213,6 +213,7 @@ pub use player_team_persist::{
     CHUNK_PLAYERS, CHUNK_TEAM_FACTORY, PlayersChunkPersist, TeamFactoryChunkPersist,
     write_players_block, write_team_factory_block,
 };
+pub use repair_dock_persist::RepairDockRecordSnapshot;
 pub use special_powers::*;
 pub use terrain::*;
 pub use terrain_visual_save::{

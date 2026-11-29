@@ -211,11 +211,16 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     let mut source = GameLogic::new();
     let mut template = ThingTemplate::new("BodyArchive");
     template.body_kind = Some(crate::game_logic::thing::BodyKind::Highlander);
+    template.repair_dock_frames_for_full_heal = Some(2.5);
     source.templates.insert("BodyArchive".into(), template);
     let id = source
         .create_object("BodyArchive", Team::USA, Vec3::ZERO)
         .unwrap();
     source.host_object_mut(id).unwrap().pathfind_layer = 3;
+    source
+        .host_object_mut(id)
+        .unwrap()
+        .restore_repair_dock_state(2.5, Some(crate::game_logic::ObjectId(900)), 0.25);
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let typed = snapshot
@@ -238,6 +243,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .geometry_shapes
         .clone()
         .expect("typed GMSH continuation must be captured");
+    let typed_repair = snapshot
+        .lifecycle_records
+        .repair_dock
+        .clone()
+        .expect("typed RDCK continuation must be captured");
     assert!(matches!(
         typed.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(_)
@@ -253,6 +263,10 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     assert!(matches!(
         typed_geometry.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::GeometryShapes(_)
+    ));
+    assert!(matches!(
+        typed_repair.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::RepairDocks(_)
     ));
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
@@ -277,6 +291,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         Some(&typed_geometry),
         "typed GMSH state must survive compressed archive encoding"
     );
+    assert_eq!(
+        archive.snapshot.lifecycle_records.repair_dock.as_ref(),
+        Some(&typed_repair),
+        "typed RDCK state must survive compressed archive encoding"
+    );
     assert!(
         !archive
             .snapshot
@@ -285,8 +304,9 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
             .any(|window| window == b"BDKD"
                 || window == b"OLST"
                 || window == b"OLYR"
-                || window == b"GMSH"),
-        "schema-70 lifecycle tail must not contain legacy BDKD, OLST, OLYR or GMSH frames"
+                || window == b"GMSH"
+                || window == b"RDCK"),
+        "schema-70 lifecycle tail must not contain legacy BDKD, OLST, OLYR, GMSH or RDCK frames"
     );
     assert_eq!(id.0, typed_object_id(&typed));
     assert_eq!(id, typed_order_id(&typed_order));
