@@ -229,7 +229,8 @@ fn last_cave_destroy_caves_in_instead_of_eject() {
     }
     logic.mark_object_for_destruction(a, None);
     logic.process_destroy_list();
-    assert!(logic.cave_system.honesty_cave_in_ok());
+    assert_eq!(logic.cave_system.cave_ins, 1);
+    assert_eq!(logic.cave_system.cave_in_kills, 1);
     let u = logic.host_object(unit);
     assert!(u.is_none() || u.is_some_and(|o| o.status.destroyed || o.health.current <= 0.0));
 }

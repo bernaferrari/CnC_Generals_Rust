@@ -300,22 +300,6 @@ impl HostCaveSystem {
             net.controlling_team = None;
         }
     }
-
-    pub fn honesty_enter_exit_ok(&self) -> bool {
-        self.enters > 0 && self.exits > 0
-    }
-
-    pub fn honesty_cross_exit_ok(&self) -> bool {
-        self.cross_exits > 0
-    }
-
-    pub fn honesty_cave_in_ok(&self) -> bool {
-        self.cave_ins > 0 && self.cave_in_kills > 0
-    }
-
-    pub fn honesty_capture_ok(&self) -> bool {
-        self.captures > 0
-    }
 }
 
 
@@ -529,6 +513,7 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
         sys.finish_cave_in(0);
         assert!(sys.contained_for_index(0).is_empty());
         assert_eq!(sys.exits, 0);
-        assert!(sys.honesty_cave_in_ok());
+        assert_eq!(sys.cave_ins, 1);
+        assert_eq!(sys.cave_in_kills, 1);
     }
 }
