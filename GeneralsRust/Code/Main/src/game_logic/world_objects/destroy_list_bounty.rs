@@ -483,22 +483,6 @@ impl GameLogic {
         }
     }
 
-    /// Residual honesty: cash bounty was configured and at least one award paid.
-    /// Fail-closed: not full palace module / floating-text parity.
-    pub fn honesty_cash_bounty_ok(&self) -> bool {
-        self.cash_bounty.honesty_ok()
-    }
-
-    /// Residual honesty: at least one bounty cash award on kill.
-    pub fn honesty_cash_bounty_award_ok(&self) -> bool {
-        self.cash_bounty.honesty_bounty_award_ok()
-    }
-
-    /// Residual cash bounty floating cash text honesty.
-    pub fn honesty_cash_bounty_floating_text_ok(&self) -> bool {
-        self.cash_bounty.honesty_floating_text_ok()
-    }
-
     /// Total residual cash credited via kill bounty (observability).
     pub fn cash_bounty_earned_total(&self) -> u32 {
         self.cash_bounty.bounty_earned_total

@@ -2068,9 +2068,14 @@ fn cash_bounty_increases_cash_on_enemy_kill() {
         cash_before.saturating_add(expected_bounty),
         "bounty must be ceil(build_cost * percent)"
     );
+    let bounty_registry = game_logic.cash_bounty_registry();
     assert!(
-        game_logic.honesty_cash_bounty_ok(),
-        "cash bounty residual honesty (configured + awarded)"
+        (bounty_registry.max_bounty_percent - 0.20).abs() < 1e-6,
+        "registry must record configured cash bounty percent"
+    );
+    assert_eq!(
+        bounty_registry.bounty_kills, 1,
+        "registry must count the bounty kill"
     );
     assert_eq!(
         game_logic.cash_bounty_earned_total(),
@@ -2078,14 +2083,11 @@ fn cash_bounty_increases_cash_on_enemy_kill() {
         "registry must track earned bounty total"
     );
     // last_damage_source residual: killer ObjectId from combat fire path.
-    assert!(
-        game_logic
-            .cash_bounty_registry()
-            .honesty_last_damage_source_killer_ok(),
+    assert_eq!(
+        bounty_registry.last_damage_source_kills, 1,
         "bounty floating text must prefer last_damage_source killer residual"
     );
-    let ft = game_logic
-        .cash_bounty_registry()
+    let ft = bounty_registry
         .floating_texts
         .last()
         .expect("bounty floating text");
@@ -2165,9 +2167,14 @@ fn cash_bounty_zero_percent_does_not_award() {
         cash_after, cash_before,
         "no bounty when cash_bounty_percent is 0"
     );
-    assert!(
-        !game_logic.honesty_cash_bounty_award_ok(),
-        "no award honesty when bounty disabled"
+    let bounty_registry = game_logic.cash_bounty_registry();
+    assert_eq!(
+        bounty_registry.bounty_kills, 0,
+        "no bounty kill counter when bounty disabled"
+    );
+    assert_eq!(
+        bounty_registry.bounty_earned_total, 0,
+        "no bounty cash total when bounty disabled"
     );
 }
 
