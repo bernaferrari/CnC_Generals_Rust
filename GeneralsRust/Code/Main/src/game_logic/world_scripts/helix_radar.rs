@@ -286,22 +286,6 @@ impl GameLogic {
         self.booby_trap_objects_spawned
     }
 
-    pub fn honesty_booby_trap_plant_ok(&self) -> bool {
-        self.booby_trap.honesty_plant_ok()
-    }
-
-    pub fn honesty_booby_trap_detonate_ok(&self) -> bool {
-        self.booby_trap.honesty_detonate_ok()
-    }
-
-    pub fn honesty_booby_trap_upgrade_ok(&self) -> bool {
-        self.booby_trap.honesty_upgrade_ok()
-    }
-
-    pub fn honesty_booby_trap_ok(&self) -> bool {
-        self.booby_trap.honesty_host_path_ok()
-    }
-
     /// C++ SpecialObject BoobyTrap ThingFactory residual.
     pub fn spawn_booby_trap_special_object(
         &mut self,
@@ -865,10 +849,6 @@ impl GameLogic {
         for cid in destroy {
             self.destroy_booby_trap_special_object_with_effects(cid, effects);
         }
-    }
-
-    pub fn honesty_booby_trap_special_object_ok(&self) -> bool {
-        self.booby_trap_objects_spawned > 0
     }
 
     /// Detonate residual BoobyTrap on structure (capture / death / special trigger).
