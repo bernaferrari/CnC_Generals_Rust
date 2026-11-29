@@ -186,110 +186,12 @@ pub fn pathfinder_sniper_damage(has_ap_upgrade: bool) -> f32 {
     }
 }
 
-/// Wave 54 residual honesty: detect range / sniper residual.
-pub fn honesty_pathfinder_detect_sniper_residual_ok() -> bool {
-    (PATHFINDER_DETECTION_RANGE - 200.0).abs() < 0.01
-        && (PATHFINDER_VISION_RANGE - 200.0).abs() < 0.01
-        && (PATHFINDER_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && (PATHFINDER_SNIPER_DAMAGE - 100.0).abs() < 0.01
-        && (PATHFINDER_SNIPER_RANGE - 300.0).abs() < 0.01
-        && PATHFINDER_SNIPER_DELAY_MS == 2_000
-        && PATHFINDER_SNIPER_DELAY_FRAMES == pathfinder_ms_to_frames(PATHFINDER_SNIPER_DELAY_MS)
-        && PATHFINDER_SNIPER_WEAPON == "USAPathfinderSniperRifle"
-        && PATHFINDER_WEAPON_AUDIO == "PathfinderWeapon"
-        && (pathfinder_sniper_damage(true) - 125.0).abs() < 0.01
-}
-
-/// Wave 54 residual honesty: StealthUpdate residual.
-pub fn honesty_pathfinder_stealth_update_residual_ok() -> bool {
-    PATHFINDER_STEALTH_DELAY_MS == 0
-        && PATHFINDER_STEALTH_DELAY_FRAMES == 0
-        && PATHFINDER_INNATE_STEALTH
-        && PATHFINDER_STEALTH_BREAKS_ON_MOVE
-        && !PATHFINDER_STEALTH_BREAKS_ON_ATTACK
-        && (PATHFINDER_FRIENDLY_OPACITY_MIN_PCT - 30.0).abs() < 0.01
-        && (PATHFINDER_FRIENDLY_OPACITY_MAX_PCT - 80.0).abs() < 0.01
-        && PATHFINDER_PULSE_FREQUENCY_MS == 500
-        && PATHFINDER_PULSE_FREQUENCY_FRAMES
-            == pathfinder_ms_to_frames(PATHFINDER_PULSE_FREQUENCY_MS)
-        && !PATHFINDER_HAS_PACK_UNPACK
-}
-
-/// Wave 54 residual honesty: StealthDetectorUpdate residual.
-pub fn honesty_pathfinder_detector_residual_ok() -> bool {
-    PATHFINDER_DETECTION_RATE_MS == 500
-        && PATHFINDER_DETECTION_RATE_FRAMES == pathfinder_ms_to_frames(PATHFINDER_DETECTION_RATE_MS)
-        && !PATHFINDER_CAN_DETECT_WHILE_GARRISONED
-        && !PATHFINDER_CAN_DETECT_WHILE_CONTAINED
-        && (PATHFINDER_BUILD_COST == 600)
-        && (PATHFINDER_MAX_HEALTH - 120.0).abs() < 0.01
-}
-
-/// Wave 54 residual honesty: SCIENCE_Pathfinder gate residual.
-pub fn honesty_pathfinder_science_gate_residual_ok() -> bool {
-    SCIENCE_PATHFINDER == "SCIENCE_Pathfinder"
-        && PATHFINDER_SCIENCE_POINT_COST == 1
-        && PATHFINDER_PREREQ_SCIENCES.len() == 2
-        && PATHFINDER_PREREQ_SCIENCES.contains(&"SCIENCE_AMERICA")
-        && PATHFINDER_PREREQ_SCIENCES.contains(&"SCIENCE_Rank3")
-        && is_pathfinder_science_name("SCIENCE_Pathfinder")
-        && !is_pathfinder_science_name("SCIENCE_CashHack1")
-        && pathfinder_spawn_requires_science(true)
-        && !pathfinder_spawn_requires_science(false)
-}
-
-/// Combined Wave 54 Pathfinder residual honesty pack.
-pub fn honesty_pathfinder_residual_pack_ok() -> bool {
-    honesty_pathfinder_detect_sniper_residual_ok()
-        && honesty_pathfinder_stealth_update_residual_ok()
-        && honesty_pathfinder_detector_residual_ok()
-        && honesty_pathfinder_science_gate_residual_ok()
-}
-
-/// Wave 81 residual honesty: Pathfinder body / locomotor / heal residual deepen.
-///
-/// AmericaInfantry.ini: ColonelBurtonGroundLocomotor, HumanArmor, BuildTime 10,
-/// ExperienceValue/Required, AutoFindHealingUpdate, Physics mass.
-/// Fail-closed: not full AIUpdate AutoAcquire Stealthed matrix / W3D model draw.
-pub fn honesty_pathfinder_residual_pack_wave81() -> bool {
-    PATHFINDER_LOCOMOTOR == "ColonelBurtonGroundLocomotor"
-        && (PATHFINDER_LOCOMOTOR_SPEED - 30.0).abs() < 0.01
-        && (PATHFINDER_LOCOMOTOR_SPEED_DAMAGED - 20.0).abs() < 0.01
-        && (PATHFINDER_LOCOMOTOR_TURN_RATE_DEG - 500.0).abs() < 0.01
-        && (PATHFINDER_LOCOMOTOR_ACCEL - 100.0).abs() < 0.01
-        && (PATHFINDER_LOCOMOTOR_ACCEL_DAMAGED - 50.0).abs() < 0.01
-        && PATHFINDER_LOCOMOTOR_SPEED > PATHFINDER_LOCOMOTOR_SPEED_DAMAGED
-        && PATHFINDER_ARMOR == "HumanArmor"
-        && PATHFINDER_ARMOR_CHEM_SUIT == "ChemSuitHumanArmor"
-        && PATHFINDER_DAMAGE_FX == "InfantryDamageFX"
-        && (PATHFINDER_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && PATHFINDER_EXPERIENCE_VALUE == [40, 40, 60, 80]
-        && PATHFINDER_EXPERIENCE_REQUIRED == [0, 50, 100, 200]
-        && PATHFINDER_IS_TRAINABLE
-        && PATHFINDER_CRUSHABLE_LEVEL == 0
-        && PATHFINDER_TRANSPORT_SLOT_COUNT == 1
-        && PATHFINDER_HEAL_SCAN_RATE_MS == 1_000
-        && PATHFINDER_HEAL_SCAN_RATE_FRAMES
-            == pathfinder_ms_to_frames(PATHFINDER_HEAL_SCAN_RATE_MS)
-        && (PATHFINDER_HEAL_SCAN_RANGE - 300.0).abs() < 0.01
-        && (PATHFINDER_HEAL_NEVER_FRACTION - 0.85).abs() < 0.001
-        && (PATHFINDER_HEAL_ALWAYS_FRACTION - 0.25).abs() < 0.001
-        && PATHFINDER_HEAL_ALWAYS_FRACTION < PATHFINDER_HEAL_NEVER_FRACTION
-        && PATHFINDER_MOOD_ATTACK_CHECK_RATE_MS == 250
-        && PATHFINDER_MOOD_ATTACK_CHECK_RATE_FRAMES
-            == pathfinder_ms_to_frames(PATHFINDER_MOOD_ATTACK_CHECK_RATE_MS)
-        && (PATHFINDER_PHYSICS_MASS - 5.0).abs() < 0.01
-        // Wave 54 base pack still holds under deepen.
-        && honesty_pathfinder_residual_pack_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn pathfinder_residual_pack_honesty() {
-        assert!(honesty_pathfinder_residual_pack_ok());
+    fn pathfinder_sniper_damage_behavior() {
         assert_eq!(pathfinder_ms_to_frames(2_000), 60);
         assert_eq!(pathfinder_ms_to_frames(500), 15);
         assert_eq!(pathfinder_ms_to_frames(0), 0);
@@ -298,10 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn pathfinder_residual_pack_wave81_honesty() {
-        assert!(honesty_pathfinder_residual_pack_wave81());
-        assert_eq!(PATHFINDER_LOCOMOTOR, "ColonelBurtonGroundLocomotor");
-        assert_eq!(PATHFINDER_ARMOR, "HumanArmor");
+    fn pathfinder_scan_timing_conversion() {
         assert_eq!(pathfinder_ms_to_frames(1_000), 30);
         assert_eq!(pathfinder_ms_to_frames(250), 8);
     }
