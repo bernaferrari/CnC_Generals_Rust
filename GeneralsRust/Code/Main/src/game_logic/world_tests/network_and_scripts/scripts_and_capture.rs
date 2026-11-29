@@ -2065,7 +2065,7 @@ fn hijack_transfers_vehicle_and_updates_team_color() {
         "hijack residual must set OBJECT_STATUS_HIJACKED"
     );
     assert!(target.is_hijacked(), "hijack residual is_hijacked helper");
-    assert!(game_logic.honesty_hijack_ok(), "hijack residual honesty");
+    assert_eq!(game_logic.car_bomb_residual().hijacks, 1, "hijack counter");
     assert_eq!(
         game_logic.car_bomb_residual().hijacks,
         1,
@@ -2126,7 +2126,7 @@ fn hijack_rejects_already_hijacked_vehicle() {
         Team::GLA,
         "already-hijacked vehicle must not re-transfer"
     );
-    assert!(!game_logic.honesty_hijack_ok());
+    assert_eq!(game_logic.car_bomb_residual().hijacks, 0);
     let hijacker = game_logic
         .host_object(hijacker_id)
         .expect("hijacker should exist");

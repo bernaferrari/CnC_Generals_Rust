@@ -1098,25 +1098,6 @@ impl GameLogic {
         self.gla_worker.honesty_worker_ok()
     }
 
-    pub fn honesty_hijack_ok(&self) -> bool {
-        self.car_bomb.honesty_hijack_ok()
-    }
-
-    /// Residual honesty: at least one ConvertToCarBomb conversion.
-    pub fn honesty_carbomb_convert_ok(&self) -> bool {
-        self.car_bomb.honesty_convert_ok()
-    }
-
-    /// Residual honesty: at least one car-bomb detonation with observable damage.
-    pub fn honesty_carbomb_detonate_ok(&self) -> bool {
-        self.car_bomb.honesty_detonate_ok()
-    }
-
-    /// Combined residual honesty: any hijack / convert / detonate path observed.
-    pub fn honesty_carbomb_ok(&self) -> bool {
-        self.car_bomb.honesty_any_ok()
-    }
-
     /// Host bomb-truck disguise residual registry.
     pub fn bomb_truck_disguise(
         &self,
