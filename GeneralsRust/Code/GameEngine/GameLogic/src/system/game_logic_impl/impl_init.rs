@@ -91,6 +91,17 @@ impl GameLogic {
         }
     }
 
+    fn install_owned_thing_factory_bridge(&self) {
+        match self.owning_world_services() {
+            Some(services) => {
+                crate::system::thing_factory_bridge::install_thing_factory_bridge_for_world(
+                    &services,
+                );
+            }
+            None => crate::system::thing_factory_bridge::install_thing_factory_bridge(),
+        }
+    }
+
     /// Get whether draw icon UI indicators are enabled.
     pub fn get_draw_icon_ui(&self) -> Bool {
         self.draw_icon_ui
@@ -183,7 +194,7 @@ impl GameLogic {
         if let Err(err) = game_engine::common::thing::init_thing_system() {
             warn!("Thing system initialization failed during init: {}", err);
         }
-        crate::system::thing_factory_bridge::install_thing_factory_bridge();
+        self.install_owned_thing_factory_bridge();
         if let Err(err) = crate::contain_module_overrides::ensure_module_overrides_installed() {
             warn!("Failed to install module overrides during init: {}", err);
         }
@@ -256,7 +267,7 @@ impl GameLogic {
         // C++ GameLogic::reset (GameLogic.cpp:410) keeps authored rules.
         // Initial boot initializes the factories in init(); resetting a match
         // must not replace loaded definitions needed to rebuild saved objects.
-        crate::system::thing_factory_bridge::install_thing_factory_bridge();
+        self.install_owned_thing_factory_bridge();
         if let Err(err) = crate::contain_module_overrides::ensure_module_overrides_installed() {
             warn!("Failed to install module overrides during reset: {}", err);
         }

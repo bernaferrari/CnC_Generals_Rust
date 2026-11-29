@@ -312,7 +312,7 @@ impl Snapshotable for Team {
         }
 
         if let Some(saved_member_ids) = saved_member_ids {
-            self.saved_member_ids = saved_member_ids;
+            self.saved_member_ids.replace_saved_member_ids(saved_member_ids);
         }
         Ok(())
     }
@@ -328,19 +328,10 @@ impl Team {
     /// saved IDs are checked. Saved order and duplicates do not replay joins.
     pub(crate) fn validate_restored_members(
         &mut self,
-        mut belongs_to_team: impl FnMut(ObjectID) -> bool,
+        host: &dyn TeamRosterValidationHost,
     ) -> Result<(), String> {
-        if self.saved_member_ids.is_empty() {
-            return Ok(());
-        }
-        let members: HashSet<_> = self.members.iter().copied().collect();
-        for &id in &self.saved_member_ids {
-            if !members.contains(&id) || !belongs_to_team(id) {
-                return Err(format!("saved Object {id} is missing from Team {}", self.id));
-            }
-        }
-        self.saved_member_ids.clear();
-        Ok(())
+        self.saved_member_ids
+            .validate_restored_members(self.id, &self.members, host)
     }
 }
 
@@ -439,14 +430,20 @@ mod creation_xfer_admission_tests {
             "CPP Team.cpp2613 restores m_state"
         );
         assert_eq!(target.members, [1234], "wire IDs leave the live roster alone");
-        assert_eq!(target.saved_member_ids, [7, 9]);
+        assert_eq!(target.saved_member_ids.saved_member_ids(), [7, 9]);
         assert!(target.script_state.active && target.script_state.created && target.script_state.entered_or_exited);
         assert_eq!(target.current_waypoint_id, Some(91));
         assert!(!target.creation_is_running());
         assert!(target.creation_failure().is_none());
         target.validate_creation_snapshot().unwrap();
         target.members = vec![7, 9];
-        target.validate_restored_members(|id| matches!(id, 7 | 9)).unwrap();
+        struct AdmittedHost;
+        impl TeamRosterValidationHost for AdmittedHost {
+            fn object_is_admitted_to_restored_team(&self, object_id: ObjectID) -> bool {
+                matches!(object_id, 7 | 9)
+            }
+        }
+        target.validate_restored_members(&AdmittedHost).unwrap();
         let mut output = Cursor::new(Vec::new());
         target.xfer(&mut XferSave::new(&mut output, 1)).unwrap();
         assert_eq!(
