@@ -511,7 +511,7 @@ impl CommandTranslator {
             return Some(GameMessageType::DoSpecialPowerOverrideDestination(
                 world,
                 SPECIAL_POWER_INVALID,
-                gamelogic::common::INVALID_ID,
+                generals_game_domain::primitives::INVALID_ID,
             ));
         }
 
@@ -838,7 +838,7 @@ impl CommandTranslator {
             Some(GameMessageType::DoSpecialPowerOverrideDestination(
                 world.clone(),
                 SPECIAL_POWER_INVALID,
-                gamelogic::common::INVALID_ID,
+                generals_game_domain::primitives::INVALID_ID,
             ))
         } else if selection_can_set_rally_point(&self.current_selection) {
             None

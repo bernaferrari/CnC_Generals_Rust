@@ -947,7 +947,7 @@ pub fn is_map_cached_without_refresh(map_name: &str) -> bool {
     cache_guard.has_map_cpp_key(map_name)
 }
 
-fn to_ini_coord3d(coord: gamelogic::system::map_loader::Coord3D) -> Coord3D {
+fn to_ini_coord3d(coord: generals_game_domain::primitives::Coord3D) -> Coord3D {
     Coord3D::new(coord.x, coord.y, coord.z)
 }
 

@@ -3510,6 +3510,7 @@ dependencies = [
  "game_network",
  "gamelogic",
  "generals-sim",
+ "generals_game_domain",
  "generals_particles",
  "generals_presentation",
  "generals_ui",
@@ -3687,6 +3688,7 @@ dependencies = [
  "game_engine",
  "game_network",
  "generals-sim",
+ "generals_game_domain",
  "generals_presentation",
  "glam",
  "lazy_static",
@@ -3757,6 +3759,7 @@ version = "0.1.0"
 name = "generals_game_domain"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "serde",
 ]
 

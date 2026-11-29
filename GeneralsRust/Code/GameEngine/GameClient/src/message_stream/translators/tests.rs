@@ -2,7 +2,8 @@ use super::*;
 use game_engine::common::game_engine::init_game_engine;
 use game_engine::common::system::radar::{Coord3D as RadarCoord3D, RadarEventType, RadarSystem};
 use game_engine::common::ascii_string::AsciiString;
-use gamelogic::common::{GeometryInfo, Real};
+use gamelogic::common::GeometryInfo;
+use generals_game_domain::primitives::Real;
 use generals_sim::object::ObjectStatusTypes;
 use gamelogic::player::{Player, PlayerType, player_list};
 use crate::test_support::with_receiving_ui;
@@ -932,7 +933,7 @@ fn test_pending_command_maps_special_power_and_combatdrop_variants() {
             17,
             pos.clone(),
             -1.0,
-            gamelogic::common::INVALID_ID,
+            generals_game_domain::primitives::INVALID_ID,
             CMD_NEED_TARGET_POS,
             88,
         ))

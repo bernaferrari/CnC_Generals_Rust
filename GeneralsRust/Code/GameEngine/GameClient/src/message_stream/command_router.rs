@@ -13,7 +13,9 @@ use gamelogic::commands::command_queue::{
     CommandPriority, QueuedCommand, get_command_queue_manager,
 };
 use game_engine::common::ascii_string::AsciiString;
-use gamelogic::common::{Coord3D as LogicCoord3D, IRegion2D as LogicRegion2D, Int, ObjectID};
+use generals_game_domain::primitives::{
+    Coord3D as LogicCoord3D, IRegion2D as LogicRegion2D, Int, ObjectID,
+};
 
 use super::game_message::{
     Coord3D, GameMessage, GameMessageArgumentType, GameMessageType, IRegion2D,

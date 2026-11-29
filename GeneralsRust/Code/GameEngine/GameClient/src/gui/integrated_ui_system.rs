@@ -188,7 +188,7 @@ impl IntegratedUISystem {
         } else if selected_objects.len() > 1 {
             CommandPanelContext::MultiSelect
         } else {
-            let object_id = selected_objects[0] as gamelogic::common::ObjectID;
+            let object_id = selected_objects[0] as generals_game_domain::primitives::ObjectID;
             let mut context = CommandPanelContext::Unit;
             if let Some(obj) = gamelogic::object::registry::OBJECT_REGISTRY.get_object(object_id) {
                 if let Ok(guard) = obj.read() {

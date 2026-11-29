@@ -1,7 +1,8 @@
 // FILE: drawable_info.rs
 // Ported from C++ DrawableInfo.h
 
-use gamelogic::common::types::{DrawableID, INVALID_ID, ObjectID};
+use gamelogic::common::types::DrawableID;
+use generals_game_domain::primitives::{INVALID_ID, ObjectID};
 
 /// Extra rendering flags for drawable rendering control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

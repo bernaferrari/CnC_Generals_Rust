@@ -15,7 +15,8 @@ use game_engine::common::ini::get_global_data;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::game_common::Relationship;
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::player::{PlayerIndex, ThePlayerList};
+use generals_game_domain::primitives::PlayerIndex;
+use gamelogic::player::ThePlayerList;
 use log::{debug, info, warn};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -301,7 +302,7 @@ impl Default for ReplayControlCallbacks {
 /// Idle worker system
 pub struct IdleWorkerCallbacks {
     worker_count: i32,
-    idle_workers: Vec<gamelogic::common::ObjectID>,
+    idle_workers: Vec<generals_game_domain::primitives::ObjectID>,
     next_index: usize,
     last_action: ResidualIdleWorkerAction,
 }
@@ -358,7 +359,7 @@ impl IdleWorkerCallbacks {
         self.worker_count = self.idle_workers.len() as i32;
     }
 
-    fn next_idle_worker(&mut self) -> Option<gamelogic::common::ObjectID> {
+    fn next_idle_worker(&mut self) -> Option<generals_game_domain::primitives::ObjectID> {
         if self.idle_workers.is_empty() {
             return None;
         }

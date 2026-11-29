@@ -38,7 +38,8 @@ use generals_sim::kind_of::classic::KindOf;
 use gamelogic::common::types::{OBJECT_STATUS_SOLD, OBJECT_STATUS_UNDER_CONSTRUCTION};
 use gamelogic::helpers::{TheGameLogic, TheThingFactory};
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use gamelogic::player::{PlayerIndex, player_list as logic_player_list};
+use generals_game_domain::primitives::PlayerIndex;
+use gamelogic::player::player_list as logic_player_list;
 use gamelogic::system::beacon_manager::snapshot_beacons;
 use gamelogic::upgrade::center::with_upgrade_center;
 

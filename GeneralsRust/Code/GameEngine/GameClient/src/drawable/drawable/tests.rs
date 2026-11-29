@@ -9,7 +9,7 @@ use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::Module;
 use glam::Mat4 as Matrix3D;
-use gamelogic::common::types::INVALID_ID;
+use generals_game_domain::primitives::INVALID_ID;
 use generals_sim::weapon::WeaponSlotType;
 use generals_sim::object::ObjectShroudStatus;
 use gamelogic::helpers::{

@@ -45,7 +45,7 @@ impl InGameUISubsystem {
                 .read()
                 .ok()
                 .and_then(|list| {
-                    list.get_player(index as gamelogic::player::PlayerIndex)
+                    list.get_player(index as generals_game_domain::primitives::PlayerIndex)
                         .cloned()
                 })
         } else {

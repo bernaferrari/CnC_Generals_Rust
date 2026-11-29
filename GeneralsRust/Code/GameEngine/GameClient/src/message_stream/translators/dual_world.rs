@@ -291,7 +291,7 @@ pub(super) fn selection_can_repair_target(
             &sel_guard,
             &target_guard,
             CommandSourceType::FromPlayer,
-        ) && (current_repairer == gamelogic::common::INVALID_ID || current_repairer == id)
+        ) && (current_repairer == generals_game_domain::primitives::INVALID_ID || current_repairer == id)
         {
             return true;
         }

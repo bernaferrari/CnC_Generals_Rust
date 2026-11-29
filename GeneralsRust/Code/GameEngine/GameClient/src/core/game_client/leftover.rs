@@ -1497,7 +1497,7 @@ impl GameClient {
                 id.0,
                 &gamelogic::helpers::DrawableState {
                     template_name: template_name.to_string(),
-                    indicator_color: gamelogic::common::Color::default(),
+                    indicator_color: generals_game_domain::primitives::Color::default(),
                     position: glam::Vec3::new(position.x, position.y, position.z),
                     orientation: 0.0,
                     shroud_status_object_id: INVALID_ID,

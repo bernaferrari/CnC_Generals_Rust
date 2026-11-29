@@ -777,7 +777,7 @@ impl ControlBar {
     fn resolve_command_button_id(
         &self,
         button: &CommandButton,
-    ) -> Result<gamelogic::command_button::CommandButtonId, Box<dyn std::error::Error>> {
+    ) -> Result<generals_game_domain::primitives::CommandButtonId, Box<dyn std::error::Error>> {
         let Some(control_bar) = self.control_bar_bridge() else {
             return Err("Control bar bridge not initialized".into());
         };

@@ -8,7 +8,7 @@ use game_engine::common::game_lod;
 use game_engine::common::ini::{FieldParse, INI, INIError, INIResult};
 use game_engine::common::system::{Coord3D, Xfer, XferMode, XferVersion};
 use game_engine::common::ascii_string::AsciiString;
-use gamelogic::common::{Bool, LOGICFRAMES_PER_SECOND, Real, UnsignedInt};
+use generals_game_domain::primitives::{Bool, LOGICFRAMES_PER_SECOND, Real, UnsignedInt};
 use game_engine::common::thing::radius_decal_data::{
     SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL, SHADOW_NAMES,
 };
@@ -23,7 +23,7 @@ fn real_to_int(value: Real) -> i32 {
 }
 
 /// C++ `GameMakeColor` (`Color.h:37-39`): `(A << 24) | (R << 16) | (G << 8) | B`.
-fn game_make_color(color: gamelogic::common::Color) -> u32 {
+fn game_make_color(color: generals_game_domain::primitives::Color) -> u32 {
     ((color.a as u32) << 24) | ((color.r as u32) << 16) | ((color.g as u32) << 8) | (color.b as u32)
 }
 
@@ -1121,7 +1121,7 @@ mod tests {
     #[test]
     fn game_make_color_packs_argb_not_abgr() {
         crate::test_support::ensure_ambient_host();
-        let color = gamelogic::common::Color {
+        let color = generals_game_domain::primitives::Color {
             r: 255,
             g: 0,
             b: 0,

@@ -6,7 +6,7 @@
 
 use crate::radius_decal::{ShadowHandle, ShadowTypeInfo, with_projected_shadow_manager_mut};
 use crate::terrain::terrain_visual::get_terrain_visual;
-use gamelogic::common::{ObjectID, Real};
+use generals_game_domain::primitives::{ObjectID, Real};
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use gamelogic::helpers::TheGameLogic;

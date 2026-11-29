@@ -13,7 +13,7 @@ use game_engine::common::system::radar::get_radar_system;
 use generals_sim::GameLogicResult;
 use gamelogic::commands::get_selection_manager;
 use gamelogic::common::audio::AudioEventRts;
-use gamelogic::common::types::ObjectID;
+use generals_game_domain::primitives::ObjectID;
 use gamelogic::helpers::{TheAudio, TheFXList, TheGameLogic, TheScriptEngine, TheTerrainLogic};
 use gamelogic::object_manager::get_object_manager;
 use gamelogic::player::player_list;
@@ -906,7 +906,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
 
         // Compatibility fallback for legacy scripts that pass a path label instead of a start waypoint.
         let center = with_tactical_view_ref(|view| {
-            gamelogic::common::types::Coord3D::new(
+            generals_game_domain::primitives::Coord3D::new(
                 view.position().x + view.width() as f32 * 0.5,
                 view.position().y + view.height() as f32 * 0.5,
                 view.position().z,
@@ -1589,7 +1589,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
         if let Some(fx) = TheFXList::get() {
             fx.do_fx_at_position(
                 effect_type,
-                &gamelogic::common::types::Coord3D::new(x, y, z),
+                &generals_game_domain::primitives::Coord3D::new(x, y, z),
             );
         }
         Ok(())

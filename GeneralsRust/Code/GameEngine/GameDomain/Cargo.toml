@@ -10,4 +10,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+glam = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

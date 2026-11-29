@@ -113,7 +113,7 @@ use game_engine::{
 // GameLogic integration for object iteration
 // Note: gamelogic is the crate name (from Cargo.toml)
 use game_engine::common::frame_clock::FrameTiming;
-use gamelogic::common::types::{INVALID_ID, ObjectID, Real};
+use generals_game_domain::primitives::{INVALID_ID, ObjectID, Real};
 use gamelogic::helpers::{
     TerrainTreeEvent, TerrainUnitMovedInfo, TheGameClient, TheGameLogic, TheScriptEngine,
     register_animation_metadata_hook, register_scorch_hook, register_terrain_tree_hook,

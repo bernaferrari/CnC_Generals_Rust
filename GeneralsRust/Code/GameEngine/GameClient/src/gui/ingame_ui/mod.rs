@@ -45,7 +45,7 @@ use game_engine::common::message_stream::CommandType;
 use gamelogic::commands::selection::{SelectionType, get_selection_manager};
 use game_engine::common::game_common::CommandSourceType;
 use gamelogic::common::audio::AudioEventRts;
-use gamelogic::common::{IRegion2D, MAX_PLAYER_COUNT, ObjectID};
+use generals_game_domain::primitives::{IRegion2D, MAX_PLAYER_COUNT, ObjectID};
 use generals_sim::kind_of::classic::KindOf;
 use generals_sim::object::ObjectShroudStatus;
 use glam::Vec3 as Coord3D;

@@ -2,94 +2,13 @@
 //
 // Split from `types.rs` for module-size parity.
 // Observable behavior is unchanged.
-
-// Team and player management
-/// Team identifier
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct TeamId(pub u8);
-
-impl TeamId {
-    /// Neutral/observer team
-    pub const NEUTRAL: TeamId = TeamId(0);
-
-    /// Team 1 (first player team)
-    pub const TEAM_1: TeamId = TeamId(1);
-
-    /// Team 2 (second player team)  
-    pub const TEAM_2: TeamId = TeamId(2);
-
-    /// Creates a new team ID, ensuring it's within valid range
-    pub fn new(id: u8) -> Option<TeamId> {
-        if id <= MAX_PLAYER_COUNT as u8 {
-            Some(TeamId(id))
-        } else {
-            None
-        }
-    }
-
-    /// Gets the raw team ID value
-    pub fn value(self) -> u8 {
-        self.0
-    }
-}
-
-/// Player identifier
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct PlayerId(pub u8);
-
-impl PlayerId {
-    /// Neutral/observer player
-    pub const NEUTRAL: PlayerId = PlayerId(0);
-
-    /// First playable player (Player 1 in the original SAGE enums)
-    pub const FIRST: PlayerId = PlayerId(1);
-
-    /// Creates a new player ID, ensuring it's within valid range
-    pub fn new(id: u8) -> Option<PlayerId> {
-        if id <= MAX_PLAYER_COUNT as u8 {
-            Some(PlayerId(id))
-        } else {
-            None
-        }
-    }
-
-    /// Gets the raw player ID value
-    pub fn value(self) -> u8 {
-        self.0
-    }
-
-    /// Returns the wrapped value (compatibility with the C++ `Get()` helper).
-    pub fn get(self) -> u8 {
-        self.value()
-    }
-
-    /// Returns the wrapped value as a `u32` for systems that key by `u32`.
-    pub fn as_u32(self) -> u32 {
-        self.0 as u32
-    }
-}
-
-impl std::fmt::Debug for PlayerId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "PlayerId({})", self.0)
-    }
-}
-
-impl std::fmt::Display for PlayerId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
+//
+// TeamId, PlayerId, GeometryExtentModType, AABox, Money/HealthPoints/Angle/
+// Distance, and Percentage moved to `generals_game_domain::primitives` under
+// hq-z1ahpj.1 (re-exported via `pub use` in `primitives.rs`). Only the
+// engine-coupled geometry items remain here.
 
 // Geometry and positioning
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GeometryExtentModType {
-    Type,
-    Major,
-    Minor,
-    Height,
-}
-
 pub(crate) fn geometry_type_to_u32(geometry_type: EngineGeometryType) -> u32 {
     match geometry_type {
         EngineGeometryType::Sphere => 0,
@@ -244,56 +163,5 @@ impl GeometryInfo {
             self.shape.depth,
             self.shape.get_max_height_above_position()
         )
-    }
-}
-
-/// Axis-aligned bounding box
-#[derive(Debug, Clone, Copy)]
-pub struct AABox {
-    pub min: Coord3D,
-    pub max: Coord3D,
-}
-
-impl Default for AABox {
-    fn default() -> Self {
-        Self {
-            min: Coord3D::origin(),
-            max: Coord3D::origin(),
-        }
-    }
-}
-
-// Money and resources
-/// Money/resource amount type
-pub type Money = i32;
-
-/// Health points type
-pub type HealthPoints = f32;
-
-/// Angle in radians
-pub type Angle = f32;
-
-/// Distance measurement
-pub type Distance = f32;
-
-/// Percentage value (0.0 to 1.0)
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct Percentage(f32);
-
-impl Percentage {
-    pub fn new(value: f32) -> Self {
-        Self(value.clamp(0.0, 1.0))
-    }
-
-    pub fn value(self) -> f32 {
-        self.0
-    }
-
-    pub fn from_percent(percent: f32) -> Self {
-        Self::new(percent / 100.0)
-    }
-
-    pub fn to_percent(self) -> f32 {
-        self.0 * 100.0
     }
 }

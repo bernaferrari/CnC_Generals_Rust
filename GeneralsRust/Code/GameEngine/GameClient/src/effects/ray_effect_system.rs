@@ -132,8 +132,8 @@ pub fn create_ray_effect_by_template(
         return None;
     }
     let midpoint = ray_effect_midpoint(start, end);
-    let start_c = gamelogic::common::Coord3D::new(start[0], start[1], start[2]);
-    let end_c = gamelogic::common::Coord3D::new(end[0], end[1], end[2]);
+    let start_c = generals_game_domain::primitives::Coord3D::new(start[0], start[1], start[2]);
+    let end_c = generals_game_domain::primitives::Coord3D::new(end[0], end[1], end[2]);
     let visuals = gamelogic::helpers::TheGameClient::ray_effect_template_visuals(template_name);
     let template_drawable_id = gamelogic::helpers::TheGameClient.create_ray_effect_drawable(
         template_name,

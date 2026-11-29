@@ -35,7 +35,7 @@ use game_engine::common::ini::{INI, INIError, INILoadType, INIResult, register_b
 use game_engine::common::name_key_generator::{NameKeyGenerator, NameKeyType};
 
 use gamelogic::common::types::FXListManagerInterface;
-use gamelogic::common::{Coord3D, FXListId, Matrix3D};
+use generals_game_domain::primitives::{Coord3D, FXListId, Matrix3D};
 use gamelogic::object::Object;
 
 use crate::display::cinematic_camera::CameraShakeSystem;
@@ -96,7 +96,7 @@ impl FXListManagerInterface for FXListManagerBridge {
         );
     }
 
-    fn do_fx_obj(&self, fx_list: FXListId, object_id: gamelogic::common::ThingId) {
+    fn do_fx_obj(&self, fx_list: FXListId, object_id: generals_game_domain::primitives::ThingId) {
         let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
@@ -145,8 +145,8 @@ impl FXListManagerInterface for FXListManagerBridge {
     fn do_fx_obj_with_source(
         &self,
         fx_list: FXListId,
-        object_id: gamelogic::common::ThingId,
-        source_id: Option<gamelogic::common::ThingId>,
+        object_id: generals_game_domain::primitives::ThingId,
+        source_id: Option<generals_game_domain::primitives::ThingId>,
     ) {
         let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);

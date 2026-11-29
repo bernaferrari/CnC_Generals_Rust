@@ -288,7 +288,7 @@ pub fn leftover_radar_bridge_at(
     let loc = glam::Vec3::new(world.x, world.y, world.z);
     let bridge = terrain.find_bridge_at(&loc)?;
     let info = bridge.get_bridge_info();
-    if info.bridge_object_id == gamelogic::common::INVALID_ID {
+    if info.bridge_object_id == generals_game_domain::primitives::INVALID_ID {
         return None;
     }
     let obj = gamelogic::helpers::TheGameLogic::find_object_by_id(info.bridge_object_id)?;

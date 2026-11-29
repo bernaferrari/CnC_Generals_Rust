@@ -354,33 +354,8 @@ impl PathfindLayerEnum {
     }
 }
 
-/// Formation ID (matching C++ `FormationID`).
-///
-/// In the original engine this is an opaque, per-group identifier assigned by the AI system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FormationID(u32);
-
-impl FormationID {
-    pub const NONE: FormationID = FormationID(0);
-
-    pub fn new(id: u32) -> Self {
-        Self(id)
-    }
-
-    pub fn as_u32(self) -> u32 {
-        self.0
-    }
-
-    pub fn is_none(self) -> bool {
-        self.0 == 0
-    }
-}
-
-impl Default for FormationID {
-    fn default() -> Self {
-        FormationID::NONE
-    }
-}
+// FormationID moved to `generals_game_domain::primitives` under hq-z1ahpj.1
+// (re-exported via `pub use` in `primitives.rs`).
 
 #[cfg(test)]
 mod special_power_from_u32_tests {
