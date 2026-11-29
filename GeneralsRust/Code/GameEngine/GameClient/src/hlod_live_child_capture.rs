@@ -13,7 +13,7 @@
 
 use crate::render_bridge::{BoneOverride, DrawSubmission, SubObjectVisibility};
 use gamelogic::object::draw::w3d_model_draw::{HlodGhostChildCapturePath, HlodLiveChildState};
-use generals_presentation::ghost::{Matrix3x4, RenderSubObjectSnapshot};
+use generals_sim::w3d_ghost::{Matrix3x4, RenderSubObjectSnapshot};
 use ww3d_assets::AssetManager;
 use ww3d_assets::hlod_anim_pose::{child_world_from_anim_bones, resolve_hlod_anim_applied_bones};
 use ww3d_assets::prototypes::{HlodInstance, MeshPrototype};

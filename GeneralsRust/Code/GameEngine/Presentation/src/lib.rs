@@ -7,7 +7,6 @@ pub mod command;
 pub mod draw;
 pub mod events;
 pub mod fx;
-pub mod ghost;
 pub mod hooks;
 pub mod hud;
 pub mod objective;

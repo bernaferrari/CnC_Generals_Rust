@@ -100,11 +100,8 @@ impl Default for FindPositionOptions {
 
 /// Determines whether value queries look at cash or threat.
 /// Matches C++ `ValueOrThreat` enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ValueOrThreat {
-    CashValue = 1,
-    ThreatValue = 2,
-}
+/// Owned by `generals_sim::shroud`; re-exported here for existing callers.
+pub use generals_sim::shroud::ValueOrThreat;
 
 // ---------------------------------------------------------------------------
 // Cell value data for threat/cash queries (C++ CellValueProcParms analogue)
@@ -1864,6 +1861,7 @@ impl PartitionManager {
     }
 
     pub fn refresh_shroud_for_local_player(&self) {
+        use crate::system::shroud_manager::ShroudManagerHostExt;
         if let Ok(mut shroud) = crate::system::shroud_manager::get_shroud_manager().lock() {
             shroud.refresh_shroud_for_local_player();
         }

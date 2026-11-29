@@ -1,9 +1,9 @@
 //! C++ `W3DGhostObject.cpp` Snapshotable xfer. Field order is the wire format.
 
-use super::w3d_ghost_object::{
+use super::{
     INVALID_DRAWABLE_ID, INVALID_OBJECT_ID, Matrix3x4, ParentGeometrySnapshot, RenderObjectClass,
-    RenderObjectState, RenderSubObjectSnapshot, W3DDrawableInfo, W3DGhostObject,
-    W3DGhostObjectManager, W3DRenderObjectSnapshot,
+    RenderObjectState, RenderSubObjectSnapshot, W3DGhostObject, W3DGhostObjectManager,
+    W3DRenderObjectSnapshot,
 };
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
 use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};

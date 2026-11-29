@@ -33,7 +33,9 @@
 
 use crate::game_logic::ObjectId as ObjectID;
 use generals_sim::object::ObjectShroudStatus;
-use gamelogic::system::shroud_manager::{ShroudManager, ShroudState};
+use gamelogic::system::shroud_manager::{
+    ShroudHostStealthQueries, ShroudManager, ShroudState,
+};
 use log::{trace, warn};
 use std::sync::Arc;
 
@@ -958,7 +960,11 @@ impl FOWRenderingBridge {
                 return visibility;
             }
 
-            match shroud_mgr.can_see_object_with_stealth(player_id, object_id.0) {
+            match shroud_mgr.can_see_object_with_stealth(
+                player_id,
+                object_id.0,
+                &ShroudHostStealthQueries,
+            ) {
                 Ok(can_see_with_stealth) => {
                     if !can_see_with_stealth {
                         // Object is stealthed and not detected

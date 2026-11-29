@@ -11,30 +11,8 @@ use std::collections::HashMap;
 const MAX_PLAYER_COUNT: usize = 16;
 
 /// C++ `PartitionData::getShroudedStatus` counts cells before applying object rules.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct PartitionCellShroudCounts {
-    pub total: usize,
-    pub shrouded: usize,
-    pub fogged: usize,
-}
-
-impl PartitionCellShroudCounts {
-    pub(crate) fn sample(
-        cells: impl IntoIterator<Item = (i32, i32)>,
-        mut status: impl FnMut(i32, i32) -> CellShroudStatus,
-    ) -> Self {
-        let mut counts = Self::default();
-        for (x, y) in cells {
-            counts.total += 1;
-            match status(x, y) {
-                CellShroudStatus::Shrouded => counts.shrouded += 1,
-                CellShroudStatus::Fogged => counts.fogged += 1,
-                CellShroudStatus::Clear => {}
-            }
-        }
-        counts
-    }
-}
+/// Owned by `generals_sim::shroud`; re-exported here for existing callers.
+pub use generals_sim::shroud::PartitionCellShroudCounts;
 
 /// C++ `PartitionCell::ShroudLevel::m_currentShroud`:
 /// `1` = shrouded, `0` = fogged, `<0` = lookers present (clear).

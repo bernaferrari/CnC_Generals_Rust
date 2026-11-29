@@ -1,6 +1,5 @@
 //! Read the existing receiving scalar cells, never a Core partition mirror.
 use super::*;
-use crate::object::collide::partition_manager::ValueOrThreat;
 use std::collections::VecDeque;
 
 impl ShroudManager {

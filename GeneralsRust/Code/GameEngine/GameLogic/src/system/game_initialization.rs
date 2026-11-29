@@ -297,6 +297,7 @@ impl GameInitializer {
         if let Ok(mut radar) = game_engine::common::system::radar::get_radar_system().write() {
             radar.force_on(true);
         }
+        use crate::system::shroud_manager::ShroudManagerHostExt;
         if let Ok(mut shroud) = crate::system::shroud_manager::get_shroud_manager().lock() {
             shroud.refresh_shroud_for_local_player();
         }

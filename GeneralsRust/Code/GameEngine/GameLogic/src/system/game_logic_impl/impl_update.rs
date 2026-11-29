@@ -1439,13 +1439,13 @@ impl GameLogic {
         trace!("GameLogic::update_vision_and_shroud()");
 
         // Update ShroudManager with current visibility information
-        use crate::system::shroud_manager::get_shroud_manager;
+        use crate::system::shroud_manager::{ShroudHostQueries, get_shroud_manager};
 
         let shroud = get_shroud_manager();
         if let Ok(mut shroud_mgr) = shroud.lock() {
             // Update visibility cache (may skip frames based on update interval)
             // Uses self.frame instead of self.frame_counter (which doesn't exist)
-            if let Err(e) = shroud_mgr.update(self.frame) {
+            if let Err(e) = shroud_mgr.update(self.frame, &ShroudHostQueries::new()) {
                 warn!("ShroudManager update failed: {}", e);
             }
         }

@@ -961,7 +961,7 @@ impl AITargeting {
     /// - Exploiting incomplete map knowledge
     fn is_target_visible(&self, attacker_id: ObjectID, target_id: ObjectID) -> bool {
         use crate::object_manager::get_object_manager;
-        use crate::system::shroud_manager::get_shroud_manager;
+        use crate::system::shroud_manager::{ShroudHostStealthQueries, get_shroud_manager};
 
         // Get attacker's player
         let object_manager = match get_object_manager().read() {
@@ -1011,7 +1011,11 @@ impl AITargeting {
             Ok(shroud_mgr) => {
                 // Try to check visibility with stealth consideration
                 // If stealth system is not available, fall back to basic FOW check
-                match shroud_mgr.can_see_object_with_stealth(attacker_player_id, target_id) {
+                match shroud_mgr.can_see_object_with_stealth(
+                    attacker_player_id,
+                    target_id,
+                    &ShroudHostStealthQueries,
+                ) {
                     Ok(is_visible) => is_visible,
                     Err(_) => {
                         // Stealth check failed, fall back to basic FOW check
