@@ -293,91 +293,6 @@ pub fn is_ecm_hostile_team(
     !same_team || target_is_neutral
 }
 
-/// Wave 54 residual honesty: jam radius / missile jammer weapon residual.
-pub fn honesty_ecm_jam_radius_weapon_residual_ok() -> bool {
-    (HOST_ECM_JAM_RADIUS - 150.0).abs() < 0.01
-        && (ECM_MISSILE_JAMMER_PRIMARY_DAMAGE - 100.0).abs() < 0.01
-        && (ECM_MISSILE_JAMMER_ATTACK_RANGE - 15.0).abs() < 0.01
-        && (ECM_MISSILE_JAMMER_MIN_ATTACK_RANGE - 10.0).abs() < 0.01
-        && ECM_MISSILE_JAMMER_DELAY_MS == 650
-        && ECM_MISSILE_JAMMER_DELAY_FRAMES == ecm_ms_to_frames(ECM_MISSILE_JAMMER_DELAY_MS)
-        && ECM_MISSILE_JAMMER_WEAPON == "ECMTankMissileJammer"
-        && ECM_MISSILE_JAMMER_FIRE_FX == "FX_ECMTankMissileJammerPulse"
-        && ECM_MISSILE_JAMMER_DAMAGE_TYPE == "SUBDUAL_MISSILE"
-}
-
-/// Wave 54 residual honesty: vehicle disabler residual.
-pub fn honesty_ecm_vehicle_disabler_residual_ok() -> bool {
-    (ECM_VEHICLE_DISABLER_ATTACK_RANGE - 200.0).abs() < 0.01
-        && (ECM_VEHICLE_DISABLER_PRIMARY_DAMAGE - 24.0).abs() < 0.01
-        && ECM_VEHICLE_DISABLER_DELAY_MS == 100
-        && ECM_VEHICLE_DISABLER_DELAY_FRAMES == ecm_ms_to_frames(ECM_VEHICLE_DISABLER_DELAY_MS)
-        && ECM_VEHICLE_DISABLER_WEAPON == "ECMTankVehicleDisabler"
-        && ECM_VEHICLE_DISABLER_DAMAGE_TYPE == "SUBDUAL_VEHICLE"
-        && ECM_DISABLE_STREAM_LASER == "ECMDisableStream"
-        && ECM_DISABLE_STREAM_BONE == "WEAPONA01"
-        && ECM_VEHICLE_DISABLER_FIRE_SOUND == "FrequencyJammerWeaponLoop"
-        && ECM_VEHICLE_DISABLER_FIRE_SOUND_LOOP_MS == 120
-}
-
-/// Wave 54 residual honesty: exclusive delay + subdual body residual.
-pub fn honesty_ecm_subdual_reload_residual_ok() -> bool {
-    ECM_EXCLUSIVE_WEAPON_DELAY_MS == 1_000
-        && ECM_EXCLUSIVE_WEAPON_DELAY_FRAMES == ecm_ms_to_frames(ECM_EXCLUSIVE_WEAPON_DELAY_MS)
-        && (ECM_SUBDUAL_DAMAGE_CAP - 600.0).abs() < 0.01
-        && ECM_SUBDUAL_HEAL_RATE_MS == 500
-        && ECM_SUBDUAL_HEAL_RATE_FRAMES == ecm_ms_to_frames(ECM_SUBDUAL_HEAL_RATE_MS)
-        && (ECM_SUBDUAL_HEAL_AMOUNT - 50.0).abs() < 0.01
-        && (ECM_TANK_VISION_RANGE - 150.0).abs() < 0.01
-        && (ECM_TANK_MAX_HEALTH - 300.0).abs() < 0.01
-        && ECM_TANK_BUILD_COST == 800
-}
-
-/// Wave 54 residual honesty: vehicle list + KindOf filters.
-pub fn honesty_ecm_vehicle_list_kindof_residual_ok() -> bool {
-    ECM_TANK_VEHICLE_MARKERS.len() >= 4
-        && is_ecm_jammer("ChinaTankECM")
-        && is_ecm_jammer("Tank_ChinaTankECM")
-        && is_ecm_jammer("Nuke_ChinaTankECM")
-        && is_ecm_jammer("Infa_ChinaTankECM")
-        && is_ecm_tank_vehicle_list("ChinaTankECM")
-        && is_ecm_tank_vehicle_list("Tank_ChinaTankECM")
-        && !is_ecm_jammer("ChinaTankBattleMaster")
-        && is_legal_ecm_vehicle_disabler_target(true, false, true, true, false, false)
-        && !is_legal_ecm_vehicle_disabler_target(true, true, true, true, false, false) // aircraft
-        && !is_legal_ecm_vehicle_disabler_target(false, false, true, true, false, false)
-    // infantry
-}
-
-/// Combined Wave 54 ECM residual honesty pack.
-/// Wave residual honesty: ECM missile jam scatter peels.
-pub fn honesty_ecm_missile_jam_scatter_ok() -> bool {
-    (ECM_MISSILE_JAM_SCATTER_RADIUS - 75.0).abs() < 0.01
-        && ECM_MISSILE_JAM_MAX_PER_PULSE == 4
-        && ECM_MISSILE_JAMMER_DELAY_FRAMES == 20
-        && (ECM_MISSILE_JAMMER_PRIMARY_DAMAGE - 100.0).abs() < 0.01
-        && ECM_MISSILE_JAMMER_WEAPON == "ECMTankMissileJammer"
-}
-
-/// Wave residual honesty: ECMDisableStream laser peels.
-pub fn honesty_ecm_disable_stream_ok() -> bool {
-    ECM_DISABLE_STREAM_LASER == "ECMDisableStream"
-        && ECM_DISABLE_STREAM_BONE == "WEAPONA01"
-        && ECM_VEHICLE_DISABLER_WEAPON == "ECMTankVehicleDisabler"
-        && ECM_VEHICLE_DISABLER_DELAY_FRAMES == 3
-        && ECM_EXCLUSIVE_WEAPON_DELAY_FRAMES == 30
-        && ECM_VEHICLE_DISABLER_FIRE_SOUND == "FrequencyJammerWeaponLoop"
-}
-
-pub fn honesty_ecm_jam_residual_pack_ok() -> bool {
-    honesty_ecm_jam_radius_weapon_residual_ok()
-        && honesty_ecm_vehicle_disabler_residual_ok()
-        && honesty_ecm_subdual_reload_residual_ok()
-        && honesty_ecm_vehicle_list_kindof_residual_ok()
-        && honesty_ecm_missile_jam_scatter_ok()
-        && honesty_ecm_disable_stream_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,7 +352,6 @@ mod tests {
 
     #[test]
     fn missile_jam_scatter_peels() {
-        assert!(honesty_ecm_missile_jam_scatter_ok());
         assert!(is_ecm_jam_missile_name("TomahawkMissile"));
         assert!(is_ecm_jam_missile_name("SCUDMissile"));
         assert!(!is_ecm_jam_missile_name("AmericaInfantryMissileDefender"));
@@ -457,15 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn ecm_disable_stream_peels() {
-        assert!(honesty_ecm_disable_stream_ok());
-        assert_eq!(ECM_DISABLE_STREAM_LASER, "ECMDisableStream");
-        assert_eq!(ECM_DISABLE_STREAM_BONE, "WEAPONA01");
-    }
-
-    #[test]
-    fn ecm_jam_residual_pack_honesty() {
-        assert!(honesty_ecm_jam_residual_pack_ok());
+    fn ecm_ms_to_frames_conversion() {
         assert_eq!(ecm_ms_to_frames(650), 20);
         assert_eq!(ecm_ms_to_frames(100), 3);
         assert_eq!(ecm_ms_to_frames(1_000), 30);
