@@ -31,9 +31,10 @@ impl Default for PresentationTerrainMotion {
 }
 impl PresentationTerrainMotion {
     pub(crate) fn from_logic(logic: &GameLogic) -> Self {
-        let engine = logic.owned_script_engine.as_ref();
-        let breeze = engine.map(|engine| {
-            let info = engine.get_breeze_info();
+        let interpreter = logic.script_interpreter();
+        let breeze = interpreter.map(|interpreter| {
+            let frame = interpreter.frame();
+            let info = &frame.breeze_info;
             PresentationTreeBreeze {
                 version: i32::from(info.breeze_version),
                 lean: info.lean,
@@ -44,7 +45,11 @@ impl PresentationTerrainMotion {
             }
         });
         Self {
-            paused: logic.is_paused() || engine.is_some_and(|engine| engine.is_time_frozen()),
+            paused: logic.is_paused()
+                || interpreter.is_some_and(|interpreter| {
+                    let frame = interpreter.frame();
+                    frame.freeze_by_debug || frame.freeze_by_script
+                }),
             frame: logic.get_frame(),
             gravity: logic.physics_definitions.effective.gravity,
             breeze,
@@ -98,10 +103,11 @@ mod tests {
         assert_eq!(baseline.breeze.unwrap().intensity, 0.5);
         assert_eq!(foreign.breeze.unwrap().intensity, 2.5);
         second
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .set_breeze_info(2.0, 9.0, 8.0, 41, 0.0);
+            .frame_mut()
+            .breeze_info
+            .set_sway(2.0, 9.0, 8.0, 41, 0.0);
         second.set_paused(true);
         drop(second);
         assert_eq!(PresentationTerrainMotion::from_logic(&first), baseline);

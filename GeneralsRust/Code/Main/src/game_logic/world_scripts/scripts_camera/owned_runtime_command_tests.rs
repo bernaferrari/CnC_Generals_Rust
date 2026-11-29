@@ -907,7 +907,9 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
     }
     assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 19);
     assert!(!peer.script_superweapon_hidden_objects.contains(&peer_unit));
-    owner.owned_script_engine = Some(engine);
+    owner.session_scripts = Some(crate::game_logic::script_execution::SessionScripts::Legacy(
+        engine,
+    ));
     assert!(owner.try_begin_structure_topple_instead_of_destroy(building));
     let data = owner
         .host_object(building)
@@ -973,14 +975,13 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
         roster(&owner, "BorrowedKillTeam", building, 1);
         roster(&peer, "BorrowedKillTeam", foreign, 1);
         // Exercise the actual detached-interpreter phase, as a script walk does.
-        let engine = owner.owned_script_engine.take().unwrap();
-        let foreign_engine = peer.owned_script_engine.take().unwrap();
-        foreign_engine.set_topple_direction(
-            "BorrowedFallingHall",
-            Some(glam::Vec3::new(-1.0, 0.0, 0.0)),
-        );
-        peer.owned_script_engine = Some(foreign_engine);
-        assert!(owner.owned_script_engine.is_none());
+        let engine = owner.take_legacy_script_engine_for_test().unwrap();
+        let foreign_engine = peer.session_scripts.take().unwrap();
+        foreign_engine
+            .interpreter()
+            .set_topple_direction("BorrowedFallingHall", Some(glam::Vec3::new(-1.0, 0.0, 0.0)));
+        peer.session_scripts = Some(foreign_engine);
+        assert!(owner.session_scripts.is_none());
         let mut topple = ScriptAction::new(ScriptActionType::NamedSetToppleDirection);
         topple
             .add_parameter(Parameter::with_string(

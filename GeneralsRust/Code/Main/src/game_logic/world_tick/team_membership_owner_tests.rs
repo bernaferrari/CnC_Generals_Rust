@@ -229,7 +229,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
     world
         .with_owned_script_engine(|engine, world| {
             assert!(
-                world.owned_script_engine.is_none(),
+                world.session_scripts.is_none(),
                 "exercise actual borrowed interpreter"
             );
             world.execute_script_team_actions(world.script_execution_for(engine), &merge, None);
@@ -239,7 +239,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
             );
         })
         .unwrap();
-    assert!(world.owned_script_engine.is_some());
+    assert!(world.session_scripts.is_some());
     let factory = world.team_factory.lock().unwrap();
     assert!(factory.find_team_by_id(source_id).is_none());
     let team = factory.find_team_instances("CreatedTeam").remove(0);
@@ -366,7 +366,7 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
         .unwrap();
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
     assert!(peer.pending_screen_shakes.is_empty());
-    assert!(world.owned_script_engine.is_some());
+    assert!(world.session_scripts.is_some());
 }
 
 #[test]
@@ -667,10 +667,9 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
     );
     assert!(
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_condition_team_id()
+            .condition_team()
             .is_none()
     );
 }

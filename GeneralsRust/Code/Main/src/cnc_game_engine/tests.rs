@@ -279,19 +279,12 @@ fn startup_dispatch_keeps_difficulty_and_rank_under_the_receiving_owner() {
         assert_eq!(owner.get_difficulty(), crate::ai::AIDifficulty::Hard);
         assert_eq!(peer.get_difficulty(), crate::ai::AIDifficulty::Medium);
         assert_eq!(
-            owner
-                .owned_script_engine
-                .as_ref()
-                .unwrap()
-                .get_global_difficulty(),
-            gamelogic::player::GameDifficulty::Hard
+            owner.script_interpreter().unwrap().frame().difficulty,
+            generals_game_domain::AIDifficulty::Hard
         );
         assert_eq!(
-            peer.owned_script_engine
-                .as_ref()
-                .unwrap()
-                .get_global_difficulty(),
-            gamelogic::player::GameDifficulty::Normal
+            peer.script_interpreter().unwrap().frame().difficulty,
+            generals_game_domain::AIDifficulty::Medium
         );
         assert_eq!(
             gamelogic::helpers::TheGameLogic::get_rank_points_to_add_at_game_start(),

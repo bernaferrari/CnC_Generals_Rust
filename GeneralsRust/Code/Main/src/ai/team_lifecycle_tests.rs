@@ -162,10 +162,10 @@ fn deletion_notifies_scripts_and_owned_players_before_members_and_metadata() {
                               name: &str| {
                 assert!(
                     !owner
-                        .owned_script_engine
-                        .as_ref()
+                        .script_interpreter()
                         .unwrap()
-                        .has_active_sequential_script_for_team(deleted)
+                        .sequential()
+                        .has_team(deleted)
                 );
                 assert!(
                     owner
@@ -350,10 +350,10 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
             drop(factory);
             assert!(
                 !world
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .has_active_sequential_script_for_team(id)
+                    .sequential()
+                    .has_team(id)
             );
             assert_eq!(foreign.read().unwrap().get_team_id(), Some(id));
             assert_eq!(foreign_controller_bytes(), before);
@@ -402,10 +402,10 @@ fn singleton_disband_transfers_members_without_destruction_callbacks() {
             );
             assert!(
                 world
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .has_active_sequential_script_for_team(id)
+                    .sequential()
+                    .has_team(id)
             );
             assert_eq!(actor.team_queue.len(), 1);
         },

@@ -351,11 +351,11 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
     assert_eq!(
         engine
             .game_logic
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_global_difficulty(),
-        gamelogic::player::GameDifficulty::Easy
+            .frame()
+            .difficulty,
+        generals_game_domain::AIDifficulty::Easy
     );
     assert!(engine.pending_match_start.is_none());
     assert!(engine.source_new_game_background.is_none());
@@ -448,11 +448,11 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
     assert_eq!(
         engine
             .game_logic
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_global_difficulty(),
-        gamelogic::player::GameDifficulty::Hard
+            .frame()
+            .difficulty,
+        generals_game_domain::AIDifficulty::Hard
     );
     assert!(
         engine.source_new_game_background.is_some(),
@@ -514,11 +514,11 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
     assert_eq!(
         engine
             .game_logic
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_global_difficulty(),
-        gamelogic::player::GameDifficulty::Easy
+            .frame()
+            .difficulty,
+        generals_game_domain::AIDifficulty::Easy
     );
     assert!(engine.pending_match_start.is_none());
     assert!(engine.source_new_game_background.is_none());
@@ -755,11 +755,11 @@ fn source_shell_load_engine_witness(
     assert_eq!(
         engine
             .game_logic
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_global_difficulty(),
-        gamelogic::player::GameDifficulty::Hard,
+            .frame()
+            .difficulty,
+        generals_game_domain::AIDifficulty::Hard,
         "actual map script replacement must retain prepared source difficulty"
     );
     assert!(
@@ -1304,17 +1304,21 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         .find_team_by_id(identity)
         .unwrap();
     assert!(std::sync::Arc::ptr_eq(&same, &team));
-    let interpreter = engine.game_logic.owned_script_engine.as_ref().unwrap();
+    let interpreter = engine.game_logic.script_interpreter().unwrap();
     assert_eq!(
         interpreter
-            .get_counter("DriverFailureVisits")
+            .frame()
+            .variables
+            .counter("DriverFailureVisits")
             .unwrap()
             .value,
         1
     );
     assert_eq!(
         interpreter
-            .get_counter("DriverFailureTrigger")
+            .frame()
+            .variables
+            .counter("DriverFailureTrigger")
             .unwrap()
             .value,
         1

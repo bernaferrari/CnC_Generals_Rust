@@ -151,7 +151,7 @@ impl SnapshotBuilder {
             )));
         }
 
-        if game_logic.owned_script_engine.is_some() {
+        if game_logic.script_interpreter().is_some() {
             game_logic
                 .named_script_cache
                 .validate_for_save(|target| game_logic.resolve_named_script_target(target).is_some())

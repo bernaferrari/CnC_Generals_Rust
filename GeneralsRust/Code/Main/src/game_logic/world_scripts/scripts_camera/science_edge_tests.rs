@@ -164,10 +164,11 @@ fn install_scripts(world: &mut GameLogic, scripts: ScriptList) {
 
 fn engine_flag(world: &GameLogic, name: &str) -> bool {
     world
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .unwrap()
-        .get_flag(name)
+        .frame()
+        .variables
+        .flag(name)
         .is_some_and(|flag| flag.value)
 }
 
@@ -345,8 +346,12 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
 
             // A fresh operand asks the receiving AI, then its action reuses
             // that AI's selection in the same frame.
-            let engine = owner.owned_script_engine.as_ref().unwrap();
-            assert!(engine.set_script_active_by_name("purchase_after_enemy_check_is_due", true));
+            let interpreter = owner.script_interpreter().unwrap();
+            let name = "purchase_after_enemy_check_is_due";
+            assert!(interpreter.sides().set_active(name, true));
+            interpreter
+                .presentation()
+                .notify_script_activation(name, true);
             owner.frame = 151;
             owner.evaluate_and_execute_scripts(0.0);
             assert_eq!(owner.ai_manager.ai_players[&0].enemy_player_id, Some(1));
@@ -354,8 +359,8 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
             assert!(owner.players[&1].has_unlocked_science(SCIENCE));
             assert!(!owner.players[&0].has_unlocked_science(SCIENCE));
             assert!(!engine_flag(&owner, OBSERVER_A));
-            let engine = owner.owned_script_engine.as_ref().unwrap();
-            assert!(engine.is_science_acquired(1, science, false));
+            let engine = owner.script_interpreter().unwrap();
+            assert!(engine.events().has_science(1, science, false));
 
             // This observer first resolves the enemy after the AI has acquired it.
             // The original observer still holds its failed SIDE lookup.
@@ -370,11 +375,22 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
                 ),
                 flag_action(OBSERVER_A),
             ));
-            engine.set_script_list_for_player(0, Some(Box::new(fresh))).unwrap();
+            owner
+                .with_owned_script_engine(|engine, _| {
+                    engine.set_script_list_for_player(0, Some(Box::new(fresh)))
+                })
+                .unwrap()
+                .unwrap();
             owner.frame = 152;
             owner.evaluate_and_execute_scripts(0.0);
             assert!(engine_flag(&owner, OBSERVER_A));
-            assert!(!owner.owned_script_engine.as_ref().unwrap().is_science_acquired(1, science, false));
+            assert!(
+                !owner
+                    .script_interpreter()
+                    .unwrap()
+                    .events()
+                    .has_science(1, science, false)
+            );
             assert_eq!(peer.ai_manager.ai_players[&0].enemy_player_id, None);
             assert_eq!(peer.ai_manager.ai_players[&0].frame_to_check_enemy, 150);
             assert!(!peer.players[&1].has_unlocked_science(SCIENCE));
@@ -507,8 +523,8 @@ fn player_command_receipt_survives_unknown_sources_until_valid_mask_consumes_it(
                 commands.execute_command(command).unwrap(),
                 CommandResult::InvalidCommand,
             );
-            let engine = world.owned_script_engine.as_ref().unwrap();
-            assert!(engine.is_science_acquired(0, science, false));
+            let engine = world.script_interpreter().unwrap();
+            assert!(engine.events().has_science(0, science, false));
 
             world.evaluate_and_execute_scripts(0.0);
             for missing in [

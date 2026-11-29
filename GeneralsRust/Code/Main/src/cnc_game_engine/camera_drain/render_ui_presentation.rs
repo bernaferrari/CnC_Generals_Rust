@@ -140,7 +140,7 @@ impl CnCGameEngine {
         with_victory: bool,
     ) -> Result<crate::presentation_frame::PresentationFrame, String> {
         // Validate the interpreter before advancing presentation animations.
-        self.game_logic.owned_script_engine.as_ref().ok_or(
+        self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
         self.game_logic.advance_world_animations_for_presentation();
@@ -210,7 +210,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_seed_presentation_after_match_start(
         &mut self,
     ) -> Result<(), String> {
-        self.game_logic.owned_script_engine.as_ref().ok_or(
+        self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
         // Wave 590: match-start presentation seed residual.

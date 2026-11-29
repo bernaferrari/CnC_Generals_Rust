@@ -246,17 +246,30 @@ fn actual_world_construction_does_not_publish_script_engine() {
 
             first.initialize_scripts("__inert_constructor_missing_map__");
             assert!(get_script_engine().read().unwrap().is_none());
-            let engine = first.owned_script_engine.as_ref().unwrap();
-            assert!(engine.action_handler().is_some());
-            engine.set_counter("ConstructorMarker", 73).unwrap();
+            let engine = first.script_interpreter().unwrap();
+            assert!(engine.presentation().action_handler().is_some());
+            engine
+                .frame_mut()
+                .variables
+                .set_counter("ConstructorMarker", 73)
+                .unwrap();
             let third = GameLogic::new();
-            assert_eq!(engine.get_counter("ConstructorMarker").unwrap().value, 73);
+            assert_eq!(
+                engine
+                    .frame()
+                    .variables
+                    .counter("ConstructorMarker")
+                    .unwrap()
+                    .value,
+                73
+            );
             assert!(
                 third
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .get_counter("ConstructorMarker")
+                    .frame()
+                    .variables
+                    .counter("ConstructorMarker")
                     .is_none()
             );
             drop((second, third));

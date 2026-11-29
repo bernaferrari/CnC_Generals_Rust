@@ -24,7 +24,7 @@ fn authored_random_timers_draw_from_the_receiving_world_in_order() {
     peer.logic_random.seed_random(93);
     let expected = SessionRandom::from_state(receiving.logic_random.snapshot());
     let peer_before = peer.logic_random.seed_words();
-    let engine = receiving.owned_script_engine.take().unwrap();
+    let engine = receiving.take_legacy_script_engine_for_test().unwrap();
 
     let frames = random_timer("frames", 3, 90);
     let mut seconds = ScriptAction::new(ScriptActionType::SetRandomMsecTimer);
@@ -113,10 +113,11 @@ fn reversed_timer_draw_continues_after_world_snapshot_restore() {
     };
     let timer = |world: &GameLogic, name: &str| {
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_counter(name)
+            .frame()
+            .variables
+            .counter(name)
             .unwrap()
             .value
     };
@@ -197,12 +198,8 @@ fn kind_priority_matches_the_receiving_worlds_templates() {
             .unwrap();
     }
     let priority = |world: &GameLogic, set: &str| {
-        let entry = world
-            .owned_script_engine
-            .as_ref()
-            .unwrap()
-            .get_attack_info(set)
-            .unwrap();
+        let priorities = world.script_interpreter().unwrap().attack_priorities();
+        let entry = priorities.get(set).unwrap();
         assert_eq!(entry.name, set);
         entry.get_priority("SharedUnit")
     };

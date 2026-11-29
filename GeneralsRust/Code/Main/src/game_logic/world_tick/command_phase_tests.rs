@@ -213,20 +213,12 @@ fn source_prepare_updates_receiving_interpreter_and_rank_grants_only_humans() {
             receiving.prepare_native_command_mode(GameMode::SinglePlayer);
             assert_eq!(receiving.game_mode(), GameMode::SinglePlayer);
             assert_eq!(
-                receiving
-                    .owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                gamelogic::player::GameDifficulty::Hard
+                receiving.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Hard
             );
             assert_eq!(
-                foreign
-                    .owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                gamelogic::player::GameDifficulty::Easy
+                foreign.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Easy
             );
             receiving.players.clear();
             receiving.players.insert(
@@ -508,12 +500,8 @@ fn repeated_source_newgame_replaces_preparation_and_retains_first_stage_frame_gu
                 "prepareNewGame resets start flag before EACH startNewGame first stage; do not synchronously load on second message"
             );
             assert_eq!(
-                world
-                    .owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                gamelogic::player::GameDifficulty::Hard
+                world.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Hard
             );
         },
     );

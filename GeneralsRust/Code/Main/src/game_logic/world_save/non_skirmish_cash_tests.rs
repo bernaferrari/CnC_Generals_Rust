@@ -369,11 +369,8 @@ fn failed_selected_map_preserves_actual_difficulty_into_real_fallback_and_saved_
             let selected = dir.path().join("missing-selected.map");
             let mut owner = world(None, 17_321);
             owner.prepare_native_command_difficulty(0);
-            owner
-                .owned_script_engine
-                .as_ref()
-                .unwrap()
-                .set_global_difficulty(GameDifficulty::Hard);
+            owner.script_interpreter().unwrap().frame_mut().difficulty =
+                GameDifficulty::Hard.into();
             let mut peer = world(None, 17_321);
             peer.prepare_native_command_difficulty(0);
             let mut starts = 0;
@@ -408,19 +405,12 @@ fn failed_selected_map_preserves_actual_difficulty_into_real_fallback_and_saved_
                     .any(|player| player.map_side.map_player_name == "CashCivilian")
             );
             assert_eq!(
-                owner
-                    .owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                GameDifficulty::Hard
+                owner.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Hard
             );
             assert_eq!(
-                peer.owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                GameDifficulty::Easy
+                peer.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Easy
             );
             // Snapshot restore geometry and companion-definition identities are
             // distinct, but retain the same actual receiving interpreter state.
@@ -432,19 +422,12 @@ fn failed_selected_map_preserves_actual_difficulty_into_real_fallback_and_saved_
             assert!(owner.isInGame());
             assert!(owner.scripts_loaded);
             assert_eq!(
-                owner
-                    .owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                GameDifficulty::Hard
+                owner.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Hard
             );
             assert_eq!(
-                peer.owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                GameDifficulty::Easy
+                peer.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Easy
             );
         },
     );

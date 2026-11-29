@@ -72,15 +72,13 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
                 );
             }
             let first_tail = first
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .snapshot_xfer_tail();
+                .capture_continuation(Vec::new());
             let peer_tail = peer
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .snapshot_xfer_tail();
+                .capture_continuation(Vec::new());
             let hag = first.session_view.capture();
             let a = freeze(&mut first);
             assert_eq!(
@@ -112,17 +110,15 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
             );
             assert_eq!(
                 first
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .snapshot_xfer_tail(),
+                    .capture_continuation(Vec::new()),
                 first_tail
             );
             assert_eq!(
-                peer.owned_script_engine
-                    .as_ref()
+                peer.script_interpreter()
                     .unwrap()
-                    .snapshot_xfer_tail(),
+                    .capture_continuation(Vec::new()),
                 peer_tail
             );
             assert_eq!(
@@ -235,25 +231,23 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 "complete the actual health observation boundary before frame delivery"
             );
             let before = world
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .snapshot_xfer_tail();
+                .capture_continuation(Vec::new());
             world.with_owned_script_engine(|engine, world| {
-        assert!(world.owned_script_engine.is_none());
+        assert!(world.session_scripts.is_none());
         let query = PresentationFrame::try_build_from_logic(world, 0);
         assert!(matches!(query, Err(ref error) if error.contains("receiving interpreter is unavailable or lent")), "a loaned native query must reject before constructing a frame");
         let publication = PresentationFrame::try_publish(world, 0, None, true);
         assert!(matches!(publication, Err(ref error) if error.contains("receiving interpreter is unavailable or lent")),
             "a loaned native interpreter must be a checked error, never a no-fade frame");
-        assert_eq!(engine.snapshot_xfer_tail(), before);
+        assert_eq!(engine.interpreter().capture_continuation(Vec::new()), before);
     }).unwrap();
             assert_eq!(
                 world
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .snapshot_xfer_tail(),
+                    .capture_continuation(Vec::new()),
                 before
             );
             assert_eq!(

@@ -1187,7 +1187,7 @@ impl GameLogic {
         team_dicts: &[Dict],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        if self.owned_script_engine.is_none() {
+        if self.session_scripts.is_none() {
             log::error!("Team admission requires this map's script interpreter");
             return false;
         }
@@ -1445,9 +1445,10 @@ mod map_singleton_owner_tests {
             !peer_definitions.is_empty(),
             "player admission creates its default team"
         );
-        peer.owned_script_engine
-            .as_ref()
+        peer.script_interpreter()
             .unwrap()
+            .frame_mut()
+            .variables
             .set_counter("AdmissionOrder", 91)
             .unwrap();
         let mut spawn_definition = Dict::new();
@@ -1461,10 +1462,11 @@ mod map_singleton_owner_tests {
         assert!(owner.sync_legacy_team_factory_from_team_dicts(&definitions));
         assert_eq!(
             owner
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_counter("AdmissionOrder")
+                .frame()
+                .variables
+                .counter("AdmissionOrder")
                 .unwrap()
                 .value,
             12
@@ -1482,16 +1484,16 @@ mod map_singleton_owner_tests {
         assert!(owner.finish_map_script_foundation());
         assert!(
             owner
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_counter("AdmissionOrder")
+                .frame()
+                .variables
+                .counter("AdmissionOrder")
                 .is_none()
         );
         assert!(
             owner
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
                 .find_script_clone_by_name("FirstCallback")
                 .is_some()
@@ -1508,10 +1510,11 @@ mod map_singleton_owner_tests {
         assert!(peer.objects.registered_is_empty());
         assert_eq!(prototype_identity(&peer), peer_definitions);
         assert_eq!(
-            peer.owned_script_engine
-                .as_ref()
+            peer.script_interpreter()
                 .unwrap()
-                .get_counter("AdmissionOrder")
+                .frame()
+                .variables
+                .counter("AdmissionOrder")
                 .unwrap()
                 .value,
             91
@@ -1526,7 +1529,7 @@ mod map_singleton_owner_tests {
             !definitions.is_empty(),
             "player admission creates its default team"
         );
-        owner.owned_script_engine = None;
+        owner.session_scripts = None;
         assert!(
             !owner.sync_legacy_team_factory_from_team_dicts(&[definition(
                 "FirstSingleton",

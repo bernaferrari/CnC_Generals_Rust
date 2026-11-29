@@ -144,7 +144,7 @@ fn run_with_dt(world: &mut GameLogic, engine: ScriptEngine, dt: f32) -> ScriptEn
     world.install_owned_script_engine(engine);
     world.scripts_loaded = true;
     world.evaluate_and_execute_scripts(dt);
-    world.owned_script_engine.take().unwrap()
+    world.take_legacy_script_engine_for_test().unwrap()
 }
 
 #[test]

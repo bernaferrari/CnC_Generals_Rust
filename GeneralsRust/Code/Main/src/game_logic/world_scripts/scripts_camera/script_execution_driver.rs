@@ -3566,27 +3566,10 @@ impl GameLogic {
 }
 
 impl GameLogic {
-    pub(crate) fn install_owned_script_engine(
-        &mut self,
-        engine: gamelogic::scripting::engine::ScriptEngine,
-    ) {
-        self.named_script_cache.clear();
-        self.owned_script_engine = Some(engine);
-    }
     /// Observe only this session's interpreter at an input boundary.
     pub(crate) fn owned_script_game_ending(&self) -> bool {
         self.script_interpreter()
             .is_some_and(|runtime| runtime.frame().mission_timers.end_game_active())
-    }
-
-    pub(crate) fn script_interpreter(
-        &self,
-    ) -> Option<&generals_sim::scripting::interpreter::ScriptInterpreter> {
-        self.owned_script_engine.as_ref().map(|engine| engine.interpreter())
-    }
-
-    pub(in crate::game_logic) fn script_interpreter_mut(&mut self) -> Option<&mut ScriptInterpreter> {
-        self.owned_script_engine.as_mut().map(|engine| engine.interpreter_mut())
     }
 
     /// ScriptEngine.cpp:7785 stamps the current logic frame at each lifecycle callback.
@@ -3605,27 +3588,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Move the interpreter into one bounded operation; Drop restores it on unwind.
-    pub(crate) fn with_owned_script_engine<R>(
-        &mut self,
-        operation: impl FnOnce(&gamelogic::scripting::engine::ScriptEngine, &mut GameLogic) -> R,
-    ) -> Option<R> {
-        struct Owner<'a> {
-            world: &'a mut GameLogic,
-            engine: Option<gamelogic::scripting::engine::ScriptEngine>,
-        }
-        impl Drop for Owner<'_> {
-            fn drop(&mut self) {
-                self.world.owned_script_engine = self.engine.take();
-            }
-        }
-        let engine = self.owned_script_engine.take()?;
-        let mut owner = Owner {
-            world: self,
-            engine: Some(engine),
-        };
-        Some(operation(owner.engine.as_ref().unwrap(), owner.world))
-    }
     pub(crate) fn run_object_script_with_interpreter(
         &mut self,
         engine: &gamelogic::scripting::engine::ScriptEngine,
@@ -3693,7 +3655,7 @@ impl GameLogic {
             return;
         }
         assert!(
-            self.owned_script_engine.is_some(),
+            self.session_scripts.is_some(),
             "a borrowed interpreter must be supplied explicitly for attached callbacks"
         );
         self.with_script_execution(|engine, world| {

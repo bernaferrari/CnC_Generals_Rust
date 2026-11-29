@@ -10,10 +10,8 @@ impl GameLogic {
         let difficulty = self
             .session_difficulty
             .unwrap_or(generals_game_domain::AIDifficulty::Medium);
-        self.owned_script_engine
-            .as_ref()
+        self.script_interpreter()
             .expect("receiving interpreter before source admission")
-            .interpreter()
             .frame_mut()
             .difficulty = difficulty;
     }

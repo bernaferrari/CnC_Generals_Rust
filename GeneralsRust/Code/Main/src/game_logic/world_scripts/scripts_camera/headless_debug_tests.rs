@@ -17,14 +17,14 @@ fn checked_headless_offer_observes_actual_receiving_debug_and_preserves_script_f
             let mut owner = moving_world();
             let mut peer = moving_world();
             owner
-                .owned_script_engine
-                .as_mut()
+                .script_interpreter()
                 .unwrap()
-                .set_time_frozen_debug(debug);
-            peer.owned_script_engine
-                .as_mut()
+                .frame_mut()
+                .freeze_by_debug = debug;
+            peer.script_interpreter()
                 .unwrap()
-                .set_time_frozen_debug(!debug);
+                .frame_mut()
+                .freeze_by_debug = !debug;
             owner.set_script_time_frozen_for_test(script);
             let peer_before = peer.capture_camera_continuation().unwrap();
             owner.headless_camera_view_offer(33).unwrap();
@@ -44,10 +44,10 @@ fn checked_headless_offer_observes_actual_receiving_debug_and_preserves_script_f
 fn checked_headless_offer_requires_actual_owner_or_explicit_interpreter_loan() {
     let mut world = moving_world();
     world
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(true);
+        .frame_mut()
+        .freeze_by_debug = true;
     world
         .with_owned_script_engine(|engine, world| {
             let before = world.capture_camera_continuation().unwrap();
@@ -73,10 +73,10 @@ fn checked_headless_pause_and_native_fast_offer_preserve_distinct_source_gates()
     world.headless_camera_view_offer(33).unwrap();
     assert_eq!(world.session_view.camera.camera_zoom_frame, 0);
     world
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(true);
+        .frame_mut()
+        .freeze_by_debug = true;
     // W3DDisplay's direct fast-only branch bypasses the full View pause/debug
     // gate; the headless full View offer above deliberately does not select it.
     world
@@ -89,10 +89,10 @@ fn checked_headless_pause_and_native_fast_offer_preserve_distinct_source_gates()
 fn checked_headless_debug_only_freeze_does_not_advance() {
     let mut owner = moving_world();
     owner
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(true);
+        .frame_mut()
+        .freeze_by_debug = true;
     assert!(!owner.is_script_time_frozen());
     owner.headless_camera_view_offer(33).unwrap();
     assert_eq!(

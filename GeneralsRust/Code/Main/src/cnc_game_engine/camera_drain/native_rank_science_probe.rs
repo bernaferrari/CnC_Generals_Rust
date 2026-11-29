@@ -43,7 +43,13 @@ fn press(engine: &mut CnCGameEngine, letter: char, code: KeyCode) -> anyhow::Res
 }
 
 fn acquired(world: &GameLogic) -> Vec<i32> {
-    world.owned_script_engine.as_ref().unwrap().snapshot_xfer_tail().acquired_sciences[0].clone()
+    world
+        .script_interpreter()
+        .unwrap()
+        .events()
+        .snapshot()
+        .acquired_sciences[0]
+        .clone()
 }
 
 fn state(world: &GameLogic) -> (u32, i32, i32) {

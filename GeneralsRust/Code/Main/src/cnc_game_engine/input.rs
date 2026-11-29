@@ -3214,7 +3214,7 @@ impl CnCGameEngine {
     ) -> game_client::gui::campaign_launch_host_bridge::MenuWorldFacts {
         let mode = self.game_logic.game_mode();
         game_client::gui::campaign_launch_host_bridge::MenuWorldFacts {
-            script_engine_available: self.game_logic.owned_script_engine.is_some(),
+            script_engine_available: self.game_logic.script_interpreter().is_some(),
             chat: self.receiving_chat_world_facts(),
             client_frame: self.game_client.get_frame(),
             logic_frame: self.game_logic.get_frame(),
@@ -3487,8 +3487,12 @@ impl CnCGameEngine {
                         return Ok(reset);
                     }
                     MenuHostRequest::SignalUiInteract(hook) => {
-                        if let Some(engine) = self.game_logic.owned_script_engine.as_ref() {
-                            engine.signal_ui_interact(hook);
+                        if let Some(interpreter) = self.game_logic.script_interpreter() {
+                            interpreter
+                                .frame_mut()
+                                .ui_interactions
+                                .push(hook.to_owned());
+                            log::debug!("UI interaction: {hook}");
                         }
                     }
                     MenuHostRequest::SetDifficulty(code) => {

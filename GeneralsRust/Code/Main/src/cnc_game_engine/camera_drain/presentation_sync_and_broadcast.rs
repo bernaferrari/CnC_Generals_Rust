@@ -413,7 +413,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_finalize_presentation_after_logic(
         &mut self,
     ) -> Result<(), String> {
-        self.game_logic.owned_script_engine.as_ref().ok_or(
+        self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
         // Native ControlBar pause requests are admitted once by

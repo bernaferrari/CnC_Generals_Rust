@@ -179,7 +179,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if interpreter.is_none() && self.owned_script_engine.is_some() {
+        if interpreter.is_none() && self.session_scripts.is_some() {
             return self
                 .with_script_execution(|engine, world| {
                     world.merge_owned_script_team_with_effects(

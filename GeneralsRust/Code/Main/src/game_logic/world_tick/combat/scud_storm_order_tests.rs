@@ -7,6 +7,7 @@
 use crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
 use crate::game_logic::object::WeaponLockType;
 use crate::game_logic::{GameLogic, ObjectId, Player, Team};
+use generals_sim::scripting::events::PlayerEventKind;
 use glam::Vec3;
 use std::collections::HashSet;
 
@@ -400,6 +401,21 @@ fn health(world: &GameLogic, id: ObjectId) -> f32 {
 }
 
 const STORM_COMPLETION_POWER: &str = "SuperweaponScudStorm";
+
+fn observed_storm_completion(world: &GameLogic, source: u32, consume: bool) -> bool {
+    world
+        .script_interpreter()
+        .unwrap()
+        .events()
+        .has_player_event(
+            PlayerEventKind::PowerCompleted,
+            0,
+            STORM_COMPLETION_POWER,
+            (source != 0).then_some(source),
+            consume,
+        )
+}
+
 const PAD_COMPLETION_CREATOR: u32 = 77;
 
 /// The real missile's HeightDieUpdate fires its authored death weapon and
@@ -534,20 +550,13 @@ fn assert_authored_scud_storm_delivery(shooter_completes: bool) {
                     u32::from(shooter_completes),
                     "a completing shooter notifies at launch, never at death",
                 );
-                let engine = world.owned_script_engine.as_ref().unwrap();
                 assert!(
-                    !engine
-                        .is_special_power_complete(0, STORM_COMPLETION_POWER, false, pad.0),
+                    !observed_storm_completion(&world, pad.0, false),
                     "the pad object itself is never the completion source",
                 );
                 if shooter_completes {
                     assert!(
-                        engine.is_special_power_complete(
-                            0,
-                            STORM_COMPLETION_POWER,
-                            false,
-                            PAD_COMPLETION_CREATOR,
-                        ),
+                        observed_storm_completion(&world, PAD_COMPLETION_CREATOR, false),
                         "the pad's creator receipt owns the launch completion",
                     );
                 }
@@ -618,24 +627,17 @@ fn assert_authored_scud_storm_delivery(shooter_completes: bool) {
         world.special_power_completion_log.notifications, 1,
         "exactly one completion notification across launch and death",
     );
-    let engine = world.owned_script_engine.as_ref().unwrap();
     let expected_creator = if shooter_completes {
         PAD_COMPLETION_CREATOR
     } else {
         pad.0
     };
-    assert!(engine.is_special_power_complete(
-        0,
-        STORM_COMPLETION_POWER,
-        true,
-        expected_creator,
-    ));
-    assert!(!engine.is_special_power_complete(0, STORM_COMPLETION_POWER, false, pad.0));
-    assert!(!engine.is_special_power_complete(
-        0,
-        STORM_COMPLETION_POWER,
-        false,
+    assert!(observed_storm_completion(&world, expected_creator, true));
+    assert!(!observed_storm_completion(&world, pad.0, false));
+    assert!(!observed_storm_completion(
+        &world,
         PAD_COMPLETION_CREATOR,
+        false
     ));
 }
 
@@ -751,19 +753,8 @@ fn authored_scud_storm_resumes_live_missile_after_encoded_restore() {
         assert!(world.scud_storm_missile_flight_reg.pending.is_empty());
         assert_eq!(world.special_power_strikes.toxin_fields_spawned_total(), 0);
         assert_eq!(world.special_power_completion_log.notifications, 1);
-        let scripts = world.owned_script_engine.as_ref().unwrap();
-        assert!(scripts.is_special_power_complete(
-            0,
-            STORM_COMPLETION_POWER,
-            true,
-            pad.0
-        ));
-        assert!(!scripts.is_special_power_complete(
-            0,
-            STORM_COMPLETION_POWER,
-            false,
-            pad.0
-        ));
+        assert!(observed_storm_completion(&world, pad.0, true));
+        assert!(!observed_storm_completion(&world, pad.0, false));
     }
 }
 
@@ -1104,17 +1095,11 @@ fn authored_scud_storm_full_salvo_uses_each_missiles_authored_death_weapon() {
             world.special_power_completion_log.notifications, 9,
             "{label}: one completion per authored missile death",
         );
-        let scripts = world.owned_script_engine.as_ref().unwrap();
         for _ in 0..9 {
-            assert!(scripts.is_special_power_complete(
-                0,
-                STORM_COMPLETION_POWER,
-                true,
-                pad.0,
-            ));
+            assert!(observed_storm_completion(&world, pad.0, true));
         }
         assert!(
-            !scripts.is_special_power_complete(0, STORM_COMPLETION_POWER, true, pad.0),
+            !observed_storm_completion(&world, pad.0, true),
             "{label}: no tenth completion event",
         );
     }
@@ -1449,17 +1434,11 @@ fn retail_scud_storm_uses_nine_authored_launch_bones_and_scatter_goals() {
         world.special_power_completion_log.notifications, 9,
         "one authored completion per retail missile death"
     );
-    let scripts = world.owned_script_engine.as_ref().unwrap();
     for _ in 0..9 {
-        assert!(scripts.is_special_power_complete(
-            0,
-            STORM_COMPLETION_POWER,
-            true,
-            pad.0,
-        ));
+        assert!(observed_storm_completion(&world, pad.0, true));
     }
     assert!(
-        !scripts.is_special_power_complete(0, STORM_COMPLETION_POWER, true, pad.0),
+        !observed_storm_completion(&world, pad.0, true),
         "no tenth completion event"
     );
 }

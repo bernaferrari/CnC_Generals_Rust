@@ -129,34 +129,39 @@ fn successful_chunky_map_retains_receiving_debug_templates_and_authored_script_l
             let mut owner = GameLogic::new();
             let mut peer = GameLogic::new();
             {
-                let engine = owner.owned_script_engine.as_mut().unwrap();
-                engine.set_time_frozen_debug(true);
-                engine.set_global_difficulty(gamelogic::player::GameDifficulty::Hard);
-                engine.parse_template_labels("ScriptAction\nInternalName = SET_FLAG\nHelpText = \"Receiving custom label\"\nEnd\n").unwrap();
+                let interpreter = owner.script_interpreter().unwrap();
+                interpreter.frame_mut().freeze_by_debug = true;
+                interpreter.frame_mut().difficulty = generals_game_domain::AIDifficulty::Hard;
+                let labels = "ScriptAction\nInternalName = SET_FLAG\nHelpText = \"Receiving custom label\"\nEnd\n";
+                owner
+                    .script_interpreter_mut()
+                    .unwrap()
+                    .templates_mut()
+                    .parse_labels(labels)
+                    .unwrap();
             }
             let before = owner
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_action_template(ScriptActionType::SetFlag as usize)
+                .templates()
+                .actions()
+                .get(ScriptActionType::SetFlag as usize)
+                .cloned()
                 .unwrap();
             assert_eq!(before.base.help_text, "Receiving custom label");
             assert!(owner.load_map(path.to_str().unwrap()));
             assert!(owner.scripts_loaded);
             assert!(owner.script_debug_frozen(None).unwrap());
             assert_eq!(
-                owner
-                    .owned_script_engine
-                    .as_ref()
-                    .unwrap()
-                    .get_global_difficulty(),
-                gamelogic::player::GameDifficulty::Hard
+                owner.script_interpreter().unwrap().frame().difficulty,
+                generals_game_domain::AIDifficulty::Hard
             );
             let after = owner
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_action_template(ScriptActionType::SetFlag as usize)
+                .templates()
+                .actions()
+                .get(ScriptActionType::SetFlag as usize)
                 .unwrap();
             assert_eq!(after.base.help_text, before.base.help_text);
             assert_eq!(after.base.internal_name_key, before.base.internal_name_key);
@@ -189,10 +194,10 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
             let mut owner = GameLogic::new();
             let before_lists = owner.loaded_script_lists.len();
             owner
-                .owned_script_engine
-                .as_mut()
+                .script_interpreter()
                 .unwrap()
-                .set_time_frozen_debug(true);
+                .frame_mut()
+                .freeze_by_debug = true;
             owner
                 .with_owned_script_engine(|engine, world| {
                     assert!(!world.admit_map_script_definitions_with_difficulty(
@@ -200,7 +205,7 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                         None,
                         None
                     ));
-                    assert!(world.owned_script_engine.is_none());
+                    assert!(world.session_scripts.is_none());
                     assert_eq!(world.loaded_script_lists.len(), before_lists);
                     assert!(engine.is_time_frozen_debug());
                 })
@@ -210,10 +215,10 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
             let directory = tempfile::tempdir().unwrap();
             let path = map(directory.path(), 0);
             owner
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .set_objects_should_receive_difficulty_bonus(false);
+                .frame_mut()
+                .objects_should_receive_difficulty_bonus = false;
             assert!(owner.admit_map_script_definitions_with_difficulty(
                 path.to_str().unwrap(),
                 None,
@@ -221,10 +226,10 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
             ));
             assert!(
                 !owner
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .get_objects_should_receive_difficulty_bonus()
+                    .frame()
+                    .objects_should_receive_difficulty_bonus
             );
             assert!(owner.script_debug_frozen(None).unwrap());
         },
@@ -250,8 +255,11 @@ fn periodic_map_scripts_draw_from_the_receiving_world_during_admission() {
         assert!(owner.admit_map_script_definitions_with_difficulty(path.to_str().unwrap(), None, None));
     }));
 
-    let script = owner.owned_script_engine.as_ref().unwrap()
-        .find_script_clone_by_name("Retained authored script").unwrap();
+    let script = owner
+        .script_interpreter()
+        .unwrap()
+        .find_script_clone_by_name("Retained authored script")
+        .unwrap();
     assert_eq!(script.frame_to_evaluate_at, deadline);
     assert_eq!(owner.logic_random.seed_words(), expected.seed_words());
     assert_eq!(peer.logic_random.seed_words(), peer_before);

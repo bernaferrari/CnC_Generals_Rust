@@ -81,8 +81,8 @@ impl HostScriptExecutionDriver<'_> {
 
 impl GameLogic {
     pub(crate) fn recover_legacy_named_reveal_lookers(&mut self) -> GameLogicResult<()> {
-        self.with_owned_script_engine(|engine, world| {
-            let interpreter = engine.interpreter();
+        self.with_script_execution(|execution, world| {
+            let interpreter = execution.interpreter();
             let current_player = interpreter.current_player();
             let mut driver = HostScriptExecutionDriver::new(world);
             for name in interpreter.named_reveal_names() {
@@ -175,7 +175,7 @@ mod tests {
         action
     }
 
-    fn install(world: &GameLogic, action: ScriptAction) {
+    fn install(world: &mut GameLogic, action: ScriptAction) {
         let mut condition = OrCondition::new();
         condition
             .set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
@@ -188,10 +188,10 @@ mod tests {
         let mut scripts = ScriptList::new();
         scripts.append_script(Box::new(script));
         world
-            .owned_script_engine
-            .as_ref()
+            .with_owned_script_engine(|engine, _| {
+                engine.set_script_list_for_player(1, Some(Box::new(scripts)))
+            })
             .unwrap()
-            .set_script_list_for_player(1, Some(Box::new(scripts)))
             .unwrap();
     }
 
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(saved.persist_v18.script_named_reveals.len(), 1);
 
         let mut restored = world(32.0);
-        install(&restored, reveal("Look", AUTHORED_SIDE));
+        install(&mut restored, reveal("Look", AUTHORED_SIDE));
         builder
             .restore_from_snapshot(&saved, &mut restored)
             .unwrap();

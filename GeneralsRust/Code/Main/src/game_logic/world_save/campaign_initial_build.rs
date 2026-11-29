@@ -229,8 +229,7 @@ mod tests {
                 assert!(authored.initially_built);
                 assert!(
                     world
-                        .owned_script_engine
-                        .as_ref()
+                        .script_interpreter()
                         .unwrap()
                         .find_script_clone_by_name(SCRIPT)
                         .is_some(),

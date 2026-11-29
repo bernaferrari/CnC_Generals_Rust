@@ -60,7 +60,7 @@ fn walk(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
     world.install_owned_script_engine(engine);
     world.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
-    world.owned_script_engine.take().unwrap()
+    world.take_legacy_script_engine_for_test().unwrap()
 }
 
 #[test]

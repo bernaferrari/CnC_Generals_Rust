@@ -8,14 +8,14 @@ fn actual_follow_producer_preserves_receiving_debug_history_and_equal_id_peer() 
     let (mut peer, _, peer_id) = world(80, None);
     assert_eq!(id, peer_id);
     owner
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(true);
-    peer.owned_script_engine
-        .as_mut()
+        .frame_mut()
+        .freeze_by_debug = true;
+    peer.script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(false);
+        .frame_mut()
+        .freeze_by_debug = false;
     owner.session_view.target = Vec3::new(100., 0., 110.);
     peer.session_view.target = Vec3::new(200., 0., 210.);
     let owner_target = owner.session_view.target;

@@ -16,7 +16,7 @@ fn every_offline_action_uses_the_receiving_dispatcher_with_missing_subjects() {
             let kind = ScriptActionType::from_u32(ordinal as u32).unwrap();
             let mut world = GameLogic::new();
             world.game_mode = mode;
-            world.owned_script_engine = None;
+            world.session_scripts = None;
             let mut action = ScriptAction::new(kind);
             let parameters: &[ParameterType] = match kind {
                 // The original dispatcher keeps the retired upgrade opcode

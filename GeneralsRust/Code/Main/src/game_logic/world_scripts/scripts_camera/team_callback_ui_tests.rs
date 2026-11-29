@@ -255,10 +255,10 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
             assert!(!running.has_active_sequential_script_for_team(team));
             assert!(
                 owner
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .has_active_sequential_script_for_team(team),
+                    .sequential()
+                    .has_team(team),
                 "deleting the running interpreter's team must preserve the installed interpreter's sequence"
             );
         },
@@ -475,10 +475,11 @@ fn live_script_frame_runs_sides_and_teams_before_clearing_ui_for_sequences() {
             };
             let phase = |world: &GameLogic| {
                 world
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .get_counter(PHASE)
+                    .frame()
+                    .variables
+                    .counter(PHASE)
                     .unwrap()
                     .value
             };

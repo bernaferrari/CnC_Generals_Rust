@@ -1,4 +1,5 @@
 //! Behavior suite extracted from `parachute_and_rebuild`.
+use generals_sim::scripting::events::PlayerEventKind;
 use super::*;
 
 #[test]
@@ -2835,12 +2836,13 @@ fn special_power_fire_notifies_script_engine_triggered() {
             )
             .is_some()
     );
-    let hit = logic.owned_script_engine.as_ref().is_some_and(|engine| {
-        engine.is_special_power_triggered(
+    let hit = logic.script_interpreter().is_some_and(|engine| {
+        engine.events().has_player_event(
+            PlayerEventKind::PowerTriggered,
             0,
             "SuperweaponA10ThunderboltMissileStrike",
+            Some(caster.0),
             false,
-            caster.0,
         )
     });
     assert!(hit, "TRIGGERED condition must see host superweapon fire");
@@ -2850,9 +2852,20 @@ fn special_power_fire_notifies_script_engine_triggered() {
         true,
         true,
     );
-    let sat = logic.owned_script_engine.as_ref().is_some_and(|engine| {
-        engine.is_special_power_triggered(0, "SpecialPowerSpySatellite", false, caster.0)
-            && engine.is_special_power_complete(0, "SpecialPowerSpySatellite", false, caster.0)
+    let sat = logic.script_interpreter().is_some_and(|engine| {
+        engine.events().has_player_event(
+            PlayerEventKind::PowerTriggered,
+            0,
+            "SpecialPowerSpySatellite",
+            Some(caster.0),
+            false,
+        ) && engine.events().has_player_event(
+            PlayerEventKind::PowerCompleted,
+            0,
+            "SpecialPowerSpySatellite",
+            Some(caster.0),
+            false,
+        )
     });
     assert!(sat, "instant powers notify TRIGGERED and COMPLETED");
 }

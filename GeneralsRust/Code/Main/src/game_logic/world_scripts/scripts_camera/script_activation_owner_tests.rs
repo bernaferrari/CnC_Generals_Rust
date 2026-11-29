@@ -106,20 +106,21 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
         install(&mut world, timed_list("BPPL", "FirstTimer", false));
         let second = timed_list(second_name, "SecondTimer", true);
         world
-            .owned_script_engine
-            .as_ref()
+            .with_owned_script_engine(|engine, _| {
+                engine.set_script_list_for_player(1, Some(Box::new(second.clone())))
+            })
             .unwrap()
-            .set_script_list_for_player(1, Some(Box::new(second.clone())))
             .unwrap();
         world.loaded_script_lists.push(second);
         world
     };
     let counter = |world: &GameLogic, name: &str| {
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_counter(name)
+            .frame()
+            .variables
+            .counter(name)
             .map(|counter| counter.value)
     };
 
@@ -159,9 +160,10 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
     );
     for world in [&mut source, &mut receiving] {
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
+            .frame_mut()
+            .variables
             .set_flag("Second", true)
             .unwrap();
         world.with_own_services_mut(GameLogic::update);

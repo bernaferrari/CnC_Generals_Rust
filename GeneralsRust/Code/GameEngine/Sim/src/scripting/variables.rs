@@ -166,6 +166,22 @@ impl ScriptVariables {
         }
     }
 
+    // ScriptEngine.cpp clearTeamFlags clears each player's authored build flags.
+    pub fn clear_team_flags(&mut self, player_count: usize) {
+        for name in [
+            "USA Team is Building",
+            "USA Air Team Is Building",
+            "USA Inf Team Is Building",
+            "China Team is Building",
+            "China Air Team Is Building",
+            "China Inf Team Is Building",
+            "GLA Team is Building",
+            "GLA Inf Team Is Building",
+        ] {
+            self.clear_flag(name, player_count);
+        }
+    }
+
     pub fn set_timer(&mut self, name: &str, frames: i32) -> GameLogicResult<()> {
         let counter = self.counter_mut(name)?;
         counter.value = frames;

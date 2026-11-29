@@ -21,10 +21,11 @@ fn set_flag(name: &str) -> Box<ScriptAction> {
 
 fn flag(world: &GameLogic, name: &str) -> bool {
     world
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .unwrap()
-        .get_flag(name)
+        .frame()
+        .variables
+        .flag(name)
         .is_some_and(|flag| flag.value)
 }
 
@@ -175,10 +176,10 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             );
             assert_eq!(
                 world
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .snapshot_sequential_scripts()
+                    .sequential()
+                    .snapshot_heads()
                     .len(),
                 1
             );
@@ -196,10 +197,10 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             );
             assert_eq!(
                 world
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .snapshot_sequential_scripts()
+                    .sequential()
+                    .snapshot_heads()
                     .len(),
                 0,
                 "idle final SET_FLAG must finish the sequence in the same tick"
@@ -276,18 +277,18 @@ fn deleting_the_sequential_actor_drops_its_chain_without_touching_a_peer() {
             assert!(!flag(&owner, "AfterSuccessor"));
             assert!(
                 owner
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .snapshot_sequential_scripts()
+                    .sequential()
+                    .snapshot_heads()
                     .is_empty()
             );
             assert!(peer.host_object(peer_actor).unwrap().is_alive());
             assert_eq!(
-                peer.owned_script_engine
-                    .as_ref()
+                peer.script_interpreter()
                     .unwrap()
-                    .snapshot_sequential_scripts()[0]
+                    .sequential()
+                    .snapshot_heads()[0]
                     .current_instruction,
                 -1
             );

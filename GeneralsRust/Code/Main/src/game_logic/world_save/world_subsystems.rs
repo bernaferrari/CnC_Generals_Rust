@@ -578,9 +578,23 @@ if let Ok(mut list) = __arc_bind.write() {
                 next = script.get_next();
             }
         }
-        if let Some(engine) = &self.owned_script_engine {
-            for (idx, list) in self.loaded_script_lists.iter().enumerate() {
-                let _ = engine.set_script_list_for_player(idx, Some(Box::new(list.clone())));
+        if let Some(scripts) = &self.session_scripts {
+            for (index, list) in self.loaded_script_lists.iter().enumerate() {
+                let list = Some(Box::new(list.clone()));
+                let _ = match scripts {
+                    crate::game_logic::script_execution::SessionScripts::Receiving(interpreter) => {
+                        // Preserve the SCB installation's existing RNG stream and prototype lookups.
+                        interpreter.install_script_list(
+                            index,
+                            list,
+                            gamelogic::helpers::get_game_logic_random_value,
+                            |name| self.team_factory.script_team_is_singleton(name),
+                        )
+                    }
+                    crate::game_logic::script_execution::SessionScripts::Legacy(engine) => {
+                        engine.set_script_list_for_player(index, list)
+                    }
+                };
             }
         }
     }

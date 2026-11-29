@@ -1,4 +1,5 @@
 //! Behavior suite extracted from `pilots_and_movement`.
+use generals_sim::scripting::events::PlayerEventKind;
 use super::*;
 
 #[test]
@@ -2312,10 +2313,16 @@ fn special_power_completion_die_notifies_script() {
     );
     assert!(
         logic
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .is_special_power_complete(1, "SuperweaponScudStorm", false, 42,),
+            .events()
+            .has_player_event(
+                PlayerEventKind::PowerCompleted,
+                1,
+                "SuperweaponScudStorm",
+                Some(42),
+                false,
+            ),
         "the actual receiving interpreter sees onDie before another script frame"
     );
 }

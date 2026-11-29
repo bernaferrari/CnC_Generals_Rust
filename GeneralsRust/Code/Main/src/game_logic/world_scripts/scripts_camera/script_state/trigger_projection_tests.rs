@@ -147,11 +147,12 @@ fn check_update(world: &mut GameLogic, unit: &str, kind: ConditionType, expected
         "ordinary early script phase must run"
     );
     let actual = world
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .map(|engine| {
             engine
-                .get_flag("ProjectedCondition")
+                .frame()
+                .variables
+                .flag("ProjectedCondition")
                 .is_some_and(|flag| flag.value)
         })
         .unwrap();

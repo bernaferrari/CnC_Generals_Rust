@@ -3116,7 +3116,7 @@ impl CnCGameEngine {
     fn validate_staged_native_fade(
         logic: &crate::game_logic::GameLogic,
     ) -> Result<(), HostLoadFailure> {
-        logic.owned_script_engine.as_ref().ok_or_else(|| HostLoadFailure::Staging(
+        logic.script_interpreter().ok_or_else(|| HostLoadFailure::Staging(
             "Cannot freeze restored native camera fade: receiving interpreter is unavailable or lent".into(),
         ))?;
         Ok(())

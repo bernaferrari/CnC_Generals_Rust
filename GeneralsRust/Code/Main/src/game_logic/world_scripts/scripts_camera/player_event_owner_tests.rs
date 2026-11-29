@@ -407,7 +407,7 @@ fn research_completion_uses_supplied_interpreter_during_bounded_owner_operation(
     )));
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.owned_script_engine.is_none());
+            assert!(world.session_scripts.is_none());
             world.host_apply_upgrade_production_completions_with_interpreter(
                 world.script_execution_for(engine),
                 vec![(Team::USA, EVENT.into(), id)],

@@ -527,7 +527,7 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
     assert!(!object.status.under_construction);
     assert_eq!(first.new_script_messages, ["Transmission: attached:done"]);
     assert!(
-        first.owned_script_engine.is_some(),
+        first.session_scripts.is_some(),
         "interpreter remains callback visible"
     );
     assert!(
@@ -635,7 +635,7 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         health_percent: 75,
         unsellable: true,
     });
-    let detached = world.owned_script_engine.take().unwrap();
+    let detached = world.session_scripts.take().unwrap();
     let detached_frame = detached.interpreter().object_count_changed_frame();
     let runtime = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
     runtime
@@ -653,9 +653,9 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
     assert_eq!(world.host_object(id).unwrap().health.current, 675.0);
     assert_eq!(runtime.object_count_changed_frame(), world.frame);
     assert_eq!(detached.interpreter().object_count_changed_frame(), detached_frame);
-    assert!(world.owned_script_engine.is_none());
+    assert!(world.session_scripts.is_none());
 
-    world.install_owned_script_engine(detached);
+    world.session_scripts = Some(detached);
     world.notify_structure_construction_complete(id).unwrap();
     assert_eq!(world.new_script_messages.len(), 1);
 }

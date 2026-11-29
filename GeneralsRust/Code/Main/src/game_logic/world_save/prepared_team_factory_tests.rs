@@ -223,10 +223,11 @@ fn prepared_authored_default_retains_configuration_and_callback_order() {
             drop(factory);
             assert_eq!(
                 world
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .get_counter("PreparedOrder")
+                    .frame()
+                    .variables
+                    .counter("PreparedOrder")
                     .unwrap()
                     .value,
                 3

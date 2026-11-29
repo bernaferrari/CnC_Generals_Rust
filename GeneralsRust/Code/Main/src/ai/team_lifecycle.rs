@@ -83,11 +83,9 @@ impl GameLogic {
         }
         // A running frame can lend its interpreter while the installed slot
         // holds a different one. Destruction has one receiving queue.
-        if let Some(interpreter) = interpreter.or_else(|| {
-            self.owned_script_engine
-                .as_ref()
-                .map(|engine| engine.interpreter())
-        }) {
+        if let Some(interpreter) =
+            interpreter.or_else(|| self.script_interpreter().map(|engine| engine))
+        {
             interpreter.notify_team_destruction(id);
         }
         // C++ numeric PlayerList order, before Object::setTeam(NULL).

@@ -538,10 +538,11 @@ fn scripted_external_energy_birth_executes_actual_owned_team_actions_before_memb
     let id = world.try_add_object(incoming).unwrap();
     assert_eq!(
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_counter("ExternalEnergyVisits")
+            .frame()
+            .variables
+            .counter("ExternalEnergyVisits")
             .unwrap()
             .value,
         1
@@ -589,10 +590,11 @@ fn failed_actual_team_script_retains_partial_script_team_owner_without_publishin
     assert_eq!(world.get_player(1).unwrap().power_produced, 0);
     assert_eq!(
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_counter("ExternalEnergyVisits")
+            .frame()
+            .variables
+            .counter("ExternalEnergyVisits")
             .unwrap()
             .value,
         1,
@@ -626,10 +628,11 @@ fn failed_actual_team_script_retains_partial_script_team_owner_without_publishin
     assert_eq!(retry_error.to_string(), error.to_string());
     assert_eq!(
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_counter("ExternalEnergyVisits")
+            .frame()
+            .variables
+            .counter("ExternalEnergyVisits")
             .unwrap()
             .value,
         1,
@@ -652,16 +655,28 @@ fn failed_actual_team_script_retains_partial_script_team_owner_without_publishin
 fn external_energy_missing_interpreter_rejects_before_actual_team_creation() {
     let mut world = energy_admission_world();
     let incoming = prepare_scripted_external_energy(&mut world, false);
-    let engine = world.owned_script_engine.take().unwrap();
-    let error = world.try_add_object(incoming).unwrap_err();
-    assert!(error.to_string().contains("driving interpreter"));
-    assert!(
-        world
-            .host_object(crate::game_logic::ObjectId(990))
-            .is_none()
-    );
-    assert_eq!(world.get_player(1).unwrap().power_produced, 0);
-    assert_eq!(engine.get_counter("ExternalEnergyVisits").unwrap().value, 0);
+    world
+        .with_script_execution(|execution, world| {
+            let error = world.try_add_object(incoming).unwrap_err();
+            assert!(error.to_string().contains("driving interpreter"));
+            assert!(
+                world
+                    .host_object(crate::game_logic::ObjectId(990))
+                    .is_none()
+            );
+            assert_eq!(world.get_player(1).unwrap().power_produced, 0);
+            assert_eq!(
+                execution
+                    .interpreter()
+                    .frame()
+                    .variables
+                    .counter("ExternalEnergyVisits")
+                    .unwrap()
+                    .value,
+                0,
+            );
+        })
+        .unwrap();
     let factory = world.team_factory.lock().unwrap();
     assert!(
         !factory
@@ -695,10 +710,11 @@ fn scripted_external_energy_allows_real_nested_member_while_creation_is_running(
     drop(team);
     assert_eq!(
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_counter("ExternalEnergyVisits")
+            .frame()
+            .variables
+            .counter("ExternalEnergyVisits")
             .unwrap()
             .value,
         1
@@ -799,10 +815,11 @@ fn actual_singleton_factory_reuses_running_identity_and_executes_its_creation_ac
         .unwrap();
     assert_eq!(
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .get_counter("SingletonVisits")
+            .frame()
+            .variables
+            .counter("SingletonVisits")
             .unwrap()
             .value,
         1

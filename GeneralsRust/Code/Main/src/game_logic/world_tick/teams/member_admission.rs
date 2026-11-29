@@ -155,7 +155,7 @@ impl GameLogic {
         if !exact_matches
             && !existing_by_name
             && interpreter.is_none()
-            && self.owned_script_engine.is_none()
+            && self.session_scripts.is_none()
             && factory
                 .find_team_prototype(&target.name)
                 .is_some_and(|prototype| {
@@ -347,7 +347,7 @@ impl GameLogic {
         if let Some(error) = self.team_creation_error() {
             return Err(error);
         }
-        if interpreter.is_some() || self.owned_script_engine.is_some() {
+        if interpreter.is_some() || self.session_scripts.is_some() {
             return Ok(());
         }
         let factory = self

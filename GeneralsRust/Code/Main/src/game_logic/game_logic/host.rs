@@ -128,7 +128,7 @@ pub struct GameLogic {
     /// mutable simulation data on the owning host world.
     pub(crate) team_factory: gamelogic::team::TeamFactoryHandle,
     /// Prepared map definitions in authored order, owned by this match. Runtime
-    /// script state belongs to owned_script_engine; no ambient SidesList.
+    /// script state belongs to the session interpreter; no ambient SidesList.
     pub(crate) prepared_map_sides: generals_sim::sides::SidesList,
     pub(crate) prepared_player_controllers:
         crate::game_logic::player_controllers::PreparedControllers,
@@ -1422,7 +1422,8 @@ pub struct GameLogic {
     pub(super) recent_beacons: Vec<Vec3>,
     /// Session-owned movable interpreter; execution passes a bounded borrowed
     /// interpreter explicitly to callbacks instead of publishing an active slot.
-    pub(crate) owned_script_engine: Option<gamelogic::scripting::engine::ScriptEngine>,
+    pub(in crate::game_logic) session_scripts:
+        Option<crate::game_logic::script_execution::SessionScripts>,
     pub(crate) session_difficulty: Option<crate::ai::AIDifficulty>,
     /// Script input admission belongs to this session; presentation teardown
     /// is delivered separately to the driving interpreter's native service.

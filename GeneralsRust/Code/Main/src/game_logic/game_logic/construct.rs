@@ -741,7 +741,7 @@ impl GameLogic {
             beacon_client: Default::default(),
             recent_beacons: Vec::new(),
             session_difficulty: None,
-            owned_script_engine: Some(gamelogic::scripting::engine::ScriptEngine::new_with_services(&world_services).expect("built-in script templates")),
+            session_scripts: Some(crate::game_logic::script_execution::SessionScripts::new(&world_services)),
             script_input_enabled: true,
             intro_movie_playing: false,
             named_script_cache: Default::default(),
@@ -843,7 +843,7 @@ impl GameLogic {
     /// A reset must not discard an interpreter that is currently on a
     /// callback stack or erase a failed Team admission owned by this world.
     fn validate_reset_owners(&self) -> generals_sim::GameLogicResult<()> {
-        if self.owned_script_engine.is_none() {
+        if self.session_scripts.is_none() {
             return Err(generals_sim::GameLogicError::Configuration(
                 "GameLogic reset requires its receiving script interpreter".into(),
             ));
@@ -1617,8 +1617,7 @@ impl GameLogic {
         // The owned command queue is not the already-admitted native command
         // batch: that batch remains with its continuation until the source
         // update reaches its ordinary end-of-frame command-list cleanup.
-        self.owned_script_engine
-            .as_mut()
+        self.script_interpreter_mut()
             .expect("reset preflight retained the receiving interpreter")
             .reset();
         self.command_queue.clear();

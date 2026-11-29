@@ -2,8 +2,9 @@
 //! and nested private temporary Weapon visits. No test publishes an active owner.
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
-use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use generals_sim::scripting::events::PlayerEventKind;
+use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 const POWER: &str = "SpecialPowerSpySatellite";
 const CREATOR: u32 = 42;
 const BLAST: &str = "ReceivingNotificationBlast";
@@ -109,8 +110,17 @@ fn action(name: &str) -> ScriptAction {
         .unwrap();
     action
 }
-fn completed(engine: &ScriptEngine, source: u32) -> bool {
-    engine.is_special_power_complete(2, POWER, false, source)
+fn completed(
+    engine: &generals_sim::scripting::interpreter::ScriptInterpreter,
+    source: u32,
+) -> bool {
+    engine.events().has_player_event(
+        PlayerEventKind::PowerCompleted,
+        2,
+        POWER,
+        (source != 0).then_some(source),
+        false,
+    )
 }
 // Enter a foreign Core interpreter by its actual public execution ingress.
 // Its callback invokes the already supplied receiving operation; this detects
@@ -163,20 +173,44 @@ fn ordinary_special_power_producer_uses_receiving_interpreter_not_foreign_core()
     let name = "SuperweaponA10ThunderboltMissileStrike";
     assert!(
         owner
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .is_special_power_triggered(2, name, false, carrier.0)
+            .events()
+            .has_player_event(
+                PlayerEventKind::PowerTriggered,
+                2,
+                name,
+                Some(carrier.0),
+                false,
+            )
     );
     assert!(
         !peer
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .is_special_power_triggered(2, name, false, carrier.0)
+            .events()
+            .has_player_event(
+                PlayerEventKind::PowerTriggered,
+                2,
+                name,
+                Some(carrier.0),
+                false,
+            )
     );
-    assert!(!foreign.is_special_power_triggered(2, name, false, carrier.0));
-    assert!(foreign.is_special_power_triggered(2, "ForeignSentinel", false, carrier.0));
+    assert!(!foreign.interpreter().events().has_player_event(
+        PlayerEventKind::PowerTriggered,
+        2,
+        name,
+        Some(carrier.0),
+        false,
+    ));
+    assert!(foreign.interpreter().events().has_player_event(
+        PlayerEventKind::PowerTriggered,
+        2,
+        "ForeignSentinel",
+        Some(carrier.0),
+        false,
+    ));
 }
 #[test]
 fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_in_owner() {
@@ -187,7 +221,7 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
     foreign.notify_of_completed_special_power(2, POWER, 777);
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.owned_script_engine.is_none());
+            assert!(world.session_scripts.is_none());
             engine.friend_execute_action_with_driver(
                 &action("NotificationVictim"),
                 None,
@@ -195,20 +229,23 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
                 &mut HostScriptExecutionDriver::with_interpreter(world, engine),
             );
             assert!(
-                completed(engine, CREATOR),
+                completed(engine.interpreter(), CREATOR),
                 "onDie event is immediate, without a frame drain"
             );
-            assert!(!engine.is_special_power_complete(1, POWER, false, CREATOR));
+            assert!(!engine.interpreter().events().has_player_event(
+                PlayerEventKind::PowerCompleted,
+                1,
+                POWER,
+                Some(CREATOR),
+                false,
+            ));
         })
         .unwrap();
     assert_eq!(owner.special_power_completion_log.notifications, 1);
-    assert!(!completed(
-        peer.owned_script_engine.as_ref().unwrap(),
-        CREATOR
-    ));
+    assert!(!completed(peer.script_interpreter().unwrap(), CREATOR));
     assert!(peer.host_object(peer_victim.unwrap()).unwrap().is_alive());
-    assert!(!completed(&foreign, CREATOR));
-    assert!(completed(&foreign, 777));
+    assert!(!completed(foreign.interpreter(), CREATOR));
+    assert!(completed(foreign.interpreter(), 777));
 }
 #[test]
 fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_on_die() {
@@ -229,7 +266,7 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
                 ).unwrap();
             });
             assert!(
-                completed(engine, CREATOR),
+                completed(engine.interpreter(), CREATOR),
                 "private onDie Weapon -> splash -> Body -> onDie must keep the same short loan"
             );
             assert!(
@@ -247,11 +284,8 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
             );
         })
         .unwrap();
-    assert!(!completed(&foreign, CREATOR));
-    assert!(!completed(
-        peer.owned_script_engine.as_ref().unwrap(),
-        CREATOR
-    ));
+    assert!(!completed(foreign.interpreter(), CREATOR));
+    assert!(!completed(peer.script_interpreter().unwrap(), CREATOR));
     assert!(peer.host_object(peer_victim.unwrap()).unwrap().is_alive());
 }
 #[test]
@@ -265,7 +299,7 @@ fn special_power_event_encoded_continuation_preserves_receiving_history_and_flus
         &mut Default::default(),
     ).unwrap();
     assert!(completed(
-        owner.owned_script_engine.as_ref().unwrap(),
+        owner.script_interpreter().unwrap(),
         CREATOR
     ));
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -276,35 +310,29 @@ fn special_power_event_encoded_continuation_preserves_receiving_history_and_flus
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
-    assert!(completed(
-        receiving.owned_script_engine.as_ref().unwrap(),
-        CREATOR
-    ));
+    assert!(completed(receiving.script_interpreter().unwrap(), CREATOR));
     assert!(
         receiving
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
-            .is_special_power_complete(2, POWER, true, CREATOR)
+            .events()
+            .has_player_event(
+                PlayerEventKind::PowerCompleted,
+                2,
+                POWER,
+                Some(CREATOR),
+                true,
+            )
     );
-    assert!(!completed(
-        receiving.owned_script_engine.as_ref().unwrap(),
-        CREATOR
-    ));
-    assert!(completed(
-        owner.owned_script_engine.as_ref().unwrap(),
-        CREATOR
-    ));
+    assert!(!completed(receiving.script_interpreter().unwrap(), CREATOR));
+    assert!(completed(owner.script_interpreter().unwrap(), CREATOR));
     assert_eq!(owner.special_power_completion_log.notifications, 1);
 }
 #[test]
 fn direct_delete_and_invalid_creator_do_not_manufacture_completion_events() {
     let (mut deleted, _, victim) = world(true);
     deleted.destroy_object(victim.unwrap());
-    assert!(!completed(
-        deleted.owned_script_engine.as_ref().unwrap(),
-        CREATOR
-    ));
+    assert!(!completed(deleted.script_interpreter().unwrap(), CREATOR));
     assert_eq!(deleted.special_power_completion_log.notifications, 0);
     let (mut invalid, _, victim) = world(true);
     // Build a new actor's initial creator receipt as INVALID, not a second
@@ -318,6 +346,6 @@ fn direct_delete_and_invalid_creator_do_not_manufacture_completion_events() {
         None,
         &mut Default::default(),
     ).unwrap();
-    assert!(!completed(invalid.owned_script_engine.as_ref().unwrap(), 0));
+    assert!(!completed(invalid.script_interpreter().unwrap(), 0));
     assert_eq!(invalid.special_power_completion_log.notifications, 0);
 }

@@ -124,7 +124,7 @@ fn receiving_emptied_history_preserves_first_observation_repeat_edge_peer_and_re
             owner.frame = 20;
             assert!(!emptied(&mut owner));
             remove(&mut owner, container, passenger);
-            owner.owned_script_engine.as_mut().unwrap().reset();
+            owner.script_interpreter_mut().unwrap().reset();
             owner.initialize_receiving_named_cache_for_fixture();
             // Reset rebuilt from current roster: retain source name for this new
             // source phase by explicitly adding its current Object name.

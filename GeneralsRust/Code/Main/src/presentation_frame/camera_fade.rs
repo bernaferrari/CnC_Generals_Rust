@@ -3,10 +3,10 @@ use super::{GameLogic, PresentationCameraFade};
 
 pub(super) fn freeze_camera_fade(logic: &GameLogic) -> Result<PresentationCameraFade, String> {
     let engine = logic
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .ok_or("Cannot freeze native camera fade: receiving interpreter is unavailable or lent")?;
-    let (fade, value) = engine.fade_observation();
+    let frame = engine.frame();
+    let (fade, value) = (frame.fade.mode, frame.fade.value);
     #[cfg(feature = "game_client")]
     let camera_fade =
         game_client::display::status_circle::camera_fade_from_observation(fade, value)

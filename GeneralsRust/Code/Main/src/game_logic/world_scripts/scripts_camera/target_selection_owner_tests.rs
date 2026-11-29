@@ -48,15 +48,15 @@ fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         .unwrap();
     world.host_object_mut(unit).unwrap().name = "PolicyUnit".into();
     world
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .unwrap()
-        .set_choose_victim_always_uses_normal(normal);
+        .frame_mut()
+        .choose_victim_always_uses_normal = normal;
     world
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .unwrap()
-        .set_object_attack_priority_set(unit.0, "PolicyPriority");
+        .attack_priorities_mut()
+        .assign(unit.0, "PolicyPriority");
     // Admit the definition through the production action and receiving content
     // lookup, so original ScriptEngine Xfer carries the real priority table.
     world
@@ -243,7 +243,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
     });
     world
         .with_owned_script_engine(|engine, receiving| {
-            assert!(receiving.owned_script_engine.is_none());
+            assert!(receiving.session_scripts.is_none());
             let mut actions = flag(true);
             let mut first_attack = attack_team();
             let mut disable = flag(false);
@@ -279,7 +279,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
             assert!(engine.get_choose_victim_always_uses_normal());
         })
         .unwrap();
-    assert!(world.owned_script_engine.is_some());
+    assert!(world.session_scripts.is_some());
     assert!(!peer.receiving_choose_victim_uses_normal());
     assert_eq!(peer.host_object(unit).unwrap().target, None);
 }
@@ -320,10 +320,10 @@ fn saved_policy_continues_and_peer_reset_does_not_select_another_interpreter() {
     assert!(!peer.receiving_choose_victim_uses_normal());
     assert_choices(&restored, unit, near);
     restored
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .unwrap()
-        .set_choose_victim_always_uses_normal(false);
+        .frame_mut()
+        .choose_victim_always_uses_normal = false;
     assert_choices(&restored, unit, far);
     assert_choices(&world, unit, near);
 }

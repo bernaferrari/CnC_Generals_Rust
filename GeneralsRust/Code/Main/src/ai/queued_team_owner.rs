@@ -886,8 +886,11 @@ impl GameLogic {
             }
         }
         if skirmish {
-            if let Some(engine) = &self.owned_script_engine {
-                engine.clear_team_flags();
+            if let Some(engine) = self.script_interpreter() {
+                engine
+                    .frame_mut()
+                    .variables
+                    .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
             }
         }
     }
@@ -1250,7 +1253,7 @@ mod tests {
             world.peek_new_script_messages(),
             vec!["Transmission: nested:current-and-peer"; 4]
         );
-        assert!(world.owned_script_engine.is_some());
+        assert!(world.script_interpreter().is_some());
         assert_eq!(world.ai_manager.ai_players.len(), 2);
     }
 
@@ -1332,10 +1335,11 @@ mod tests {
         );
         assert_eq!(
             world
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_counter("PeerCreateVisits")
+                .frame()
+                .variables
+                .counter("PeerCreateVisits")
                 .unwrap()
                 .value,
             2
@@ -1351,10 +1355,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             world
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_counter("PeerCreateVisits")
+                .frame()
+                .variables
+                .counter("PeerCreateVisits")
                 .unwrap()
                 .value,
             2
@@ -1409,7 +1414,7 @@ mod tests {
                 .script
                 .is_some()
         );
-        assert!(world.owned_script_engine.is_some());
+        assert!(world.script_interpreter().is_some());
     }
 
     #[test]
@@ -1767,8 +1772,7 @@ mod tests {
         );
         let mut rejected = callback_world();
         let mut script = rejected
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
             .find_script_clone_by_name("BuildPeer")
             .unwrap();
@@ -1947,7 +1951,7 @@ mod tests {
             .find(|q| q.name == "Leaf")
             .unwrap();
         assert!(leaf.team_id.is_some());
-        assert!(world.owned_script_engine.is_some());
+        assert!(world.script_interpreter().is_some());
     }
 
     #[test]

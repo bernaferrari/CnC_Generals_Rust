@@ -144,14 +144,14 @@ fn frozen_with_pending_clear_game_data_falls_through() {
     let mut logic = GameLogic::new();
     let mut peer = GameLogic::new();
     logic
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(true);
-    peer.owned_script_engine
-        .as_mut()
+        .frame_mut()
+        .freeze_by_debug = true;
+    peer.script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(true);
+        .frame_mut()
+        .freeze_by_debug = true;
     logic.set_script_time_frozen_for_test(true);
     logic.session_view.scripted.script_camera_freeze_time = true;
     logic.session_view.camera.camera_zoom_target = Some(2.0);
@@ -195,24 +195,23 @@ fn receiving_tick_debug_freeze_and_foreign_clear_are_instance_isolated() {
     let mut logic = GameLogic::new();
     let mut peer = GameLogic::new();
     logic
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(true);
-    peer.replay_pending
-        .receive_client_messages(vec![game_engine::common::message_stream::GameMessage::new(
-            GameMessageType::ClearGameData,
-        )]);
+        .frame_mut()
+        .freeze_by_debug = true;
+    peer.replay_pending.receive_client_messages(vec![
+        game_engine::common::message_stream::GameMessage::new(GameMessageType::ClearGameData),
+    ]);
     assert!(peer.replay_pending.receiving_clear_command_pending());
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
     assert_eq!(logic.frame, 0, "debug-only freeze stops the actual tick");
     assert!(logic.script_debug_frozen(None).unwrap());
     assert!(peer.replay_pending.receiving_clear_command_pending());
     logic
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(false);
+        .frame_mut()
+        .freeze_by_debug = false;
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
     assert_eq!(logic.frame, 1);
 }

@@ -296,10 +296,8 @@ impl CnCGameEngine {
             session_difficulty: self.game_logic.session_difficulty,
             script_difficulty: self
                 .game_logic
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .expect("receiving interpreter")
-                .interpreter()
                 .frame()
                 .difficulty,
             fps_limiter: self.fps_limiter,
@@ -326,10 +324,8 @@ impl CnCGameEngine {
         self.game_logic.prepare_native_command_mode(before.mode);
         self.game_logic.session_difficulty = before.session_difficulty;
         self.game_logic
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .expect("receiving interpreter")
-            .interpreter()
             .frame_mut()
             .difficulty = before.script_difficulty;
         {

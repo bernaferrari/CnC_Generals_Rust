@@ -129,10 +129,9 @@ impl ScriptEngine {
 
     /// C++ ScriptActions::closeWindows ScriptActions.cpp:156-163.
     pub fn close_windows(&self, suppress_new_windows: bool) {
-        self.runtime.presentation().record_window_close(suppress_new_windows);
-        if let Some(handler) = self.action_handler() {
-            let _ = handler.destroy_win_lose_window();
-        }
+        self.runtime
+            .presentation()
+            .close_windows(suppress_new_windows);
     }
 
     /// Receiving counterpart of closeWindows; update tracking before callbacks,
@@ -185,9 +184,7 @@ impl ScriptEngine {
 
     /// C++ GameLogic::closeWindows GameLogicDispatch.cpp:202-219.
     pub fn close_game_windows(&self) {
-        if let Some(handler) = self.action_handler() {
-            let _ = handler.close_game_windows();
-        }
+        self.runtime.presentation().close_game_windows();
     }
 
     /// C++ ScriptActions.cpp:196-205 / 220-229 / 244-247 winCreateFromScript.
@@ -693,14 +690,10 @@ impl ScriptEngine {
 
     // PARITY_NOTE: C++ ScriptEngine::clearTeamFlags
     pub fn clear_team_flags(&self) {
-        self.clear_flag("USA Team is Building");
-        self.clear_flag("USA Air Team Is Building");
-        self.clear_flag("USA Inf Team Is Building");
-        self.clear_flag("China Team is Building");
-        self.clear_flag("China Air Team Is Building");
-        self.clear_flag("China Inf Team Is Building");
-        self.clear_flag("GLA Team is Building");
-        self.clear_flag("GLA Inf Team Is Building");
+        self.runtime
+            .frame_mut()
+            .variables
+            .clear_team_flags(Self::MAX_PLAYER_COUNT);
     }
 
     // PARITY_NOTE: C++ ScriptEngine::didUnitExist

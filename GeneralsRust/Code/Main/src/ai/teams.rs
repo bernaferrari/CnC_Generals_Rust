@@ -445,8 +445,11 @@ impl AIPlayer {
 
         let Some(src_id) = team.team_id else {
             if skirmish {
-                if let Some(engine) = &game_logic.owned_script_engine {
-                    engine.clear_team_flags();
+                if let Some(engine) = game_logic.script_interpreter() {
+                    engine
+                        .frame_mut()
+                        .variables
+                        .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
                 }
             }
             return;
@@ -490,8 +493,11 @@ impl AIPlayer {
             game_logic.delete_ai_team_owned(self, src_id, notify);
         }
         if skirmish {
-            if let Some(engine) = &game_logic.owned_script_engine {
-                engine.clear_team_flags();
+            if let Some(engine) = game_logic.script_interpreter() {
+                engine
+                    .frame_mut()
+                    .variables
+                    .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
             }
         }
     }
@@ -698,8 +704,11 @@ impl AIPlayer {
                 Self::join_team_reinforcement_host(game_logic, obj_id, &members);
             }
         } else {
-            if let Some(engine) = &game_logic.owned_script_engine {
-                engine.clear_team_flags();
+            if let Some(engine) = game_logic.script_interpreter() {
+                engine
+                    .frame_mut()
+                    .variables
+                    .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
             }
             self.apply_on_create_host_orders(game_logic, &members, &on_create, current_time);
         }
@@ -1054,8 +1063,7 @@ impl AIPlayer {
             return false;
         }
         game_logic
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .and_then(|engine| engine.find_script_clone_by_name(&cond))
             .and_then(|script| script.get_action().cloned())
             .is_some()

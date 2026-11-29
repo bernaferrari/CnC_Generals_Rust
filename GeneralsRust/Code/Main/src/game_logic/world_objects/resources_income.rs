@@ -922,7 +922,7 @@ impl GameLogic {
             // tracker, including receiving-world Veterancy Upgrade callbacks.
             // Keep the exact authored XP amount; pass this world's interpreter
             // when present so callbacks cannot fall through to another session.
-            let xp_award = if self.owned_script_engine.is_some() {
+            let xp_award = if self.session_scripts.is_some() {
                 self.with_script_execution(|interpreter, world| {
                     world.award_experience_with_effects_and_interpreter(
                         h.id,

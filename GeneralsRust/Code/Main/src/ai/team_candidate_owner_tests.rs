@@ -99,10 +99,10 @@ fn fixture_with_new_team_condition(
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
     world
-        .owned_script_engine
-        .as_ref()
+        .with_owned_script_engine(|engine, _| {
+            engine.set_script_list_for_player(1, Some(Box::new(scripts)))
+        })
         .unwrap()
-        .set_script_list_for_player(1, Some(Box::new(scripts)))
         .unwrap();
     world.add_ai_opponent(1, Team::USA, AIDifficulty::Medium);
     (world, unit, own_instance)

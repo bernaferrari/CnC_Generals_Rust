@@ -4,10 +4,10 @@ use gamelogic::scripting::engine::ScriptEngine;
 fn moving_world(debug: bool, script: bool) -> GameLogic {
     let mut world = GameLogic::new();
     world
-        .owned_script_engine
-        .as_mut()
+        .script_interpreter()
         .unwrap()
-        .set_time_frozen_debug(debug);
+        .frame_mut()
+        .freeze_by_debug = debug;
     world.set_script_time_frozen_for_test(script);
     let camera = &mut world.session_view.camera;
     camera.camera_zoom_start = 1.;
@@ -52,7 +52,7 @@ fn receiving_debug_operation_uses_explicit_interpreter_loan_without_publishing()
     let before = world.capture_camera_continuation().unwrap();
     world
         .with_owned_script_engine(|engine, world| {
-            assert!(world.owned_script_engine.is_none());
+            assert!(world.session_scripts.is_none());
             assert!(world.script_debug_frozen(None).is_err());
             assert!(
                 world
@@ -79,7 +79,7 @@ fn receiving_debug_operation_uses_explicit_interpreter_loan_without_publishing()
 #[test]
 fn rejected_and_fast_camera_offers_do_not_query_an_unavailable_debug_owner() {
     let mut world = moving_world(true, false);
-    let _receiving_engine = world.owned_script_engine.take().unwrap();
+    let _receiving_engine = world.session_scripts.take().unwrap();
     let before = world.capture_camera_continuation().unwrap();
     assert!(
         !world
@@ -105,18 +105,16 @@ fn clear_game_debug_continue_preserves_script_and_camera_freeze_and_peer() {
     let mut world = moving_world(true, true);
     let peer = moving_world(true, true);
     world.session_view.scripted.script_camera_freeze_time = true;
-    world.owned_script_engine.as_ref().unwrap().do_freeze_time();
+    world
+        .script_interpreter()
+        .unwrap()
+        .frame_mut()
+        .freeze_by_script = true;
     let before = world.capture_camera_continuation().unwrap();
     let peer_before = peer.capture_camera_continuation().unwrap();
     world.force_script_debug_continue(None).unwrap();
     assert!(!world.script_debug_frozen(None).unwrap());
-    assert!(
-        world
-            .owned_script_engine
-            .as_ref()
-            .unwrap()
-            .is_time_frozen_script()
-    );
+    assert!(world.script_interpreter().unwrap().frame().freeze_by_script);
     assert!(world.is_script_time_frozen());
     assert!(world.is_script_camera_time_frozen());
     assert_eq!(world.capture_camera_continuation().unwrap(), before);
@@ -129,7 +127,7 @@ fn clear_game_debug_continue_preserves_script_and_camera_freeze_and_peer() {
 #[test]
 fn simulation_camera_short_circuit_does_not_invent_a_missing_debug_owner() {
     let mut world = moving_world(false, true);
-    let _receiving_engine = world.owned_script_engine.take().unwrap();
+    let _receiving_engine = world.session_scripts.take().unwrap();
     world.session_view.scripted.script_camera_freeze_time = true;
     assert!(world.simulation_frozen_with_interpreter(None).unwrap());
     world.session_view.scripted.script_camera_freeze_time = false;

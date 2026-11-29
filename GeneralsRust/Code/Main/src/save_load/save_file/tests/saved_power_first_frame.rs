@@ -475,9 +475,9 @@ fn load_with_foreign_world(
 
 fn observe_authored_scripts(logic: &GameLogic) -> Value {
     assert!(logic.scripts_loaded);
-    let engine = logic.owned_script_engine.as_ref().unwrap();
+    let engine = logic.script_interpreter().unwrap();
     for flag in [POWER_FLAG, SEEN_FLAG] {
-        engine.set_flag(flag, false).unwrap();
+        engine.frame_mut().variables.set_flag(flag, false).unwrap();
     }
     let scripts = SCRIPTS.map(|name| {
         let script = engine.find_script_clone_by_name(name).unwrap();
@@ -488,15 +488,15 @@ fn observe_authored_scripts(logic: &GameLogic) -> Value {
 }
 
 fn script_state(logic: &GameLogic) -> Value {
-    let engine = logic.owned_script_engine.as_ref().unwrap();
+    let engine = logic.script_interpreter().unwrap();
     let scripts: Vec<_> = SCRIPTS.into_iter().map(|name| {
         let script = engine.find_script_clone_by_name(name).unwrap();
         json!({"name":name,"active":script.is_active,"one_shot":script.is_one_shot,
             "due_frame":script.frame_to_evaluate_at,"delay_seconds":script.delay_evaluation_seconds})
     }).collect();
-    let (counters, flags) = engine.snapshot_named_trackers();
-    json!({"power_flag":engine.get_flag(POWER_FLAG).unwrap().value,
-        "first_frame_seen":engine.get_flag(SEEN_FLAG).unwrap().value,
+    let (counters, flags) = engine.frame().variables.snapshot();
+    json!({"power_flag":engine.frame().variables.flag(POWER_FLAG).unwrap().value,
+        "first_frame_seen":engine.frame().variables.flag(SEEN_FLAG).unwrap().value,
         "scripts":scripts,"flags":flags,"counters":counters})
 }
 

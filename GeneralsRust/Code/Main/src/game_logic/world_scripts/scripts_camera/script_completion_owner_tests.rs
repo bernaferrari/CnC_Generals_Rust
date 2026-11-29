@@ -64,7 +64,7 @@ fn walk(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
     world.install_owned_script_engine(engine);
     world.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
-    world.owned_script_engine.take().unwrap()
+    world.take_legacy_script_engine_for_test().unwrap()
 }
 
 fn seed(world: &mut GameLogic, engine: &ScriptEngine, speech: u32, audio: u32, frame: u32) {
@@ -421,7 +421,7 @@ fn actual_main_completion_continues_through_script_engine_chunk_restore() {
             saved_timers(&foreign, 80, 90);
             source.install_owned_script_engine(engine);
             let persist = persist_v18::capture_persist_v18(&source);
-            let source_engine = source.owned_script_engine.take().unwrap();
+            let source_engine = source.take_legacy_script_engine_for_test().unwrap();
             let mut cursor = Cursor::new(Vec::new());
             {
                 let mut xfer = XferSave::new(&mut cursor, 1);
@@ -440,7 +440,7 @@ fn actual_main_completion_continues_through_script_engine_chunk_restore() {
             restored.frame = 19;
             restored.install_owned_script_engine(authored(None));
             persist_v18::restore_persist_v18(&restored_persist, &mut restored).unwrap();
-            let engine = restored.owned_script_engine.take().unwrap();
+            let engine = restored.take_legacy_script_engine_for_test().unwrap();
             let engine = walk(&mut restored, engine);
             assert_eq!(
                 restored.new_script_messages,

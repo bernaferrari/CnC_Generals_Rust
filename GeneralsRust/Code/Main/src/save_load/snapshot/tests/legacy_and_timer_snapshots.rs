@@ -1110,14 +1110,15 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
             assert!(restored.radar_forced());
             assert!(!restored.radar_script_enabled());
             {
-                let engine = restored
-                    .owned_script_engine
-                    .as_ref()
-                    .expect("restored interpreter");
-                let counter = engine.get_counter("MissionClock").expect("counter");
+                let engine = restored.script_interpreter().expect("restored interpreter");
+                let frame = engine.frame();
+                let counter = frame.variables.counter("MissionClock").expect("counter");
                 assert_eq!(counter.value, 90);
                 assert!(counter.is_countdown_timer);
-                assert_eq!(engine.get_flag("GateOpen").map(|f| f.value), Some(true));
+                assert_eq!(
+                    engine.frame().variables.flag("GateOpen").map(|f| f.value),
+                    Some(true)
+                );
                 let reveals = engine.snapshot_named_reveals();
                 assert_eq!(reveals.len(), 1);
                 assert_eq!(reveals[0].0, "BaseLook");

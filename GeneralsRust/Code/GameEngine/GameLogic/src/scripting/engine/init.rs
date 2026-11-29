@@ -154,7 +154,18 @@ impl ScriptEngine {
         services: &std::sync::Arc<crate::system::engine_stores::WorldServices>,
         names: &mut game_engine::common::name_key_generator::NameKeyNamespace,
     ) -> GameLogicResult<Self> {
-        Ok(Self {
+        Ok(Self::from_interpreter(
+            services,
+            ScriptInterpreter::new(Self::MAX_PLAYER_COUNT, names),
+        ))
+    }
+
+    /// Attach the legacy callbacks to a session interpreter without resetting it.
+    pub fn from_interpreter(
+        services: &Arc<crate::system::engine_stores::WorldServices>,
+        runtime: ScriptInterpreter,
+    ) -> Self {
+        Self {
             players: Arc::clone(services.players()),
             team_factory: services.team_factory().clone(),
             common: Arc::clone(services.common()),
@@ -167,8 +178,12 @@ impl ScriptEngine {
             owner_world: Arc::downgrade(services),
             control_bar_bridge: Arc::clone(services.control_bar_bridge()),
             control_bar_ui_hooks: Arc::clone(services.control_bar_ui_hooks()),
-            runtime: ScriptInterpreter::new(Self::MAX_PLAYER_COUNT, names),
-        })
+            runtime,
+        }
+    }
+
+    pub fn into_interpreter(self) -> ScriptInterpreter {
+        self.runtime
     }
 
     pub fn get_frame_object_count_changed(&self) -> u32 {

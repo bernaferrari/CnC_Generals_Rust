@@ -1,4 +1,5 @@
 //! Behavior suite extracted from `parachute_and_rebuild`.
+use generals_sim::scripting::events::PlayerEventKind;
 use super::*;
 
 #[test]
@@ -591,21 +592,22 @@ fn start_preparation_notifies_script_engine_triggered_only() {
         .expect("enemy");
     assert!(logic.activate_missile_defender_laser_guided(src, tgt));
     let (triggered, completed) = logic
-        .owned_script_engine
-        .as_ref()
+        .script_interpreter()
         .map(|engine| {
             (
-                engine.is_special_power_triggered(
+                engine.events().has_player_event(
+                    PlayerEventKind::PowerTriggered,
                     0,
                     "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES",
+                    Some(src.0),
                     false,
-                    src.0,
                 ),
-                engine.is_special_power_complete(
+                engine.events().has_player_event(
+                    PlayerEventKind::PowerCompleted,
                     0,
                     "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES",
+                    Some(src.0),
                     false,
-                    src.0,
                 ),
             )
         })

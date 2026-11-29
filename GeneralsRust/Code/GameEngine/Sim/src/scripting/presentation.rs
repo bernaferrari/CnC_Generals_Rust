@@ -45,6 +45,21 @@ impl ScriptPresentation {
         state.win_lose_window_layout = None;
     }
 
+    /// ScriptActions.cpp closeWindows updates tracking before closing the window.
+    pub fn close_windows(&self, suppress_new_windows: bool) {
+        self.record_window_close(suppress_new_windows);
+        if let Some(handler) = self.action_handler() {
+            let _ = handler.destroy_win_lose_window();
+        }
+    }
+
+    /// GameLogicDispatch.cpp closes the game windows at the clear-game boundary.
+    pub fn close_game_windows(&self) {
+        if let Some(handler) = self.action_handler() {
+            let _ = handler.close_game_windows();
+        }
+    }
+
     /// Record a creation attempt before dispatching to the UI.
     pub fn record_window_open(&self, layout: &str) -> bool {
         let mut state = self.state.borrow_mut();

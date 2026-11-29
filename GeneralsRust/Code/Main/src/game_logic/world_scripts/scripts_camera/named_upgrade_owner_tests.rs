@@ -82,7 +82,7 @@ impl ScriptExecutionDriver for NextActionProbe<'_> {
             self.inner.interpreter.is_some(),
             "callback keeps the actual held interpreter"
         );
-        assert!(self.inner.world.owned_script_engine.is_none());
+        assert!(self.inner.world.session_scripts.is_none());
         assert!(
             self.inner
                 .world
@@ -274,7 +274,7 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
                             &mut driver,
                         )
                         .unwrap();
-                    assert!(driver.world.owned_script_engine.is_none());
+                    assert!(driver.world.session_scripts.is_none());
                     let replacement = driver
                         .world
                         .host_objects()

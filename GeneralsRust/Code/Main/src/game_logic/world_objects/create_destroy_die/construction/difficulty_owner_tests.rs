@@ -90,7 +90,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
     action.next_action = Some(Box::new(spawn()));
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.owned_script_engine.is_none());
+            assert!(world.session_scripts.is_none());
             world.execute_script_team_actions(world.script_execution_for(engine), &action, None);
         })
         .unwrap();

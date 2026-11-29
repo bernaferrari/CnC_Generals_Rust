@@ -60,15 +60,15 @@ impl<'a> NativeAudioService<'a> {
     }
 
     /// ScriptEngine.cpp:9290–9307 restarts the saved track for the local player.
-    fn resume_saved_music(&mut self, world: &mut crate::game_logic::GameLogic) -> Result<(), String> {
-        let Some((interpreter, player)) = world
-            .owned_script_engine
-            .as_ref()
-            .zip(world.local_player_id())
+    fn resume_saved_music(
+        &mut self,
+        world: &mut crate::game_logic::GameLogic,
+    ) -> Result<(), String> {
+        let Some((interpreter, player)) = world.script_interpreter().zip(world.local_player_id())
         else {
             return Ok(());
         };
-        let track = interpreter.get_current_track_name();
+        let track = interpreter.current_track_name();
         if track.is_empty() {
             return Ok(());
         }
@@ -781,8 +781,7 @@ mod music_completion_tests {
         };
         let mut source = world_with_player();
         source
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
             .set_current_track_name("Game_USA_11".into());
         source
@@ -796,7 +795,7 @@ mod music_completion_tests {
         builder.restore_from_snapshot(&snapshot, &mut world).unwrap();
         assert!(world.select_local_player(Some(5)));
         assert_eq!(
-            world.owned_script_engine.as_ref().unwrap().get_current_track_name(),
+            world.script_interpreter().unwrap().current_track_name(),
             "Game_USA_11"
         );
         let logic_seed = world.logic_random.seed_words();

@@ -340,10 +340,15 @@ mod prepared_event_tests {
                     .register_named_object("ForeignOnly".into(), id.0)
                     .unwrap();
                 owner
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .unwrap()
-                    .notify_of_completed_upgrade(1, "OwnedUpgrade", id.0);
+                    .events()
+                    .record_player_event(
+                        generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted,
+                        1,
+                        "OwnedUpgrade",
+                        id.0,
+                    );
                 assert!(
                     !query(&mut owner, "ForeignOnly"),
                     "missing receiving source cannot consume via foreign tracker"
@@ -380,10 +385,10 @@ mod load_reset_tests {
                 receiver.set_host_object_name(id, "CurrentField");
                 assert!(
                     !receiver
-                        .owned_script_engine
-                        .as_ref()
+                        .script_interpreter()
                         .unwrap()
-                        .observe_receiving_transport_empty(id.0, 40, 1)
+                        .try_observe_transport_empty(id.0, 40, 1)
+                        .unwrap()
                 );
                 crate::save_load::snapshot::persist_v18::restore_persist_v18(
                     &persist,
@@ -394,10 +399,10 @@ mod load_reset_tests {
                 assert_eq!(receiver.host_object_id_by_script_name("BeforeLoad"), None);
                 assert!(
                     !receiver
-                        .owned_script_engine
-                        .as_ref()
+                        .script_interpreter()
                         .unwrap()
-                        .observe_receiving_transport_empty(id.0, 41, 0),
+                        .try_observe_transport_empty(id.0, 41, 0)
+                        .unwrap(),
                     "load discards previous-frame observation"
                 );
                 first_update(&mut receiver);
@@ -425,10 +430,10 @@ mod load_reset_tests {
                 first_update(&mut receiver);
                 assert!(
                     !receiver
-                        .owned_script_engine
-                        .as_ref()
+                        .script_interpreter()
                         .unwrap()
-                        .observe_receiving_transport_empty(id.0, 40, 1)
+                        .try_observe_transport_empty(id.0, 40, 1)
+                        .unwrap()
                 );
                 crate::save_load::snapshot::persist_v18::restore_persist_v18(
                     &persist,
@@ -438,10 +443,10 @@ mod load_reset_tests {
                 assert_eq!(receiver.host_object_id_by_script_name("SavedKey"), Some(id));
                 assert!(
                     !receiver
-                        .owned_script_engine
-                        .as_ref()
+                        .script_interpreter()
                         .unwrap()
-                        .observe_receiving_transport_empty(id.0, 41, 0)
+                        .try_observe_transport_empty(id.0, 41, 0)
+                        .unwrap()
                 );
                 first_update(&mut receiver);
                 assert_eq!(receiver.host_object_id_by_script_name("SavedKey"), Some(id));

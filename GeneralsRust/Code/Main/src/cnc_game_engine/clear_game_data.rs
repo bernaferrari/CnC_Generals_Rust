@@ -21,8 +21,8 @@ impl CnCGameEngine {
         self.host_set_paused(false);
         // The source closes the outgoing win/lose window before score collection.
         // Select this session's interpreter, never the globally installed one.
-        if let Some(engine) = self.game_logic.owned_script_engine.as_ref() {
-            engine.close_windows(false);
+        if let Some(interpreter) = self.game_logic.script_interpreter() {
+            interpreter.presentation().close_windows(false);
         }
         let show_score = Self::clear_game_data_should_push_score_screen(
             mode == GameMode::Shell,
@@ -50,8 +50,8 @@ impl CnCGameEngine {
         // Source suffix: HideControlBar, closeWindows, then show the cursor.
         #[cfg(feature = "game_client")]
         self.hide_owned_control_bar(true);
-        if let Some(engine) = self.game_logic.owned_script_engine.as_ref() {
-            engine.close_game_windows();
+        if let Some(interpreter) = self.game_logic.script_interpreter() {
+            interpreter.presentation().close_game_windows();
         }
         #[cfg(feature = "game_client")]
         if let Some(mouse) = self.game_client.input_mouse_mut() {

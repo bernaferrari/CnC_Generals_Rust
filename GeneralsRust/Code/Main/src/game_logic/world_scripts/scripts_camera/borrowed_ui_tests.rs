@@ -386,7 +386,7 @@ fn borrowed_letterbox_uses_current_interpreter_ending_state_with_same_id_peer() 
     let mut peer_ui = ObserveEnding(Vec::new());
     owner
         .with_owned_script_engine(|interpreter, world| {
-            assert!(world.owned_script_engine.is_none());
+            assert!(world.session_scripts.is_none());
             interpreter.start_end_game_timer();
             let mut driver = HostScriptExecutionDriver::with_ui(world, interpreter, Some(&mut ui));
             interpreter
@@ -400,7 +400,7 @@ fn borrowed_letterbox_uses_current_interpreter_ending_state_with_same_id_peer() 
         })
         .unwrap();
     peer.with_owned_script_engine(|interpreter, world| {
-        assert!(world.owned_script_engine.is_none());
+        assert!(world.session_scripts.is_none());
         let mut driver = HostScriptExecutionDriver::with_ui(world, interpreter, Some(&mut peer_ui));
         interpreter
             .friend_execute_action_with_driver_checked(

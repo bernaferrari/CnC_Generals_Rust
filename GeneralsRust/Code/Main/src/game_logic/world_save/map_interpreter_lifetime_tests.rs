@@ -8,45 +8,28 @@ fn failed_map_admission_keeps_receiving_interpreter_for_display_and_logic() {
     std::fs::write(&malformed, b"not a Chunky map").unwrap();
     let mut world = GameLogic::new();
     let mut peer = GameLogic::new();
-    world
-        .owned_script_engine
-        .as_mut()
-        .unwrap()
-        .set_global_difficulty(gamelogic::player::GameDifficulty::Hard);
-    world
-        .owned_script_engine
-        .as_mut()
-        .unwrap()
-        .set_time_frozen_debug(true);
-    peer.owned_script_engine
-        .as_mut()
-        .unwrap()
-        .set_global_difficulty(gamelogic::player::GameDifficulty::Easy);
-    peer.owned_script_engine
-        .as_mut()
-        .unwrap()
-        .set_time_frozen_debug(true);
+    for (owner, difficulty) in [
+        (&world, generals_game_domain::AIDifficulty::Hard),
+        (&peer, generals_game_domain::AIDifficulty::Easy),
+    ] {
+        let mut frame = owner.script_interpreter().unwrap().frame_mut();
+        frame.difficulty = difficulty;
+        frame.freeze_by_debug = true;
+    }
     for map in [&missing, &malformed] {
         assert!(!world.load_map(map.to_str().unwrap()));
         assert!(!world.map_loaded);
-        assert!(world.owned_script_engine.is_some());
+        assert!(world.session_scripts.is_some());
         assert_eq!(
-            world
-                .owned_script_engine
-                .as_ref()
-                .unwrap()
-                .get_global_difficulty(),
-            gamelogic::player::GameDifficulty::Hard
+            world.script_interpreter().unwrap().frame().difficulty,
+            generals_game_domain::AIDifficulty::Hard
         );
         assert!(world.script_debug_frozen(None).unwrap());
         assert!(world.simulation_frozen_with_interpreter(None).unwrap());
         assert!(peer.script_debug_frozen(None).unwrap());
         assert_eq!(
-            peer.owned_script_engine
-                .as_ref()
-                .unwrap()
-                .get_global_difficulty(),
-            gamelogic::player::GameDifficulty::Easy
+            peer.script_interpreter().unwrap().frame().difficulty,
+            generals_game_domain::AIDifficulty::Easy
         );
     }
     world.force_script_debug_continue(None).unwrap();
@@ -70,17 +53,17 @@ fn map_admission_rejects_unreturned_interpreter_before_mutating_world() {
     let mut world = GameLogic::new();
     world.map_name = "Existing map".into();
     world.map_loaded = true;
-    let engine = world.owned_script_engine.take().unwrap();
+    let engine = world.session_scripts.take().unwrap();
     let before = world.frame;
     assert!(!world.load_map("unavailable-owner.map"));
     assert_eq!(world.map_name, "Existing map");
     assert!(world.map_loaded);
     assert_eq!(world.frame, before);
     assert!(
-        world.owned_script_engine.is_none(),
+        world.session_scripts.is_none(),
         "admission cannot fabricate a replacement for an outstanding loan"
     );
-    world.install_owned_script_engine(engine);
+    world.session_scripts = Some(engine);
     assert!(world.script_debug_frozen(None).is_ok());
 }
 

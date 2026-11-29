@@ -87,8 +87,7 @@ impl GameLogic {
                     .get_production_condition()
                     .to_string();
                 if self
-                    .owned_script_engine
-                    .as_ref()
+                    .script_interpreter()
                     .and_then(|engine| engine.find_script_clone_by_name(&name))
                     .is_some_and(|script| script.get_action().is_some())
                 {
@@ -122,8 +121,11 @@ impl GameLogic {
                     .unwrap_or_else(|error| error.into_inner())
                     .set_active();
                 if !ordinary && self.game_mode() == GameMode::Skirmish {
-                    if let Some(engine) = &self.owned_script_engine {
-                        engine.clear_team_flags();
+                    if let Some(engine) = self.script_interpreter() {
+                        engine
+                            .frame_mut()
+                            .variables
+                            .clear_team_flags(game_engine::common::game_common::MAX_PLAYER_COUNT);
                     }
                 }
                 // Team::updateState executes OnCreate at the subsequent script
@@ -390,30 +392,33 @@ mod tests {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         world
-            .owned_script_engine
-            .as_ref()
+            .with_owned_script_engine(|engine, _| {
+                engine.set_script_list_for_player(0, Some(Box::new(list)))
+            })
             .unwrap()
-            .set_script_list_for_player(0, Some(Box::new(list)))
             .unwrap();
         world
-            .owned_script_engine
-            .as_ref()
+            .script_interpreter()
             .unwrap()
+            .frame_mut()
+            .variables
             .set_counter("ActualCreateReceipt", 0)
             .unwrap();
-        peer.owned_script_engine
-            .as_ref()
+        peer.script_interpreter()
             .unwrap()
+            .frame_mut()
+            .variables
             .set_counter("ActualCreateReceipt", 91)
             .unwrap();
         world.check_owned_ai_ready_teams(1);
         assert!(active(&world, id));
         assert_eq!(
             world
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_counter("ActualCreateReceipt")
+                .frame()
+                .variables
+                .counter("ActualCreateReceipt")
                 .unwrap()
                 .value,
             0
@@ -423,10 +428,11 @@ mod tests {
         world.update();
         assert_eq!(
             world
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_counter("ActualCreateReceipt")
+                .frame()
+                .variables
+                .counter("ActualCreateReceipt")
                 .unwrap()
                 .value,
             1
@@ -434,19 +440,21 @@ mod tests {
         world.update();
         assert_eq!(
             world
-                .owned_script_engine
-                .as_ref()
+                .script_interpreter()
                 .unwrap()
-                .get_counter("ActualCreateReceipt")
+                .frame()
+                .variables
+                .counter("ActualCreateReceipt")
                 .unwrap()
                 .value,
             1
         );
         assert_eq!(
-            peer.owned_script_engine
-                .as_ref()
+            peer.script_interpreter()
                 .unwrap()
-                .get_counter("ActualCreateReceipt")
+                .frame()
+                .variables
+                .counter("ActualCreateReceipt")
                 .unwrap()
                 .value,
             91

@@ -319,7 +319,7 @@ mod tests {
         let mut ui = Ui::default();
         world
             .with_owned_script_engine(|engine, world| {
-                assert!(world.owned_script_engine.is_none());
+                assert!(world.script_interpreter().is_none());
                 world.run_object_script_with_ui(engine, "Recruit", object, &mut Some(&mut ui));
                 assert!(world.ai_manager.ai_players.contains_key(&1));
             })
@@ -329,7 +329,7 @@ mod tests {
             [false, true],
             "nested recruit runs while its AI and the parent interpreter remain available"
         );
-        assert!(world.owned_script_engine.is_some());
+        assert!(world.script_interpreter().is_some());
         assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
         let factory = world.team_factory.lock().unwrap();
         assert!(factory.find_team_instances("MainRecruit").is_empty());
