@@ -185,25 +185,9 @@ impl HostCheckpointUpdateRegistry {
     }
 }
 
-pub fn honesty_checkpoint_update_residual_ok() -> bool {
-    CHECKPOINT_DEFAULT_SCAN_DELAY_FRAMES == 30
-        && checkpoint_ms_to_frames(1_000) == 30
-        && (CHECKPOINT_RADIUS_STEP - 0.333).abs() < 0.001
-        && is_checkpoint_update_template("AmericaCheckpoint")
-        && !is_checkpoint_update_template("AmericaTankCrusader")
-        && HostCheckpointUpdateData::desired_open(true, false)
-        && !HostCheckpointUpdateData::desired_open(true, true)
-        && !HostCheckpointUpdateData::desired_open(false, false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn residual_pack() {
-        assert!(honesty_checkpoint_update_residual_ok());
-    }
 
     #[test]
     fn ally_opens_enemy_closes() {

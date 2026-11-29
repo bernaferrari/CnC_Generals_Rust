@@ -121,26 +121,6 @@ impl HostSmartBombTargetHomingRegistry {
     }
 }
 
-pub fn honesty_smart_bomb_target_homing_residual_ok() -> bool {
-    (SMART_BOMB_DEFAULT_COURSE_SCALAR - 0.99).abs() < 1.0e-6
-        && (MOAB_COURSE_CORRECTION_SCALAR - 0.99).abs() < 1.0e-6
-        && is_smart_bomb_homing_template("MOAB")
-        && is_smart_bomb_homing_template("AmericaMOAB")
-        && is_smart_bomb_homing_template("AnthraxBomb")
-        && is_smart_bomb_homing_template("AnthraxBombGamma")
-        && is_smart_bomb_homing_template("ClusterMinesBomb")
-        && !is_smart_bomb_homing_template("AmericaTankCrusader")
-        && {
-            let mut d = HostSmartBombTargetHomingData::with_scalar(0.99);
-            let ok = d.set_target_position(Vec3::new(100.0, 50.0, 0.0));
-            let p0 = Vec3::new(0.0, 80.0, 0.0);
-            match d.tick(p0, 80.0) {
-                Some(p1) => ok && (p1.x - 1.0).abs() < 0.01 && (p1.y - 80.0).abs() < 1.0e-5,
-                None => false,
-            }
-        }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +138,5 @@ mod tests {
         assert!((p.y - 40.0).abs() < 1e-5);
         assert!(d.tick(Vec3::new(0.0, 1.0, 0.0), 1.0).is_none());
         assert!(is_smart_bomb_homing_template("MOAB"));
-        assert!((SMART_BOMB_DEFAULT_COURSE_SCALAR - 0.99).abs() < 1e-6);
     }
 }

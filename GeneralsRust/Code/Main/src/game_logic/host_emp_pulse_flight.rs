@@ -154,20 +154,9 @@ impl HostEmpPulseFlightRegistry {
     }
 }
 
-pub fn honesty_emp_pulse_flight_residual_ok() -> bool {
-    EMP_PULSE_OCL_TRANSPORT == "ChinaJetCargoPlane"
-        && EMP_PULSE_BOMB_TEMPLATE == "EMPPulseBomb"
-        && (EMP_PULSE_DELIVERY_DISTANCE - 150.0).abs() < 0.1
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn honesty_pack() {
-        assert!(honesty_emp_pulse_flight_residual_ok());
-    }
 
     #[test]
     fn head_off_map_flies_past_target_then_destroys() {

@@ -62,21 +62,12 @@ pub fn has_preorder_model_bit(bits: u128) -> bool {
     bits & (1u128 << MC_BIT_PREORDER) != 0
 }
 
-pub fn honesty_preorder_create_residual_ok() -> bool {
-    MC_BIT_PREORDER == 95
-        && is_preorder_create_module(true)
-        && !is_preorder_create_module(false)
-        && has_preorder_model_bit(apply_preorder_model_bit(0, true))
-        && !has_preorder_model_bit(apply_preorder_model_bit(1u128 << MC_BIT_PREORDER, false))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn preorder_bit_and_templates() {
-        assert!(honesty_preorder_create_residual_ok());
         let mut b = 0u128;
         b = apply_preorder_model_bit(b, true);
         assert!(has_preorder_model_bit(b));

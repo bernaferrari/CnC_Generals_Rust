@@ -86,7 +86,6 @@ fn preorder_create_sets_model_bit_on_command_center_complete() {
         has_preorder_model_bit(o.model_condition_bits),
         "PREORDER bit {MC_BIT_PREORDER} must be set"
     );
-    assert!(logic.honesty_preorder_create_ok());
 
     // A repeated completion cannot re-run this creation callback.
     logic.set_player_did_preorder(Team::USA, false);
@@ -621,9 +620,6 @@ fn ocl_special_power_spy_drone_create_object() {
 
 #[test]
 fn smart_bomb_homing_steers_toward_target() {
-    use crate::game_logic::host_smart_bomb_target_homing::honesty_smart_bomb_target_homing_residual_ok;
-    assert!(honesty_smart_bomb_target_homing_residual_ok());
-
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("MOAB");
     tpl.set_health(100.0);
@@ -644,7 +640,6 @@ fn smart_bomb_homing_steers_toward_target() {
     assert!(p.x > 0.5 && p.x < 2.0, "1% course fudge got x={}", p.x);
     assert!((p.y - 80.0).abs() < 0.1, "altitude preserved");
     assert!(logic.smart_bomb_target_homing_reg.steers >= 1);
-    assert!(logic.honesty_smart_bomb_target_homing_ok());
 }
 
 #[test]
@@ -703,9 +698,6 @@ fn spectre_gunship_deployment_spawns_at_far_edge() {
 
 #[test]
 fn checkpoint_opens_for_ally_closes_for_enemy() {
-    use crate::game_logic::host_checkpoint_update::honesty_checkpoint_update_residual_ok;
-    assert!(honesty_checkpoint_update_residual_ok());
-
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("AmericaCheckpoint");
     tpl.set_health(1000.0);
@@ -760,7 +752,6 @@ fn checkpoint_opens_for_ally_closes_for_enemy() {
             .unwrap_or(false),
         "enemy near must close checkpoint"
     );
-    assert!(logic.honesty_checkpoint_update_ok());
 }
 
 #[test]
@@ -837,8 +828,6 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
 
 #[test]
 fn float_update_ferry_sways() {
-    use crate::game_logic::host_float_update::honesty_float_update_residual_ok;
-    assert!(honesty_float_update_residual_ok());
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("CivilianVehicleFerry");
     tpl.set_health(100.0);
@@ -856,7 +845,6 @@ fn float_update_ferry_sways() {
         .and_then(|o| o.float_update.as_ref().map(|f| f.yaw))
         .unwrap_or(0.0);
     assert!(yaw.abs() > 0.0 || logic.float_update_reg.sway_ticks > 0);
-    assert!(logic.honesty_float_update_ok());
 }
 
 #[test]

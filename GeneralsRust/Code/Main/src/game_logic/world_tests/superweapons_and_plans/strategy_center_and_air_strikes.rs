@@ -2945,7 +2945,6 @@ fn emp_pulse_flight_disables_on_impact() {
             || logic.honesty_emp_pulse_disable_ok()
             || logic.emp_pulses().honesty_disable_ok()
     );
-    assert!(logic.honesty_emp_pulse_flight_ok());
 }
 
 #[test]

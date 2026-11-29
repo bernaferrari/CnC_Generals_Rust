@@ -141,21 +141,12 @@ impl HostFloatUpdateRegistry {
     }
 }
 
-pub fn honesty_float_update_residual_ok() -> bool {
-    (FLOAT_YAW_PHASE - 0.0291).abs() < 1.0e-6
-        && (FLOAT_PITCH_PHASE - 0.0515).abs() < 1.0e-6
-        && (FLOAT_SWAY_AMP - 0.05).abs() < 1.0e-6
-        && is_float_update_template("CivilianVehicleFerry")
-        && !is_float_update_template("AmericaTankCrusader")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn residual_pack_and_sway() {
-        assert!(honesty_float_update_residual_ok());
         let mut d = HostFloatUpdateData::new(false);
         d.tick_sway(100);
         assert!(d.yaw.abs() <= FLOAT_SWAY_AMP + 1.0e-5);

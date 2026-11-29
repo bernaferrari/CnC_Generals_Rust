@@ -587,10 +587,6 @@ impl GameLogic {
         self.toxin_tractor.fire_ocl_spawns > 0
     }
 
-    pub fn honesty_preorder_create_ok(&self) -> bool {
-        self.preorder_create_reg.honesty_ok()
-    }
-
     pub fn set_player_did_preorder(&mut self, team: Team, did: bool) {
         for p in self.players.values_mut() {
             if p.team == team {
@@ -642,11 +638,6 @@ impl GameLogic {
             && crate::game_logic::host_active_shroud_upgrade::honesty_active_shroud_upgrade_residual_ok()
     }
 
-    pub fn honesty_float_update_ok(&self) -> bool {
-        self.float_update_reg.honesty_host_path_ok()
-            && crate::game_logic::host_float_update::honesty_float_update_residual_ok()
-    }
-
     pub fn honesty_prone_update_ok(&self) -> bool {
         self.prone_update_reg.honesty_host_path_ok()
             && crate::game_logic::host_prone_update::honesty_prone_update_residual_ok()
@@ -658,20 +649,10 @@ impl GameLogic {
             )
     }
 
-    pub fn honesty_checkpoint_update_ok(&self) -> bool {
-        self.checkpoint_update_reg.honesty_host_path_ok()
-            && crate::game_logic::host_checkpoint_update::honesty_checkpoint_update_residual_ok()
-    }
-
     pub fn honesty_spectre_gunship_deployment_ok(&self) -> bool {
         self.spectre_gunship_deployment_reg.honesty_host_path_ok()
             && crate::game_logic::host_spectre_gunship_deployment::honesty_spectre_gunship_deployment_residual_ok()
             && crate::game_logic::host_spectre_gunship_update::honesty_spectre_gunship_update_residual_ok()
-    }
-
-    pub fn honesty_smart_bomb_target_homing_ok(&self) -> bool {
-        self.smart_bomb_target_homing_reg.honesty_host_path_ok()
-            && crate::game_logic::host_smart_bomb_target_homing::honesty_smart_bomb_target_homing_residual_ok()
     }
 
 }

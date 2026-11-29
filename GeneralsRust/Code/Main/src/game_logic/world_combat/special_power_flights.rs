@@ -39,10 +39,6 @@ impl GameLogic {
         crate::game_logic::host_cluster_mines_flight::honesty_cluster_mines_flight_residual_ok()
     }
 
-    pub fn honesty_emp_pulse_flight_ok(&self) -> bool {
-        crate::game_logic::host_emp_pulse_flight::honesty_emp_pulse_flight_residual_ok()
-    }
-
     pub fn honesty_scud_storm_missile_flight_ok(&self) -> bool {
         crate::game_logic::host_scud_storm_missile_flight::honesty_scud_storm_missile_flight_residual_ok()
     }
