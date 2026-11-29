@@ -771,6 +771,83 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_turret_aim_record() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "TurretArchive".to_string(),
+        ThingTemplate::new("TurretArchive"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let turret = source
+        .create_object("TurretArchive", Team::USA, Vec3::ZERO)
+        .unwrap();
+    {
+        let object = source.host_object_mut(turret).unwrap();
+        object.turret_ai.turret_enabled = true;
+        object.turret_ai.turret_angle_deg = 45.0;
+        object.turret_ai.turret_pitch_deg = 8.0;
+        object.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
+        object.turret_ai.turret_target_id = Some(crate::game_logic::ObjectId(9));
+        object.turret_ai.turret_holding = true;
+        object.turret_ai.turret_hold_until_frame = 240;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .turret_aim
+        .clone()
+        .expect("typed TRAI continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::TurretAims(rows) = &typed.payload
+    else {
+        panic!("typed TRAI payload expected");
+    };
+    assert_eq!(rows[0].object_id, turret);
+    assert_eq!(rows[0].turret_angle_deg_bits, 45.0f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.turret_aim.as_ref(),
+        Some(&typed),
+        "typed TRAI state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"TRAI"),
+        "schema-75 lifecycle tail must not contain a legacy TRAI frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed TRAI decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let object = restored.host_object(turret).unwrap();
+    assert_eq!(object.turret_ai.turret_angle_deg, 45.0);
+    assert_eq!(object.turret_ai.turret_pitch_deg, 8.0);
+    assert_eq!(
+        object.turret_ai.turret_substate,
+        crate::game_logic::object::TurretSubState::Aim
+    );
+    assert_eq!(
+        object.turret_ai.turret_target_id,
+        Some(crate::game_logic::ObjectId(9))
+    );
+    assert!(object.turret_ai.turret_holding);
+    assert_eq!(object.turret_ai.turret_hold_until_frame, 240);
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();

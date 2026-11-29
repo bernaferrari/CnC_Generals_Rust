@@ -84,8 +84,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// into typed rows.
 /// Version74 decodes PDRP production-door and SDEN stealth-detector record
 /// payloads into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 74;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 74;
+/// Version75 decodes TRAI turret-aim record payloads into typed rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 75;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 75;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
