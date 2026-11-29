@@ -26,7 +26,7 @@ pub fn register_fx_list_manager_on(
 /// may capture narrow world-owned ports, but it never resolves them per call.
 pub fn register_fx_list_manager_for_active_world(
     make_manager: impl FnOnce(
-        &crate::system::engine_stores::WorldServices,
+        &Arc<crate::system::engine_stores::WorldServices>,
     ) -> Arc<dyn FXListManagerInterface>,
 ) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {

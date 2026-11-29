@@ -9,6 +9,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use gamelogic::object::draw::{DrawModule, TracerDrawInterface};
+use gamelogic::system::engine_stores::WorldServices;
 use generals_presentation::draw::TracerVisualInput;
 use glam::{Mat4, Vec3, Vec4};
 
@@ -326,6 +327,119 @@ fn rgb_from_fx_color(color: [f32; 3]) -> generals_presentation::draw::RGBColor {
         (color[1] * 255.0).round().clamp(0.0, 255.0) as u8,
         (color[2] * 255.0).round().clamp(0.0, 255.0) as u8,
     )
+}
+
+/// Receiving-world form of [`spawn_tracer_drawable_like_cpp`]. Template
+/// lookup, drawable creation, module input, and expiration all use `stores`;
+/// no active-world client or ThingFactory is consulted.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_tracer_drawable_like_cpp_in_world(
+    stores: &std::sync::Arc<WorldServices>,
+    tracer_name: &str,
+    primary: [f32; 3],
+    secondary: [f32; 3],
+    speed: f32,
+    length: f32,
+    width: f32,
+    color: [f32; 3],
+    decay_at: f32,
+    current_frame: u32,
+) -> Option<TracerDrawableSpawn> {
+    let _ = game_engine::common::thing::thing_factory::ensure_system_ini_drawable_only_templates_in(
+        stores.common(),
+    );
+    let fx = create_tracer_fx(
+        tracer_name,
+        primary,
+        secondary,
+        speed,
+        length,
+        width,
+        color,
+        decay_at,
+        current_frame,
+    )?;
+    let expire = fx.expire_frame;
+    let rgb = rgb_from_fx_color(color);
+    let tracer_input = TracerVisualInput::new(speed, length, width, rgb, 1.0, expire);
+    let xform = build_tracer_transform(primary, fx.dir);
+
+    let mut used_thing_factory = false;
+    let mut tracer_parms_applied = false;
+    let mut drawable_id = None;
+
+    if let Some(template) = gamelogic::helpers::TheThingFactory::find_template_in(
+        stores.common(),
+        tracer_name,
+    ) {
+        let id = gamelogic::helpers::TheGameClient::create_drawable_in(stores, template.as_ref());
+        if id != 0 {
+            used_thing_factory = true;
+            drawable_id = Some(id);
+            if let Some(arc) = gamelogic::helpers::TheGameClient::get_drawable_arc_in(stores, id) {
+                if let Ok(mut drawable) = arc.write() {
+                    drawable.set_transform(xform);
+                    let applied = drawable.apply_tracer_input(&tracer_input);
+                    tracer_parms_applied = applied > 0;
+                }
+            }
+            gamelogic::helpers::TheGameClient::set_drawable_expiration_date_in(stores, id, expire);
+        }
+    }
+
+    if !tracer_parms_applied {
+        let mut draw = gamelogic::object::draw::W3DTracerDraw::new(
+            gamelogic::object::draw::W3DTracerDrawModuleData::new(),
+        );
+        draw.set_tracer_input(&tracer_input);
+        draw.do_draw_module(
+            &xform,
+            &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),
+        );
+        tracer_parms_applied = true;
+        let start = draw.line_start();
+        let end = draw.line_end();
+        let pushed_id = with_tracer_drawables(|store| {
+            let id = store.next_id;
+            store.next_id = store.next_id.wrapping_add(1).max(1);
+            store.drawables.push(LiveTracerDrawable {
+                id,
+                tracer_name: tracer_name.to_string(),
+                line_start: [start.x, start.y, start.z],
+                line_end: [end.x, end.y, end.z],
+                opacity: draw.opacity(),
+                length: draw.length(),
+                speed: draw.speed_in_dist_per_frame(),
+                expire_frame: expire,
+            });
+            id
+        });
+        drawable_id = Some(pushed_id);
+    } else if used_thing_factory {
+        with_tracer_drawables(|store| {
+            store.drawables.push(LiveTracerDrawable {
+                id: drawable_id.unwrap_or(0),
+                tracer_name: tracer_name.to_string(),
+                line_start: primary,
+                line_end: [
+                    primary[0] + fx.dir[0] * length,
+                    primary[1] + fx.dir[1] * length,
+                    primary[2] + fx.dir[2] * length,
+                ],
+                opacity: 1.0,
+                length,
+                speed,
+                expire_frame: expire,
+            });
+        });
+    }
+
+    Some(TracerDrawableSpawn {
+        fx,
+        drawable_id,
+        used_thing_factory,
+        tracer_parms_applied,
+    })
 }
 
 /// C++ `TracerFXNugget::doFXPos` after probability:
@@ -798,6 +912,40 @@ mod tests {
         );
         assert_eq!(live_tracer_drawables().len(), 1);
         clear_tracer_fx();
+    }
+
+    #[test]
+    fn spawn_tracer_drawable_in_world_binds_template_drawable_to_receiving_world() {
+        crate::test_support::ensure_ambient_host();
+        let receiving = std::sync::Arc::new(
+            WorldServices::new_for_world(),
+        );
+        let peer = std::sync::Arc::new(
+            WorldServices::new_for_world(),
+        );
+        let spawned = spawn_tracer_drawable_like_cpp_in_world(
+            &receiving,
+            "GenericTracer",
+            [0.0, 0.0, 0.0],
+            [20.0, 0.0, 0.0],
+            5.0,
+            4.0,
+            1.0,
+            [1.0, 1.0, 1.0],
+            1.0,
+            0,
+        )
+        .expect("receiving world tracer spawn");
+        let id = spawned.drawable_id.expect("template drawable id");
+        assert!(spawned.used_thing_factory);
+        assert!(
+            gamelogic::helpers::TheGameClient::get_drawable_arc_in(&receiving, id).is_some(),
+            "template drawable must be admitted to the receiving world"
+        );
+        assert!(
+            gamelogic::helpers::TheGameClient::get_drawable_arc_in(&peer, id).is_none(),
+            "the same id must not appear in an uninvolved world"
+        );
     }
 
     #[test]

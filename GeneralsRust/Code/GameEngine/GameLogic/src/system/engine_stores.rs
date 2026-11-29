@@ -337,7 +337,7 @@ impl WorldServices {
     }
     /// C++ `TheGameLogic->getFrame()` of this world: the frame of an update in
     /// flight on it, else its own GameLogic's frame (0 before one is bound).
-    pub(crate) fn logic_frame(&self) -> u32 {
+    pub fn logic_frame(&self) -> u32 {
         let plus = self
             .session_flags
             .in_update_frame_plus_one

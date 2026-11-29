@@ -4,6 +4,7 @@
 //! - `GameClient/RayEffect.cpp` / `RayEffect.h` (`MAX_RAY_EFFECTS = 128`)
 //! - `W3DGameClient::createRayEffectByTemplate` midpoint drawable + addRayEffect
 
+use gamelogic::system::engine_stores::WorldServices;
 use generals_presentation::draw::RayEffectTemplateVisuals;
 use glam::Vec3;
 
@@ -186,6 +187,80 @@ pub fn create_ray_effect_by_template(
     };
     store.slots[idx] = Some(entry.clone());
     Some(entry)
+    })
+}
+
+/// Receiving-world form of [`create_ray_effect_by_template`]. Template
+/// visuals, midpoint drawable creation, and capacity rollback all use `stores`.
+pub fn create_ray_effect_by_template_in_world(
+    stores: &std::sync::Arc<WorldServices>,
+    start: [f32; 3],
+    end: [f32; 3],
+    template_name: &str,
+) -> Option<LiveRayEffect> {
+    if template_name.is_empty() {
+        return None;
+    }
+    let midpoint = ray_effect_midpoint(start, end);
+    let start_c = generals_game_domain::primitives::Coord3D::new(start[0], start[1], start[2]);
+    let end_c = generals_game_domain::primitives::Coord3D::new(end[0], end[1], end[2]);
+    let visuals = gamelogic::helpers::TheGameClient::ray_effect_template_visuals_in(
+        stores,
+        template_name,
+    );
+    let template_drawable_id = gamelogic::helpers::TheGameClient::create_ray_effect_drawable_in(
+        stores,
+        template_name,
+        &start_c,
+        &end_c,
+    );
+    with_ray_store(|store| {
+        let Some(idx) = store.free_index() else {
+            if let Some(id) = template_drawable_id {
+                gamelogic::helpers::TheGameClient::destroy_drawable_in(stores, id);
+            }
+            return None;
+        };
+        let drawable_id = template_drawable_id.unwrap_or_else(|| {
+            let id = store.next_id;
+            store.next_id = store.next_id.wrapping_add(1).max(1);
+            id
+        });
+        if template_drawable_id.is_some() {
+            store.next_id = store.next_id.max(drawable_id.saturating_add(1));
+        }
+        let now = store.frame;
+        let (max_intensity, fade) = fx_list_ray_lifetime_frames(visuals.as_ref());
+        let fade_start_frame = now.saturating_add(max_intensity);
+        let expire_frame = fade_start_frame.saturating_add(fade.max(1));
+        let (outer_beam_width, color, texture_name) = match &visuals {
+            Some(v) => {
+                let color = if v.color[0] + v.color[1] + v.color[2] <= 0.001 {
+                    DEFAULT_RAY_COLOR
+                } else {
+                    v.color
+                };
+                (v.outer_beam_width, color, v.texture_name.clone())
+            }
+            None => (DEFAULT_RAY_WIDTH, DEFAULT_RAY_COLOR, String::new()),
+        };
+        let entry = LiveRayEffect {
+            drawable_id,
+            template_name: template_name.to_string(),
+            start,
+            end,
+            midpoint,
+            width_scalar: 1.0,
+            created_frame: now,
+            fade_start_frame,
+            expire_frame,
+            outer_beam_width,
+            color,
+            texture_name,
+            from_template_drawable: template_drawable_id.is_some(),
+        };
+        store.slots[idx] = Some(entry.clone());
+        Some(entry)
     })
 }
 
