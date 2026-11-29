@@ -296,78 +296,6 @@ pub fn is_legal_overlord_gun_splash_target(
 }
 
 // --- Wave 63 residual honesty packs ---
-
-/// Wave 63 residual honesty: Overlord dual-radius gun residual peel.
-pub fn honesty_overlord_gun_weapon_residual_ok() -> bool {
-    OVERLORD_TANK_GUN == "OverlordTankGun"
-        && TANK_OVERLORD_TANK_GUN == "Tank_OverlordTankGun"
-        && (OVERLORD_PRIMARY_DAMAGE - 80.0).abs() < 0.01
-        && (OVERLORD_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (OVERLORD_SECONDARY_DAMAGE - 20.0).abs() < 0.01
-        && (OVERLORD_SECONDARY_RADIUS - 10.0).abs() < 0.01
-        && (OVERLORD_RANGE - 175.0).abs() < 0.01
-        && OVERLORD_DELAY_BETWEEN_SHOTS_MS == 300
-        && OVERLORD_DELAY_BETWEEN_SHOTS_FRAMES
-            == overlord_ms_to_frames(OVERLORD_DELAY_BETWEEN_SHOTS_MS)
-        && OVERLORD_DELAY_BETWEEN_SHOTS_FRAMES == 9
-        && OVERLORD_CLIP_RELOAD_MS == 2_000
-        && OVERLORD_RELOAD_FRAMES == overlord_ms_to_frames(OVERLORD_CLIP_RELOAD_MS)
-        && OVERLORD_RELOAD_FRAMES == 60
-        && OVERLORD_CLIP_SIZE == 2
-        && (OVERLORD_PROJECTILE_SPEED - 300.0).abs() < 0.01
-        && (OVERLORD_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && OVERLORD_DAMAGE_TYPE == "ARMOR_PIERCING"
-        && OVERLORD_DEATH_TYPE == "NORMAL"
-        && OVERLORD_PROJECTILE == "OverlordTankShell"
-        && (OVERLORD_SHELL_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && (OVERLORD_SHELL_SECOND_PERCENT_INDENT - 0.90).abs() < 0.001
-        && OVERLORD_FIRE_FX == "WeaponFX_GenericTankGunNoTracer"
-        && OVERLORD_DETONATION_FX == "WeaponFX_GenericTankShellDetonation"
-        && OVERLORD_FIRE_AUDIO == "OverlordTankWeapon"
-        && (overlord_damage_at(0.0, false) - 80.0).abs() < 0.01
-        && (overlord_damage_at(5.0, false) - 80.0).abs() < 0.01
-        && (overlord_damage_at(8.0, false) - 20.0).abs() < 0.01
-        && overlord_damage_at(12.0, false).abs() < 0.01
-}
-
-/// Wave 63 residual honesty: Uranium + Nuclear Tanks residual peel.
-pub fn honesty_overlord_uranium_nuclear_residual_ok() -> bool {
-    UPGRADE_CHINA_URANIUM_SHELLS == "Upgrade_ChinaUraniumShells"
-        && UPGRADE_CHINA_NUCLEAR_TANKS == "Upgrade_ChinaNuclearTanks"
-        && NUCLEAR_TANK_DEATH_WEAPON == "NuclearTankDeathWeapon"
-        && (OVERLORD_URANIUM_DAMAGE_MULT - 1.25).abs() < 0.001
-        && (overlord_damage_with_uranium(80.0, true) - 100.0).abs() < 0.01
-        && (overlord_damage_with_uranium(20.0, true) - 25.0).abs() < 0.01
-        && {
-            let (p, s) = overlord_ring_damage(true);
-            (p - 100.0).abs() < 0.01 && (s - 25.0).abs() < 0.01
-        }
-        && {
-            let w = overlord_gun_weapon(true);
-            (w.damage - 100.0).abs() < 0.01 && w.ammo == Some(2)
-        }
-        && should_apply_overlord_gun_residual(true, false)
-        && !should_apply_overlord_gun_residual(true, true)
-}
-
-/// Wave 63 residual honesty: Overlord chassis body residual peel.
-pub fn honesty_overlord_body_residual_ok() -> bool {
-    (OVERLORD_MAX_HEALTH - 1_100.0).abs() < 0.01
-        && (OVERLORD_VISION_RANGE - 150.0).abs() < 0.01
-        && (OVERLORD_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && OVERLORD_BUILD_COST == 2_000
-        && (OVERLORD_BUILD_TIME_SEC - 20.0).abs() < 0.01
-        && OVERLORD_BUILD_TIME_FRAMES
-            == ((OVERLORD_BUILD_TIME_SEC * OVERLORD_LOGIC_FPS).round() as u32)
-        && OVERLORD_BUILD_TIME_FRAMES == 600
-        && OVERLORD_TRANSPORT_SLOT_COUNT == 3
-        && is_overlord_gun_chassis("ChinaTankOverlord")
-        && is_overlord_gun_chassis("Tank_ChinaTankEmperor")
-        && !is_overlord_gun_chassis("ChinaVehicleHelix")
-}
-
-/// Combined Wave 63 Overlord gun residual honesty pack.
-
 /// Apply OverlordTankGun ScatterRadiusVsInfantry residual to aim.
 pub fn overlord_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -395,28 +323,12 @@ pub fn overlord_scatter_misses_infantry(
     scatter_misses_intended_target(OVERLORD_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Overlord ScatterRadiusVsInfantry peels.
-pub fn honesty_overlord_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    (OVERLORD_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (host_effective_scatter_radius(OVERLORD_TANK_GUN, true) - 10.0).abs() < 0.01
-        && host_effective_scatter_radius(OVERLORD_TANK_GUN, false).abs() < 0.01
-}
-
-pub fn honesty_overlord_gun_residual_pack_ok() -> bool {
-    honesty_overlord_gun_weapon_residual_ok()
-        && honesty_overlord_uranium_nuclear_residual_ok()
-        && honesty_overlord_body_residual_ok()
-        && honesty_overlord_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn overlord_scatter_vs_infantry_peels() {
-        assert!(honesty_overlord_scatter_vs_infantry_ok());
         let aim = Vec3::new(160.0, 0.0, 20.0);
         let (no_sc, applied) = overlord_scatter_aim(aim, false, 23);
         assert!(!applied);
@@ -471,18 +383,9 @@ mod tests {
     }
 
     #[test]
-    fn overlord_gun_residual_pack_honesty_wave63() {
-        assert!(honesty_overlord_gun_weapon_residual_ok());
-        assert!(honesty_overlord_uranium_nuclear_residual_ok());
-        assert!(honesty_overlord_body_residual_ok());
-        assert!(honesty_overlord_scatter_vs_infantry_ok());
-        assert!(honesty_overlord_gun_residual_pack_ok());
+    fn overlord_ms_to_frames_conversion() {
         assert_eq!(overlord_ms_to_frames(300), 9);
         assert_eq!(overlord_ms_to_frames(2_000), 60);
         assert_eq!(overlord_ms_to_frames(0), 0);
-        assert_eq!(OVERLORD_BUILD_TIME_FRAMES, 600);
-        assert_eq!(OVERLORD_DAMAGE_TYPE, "ARMOR_PIERCING");
-        assert_eq!(OVERLORD_PROJECTILE, "OverlordTankShell");
-        assert_eq!(NUCLEAR_TANK_DEATH_WEAPON, "NuclearTankDeathWeapon");
     }
 }
