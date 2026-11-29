@@ -308,6 +308,9 @@ impl GameClient {
     }
 
     fn update_audio(&mut self) -> GameClientResult<()> {
+        // C++ AudioManager::update samples TheTacticalView inside the audio
+        // tick. Refresh the exact-world frozen inputs at that same boundary.
+        self.publish_observer_audio_view_state();
         if let Some(ref audio) = self.subsystem_manager.audio {
             audio.lock().unwrap_or_else(|e| e.into_inner()).update()?;
         }

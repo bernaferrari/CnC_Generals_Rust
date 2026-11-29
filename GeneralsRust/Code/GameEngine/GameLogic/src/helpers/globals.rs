@@ -135,15 +135,24 @@ fn observer_audio_locality_hooks() -> Option<Arc<dyn ObserverAudioLocalityHooks>
         .clone()
 }
 
-pub fn register_observer_audio_view_hooks(hooks: Arc<dyn ObserverAudioViewHooks>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
+/// Install observer tactical-view hooks into exactly the receiving world.
+pub fn register_observer_audio_view_hooks_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hooks: Arc<dyn ObserverAudioViewHooks>,
+) -> bool {
     *services
         .observer_audio_view_hooks()
         .lock()
         .unwrap_or_else(|p| p.into_inner()) = Some(hooks);
     true
+}
+
+/// Ownerless compatibility registration through the currently published world.
+pub fn register_observer_audio_view_hooks(hooks: Arc<dyn ObserverAudioViewHooks>) -> bool {
+    let Some(services) = crate::system::engine_stores::try_active_services() else {
+        return false;
+    };
+    register_observer_audio_view_hooks_in(&services, hooks)
 }
 
 use game_engine::common::system::scene_submission::{
