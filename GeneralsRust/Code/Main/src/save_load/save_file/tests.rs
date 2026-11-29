@@ -922,6 +922,70 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
+    let mut source = GameLogic::new();
+    source.angry_mobs.sync_mobs(
+        &[(ObjectId(7), Team::GLA, Vec3::new(40.0, 0.0, 12.0), 1)],
+        30,
+    );
+    {
+        let mob = &mut source.angry_mobs.active_mobs_mut()[0];
+        mob.next_tick_frame = 42;
+        mob.total_damage_applied = 17.0;
+        mob.damage_applications = 2;
+    }
+    source.angry_mobs.members_spawned = 5;
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .angry_mob
+        .clone()
+        .expect("typed AMOB continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::AngryMobs(payload) = &typed.payload
+    else {
+        panic!("typed AMOB payload expected");
+    };
+    assert_eq!(payload.active.len(), 1);
+    assert_eq!(payload.active[0].position_bits[0], 40.0f32.to_bits());
+    assert_eq!(
+        payload.active[0].total_damage_applied_bits,
+        17.0f32.to_bits()
+    );
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.angry_mob.as_ref(),
+        Some(&typed),
+        "typed AMOB state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"AMOB"),
+        "schema-78 lifecycle tail must not contain a legacy AMOB frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed AMOB decode"
+    );
+
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    assert_eq!(restored.angry_mobs.active_count(), 1);
+    let mob = &restored.angry_mobs.active_mobs()[0];
+    assert_eq!(mob.object_id, ObjectId(7));
+    assert_eq!(mob.next_tick_frame, 42);
+    assert_eq!(mob.total_damage_applied.to_bits(), 17.0f32.to_bits());
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
     let mut source = GameLogic::new();
     source.inferno_fire_zones.spawn_zone(

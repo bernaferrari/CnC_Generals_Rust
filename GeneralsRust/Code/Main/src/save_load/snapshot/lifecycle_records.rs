@@ -9,11 +9,13 @@
 //! warehouse-crippling and CLHA cleanup-hazard rows; schema 73 adds PPRD
 //! power-plant rod rows and RHBH rebuild-hole rows; schema 75 adds TRAI
 //! turret-aim and STLG stealth-grant rows; schema 76 adds INFR inferno-fire
-//! rows; schema 77 adds GPSG GPS-scrambler rows. Tags, positional
+//! rows; schema 77 adds GPSG GPS-scrambler rows; schema 78 adds AMOB
+//! angry-mob rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
 
+use super::angry_mob_persist::AngryMobRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
@@ -57,6 +59,8 @@ use std::ops::Range;
 /// `StealthGrants` decodes stealth-grant rows. Schema-76 `InfernoFires`
 /// decodes the Inferno fire-zone registry, with exact IEEE bits. Schema-77
 /// `GpsScramblers` decodes the GPS-scrambler registry, with exact IEEE bits.
+/// Schema-78 `AngryMobs` decodes the Angry Mob combat-cadence registry, with
+/// exact IEEE bits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -107,6 +111,9 @@ pub enum LifecycleRecordPayload {
     /// Schema-77 typed GPS-scrambler registry state; locations/radii retain exact
     /// IEEE bits.
     GpsScramblers(GpsScramblerRecordSnapshot),
+    /// Schema-78 typed Angry Mob registry state; positions/damage totals retain
+    /// exact IEEE bits.
+    AngryMobs(AngryMobRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -254,6 +261,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn angry_mobs(version: u32, payload: AngryMobRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::AngryMobs(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -276,7 +290,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::TurretAims(_)
             | LifecycleRecordPayload::StealthGrants(_)
             | LifecycleRecordPayload::InfernoFires(_)
-            | LifecycleRecordPayload::GpsScramblers(_) => None,
+            | LifecycleRecordPayload::GpsScramblers(_)
+            | LifecycleRecordPayload::AngryMobs(_) => None,
         }
     }
 
@@ -300,7 +315,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::TurretAims(_)
             | LifecycleRecordPayload::StealthGrants(_)
             | LifecycleRecordPayload::InfernoFires(_)
-            | LifecycleRecordPayload::GpsScramblers(_) => None,
+            | LifecycleRecordPayload::GpsScramblers(_)
+            | LifecycleRecordPayload::AngryMobs(_) => None,
         }
     }
 
@@ -489,6 +505,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::GpsScramblers(record) => {
                 let payload = super::gps_scrambler_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::AngryMobs(record) => {
+                let payload = super::angry_mob_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -945,6 +971,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::gps_scrambler_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"AMOB" {
+                    LifecycleRecordSnapshot::angry_mobs(
+                        record.version(),
+                        super::angry_mob_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1262,6 +1293,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::StealthGrants(_)
             | LifecycleRecordPayload::InfernoFires(_)
             | LifecycleRecordPayload::GpsScramblers(_)
+            | LifecycleRecordPayload::AngryMobs(_)
     )
 }
 
@@ -1422,6 +1454,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::gps_scrambler_persist::validate_typed_payload,
         );
     }
+    if &tag == b"AMOB" {
+        return validate_promoted(
+            tag,
+            record,
+            "angry-mob",
+            |payload| match payload {
+                LifecycleRecordPayload::AngryMobs(record) => Some(record),
+                _ => None,
+            },
+            super::angry_mob_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1516,7 +1560,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::TurretAims(_)
             | LifecycleRecordPayload::StealthGrants(_)
             | LifecycleRecordPayload::InfernoFires(_)
-            | LifecycleRecordPayload::GpsScramblers(_),
+            | LifecycleRecordPayload::GpsScramblers(_)
+            | LifecycleRecordPayload::AngryMobs(_),
             _,
         ) => {
             unreachable!("handled above")
