@@ -76,10 +76,14 @@ impl InGameUI {
         }
 
         let owner = controller;
-        self.radius_cursor_templates[index].create_radius_decal(
+        let player_status_port = ui.state.logic_world().map(|world| {
+            gamelogic::helpers::ClientVisualHandle::new(world).player_status_port()
+        });
+        self.radius_cursor_templates[index].create_radius_decal_with_port(
             &Self::radius_decal_pos(position),
             resolved_radius,
             Some(owner),
+            player_status_port.as_ref(),
             &mut self.cur_radius_decal,
         );
 
