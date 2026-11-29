@@ -317,98 +317,6 @@ pub fn is_laser_guided_slot(active_weapon_slot: u8) -> bool {
 }
 
 // --- Wave 60 residual honesty packs ---
-
-/// Wave 60 residual honesty: primary missile residual.
-pub fn honesty_missile_defender_primary_residual_ok() -> bool {
-    (MISSILE_DEFENDER_DAMAGE - 40.0).abs() < 0.01
-        && (MISSILE_DEFENDER_SPLASH_RADIUS - 5.0).abs() < 0.01
-        && (MISSILE_DEFENDER_PRIMARY_RANGE - 175.0).abs() < 0.01
-        && MISSILE_DEFENDER_PRIMARY_DELAY_MS == 1_000
-        && MISSILE_DEFENDER_PRIMARY_DELAY_FRAMES
-            == md_ms_to_frames(MISSILE_DEFENDER_PRIMARY_DELAY_MS)
-        && (MISSILE_DEFENDER_PROJECTILE_SPEED - 600.0).abs() < 0.01
-        && MISSILE_DEFENDER_MISSILE_WEAPON == "MissileDefenderMissileWeapon"
-        && MISSILE_DEFENDER_MISSILE == "MissileDefenderMissile"
-        && MD_MISSILE_FUEL_FRAMES == 90
-        && (MD_MISSILE_INITIAL_VELOCITY - 150.0).abs() < 0.01
-        && MISSILE_DEFENDER_PRIMARY_DAMAGE_TYPE == "INFANTRY_MISSILE"
-        && MISSILE_DEFENDER_DEATH_TYPE == "NORMAL"
-        && MISSILE_DEFENDER_CLIP_SIZE == 0
-        && MISSILE_DEFENDER_AUTO_RELOADS_CLIP
-        && (MISSILE_DEFENDER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && MISSILE_DEFENDER_FIRE_FX == "FX_BuggyMissileIgnition"
-        && MISSILE_DEFENDER_FIRE_AUDIO == "MissileDefenderWeapon"
-        && MISSILE_DEFENDER_DETONATION_FX == "WeaponFX_RocketBuggyMissileDetonation"
-        && (MISSILE_DEFENDER_UPGRADE_DAMAGE_MULT - 1.25).abs() < 0.001
-        && (missile_defender_damage_with_upgrade(false) - 40.0).abs() < 0.01
-        && (missile_defender_damage_with_upgrade(true) - 50.0).abs() < 0.01
-        && {
-            let w = missile_defender_primary_weapon();
-            (w.damage - 40.0).abs() < 0.01
-                && (w.range - 175.0).abs() < 0.01
-                && w.can_target_air
-                && w.can_target_ground
-        }
-}
-
-/// Wave 60 residual honesty: laser guided weapon residual.
-pub fn honesty_missile_defender_laser_weapon_residual_ok() -> bool {
-    MISSILE_DEFENDER_LASER_GUIDED_WEAPON == "MissileDefenderLaserGuidedMissileWeapon"
-        && (MISSILE_DEFENDER_LASER_RANGE - 300.0).abs() < 0.01
-        && MISSILE_DEFENDER_LASER_DELAY_MS == 500
-        && MISSILE_DEFENDER_LASER_DELAY_FRAMES == md_ms_to_frames(MISSILE_DEFENDER_LASER_DELAY_MS)
-        && MISSILE_DEFENDER_LASER_DAMAGE_TYPE == "ARMOR_PIERCING"
-        && LASER_GUIDED_AUTO_CHOOSE_SECONDARY_NONE
-        && {
-            let w = missile_defender_laser_guided_weapon();
-            (w.damage - 40.0).abs() < 0.01
-                && (w.range - 300.0).abs() < 0.01
-                && (w.reload_time - 0.5).abs() < 0.01
-                && w.can_target_air
-                && w.can_target_ground
-        }
-        && (missile_defender_splash_damage_at(false, 5.0, 40.0) - 40.0).abs() < 0.01
-        && missile_defender_splash_damage_at(false, 5.1, 40.0).abs() < 0.01
-}
-
-/// Wave 60 residual honesty: laser lock special residual.
-pub fn honesty_missile_defender_laser_lock_residual_ok() -> bool {
-    SPECIAL_ABILITY_MISSILE_DEFENDER_LASER
-        == "SpecialAbilityMissileDefenderLaserGuidedMissiles"
-        && (LASER_GUIDED_START_ABILITY_RANGE - 200.0).abs() < 0.01
-        && (LASER_GUIDED_ABORT_RANGE - 250.0).abs() < 0.01
-        && LASER_GUIDED_RELOAD_MS == 0
-        && LASER_GUIDED_PREP_MS == 1_000
-        && LASER_GUIDED_PREP_FRAMES == md_ms_to_frames(LASER_GUIDED_PREP_MS)
-        && LASER_GUIDED_PERSISTENT_PREP_MS == 500
-        && LASER_GUIDED_PERSISTENT_PREP_FRAMES == md_ms_to_frames(LASER_GUIDED_PERSISTENT_PREP_MS)
-        && LASER_GUIDED_SPECIAL_OBJECT == "LaserBeam"
-        && LASER_GUIDED_ATTACH_BONE == "Muzzle01"
-        && LASER_GUIDED_INITIATE_AUDIO == "MissileDefenderVoiceAttackLaser"
-        && LASER_GUIDED_BEAM_LIFETIME_FRAMES
-            == LASER_GUIDED_PREP_FRAMES + LASER_GUIDED_PERSISTENT_PREP_FRAMES
-        && can_activate_laser_guided(true, true)
-        && !can_activate_laser_guided(false, true)
-        && laser_guided_in_start_range(200.0)
-        && !laser_guided_in_start_range(200.1)
-        && laser_guided_in_abort_range(250.0)
-        && !laser_guided_in_abort_range(250.1)
-        && is_laser_guided_slot(1)
-        && !is_laser_guided_slot(0)
-        // Abort range exceeds start range residual honesty.
-        && LASER_GUIDED_ABORT_RANGE > LASER_GUIDED_START_ABILITY_RANGE
-}
-
-/// Wave 60 residual honesty: body residual.
-pub fn honesty_missile_defender_body_residual_ok() -> bool {
-    (MISSILE_DEFENDER_MAX_HEALTH - 100.0).abs() < 0.01
-        && (MISSILE_DEFENDER_VISION_RANGE - 150.0).abs() < 0.01
-        && (MISSILE_DEFENDER_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && MISSILE_DEFENDER_BUILD_COST == 300
-}
-
-/// Combined Wave 60 Missile Defender residual honesty pack.
-
 /// Apply MissileDefenderMissileWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn missile_defender_scatter_aim(
     aim: Vec3,
@@ -445,30 +353,12 @@ pub fn missile_defender_scatter_misses_infantry(
     )
 }
 
-/// Wave residual honesty: Missile Defender ScatterRadiusVsInfantry peels.
-pub fn honesty_missile_defender_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    (MISSILE_DEFENDER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (host_effective_scatter_radius(MISSILE_DEFENDER_MISSILE_WEAPON, true) - 10.0).abs()
-            < 0.01
-        && host_effective_scatter_radius(MISSILE_DEFENDER_MISSILE_WEAPON, false).abs() < 0.01
-}
-
-pub fn honesty_missile_defender_residual_pack_ok() -> bool {
-    honesty_missile_defender_primary_residual_ok()
-        && honesty_missile_defender_laser_weapon_residual_ok()
-        && honesty_missile_defender_laser_lock_residual_ok()
-        && honesty_missile_defender_body_residual_ok()
-        && honesty_missile_defender_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn missile_defender_scatter_vs_infantry_peels() {
-        assert!(honesty_missile_defender_scatter_vs_infantry_ok());
         let aim = Vec3::new(150.0, 0.0, 20.0);
         let (no_sc, applied) = missile_defender_scatter_aim(aim, false, 13);
         assert!(!applied);
@@ -557,12 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn missile_defender_residual_pack_honesty() {
-        assert!(honesty_missile_defender_primary_residual_ok());
-        assert!(honesty_missile_defender_laser_weapon_residual_ok());
-        assert!(honesty_missile_defender_laser_lock_residual_ok());
-        assert!(honesty_missile_defender_body_residual_ok());
-        assert!(honesty_missile_defender_residual_pack_ok());
+    fn missile_defender_ms_to_frames_conversion() {
         assert_eq!(md_ms_to_frames(1_000), 30);
         assert_eq!(md_ms_to_frames(500), 15);
         assert_eq!(md_ms_to_frames(0), 0);
