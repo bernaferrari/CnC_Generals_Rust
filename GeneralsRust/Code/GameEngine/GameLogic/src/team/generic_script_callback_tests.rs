@@ -43,8 +43,8 @@ impl ScriptActionHandler for ObserveEligibility {
 fn factory_for(pending: &PendingTeamGenericScriptEval) -> TeamFactory {
     let mut factory = TeamFactory::new();
     factory
-        .prototypes
-        .insert(pending.team_name.clone(), pending.prototype.clone());
+        .catalog
+        .admit_existing_prototype(pending.prototype.clone());
     let id = pending.team.read().unwrap().get_id();
     factory.admit_team_instance(id, pending.team.clone());
     factory
@@ -99,8 +99,8 @@ fn run_callback_case(one_shot: bool, condition_true: bool) {
     *slot.write().unwrap() = Some(engine);
     let mut factory = TeamFactory::new();
     factory
-        .prototypes
-        .insert("GenericCallbackTeam".into(), prototype);
+        .catalog
+        .admit_existing_prototype(prototype);
     factory.admit_team_instance(41, team.clone());
     // Two real collection visits before unlock model records already collected
     // before a preceding callback consumes the eligibility latch.

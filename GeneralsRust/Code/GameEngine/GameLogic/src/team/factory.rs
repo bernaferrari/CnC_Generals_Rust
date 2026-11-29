@@ -6,18 +6,11 @@
 /// Team factory for managing team prototypes and instances (matching C++ TeamFactory)
 #[derive(Debug)]
 pub struct TeamFactory {
-    prototypes: HashMap<String, Arc<TeamPrototype>>,
-    /// Factory-wide prototype admission order; independent of Player list order.
-    prototype_order: Vec<String>,
-    /// Presence admits an exact session controller, including explicit absence.
-    prototype_controllers: HashMap<String, Option<u32>>,
-    /// C++ Player::m_teamList order, keyed by the receiving session player ID.
-    player_prototype_order: HashMap<u32, Vec<String>>,
+    catalog: TeamPrototypeCatalog,
+    team_ids: TeamIdAllocator,
     teams: HashMap<TeamID, Arc<RwLock<Team>>>,
     /// CPP TeamInstanceList admission order; IDs do not encode list position.
     instance_order: Vec<TeamID>,
-    unique_team_prototype_id: TeamPrototypeID,
-    unique_team_id: TeamID,
     pending_create_action_scripts: Vec<String>,
     pending_generic_script_evals: Vec<PendingTeamGenericScriptEval>,
     /// Host `Player::preTeamDestroy` notes for this factory instance.
@@ -60,14 +53,10 @@ impl TeamFactory {
     /// Create new team factory
     pub fn new() -> Self {
         Self {
-            prototypes: HashMap::new(),
-            prototype_order: Vec::new(),
-            prototype_controllers: HashMap::new(),
-            player_prototype_order: HashMap::new(),
+            catalog: TeamPrototypeCatalog::new(),
+            team_ids: TeamIdAllocator::new(),
             teams: HashMap::new(),
             instance_order: Vec::new(),
-            unique_team_prototype_id: 1,
-            unique_team_id: 1,
             pending_create_action_scripts: Vec::new(),
             pending_generic_script_evals: Vec::new(),
             host_pre_team_destroy: Vec::new(),
@@ -79,54 +68,22 @@ impl TeamFactory {
     /// live Team, callback queue, or mutable cached Script into the candidate.
     fn detached_definition_catalog(&self, names: Option<&[String]>) -> Result<Self, String> {
         let mut candidate = Self::new();
-        candidate.prototype_order = self
-            .prototype_order
-            .iter()
-            .filter(|name| names.is_none_or(|names| names.contains(name)))
-            .cloned()
-            .collect();
-        candidate.prototype_controllers = self
-            .prototype_controllers
-            .iter()
-            .filter(|(name, _)| names.is_none_or(|names| names.contains(name)))
-            .map(|(name, owner)| (name.clone(), *owner))
-            .collect();
-        candidate.player_prototype_order = self
-            .player_prototype_order
-            .iter()
-            .filter_map(|(owner, order)| {
-                let order = order
-                    .iter()
-                    .filter(|name| names.is_none_or(|names| names.contains(name)))
-                    .cloned()
-                    .collect::<Vec<_>>();
-                (!order.is_empty()).then_some((*owner, order))
-            })
-            .collect();
-        candidate.unique_team_prototype_id = self.unique_team_prototype_id;
-        for (name, definition) in &self.prototypes {
-            if names.is_some_and(|names| !names.contains(name)) {
-                continue;
-            }
-            let detached = definition.try_detached_clone()?;
-            candidate
-                .prototypes
-                .insert(name.clone(), Arc::new(detached));
-        }
+        candidate.catalog = self.catalog.detached_definition_catalog(names)?;
         Ok(candidate)
     }
 
     /// Initialize team factory
     pub fn init(&mut self) {
-        self.unlink_prototypes_from_owning_players();
-        self.prototypes.clear();
-        self.prototype_order.clear();
-        self.prototype_controllers.clear();
-        self.player_prototype_order.clear();
+        let mut host = CompatibilityTeamCatalogHost;
+        self.init_with_host(&mut host);
+    }
+
+    /// Initialize through the owning world's explicit catalog port.
+    fn init_with_host(&mut self, host: &mut dyn TeamCatalogHost) {
+        self.catalog.clear_with_host(host);
         self.teams.clear();
         self.instance_order.clear();
-        self.unique_team_prototype_id = 1;
-        self.unique_team_id = 1;
+        self.team_ids.reset();
         self.pending_create_action_scripts.clear();
         self.pending_generic_script_evals.clear();
         self.host_pre_team_destroy.clear();
@@ -134,15 +91,16 @@ impl TeamFactory {
 
     /// Reset team factory
     pub fn reset(&mut self) {
-        self.unlink_prototypes_from_owning_players();
-        self.prototypes.clear();
-        self.prototype_order.clear();
-        self.prototype_controllers.clear();
-        self.player_prototype_order.clear();
+        let mut host = CompatibilityTeamCatalogHost;
+        self.reset_with_host(&mut host);
+    }
+
+    /// Reset through the owning world's explicit catalog port.
+    pub fn reset_with_host(&mut self, host: &mut dyn TeamCatalogHost) {
+        self.catalog.clear_with_host(host);
         self.teams.clear();
         self.instance_order.clear();
-        self.unique_team_prototype_id = 1;
-        self.unique_team_id = 1;
+        self.team_ids.reset();
         self.pending_create_action_scripts.clear();
         self.pending_generic_script_evals.clear();
         self.host_pre_team_destroy.clear();
@@ -167,7 +125,7 @@ impl TeamFactory {
                 Err(_) => continue,
             };
 
-            let Some(prototype) = self.prototypes.get(&team_name).cloned() else {
+            let Some(prototype) = self.catalog.find_team_prototype(&team_name) else {
                 continue;
             };
 
@@ -229,8 +187,8 @@ impl TeamFactory {
 
             let team_name = team_guard.get_name().to_string();
             if self
-                .prototypes
-                .get(&team_name)
+                .catalog
+                .find_team_prototype(&team_name)
                 .is_some_and(|prototype| prototype.is_singleton())
             {
                 continue;
@@ -272,7 +230,20 @@ impl TeamFactory {
         is_singleton: Bool,
         dict: Option<&Dict>,
     ) -> Option<Arc<TeamPrototype>> {
-        self.init_team_with_controller(name, owner, is_singleton, dict, None, None)
+        let mut host = CompatibilityTeamCatalogHost;
+        self.init_team_with_host(name, owner, is_singleton, dict, &mut host)
+    }
+
+    /// Initialize a compatibility definition through an explicit world port.
+    fn init_team_with_host(
+        &mut self,
+        name: AsciiString,
+        owner: AsciiString,
+        is_singleton: Bool,
+        dict: Option<&Dict>,
+        host: &mut dyn TeamCatalogHost,
+    ) -> Option<Arc<TeamPrototype>> {
+        self.init_team_with_controller_and_host(name, owner, is_singleton, dict, None, None, host)
     }
 
     /// Map/session admission never publishes to the compatibility PlayerList.
@@ -284,7 +255,29 @@ impl TeamFactory {
         dict: Option<&Dict>,
         controller: Option<u32>,
     ) -> Option<Arc<TeamPrototype>> {
-        self.init_team_with_controller(name, owner, is_singleton, dict, Some(controller), None)
+        let mut host = CompatibilityTeamCatalogHost;
+        self.init_team_owned_with_host(name, owner, is_singleton, dict, controller, &mut host)
+    }
+
+    /// Map/session admission through the owning world's explicit catalog port.
+    fn init_team_owned_with_host(
+        &mut self,
+        name: AsciiString,
+        owner: AsciiString,
+        is_singleton: Bool,
+        dict: Option<&Dict>,
+        controller: Option<u32>,
+        host: &mut dyn TeamCatalogHost,
+    ) -> Option<Arc<TeamPrototype>> {
+        self.init_team_with_controller_and_host(
+            name,
+            owner,
+            is_singleton,
+            dict,
+            Some(controller),
+            None,
+            host,
+        )
     }
 
     /// CPP initTeam singleton creation executes its null-team action before
@@ -297,19 +290,41 @@ impl TeamFactory {
         dict: Option<&Dict>,
         controller: Option<u32>,
     ) -> Option<(Arc<TeamPrototype>, Vec<String>)> {
+        let mut host = CompatibilityTeamCatalogHost;
+        self.init_team_owned_with_effects_and_host(
+            name,
+            owner,
+            is_singleton,
+            dict,
+            controller,
+            &mut host,
+        )
+    }
+
+    /// Owned-effect admission through the owning world's explicit catalog port.
+    pub fn init_team_owned_with_effects_and_host(
+        &mut self,
+        name: AsciiString,
+        owner: AsciiString,
+        is_singleton: Bool,
+        dict: Option<&Dict>,
+        controller: Option<u32>,
+        host: &mut dyn TeamCatalogHost,
+    ) -> Option<(Arc<TeamPrototype>, Vec<String>)> {
         let mut effects = Vec::new();
-        let prototype = self.init_team_with_controller(
+        let prototype = self.init_team_with_controller_and_host(
             name,
             owner,
             is_singleton,
             dict,
             Some(controller),
             Some(&mut effects),
+            host,
         )?;
         Some((prototype, effects))
     }
 
-    fn init_team_with_controller(
+    fn init_team_with_controller_and_host(
         &mut self,
         name: AsciiString,
         owner: AsciiString,
@@ -317,252 +332,11 @@ impl TeamFactory {
         dict: Option<&Dict>,
         controller: Option<Option<u32>>,
         owned_effects: Option<&mut Vec<String>>,
+        host: &mut dyn TeamCatalogHost,
     ) -> Option<Arc<TeamPrototype>> {
-        let mut prototype = TeamPrototype::new(name.clone());
-        prototype.set_id(self.unique_team_prototype_id);
-        prototype.set_owner_name(owner);
-        prototype.set_singleton(is_singleton);
-
-        if let Some(dict) = dict {
-            let unit_type_keys = [
-                key_team_unit_type1(),
-                key_team_unit_type2(),
-                key_team_unit_type3(),
-                key_team_unit_type4(),
-                key_team_unit_type5(),
-                key_team_unit_type6(),
-                key_team_unit_type7(),
-            ];
-            let unit_min_keys = [
-                key_team_unit_min_count1(),
-                key_team_unit_min_count2(),
-                key_team_unit_min_count3(),
-                key_team_unit_min_count4(),
-                key_team_unit_min_count5(),
-                key_team_unit_min_count6(),
-                key_team_unit_min_count7(),
-            ];
-            let unit_max_keys = [
-                key_team_unit_max_count1(),
-                key_team_unit_max_count2(),
-                key_team_unit_max_count3(),
-                key_team_unit_max_count4(),
-                key_team_unit_max_count5(),
-                key_team_unit_max_count6(),
-                key_team_unit_max_count7(),
-            ];
-
-            for idx in 0..MAX_UNIT_TYPES {
-                let type_key = unit_type_keys[idx];
-                let min_key = unit_min_keys[idx];
-                let max_key = unit_max_keys[idx];
-
-                if dict.get_type(type_key).is_none() || dict.get_type(max_key).is_none() {
-                    continue;
-                }
-
-                let max_units = dict.get_int(max_key);
-                if max_units <= 0 {
-                    continue;
-                }
-                let min_units = dict.get_int(min_key);
-                let template_name = dict.get_ascii_string(type_key);
-                if template_name.is_empty() {
-                    continue;
-                }
-
-                prototype.set_units_info(
-                    idx,
-                    CreateUnitsInfo {
-                        min_units,
-                        max_units,
-                        unit_thing_name: template_name,
-                    },
-                );
-            }
-
-            // C++ Team.cpp:669-679 — TheKey_teamHome walks TheTerrainLogic
-            // waypoints; last name match sets m_homeLocation / m_hasHomeLocation.
-            apply_team_home_from_dict(&mut prototype, dict);
-
-            if dict.get_type(key_team_max_instances()).is_some() {
-                prototype.set_max_instances(dict.get_int(key_team_max_instances()));
-            }
-
-            if dict.get_type(key_team_production_priority()).is_some() {
-                prototype.set_production_priority(dict.get_int(key_team_production_priority()));
-            }
-
-            if dict
-                .get_type(key_team_production_priority_success_increase())
-                .is_some()
-            {
-                prototype.set_production_priority_success_increase(
-                    dict.get_int(key_team_production_priority_success_increase()),
-                );
-            }
-
-            if dict
-                .get_type(key_team_production_priority_failure_decrease())
-                .is_some()
-            {
-                prototype.set_production_priority_failure_decrease(
-                    dict.get_int(key_team_production_priority_failure_decrease()),
-                );
-            }
-
-            if dict.get_type(key_team_is_ai_recruitable()).is_some() {
-                prototype.set_ai_recruitable(dict.get_bool(key_team_is_ai_recruitable()));
-            }
-
-            if dict.get_type(key_team_is_base_defense()).is_some() {
-                prototype.set_base_defense(dict.get_bool(key_team_is_base_defense()));
-            }
-
-            if dict.get_type(key_team_is_perimeter_defense()).is_some() {
-                prototype.set_perimeter_defense(dict.get_bool(key_team_is_perimeter_defense()));
-            }
-
-            if dict.get_type(key_team_auto_reinforce()).is_some() {
-                prototype.set_automatically_reinforce(dict.get_bool(key_team_auto_reinforce()));
-            }
-
-            if dict.get_type(key_team_aggressiveness()).is_some() {
-                prototype.set_initial_team_attitude(AttitudeType::from_ini(
-                    dict.get_int(key_team_aggressiveness()),
-                ));
-            }
-
-            if dict.get_type(key_team_transports_return()).is_some() {
-                prototype.set_transports_return(dict.get_bool(key_team_transports_return()));
-            }
-
-            if dict.get_type(key_team_avoid_threats()).is_some() {
-                prototype.set_avoid_threats(dict.get_bool(key_team_avoid_threats()));
-            }
-
-            if dict.get_type(key_team_attack_common_target()).is_some() {
-                prototype.set_attack_common_target(dict.get_bool(key_team_attack_common_target()));
-            }
-
-            if dict.get_type(key_team_on_create_script()).is_some() {
-                prototype.set_script_on_create(
-                    dict.get_ascii_string(key_team_on_create_script()).into(),
-                );
-            }
-
-            if dict.get_type(key_team_on_idle_script()).is_some() {
-                prototype
-                    .set_script_on_idle(dict.get_ascii_string(key_team_on_idle_script()).into());
-            }
-
-            if dict.get_type(key_team_initial_idle_frames()).is_some() {
-                prototype.set_initial_idle_frames(dict.get_int(key_team_initial_idle_frames()));
-            }
-
-            if dict.get_type(key_team_enemy_sighted_script()).is_some() {
-                prototype.set_script_on_enemy_sighted(
-                    dict.get_ascii_string(key_team_enemy_sighted_script())
-                        .into(),
-                );
-            }
-
-            if dict.get_type(key_team_all_clear_script()).is_some() {
-                prototype.set_script_on_all_clear(
-                    dict.get_ascii_string(key_team_all_clear_script()).into(),
-                );
-            }
-
-            if dict.get_type(key_team_on_destroyed_script()).is_some() {
-                prototype.set_script_on_destroyed(
-                    dict.get_ascii_string(key_team_on_destroyed_script()).into(),
-                );
-            }
-
-            if dict.get_type(key_team_destroyed_threshold()).is_some() {
-                prototype.set_destroyed_threshold(dict.get_real(key_team_destroyed_threshold()));
-            }
-
-            if dict.get_type(key_team_on_unit_destroyed_script()).is_some() {
-                prototype.set_script_on_unit_destroyed(
-                    dict.get_ascii_string(key_team_on_unit_destroyed_script())
-                        .into(),
-                );
-            }
-
-            if dict.get_type(key_team_production_condition()).is_some() {
-                prototype.set_production_condition(
-                    dict.get_ascii_string(key_team_production_condition())
-                        .into(),
-                );
-            }
-
-            if dict
-                .get_type(key_team_executes_actions_on_create())
-                .is_some()
-            {
-                prototype.set_execute_actions_on_create(
-                    dict.get_bool(key_team_executes_actions_on_create()),
-                );
-            }
-
-            let generic_base =
-                NameKeyGenerator::key_to_name(key_team_generic_script_hook()).unwrap_or_default();
-            for idx in 0..MAX_GENERIC_SCRIPTS {
-                let key_name = format!("{}{}", generic_base, idx);
-                let key = NameKeyGenerator::name_to_key(&key_name);
-                if dict.get_type(key).is_some() {
-                    prototype.set_generic_script(idx, dict.get_ascii_string(key).into());
-                } else {
-                    prototype.set_generic_script(idx, String::new().into());
-                }
-            }
-
-            if dict.get_type(key_team_transport()).is_some() {
-                prototype
-                    .set_transport_unit_type(dict.get_ascii_string(key_team_transport()).into());
-            }
-
-            if dict.get_type(key_team_reinforcement_origin()).is_some() {
-                prototype.set_start_reinforce_waypoint(
-                    dict.get_ascii_string(key_team_reinforcement_origin())
-                        .into(),
-                );
-            }
-
-            if dict.get_type(key_team_starts_full()).is_some() {
-                prototype.set_team_starts_full(dict.get_bool(key_team_starts_full()));
-            }
-
-            if dict.get_type(key_team_transports_exit()).is_some() {
-                prototype.set_transports_exit(dict.get_bool(key_team_transports_exit()));
-            }
-        }
-
-        self.unique_team_prototype_id += 1;
-
-        let prototype = Arc::new(prototype);
-        if !self.prototypes.contains_key(name.as_str()) {
-            self.prototype_order.push(name.to_string());
-        }
-        self.prototypes.insert(name.to_string(), prototype.clone());
-        if let Some(controller) = controller {
-            self.prototype_controllers
-                .insert(name.to_string(), controller);
-            for order in self.player_prototype_order.values_mut() {
-                order.retain(|candidate| candidate != name.as_str());
-            }
-            if let Some(controller) = controller {
-                self.player_prototype_order
-                    .entry(controller)
-                    .or_default()
-                    .push(name.to_string());
-            }
-        } else {
-            self.prototype_controllers.remove(name.as_str());
-            // Standalone C++ compatibility adapter only.
-            self.bind_prototype_to_owning_player(&prototype);
-        }
+        let prototype = self
+            .catalog
+            .admit_definition(name.clone(), owner, is_singleton, dict, controller, host);
         if is_singleton {
             if let Some(effects) = owned_effects {
                 let _ = self.create_inactive_team_collecting_effects(name.as_str(), effects);
@@ -575,7 +349,7 @@ impl TeamFactory {
 
     /// Find team prototype by name
     pub fn find_team_prototype(&self, name: &str) -> Option<Arc<TeamPrototype>> {
-        self.prototypes.get(name).cloned()
+        self.catalog.find_team_prototype(name)
     }
 
     /// CPP Team.cpp:1315 prepends newly constructed instances. Restoring an
@@ -602,7 +376,7 @@ impl TeamFactory {
         name: &str,
         contextual: bool,
     ) -> crate::GameLogicResult<Option<Vec<ObjectID>>> {
-        let prototype = self.prototypes.get(name);
+        let prototype = self.catalog.find_team_prototype(name);
         if !contextual && prototype.is_none() {
             return Ok(None);
         }
@@ -644,17 +418,12 @@ impl TeamFactory {
 
     /// Script team prototype names declared on the map (C++ TeamFactory prototypes).
     pub fn prototype_names(&self) -> Vec<String> {
-        self.prototype_order.clone()
+        self.catalog.prototype_names()
     }
 
     /// Find team prototype by ID
     pub fn find_team_prototype_by_id(&self, id: TeamPrototypeID) -> Option<Arc<TeamPrototype>> {
-        for prototype in self.prototypes.values() {
-            if prototype.get_id() == id {
-                return Some(prototype.clone());
-            }
-        }
-        None
+        self.catalog.find_team_prototype_by_id(id)
     }
 
     pub fn list_team_prototypes(&self) -> Vec<Arc<TeamPrototype>> {
@@ -662,71 +431,23 @@ impl TeamFactory {
     }
 
     pub fn list_team_prototypes_in_admission_order(&self) -> Vec<Arc<TeamPrototype>> {
-        self.prototype_order
-            .iter()
-            .filter_map(|name| self.prototypes.get(name).cloned())
-            .collect()
+        self.catalog.list_team_prototypes_in_admission_order()
     }
 
     /// Exact admitted controller identity, in original player-list visitation order.
     pub fn owned_team_prototypes_for_controller(&self, controller: u32) -> Vec<Arc<TeamPrototype>> {
-        self.player_prototype_order
-            .get(&controller)
-            .into_iter()
-            .flatten()
-            .filter_map(|name| self.prototypes.get(name).cloned())
-            .collect()
+        self.catalog.owned_team_prototypes_for_controller(controller)
     }
 
     /// Index of a prototype in the receiving Player's ordered team list.
     pub fn player_prototype_order_index(&self, controller: u32, name: &str) -> Option<u32> {
-        self.player_prototype_order
-            .get(&controller)?
-            .iter()
-            .position(|candidate| candidate == name)
-            .and_then(|index| u32::try_from(index).ok())
+        self.catalog.player_prototype_order_index(controller, name)
     }
 
     /// Restore a complete saved owner visitation catalog. The input has
     /// already been validated against the archive's saved indices.
     pub fn restore_player_prototype_orders(&mut self, entries: &[(String, u32, u32)]) -> bool {
-        let mut grouped: HashMap<u32, Vec<(u32, String)>> = HashMap::new();
-        for (name, controller, index) in entries {
-            if !self.prototypes.contains_key(name) {
-                return false;
-            }
-            grouped
-                .entry(*controller)
-                .or_default()
-                .push((*index, name.clone()));
-        }
-        for group in grouped.values_mut() {
-            group.sort_by_key(|(index, _)| *index);
-            if group
-                .iter()
-                .enumerate()
-                .any(|(expected, (actual, _))| usize::try_from(*actual).ok() != Some(expected))
-            {
-                return false;
-            }
-        }
-        for order in self.player_prototype_order.values_mut() {
-            order.retain(|name| !entries.iter().any(|(saved, _, _)| saved == name));
-        }
-        for (controller, group) in grouped {
-            let mut restored = group.into_iter().map(|(_, name)| name).collect::<Vec<_>>();
-            restored.extend(
-                self.player_prototype_order
-                    .remove(&controller)
-                    .unwrap_or_default(),
-            );
-            self.player_prototype_order.insert(controller, restored);
-        }
-        for (name, controller, _) in entries {
-            self.prototype_controllers
-                .insert(name.clone(), Some(*controller));
-        }
-        true
+        self.catalog.restore_player_prototype_orders(entries)
     }
 
     /// CPP Player::iterateObjects: player prototype admission order, then each
@@ -766,13 +487,8 @@ impl TeamFactory {
     ) -> Vec<Arc<RwLock<Team>>> {
         let name = prototype.get_name().as_str();
         if self
-            .player_prototype_order
-            .get(&controller)
-            .is_some_and(|order| order.iter().any(|candidate| candidate == name))
-            && self
-                .prototypes
-                .get(name)
-                .is_some_and(|current| Arc::ptr_eq(current, prototype))
+            .catalog
+            .owns_prototype_for_controller(controller, prototype)
         {
             self.find_team_instances(name)
         } else {
@@ -787,10 +503,7 @@ impl TeamFactory {
         team: &Arc<RwLock<Team>>,
     ) -> bool {
         let name = prototype.get_name().as_str();
-        self
-            .prototypes
-            .get(name)
-            .is_some_and(|current| Arc::ptr_eq(current, prototype))
+        self.catalog.owns_prototype(prototype)
             && self
                 .instance_order
                 .iter()
@@ -804,33 +517,19 @@ impl TeamFactory {
     /// Restore the saved visitation sequence after validating every identity.
     /// Definitions not included in an older partial capsule retain their order.
     pub fn restore_prototype_admission_order(&mut self, names: &[String]) -> GameLogicResult<()> {
-        let mut seen = HashSet::new();
-        for name in names {
-            if !self.prototypes.contains_key(name) || !seen.insert(name.clone()) {
-                return Err(GameLogicError::Configuration(format!(
-                    "Invalid saved team prototype order entry {name}"
-                )));
-            }
-        }
-        let mut order = names.to_vec();
-        order.extend(
-            self.prototype_order
-                .iter()
-                .filter(|name| !seen.contains(*name))
-                .cloned(),
-        );
-        self.prototype_order = order;
-        Ok(())
+        self.catalog
+            .restore_prototype_admission_order(names)
+            .map_err(GameLogicError::Configuration)
     }
 
     /// Snapshot hook: next team instance ID allocator value.
     pub fn get_next_team_id(&self) -> TeamID {
-        self.unique_team_id
+        self.team_ids.next()
     }
 
     /// Snapshot hook: next team prototype ID allocator value.
     pub fn get_next_team_prototype_id(&self) -> TeamPrototypeID {
-        self.unique_team_prototype_id
+        self.catalog.next_prototype_id()
     }
 
     /// Snapshot hook: restore allocator state from save data.
@@ -839,13 +538,14 @@ impl TeamFactory {
         next_team_id: TeamID,
         next_team_prototype_id: TeamPrototypeID,
     ) {
-        self.unique_team_id = next_team_id.max(1);
-        self.unique_team_prototype_id = next_team_prototype_id.max(1);
+        self.team_ids.set_next_at_least_one(next_team_id);
+        self.catalog
+            .set_next_prototype_id_at_least_one(next_team_prototype_id);
     }
 
     /// C++ `TeamFactory::xfer` only persists `m_uniqueTeamID`.
     pub fn set_next_team_id(&mut self, next_team_id: TeamID) {
-        self.unique_team_id = next_team_id;
+        self.team_ids.set_next(next_team_id);
     }
 
     /// C++ `TheTeamFactory->createTeamOnPrototype` + `Team::setID`.
@@ -867,35 +567,19 @@ impl TeamFactory {
         let controller = self.controller_for_prototype(prototype);
         team.write().ok()?.set_controlling_player_id(controller);
         self.admit_team_instance(team_id, team.clone());
-        if team_id >= self.unique_team_id {
-            self.unique_team_id = team_id.saturating_add(1);
-        }
+        self.team_ids.observe_in_use(team_id);
         Some(team)
     }
 
     /// Replace a prototype after xfer mutates template fields stored by value.
     pub fn replace_team_prototype(&mut self, prototype: TeamPrototype) {
-        let name = prototype.get_name().to_string();
-        if !self.prototypes.contains_key(&name) {
-            self.prototype_order.push(name.clone());
-        }
-        self.prototypes.insert(name, Arc::new(prototype));
+        self.catalog.replace_team_prototype(prototype);
     }
 
     /// C++ `TeamFactory::loadPostProcess` — next IDs just over the highest in use.
     pub fn restore_unique_ids_after_load(&mut self) {
-        self.unique_team_id = 0;
-        self.unique_team_prototype_id = 0;
-        for prototype in self.prototypes.values() {
-            if prototype.get_id() >= self.unique_team_prototype_id {
-                self.unique_team_prototype_id = prototype.get_id().saturating_add(1);
-            }
-        }
-        for team_id in self.teams.keys() {
-            if *team_id >= self.unique_team_id {
-                self.unique_team_id = team_id.saturating_add(1);
-            }
-        }
+        self.catalog.restore_prototype_ids_after_load();
+        self.team_ids.restore_after_load(self.teams.keys().copied());
     }
 
     /// Find team by ID
@@ -969,8 +653,7 @@ impl TeamFactory {
             }
         }
 
-        let team_id = self.unique_team_id;
-        self.unique_team_id += 1;
+        let team_id = self.team_ids.mint();
 
         let team = Arc::new(RwLock::new(Team::new(name.to_string().into(), team_id)));
         if let Some(ref prototype) = prototype {
@@ -1047,24 +730,12 @@ impl TeamFactory {
             Ok(team) => team.get_name().to_string(),
             Err(error) => error.into_inner().get_name().to_string(),
         };
-        if !self.prototypes.contains_key(&name) {
-            return None;
-        }
         if !self.instance_order.contains(&team_id) {
             return None;
         }
-
-        // Player::setControllingPlayer removes from one PlayerTeamList and
-        // appends to the destination list. The factory-wide map order is stable.
-        for order in self.player_prototype_order.values_mut() {
-            order.retain(|candidate| candidate != &name);
+        if !self.catalog.transfer_prototype_controller(&name, controller) {
+            return None;
         }
-        self.player_prototype_order
-            .entry(controller)
-            .or_default()
-            .push(name.clone());
-        self.prototype_controllers
-            .insert(name.clone(), Some(controller));
 
         let mut selected_members = None;
         let mut all_member_ids = Vec::new();
@@ -1100,28 +771,14 @@ impl TeamFactory {
     /// Return whether this session admitted an explicit prototype controller
     /// entry and its value (`Some(None)` is an admitted unowned prototype).
     pub fn admitted_prototype_controller(&self, name: &str) -> Option<Option<u32>> {
-        self.prototype_controllers.get(name).copied()
+        self.catalog.admitted_prototype_controller(name)
     }
 
     /// Restore a saved prototype owner onto the receiving factory. The outer
     /// option distinguishes older saves that lack this field from a saved
     /// controller value of `None`.
     pub fn restore_prototype_controller(&mut self, name: &str, controller: Option<u32>) -> bool {
-        if !self.prototypes.contains_key(name) {
-            return false;
-        }
-        for order in self.player_prototype_order.values_mut() {
-            order.retain(|candidate| candidate != name);
-        }
-        self.prototype_controllers
-            .insert(name.to_string(), controller);
-        if let Some(controller) = controller {
-            self.player_prototype_order
-                .entry(controller)
-                .or_default()
-                .push(name.to_string());
-        }
-        true
+        self.catalog.restore_prototype_controller(name, controller)
     }
 
     /// C++ DLINK_ITERATOR rereads the current instance's next link after a
@@ -1172,41 +829,24 @@ impl TeamFactory {
         prototype_name: &str,
         delta: Int,
     ) -> Option<Int> {
-        let prototype = self.prototypes.get(prototype_name)?.clone();
-        let mut updated = (*prototype).clone();
-        let next = updated.get_production_priority().saturating_add(delta);
-        updated.set_production_priority(next);
-        self.prototypes
-            .insert(prototype_name.to_string(), Arc::new(updated));
-        Some(next)
+        self.catalog
+            .adjust_team_prototype_priority(prototype_name, delta)
     }
 
     pub fn increase_team_prototype_priority_for_success(
         &mut self,
         prototype_name: &str,
     ) -> Option<Int> {
-        let prototype = self.prototypes.get(prototype_name)?.clone();
-        let mut updated = (*prototype).clone();
-        let delta = updated.get_production_priority_success_increase();
-        let next = updated.get_production_priority().saturating_add(delta);
-        updated.set_production_priority(next);
-        self.prototypes
-            .insert(prototype_name.to_string(), Arc::new(updated));
-        Some(next)
+        self.catalog
+            .increase_team_prototype_priority_for_success(prototype_name)
     }
 
     pub fn decrease_team_prototype_priority_for_failure(
         &mut self,
         prototype_name: &str,
     ) -> Option<Int> {
-        let prototype = self.prototypes.get(prototype_name)?.clone();
-        let mut updated = (*prototype).clone();
-        let delta = updated.get_production_priority_failure_decrease();
-        let next = updated.get_production_priority().saturating_sub(delta);
-        updated.set_production_priority(next);
-        self.prototypes
-            .insert(prototype_name.to_string(), Arc::new(updated));
-        Some(next)
+        self.catalog
+            .decrease_team_prototype_priority_for_failure(prototype_name)
     }
 
     /// Set runtime attack-priority set name for a team prototype.
@@ -1215,14 +855,8 @@ impl TeamFactory {
         prototype_name: &str,
         attack_priority_name: &str,
     ) -> bool {
-        let Some(prototype) = self.prototypes.get(prototype_name).cloned() else {
-            return false;
-        };
-        let mut updated = (*prototype).clone();
-        updated.set_attack_priority_name(AsciiString::from(attack_priority_name));
-        self.prototypes
-            .insert(prototype_name.to_string(), Arc::new(updated));
-        true
+        self.catalog
+            .set_team_prototype_attack_priority_name(prototype_name, attack_priority_name)
     }
 
     /// Notify that team is about to be deleted
@@ -1338,73 +972,16 @@ impl TeamFactory {
 
     /// C++ TeamPrototype ctor/dtor + initTeam owner lookup (Team.cpp:216-223, 799-800).
     fn controller_for_prototype(&self, prototype: &TeamPrototype) -> Option<u32> {
-        if let Some(controller) = self
-            .prototype_controllers
-            .get(prototype.get_name().as_str())
-        {
-            return *controller;
-        }
-        self.resolve_owning_player(prototype.get_owner_name().as_str())
-            .and_then(|player| {
-                player
-                    .read()
-                    .ok()
-                    .map(|player| player.get_player_index() as u32)
-            })
+        let mut host = CompatibilityTeamCatalogHost;
+        self.catalog
+            .controller_for_prototype_with_host(prototype, &mut host)
     }
 
-    fn bind_prototype_to_owning_player(&mut self, prototype: &Arc<TeamPrototype>) {
-        let Some(player) = self.resolve_owning_player(prototype.get_owner_name().as_str()) else {
-            return;
-        };
-        let owner_id = match player.read() {
-            Ok(player) => player.get_player_index() as u32,
-            Err(error) => error.into_inner().get_player_index() as u32,
-        };
-        let name = prototype.get_name().to_string();
-        for order in self.player_prototype_order.values_mut() {
-            order.retain(|candidate| candidate != &name);
-        }
-        self.player_prototype_order
-            .entry(owner_id)
-            .or_default()
-            .push(name);
-        if let Ok(mut player_guard) = player.write() {
-            player_guard.add_team_to_list(Arc::clone(prototype));
-        }
-    }
 
-    fn unlink_prototypes_from_owning_players(&self) {
-        for prototype in self.prototypes.values().filter(|prototype| {
-            !self
-                .prototype_controllers
-                .contains_key(prototype.get_name().as_str())
-        }) {
-            let Some(player) = self.resolve_owning_player(prototype.get_owner_name().as_str())
-            else {
-                continue;
-            };
-            if let Ok(mut player_guard) = player.write() {
-                player_guard.remove_team_from_list(prototype);
-            }
-        }
-    }
 
-    fn resolve_owning_player(
-        &self,
-        owner_name: &str,
-    ) -> Option<Arc<RwLock<crate::player::Player>>> {
-        // Reset/cleanup may run after with_own_services returns; skip player
-        // unlink when no world is published rather than panicking.
-        let __player_list_arc = crate::player::try_player_list()?;
-        let list = __player_list_arc.read().ok()?;
-        if owner_name.is_empty() {
-            list.get_neutral_player()
-        } else {
-            list.find_player_by_name(owner_name)
-                .or_else(|| list.get_neutral_player())
-        }
-    }
+
+
+
 
     fn drain_pending_create_action_scripts(&mut self) -> Vec<String> {
         std::mem::take(&mut self.pending_create_action_scripts)
@@ -1417,41 +994,6 @@ impl TeamFactory {
     /// Drain host `Player::preTeamDestroy` notifications recorded on this factory.
     pub fn take_host_pre_team_destroy_requests(&mut self) -> Vec<(TeamID, String)> {
         std::mem::take(&mut self.host_pre_team_destroy)
-    }
-}
-
-/// C++ TeamTemplateInfo (Team.cpp:669-679): walk `getFirstWaypoint` / `getNext`.
-/// Last matching name wins. Empty names are still searched if the key exists.
-pub(super) fn resolve_team_home_waypoint_location(name: &str) -> Option<Coord3D> {
-    let terrain_owner_handle = crate::terrain::get_terrain_logic();
-    let Ok(terrain) = terrain_owner_handle.read() else {
-        return None;
-    };
-    let mut current = terrain.get_first_waypoint();
-    let mut found = None;
-    while let Some(way) = current {
-        if way.get_name().as_str() == name {
-            found = Some(*way.get_location());
-        }
-        current = way.get_next();
-    }
-    found
-}
-
-fn leftover_resolve_team_home_waypoint(
-    name: &str,
-) -> Option<game_engine::common::system::geometry::Coord3D> {
-    resolve_team_home_waypoint_location(name)
-        .map(|loc| game_engine::common::system::geometry::Coord3D::new(loc.x, loc.y, loc.z))
-}
-
-fn apply_team_home_from_dict(prototype: &mut TeamPrototype, dict: &Dict) {
-    if dict.get_type(key_team_home()).is_none() {
-        return;
-    }
-    let waypoint = dict.get_ascii_string(key_team_home());
-    if let Some(loc) = resolve_team_home_waypoint_location(&waypoint) {
-        prototype.set_home_location(loc);
     }
 }
 

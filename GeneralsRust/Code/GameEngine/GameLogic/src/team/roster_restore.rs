@@ -10,7 +10,7 @@ impl TeamFactory {
         id: TeamID,
         controller: Option<u32>,
     ) -> crate::GameLogicResult<Arc<RwLock<Team>>> {
-        let prototype = self.prototypes.get(name).ok_or_else(|| {
+        let prototype = self.catalog.find_team_prototype(name).ok_or_else(|| {
             crate::GameLogicError::Configuration(format!(
                 "Saved team '{name}' has no admitted map prototype"
             ))
@@ -31,7 +31,7 @@ impl TeamFactory {
         } else {
             let mut team = Team::new(name.into(), id);
             team.set_prototype_recruitable(prototype.is_ai_recruitable());
-            team.apply_template_script_hooks(prototype);
+            team.apply_template_script_hooks(&prototype);
             let team = Arc::new(RwLock::new(team));
             self.admit_team_instance(id, team.clone());
             team

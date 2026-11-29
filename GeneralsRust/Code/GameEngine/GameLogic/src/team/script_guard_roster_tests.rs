@@ -7,7 +7,7 @@ fn factory(name: &str, singleton: bool) -> TeamFactory {
     let mut factory = TeamFactory::new();
     let mut prototype = TeamPrototype::new(name.into());
     prototype.set_singleton(singleton);
-    factory.prototypes.insert(name.into(), Arc::new(prototype));
+    factory.catalog.admit_existing_prototype(Arc::new(prototype));
     factory
 }
 
@@ -27,7 +27,7 @@ fn insert_team(
     }
     let team = Arc::new(RwLock::new(team));
     factory.admit_team_instance(id, Arc::clone(&team));
-    factory.unique_team_id = factory.unique_team_id.max(id + 1);
+    factory.team_ids.observe_in_use(id);
     team
 }
 
@@ -102,7 +102,7 @@ fn unique_contextual_instance_needs_no_prototype() {
         factory.script_team_member_ids("Calling", true).unwrap(),
         Some(vec![102, 101])
     );
-    assert!(factory.prototypes.is_empty());
+    assert!(factory.catalog.prototype_is_empty());
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn missing_lookup_never_creates_an_instance() {
     }
     assert_eq!(factory.get_next_team_id(), next_id);
     assert!(factory.teams.is_empty());
-    assert_eq!(factory.prototypes.len(), 1);
+    assert_eq!(factory.catalog.prototype_len(), 1);
 }
 
 #[test]

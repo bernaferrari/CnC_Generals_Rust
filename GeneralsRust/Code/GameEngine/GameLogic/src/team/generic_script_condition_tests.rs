@@ -53,8 +53,8 @@ impl Local {
         let team = Arc::new(RwLock::new(Team::new("GenericConditions".into(), 81)));
         let mut factory = TeamFactory::new();
         factory
-            .prototypes
-            .insert("GenericConditions".into(), prototype.clone());
+            .catalog
+            .admit_existing_prototype(prototype.clone());
         factory.admit_team_instance(81, team.clone());
         let visits = Arc::new(Visits::default());
         let mut engine = ScriptEngine::new_in_published_world().unwrap();
