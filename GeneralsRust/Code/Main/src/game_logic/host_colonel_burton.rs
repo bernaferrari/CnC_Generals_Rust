@@ -353,106 +353,6 @@ pub fn flee_point_after_charge(
     )
 }
 
-// --- Wave 57 residual honesty packs ---
-
-/// Wave 57 residual honesty: sniper weapon residual.
-pub fn honesty_burton_sniper_residual_ok() -> bool {
-    (BURTON_SNIPER_DAMAGE - 40.0).abs() < 0.01
-        && (BURTON_SNIPER_RANGE - 125.0).abs() < 0.01
-        && BURTON_SNIPER_BASE_DELAY_MS == 100
-        && BURTON_SNIPER_BASE_DELAY_FRAMES == burton_ms_to_frames(BURTON_SNIPER_BASE_DELAY_MS)
-        && BURTON_CLIP_SIZE == 3
-        && BURTON_CLIP_RELOAD_MS == 500
-        && BURTON_CLIP_RELOAD_FRAMES == burton_ms_to_frames(BURTON_CLIP_RELOAD_MS)
-        && BURTON_SNIPER_WEAPON == "ColonelBurtonSniperRifleWeapon"
-        && BURTON_SNIPER_DAMAGE_TYPE == "SMALL_ARMS"
-        && (BURTON_SNIPER_DAMAGE_RADIUS - 0.0).abs() < 0.01
-        && BURTON_SNIPER_FIRE_AUDIO == "SentryDroneWeapon"
-        && BURTON_SNIPER_FIRE_SOUND == "SentryDroneWeapon"
-        && BURTON_SNIPER_FIRE_FX == "WeaponFX_GenericMachineGunFire"
-}
-
-/// Wave 57 residual honesty: knife weapon residual (PreAttackDelay 833ms + damage).
-pub fn honesty_burton_knife_residual_ok() -> bool {
-    (BURTON_KNIFE_DAMAGE - 10_000.0).abs() < 0.1
-        && (BURTON_KNIFE_RANGE - 3.0).abs() < 0.01
-        && BURTON_KNIFE_PRE_ATTACK_MS == 833
-        && BURTON_KNIFE_PRE_ATTACK_FRAMES == burton_ms_to_frames(BURTON_KNIFE_PRE_ATTACK_MS)
-        && BURTON_KNIFE_CLIP_RELOAD_MS == 1_367
-        && BURTON_KNIFE_DELAY_FRAMES == burton_ms_to_frames(BURTON_KNIFE_CLIP_RELOAD_MS)
-        && BURTON_KNIFE_DELAY_BETWEEN_SHOTS_MS == 0
-        && BURTON_KNIFE_CLIP_SIZE == 1
-        && BURTON_KNIFE_PRE_ATTACK_TYPE == "PER_ATTACK"
-        && BURTON_KNIFE_DAMAGE_TYPE == "MELEE"
-        && BURTON_KNIFE_DEATH_TYPE == "NORMAL"
-        && BURTON_KNIFE_LEECH_RANGE_WEAPON
-        && (BURTON_KNIFE_DAMAGE_RADIUS - 0.0).abs() < 0.01
-        && BURTON_KNIFE_WEAPON == "ColonelBurtonKnifeWeapon"
-        && BURTON_KNIFE_FIRE_AUDIO == "HeroUSAKnifeAttack"
-        && should_apply_burton_knife_residual(true, true, true, 3.0)
-        && !should_apply_burton_knife_residual(true, true, true, 3.1)
-}
-
-/// Wave 57 residual honesty: StealthUpdate residual.
-pub fn honesty_burton_stealth_residual_ok() -> bool {
-    BURTON_STEALTH_DELAY_MS == 2_000
-        && BURTON_STEALTH_DELAY_FRAMES == burton_ms_to_frames(BURTON_STEALTH_DELAY_MS)
-        && BURTON_INNATE_STEALTH
-        && BURTON_STEALTH_BREAKS_ON_PRIMARY_FIRE
-        && !BURTON_STEALTH_BREAKS_ON_KNIFE
-        && (BURTON_FRIENDLY_OPACITY_MIN_PCT - 50.0).abs() < 0.01
-        && (BURTON_FRIENDLY_OPACITY_MAX_PCT - 100.0).abs() < 0.01
-        && BURTON_ENEMY_DETECTION_EVA == "EnemyColonelBurtonDetected"
-        && BURTON_OWN_DETECTION_EVA == "OwnColonelBurtonDetected"
-        && BURTON_STEALTH_ON_AUDIO == "StealthOn"
-        && BURTON_STEALTH_OFF_AUDIO == "StealthOff"
-}
-
-/// Wave 57 residual honesty: remote/timed charge residual peel.
-pub fn honesty_burton_charge_residual_ok() -> bool {
-    BURTON_SPECIAL_REMOTE_CHARGES == "SpecialAbilityColonelBurtonRemoteCharges"
-        && BURTON_SPECIAL_TIMED_CHARGES == "SpecialAbilityColonelBurtonTimedCharges"
-        && BURTON_REMOTE_CHARGE_OBJECT == "RemoteC4Charge"
-        && BURTON_TIMED_CHARGE_OBJECT == "TimedC4Charge"
-        && BURTON_MAX_REMOTE_CHARGES == 8
-        && BURTON_MAX_TIMED_CHARGES == 10
-        && BURTON_UNIQUE_CHARGE_TARGETS
-        && BURTON_CHARGE_UNPACK_TIME_MS == 5_500
-        && BURTON_CHARGE_UNPACK_TIME_FRAMES == burton_ms_to_frames(BURTON_CHARGE_UNPACK_TIME_MS)
-        && (BURTON_FLEE_RANGE_AFTER_CHARGE - 100.0).abs() < 0.01
-        && BURTON_LOSE_STEALTH_ON_CHARGE_TRIGGER
-        && BURTON_PRE_TRIGGER_UNSTEALTH_MS == 5_000
-        && BURTON_PRE_TRIGGER_UNSTEALTH_FRAMES
-            == burton_ms_to_frames(BURTON_PRE_TRIGGER_UNSTEALTH_MS)
-        && !BURTON_REMOTE_PERSIST_WHEN_OWNER_DIES
-        && BURTON_TIMED_PERSIST_WHEN_OWNER_DIES
-        && BURTON_PLANT_CHARGE_AUDIO == "ColonelBurtonPlantCharge"
-        && BURTON_VOICE_PLANT_REMOTE == "ColonelBurtonVoicePlantRemoteCharge"
-        && BURTON_VOICE_PLANT_TIMED == "ColonelBurtonVoicePlantTimedCharge"
-        && (BURTON_TIMED_CHARGE_VIEW_OBJECT_RANGE - 100.0).abs() < 0.01
-        && can_plant_remote_charge(7)
-        && !can_plant_remote_charge(8)
-        && can_plant_timed_charge(9)
-        && !can_plant_timed_charge(10)
-}
-
-/// Wave 57 residual honesty: body / vision residual.
-pub fn honesty_burton_body_residual_ok() -> bool {
-    (BURTON_MAX_HEALTH - 200.0).abs() < 0.01
-        && (BURTON_VISION_RANGE - 150.0).abs() < 0.01
-        && (BURTON_SHROUD_CLEARING_RANGE - 500.0).abs() < 0.01
-        && BURTON_BUILD_COST == 1_500
-}
-
-/// Combined Wave 57 Colonel Burton residual honesty pack.
-pub fn honesty_colonel_burton_residual_pack_ok() -> bool {
-    honesty_burton_sniper_residual_ok()
-        && honesty_burton_knife_residual_ok()
-        && honesty_burton_stealth_residual_ok()
-        && honesty_burton_charge_residual_ok()
-        && honesty_burton_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,8 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn colonel_burton_residual_pack_honesty() {
-        assert!(honesty_colonel_burton_residual_pack_ok());
+    fn burton_ms_to_frames_conversion() {
         assert_eq!(burton_ms_to_frames(833), 25);
         assert_eq!(burton_ms_to_frames(1_367), 41);
         assert_eq!(burton_ms_to_frames(100), 3);

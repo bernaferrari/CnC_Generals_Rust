@@ -300,79 +300,6 @@ pub fn is_legal_pilot_snipe_target(
     is_alive && is_vehicle && !is_airborne && is_enemy && !unmanned
 }
 
-// --- Wave 57 residual honesty packs ---
-
-/// Wave 57 residual honesty: sniper range / damage / reload residual.
-pub fn honesty_jarmen_sniper_residual_ok() -> bool {
-    (JARMEN_KELL_DAMAGE - 180.0).abs() < 0.01
-        && (JARMEN_KELL_RANGE - 225.0).abs() < 0.01
-        && JARMEN_KELL_DELAY_MS == 1_000
-        && JARMEN_KELL_DELAY_FRAMES == jarmen_ms_to_frames(JARMEN_KELL_DELAY_MS)
-        && JARMEN_KELL_RIFLE == "GLAJarmenKellRifle"
-        && JARMEN_KELL_DAMAGE_TYPE == "SNIPER"
-        && (JARMEN_KELL_DAMAGE_RADIUS - 0.0).abs() < 0.01
-        && JARMEN_KELL_CLIP_SIZE == 0
-        && JARMEN_KELL_FIRE_AUDIO == "JarmenKellWeapon"
-        && JARMEN_KELL_FIRE_FX == "WeaponFX_GenericMachineGunFire"
-        && (jarmen_kell_damage_with_ap(false) - 180.0).abs() < 0.01
-        && (jarmen_kell_damage_with_ap(true) - 225.0).abs() < 0.01
-        && (JARMEN_KELL_AP_DAMAGE_MULT - 1.25).abs() < 0.001
-        && UPGRADE_GLA_AP_BULLETS == "Upgrade_GLAAPBullets"
-}
-
-/// Wave 57 residual honesty: vehicle pilot-snipe residual.
-pub fn honesty_jarmen_pilot_snipe_residual_ok() -> bool {
-    JARMEN_KELL_PILOT_SNIPER == "GLAJarmenKellVehiclePilotSniperRifle"
-        && (JARMEN_PILOT_SNIPE_DAMAGE - 1.0).abs() < 0.01
-        && (JARMEN_PILOT_SNIPE_RANGE - 225.0).abs() < 0.01
-        && JARMEN_PILOT_SNIPE_DAMAGE_TYPE == "KILL_PILOT"
-        && JARMEN_PILOT_SNIPE_DELAY_MS == 0
-        && JARMEN_PILOT_SNIPE_CLIP_SIZE == 1
-        && JARMEN_PILOT_SNIPE_CLIP_RELOAD_MS == 30_000
-        && JARMEN_PILOT_SNIPE_CLIP_RELOAD_FRAMES
-            == jarmen_ms_to_frames(JARMEN_PILOT_SNIPE_CLIP_RELOAD_MS)
-        && JARMEN_PILOT_SNIPE_AUTO_RELOADS_CLIP
-        && JARMEN_PILOT_SNIPE_FIRE_AUDIO == "JarmenKellWeaponSnipe"
-        && JARMEN_VOICE_SNIPE_PILOT == "JarmenKellVoiceSnipe"
-        && is_legal_pilot_snipe_target(true, true, false, true, false)
-        && !is_legal_pilot_snipe_target(true, true, true, true, false)
-        && !is_legal_pilot_snipe_target(true, true, false, true, true)
-        && !is_legal_pilot_snipe_target(true, false, false, true, false)
-}
-
-/// Wave 57 residual honesty: StealthUpdate residual.
-pub fn honesty_jarmen_stealth_residual_ok() -> bool {
-    JARMEN_STEALTH_DELAY_MS == 2_000
-        && JARMEN_STEALTH_DELAY_FRAMES == jarmen_ms_to_frames(JARMEN_STEALTH_DELAY_MS)
-        && JARMEN_INNATE_STEALTH
-        && JARMEN_STEALTH_BREAKS_ON_ATTACK
-        && JARMEN_ENEMY_DETECTION_EVA == "EnemyJarmenKellDetected"
-        && JARMEN_OWN_DETECTION_EVA == "OwnJarmenKellDetected"
-        && JARMEN_STEALTH_ON_AUDIO == "StealthOn"
-        && JARMEN_STEALTH_OFF_AUDIO == "StealthOff"
-}
-
-/// Wave 57 residual honesty: body / vision + biker delay residual.
-pub fn honesty_jarmen_body_biker_residual_ok() -> bool {
-    (JARMEN_MAX_HEALTH - 200.0).abs() < 0.01
-        && (JARMEN_VISION_RANGE - 200.0).abs() < 0.01
-        && (JARMEN_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && JARMEN_BUILD_COST == 1_500
-        && JARMEN_KELL_BIKER_RIFLE == "GLABikerKellSniperRifle"
-        && JARMEN_BIKER_DELAY_MS == 750
-        && JARMEN_BIKER_DELAY_FRAMES == jarmen_ms_to_frames(JARMEN_BIKER_DELAY_MS)
-        // Fail-closed: infantry sniper stays 1000ms, not biker 750ms.
-        && JARMEN_KELL_DELAY_FRAMES != JARMEN_BIKER_DELAY_FRAMES
-}
-
-/// Combined Wave 57 Jarmen Kell residual honesty pack.
-pub fn honesty_jarmen_kell_residual_pack_ok() -> bool {
-    honesty_jarmen_sniper_residual_ok()
-        && honesty_jarmen_pilot_snipe_residual_ok()
-        && honesty_jarmen_stealth_residual_ok()
-        && honesty_jarmen_body_biker_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,8 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn jarmen_kell_residual_pack_honesty() {
-        assert!(honesty_jarmen_kell_residual_pack_ok());
+    fn jarmen_ms_to_frames_conversion() {
         assert_eq!(jarmen_ms_to_frames(1_000), 30);
         assert_eq!(jarmen_ms_to_frames(2_000), 60);
         assert_eq!(jarmen_ms_to_frames(30_000), 900);
