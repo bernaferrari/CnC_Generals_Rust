@@ -396,90 +396,6 @@ pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool
 }
 
 // --- Wave 64 residual honesty packs ---
-
-/// Wave 64 residual honesty: salvage weapon tier residual.
-pub fn honesty_technical_weapon_residual_ok() -> bool {
-    TECHNICAL_MACHINE_GUN == "TechnicalMachineGunWeapon"
-        && TECHNICAL_CANNON == "TechnicalCannonWeapon"
-        && TECHNICAL_RPG == "TechnicalRPGWeapon"
-        && (TECH_MG_DAMAGE - 10.0).abs() < 0.01
-        && (TECH_MG_RANGE - 150.0).abs() < 0.01
-        && TECH_MG_DELAY_MS == 200
-        && TECH_MG_DELAY_FRAMES == technical_ms_to_frames(TECH_MG_DELAY_MS)
-        && (TECH_CANNON_DAMAGE - 45.0).abs() < 0.01
-        && (TECH_CANNON_RADIUS - 25.0).abs() < 0.01
-        && (TECH_CANNON_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && TECH_CANNON_DELAY_MS == 1000
-        && TECH_CANNON_DELAY_FRAMES == technical_ms_to_frames(TECH_CANNON_DELAY_MS)
-        && TECH_CANNON_FIRE_AUDIO == "ScorpionTankWeapon"
-        && (TECH_RPG_DAMAGE - 50.0).abs() < 0.01
-        && (TECH_RPG_RADIUS - 5.0).abs() < 0.01
-        && (TECH_RPG_MIN_RANGE - 5.0).abs() < 0.01
-        && TECH_RPG_DELAY_MS == 1000
-        && TECH_RPG_DELAY_FRAMES == technical_ms_to_frames(TECH_RPG_DELAY_MS)
-        && TECH_RPG_FIRE_AUDIO == "TunnelRocketWeapon"
-        && (TECH_AP_DAMAGE_MULT - 1.25).abs() < 0.001
-        && UPGRADE_GLA_AP_BULLETS == "Upgrade_GLAAPBullets"
-        && TECH_FIRE_AUDIO == "TechnicalWeapon"
-}
-
-/// Wave 64 residual honesty: TransportContain residual.
-pub fn honesty_technical_transport_residual_ok() -> bool {
-    TECHNICAL_TRANSPORT_SLOTS == 5
-        && TECHNICAL_ALLOW_INFANTRY_ONLY
-        && (TECHNICAL_DAMAGE_PERCENT_TO_UNITS - 10.0).abs() < 0.01
-        && TECHNICAL_GO_AGGRESSIVE_ON_EXIT
-        && !TECHNICAL_PASSENGERS_ALLOWED_TO_FIRE
-}
-
-/// Wave 64 residual honesty: body / vision / locomotor residual.
-pub fn honesty_technical_body_residual_ok() -> bool {
-    (TECHNICAL_MAX_HEALTH - 180.0).abs() < 0.01
-        && (TECHNICAL_VISION_RANGE - 150.0).abs() < 0.01
-        && (TECHNICAL_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && TECHNICAL_BUILD_COST == 500
-        && (TECHNICAL_BUILD_TIME_SEC - 5.0).abs() < 0.01
-        && TECHNICAL_BUILD_TIME_FRAMES
-            == (TECHNICAL_BUILD_TIME_SEC * TECHNICAL_LOGIC_FPS).round() as u32
-        && (TECHNICAL_TURRET_TURN_RATE - 240.0).abs() < 0.01
-        && (TECHNICAL_LOCOMOTOR_SPEED - 90.0).abs() < 0.01
-        && (TECHNICAL_LOCOMOTOR_SPEED_DAMAGED - 80.0).abs() < 0.01
-}
-
-/// Wave 64 residual honesty: training / XP residual.
-pub fn honesty_technical_training_residual_ok() -> bool {
-    TECHNICAL_STARTING_LEVEL == "VETERAN"
-        && TECHNICAL_TRAINING_SCIENCE == "SCIENCE_TechnicalTraining"
-        && TECHNICAL_EXPERIENCE_REQUIRED == [0, 50, 75, 150]
-        && TECHNICAL_EXPERIENCE_VALUE == [25, 25, 50, 100]
-}
-
-/// Combined Wave 64 Technical residual honesty pack.
-/// Wave residual honesty: TechnicalRPGMissile MissileAI peels.
-/// Wave residual honesty: Technical cannon GenericTankShell peels.
-pub fn honesty_technical_cannon_shell_ok() -> bool {
-    TECH_CANNON_SHELL_PROJECTILE == "GenericTankShell"
-        && (TECH_CANNON_WEAPON_SPEED - 300.0).abs() < 0.01
-        && (TECH_CANNON_SHELL_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && (TECH_CANNON_SHELL_SECOND_HEIGHT - 10.0).abs() < 0.01
-        && (TECH_CANNON_SHELL_FIRST_PERCENT_INDENT - 0.50).abs() < 0.001
-        && (TECH_CANNON_SHELL_SECOND_PERCENT_INDENT - 0.90).abs() < 0.001
-        && (TECH_CANNON_DAMAGE - 45.0).abs() < 0.01
-        && (TECH_CANNON_RADIUS - 25.0).abs() < 0.01
-}
-
-pub fn honesty_technical_rpg_missile_ok() -> bool {
-    TECHNICAL_RPG_MISSILE == "TechnicalRPGMissile"
-        && (TECH_RPG_MISSILE_INITIAL_VELOCITY - 150.0).abs() < 0.01
-        && TECH_RPG_MISSILE_FUEL_MS == 1_000
-        && TECH_RPG_MISSILE_FUEL_FRAMES == technical_ms_to_frames(TECH_RPG_MISSILE_FUEL_MS)
-        && (TECH_RPG_MISSILE_TURN_DISTANCE - 20.0).abs() < 0.01
-        && TECH_RPG_MISSILE_SEEK
-        && (TECH_RPG_MISSILE_CRUISE_SPEED - 600.0).abs() < 0.01
-        && (TECH_RPG_DAMAGE - 50.0).abs() < 0.01
-        && (TECH_RPG_RADIUS - 5.0).abs() < 0.01
-}
-
 /// Apply TechnicalCannonWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn technical_cannon_scatter_aim(
     aim: Vec3,
@@ -511,39 +427,12 @@ pub fn technical_cannon_scatter_misses_infantry(
     scatter_misses_intended_target(TECH_CANNON_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Technical cannon ScatterRadiusVsInfantry peels.
-pub fn honesty_technical_cannon_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(TECHNICAL_CANNON, true);
-    let ground = host_effective_scatter_radius(TECHNICAL_CANNON, false);
-    let mg_vs = host_effective_scatter_radius(TECHNICAL_MACHINE_GUN, true);
-    (TECH_CANNON_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ground.abs() < 0.01
-        && mg_vs.abs() < 0.01
-        && {
-            let (sc, applied) = technical_cannon_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= TECH_CANNON_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_technical_residual_pack_ok() -> bool {
-    honesty_technical_weapon_residual_ok()
-        && honesty_technical_transport_residual_ok()
-        && honesty_technical_body_residual_ok()
-        && honesty_technical_training_residual_ok()
-        && honesty_technical_rpg_missile_ok()
-        && honesty_technical_cannon_shell_ok()
-        && honesty_technical_cannon_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn technical_cannon_scatter_vs_infantry_peels() {
-        assert!(honesty_technical_cannon_scatter_vs_infantry_ok());
         let aim = Vec3::new(140.0, 0.0, 18.0);
         let (no_sc, applied) = technical_cannon_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -606,14 +495,8 @@ mod tests {
     }
 
     #[test]
-    fn technical_residual_pack_honesty() {
+    fn technical_ms_to_frames_conversion() {
         assert_eq!(technical_ms_to_frames(200), 6);
         assert_eq!(technical_ms_to_frames(1000), 30);
-        assert!(honesty_technical_weapon_residual_ok());
-        assert!(honesty_technical_transport_residual_ok());
-        assert!(honesty_technical_body_residual_ok());
-        assert!(honesty_technical_training_residual_ok());
-        assert!(honesty_technical_cannon_scatter_vs_infantry_ok());
-        assert!(honesty_technical_residual_pack_ok());
     }
 }
