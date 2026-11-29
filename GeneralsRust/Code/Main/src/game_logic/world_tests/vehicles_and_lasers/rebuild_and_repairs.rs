@@ -97,7 +97,7 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
     logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
     logic.update_dozer_bored_repair();
     let d = logic.host_object(did).expect("d");
-    assert!(logic.honesty_dozer_bored_mine_clear_ok());
+    assert!(logic.dozer_bored_mine_clear_events > 0);
     // Mine-clear engagement is decision-authority last-write (default on):
     // AttackTarget + SetAIState(Attacking) logged; host target/ai_state not mutated.
     {
@@ -143,7 +143,7 @@ fn dozer_bored_auto_repair_assigns_damaged_structure() {
     logic.update_dozer_bored_repair().expect("bored repair update");
     let d = logic.host_object(did).expect("d");
     assert_eq!(d.dozer_task_repair_target(), Some(sid));
-    assert!(logic.honesty_dozer_bored_repair_ok());
+    assert!(logic.dozer_bored_repair_events > 0);
 }
 
 #[test]

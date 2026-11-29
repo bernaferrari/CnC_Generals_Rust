@@ -1168,10 +1168,6 @@ impl GameLogic {
         ((build_cost as f32) * self.session_sell_percentage).max(0.0) as u32
     }
 
-    pub fn honesty_sell_process_ok(&self) -> bool {
-        self.sell_process_starts > 0 && self.sell_process_finishes > 0
-    }
-
     /// C++ DozerAIUpdate::cancelTask residual when construction is cancelled/killed.
     ///
     /// Dozers targeting `structure_id` (or actively Constructing nearby same team)
@@ -1342,14 +1338,6 @@ impl GameLogic {
             return Ok(true);
         }
         Ok(false)
-    }
-
-    pub fn honesty_resume_construction_ok(&self) -> bool {
-        self.resume_construction_events > 0
-    }
-
-    pub fn honesty_repair_complete_ok(&self) -> bool {
-        self.repair_complete_events > 0
     }
 
     pub(in crate::game_logic) fn record_dozer_repair_complete(&mut self) {
@@ -1695,10 +1683,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    pub fn honesty_dozer_bored_repair_ok(&self) -> bool {
-        self.dozer_bored_repair_events > 0
     }
 
     /// C++ RebuildHoleBehavior::onDie / newWorkerRespawnProcess / dtor:
@@ -2248,32 +2232,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub fn honesty_rebuild_hole_ok(&self) -> bool {
-        self.rebuild_hole_spawns > 0
-            && self.rebuild_hole_reconstructs > 0
-            && self.rebuild_hole_workers > 0
-    }
-
-    pub fn honesty_rebuild_hole_heal_ok(&self) -> bool {
-        self.rebuild_hole_heals > 0
-    }
-
-    pub fn honesty_dozer_bored_mine_clear_ok(&self) -> bool {
-        self.dozer_bored_mine_clear_events > 0
-    }
-
-    pub fn honesty_sole_benefactor_repair_ok(&self) -> bool {
-        self.sole_benefactor_repair_rejects > 0
-    }
-
-    pub fn honesty_dozer_cancel_task_ok(&self) -> bool {
-        self.dozer_cancel_task_events > 0
-    }
-
-    pub fn honesty_construction_complete_clear_ok(&self) -> bool {
-        self.construction_complete_clears > 0
-    }
-
     pub fn is_object_being_sold(&self, id: ObjectId) -> bool {
         self.sell_list.iter().any(|s| s.id == id)
             || self
@@ -2300,15 +2258,4 @@ impl GameLogic {
             .collect();
     }
 
-    pub fn honesty_actively_constructing_ok(&self) -> bool {
-        self.actively_constructing_updates > 0
-    }
-
-    pub fn honesty_construction_model_condition_ok(&self) -> bool {
-        self.construction_model_condition_updates > 0
-    }
-
-    pub fn honesty_unit_ready_ok(&self) -> bool {
-        self.unit_ready_events > 0
-    }
 }
