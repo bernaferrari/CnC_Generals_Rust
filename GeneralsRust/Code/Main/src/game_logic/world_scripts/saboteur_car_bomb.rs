@@ -23,26 +23,6 @@ impl GameLogic {
         &self.saboteur
     }
 
-    /// Residual honesty: at least one structure sabotage completed.
-    pub fn honesty_saboteur_ok(&self) -> bool {
-        self.saboteur.honesty_any_ok()
-    }
-
-    /// Residual honesty: power-plant brownout applied.
-    pub fn honesty_saboteur_power_ok(&self) -> bool {
-        self.saboteur.honesty_power_ok()
-    }
-
-    /// Residual honesty: supply cash steal applied.
-    pub fn honesty_saboteur_cash_ok(&self) -> bool {
-        self.saboteur.honesty_cash_ok()
-    }
-
-    /// Residual honesty: military factory disable applied.
-    pub fn honesty_saboteur_military_ok(&self) -> bool {
-        self.saboteur.honesty_military_ok()
-    }
-
     /// Host USA Pilot residual registry.
     pub fn usa_pilot_residual(&self) -> &crate::game_logic::host_usa_pilot::HostUsaPilotRegistry {
         &self.usa_pilot
@@ -1152,16 +1132,6 @@ impl GameLogic {
     /// Residual honesty: disguiseAsObject copied from already-disguised target.
     pub fn honesty_bomb_truck_disguise_copy_ok(&self) -> bool {
         self.bomb_truck_disguise.honesty_disguise_copy_ok()
-    }
-
-    /// Residual honesty: Internet Center sabotage disabled SpyVision residual.
-    pub fn honesty_internet_center_spy_vision_ok(&self) -> bool {
-        self.saboteur.honesty_internet_spy_vision_ok()
-    }
-
-    /// Residual honesty: Internet Center sabotage disabled contained hackers.
-    pub fn honesty_internet_center_hackers_disabled_ok(&self) -> bool {
-        self.saboteur.honesty_internet_hackers_disabled_ok()
     }
 
     /// Residual honesty: at least one bomb-truck disguise reveal.

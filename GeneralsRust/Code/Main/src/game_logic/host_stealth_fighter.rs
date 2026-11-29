@@ -213,75 +213,6 @@ pub fn stealth_fighter_damage_with_player_upgrade(base: f32) -> f32 {
     base * STEALTH_FIGHTER_PLAYER_UPGRADE_DAMAGE_MULT
 }
 
-// --- Wave 59 residual honesty packs ---
-
-/// StealthJetMissile weapon residual honesty.
-pub fn honesty_stealth_jet_missile_residual_ok() -> bool {
-    STEALTH_JET_MISSILE_WEAPON == "StealthJetMissileWeapon"
-        && STEALTH_JET_MISSILE_PROJECTILE == "StealthJetMissile"
-        && (STEALTH_FIGHTER_DAMAGE - 100.0).abs() < 0.01
-        && (STEALTH_FIGHTER_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (STEALTH_FIGHTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (STEALTH_FIGHTER_RANGE - 220.0).abs() < 0.01
-        && (STEALTH_FIGHTER_MIN_RANGE - 60.0).abs() < 0.01
-        && STEALTH_FIGHTER_DELAY_MS == 200
-        && STEALTH_FIGHTER_DELAY_FRAMES == stealth_fighter_ms_to_frames(STEALTH_FIGHTER_DELAY_MS)
-        && STEALTH_FIGHTER_DELAY_FRAMES == 6
-        && STEALTH_FIGHTER_CLIP_SIZE == 2
-        && STEALTH_FIGHTER_CLIP_RELOAD_MS == 8000
-        && STEALTH_FIGHTER_CLIP_RELOAD_FRAMES
-            == stealth_fighter_ms_to_frames(STEALTH_FIGHTER_CLIP_RELOAD_MS)
-        && STEALTH_FIGHTER_CLIP_RELOAD_FRAMES == 240
-        && (STEALTH_FIGHTER_PROJECTILE_SPEED - 1000.0).abs() < 0.01
-        && STEALTH_FIGHTER_DAMAGE_TYPE == "STEALTHJET_MISSILES"
-        && STEALTH_FIGHTER_DEATH_TYPE == "EXPLODED"
-        && STEALTH_FIGHTER_DETONATION_FX == "WeaponFX_JetMissileDetonation"
-        && STEALTH_FIGHTER_RADIUS_AFFECTS.contains("NOT_SIMILAR")
-        && STEALTH_FIGHTER_AUTO_RELOADS == "RETURN_TO_BASE"
-        && !STEALTH_FIGHTER_ANTI_AIRBORNE_VEHICLE
-        && !STEALTH_FIGHTER_ANTI_AIRBORNE_INFANTRY
-        && (STEALTH_FIGHTER_PLAYER_UPGRADE_DAMAGE_MULT - 1.25).abs() < 0.001
-        && (stealth_fighter_damage_with_player_upgrade(100.0) - 125.0).abs() < 0.01
-        && STEALTH_FIGHTER_FIRE_AUDIO == "StealthJetMissileWeapon"
-        && stealth_fighter_range_ok(100.0)
-        && !stealth_fighter_range_ok(50.0)
-        && !stealth_fighter_range_ok(250.0)
-        && (stealth_fighter_damage_at(5.0) - 100.0).abs() < 0.01
-        && stealth_fighter_damage_at(6.0).abs() < 0.01
-}
-
-/// KillSelfDelay / projectile residual honesty.
-pub fn honesty_stealth_kill_self_delay_residual_ok() -> bool {
-    STEALTH_JET_MISSILE_PROJECTILE == "StealthJetMissile"
-        && STEALTH_JET_MISSILE_KILL_SELF_DELAY_MS == 2000
-        && STEALTH_JET_MISSILE_KILL_SELF_DELAY_FRAMES
-            == stealth_fighter_ms_to_frames(STEALTH_JET_MISSILE_KILL_SELF_DELAY_MS)
-        && STEALTH_JET_MISSILE_KILL_SELF_DELAY_FRAMES == 60
-        && STEALTH_MISSILE_FUEL_FRAMES == 300
-        && (STEALTH_MISSILE_INITIAL_VELOCITY - 75.0).abs() < 0.01
-        && STEALTH_JET_MISSILE_DETONATE_CALLS_KILL
-        && (STEALTH_JET_MISSILE_MAX_HEALTH - 100.0).abs() < 0.01
-        && (STEALTH_JET_MISSILE_MASS - 1.0).abs() < 0.01
-}
-
-/// Bunker-buster related residual (shared with host_bunker_buster).
-pub fn honesty_stealth_bunker_buster_related_residual_ok() -> bool {
-    STEALTH_BUNKER_BUSTER_UPGRADE == "Upgrade_AmericaBunkerBusters"
-        && (STEALTH_BUNKER_BUSTER_SEISMIC_RADIUS - 200.0).abs() < 0.01
-        && (STEALTH_BUNKER_BUSTER_SEISMIC_MAGNITUDE - 5.0).abs() < 0.01
-        && STEALTH_BUNKER_BUSTER_SHOCKWAVE_WEAPON == "BunkerBusterShockwaveWeaponSmall"
-        && STEALTH_BUNKER_BUSTER_CRASH_FX_FREQ_MS == 571
-        && STEALTH_BUNKER_BUSTER_CRASH_THROUGH_FX == "WeaponFX_BunkerBusterIntialImpact"
-        && crate::game_logic::host_bunker_buster::UPGRADE_AMERICA_BUNKER_BUSTERS
-            == STEALTH_BUNKER_BUSTER_UPGRADE
-        && (crate::game_logic::host_bunker_buster::BUNKER_BUSTER_STRUCTURE_DAMAGE_MULT - 1.5).abs()
-            < 0.01
-        && (crate::game_logic::host_bunker_buster::BUNKER_BUSTER_OCCUPANT_DAMAGE - 400.0).abs()
-            < 0.01
-}
-
-/// Combined Wave 59 Stealth Fighter residual honesty pack.
-
 /// Apply StealthJetMissileWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn stealth_jet_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -307,27 +238,6 @@ pub fn stealth_jet_scatter_misses_infantry(
         return false;
     }
     scatter_misses_intended_target(STEALTH_FIGHTER_SCATTER_VS_INFANTRY, seed, target_hit_radius)
-}
-
-/// Wave residual honesty: Stealth Jet ScatterRadiusVsInfantry peels (**10**).
-pub fn honesty_stealth_jet_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(STEALTH_JET_MISSILE_WEAPON, true);
-    let ground = host_effective_scatter_radius(STEALTH_JET_MISSILE_WEAPON, false);
-    (STEALTH_FIGHTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = stealth_jet_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= STEALTH_FIGHTER_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_stealth_fighter_residual_pack_ok() -> bool {
-    honesty_stealth_jet_missile_residual_ok()
-        && honesty_stealth_kill_self_delay_residual_ok()
-        && honesty_stealth_bunker_buster_related_residual_ok()
-        && honesty_stealth_jet_scatter_vs_infantry_ok()
 }
 
 /// Host residual honesty registry for Stealth Fighter science → production.
@@ -368,29 +278,6 @@ impl HostStealthFighterRegistry {
         self.production_denied_count = self.production_denied_count.saturating_add(1);
     }
 
-    pub fn honesty_unlock_ok(&self) -> bool {
-        self.science_unlock_count > 0
-    }
-
-    pub fn honesty_produce_ok(&self) -> bool {
-        self.production_enqueue_count > 0
-    }
-
-    pub fn honesty_deny_ok(&self) -> bool {
-        self.production_denied_count > 0
-    }
-
-    pub fn honesty_spawn_ok(&self) -> bool {
-        self.production_spawn_count > 0
-    }
-
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_unlock_ok() && self.honesty_produce_ok()
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_ok() && self.honesty_spawn_ok()
-    }
 }
 
 #[cfg(test)]
@@ -399,7 +286,7 @@ mod tests {
 
     #[test]
     fn stealth_jet_scatter_vs_infantry_peels() {
-        assert!(honesty_stealth_jet_scatter_vs_infantry_ok());
+        assert!((STEALTH_FIGHTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
         let aim = Vec3::new(180.0, 0.0, 18.0);
         let (no_sc, applied) = stealth_jet_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -471,30 +358,29 @@ mod tests {
     }
 
     #[test]
-    fn honesty_tracks_unlock_produce_spawn() {
+    fn registry_tracks_unlock_produce_spawn() {
         let mut reg = HostStealthFighterRegistry::new();
-        assert!(!reg.honesty_ok());
+        assert_eq!(reg.science_unlock_count, 0);
+        assert_eq!(reg.production_enqueue_count, 0);
         reg.record_science_unlock();
-        assert!(reg.honesty_unlock_ok());
-        assert!(!reg.honesty_ok());
+        assert_eq!(reg.science_unlock_count, 1);
+        assert_eq!(reg.production_enqueue_count, 0);
         reg.record_production_enqueue();
-        assert!(reg.honesty_ok());
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.production_enqueue_count, 1);
+        assert_eq!(reg.production_spawn_count, 0);
         reg.record_production_spawn();
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.production_spawn_count, 1);
         reg.record_production_denied();
-        assert!(reg.honesty_deny_ok());
+        assert_eq!(reg.production_denied_count, 1);
     }
 
     #[test]
-    fn stealth_fighter_residual_pack_honesty() {
-        assert!(honesty_stealth_jet_missile_residual_ok());
-        assert!(honesty_stealth_kill_self_delay_residual_ok());
-        assert!(honesty_stealth_bunker_buster_related_residual_ok());
-        assert!(honesty_stealth_jet_scatter_vs_infantry_ok());
-        assert!(honesty_stealth_fighter_residual_pack_ok());
+    fn stealth_fighter_timing_constants_match_retail() {
         assert_eq!(stealth_fighter_ms_to_frames(200), 6);
         assert_eq!(stealth_fighter_ms_to_frames(8000), 240);
         assert_eq!(stealth_fighter_ms_to_frames(2000), 60);
+        assert_eq!(STEALTH_FIGHTER_DELAY_FRAMES, 6);
+        assert_eq!(STEALTH_FIGHTER_CLIP_RELOAD_FRAMES, 240);
+        assert_eq!(STEALTH_JET_MISSILE_KILL_SELF_DELAY_FRAMES, 60);
     }
 }

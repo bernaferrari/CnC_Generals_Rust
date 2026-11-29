@@ -1594,7 +1594,7 @@ mod tests {
             glam::Vec3::ZERO,
             Some(Team::USA),
         );
-        assert!(logic.saboteur.honesty_eva_unit_lost_ok());
+        assert!(logic.saboteur.eva_unit_lost >= 1);
     }
 
     #[test]

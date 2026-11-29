@@ -3111,31 +3111,6 @@ impl GameLogic {
     ) -> &crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry {
         &self.stealth_fighter_science
     }
-
-    /// Residual honesty: SCIENCE_StealthFighter unlocked at least once.
-    pub fn honesty_stealth_fighter_science_unlock_ok(&self) -> bool {
-        self.stealth_fighter_science.honesty_unlock_ok()
-    }
-
-    /// Residual honesty: science-gated Stealth Fighter accepted into production.
-    pub fn honesty_stealth_fighter_science_produce_ok(&self) -> bool {
-        self.stealth_fighter_science.honesty_produce_ok()
-    }
-
-    /// Residual honesty: production denied for missing SCIENCE_StealthFighter.
-    pub fn honesty_stealth_fighter_science_deny_ok(&self) -> bool {
-        self.stealth_fighter_science.honesty_deny_ok()
-    }
-
-    /// Residual honesty: science-gated Stealth Fighter finished production spawn.
-    pub fn honesty_stealth_fighter_science_spawn_ok(&self) -> bool {
-        self.stealth_fighter_science.honesty_spawn_ok()
-    }
-
-    /// Combined residual honesty for SCIENCE_StealthFighter host path.
-    pub fn honesty_stealth_fighter_science_ok(&self) -> bool {
-        self.stealth_fighter_science.honesty_ok()
-    }
 }
 
 fn leftover_kindof_bits(template_name: &str) -> u128 {

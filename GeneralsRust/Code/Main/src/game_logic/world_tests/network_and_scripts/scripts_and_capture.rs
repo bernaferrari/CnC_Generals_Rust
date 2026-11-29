@@ -2250,7 +2250,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
     game_logic.process_commands();
 
     // Not yet: out of range.
-    assert!(!game_logic.honesty_saboteur_power_ok());
+    assert_eq!(game_logic.saboteur.power_plants, 0);
     assert_eq!(
         game_logic
             .get_player_mut_by_team(Team::USA)
@@ -2262,7 +2262,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
     game_logic
         .update_ai(&[saboteur_id, target_id], 1.0 / 60.0)
         .expect("receiving AI operation succeeds");
-    assert!(!game_logic.honesty_saboteur_power_ok());
+    assert_eq!(game_logic.saboteur.power_plants, 0);
 
     {
         let ai_entry_frame = game_logic.frame;
@@ -2288,7 +2288,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
         .expect("receiving AI operation succeeds");
 
     assert!(
-        game_logic.honesty_saboteur_power_ok(),
+        game_logic.saboteur.power_plants >= 1,
         "power sabotage residual must apply on reach"
     );
     let until = game_logic
@@ -2387,8 +2387,8 @@ fn saboteur_military_factory_residual_disables_production() {
         .expect("receiving AI operation succeeds");
 
     assert!(
-        game_logic.honesty_saboteur_military_ok(),
-        "military factory sabotage residual honesty"
+        game_logic.saboteur.military_disables >= 1,
+        "military factory sabotage counter"
     );
     let factory = game_logic.host_object(target_id).expect("factory");
     assert!(
@@ -2425,7 +2425,7 @@ fn sabotage_command_rejects_non_saboteur_units() {
     game_logic.process_commands();
     let tank = game_logic.host_object(tank_id).expect("tank");
     assert_ne!(tank.ai_state(), AIState::SpecialAbility);
-    assert!(!game_logic.honesty_saboteur_ok());
+    assert_eq!(game_logic.saboteur.sabotages, 0);
 }
 
 #[test]

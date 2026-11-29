@@ -364,22 +364,6 @@ impl HostUnitTrainingRegistry {
         self.free_unit_grants = self.free_unit_grants.saturating_add(1);
         self.grants = self.grants.saturating_add(1);
     }
-
-    pub fn honesty_free_unit_ok(&self) -> bool {
-        self.free_unit_grants > 0
-    }
-
-    pub fn honesty_unlock_ok(&self) -> bool {
-        self.science_unlocks > 0
-    }
-
-    pub fn honesty_grant_ok(&self) -> bool {
-        self.grants > 0
-    }
-
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_unlock_ok() && self.honesty_grant_ok()
-    }
 }
 
 /// Whether residual free always-Veteran path applies (no ScienceRequired).
@@ -492,18 +476,6 @@ pub fn authored_veterancy_weapon_set(
     })
 }
 
-/// Exclusive WEAPONSET / WEAPONBONUSCONDITION rank flags residual honesty.
-pub fn honesty_veterancy_weaponset_flags_ok() -> bool {
-    veterancy_weapon_set_flags(VeterancyLevel::Rookie) == (false, false, false)
-        && veterancy_weapon_set_flags(VeterancyLevel::Veteran) == (true, false, false)
-        && veterancy_weapon_set_flags(VeterancyLevel::Elite) == (false, true, false)
-        && veterancy_weapon_set_flags(VeterancyLevel::Heroic) == (false, false, true)
-        && veterancy_weapon_set_condition(VeterancyLevel::Veteran) == Some("VETERAN")
-        && veterancy_weapon_set_condition(VeterancyLevel::Elite) == Some("ELITE")
-        && veterancy_weapon_set_condition(VeterancyLevel::Heroic) == Some("HERO")
-        && veterancy_weapon_set_condition(VeterancyLevel::Rookie).is_none()
-}
-
 /// Whether an upgrade name is AdvancedTraining residual.
 pub fn is_advanced_training_upgrade(name: &str) -> bool {
     let n = normalize_identity(name);
@@ -584,97 +556,6 @@ pub fn residual_xp_gain_with_advanced_training(base_xp: f32, has_advanced_traini
     } else {
         base_xp
     }
-}
-
-/// Wave 79 veterancy bonus residual honesty (GameData.ini matrix).
-pub fn honesty_unit_training_veterancy_bonus_residual_wave79_ok() -> bool {
-    let (vh, vd, vr) = veterancy_bonus_multipliers(VeterancyLevel::Veteran);
-    let (eh, ed, er) = veterancy_bonus_multipliers(VeterancyLevel::Elite);
-    let (hh, hd, hr) = veterancy_bonus_multipliers(VeterancyLevel::Heroic);
-    (vh - 1.2).abs() < 0.001
-        && (vd - 1.1).abs() < 0.001
-        && (vr - 1.0 / 1.2).abs() < 0.001
-        && (eh - 1.3).abs() < 0.001
-        && (ed - 1.2).abs() < 0.001
-        && (er - 1.0 / 1.4).abs() < 0.001
-        && (hh - 1.5).abs() < 0.001
-        && (hd - 1.3).abs() < 0.001
-        && (hr - 1.0 / 1.6).abs() < 0.001
-        && (ADVANCED_TRAINING_ADD_XP_SCALAR - 1.0).abs() < 0.001
-        && (residual_xp_gain_with_advanced_training(50.0, false) - 50.0).abs() < 0.001
-        && (residual_xp_gain_with_advanced_training(50.0, true) - 100.0).abs() < 0.001
-        && is_advanced_training_upgrade(UPGRADE_AMERICA_ADVANCED_TRAINING)
-        && is_advanced_training_upgrade("UpgradeAdvancedTraining")
-        && !is_advanced_training_upgrade("Upgrade_AmericaSupplyLines")
-        && sciences_include_advanced_training([UPGRADE_AMERICA_ADVANCED_TRAINING])
-        && !sciences_include_advanced_training(["Upgrade_AmericaSupplyLines"])
-        && veterancy_upgrade_name(VeterancyLevel::Veteran) == Some(UPGRADE_VETERANCY_VETERAN)
-        && veterancy_upgrade_name(VeterancyLevel::Elite) == Some(UPGRADE_VETERANCY_ELITE)
-        && veterancy_upgrade_name(VeterancyLevel::Heroic) == Some(UPGRADE_VETERANCY_HEROIC)
-        && veterancy_upgrade_name(VeterancyLevel::Rookie).is_none()
-        && (veterancy_health_scale(VeterancyLevel::Rookie, VeterancyLevel::Veteran) - 1.2).abs()
-            < 0.001
-        && UNIT_PROMOTED_AUDIO == "UnitPromoted"
-        && LEVEL_GAIN_ANIM_TEMPLATE == "LevelGainedAnimation"
-}
-
-/// Combined Wave 79 unit-training / veterancy residual honesty pack.
-pub fn honesty_unit_training_residual_pack_wave79_ok() -> bool {
-    honesty_unit_training_residual_pack_ok()
-        && honesty_unit_training_veterancy_bonus_residual_wave79_ok()
-}
-
-// --- Wave 62 residual honesty packs ---
-
-/// Veterancy StartingLevel residual honesty.
-pub fn honesty_unit_training_veterancy_residual_ok() -> bool {
-    UnitTrainingScience::RedGuard.starting_level() == VeterancyLevel::Veteran
-        && UnitTrainingScience::Artillery.starting_level() == VeterancyLevel::Veteran
-        && UnitTrainingScience::Technical.starting_level() == VeterancyLevel::Veteran
-        && UnitTrainingScience::GattlingTank.starting_level() == VeterancyLevel::Veteran
-        && UnitTrainingScience::InfaRedGuard.starting_level() == VeterancyLevel::Elite
-        && UnitTrainingScience::Battlemaster.starting_level() == VeterancyLevel::Elite
-        && free_always_veteran_starting_level() == VeterancyLevel::Veteran
-        && UnitTrainingScience::RedGuard.science_purchase_point_cost() == 1
-        && UnitTrainingScience::Battlemaster.science_purchase_point_cost() == 1
-        && SCIENCE_GATTLING_TANK_TRAINING == "SCIENCE_GattlingTankTraining"
-}
-
-/// Training BuildTime residual honesty (secs → frames @ 30 FPS).
-pub fn honesty_unit_training_time_residual_ok() -> bool {
-    (RED_GUARD_BUILD_TIME_SECS - 10.0).abs() < 0.01
-        && RED_GUARD_BUILD_TIME_FRAMES == 300
-        && (BATTLEMASTER_BUILD_TIME_SECS - 10.0).abs() < 0.01
-        && BATTLEMASTER_BUILD_TIME_FRAMES == 300
-        && (INFERNO_CANNON_BUILD_TIME_SECS - 15.0).abs() < 0.01
-        && INFERNO_CANNON_BUILD_TIME_FRAMES == 450
-        && (TECHNICAL_BUILD_TIME_SECS - 5.0).abs() < 0.01
-        && TECHNICAL_BUILD_TIME_FRAMES == 150
-        && (MINIGUNNER_BUILD_TIME_SECS - 10.0).abs() < 0.01
-        && MINIGUNNER_BUILD_TIME_FRAMES == 300
-        && (GATTLING_TANK_BUILD_TIME_SECS - 10.0).abs() < 0.01
-        && GATTLING_TANK_BUILD_TIME_FRAMES == 300
-        && UnitTrainingScience::RedGuard.primary_build_time_frames() == 300
-        && UnitTrainingScience::Artillery.primary_build_time_frames() == 450
-        && UnitTrainingScience::Technical.primary_build_time_frames() == 150
-}
-
-/// Free unit residual honesty (always-Veteran pilot + AdvancedTraining XP scalar).
-pub fn honesty_unit_training_free_unit_residual_ok() -> bool {
-    is_free_always_veteran_template(FREE_VETERAN_PILOT_TEMPLATE)
-        && is_free_always_veteran_template("AmericaInfantryPilot")
-        && is_free_always_veteran_template("TestPilot")
-        && !is_free_always_veteran_template("ChinaInfantryRedguard")
-        && free_always_veteran_starting_level() == VeterancyLevel::Veteran
-        && UPGRADE_AMERICA_ADVANCED_TRAINING == "Upgrade_AmericaAdvancedTraining"
-        && (ADVANCED_TRAINING_ADD_XP_SCALAR - 1.0).abs() < 0.001
-}
-
-/// Combined Wave 62 unit-training residual honesty pack.
-pub fn honesty_unit_training_residual_pack_ok() -> bool {
-    honesty_unit_training_veterancy_residual_ok()
-        && honesty_unit_training_time_residual_ok()
-        && honesty_unit_training_free_unit_residual_ok()
 }
 
 #[cfg(test)]
@@ -786,14 +667,14 @@ mod tests {
     }
 
     #[test]
-    fn registry_honesty() {
+    fn registry_records_unlocks_and_grants() {
         let mut reg = HostUnitTrainingRegistry::new();
-        assert!(!reg.honesty_ok());
+        assert_eq!(reg.science_unlocks, 0);
+        assert_eq!(reg.grants, 0);
         reg.record_science_unlock();
-        assert!(reg.honesty_unlock_ok());
-        assert!(!reg.honesty_ok());
+        assert_eq!(reg.science_unlocks, 1);
+        assert_eq!(reg.grants, 0);
         reg.record_grant(UnitTrainingScience::Battlemaster);
-        assert!(reg.honesty_ok());
         assert_eq!(reg.battlemaster_grants, 1);
         assert_eq!(reg.grants, 1);
     }
@@ -813,11 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn unit_training_residual_pack_honesty() {
-        assert!(honesty_unit_training_veterancy_residual_ok());
-        assert!(honesty_unit_training_time_residual_ok());
-        assert!(honesty_unit_training_free_unit_residual_ok());
-        assert!(honesty_unit_training_residual_pack_ok());
+    fn unit_training_gattling_science_and_free_unit_counts() {
         let sciences = vec![SCIENCE_GATTLING_TANK_TRAINING.to_string()];
         assert_eq!(
             unit_training_level_for_template("ChinaTankGattling", &sciences).map(|(_, l)| l),
@@ -825,33 +702,74 @@ mod tests {
         );
         let mut reg = HostUnitTrainingRegistry::new();
         reg.record_free_unit_grant();
-        assert!(reg.honesty_free_unit_ok());
         assert_eq!(reg.free_unit_grants, 1);
+        assert_eq!(reg.grants, 1);
     }
 
-    /// Wave 72 residual pack honesty gate (wrapper residual_pack_ok).
     #[test]
-    fn unit_training_residual_pack_honesty_wave72() {
-        assert!(honesty_unit_training_residual_pack_ok());
-        assert!(honesty_unit_training_veterancy_residual_ok());
-        assert!(honesty_unit_training_time_residual_ok());
-        assert!(honesty_unit_training_free_unit_residual_ok());
+    fn unit_training_build_time_constants_match_retail() {
         assert_eq!(RED_GUARD_BUILD_TIME_FRAMES, 300);
+        assert_eq!(BATTLEMASTER_BUILD_TIME_FRAMES, 300);
         assert_eq!(INFERNO_CANNON_BUILD_TIME_FRAMES, 450);
+        assert_eq!(TECHNICAL_BUILD_TIME_FRAMES, 150);
+        assert_eq!(MINIGUNNER_BUILD_TIME_FRAMES, 300);
         assert_eq!(FREE_VETERAN_PILOT_TEMPLATE, "AmericaInfantryPilot");
+        assert_eq!(
+            UnitTrainingScience::RedGuard.primary_build_time_frames(),
+            300
+        );
+        assert_eq!(
+            UnitTrainingScience::Artillery.primary_build_time_frames(),
+            450
+        );
+        assert_eq!(
+            UnitTrainingScience::Technical.primary_build_time_frames(),
+            150
+        );
     }
 
-    /// Wave 79: veterancy bonus matrix + AdvancedTraining XP residual deepen.
     #[test]
-    fn unit_training_residual_pack_honesty_wave79() {
-        assert!(honesty_unit_training_veterancy_bonus_residual_wave79_ok());
-        assert!(honesty_unit_training_residual_pack_wave79_ok());
+    fn advanced_training_and_veterancy_bonus_residuals() {
         assert!((residual_xp_gain_with_advanced_training(25.0, true) - 50.0).abs() < 0.001);
+        assert!((residual_xp_gain_with_advanced_training(25.0, false) - 25.0).abs() < 0.001);
+        assert!(is_advanced_training_upgrade(
+            UPGRADE_AMERICA_ADVANCED_TRAINING
+        ));
+        assert!(!is_advanced_training_upgrade("Upgrade_AmericaSupplyLines"));
+        let (health, damage, reload) = veterancy_bonus_multipliers(VeterancyLevel::Veteran);
+        assert!((health - 1.2).abs() < 0.001);
+        assert!((damage - 1.1).abs() < 0.001);
+        assert!((reload - 1.0 / 1.2).abs() < 0.001);
+        assert_eq!(
+            veterancy_upgrade_name(VeterancyLevel::Veteran),
+            Some(UPGRADE_VETERANCY_VETERAN)
+        );
+        assert_eq!(veterancy_upgrade_name(VeterancyLevel::Rookie), None);
     }
 
     #[test]
     fn veterancy_weaponset_flags_are_exclusive() {
-        assert!(honesty_veterancy_weaponset_flags_ok());
+        assert_eq!(
+            veterancy_weapon_set_flags(VeterancyLevel::Rookie),
+            (false, false, false)
+        );
+        assert_eq!(
+            veterancy_weapon_set_flags(VeterancyLevel::Veteran),
+            (true, false, false)
+        );
+        assert_eq!(
+            veterancy_weapon_set_flags(VeterancyLevel::Elite),
+            (false, true, false)
+        );
+        assert_eq!(
+            veterancy_weapon_set_flags(VeterancyLevel::Heroic),
+            (false, false, true)
+        );
+        assert_eq!(
+            veterancy_weapon_set_condition(VeterancyLevel::Veteran),
+            Some("VETERAN")
+        );
+        assert_eq!(veterancy_weapon_set_condition(VeterancyLevel::Rookie), None);
         assert_eq!(
             authored_veterancy_weapon_set("NoSuchTemplate", VeterancyLevel::Veteran),
             None

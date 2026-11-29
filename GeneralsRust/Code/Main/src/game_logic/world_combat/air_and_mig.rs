@@ -4,10 +4,6 @@
 use super::super::*;
 
 impl GameLogic {
-    pub fn honesty_stealth_jet_missile_projectile_ok(&self) -> bool {
-        self.stealth_jet_missiles_spawned > 0
-    }
-
     pub fn apply_stealth_fighter_residual_at(
         &mut self,
         impact: Vec3,
