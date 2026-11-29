@@ -392,11 +392,16 @@ pub(super) fn selection_has_quick_path_to(
     selection: &HashSet<ObjectID>,
     world: &Coord3D,
     local_player: i32,
+    shroud_visibility: Option<&ShroudVisibility>,
 ) -> bool {
     let dest = LogicCoord3D::new(world.x, world.y, world.z);
     if local_player >= 0 {
-        if let Ok(mgr) = get_shroud_manager().lock() {
-            if mgr.get_shroud_state(local_player as u32, &dest) != ShroudState::Visible {
+        if let Some(shroud) = shroud_visibility {
+            if shroud
+                .cell_state(local_player as u32, &dest)
+                .map(|state| state != ShroudState::Visible)
+                .unwrap_or(false)
+            {
                 return true;
             }
         }

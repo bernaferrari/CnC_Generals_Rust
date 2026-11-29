@@ -652,6 +652,7 @@ mod tests {
             bone_query: None,
             current_frame: spawn_frame,
             local_player_index: 0,
+            shroud_visibility: None,
             client_random: &mut Default::default(),
         };
         FXNugget::do_fx_pos(
@@ -777,6 +778,7 @@ mod tests {
             bone_query: None,
             current_frame: 7,
             local_player_index: 0,
+            shroud_visibility: None,
             client_random: &mut Default::default(),
         };
         FXNugget::do_fx_pos(

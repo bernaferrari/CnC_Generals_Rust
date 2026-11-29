@@ -277,15 +277,23 @@ use crate::message_stream::game_message::GameMessageType;
     #[test]
     fn position_shroud_status_uses_shroud_grid_like_cpp_partition_manager() {
         crate::test_support::ensure_ambient_host();
-        let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-        {
-            let mut shroud = shroud_manager.lock().expect("shroud manager lock");
-            *shroud = generals_sim::shroud::ShroudManager::new();
-            shroud.init_shroud_grid(500.0, 500.0);
-        }
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let owner_control = owner.shroud_control();
+        let foreign_control = foreign.shroud_control();
+        owner_control.init_grid(500.0, 500.0).expect("owner shroud grid");
+        foreign_control
+            .init_grid(500.0, 500.0)
+            .expect("foreign shroud grid");
 
-        let client = GameClient::new().expect("GameClient::new should succeed");
+        let mut client = GameClient::new().expect("GameClient::new should succeed");
+        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner)));
         let pos = Coord3D::new(100.0, 100.0, 0.0);
+        let world = glam::Vec3 {
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+        };
 
         assert_eq!(
             client.get_shroud_status_for_player(-1, &pos),
@@ -296,36 +304,32 @@ use crate::message_stream::game_message::GameMessageType;
             ShroudStatus::Shrouded
         );
 
-        {
-            let mut shroud = shroud_manager.lock().expect("shroud manager lock");
-            let world = glam::Vec3 {
-                x: pos.x,
-                y: pos.y,
-                z: pos.z,
-            };
-            shroud.do_shroud_reveal(&world, 75.0, 1);
-        }
+        // Same object/position coordinates in a foreign instance must not leak
+        // into the receiving client's bound world.
+        foreign_control.reveal(&world, 75.0, 1).expect("foreign reveal");
+        assert_eq!(
+            client.get_shroud_status_for_player(0, &pos),
+            ShroudStatus::Shrouded
+        );
+
+        owner_control.reveal(&world, 75.0, 1).expect("owner reveal");
         assert_eq!(
             client.get_shroud_status_for_player(0, &pos),
             ShroudStatus::Clear
         );
 
-        {
-            let mut shroud = shroud_manager.lock().expect("shroud manager lock");
-            let world = glam::Vec3 {
-                x: pos.x,
-                y: pos.y,
-                z: pos.z,
-            };
-            shroud.undo_shroud_reveal(&world, 75.0, 1);
-        }
+        owner_control.undo_reveal(&world, 75.0, 1).expect("owner undo reveal");
         assert_eq!(
             client.get_shroud_status_for_player(0, &pos),
             ShroudStatus::Fogged
         );
 
-        *shroud_manager.lock().expect("shroud manager lock") =
-            generals_sim::shroud::ShroudManager::new();
+        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&foreign)));
+        assert_eq!(
+            client.get_shroud_status_for_player(0, &pos),
+            ShroudStatus::Clear,
+            "rebinding must query the newly admitted world rather than the prior owner"
+        );
     }
 
     fn read_utf16_z_end(bytes: &[u8], mut offset: usize) -> usize {

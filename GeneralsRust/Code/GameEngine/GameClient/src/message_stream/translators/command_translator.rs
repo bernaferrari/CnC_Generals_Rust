@@ -366,7 +366,13 @@ impl CommandTranslator {
         world: Coord3D,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> GameMessageType {
-        if !selection_has_quick_path_to(&self.current_selection, &world, ui.local_player_id()) {
+        let shroud_visibility = ui.shroud_visibility();
+        if !selection_has_quick_path_to(
+            &self.current_selection,
+            &world,
+            ui.local_player_id(),
+            shroud_visibility.as_ref(),
+        ) {
             return GameMessageType::DoInvalidHint;
         }
 

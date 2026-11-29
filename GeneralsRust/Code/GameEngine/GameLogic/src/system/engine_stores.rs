@@ -294,6 +294,14 @@ impl WorldServices {
     pub fn shroud(&self) -> &Arc<Mutex<ShroudManager>> {
         &self.shroud
     }
+    /// Read-only visibility port pinned to this world's shroud state.
+    pub fn shroud_visibility(&self) -> generals_sim::shroud::ShroudVisibility {
+        generals_sim::shroud::ShroudVisibility::new(Arc::clone(&self.shroud))
+    }
+    /// Narrow mutation port pinned to this world's shroud state.
+    pub fn shroud_control(&self) -> generals_sim::shroud::ShroudControl {
+        generals_sim::shroud::ShroudControl::new(Arc::clone(&self.shroud))
+    }
     pub(crate) fn client_visuals(&self) -> &ClientVisualState {
         &self.client_visuals
     }

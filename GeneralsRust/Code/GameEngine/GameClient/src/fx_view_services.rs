@@ -49,12 +49,13 @@ pub(super) fn with_tactical_fx_view_services<R>(
     let mut ephemeral = DisplayLightScene::default();
     let mut create_light_pulse = |pulse: DisplayLightPulse| ephemeral.create_pulse(pulse);
     let mut play_fx_audio = |_name: &str, _position: Option<MessageCoord3D>| false;
+    let mut position_visible = |_: Option<&Coord3D>| false;
     run(&mut FxViewServices {
         add_scorch: &mut add_scorch,
         shake: &mut shake,
         find_list: &mut find_list,
         bone_transforms: &mut bones,
-        position_visible: &mut fx_pos_cell_is_clear,
+        position_visible: &mut position_visible,
         create_light_pulse: &mut create_light_pulse,
         play_fx_audio: &mut play_fx_audio,
         client_random: &client_random,

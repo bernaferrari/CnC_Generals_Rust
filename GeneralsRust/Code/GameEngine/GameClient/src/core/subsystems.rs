@@ -1697,6 +1697,16 @@ impl InGameUISubsystem {
         self.logic_world.as_ref().and_then(std::sync::Weak::upgrade)
     }
 
+    /// Visibility queries for the logic world bound to this receiving UI.
+    pub fn shroud_visibility(&self) -> Option<generals_sim::shroud::ShroudVisibility> {
+        self.logic_world().map(|world| world.shroud_visibility())
+    }
+
+    /// Narrow shroud mutations for the logic world bound to this receiving UI.
+    pub fn shroud_control(&self) -> Option<generals_sim::shroud::ShroudControl> {
+        self.logic_world().map(|world| world.shroud_control())
+    }
+
     /// C++ `TheAudio` of the engine this UI receives.
     pub fn the_audio(&self) -> Option<gamelogic::helpers::TheAudio> {
         self.logic_world().map(|world| gamelogic::helpers::TheAudio::of(&world))

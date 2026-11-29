@@ -144,23 +144,20 @@ fn adjust_texture_reduction_factor(delta: i32) {
     global.texture_reduction_factor = (global.texture_reduction_factor + delta).clamp(0, 4);
 }
 
-fn reveal_local_player_map_permanently() {
-    let Some(player_id) = local_player_index_u32() else {
+fn reveal_local_player_map_permanently(
+    shroud_control: Option<&generals_sim::shroud::ShroudControl>,
+) {
+    let (Some(player_id), Some(shroud)) = (local_player_index_u32(), shroud_control) else {
         return;
     };
-    if let Ok(mut shroud) = gamelogic::system::shroud_manager::get_shroud_manager().lock() {
-        let _ = shroud.reveal_map_for_player_permanently(player_id);
-    }
+    let _ = shroud.reveal_map_for_player_permanently(player_id);
 }
 
-fn shroud_local_player_map() {
-    let Some(player_id) = local_player_index_u32() else {
+fn shroud_local_player_map(shroud_control: Option<&generals_sim::shroud::ShroudControl>) {
+    let (Some(player_id), Some(shroud)) = (local_player_index_u32(), shroud_control) else {
         return;
     };
-    if let Ok(mut shroud) = gamelogic::system::shroud_manager::get_shroud_manager().lock() {
-        let _ = shroud.undo_reveal_map_for_player_permanently(player_id);
-        let _ = shroud.shroud_map_for_player(player_id);
-    }
+    let _ = shroud.undo_reveal_and_shroud_map_for_player(player_id);
 }
 
 fn apply_local_player_switch_side_effects(
@@ -180,6 +177,8 @@ fn set_local_player_index_with_refresh(
     index: i32,
     initialize_shortcut_bar: bool,
     ui: &mut crate::core::subsystems::InGameUISubsystem,
+    shroud_control: Option<&generals_sim::shroud::ShroudControl>,
+    logic_frame: u32,
 ) {
     {
         let __arc_bind = ThePlayerList();
@@ -190,14 +189,22 @@ fn set_local_player_index_with_refresh(
         list.set_local_player_index(index);
     }
     ui.set_local_player_id(index);
-    use gamelogic::system::shroud_manager::ShroudManagerHostExt;
-    if let Ok(mut shroud) = gamelogic::system::shroud_manager::get_shroud_manager().lock() {
-        shroud.refresh_shroud_for_local_player();
+    if let Some(shroud) = shroud_control {
+        let local_index = ThePlayerList()
+            .read()
+            .map(|list| list.get_local_player_index())
+            .unwrap_or(PLAYER_INDEX_INVALID);
+        let radar = game_engine::common::system::radar::get_radar_system();
+        let _ = shroud.refresh_local_player(logic_frame, local_index, &radar);
     }
     apply_local_player_switch_side_effects(initialize_shortcut_bar, ui);
 }
 
-fn switch_to_next_non_neutral_player(ui: &mut crate::core::subsystems::InGameUISubsystem) -> bool {
+fn switch_to_next_non_neutral_player(
+    ui: &mut crate::core::subsystems::InGameUISubsystem,
+    shroud_control: Option<&generals_sim::shroud::ShroudControl>,
+    logic_frame: u32,
+) -> bool {
     let __arc_bind = ThePlayerList();
 
     let Ok(mut list) = __arc_bind.write() else {
@@ -245,7 +252,7 @@ fn switch_to_next_non_neutral_player(ui: &mut crate::core::subsystems::InGameUIS
     }
 
     drop(list);
-    set_local_player_index_with_refresh(target, true, ui);
+    set_local_player_index_with_refresh(target, true, ui, shroud_control, logic_frame);
     target != current
 }
 
@@ -253,6 +260,8 @@ fn switch_local_player_between_sides(
     side_a: &str,
     side_b: &str,
     ui: &mut crate::core::subsystems::InGameUISubsystem,
+    shroud_control: Option<&generals_sim::shroud::ShroudControl>,
+    logic_frame: u32,
 ) -> bool {
     let __arc_bind = ThePlayerList();
 
@@ -291,7 +300,7 @@ fn switch_local_player_between_sides(
     drop(list);
 
     if let Some(index) = target_index {
-        set_local_player_index_with_refresh(index, false, ui);
+        set_local_player_index_with_refresh(index, false, ui, shroud_control, logic_frame);
         true
     } else {
         false

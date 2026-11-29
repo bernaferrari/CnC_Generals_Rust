@@ -419,6 +419,7 @@ impl GameClient {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
             ui.bind_logic_world(visual_world.world_services());
         }
+        crate::fx_list::register_fx_list_manager_bridge_for_world(visual_world.world_services());
         self.visual_world = Some(visual_world);
     }
 

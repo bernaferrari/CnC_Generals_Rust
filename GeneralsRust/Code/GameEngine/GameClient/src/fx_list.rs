@@ -50,8 +50,22 @@ use crate::effects::tracer_fx::spawn_tracer_drawable_like_cpp;
 use crate::message_stream::game_message::Coord3D as MessageCoord3D;
 use crate::terrain::scorch_mesh::{add_terrain_scorch, resolve_scorch_type};
 
-#[derive(Debug)]
-struct FXListManagerBridge;
+#[derive(Clone)]
+struct FXListManagerBridge {
+    shroud_visibility: generals_sim::shroud::ShroudVisibility,
+}
+
+impl FXListManagerBridge {
+    fn new(shroud_visibility: generals_sim::shroud::ShroudVisibility) -> Self {
+        Self { shroud_visibility }
+    }
+}
+
+impl std::fmt::Debug for FXListManagerBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FXListManagerBridge(..)")
+    }
+}
 
 impl FXListManagerInterface for FXListManagerBridge {
     fn do_fx_pos(&self, fx_list: FXListId, position: &Coord3D, matrix: Option<&glam::Mat4>) {
@@ -65,7 +79,14 @@ impl FXListManagerInterface for FXListManagerBridge {
             return;
         };
 
-        fx.do_fx_pos(Some(position), matrix, 0.0, None, 0.0);
+        fx.do_fx_pos_with_visibility(
+            Some(position),
+            matrix,
+            0.0,
+            None,
+            0.0,
+            &self.shroud_visibility,
+        );
     }
 
     fn do_fx_pos_ex(
@@ -87,12 +108,13 @@ impl FXListManagerInterface for FXListManagerBridge {
             return;
         };
 
-        fx.do_fx_pos(
+        fx.do_fx_pos_with_visibility(
             Some(position),
             matrix,
             primary_speed,
             secondary,
             override_radius,
+            &self.shroud_visibility,
         );
     }
 
@@ -101,7 +123,7 @@ impl FXListManagerInterface for FXListManagerBridge {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
-        let _ = do_named_fx_obj(&name, Some(object_id), None);
+        let _ = do_named_fx_obj(&name, Some(object_id), None, Some(&self.shroud_visibility));
     }
 
     fn do_fx_for_object(&self, fx_list: FXListId, object: &Object) {
@@ -152,12 +174,24 @@ impl FXListManagerInterface for FXListManagerBridge {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
         };
-        let _ = do_named_fx_obj(&name, Some(object_id), source_id);
+        let _ = do_named_fx_obj(&name, Some(object_id), source_id, Some(&self.shroud_visibility));
     }
 }
 
+/// Register the legacy FX manager in a world explicitly admitted to this client.
+pub fn register_fx_list_manager_bridge_for_world(
+    world: &gamelogic::system::engine_stores::WorldServices,
+) {
+    gamelogic::helpers::register_fx_list_manager_on(
+        world,
+        Arc::new(FXListManagerBridge::new(world.shroud_visibility())),
+    );
+}
+
 pub fn register_fx_list_manager_bridge() {
-    let _ = gamelogic::helpers::register_fx_list_manager(Arc::new(FXListManagerBridge));
+    let _ = gamelogic::helpers::register_fx_list_manager_for_active_world(|world| {
+        Arc::new(FXListManagerBridge::new(world.shroud_visibility()))
+    });
     game_engine::common::ini::register_fx_list_obj_runtime(Arc::new(DamageFxListRuntime));
     // Ownerless Common hook: the receiving client's drawable bones are not
     // reachable from a process fn pointer, so no bone positions are supplied
@@ -172,7 +206,7 @@ struct DamageFxListRuntime;
 
 impl game_engine::common::ini::FxListObjRuntime for DamageFxListRuntime {
     fn do_fx_obj(&self, name: &str, primary_id: Option<u32>, secondary_id: Option<u32>) -> bool {
-        do_named_fx_obj(name, primary_id, secondary_id)
+        do_named_fx_obj(name, primary_id, secondary_id, None)
     }
 }
 
@@ -180,23 +214,30 @@ fn resolve_host_fx_object(id: u32) -> Option<generals_presentation::fx::HostFxOb
     gamelogic::helpers::host_fx_object_pose(id)
 }
 
-fn host_fx_obj_is_visible(object_id: u32) -> bool {
+fn host_fx_obj_is_visible(
+    object_id: u32,
+    shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
+) -> bool {
     use generals_sim::object::ObjectShroudStatus;
+    let Some(shroud_visibility) = shroud_visibility else {
+        return true;
+    };
     let player = fx_local_player_index();
     if player < 0 {
         return false;
     }
-    let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-    let Ok(shroud) = shroud_manager.lock() else {
-        return true;
-    };
-    match shroud.get_host_object_shroud_status(player as u32, object_id) {
-        Some(status) => (status as u8) <= (ObjectShroudStatus::PartialClear as u8),
-        None => true,
+    match shroud_visibility.host_object_status(player as u32, object_id) {
+        Ok(Some(status)) => (status as u8) <= (ObjectShroudStatus::PartialClear as u8),
+        Ok(None) | Err(_) => true,
     }
 }
 
-fn do_named_fx_obj(name: &str, primary_id: Option<u32>, secondary_id: Option<u32>) -> bool {
+fn do_named_fx_obj(
+    name: &str,
+    primary_id: Option<u32>,
+    secondary_id: Option<u32>,
+    shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
+) -> bool {
     let Some(fx) = with_fx_list_store(|s| s.find_fx_list(name)) else {
         return false;
     };
@@ -219,7 +260,7 @@ fn do_named_fx_obj(name: &str, primary_id: Option<u32>, secondary_id: Option<u32
     let Some(primary) = primary_id.and_then(resolve_host_fx_object) else {
         return false;
     };
-    if !host_fx_obj_is_visible(primary.id) {
+    if !host_fx_obj_is_visible(primary.id, shroud_visibility) {
         return true;
     }
     let secondary = leftover_secondary
@@ -553,21 +594,20 @@ fn fx_local_player_index() -> i32 {
 /// `ThePartitionManager->getShroudStatusForPlayer(localPlayer, primary) == CELLSHROUD_CLEAR`.
 /// `PartitionManager.cpp:3017-3023` returns `CELLSHROUD_SHROUDED` for
 /// `playerIndex < 0` or a missing cell (including an uninitialized grid).
-fn fx_pos_cell_is_clear(primary: Option<&Coord3D>) -> bool {
+fn fx_pos_cell_is_clear_with_visibility(
+    primary: Option<&Coord3D>,
+    local_player_index: i32,
+    shroud_visibility: &generals_sim::shroud::ShroudVisibility,
+) -> bool {
     let Some(primary) = primary else {
         return false;
     };
-    let player = fx_local_player_index();
-    if player < 0 {
+    if local_player_index < 0 {
         return false;
     }
-    let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-    let Ok(shroud) = shroud_manager.lock() else {
-        return false;
-    };
     matches!(
-        shroud.get_shroud_state(player as u32, primary),
-        generals_sim::shroud::ShroudState::Visible
+        shroud_visibility.cell_state(local_player_index as u32, primary),
+        Ok(generals_sim::shroud::ShroudState::Visible)
     )
 }
 
@@ -654,6 +694,10 @@ impl FXList {
         self.nuggets.clear();
     }
 
+    /// Ownerless compatibility entrypoint. Without a receiving world there is
+    /// no legitimate visibility answer, so the positional gate fails closed in
+    /// the same direction as an uninitialized/missing shroud cell. World-bound
+    /// callers use `do_fx_pos_with_visibility`.
     pub fn do_fx_pos(
         &self,
         primary: Option<&Coord3D>,
@@ -668,7 +712,32 @@ impl FXList {
             primary_speed,
             secondary,
             override_radius,
-            fx_pos_cell_is_clear(primary),
+            false,
+        );
+    }
+
+    /// The original positional gate observed through the driving world's
+    /// pinned visibility port.
+    pub fn do_fx_pos_with_visibility(
+        &self,
+        primary: Option<&Coord3D>,
+        primary_mtx: Option<&Matrix3D>,
+        primary_speed: f32,
+        secondary: Option<&Coord3D>,
+        override_radius: f32,
+        shroud_visibility: &generals_sim::shroud::ShroudVisibility,
+    ) {
+        self.do_fx_pos_with_cell_visibility(
+            primary,
+            primary_mtx,
+            primary_speed,
+            secondary,
+            override_radius,
+            fx_pos_cell_is_clear_with_visibility(
+                primary,
+                fx_local_player_index(),
+                shroud_visibility,
+            ),
         );
     }
 
@@ -1933,6 +2002,36 @@ mod tests {
     use super::*;
     use crate::message_stream::game_message::Coord3D as MessageCoord3D;
 
+    fn shroud_fixture() -> (
+        generals_sim::shroud::ShroudVisibility,
+        generals_sim::shroud::ShroudControl,
+    ) {
+        let manager = Arc::new(Mutex::new(generals_sim::shroud::ShroudManager::new()));
+        (
+            generals_sim::shroud::ShroudVisibility::new(Arc::clone(&manager)),
+            generals_sim::shroud::ShroudControl::new(manager),
+        )
+    }
+
+    struct RecordedPositionalNugget {
+        positions: Arc<Mutex<Vec<Coord3D>>>,
+    }
+
+    impl FXNugget for RecordedPositionalNugget {
+        fn do_fx_pos(
+            &self,
+            primary: Option<&Coord3D>,
+            _: Option<&Matrix3D>,
+            _: f32,
+            _: Option<&Coord3D>,
+            _: f32,
+        ) {
+            if let Some(primary) = primary {
+                self.positions.lock().unwrap().push(*primary);
+            }
+        }
+    }
+
     #[test]
     fn dispatch_releases_catalog_guard_before_nugget_callbacks() {
         crate::test_support::ensure_ambient_host();
@@ -1956,7 +2055,7 @@ mod tests {
         let mut fx = FXList::new();
         fx.add_fx_nugget(Box::new(WritesCatalog));
         with_fx_list_store_mut(|s| { s.add_fx_list("FX_CallbackSource".into(), fx); });
-        assert!(do_named_fx_obj("FX_CallbackSource", None, None));
+        assert!(do_named_fx_obj("FX_CallbackSource", None, None, None));
         assert!(
             with_fx_list_store(|s| s.find_fx_list("FX_CallbackAdmitted")).is_some()
         );
@@ -2373,7 +2472,14 @@ if let Ok(mut players) = __arc_bind.write() {
         list.add_fx_nugget(Box::new(nugget.clone()));
         let primary = Coord3D::new(0.0, 0.0, 0.0);
         let secondary = Coord3D::new(100.0, 0.0, 0.0);
-        list.do_fx_pos(Some(&primary), None, 0.0, Some(&secondary), 0.0);
+        list.do_fx_pos_with_cell_visibility(
+            Some(&primary),
+            None,
+            0.0,
+            Some(&secondary),
+            0.0,
+            false,
+        );
         assert!(
             live_tracer_fx().is_empty(),
             "FXList::doFXPos must skip Tracer nuggets when the cell is not CELLSHROUD_CLEAR"
@@ -2514,12 +2620,8 @@ if let Ok(mut players) = __arc_bind.write() {
             .map(|list| list.get_local_player_index())
             .unwrap_or(-1);
 
-        {
-            let shroud_handle = gamelogic::system::shroud_manager::get_shroud_manager();
-            let mut shroud = shroud_handle.lock().expect("shroud");
-            *shroud = generals_sim::shroud::ShroudManager::new();
-            shroud.init_shroud_grid(500.0, 500.0);
-        }
+        let (shroud_visibility, shroud_control) = shroud_fixture();
+        shroud_control.init_grid(500.0, 500.0).expect("shroud grid");
         if let Ok(mut players) = gamelogic::player::player_list().write() {
             players.set_local_player_index(0);
         }
@@ -2534,12 +2636,16 @@ if let Ok(mut players) = __arc_bind.write() {
             increase_frames: 2,
             decrease_frames: 4,
         };
+        let recorded_positions = Arc::new(Mutex::new(Vec::new()));
         let mut list = FXList::new();
         list.add_fx_nugget(Box::new(sound.clone()));
         list.add_fx_nugget(Box::new(light.clone()));
+        list.add_fx_nugget(Box::new(RecordedPositionalNugget {
+            positions: Arc::clone(&recorded_positions),
+        }));
 
-        // Public doFXPos observes PartitionManager shroud; unexplored stays silent.
-        list.do_fx_pos(Some(&pos), None, 0.0, None, 0.0);
+        // Positional FX observes the driving world's shroud; unexplored stays silent.
+        list.do_fx_pos_with_visibility(Some(&pos), None, 0.0, None, 0.0, &shroud_visibility);
         assert_eq!(
             played.load(Ordering::SeqCst),
             0,
@@ -2550,19 +2656,25 @@ if let Ok(mut players) = __arc_bind.write() {
             "unexplored CELLSHROUD_SHROUDED must not leak LightPulse/particle nuggets"
         );
         assert!(
-            !fx_pos_cell_is_clear(Some(&pos)),
+            recorded_positions.lock().unwrap().is_empty(),
+            "unexplored CELLSHROUD_SHROUDED must skip the authored positional pass"
+        );
+        assert!(
+            !fx_pos_cell_is_clear_with_visibility(Some(&pos), 0, &shroud_visibility),
             "unexplored cell must report CELLSHROUD_SHROUDED"
         );
 
-        {
-            let shroud_handle = gamelogic::system::shroud_manager::get_shroud_manager();
-            let mut shroud = shroud_handle.lock().expect("shroud");
-            // player_mask bit0 = local player 0
-            shroud.do_shroud_reveal(&pos, 75.0, 1);
-        }
+        // player_mask bit0 = local player 0
+        shroud_control.reveal(&pos, 75.0, 1).expect("shroud reveal");
         assert!(
-            fx_pos_cell_is_clear(Some(&pos)),
+            fx_pos_cell_is_clear_with_visibility(Some(&pos), 0, &shroud_visibility),
             "doShroudReveal must admit CELLSHROUD_CLEAR for the local player"
+        );
+        list.do_fx_pos_with_visibility(Some(&pos), None, 0.0, None, 0.0, &shroud_visibility);
+        assert_eq!(
+            recorded_positions.lock().unwrap().as_slice(),
+            &[pos],
+            "CELLSHROUD_CLEAR must run the authored positional pass"
         );
 
         // Receiving FxClientState owns TheAudio / TheDisplay hooks (no process TLS).
@@ -2631,9 +2743,6 @@ if let Ok(mut players) = __arc_bind.write() {
         if let Ok(mut players) = gamelogic::player::player_list().write() {
             players.set_local_player_index(prev_player);
         }
-        *gamelogic::system::shroud_manager::get_shroud_manager()
-            .lock()
-            .expect("shroud") = generals_sim::shroud::ShroudManager::new();
     }
 
     #[test]

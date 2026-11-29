@@ -7,13 +7,33 @@
 pub struct TheFXList;
 
 pub fn register_fx_list_manager(manager: Arc<dyn FXListManagerInterface>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
+    register_fx_list_manager_for_active_world(|_| manager)
+}
+
+/// Install an FX manager into an explicitly supplied world.
+pub fn register_fx_list_manager_on(
+    services: &crate::system::engine_stores::WorldServices,
+    manager: Arc<dyn FXListManagerInterface>,
+) {
     *services
         .fx_list_manager()
         .lock()
         .unwrap_or_else(|p| p.into_inner()) = Some(manager);
+}
+
+/// Install an FX manager into the active world after constructing it from
+/// that same world. Registration is the explicit binding point: the manager
+/// may capture narrow world-owned ports, but it never resolves them per call.
+pub fn register_fx_list_manager_for_active_world(
+    make_manager: impl FnOnce(
+        &crate::system::engine_stores::WorldServices,
+    ) -> Arc<dyn FXListManagerInterface>,
+) -> bool {
+    let Some(services) = crate::system::engine_stores::try_active_services() else {
+        return false;
+    };
+    let manager = make_manager(&services);
+    register_fx_list_manager_on(&services, manager);
     true
 }
 
