@@ -38,6 +38,7 @@ mod terrain_waypoints;
 pub mod time;
 pub mod upgrade;
 mod water_transitions;
+pub mod w3d_ghost;
 pub mod weapon;
 
 pub use error::{GameLogicError, GameLogicResult};
