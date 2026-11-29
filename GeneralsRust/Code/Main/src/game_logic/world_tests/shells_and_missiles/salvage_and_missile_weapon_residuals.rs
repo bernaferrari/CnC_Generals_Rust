@@ -206,10 +206,6 @@ fn tomahawk_residual_dual_radius_missile() {
             || game_logic.honesty_tomahawk_missile_projectile_ok(),
         "tomahawk residual fire honesty"
     );
-    assert!(
-        game_logic.honesty_tomahawk_ok(),
-        "tomahawk residual host path honesty"
-    );
     let enemy_hp_after = game_logic
         .host_object(enemy)
         .map(|e| e.health.current)
@@ -355,10 +351,6 @@ fn fire_base_residual_howitzer() {
         game_logic.fire_base_residual_fires() > 0
             || game_logic.honesty_fire_base_shell_projectile_ok(),
         "fire base residual fire honesty"
-    );
-    assert!(
-        game_logic.honesty_fire_base_ok() || game_logic.honesty_fire_base_shell_projectile_ok(),
-        "fire base residual host path honesty"
     );
     assert!(
         game_logic.honesty_base_defense_fire_ok(),

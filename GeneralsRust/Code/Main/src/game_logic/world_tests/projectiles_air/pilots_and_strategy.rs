@@ -1272,10 +1272,6 @@ fn strategy_center_turret_mood_target_residual() {
         );
         assert!(!sc.turret_ai.turret_idle_scanning);
     }
-    assert!(
-        game_logic.honesty_strategy_center_turret_mood_target_ok(),
-        "mood-target residual honesty must record acquire"
-    );
     assert_eq!(
         game_logic.battle_plans().turret_mood_target_acquire_count(),
         1

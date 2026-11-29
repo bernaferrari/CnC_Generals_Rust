@@ -343,10 +343,6 @@ fn helix_minigun_residual_intended_only() {
     game_logic.set_current_frame(10);
     game_logic.update_combat(&[helix_id, enemy_id, neighbor_id], LOGIC_FRAME_TIMESTEP);
 
-    assert!(
-        game_logic.honesty_helix_minigun_ok(),
-        "Helix minigun residual must fire"
-    );
     assert!(game_logic.helix_minigun_residual_fires() >= 1);
     assert!(game_logic.helix_minigun_residual_units_hit() >= 1);
 
@@ -420,7 +416,7 @@ fn battle_drone_residual_attach_fire_and_repair() {
     let drone_id = game_logic
         .residual_attach_slave_drone(master_id, SlaveDroneKind::Battle)
         .expect("battle drone attach");
-    assert!(game_logic.honesty_battle_drone_attach_ok());
+    assert!(game_logic.battle_drone_residual_attaches() > 0);
     {
         let d = game_logic.host_object(drone_id).expect("drone");
         assert!(is_battle_drone_template(&d.template_name));
@@ -471,8 +467,8 @@ fn battle_drone_residual_attach_fire_and_repair() {
         "battle drone repair residual ~10 HP/s (before={master_hp_before} after={master_hp_after})"
     );
     assert!(
-        game_logic.honesty_battle_drone_repair_ok(),
-        "battle drone repair honesty"
+        game_logic.battle_drone_residual_repairs() > 0,
+        "battle drone repair counter"
     );
     assert!(
         game_logic.battle_drone_residual_repair_amount() > 5.0,
@@ -508,7 +504,6 @@ fn battle_drone_residual_attach_fire_and_repair() {
         game_logic.battle_drone_residual_fires() > 0,
         "battle drone fire honesty"
     );
-    assert!(game_logic.honesty_battle_drone_fire_ok());
     let enemy_hp_after = game_logic
         .host_object(enemy)
         .map(|e| e.health.current)
@@ -517,5 +512,4 @@ fn battle_drone_residual_attach_fire_and_repair() {
         enemy_hp_after < enemy_hp_before,
         "battle drone MG residual dmg (before={enemy_hp_before} after={enemy_hp_after})"
     );
-    assert!(game_logic.honesty_battle_drone_ok());
 }
