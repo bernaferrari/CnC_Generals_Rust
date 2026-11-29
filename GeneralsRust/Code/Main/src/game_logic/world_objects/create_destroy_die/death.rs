@@ -3,6 +3,8 @@
 use super::*;
 #[path = "death/authored.rs"]
 mod authored;
+#[path = "death/radar_decal.rs"]
+mod radar_decal;
 mod eject_pilot;
 #[path = "death/slow_death.rs"]
 mod slow_death;
@@ -426,6 +428,16 @@ impl GameLogic {
                 topple_interpreter,
                 presentation_effects,
             );
+        }
+        if result.is_ok() {
+            if let Some(birth) = dying_generation {
+                // C++ Object::onDie next removes radar data, then starts the
+                // Drawable terrain-decal fade. Sim owns those admission checks
+                // and their order; Main performs only the host effects.
+                result = self
+                    .execute_owned_object_death_radar_decal_cleanup(id, birth, dying_epoch)
+                    .map(|_| ());
+            }
         }
         if result.is_ok()
             && dying_generation.is_some_and(|birth| {
