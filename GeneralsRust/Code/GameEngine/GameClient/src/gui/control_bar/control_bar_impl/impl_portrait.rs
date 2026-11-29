@@ -113,16 +113,20 @@ impl ControlBar {
     ) {
         // C++ getStarImage: flash while sciencePurchasePoints > 0.
         // Leftover PlayerList is empty on the live host — use presentation SPP.
-        let leftover_points = logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned())
-            .and_then(|p| {
-                p.read()
-                    .ok()
-                    .map(|guard| guard.get_science_purchase_points())
-            })
-            .unwrap_or(0);
+        let leftover_points = if let Some(port) = self.player_status_port() {
+            port.local_science_purchase_points().unwrap_or(0)
+        } else {
+            logic_player_list()
+                .read()
+                .ok()
+                .and_then(|list| list.get_local_player().cloned())
+                .and_then(|p| {
+                    p.read()
+                        .ok()
+                        .map(|guard| guard.get_science_purchase_points())
+                })
+                .unwrap_or(0)
+        };
         let current_points = if leftover_points > 0 {
             leftover_points
         } else {
@@ -239,20 +243,26 @@ impl ControlBar {
         drop(data);
         gamelogic::helpers::TheGameClient
             .set_drawable_orientation(self.rally_point_drawable_id, downwind);
-        if let Some(player_arc) = logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned())
-        {
-            if let Ok(player) = player_arc.read() {
-                let color = if night {
-                    player.get_player_night_color()
-                } else {
-                    player.get_player_color()
-                };
-                gamelogic::helpers::TheGameClient
-                    .set_drawable_indicator_color(self.rally_point_drawable_id, color);
-            }
+        let color = if let Some(port) = self.player_status_port() {
+            port.local_indicator_color(night)
+        } else {
+            logic_player_list()
+                .read()
+                .ok()
+                .and_then(|list| list.get_local_player().cloned())
+                .and_then(|player_arc| {
+                    player_arc.read().ok().map(|player| {
+                        if night {
+                            player.get_player_night_color()
+                        } else {
+                            player.get_player_color()
+                        }
+                    })
+                })
+        };
+        if let Some(color) = color {
+            gamelogic::helpers::TheGameClient
+                .set_drawable_indicator_color(self.rally_point_drawable_id, color);
         }
         self.portrait_state.rally_point = Some(loc);
     }

@@ -47,6 +47,18 @@ impl ControlBar {
         self.logic_world = world.map(std::sync::Arc::downgrade);
     }
 
+    /// Narrow local/observer player status input fed by this bar's bound
+    /// world. An unbound bar returns `None` and callers keep the legacy
+    /// active-roster path so ownerless harness behavior is unchanged.
+    pub(crate) fn player_status_port(
+        &self,
+    ) -> Option<gamelogic::helpers::ClientPlayerStatusPort> {
+        self.logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .map(|world| gamelogic::helpers::ClientVisualHandle::new(world).player_status_port())
+    }
+
     /// The owning world's resolved ControlBar catalog; an unbound bar has none.
     pub fn control_bar_bridge(&self) -> Option<std::sync::Arc<gamelogic::control_bar::ControlBarBridge>> {
         self.control_bar_bridge.clone()
@@ -532,6 +544,19 @@ impl ControlBar {
     ) {
         let (crate_money, crate_power) = if let Some(native) = native_observer_values {
             native.map_or((None, None), |(money, produced, consumed)| {
+                (Some(money), Some((produced, consumed)))
+            })
+        } else if let Some(port) = self.player_status_port() {
+            // Bound bar: the owning world's roster is authoritative. A missing
+            // player yields no crate value (host presentation fallback below),
+            // never a read from whichever roster happens to be active.
+            let facts = if self.observer_mode {
+                self.get_observer_look_at_player_index()
+                    .and_then(|idx| port.player_money_and_power(idx as PlayerIndex))
+            } else {
+                port.local_money_and_power()
+            };
+            facts.map_or((None, None), |(money, produced, consumed)| {
                 (Some(money), Some((produced, consumed)))
             })
         } else {
