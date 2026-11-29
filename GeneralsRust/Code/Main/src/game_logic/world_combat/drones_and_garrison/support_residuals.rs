@@ -78,23 +78,6 @@ impl GameLogic {
         self.repair_residual_vehicle_heals = self.repair_residual_vehicle_heals.saturating_add(1);
     }
 
-    /// Residual structure repair honesty: command issued and at least one HP heal tick.
-    /// Fail-closed: not full C++ percent-heal / sole-benefactor / scaffolding parity.
-    pub fn honesty_structure_repair_ok(&self) -> bool {
-        self.repair_residual_structure_commands > 0 && self.repair_residual_structure_heals > 0
-    }
-
-    /// Residual vehicle pad repair honesty: at least one SeekingRepair heal tick.
-    /// Fail-closed: not full RepairDockUpdate TimeForFullHeal / dock bones parity.
-    pub fn honesty_vehicle_repair_ok(&self) -> bool {
-        self.repair_residual_vehicle_heals > 0
-    }
-
-    /// Combined host repair residual path honesty (structure or vehicle pad).
-    pub fn honesty_repair_ok(&self) -> bool {
-        self.honesty_structure_repair_ok() || self.honesty_vehicle_repair_ok()
-    }
-
     /// Residual ambulance AutoHeal infantry HP ticks applied.
     pub fn heal_residual_ambulance_heals(&self) -> u32 {
         self.heal_residual_ambulance_heals

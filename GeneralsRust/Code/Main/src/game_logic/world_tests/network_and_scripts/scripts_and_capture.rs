@@ -267,7 +267,8 @@ fn dozer_structure_repair_residual_recovers_hp_over_time() {
         .current;
 
     assert_eq!(game_logic.repair_residual_structure_commands(), 0);
-    assert!(!game_logic.honesty_structure_repair_ok());
+    assert!(game_logic.repair_residual_structure_commands() == 0
+        || game_logic.repair_residual_structure_heals() == 0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::Repair { target_id: structure_id },
@@ -308,10 +309,13 @@ fn dozer_structure_repair_residual_recovers_hp_over_time() {
         "must record structure heal honesty ticks"
     );
     assert!(
-        game_logic.honesty_structure_repair_ok(),
+        game_logic.repair_residual_structure_commands() > 0
+        && game_logic.repair_residual_structure_heals() > 0,
         "structure repair residual honesty path"
     );
-    assert!(game_logic.honesty_repair_ok(), "combined repair honesty");
+    assert!((game_logic.repair_residual_structure_commands() > 0
+        && game_logic.repair_residual_structure_heals() > 0)
+        || game_logic.repair_residual_vehicle_heals() > 0, "combined repair honesty");
 }
 
 #[test]
@@ -397,7 +401,8 @@ fn dozer_structure_repair_residual_walk_into_range_recovers_hp() {
         dozer_after_walk.movement.target_position,
     );
     assert!(
-        game_logic.honesty_structure_repair_ok(),
+        game_logic.repair_residual_structure_commands() > 0
+        && game_logic.repair_residual_structure_heals() > 0,
         "walk-in repair residual honesty (commands={}, heals={})",
         game_logic.repair_residual_structure_commands(),
         game_logic.repair_residual_structure_heals(),
@@ -460,7 +465,7 @@ fn war_factory_vehicle_repair_residual_recovers_hp() {
         .health
         .current;
 
-    assert!(!game_logic.honesty_vehicle_repair_ok());
+    assert!(game_logic.repair_residual_vehicle_heals() == 0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::GetRepaired {
@@ -507,7 +512,7 @@ fn war_factory_vehicle_repair_residual_recovers_hp() {
         "must record vehicle heal honesty"
     );
     assert!(
-        game_logic.honesty_vehicle_repair_ok(),
+        game_logic.repair_residual_vehicle_heals() > 0,
         "vehicle repair residual honesty"
     );
 }
