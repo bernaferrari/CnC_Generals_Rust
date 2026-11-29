@@ -7,7 +7,7 @@ use crate::eva::EvaMessage;
 use crate::helpers::PendingSpecialPower;
 use game_engine::common::system::build_assistant::CanMakeType as BuildCanMakeType;
 use gamelogic::common::audio::AudioEventRts;
-use gamelogic::common::KindOf;
+use generals_sim::kind_of::classic::KindOf;
 use glam::Vec3 as LogicCoord3D;
 use gamelogic::helpers::{TheAudio, TheGameLogic, TheThingFactory};
 use gamelogic::modules::BehaviorModuleInterface;

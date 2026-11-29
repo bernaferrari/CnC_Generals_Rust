@@ -192,8 +192,8 @@ impl IntegratedUISystem {
             let mut context = CommandPanelContext::Unit;
             if let Some(obj) = gamelogic::object::registry::OBJECT_REGISTRY.get_object(object_id) {
                 if let Ok(guard) = obj.read() {
-                    if guard.is_kind_of(gamelogic::common::KindOf::Structure)
-                        || guard.is_kind_of(gamelogic::common::KindOf::Building)
+                    if guard.is_kind_of(generals_sim::kind_of::classic::KindOf::Structure)
+                        || guard.is_kind_of(generals_sim::kind_of::classic::KindOf::Building)
                     {
                         context = CommandPanelContext::Structure;
                     }

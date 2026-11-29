@@ -23,7 +23,7 @@ use crate::presentation_translator_residual::{
     translator_entry_has_kind, translator_entry_is_local, with_translator_catalog,
 };
 use game_engine::common::ini::ini_game_data::get_global_data;
-use gamelogic::common::types::KindOf;
+use generals_sim::kind_of::classic::KindOf;
 use generals_sim::object::{ObjectShroudStatus, ObjectStatusMaskType};
 use gamelogic::helpers::TheGameLogic;
 use gamelogic::object::registry::OBJECT_REGISTRY;

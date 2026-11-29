@@ -363,7 +363,7 @@ impl ControlBar {
         {
             return Ok(CommandAvailability::Hidden);
         }
-        if obj.is_disabled_by_type(gamelogic::common::types::DisabledType::DisabledUnmanned) {
+        if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledUnmanned) {
             return Ok(CommandAvailability::Hidden);
         }
         if obj.has_single_use_command_been_used() {
@@ -503,7 +503,7 @@ impl ControlBar {
                 if obj.is_script_unsellable() {
                     return Ok(CommandAvailability::Hidden);
                 }
-                if obj.is_disabled_by_type(gamelogic::common::types::DisabledType::DisabledSubdued)
+                if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledSubdued)
                 {
                     return Ok(CommandAvailability::Restricted);
                 }
@@ -513,14 +513,14 @@ impl ControlBar {
                 if !obj.has_contained_objects() {
                     return Ok(CommandAvailability::Restricted);
                 }
-                if obj.is_disabled_by_type(gamelogic::common::types::DisabledType::DisabledSubdued)
+                if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledSubdued)
                 {
                     return Ok(CommandAvailability::Restricted);
                 }
                 Ok(CommandAvailability::Available)
             }
             CommandType::Exit => {
-                if obj.is_disabled_by_type(gamelogic::common::types::DisabledType::DisabledSubdued)
+                if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledSubdued)
                 {
                     return Ok(CommandAvailability::Restricted);
                 }
@@ -1318,10 +1318,10 @@ fn command_evaluable_when_disabled(cmd_type: CommandType) -> bool {
 /// C++ ControlBarCommand.cpp:1051-1058 — sole DISABLED_UNDERPOWERED + IGNORES_UNDERPOWERED.
 fn leftover_ignores_underpowered_clears_disabled(
     options: u32,
-    flags: gamelogic::common::types::DisabledMaskType,
+    flags: game_engine::common::thing::update_module::DisabledMaskType,
 ) -> bool {
     (options & CommandOption::IgnoresUnderpowered as u32) != 0
-        && flags.test(gamelogic::common::types::DisabledType::DisabledUnderpowered)
+        && flags.test(game_engine::common::thing::update_module::DisabledType::DisabledUnderpowered)
         && flags.bits().count_ones() == 1
 }
 
@@ -1503,7 +1503,7 @@ fn leftover_calculate_veterancy_overlay_for_thing(template_name: &str) -> Option
     };
     let factory = factory.as_ref()?;
     let tmpl = factory.find_template(template_name, false)?;
-    let mut level = gamelogic::common::types::VeterancyLevel::Regular;
+    let mut level = generals_sim::object::VeterancyLevel::Regular;
     let player_has_science = |science: ScienceType| -> bool {
         if science == SCIENCE_INVALID {
             return true;
@@ -1528,9 +1528,9 @@ fn leftover_calculate_veterancy_overlay_for_thing(template_name: &str) -> Option
                 && (data.starting_level as i32) > (level as i32)
             {
                 level = match data.starting_level as i32 {
-                    1 => gamelogic::common::types::VeterancyLevel::Veteran,
-                    2 => gamelogic::common::types::VeterancyLevel::Elite,
-                    3 => gamelogic::common::types::VeterancyLevel::Heroic,
+                    1 => generals_sim::object::VeterancyLevel::Veteran,
+                    2 => generals_sim::object::VeterancyLevel::Elite,
+                    3 => generals_sim::object::VeterancyLevel::Heroic,
                     _ => level,
                 };
             }
@@ -1552,9 +1552,9 @@ fn leftover_calculate_veterancy_overlay_for_thing(template_name: &str) -> Option
             continue;
         }
         let parsed = match starting.as_str() {
-            "VETERAN" | "LEVEL_VETERAN" => gamelogic::common::types::VeterancyLevel::Veteran,
-            "ELITE" | "LEVEL_ELITE" => gamelogic::common::types::VeterancyLevel::Elite,
-            "HEROIC" | "LEVEL_HEROIC" => gamelogic::common::types::VeterancyLevel::Heroic,
+            "VETERAN" | "LEVEL_VETERAN" => generals_sim::object::VeterancyLevel::Veteran,
+            "ELITE" | "LEVEL_ELITE" => generals_sim::object::VeterancyLevel::Elite,
+            "HEROIC" | "LEVEL_HEROIC" => generals_sim::object::VeterancyLevel::Heroic,
             _ => continue,
         };
         if parsed > level {
@@ -1562,9 +1562,9 @@ fn leftover_calculate_veterancy_overlay_for_thing(template_name: &str) -> Option
         }
     }
     match level {
-        gamelogic::common::types::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
-        gamelogic::common::types::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
-        gamelogic::common::types::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
+        generals_sim::object::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
+        generals_sim::object::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
+        generals_sim::object::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
         _ => None,
     }
 }
@@ -1934,7 +1934,7 @@ mod command_availability_window_tests {
     #[test]
     fn ignores_underpowered_requires_sole_flag() {
         crate::test_support::ensure_ambient_host();
-        use gamelogic::common::types::{DisabledMaskType, DisabledType};
+        use game_engine::common::thing::update_module::{DisabledMaskType, DisabledType};
         let opts = CommandOption::IgnoresUnderpowered as u32;
         let mut sole = DisabledMaskType::none();
         sole.set_disabled(DisabledType::DisabledUnderpowered);

@@ -6,7 +6,7 @@ use super::control_bar::ControlBar;
 use super::{CommandButton, ControlBarContext};
 use game_engine::common::thing::thing_factory::get_thing_factory;
 use gamelogic::commands::CommandType;
-use gamelogic::common::types::DisabledType;
+use game_engine::common::thing::update_module::DisabledType;
 use gamelogic::object::registry::OBJECT_REGISTRY;
 
 /// C++ `MAX_STRUCTURE_INVENTORY_BUTTONS` (ControlBar.h:389).
@@ -42,11 +42,11 @@ fn button_image_from_template_name(template_name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn veterancy_overlay_for_level(level: gamelogic::common::types::VeterancyLevel) -> Option<String> {
+fn veterancy_overlay_for_level(level: generals_sim::object::VeterancyLevel) -> Option<String> {
     match level {
-        gamelogic::common::types::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
-        gamelogic::common::types::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
-        gamelogic::common::types::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
+        generals_sim::object::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
+        generals_sim::object::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
+        generals_sim::object::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
         _ => None,
     }
 }

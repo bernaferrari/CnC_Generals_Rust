@@ -19,7 +19,8 @@ use game_engine::common::bit_flags::{
 use game_engine::common::ini::{TimeOfDay as IniTimeOfDay, get_anim2d_collection, get_global_data};
 use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
-use gamelogic::common::types::{FormationID, INVALID_ID, ObjectID, WeaponSlotType};
+use gamelogic::common::types::{FormationID, INVALID_ID, ObjectID};
+use generals_sim::weapon::WeaponSlotType;
 use generals_sim::object::ObjectShroudStatus;
 use gamelogic::helpers::{BoneOverrideState, ModelDrawState, TheGameClient};
 use gamelogic::object::registry::OBJECT_REGISTRY;
@@ -1246,7 +1247,7 @@ impl BasicDrawable {
         }
     }
 
-    pub(super) fn is_object_kind_of(&self, kind: gamelogic::common::types::KindOf) -> bool {
+    pub(super) fn is_object_kind_of(&self, kind: generals_sim::kind_of::classic::KindOf) -> bool {
         // Wave 270/965: host empty dual-world → presentation kind residual.
         // Fail-closed when presentation kinds were never stamped.
         if dual_world_registry_unavailable() || self.object_id.is_none() {
@@ -1305,7 +1306,7 @@ impl BasicDrawable {
         let is_mine = matches!(
             look,
             StealthLook::VisibleDetected | StealthLook::VisibleFriendlyDetected
-        ) && self.is_object_kind_of(gamelogic::common::types::KindOf::Mine);
+        ) && self.is_object_kind_of(generals_sim::kind_of::classic::KindOf::Mine);
         self.apply_stealth_look_observed(look, is_disguised, is_mine, friendly_opacity);
     }
 

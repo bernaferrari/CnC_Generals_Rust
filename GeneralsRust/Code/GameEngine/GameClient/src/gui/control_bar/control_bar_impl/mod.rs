@@ -34,7 +34,8 @@ use game_engine::common::ini::ini_command_button::map_gui_command_to_command_typ
 use game_engine::common::message_stream::CommandType;
 use gamelogic::commands::{Command, CommandPriority, QueuedCommand, get_command_queue_manager};
 use gamelogic::common::GameError;
-use gamelogic::common::types::{KindOf, OBJECT_STATUS_SOLD, OBJECT_STATUS_UNDER_CONSTRUCTION};
+use generals_sim::kind_of::classic::KindOf;
+use gamelogic::common::types::{OBJECT_STATUS_SOLD, OBJECT_STATUS_UNDER_CONSTRUCTION};
 use gamelogic::helpers::{TheGameLogic, TheThingFactory};
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use gamelogic::player::{PlayerIndex, player_list as logic_player_list};

@@ -41,7 +41,8 @@ use crate::presentation_translator_residual::{
 use crate::system::DebugDisplay;
 use game_engine::common::message_stream::CommandType;
 use gamelogic::commands::get_selection_manager;
-use gamelogic::common::types::{GeometryExtentModType, GeometryInfo, KindOf};
+use gamelogic::common::types::{GeometryExtentModType, GeometryInfo};
+use generals_sim::kind_of::classic::KindOf;
 use gamelogic::helpers::{
     TheAudio, TheGameClient, TheGameLogic, TheThingFactory, TheVictoryConditions,
 };

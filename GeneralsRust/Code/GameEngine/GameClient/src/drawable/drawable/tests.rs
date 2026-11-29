@@ -9,7 +9,8 @@ use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::Module;
 use glam::Mat4 as Matrix3D;
-use gamelogic::common::types::{INVALID_ID, WeaponSlotType};
+use gamelogic::common::types::INVALID_ID;
+use generals_sim::weapon::WeaponSlotType;
 use generals_sim::object::ObjectShroudStatus;
 use gamelogic::helpers::{
     BoneOverrideState, ModelDrawSourceIdentity, ModelDrawState, TheGameClient,
@@ -1455,7 +1456,7 @@ fn is_object_kind_of_fail_closed_when_dual_world_empty_and_no_presentation_kinds
         "new drawable has no presentation KindOf residual"
     );
     assert!(
-        !drawable.is_object_kind_of(gamelogic::common::types::KindOf::Structure),
+        !drawable.is_object_kind_of(generals_sim::kind_of::classic::KindOf::Structure),
         "Wave 270: empty dual-world + unstamped kinds must fail-closed"
     );
 }

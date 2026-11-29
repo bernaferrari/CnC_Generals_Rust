@@ -16,7 +16,8 @@ use game_engine::common::bit_flags::{
 use game_engine::common::ini::{TimeOfDay as IniTimeOfDay, get_anim2d_collection, get_global_data};
 use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
-use gamelogic::common::types::{FormationID, INVALID_ID, ObjectID, WeaponSlotType};
+use gamelogic::common::types::{FormationID, INVALID_ID, ObjectID};
+use generals_sim::weapon::WeaponSlotType;
 use gamelogic::helpers::{BoneOverrideState, ModelDrawState, TheGameClient, TheGameLogic};
 use gamelogic::scripting::{TFade, get_script_engine};
 
@@ -133,7 +134,7 @@ impl BasicDrawable {
         if !self.show_object_health_enabled() || !self.selected_or_moused_over_for_icon_pips() {
             return;
         }
-        if self.is_object_kind_of(gamelogic::common::types::KindOf::ForceAttackable) {
+        if self.is_object_kind_of(generals_sim::kind_of::classic::KindOf::ForceAttackable) {
             return;
         }
 
@@ -164,7 +165,7 @@ impl BasicDrawable {
             if max_health == 0.0 || health == 0.0 {
                 return;
             }
-            use gamelogic::common::types::DisabledType;
+            use game_engine::common::thing::update_module::DisabledType;
             let disabled_not_held =
                 obj_guard.is_disabled() && !obj_guard.is_disabled_by_type(DisabledType::Held);
             (
@@ -582,7 +583,7 @@ impl BasicDrawable {
         for &cid in contained_objects.iter() {
             if let Some(c_arc) = OBJECT_REGISTRY.get_object(cid) {
                 if let Ok(c_guard) = c_arc.read() {
-                    if c_guard.is_kind_of(gamelogic::common::types::KindOf::Infantry) {
+                    if c_guard.is_kind_of(generals_sim::kind_of::classic::KindOf::Infantry) {
                         infantry_count = infantry_count.saturating_add(1);
                     }
                 }
@@ -619,7 +620,7 @@ impl BasicDrawable {
             return;
         };
 
-        if obj_guard.is_kind_of(gamelogic::common::types::KindOf::NoHealIcon) {
+        if obj_guard.is_kind_of(generals_sim::kind_of::classic::KindOf::NoHealIcon) {
             self.overlay_data.show_healing = false;
             return;
         }
@@ -646,9 +647,9 @@ impl BasicDrawable {
 
         if show_healing {
             // C++ picks icon type based on KindOf
-            if obj_guard.is_kind_of(gamelogic::common::types::KindOf::Structure) {
+            if obj_guard.is_kind_of(generals_sim::kind_of::classic::KindOf::Structure) {
                 self.overlay_data.healing_icon_type = 1; // ICON_STRUCTURE_HEAL
-            } else if obj_guard.is_kind_of(gamelogic::common::types::KindOf::Vehicle) {
+            } else if obj_guard.is_kind_of(generals_sim::kind_of::classic::KindOf::Vehicle) {
                 self.overlay_data.healing_icon_type = 2; // ICON_VEHICLE_HEAL
             } else {
                 self.overlay_data.healing_icon_type = 0; // ICON_DEFAULT_HEAL
@@ -838,7 +839,7 @@ impl BasicDrawable {
             return;
         };
 
-        use gamelogic::common::types::DisabledType;
+        use game_engine::common::thing::update_module::DisabledType;
         let is_disabled = obj_guard.is_disabled_by_type(DisabledType::DisabledHacked)
             || obj_guard.is_disabled_by_type(DisabledType::Paralyzed)
             || obj_guard.is_disabled_by_type(DisabledType::DisabledEmp)
@@ -919,7 +920,7 @@ impl BasicDrawable {
                 return;
             };
             obj_guard.is_effectively_dead()
-                || obj_guard.is_kind_of(gamelogic::common::types::KindOf::IgnoredInGui)
+                || obj_guard.is_kind_of(generals_sim::kind_of::classic::KindOf::IgnoredInGui)
         };
 
         if is_dead {

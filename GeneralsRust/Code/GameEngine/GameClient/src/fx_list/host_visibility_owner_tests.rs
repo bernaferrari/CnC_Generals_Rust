@@ -1,6 +1,6 @@
 //! FXList.cpp794-805: consume the primary's frozen owner observation once.
 use super::*;
-use gamelogic::helpers::HostFxObjectPose;
+use generals_presentation::fx::HostFxObjectPose;
 use std::sync::mpsc;
 
 struct ObjectNugget(mpsc::Sender<HostFxObjectPose>);

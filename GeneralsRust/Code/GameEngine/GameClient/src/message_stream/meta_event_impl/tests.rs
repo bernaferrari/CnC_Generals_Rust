@@ -1120,7 +1120,7 @@ mod tests {
             gamelogic::system::engine_stores::with_world_services(&first, || {
                 get_game_logic().lock().unwrap().reset();
             });
-            assert_eq!(first.players().read().unwrap().rank_level_limit(), gamelogic::player::DEFAULT_RANK_LEVEL_LIMIT);
+            assert_eq!(first.players().read().unwrap().rank_level_limit(), generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT);
             assert_eq!(second.players().read().unwrap().rank_level_limit(), 3);
             let replacement = Arc::new(RwLock::new(Player::new(0)));
             {
@@ -1145,7 +1145,7 @@ mod tests {
         let local_player = Arc::new(RwLock::new(Player::new(0)));
         {
             let mut local_guard = local_player.write().unwrap_or_else(|e| e.into_inner());
-            let _ = local_guard.set_rank_level(1, gamelogic::player::DEFAULT_RANK_LEVEL_LIMIT);
+            let _ = local_guard.set_rank_level(1, generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT);
         }
 
         {

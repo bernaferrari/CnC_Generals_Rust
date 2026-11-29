@@ -1485,7 +1485,7 @@ fn grab_single_player_info(
                                 .ok()
                                 .map(|team| local_player.get_relationship_with_team(&team))
                         })
-                        .unwrap_or(gamelogic::prelude::Relationship::Neutral);
+                        .unwrap_or(game_engine::common::game_common::Relationship::Neutral);
 
                     if include_in_campaign_side_row(is_friend, relationship) {
                         let score = player.get_score_keeper();
@@ -1685,7 +1685,7 @@ fn leftover_players_are_allies(a: &Player, b: &Player) -> bool {
     let Ok(team) = team.read() else {
         return false;
     };
-    b.get_relationship_with_team(&team) == gamelogic::prelude::Relationship::Allies
+    b.get_relationship_with_team(&team) == game_engine::common::game_common::Relationship::Allies
 }
 
 fn leftover_has_achieved_victory(local: &Player) -> bool {
@@ -1907,12 +1907,12 @@ fn update_challenge_medals(medals: &mut i32, game: &GameInfo) {
 /// C++ ScoreScreen.cpp:2163-2164 — ALLIES vs ENEMIES only. Neutral omitted.
 fn include_in_campaign_side_row(
     is_friend: bool,
-    relationship: gamelogic::prelude::Relationship,
+    relationship: game_engine::common::game_common::Relationship,
 ) -> bool {
     match relationship {
-        gamelogic::prelude::Relationship::Allies => is_friend,
-        gamelogic::prelude::Relationship::Enemies => !is_friend,
-        gamelogic::prelude::Relationship::Neutral => false,
+        game_engine::common::game_common::Relationship::Allies => is_friend,
+        game_engine::common::game_common::Relationship::Enemies => !is_friend,
+        game_engine::common::game_common::Relationship::Neutral => false,
     }
 }
 
@@ -1959,7 +1959,7 @@ pub struct ScoreScreenPlayerSnapshot {
     pub is_active: bool,
     pub has_objects: bool,
     pub list_in_score_screen: bool,
-    pub relationship_to_local: gamelogic::prelude::Relationship,
+    pub relationship_to_local: game_engine::common::game_common::Relationship,
     pub rank_points: i32,
     pub score_keeper: game_engine::common::rts::score_keeper::ScoreKeeper,
 }
@@ -3052,7 +3052,7 @@ mod tests {
     #[test]
     fn campaign_side_row_skips_neutral_like_cpp() {
         crate::test_support::ensure_ambient_host();
-        use gamelogic::prelude::Relationship;
+        use game_engine::common::game_common::Relationship;
         assert!(include_in_campaign_side_row(true, Relationship::Allies));
         assert!(!include_in_campaign_side_row(true, Relationship::Enemies));
         assert!(!include_in_campaign_side_row(true, Relationship::Neutral));

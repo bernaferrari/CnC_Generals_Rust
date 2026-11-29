@@ -362,9 +362,9 @@ impl ControlBar {
 
         let veterancy = obj.get_veterancy_level();
         let veterancy_overlay = match veterancy {
-            gamelogic::common::types::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
-            gamelogic::common::types::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
-            gamelogic::common::types::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
+            generals_sim::object::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
+            generals_sim::object::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
+            generals_sim::object::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
             _ => None,
         };
 

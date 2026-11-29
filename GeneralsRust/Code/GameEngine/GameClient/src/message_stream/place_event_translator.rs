@@ -5,7 +5,7 @@ use super::message_stream::{GameMessageDisposition, GameMessageTranslator};
 use crate::display::view::{IPoint2, with_tactical_view_ref};
 use crate::helpers::PendingSpecialPower;
 use game_engine::common::system::build_assistant::CanMakeType as BuildCanMakeType;
-use gamelogic::common::KindOf;
+use generals_sim::kind_of::classic::KindOf;
 use glam::Vec3 as LogicCoord3D;
 use gamelogic::helpers::{TheGameLogic, TheThingFactory};
 use gamelogic::modules::{BehaviorModuleInterface, ProductionUpdateInterface};

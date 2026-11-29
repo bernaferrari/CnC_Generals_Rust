@@ -792,12 +792,12 @@ impl ControlBar {
         Ok(logic_button.get_id())
     }
 
-    fn map_command_source(source: CommandSourceType) -> gamelogic::common::CommandSourceType {
+    fn map_command_source(source: CommandSourceType) -> game_engine::common::game_common::CommandSourceType {
         match source {
-            CommandSourceType::FromUser => gamelogic::common::CommandSourceType::FromPlayer,
-            CommandSourceType::FromScript => gamelogic::common::CommandSourceType::FromScript,
-            CommandSourceType::FromAI => gamelogic::common::CommandSourceType::FromAi,
-            CommandSourceType::None => gamelogic::common::CommandSourceType::FromPlayer,
+            CommandSourceType::FromUser => game_engine::common::game_common::CommandSourceType::FromPlayer,
+            CommandSourceType::FromScript => game_engine::common::game_common::CommandSourceType::FromScript,
+            CommandSourceType::FromAI => game_engine::common::game_common::CommandSourceType::FromAi,
+            CommandSourceType::None => game_engine::common::game_common::CommandSourceType::FromPlayer,
         }
     }
 

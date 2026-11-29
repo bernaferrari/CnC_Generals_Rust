@@ -329,7 +329,7 @@ fn leftover_append_presentation_can_make(
         CANMAKE_PARKING_PLACES_FULL => Some("TOOLTIP:TooltipCannotBuildUnitBecauseParkingFull"),
         CANMAKE_MAXED_OUT_FOR_PLAYER => {
             let is_struct = TheThingFactory::find_template(&command_button.object)
-                .is_some_and(|t| t.is_kind_of(gamelogic::common::types::KindOf::Structure));
+                .is_some_and(|t| t.is_kind_of(generals_sim::kind_of::classic::KindOf::Structure));
             Some(if is_struct {
                 "TOOLTIP:TooltipCannotBuildBuildingBecauseMaximumNumber"
             } else {
@@ -422,7 +422,7 @@ fn leftover_append_can_make_and_overcharge(
                     ),
                 ),
                 BuildCanMakeType::MaxedOutForPlayer => {
-                    let key = if template.is_kind_of(gamelogic::common::types::KindOf::Structure) {
+                    let key = if template.is_kind_of(generals_sim::kind_of::classic::KindOf::Structure) {
                         "TOOLTIP:TooltipCannotBuildBuildingBecauseMaximumNumber"
                     } else {
                         "TOOLTIP:TooltipCannotBuildUnitBecauseMaximumNumber"
@@ -1061,12 +1061,12 @@ use crate::gui::game_window::WindowEventEffects;
                 assert!(
                     !TheThingFactory::find_template("OwnerHostPopupTank")
                         .unwrap()
-                        .is_kind_of(gamelogic::common::types::KindOf::Structure)
+                        .is_kind_of(generals_sim::kind_of::classic::KindOf::Structure)
                 );
                 assert!(
                     TheThingFactory::find_template("OwnerHostPopupStructure")
                         .unwrap()
-                        .is_kind_of(gamelogic::common::types::KindOf::Structure)
+                        .is_kind_of(generals_sim::kind_of::classic::KindOf::Structure)
                 );
                 let mut owned_windows = None;
                 owner.with_manager(|wm| {

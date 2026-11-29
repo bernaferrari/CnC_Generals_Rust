@@ -10,7 +10,7 @@ use crate::gui::callbacks::control_bar_callbacks::{hide_control_bar, show_contro
 use crate::terrain::TerrainVisual;
 use crate::terrain::terrain_visual::get_terrain_visual;
 use game_engine::common::system::radar::get_radar_system;
-use gamelogic::GameLogicResult;
+use generals_sim::GameLogicResult;
 use gamelogic::commands::get_selection_manager;
 use gamelogic::common::audio::AudioEventRts;
 use gamelogic::common::types::ObjectID;
@@ -734,19 +734,19 @@ impl GameClientScriptActionHandler {
 
 impl ScriptActionHandler for GameClientScriptActionHandler {
     fn input_enabled(&self, _enabled: bool) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "input script action requires the receiving presentation execution driver".into(),
         ))
     }
 
     fn set_border_shroud_level(&self, level: u8) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "display script action requires the receiving presentation execution driver".into(),
         ))
     }
 
     fn display_text(&self, _text: &str) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "display text requires the receiving presentation execution driver".into(),
         ))
     }
@@ -757,13 +757,13 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
         _font_type: &str,
         _duration_seconds: i32,
     ) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "cinematic text requires the receiving presentation execution driver".into(),
         ))
     }
 
     fn military_caption(&self, text: &str, duration_ms: i32) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "military caption requires its receiving script UI driver".into(),
         ))
     }
@@ -1191,13 +1191,13 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn camera_letterbox_begin(&self) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "display script action requires the receiving presentation execution driver".into(),
         ))
     }
 
     fn camera_letterbox_end(&self) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "display script action requires the receiving presentation execution driver".into(),
         ))
     }
@@ -1243,7 +1243,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn speech_play(&self, _name: &str, _allow_overlap: bool) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "speech subtitles require their receiving script UI driver".into(),
         ))
     }
@@ -1333,7 +1333,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn movie_play_fullscreen(&self, filename: &str) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "display script action requires the receiving presentation execution driver".into(),
         ))
     }
@@ -1344,7 +1344,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
             return Ok(());
         }
 
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "radar movie requires receiving presentation execution driver".into(),
         ))
     }
@@ -1376,7 +1376,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
         pause: bool,
         pause_music: bool,
     ) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "popup requires a receiving script driver and world".into(),
         ))
     }
@@ -1387,7 +1387,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn set_skybox_enabled(&self, _enabled: bool) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "skybox update requires its receiving world".into(),
         ))
     }
@@ -1580,7 +1580,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
         description: &str,
         completed: bool,
     ) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "objective feedback requires the receiving presentation execution driver".into(),
         ))
     }
@@ -1597,26 +1597,26 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
 
     fn set_campaign_victorious(&self, victorious: bool) -> GameLogicResult<()> {
         let _ = victorious;
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "campaign victory must be delivered by the receiving application's script UI owner"
                 .into(),
         ))
     }
 
     fn create_win_lose_window(&self, layout_filename: &str) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "window actions require the receiving synchronous script driver".into(),
         ))
     }
 
     fn destroy_win_lose_window(&self) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "window actions require the receiving synchronous script driver".into(),
         ))
     }
 
     fn close_game_windows(&self) -> GameLogicResult<()> {
-        Err(gamelogic::GameLogicError::Configuration(
+        Err(generals_sim::GameLogicError::Configuration(
             "window actions require the receiving synchronous script driver".into(),
         ))
     }
