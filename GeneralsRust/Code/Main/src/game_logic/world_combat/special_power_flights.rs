@@ -15,11 +15,6 @@ mod initial_transport_payload_owner_tests;
 mod initial_transport_disabled_mask_tests;
 
 impl GameLogic {
-    /// Residual honesty: Neutron shell ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_neutron_shell_scatter_ok(&self) -> bool {
-        self.neutron_shell_scatter_applied > 0 || self.neutron_shell_scatter_misses > 0
-    }
-
     pub fn honesty_neutron_missile_update_ok(&self) -> bool {
         crate::game_logic::host_neutron_missile_update::honesty_neutron_missile_update_residual_ok()
     }
@@ -33,14 +28,6 @@ impl GameLogic {
         &self,
     ) -> &crate::game_logic::host_tensile_formation::HostTensileFormationRegistry {
         &self.tensile_formation_reg
-    }
-
-    pub fn honesty_highlander_body_ok(&self) -> bool {
-        self.highlander_body_reg.honesty_clamp_ok()
-    }
-
-    pub fn honesty_upgrade_die_ok(&self) -> bool {
-        self.upgrade_die_reg.honesty_removal_ok()
     }
 
     pub fn record_highlander_clamp(&mut self) {

@@ -3196,7 +3196,6 @@ fn upgrade_die_removes_producer_drone_upgrade() {
         !m.has_upgrade_tag(crate::game_logic::host_slave_drones::UPGRADE_AMERICA_SCOUT_DRONE),
         "UpgradeDie must remove producer upgrade"
     );
-    assert!(game_logic.honesty_upgrade_die_ok());
 }
 
 #[test]

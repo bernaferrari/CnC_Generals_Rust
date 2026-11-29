@@ -32,9 +32,6 @@ impl HostHighlanderBodyRegistry {
         self.unresistable_kills = self.unresistable_kills.saturating_add(1);
     }
 
-    pub fn honesty_clamp_ok(&self) -> bool {
-        self.clamps > 0
-    }
 }
 
 /// C++ HighlanderBody.cpp:33-34: clamp raw `DamageInfo.in.m_amount`

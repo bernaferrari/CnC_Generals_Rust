@@ -55,7 +55,4 @@ impl HostUpgradeDieRegistry {
         self.missing_upgrade = self.missing_upgrade.saturating_add(1);
     }
 
-    pub fn honesty_removal_ok(&self) -> bool {
-        self.removals > 0
-    }
 }
