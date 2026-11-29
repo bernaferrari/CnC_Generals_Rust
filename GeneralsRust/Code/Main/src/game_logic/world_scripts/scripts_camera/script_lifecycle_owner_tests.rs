@@ -359,13 +359,41 @@ fn team_kill_beacon_exception_uses_template_equivalence_not_exact_name() {
     use game_engine::common::ini::INILoadType;
     use game_engine::common::rts::player_template::PlayerTemplateStore;
 
-    let (mut owner, beacon, _) = world();
+    // Team.cpp:2420-2427 keeps an effectively-dead object in Team::killTeam
+    // only when its template isEquivalentTo the controller's beacon template.
+    // ThingTemplate.cpp:1454-1492 equivalence includes reskin parentage, not
+    // just exact names. Object::kill (Object.cpp:1930-1940) then sends
+    // UNRESISTABLE damage. ActiveBody.cpp:337-339 rejects that damage for an
+    // already effectively-dead active body, so health loss cannot be the
+    // oracle; beacons are the InactiveBody case whose constructor marks them
+    // effectively dead (InactiveBody.cpp:19) and whose UNRESISTABLE damage
+    // invokes onDie (InactiveBody.cpp:71-84). Retail
+    // Data/INI/Object/FactionProp.ini authors MultiplayerBeacon with that
+    // InactiveBody form.
+    let mut owner = GameLogic::new();
+    owner.add_player(
+        Player::new(1, Team::USA, "NamedOwner", true).with_script_identity("NamedOwner"),
+    );
+    owner
+        .admit_object_ini_sources([(
+            "fixture-beacon-reskin.ini".into(),
+            concat!(
+                "Object MultiplayerBeacon\n",
+                " Body = InactiveBody ModuleTag_03\n",
+                " End\n",
+                "End\n",
+                "ObjectReskin LifecycleBeaconReskin MultiplayerBeacon\n",
+                "End\n",
+            )
+            .into(),
+        )])
+        .unwrap();
     let mut definitions = PlayerTemplateStore::new_owned();
     definitions
         .apply_source(
             "PlayerTemplate LifecycleBeaconOwner
  Side = America
- BeaconName = OwnedNamedInfantry
+ BeaconName = MultiplayerBeacon
 End
 ",
             INILoadType::Overwrite,
@@ -382,18 +410,24 @@ End
         },
     ));
 
-    let mut reskin = owner.templates.get("OwnedNamedInfantry").unwrap().clone();
-    reskin.name = "LifecycleBeaconReskin".into();
-    reskin.reskinned_from = Some("OwnedNamedInfantry".into());
-    owner.templates.insert(reskin.name.clone(), reskin);
-    owner.host_object_mut(beacon).unwrap().template_name = "LifecycleBeaconReskin".into();
+    let beacon = owner
+        .create_object_for_player("LifecycleBeaconReskin", 1, Vec3::ZERO)
+        .unwrap();
+    assert!(owner.host_object(beacon).unwrap().is_inactive_body());
+    assert!(
+        owner.host_object(beacon).unwrap().status.effectively_dead,
+        "InactiveBody construction, not a test-only status override, owns this bit"
+    );
+    assert_eq!(
+        owner
+            .host_object(beacon)
+            .unwrap()
+            .get_template()
+            .reskinned_from
+            .as_deref(),
+        Some("MultiplayerBeacon")
+    );
     roster(&mut owner, "OwnedBeaconLifecycle", &[beacon]);
-    owner
-        .host_object_mut(beacon)
-        .unwrap()
-        .status
-        .effectively_dead = true;
-    let before_hp = owner.host_object(beacon).unwrap().health.current;
 
     let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     execute(
@@ -404,8 +438,8 @@ End
     );
 
     assert!(
-        owner.host_object(beacon).unwrap().health.current < before_hp,
-        "C++ keeps effectively-dead beacon candidates when isEquivalentTo matches; exact-name matching would filter this reskin out"
+        owner.host_object(beacon).unwrap().status.on_die_started,
+        "C++ keeps equivalent effectively-dead beacon candidates in the kill list; exact-name matching would filter this reskin out"
     );
 }
 
