@@ -128,12 +128,6 @@ impl GameLogic {
         Ok((hits, any_destroyed))
     }
 
-
-    /// Residual honesty: Helix transport residual.
-    pub fn honesty_helix_transport_ok(&self) -> bool {
-        self.overlord_addons.honesty_helix_transport_ok()
-    }
-
     pub fn overlord_addons(
         &self,
     ) -> &crate::game_logic::host_overlord_addons::HostOverlordAddonRegistry {
