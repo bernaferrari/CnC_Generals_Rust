@@ -262,7 +262,36 @@ impl game_engine::common::ini::FxListObjRuntime for DamageFxListRuntime {
     }
 }
 
-fn resolve_host_fx_object(id: u32) -> Option<generals_presentation::fx::HostFxObjectPose> {
+fn object_fx_port(
+    world: Option<&Arc<WorldServices>>,
+) -> Option<gamelogic::helpers::ClientObjectFxPort> {
+    world.map(|world| {
+        gamelogic::helpers::ClientVisualHandle::new(Arc::clone(world)).object_fx_port()
+    })
+}
+
+fn resolve_object_for_fx(
+    id: u32,
+    object_port: Option<&gamelogic::helpers::ClientObjectFxPort>,
+) -> Option<Arc<RwLock<Object>>> {
+    if let Some(port) = object_port {
+        return port.find_object_by_id(id);
+    }
+    // Ownerless compatibility harnesses retain the legacy published-world
+    // fallback. The production FX manager bridge always carries its receiving
+    // world and therefore never reaches this ambient lookup.
+    gamelogic::helpers::TheGameLogic::find_object_by_id(id)
+}
+
+fn resolve_host_fx_object(
+    id: u32,
+    object_port: Option<&gamelogic::helpers::ClientObjectFxPort>,
+) -> Option<generals_presentation::fx::HostFxObjectPose> {
+    if let Some(port) = object_port {
+        return port.host_fx_object_pose(id);
+    }
+    // Ownerless compatibility harnesses retain the legacy active-world pose
+    // lookup. Bound production dispatch passes the receiving world's port.
     gamelogic::helpers::host_fx_object_pose(id)
 }
 
@@ -303,9 +332,16 @@ fn do_named_fx_obj_in_world(
     let Some(fx) = with_fx_list_store(|s| s.find_fx_list(name)) else {
         return false;
     };
-    let leftover_primary = primary_id.and_then(gamelogic::helpers::TheGameLogic::find_object_by_id);
+    let object_port = object_fx_port(world);
+    // Preserve the legacy resolution order exactly: primary live object first,
+    // secondary live object second, before either the object-form or host-pose
+    // branch is chosen. When a receiving world is present both lookups are
+    // pinned to that world; only ownerless harnesses use the documented
+    // compatibility fallback inside resolve_object_for_fx.
+    let leftover_primary =
+        primary_id.and_then(|id| resolve_object_for_fx(id, object_port.as_ref()));
     let leftover_secondary =
-        secondary_id.and_then(gamelogic::helpers::TheGameLogic::find_object_by_id);
+        secondary_id.and_then(|id| resolve_object_for_fx(id, object_port.as_ref()));
     if let Some(object) = leftover_primary {
         if let Ok(guard) = object.read() {
             let source_guard = leftover_secondary
@@ -319,7 +355,9 @@ fn do_named_fx_obj_in_world(
         fx.do_fx_obj_in_world(None, None, world);
         return true;
     }
-    let Some(primary) = primary_id.and_then(resolve_host_fx_object) else {
+    let Some(primary) =
+        primary_id.and_then(|id| resolve_host_fx_object(id, object_port.as_ref()))
+    else {
         return false;
     };
     if !host_fx_obj_is_visible(primary.id, shroud_visibility) {
@@ -329,7 +367,7 @@ fn do_named_fx_obj_in_world(
         .as_ref()
         .and_then(|source| source.read().ok())
         .map(|guard| leftover_object_fx_pose(&guard))
-        .or_else(|| secondary_id.and_then(resolve_host_fx_object));
+        .or_else(|| secondary_id.and_then(|id| resolve_host_fx_object(id, object_port.as_ref())));
     fx.do_fx_obj_host_in_world(&primary, secondary.as_ref(), world);
     true
 }
@@ -3208,3 +3246,7 @@ mod borrowed_owner_tests;
 #[cfg(test)]
 #[path = "fx_list/host_visibility_owner_tests.rs"]
 mod host_visibility_owner_tests;
+
+#[cfg(test)]
+#[path = "fx_list/object_resolution_owner_tests.rs"]
+mod object_resolution_owner_tests;

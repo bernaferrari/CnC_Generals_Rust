@@ -347,6 +347,49 @@ impl ClientObjectDrawPort {
     }
 }
 
+/// Narrow object-resolution input exposed to GameClient FX dispatch for one
+/// admitted logic world.
+///
+/// C++ `FXList::doFXObj` receives already-resolved object pointers. Rust's
+/// legacy ID-entry compatibility path must reproduce that resolution without
+/// asking whichever world is active. The registry lookup below preserves the
+/// same authority chain as `TheGameLogic::findObjectByID`: first the world's
+/// object-registry store, then only that registry's owning GameLogic.
+#[derive(Clone)]
+pub struct ClientObjectFxPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientObjectFxPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    /// Resolve a live object in exactly this world for the object-form FX
+    /// compatibility path. Callers still borrow the returned object at the
+    /// original callback point; this port only pins world identity.
+    pub fn find_object_by_id(
+        &self,
+        id: ObjectID,
+    ) -> Option<Arc<RwLock<crate::object::Object>>> {
+        self.stores.object_registry().get_object(id)
+    }
+
+    /// Read the frozen host-FX pose published on exactly this world.
+    pub fn host_fx_object_pose(
+        &self,
+        id: ObjectID,
+    ) -> Option<generals_presentation::fx::HostFxObjectPose> {
+        self.stores
+            .client_visuals()
+            .host_fx_poses
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&id)
+            .copied()
+    }
+}
+
 /// A captured world for presentation reads and save/load handoff. Constructing
 /// this handle never publishes a world; the caller chooses its owner explicitly.
 #[derive(Clone)]
@@ -402,6 +445,11 @@ impl ClientVisualHandle {
     /// Narrow pause/object-enumeration input pinned to the captured world.
     pub fn object_draw_port(&self) -> ClientObjectDrawPort {
         ClientObjectDrawPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow object-form FX resolution input pinned to the captured world.
+    pub fn object_fx_port(&self) -> ClientObjectFxPort {
+        ClientObjectFxPort::new(Arc::clone(&self.stores))
     }
 
     pub(crate) fn downgrade(&self) -> DrawableVisualOwner {
