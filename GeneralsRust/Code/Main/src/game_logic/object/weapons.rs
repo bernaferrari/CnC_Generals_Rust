@@ -44,31 +44,17 @@ impl Object {
     /// missiles are also projectiles, but C++ chooses their more specific
     /// target mask first.
     pub fn weapon_target_anti_mask(&self) -> u32 {
-        use generals_sim::weapon::WeaponAntiMask;
-
-        if self.is_kind_of(KindOf::SmallMissile) {
-            WeaponAntiMask::SMALL_MISSILE
-        } else if self.is_kind_of(KindOf::BallisticMissile) {
-            WeaponAntiMask::BALLISTIC_MISSILE
-        } else if self.is_kind_of(KindOf::Projectile) {
-            WeaponAntiMask::PROJECTILE
-        } else if self.is_kind_of(KindOf::Mine) || self.is_kind_of(KindOf::DemoTrap) {
-            WeaponAntiMask::MINE | WeaponAntiMask::GROUND
-        } else if self.status.airborne_target {
-            if self.is_kind_of(KindOf::Vehicle) {
-                WeaponAntiMask::AIRBORNE_VEHICLE
-            } else if self.is_kind_of(KindOf::Infantry) {
-                WeaponAntiMask::AIRBORNE_INFANTRY
-            } else if self.is_kind_of(KindOf::Parachute) {
-                WeaponAntiMask::PARACHUTE
-            } else {
-                // C++ debug-asserts for a non-UNATTACKABLE airborne object
-                // without one of these categories, then fails closed.
-                0
-            }
-        } else {
-            WeaponAntiMask::GROUND
-        }
+        generals_sim::weapon::victim_anti_mask(generals_sim::weapon::VictimAntiMaskFacts {
+            small_missile: self.is_kind_of(KindOf::SmallMissile),
+            ballistic_missile: self.is_kind_of(KindOf::BallisticMissile),
+            projectile: self.is_kind_of(KindOf::Projectile),
+            mine: self.is_kind_of(KindOf::Mine),
+            demo_trap: self.is_kind_of(KindOf::DemoTrap),
+            airborne_target: self.status.airborne_target,
+            vehicle: self.is_kind_of(KindOf::Vehicle),
+            infantry: self.is_kind_of(KindOf::Infantry),
+            parachute: self.is_kind_of(KindOf::Parachute),
+        })
     }
 
     /// Whether a concrete host weapon slot can affect a C++ WeaponSet victim

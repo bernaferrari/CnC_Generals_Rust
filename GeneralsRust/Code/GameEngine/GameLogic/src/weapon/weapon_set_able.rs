@@ -11,6 +11,9 @@ use super::super::helpers::dual_world_registry_unavailable;
 use super::super::masks_enums::{WeaponAntiMask, WeaponSlotType};
 use super::WeaponSet;
 use crate::damage::DamageType;
+use generals_sim::weapon::{
+    AttackTargetAdmissionFacts, AttackTargetAdmissionHost, VictimAntiMaskFacts,
+};
 
 /// Exclusive victim anti-mask. Do not reuse `Object::get_anti_mask`.
 pub fn get_victim_anti_mask(victim_id: ObjectID) -> u32 {
@@ -20,27 +23,17 @@ pub fn get_victim_anti_mask(victim_id: ObjectID) -> u32 {
 }
 
 pub(super) fn get_victim_anti_mask_for_object(victim: &crate::object::Object) -> u32 {
-    if victim.is_kind_of(KindOf::SmallMissile) {
-        WeaponAntiMask::SMALL_MISSILE
-    } else if victim.is_kind_of(KindOf::BallisticMissile) {
-        WeaponAntiMask::BALLISTIC_MISSILE
-    } else if victim.is_kind_of(KindOf::Projectile) {
-        WeaponAntiMask::PROJECTILE
-    } else if victim.is_kind_of(KindOf::Mine) || victim.is_kind_of(KindOf::Demotrap) {
-        WeaponAntiMask::MINE | WeaponAntiMask::GROUND
-    } else if victim.is_airborne_target() {
-        if victim.is_kind_of(KindOf::Vehicle) {
-            WeaponAntiMask::AIRBORNE_VEHICLE
-        } else if victim.is_kind_of(KindOf::Infantry) {
-            WeaponAntiMask::AIRBORNE_INFANTRY
-        } else if victim.is_kind_of(KindOf::Parachute) {
-            WeaponAntiMask::PARACHUTE
-        } else {
-            0
-        }
-    } else {
-        WeaponAntiMask::GROUND
-    }
+    generals_sim::weapon::victim_anti_mask(VictimAntiMaskFacts {
+        small_missile: victim.is_kind_of(KindOf::SmallMissile),
+        ballistic_missile: victim.is_kind_of(KindOf::BallisticMissile),
+        projectile: victim.is_kind_of(KindOf::Projectile),
+        mine: victim.is_kind_of(KindOf::Mine),
+        demo_trap: victim.is_kind_of(KindOf::Demotrap),
+        airborne_target: victim.is_airborne_target(),
+        vehicle: victim.is_kind_of(KindOf::Vehicle),
+        infantry: victim.is_kind_of(KindOf::Infantry),
+        parachute: victim.is_kind_of(KindOf::Parachute),
+    })
 }
 
 impl WeaponSet {
@@ -527,93 +520,74 @@ fn attack_object_legality(
 ) -> CanAttackResult {
     use crate::common::ObjectStatusTypes;
 
-    if source.is_effectively_dead()
-        || victim.is_effectively_dead()
-        || source.is_destroyed()
-        || victim.is_destroyed()
-        || source.get_id() == victim.get_id()
-    {
-        return CanAttackResult::NotPossible;
+    struct AdmissionHost<'a> {
+        source: &'a crate::object::Object,
+        victim: &'a crate::object::Object,
+        objects: Option<(&'a crate::object::Object, &'a crate::object::Object)>,
+        world: Option<&'a dyn AiWorld>,
     }
 
-    let same_owner_force = source.get_controlling_player_id() == victim.get_controlling_player_id()
-        && is_forced_attack(attack_type);
-
-    if victim.test_status(ObjectStatusTypes::Masked) {
-        return CanAttackResult::NotPossible;
-    }
-    if victim.is_kind_of(KindOf::Unattackable) {
-        return CanAttackResult::NotPossible;
-    }
-    if victim.test_status(ObjectStatusTypes::NoAttackFromAi)
-        && command_source == CommandSourceType::FromAi
-    {
-        return CanAttackResult::NotPossible;
-    }
-
-    let mut allow_stealth = true;
-    if source.test_status(ObjectStatusTypes::IgnoringStealth) || same_owner_force {
-        allow_stealth = false;
-    }
-    if is_forced_attack(attack_type)
-        && victim.is_kind_of(KindOf::Disguiser)
-        && victim.test_status(ObjectStatusTypes::Disguised)
-    {
-        allow_stealth = false;
-    }
-
-    if allow_stealth
-        && victim.test_status(ObjectStatusTypes::Stealthed)
-        && !victim.test_status(ObjectStatusTypes::Detected)
-    {
-        if !victim.is_kind_of(KindOf::Disguiser) {
-            return CanAttackResult::NotPossible;
+    impl AttackTargetAdmissionHost for AdmissionHost<'_> {
+        fn disguised_controller_non_enemy(&mut self) -> bool {
+            disguised_as_non_enemy(self.source, self.victim, self.world)
         }
-        if disguised_as_non_enemy(source, victim, world) {
-            return CanAttackResult::NotPossible;
+
+        fn source_victim_relationship(&mut self) -> Relationship {
+            match self.world {
+                Some(world) => match world.relationship(self.source, self.victim) {
+                    crate::object::contain::open_contain::ObjectRelationship::Enemy => {
+                        Relationship::Enemies
+                    }
+                    crate::object::contain::open_contain::ObjectRelationship::Ally
+                    | crate::object::contain::open_contain::ObjectRelationship::Self_ => {
+                        Relationship::Allies
+                    }
+                    crate::object::contain::open_contain::ObjectRelationship::Neutral => {
+                        Relationship::Neutral
+                    }
+                },
+                None => self.source.relationship_to(self.victim),
+            }
+        }
+
+        fn victim_enclosed_by_container(&mut self) -> bool {
+            self.victim.get_contained_by().is_some_and(|container_id| {
+                container_encloses(container_id, self.victim, self.objects, self.world)
+            })
+        }
+
+        fn apparent_controller_relationship(&mut self) -> Option<Relationship> {
+            object_apparent_controller_relationship(self.source, self.victim, self.world)
         }
     }
 
-    let r = match world {
-        Some(world) => match world.relationship(source, victim) {
-            crate::object::contain::open_contain::ObjectRelationship::Enemy => {
-                Relationship::Enemies
-            }
-            crate::object::contain::open_contain::ObjectRelationship::Ally
-            | crate::object::contain::open_contain::ObjectRelationship::Self_ => {
-                Relationship::Allies
-            }
-            crate::object::contain::open_contain::ObjectRelationship::Neutral => {
-                Relationship::Neutral
-            }
-        },
-        None => source.relationship_to(victim),
+    let facts = AttackTargetAdmissionFacts {
+        source_effectively_dead: source.is_effectively_dead(),
+        victim_effectively_dead: victim.is_effectively_dead(),
+        source_destroyed: source.is_destroyed(),
+        victim_destroyed: victim.is_destroyed(),
+        same_object: source.get_id() == victim.get_id(),
+        same_controlling_player: source.get_controlling_player_id()
+            == victim.get_controlling_player_id(),
+        victim_masked: victim.test_status(ObjectStatusTypes::Masked),
+        victim_unattackable: victim.is_kind_of(KindOf::Unattackable),
+        victim_no_attack_from_ai: victim.test_status(ObjectStatusTypes::NoAttackFromAi),
+        source_ignoring_stealth: source.test_status(ObjectStatusTypes::IgnoringStealth),
+        victim_disguiser_kind: victim.is_kind_of(KindOf::Disguiser),
+        victim_disguised: victim.test_status(ObjectStatusTypes::Disguised),
+        victim_stealthed: victim.test_status(ObjectStatusTypes::Stealthed),
+        victim_detected: victim.test_status(ObjectStatusTypes::Detected),
+        victim_mine: victim.is_kind_of(KindOf::Mine),
+        victim_script_targetable: victim
+            .test_script_status_bit(ObjectScriptStatusBit::ScriptTargetable),
     };
-    if r != Relationship::Enemies
-        && !is_forced_attack(attack_type)
-        && !(victim.is_kind_of(KindOf::Mine) && r != Relationship::Allies)
-    {
-        if command_source == CommandSourceType::FromPlayer
-            && (!victim.test_script_status_bit(ObjectScriptStatusBit::ScriptTargetable)
-                || r == Relationship::Allies)
-        {
-            return CanAttackResult::NotPossible;
-        }
-    }
-
-    if let Some(container_id) = victim.get_contained_by() {
-        if container_encloses(container_id, victim, objects, world) {
-            return CanAttackResult::NotPossible;
-        }
-    }
-
-    if !is_forced_attack(attack_type) {
-        if object_apparent_controller_blocks_player(source, victim, r, command_source, world) {
-            return CanAttackResult::NotPossible;
-        }
-    }
-
-    CanAttackResult::Possible
+    let mut host = AdmissionHost {
+        source,
+        victim,
+        objects,
+        world,
+    };
+    generals_sim::weapon::admit_attack_target(facts, attack_type, command_source, &mut host)
 }
 
 fn disguised_as_non_enemy(
@@ -734,39 +708,29 @@ pub fn apparent_controller_blocks_player(
     script_targetable: bool,
     source_to_victim: Relationship,
 ) -> bool {
-    if !apparent_controller_present {
-        return false;
-    }
-    if source_team_to_apparent_default == Relationship::Enemies {
-        return false;
-    }
-    from_player && (!script_targetable || source_to_victim == Relationship::Allies)
+    generals_sim::weapon::apparent_controller_blocks_player(
+        apparent_controller_present,
+        source_team_to_apparent_default,
+        from_player,
+        script_targetable,
+        source_to_victim,
+    )
 }
 
-fn object_apparent_controller_blocks_player(
+fn object_apparent_controller_relationship(
     source: &crate::object::Object,
     victim: &crate::object::Object,
-    r: Relationship,
-    command_source: CommandSourceType,
     world: Option<&dyn AiWorld>,
-) -> bool {
-    let Some(contain) = victim.get_contain() else {
-        return false;
-    };
-    let Ok(contain_guard) = contain.try_lock() else {
-        return false;
-    };
-    let Some(source_player) = (match world {
+) -> Option<Relationship> {
+    let contain = victim.get_contain()?;
+    let contain_guard = contain.try_lock().ok()?;
+    let source_player = match world {
         Some(world) => source
             .get_controlling_player_id()
             .and_then(|id| world.player(id as i32)),
         None => source.get_controlling_player(),
-    }) else {
-        return false;
-    };
-    let Ok(source_player_guard) = source_player.read() else {
-        return false;
-    };
+    }?;
+    let source_player_guard = source_player.read().ok()?;
     let apparent = match world {
         Some(world) => contain_guard.get_apparent_controlling_player_with_world(
             victim,
@@ -774,26 +738,13 @@ fn object_apparent_controller_blocks_player(
             world,
         ),
         None => contain_guard.get_apparent_controlling_player(Some(&source_player_guard)),
-    };
-    let Some(apparent) = apparent else {
-        return false;
-    };
-    let Ok(apparent_guard) = apparent.read() else {
-        return false;
-    };
-    let Some(apparent_team) = apparent_guard.get_default_team() else {
-        return false;
-    };
-    let Ok(apparent_team_guard) = apparent_team.read() else {
-        return false;
-    };
-    let Some(source_team) = source.get_team() else {
-        return false;
-    };
-    let Ok(source_team_guard) = source_team.read() else {
-        return false;
-    };
-    let apparent_relation = match world {
+    }?;
+    let apparent_guard = apparent.read().ok()?;
+    let apparent_team = apparent_guard.get_default_team()?;
+    let apparent_team_guard = apparent_team.read().ok()?;
+    let source_team = source.get_team()?;
+    let source_team_guard = source_team.read().ok()?;
+    Some(match world {
         Some(_) if source_team_guard.get_id() == apparent_team_guard.get_id() => {
             Relationship::Allies
         }
@@ -803,14 +754,7 @@ fn object_apparent_controller_blocks_player(
                 source_player_guard.get_relationship_with_team(&apparent_team_guard)
             }),
         None => source_team_guard.get_relationship(&apparent_team_guard),
-    };
-    apparent_controller_blocks_player(
-        true,
-        apparent_relation,
-        command_source == CommandSourceType::FromPlayer,
-        victim.test_script_status_bit(ObjectScriptStatusBit::ScriptTargetable),
-        r,
-    )
+    })
 }
 
 fn garrison_fire_goal(

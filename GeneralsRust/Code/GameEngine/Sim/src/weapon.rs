@@ -10,6 +10,7 @@ mod selection;
 mod set_flags;
 mod sets;
 mod slot;
+mod targeting;
 
 pub use crate::object::WeaponDamageStatus;
 pub use catalog::{WeaponCatalog, WeaponCatalogError};
@@ -29,6 +30,10 @@ pub use sets::{
     weapon_condition_mask,
 };
 pub use slot::{Weapon, WeaponTrackerBind};
+pub use targeting::{
+    AttackTargetAdmissionFacts, AttackTargetAdmissionHost, CanAttackResult, VictimAntiMaskFacts,
+    admit_attack_target, apparent_controller_blocks_player, victim_anti_mask,
+};
 
 /// Sentinel for an attack order without a maximum shot count.
 pub const NO_MAX_SHOTS_LIMIT: i32 = i32::MAX;

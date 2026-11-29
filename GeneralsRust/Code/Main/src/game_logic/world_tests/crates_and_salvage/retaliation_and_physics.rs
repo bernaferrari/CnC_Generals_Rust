@@ -1814,7 +1814,33 @@ fn cannot_possibly_attack_same_team() {
         let mut o = Object::new(vt, vid, Team::USA);
         o
     });
-    assert!(logic.cannot_possibly_attack_object(aid, vid, false));
+    // C++ WeaponSet.cpp getAbleToAttackSpecificObject: the non-enemy
+    // rejection is explicitly player-command-only — "If scripts or AI order
+    // attacks, they don't care about relationships (and fixes broken
+    // scripts)". A player-ordered attack on an ally is NOT_POSSIBLE...
+    assert!(matches!(
+        logic.get_able_to_attack_specific_object(
+            aid,
+            vid,
+            crate::game_logic::AbleToAttackType::NewTarget,
+            true,
+        ),
+        crate::game_logic::CanAttackResult::NotPossible
+    ));
+    // ...but the AI-command admission of the same ally victim is deliberate
+    // C++ leniency. Enemy-only filtering lives in target selection
+    // (PartitionFilterLiveMapEnemies / find_closest_enemy), not admission.
+    assert!(matches!(
+        logic.get_able_to_attack_specific_object(
+            aid,
+            vid,
+            crate::game_logic::AbleToAttackType::NewTarget,
+            false,
+        ),
+        crate::game_logic::CanAttackResult::Possible
+            | crate::game_logic::CanAttackResult::PossibleAfterMoving
+    ));
+    // Forced attacks are admitted for both command sources.
     assert!(!logic.cannot_possibly_attack_object(aid, vid, true)); // force
 }
 
