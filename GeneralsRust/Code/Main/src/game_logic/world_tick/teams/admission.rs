@@ -1,6 +1,87 @@
 //! Receiving team identity, synchronous creation effects and membership lifetime.
 //! C++ TeamFactory/ScriptActions/Object methods keep their original observation order.
 use super::*;
+use generals_sim::object_death::{
+    ObjectDeathNotificationFacts, ObjectDeathNotificationHost, TeamObjectDeathScript,
+};
+
+/// Owning-world host effects for the sim-owned Object::onDie team notification
+/// decision chain. Factory locking, interpreter loans, and script mutation stay here.
+struct OwnedObjectDeathNotificationHost<'w, 'e, 'fx, 'x> {
+    world: &'w mut GameLogic,
+    interpreter: Option<crate::game_logic::ScriptExecution<'e>>,
+    effects: &'fx mut crate::game_logic::ScriptPresentationEffects<'x>,
+    admission: Option<(u64, u64)>,
+}
+
+impl ObjectDeathNotificationHost for OwnedObjectDeathNotificationHost<'_, '_, '_, '_> {
+    fn object_death_notification_facts(
+        &mut self,
+        object_id: u32,
+    ) -> Option<ObjectDeathNotificationFacts> {
+        let object = self.world.objects.get(&ObjectId(object_id))?;
+        let exact_instance_live = self.admission.is_none_or(|(birth, epoch)| {
+            self.world
+                .spawn_identity_matches(ObjectId(object_id), birth, epoch)
+        });
+        // A missing token is an explicit direct invocation of this boundary by
+        // a regression caller. Production carries the birth captured before
+        // reentrant Die/spawner callbacks.
+        let direct_boundary = self.admission.is_none();
+        Some(ObjectDeathNotificationFacts {
+            current_team: object.team_instance_id,
+            exact_instance_live,
+            on_die_started: direct_boundary || object.status.on_die_started,
+        })
+    }
+
+    fn team_object_death_script(&mut self, team_id: u32) -> Option<TeamObjectDeathScript> {
+        let factory = self
+            .world
+            .team_factory
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let team = factory.find_team_by_id(team_id)?;
+        let team = team.read().unwrap_or_else(|error| error.into_inner());
+        Some(TeamObjectDeathScript {
+            name: team.object_death_script().unwrap_or("").to_owned(),
+            controlling_player: team.get_controlling_player_id(),
+        })
+    }
+
+    fn run_team_object_death_script(
+        &mut self,
+        team_id: u32,
+        script: &str,
+        controlling_player: Option<u32>,
+    ) -> generals_sim::GameLogicResult<()> {
+        if let Some(execution) = self.interpreter.or(self.effects.script_events) {
+            return self.world.run_owned_team_script_with_effects_checked(
+                execution,
+                script,
+                team_id,
+                controlling_player,
+                self.effects,
+            );
+        }
+        let effects = &mut *self.effects;
+        self.world
+            .with_script_execution(|engine, world| {
+                world.run_owned_team_script_with_effects_checked(
+                    engine,
+                    script,
+                    team_id,
+                    controlling_player,
+                    effects,
+                )
+            })
+            .ok_or_else(|| {
+                generals_sim::GameLogicError::Configuration(
+                    "team death callback requires the receiving interpreter".into(),
+                )
+            })?
+    }
+}
 
 impl GameLogic {
     /// C++ GameLogic.cpp:1888 `team->setActive()` when the team first has members.
@@ -85,51 +166,23 @@ impl GameLogic {
     }
 
     /// C++ Object::onDie calls the resident Team's script synchronously after
-    /// Die modules. Resolve its identity and script under the receiving owner,
-    /// then release the Team borrow before executing potentially reentrant work.
+    /// Die modules. Sim owns the exact-instance/script decision chain; the
+    /// adapter above owns factory locking, interpreter loans, and execution.
     pub(crate) fn notify_owned_team_of_object_death_with_effects(
         &mut self,
         id: ObjectId,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        admission: Option<(u64, u64)>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(team_id) = self
-            .objects
-            .get(&id)
-            .and_then(|object| object.team_instance_id)
-        else {
-            return Ok(());
+        let mut host = OwnedObjectDeathNotificationHost {
+            world: &mut *self,
+            interpreter,
+            effects,
+            admission,
         };
-        let callback = {
-            let factory = self
-                .team_factory
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let Some(team) = factory.find_team_by_id(team_id) else {
-                return Ok(());
-            };
-            let team = team.read().unwrap_or_else(|error| error.into_inner());
-            team.object_death_script()
-                .map(|name| (name.to_owned(), team.get_controlling_player_id()))
-        };
-        let Some((name, player_id)) = callback else {
-            return Ok(());
-        };
-        if let Some(execution) = interpreter.or(effects.script_events) {
-            return self.run_owned_team_script_with_effects_checked(
-                execution, &name, team_id, player_id, effects,
-            );
-        }
-        self.with_script_execution(|engine, world| {
-            world.run_owned_team_script_with_effects_checked(
-                engine, &name, team_id, player_id, effects,
-            )
-        })
-        .ok_or_else(|| {
-            generals_sim::GameLogicError::Configuration(
-                "team death callback requires the receiving interpreter".into(),
-            )
-        })?
+        generals_sim::object_death::execute_object_death_team_notification(&mut host, id.0)?;
+        Ok(())
     }
 
     /// C++ Object destructor unlinks only its retained resident team pointer.
