@@ -327,7 +327,9 @@ fn tomahawk_missile_scatters_vs_infantry() {
     let shell = logic
         .spawn_tomahawk_missile_projectile(tom, from, aim, Some(inf))
         .expect("missile");
-    assert!(logic.honesty_tomahawk_scatter_ok());
+    assert!(
+        logic.tomahawk_scatter_applied > 0 || logic.tomahawk_scatter_misses > 0
+    );
     let s_aim = logic
         .objects
         .get(&shell)
@@ -528,7 +530,11 @@ fn stinger_scatter_misses_infantry_residual() {
         hp_before,
         hp_after
     );
-    assert!(logic.honesty_stinger_scatter_ok() || logic.stinger_site_residual_ground_fires > 0);
+    assert!(
+        logic.stinger_scatter_applied > 0
+            || logic.stinger_scatter_misses > 0
+            || logic.stinger_site_residual_ground_fires > 0
+    );
 }
 
 #[test]
@@ -745,8 +751,7 @@ fn rpg_trooper_scatter_misses_infantry_residual() {
     let _ = logic.apply_rpg_trooper_residual_at(impact, Some(rpg), Some(inf));
     assert!(
         logic.rpg_trooper_scatter_applied > 0
-            || logic.rpg_trooper_scatter_misses > 0
-            || logic.honesty_rpg_trooper_scatter_ok(),
+            || logic.rpg_trooper_scatter_misses > 0,
         "rpg scatter residual must peel vs infantry"
     );
     assert!((RPG_TROOPER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -820,8 +825,7 @@ fn missile_defender_scatter_misses_infantry_residual() {
     let _ = logic.apply_missile_defender_residual_at(impact, Some(md), Some(inf), false);
     assert!(
         logic.missile_defender_scatter_applied > 0
-            || logic.missile_defender_scatter_misses > 0
-            || logic.honesty_missile_defender_scatter_ok(),
+            || logic.missile_defender_scatter_misses > 0,
         "md scatter residual must peel vs infantry"
     );
     assert!((MISSILE_DEFENDER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -895,8 +899,7 @@ fn tank_hunter_scatter_misses_infantry_residual() {
     let _ = logic.apply_tank_hunter_residual_at(impact, Some(th), Some(inf));
     assert!(
         logic.tank_hunter_scatter_applied > 0
-            || logic.tank_hunter_scatter_misses > 0
-            || logic.honesty_tank_hunter_scatter_ok(),
+            || logic.tank_hunter_scatter_misses > 0,
         "tank hunter scatter residual must peel vs infantry"
     );
     assert!((TANK_HUNTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -968,8 +971,7 @@ fn scorpion_scatter_misses_infantry_residual() {
     logic.apply_scorpion_residual_at(impact, Some(sc), Some(inf), 0).unwrap();
     assert!(
         logic.scorpion_scatter_applied > 0
-            || logic.scorpion_scatter_misses > 0
-            || logic.honesty_scorpion_scatter_ok(),
+            || logic.scorpion_scatter_misses > 0,
         "scorpion scatter residual must peel vs infantry"
     );
     assert!((SCORPION_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -1041,8 +1043,7 @@ fn marauder_scatter_misses_infantry_residual() {
     logic.apply_marauder_residual_at(impact, Some(ma), Some(inf)).unwrap();
     assert!(
         logic.marauder_scatter_applied > 0
-            || logic.marauder_scatter_misses > 0
-            || logic.honesty_marauder_scatter_ok(),
+            || logic.marauder_scatter_misses > 0,
         "marauder scatter residual must peel vs infantry"
     );
     assert!((MARAUDER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -1114,8 +1115,7 @@ fn tomahawk_scatter_misses_infantry_residual() {
     logic.apply_tomahawk_residual_at(impact, Some(th), Some(inf)).unwrap();
     assert!(
         logic.tomahawk_scatter_applied > 0
-            || logic.tomahawk_scatter_misses > 0
-            || logic.honesty_tomahawk_scatter_ok(),
+            || logic.tomahawk_scatter_misses > 0,
         "tomahawk scatter residual must peel vs infantry"
     );
     assert!((TOMAHAWK_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01);
@@ -1189,8 +1189,7 @@ fn battlemaster_scatter_misses_infantry_residual() {
     let _ = logic.apply_battlemaster_residual_at(impact, Some(bm), Some(inf));
     assert!(
         logic.battlemaster_scatter_applied > 0
-            || logic.battlemaster_scatter_misses > 0
-            || logic.honesty_battlemaster_scatter_ok(),
+            || logic.battlemaster_scatter_misses > 0,
         "battlemaster scatter residual must peel vs infantry"
     );
     assert!((BATTLE_MASTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -1294,8 +1293,7 @@ fn overlord_scatter_misses_infantry_residual() {
     let _ = logic.apply_overlord_gun_residual_at(impact, Some(ol), Some(inf));
     assert!(
         logic.overlord_scatter_applied > 0
-            || logic.overlord_scatter_misses > 0
-            || logic.honesty_overlord_scatter_ok(),
+            || logic.overlord_scatter_misses > 0,
         "overlord scatter residual must peel vs infantry"
     );
     assert!((OVERLORD_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -1367,8 +1365,7 @@ fn raptor_scatter_misses_infantry_residual() {
     logic.apply_raptor_residual_at(impact, Some(rp), Some(inf)).unwrap();
     assert!(
         logic.raptor_scatter_applied > 0
-            || logic.raptor_scatter_misses > 0
-            || logic.honesty_raptor_scatter_ok(),
+            || logic.raptor_scatter_misses > 0,
         "raptor scatter residual must peel vs infantry"
     );
     assert!((RAPTOR_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -1511,8 +1508,7 @@ fn stealth_jet_scatter_misses_infantry_residual() {
     logic.apply_stealth_fighter_residual_at(impact, Some(jet), Some(inf)).unwrap();
     assert!(
         logic.stealth_jet_scatter_applied > 0
-            || logic.stealth_jet_scatter_misses > 0
-            || logic.honesty_stealth_jet_scatter_ok(),
+            || logic.stealth_jet_scatter_misses > 0,
         "stealth jet scatter residual must peel vs infantry"
     );
     assert!((STEALTH_FIGHTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -1579,8 +1575,7 @@ fn flashbang_scatter_misses_intended_residual() {
     let _ = logic.apply_ranger_residual_at(impact, Some(ranger), Some(inf), true);
     assert!(
         logic.flashbang_scatter_applied > 0
-            || logic.flashbang_scatter_misses > 0
-            || logic.honesty_flashbang_scatter_ok(),
+            || logic.flashbang_scatter_misses > 0,
         "flashbang scatter residual must peel"
     );
     assert!((FLASHBANG_SCATTER_RADIUS - 4.0).abs() < 0.01);
@@ -1722,8 +1717,7 @@ fn mig_scatter_misses_infantry_residual() {
     logic.apply_mig_residual_at(impact, Some(mig), Some(inf)).unwrap();
     assert!(
         logic.mig_scatter_applied > 0
-            || logic.mig_scatter_misses > 0
-            || logic.honesty_mig_scatter_ok(),
+            || logic.mig_scatter_misses > 0,
         "mig scatter residual must peel vs infantry"
     );
     assert!((MIG_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);

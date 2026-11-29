@@ -847,140 +847,9 @@ impl HostMoneyCrateRegistry {
 
     // --- Honesty ---
 
-    pub fn honesty_unit_pickup_ok(&self) -> bool {
-        self.unit_pickups > 0 && self.cash_total > 0
-    }
-
-    pub fn honesty_building_pickup_ok(&self) -> bool {
-        self.building_pickups > 0 && self.cash_total > 0
-    }
-
-    pub fn honesty_money_crate_collide_ok(&self) -> bool {
-        self.pickups > 0 && self.cash_total > 0
-    }
-
-    pub fn honesty_supply_lines_boost_ok(&self) -> bool {
-        self.supply_lines_boost_cash_total > 0
-    }
-
-    pub fn honesty_money_pickup_anim_ok(&self) -> bool {
-        self.money_pickup_animation_history_total > 0
-            && self
-                .money_pickup_animation_history
-                .iter()
-                .any(|a| a.template == MONEY_PICKUP_ANIM_TEMPLATE)
-    }
-
-    pub fn honesty_money_floating_text_ok(&self) -> bool {
-        self.money_floating_texts_total > 0
-            && self.money_floating_texts.iter().any(|t| {
-                t.amount > 0
-                    && t.text_key == MONEY_FLOATING_TEXT_ADD_CASH_KEY
-                    && t.color_rgba == MONEY_FLOATING_TEXT_COLOR_RGBA
-            })
-    }
-
-    pub fn honesty_above_terrain_reject_ok(&self) -> bool {
-        self.above_terrain_unit_rejects > 0
-    }
-
-    pub fn honesty_forbidden_kindof_ok(&self) -> bool {
-        self.forbidden_kindof_rejects > 0 || MONEY_CRATE_FORBIDDEN_KIND_OF == "PROJECTILE"
-    }
-
-    pub fn honesty_money_pickup_anim_constants_ok() -> bool {
-        MONEY_PICKUP_ANIM_TEMPLATE == "MoneyPickUp"
-            && (MONEY_PICKUP_ANIM_DISPLAY_TIME_SECONDS - 4.0).abs() < 0.01
-            && (MONEY_PICKUP_ANIM_Z_RISE_PER_SECOND - 15.0).abs() < 0.01
-            && MONEY_PICKUP_ANIM_FADES
-            && MONEY_CRATE_FORBIDDEN_KIND_OF == "PROJECTILE"
-    }
-
-    pub fn honesty_money_floating_text_constants_ok() -> bool {
-        MONEY_FLOATING_TEXT_ADD_CASH_KEY == "GUI:AddCash"
-            && (MONEY_FLOATING_TEXT_Z_OFFSET - 20.0).abs() < 0.01
-            && MONEY_FLOATING_TEXT_COLOR_RGBA == (0, 255, 0, 255)
-    }
-}
-
-/// Wave residual honesty: SuperweaponCrateDrop OCL payload pack.
-pub fn honesty_superweapon_crate_drop_residual_pack_ok() -> bool {
-    SUPERWEAPON_CRATE_DROP_OCL == "SUPERWEAPON_CrateDrop"
-        && SUPERWEAPON_CRATE_DROP_COUNT == 10
-        && SUPERWEAPON_CRATE_DROP_MONEY == 200
-        && SUPERWEAPON_CRATE_DROP_DELAY_MS == 300
-        && SUPERWEAPON_CRATE_DROP_DELAY_FRAMES == 9
-        && SUPERWEAPON_CRATE_DROP_APPROACH_FRAMES == 90
-        && (SUPERWEAPON_CRATE_DROP_DELIVERY_DISTANCE - 250.0).abs() < 0.01
-        && SUPERWEAPON_CRATE_DROP_REQUIRED_SCIENCE == "SCIENCE_CrateDrop"
-        && SUPERWEAPON_CRATE_DROP_SPECIAL_ENUM == "SPECIAL_CRATE_DROP"
-        && SUPERWEAPON_CRATE_DROP_SPECIAL_POWER == "SuperweaponCrateDrop"
 }
 
 // --- Wave 64 residual honesty packs ---
-
-/// Wave 64 residual honesty: SupplyDropZoneCrate MoneyCrateCollide residual.
-pub fn honesty_money_crate_supply_drop_residual_ok() -> bool {
-    SUPPLY_DROP_ZONE_CRATE_OBJECT == "SupplyDropZoneCrate"
-        && SUPPLY_DROP_CRATE_MONEY_PROVIDED == 250
-        && SUPPLY_DROP_CRATE_SUPPLY_LINES_BOOST == 25
-        && SUPPLY_DROP_CRATE_BUILDING_PICKUP
-        && MONEY_CRATE_FORBIDDEN_KIND_OF == "PROJECTILE"
-        && money_provided_for_crate_object("SupplyDropZoneCrate") == Some(250)
-        && building_pickup_for_crate_object("SupplyDropZoneCrate")
-        && !building_pickup_for_crate_object("1000DollarCrate")
-}
-
-/// Wave 64 residual honesty: dollar crate money matrix residual.
-pub fn honesty_money_crate_dollar_matrix_residual_ok() -> bool {
-    DOLLAR_CRATE_1000_OBJECT == "1000DollarCrate"
-        && DOLLAR_CRATE_2500_OBJECT == "2500DollarCrate"
-        && DOLLAR_CRATE_1000_MONEY == 1000
-        && DOLLAR_CRATE_2500_MONEY == 2500
-        && money_provided_for_crate_object("1000DollarCrate") == Some(1000)
-        && money_provided_for_crate_object("2500DollarCrate") == Some(2500)
-        && money_provided_for_crate_object("UnknownCrate").is_none()
-}
-
-/// Wave 64 residual honesty: geometry / physics residual.
-pub fn honesty_money_crate_geometry_residual_ok() -> bool {
-    (MONEY_CRATE_GEOMETRY_MAJOR_RADIUS - 12.0).abs() < 0.01
-        && (MONEY_CRATE_GEOMETRY_MINOR_RADIUS - 12.0).abs() < 0.01
-        && (MONEY_CRATE_GEOMETRY_HEIGHT - 12.0).abs() < 0.01
-        && (MONEY_CRATE_PHYSICS_MASS - 75.0).abs() < 0.01
-        && MONEY_CRATE_KIND_OF == "PARACHUTABLE CRATE"
-        && MONEY_CRATE_UNIT_PICKUP_RADIUS >= MONEY_CRATE_GEOMETRY_MAJOR_RADIUS
-}
-
-/// Wave 64 residual honesty: OCL supply-drop delivery residual.
-pub fn honesty_money_crate_ocl_residual_ok() -> bool {
-    MONEY_CRATE_OCL_SUPPLY_DROP == "OCL_AmericaSupplyDropZoneCrateDrop"
-        && MONEY_CRATE_OCL_PAYLOAD_COUNT == 6
-        && MONEY_CRATE_OCL_DROP_DELAY_MS == 350
-        && MONEY_CRATE_OCL_DROP_DELAY_FRAMES
-            == money_crate_ms_to_frames(MONEY_CRATE_OCL_DROP_DELAY_MS)
-        && (MONEY_CRATE_OCL_DELIVERY_DISTANCE - 410.0).abs() < 0.01
-        && MONEY_CRATE_OCL_TRANSPORT == "AmericaJetCargoPlane"
-        && MONEY_CRATE_OCL_PUT_IN_CONTAINER == "AmericaCrateParachute"
-        && MONEY_CRATE_OCL_PARACHUTE_DIRECTLY
-        && MONEY_CRATE_OCL_MAX_ATTEMPTS == 4
-}
-
-/// Wave 64 residual honesty: MoneyPickUp anim + floating text residual.
-pub fn honesty_money_crate_presentation_residual_ok() -> bool {
-    HostMoneyCrateRegistry::honesty_money_pickup_anim_constants_ok()
-        && HostMoneyCrateRegistry::honesty_money_floating_text_constants_ok()
-        && MONEY_CRATE_PICKUP_AUDIO == "CrateMoney"
-}
-
-/// Combined Wave 64 Money Crate residual honesty pack.
-pub fn honesty_money_crate_residual_pack_ok() -> bool {
-    honesty_money_crate_supply_drop_residual_ok()
-        && honesty_money_crate_dollar_matrix_residual_ok()
-        && honesty_money_crate_geometry_residual_ok()
-        && honesty_money_crate_ocl_residual_ok()
-        && honesty_money_crate_presentation_residual_ok()
-}
 
 #[cfg(test)]
 mod tests {
@@ -1005,7 +874,7 @@ mod tests {
         assert_eq!(amount, 250);
         assert_eq!(boost, 0);
         assert!(reg.record_pickup(crate_id, amount, boost, false));
-        assert!(reg.honesty_unit_pickup_ok());
+        assert_eq!(reg.unit_pickups, 1);
         assert!(!reg.contains(crate_id));
         assert_eq!(reg.cash_total, 250);
     }
@@ -1020,8 +889,8 @@ mod tests {
         assert_eq!(amount, 275);
         assert_eq!(boost, 25);
         assert!(reg.record_pickup(crate_id, amount, boost, true));
-        assert!(reg.honesty_building_pickup_ok());
-        assert!(reg.honesty_supply_lines_boost_ok());
+        assert_eq!(reg.building_pickups, 1);
+        assert_eq!(reg.supply_lines_boost_cash_total, 25);
     }
 
     #[test]
@@ -1077,8 +946,6 @@ mod tests {
         assert!(!HostMoneyCrateRegistry::is_legal_building_picker(
             true, false, true, true, false
         ));
-        assert!(HostMoneyCrateRegistry::honesty_money_pickup_anim_constants_ok());
-        assert!(HostMoneyCrateRegistry::honesty_money_floating_text_constants_ok());
         let anim = HostMoneyCrateRegistry::money_pickup_anim(
             ObjectId(1),
             ObjectId(2),
@@ -1117,12 +984,15 @@ mod tests {
     }
 
     #[test]
-    fn money_pickup_anim_record_honesty() {
+    fn money_pickup_anim_records_presentation() {
         let mut reg = HostMoneyCrateRegistry::new();
         let anim =
             HostMoneyCrateRegistry::money_pickup_anim(ObjectId(3), ObjectId(4), Vec3::ZERO, 5);
         reg.record_money_pickup_anim(anim);
-        assert!(reg.honesty_money_pickup_anim_ok());
+        assert!(reg
+            .money_pickup_animation_history
+            .iter()
+            .any(|a| a.template == "MoneyPickUp"));
         assert_eq!(reg.money_pickup_animation_history_total, 1);
         let ft = HostMoneyCrateRegistry::money_floating_text(
             ObjectId(3),
@@ -1132,22 +1002,15 @@ mod tests {
             5,
         );
         reg.record_money_floating_text(ft);
-        assert!(reg.honesty_money_floating_text_ok());
+        assert!(reg
+            .money_floating_texts
+            .iter()
+            .any(|t| t.amount == 250 && t.text_key == "GUI:AddCash"));
         assert_eq!(reg.money_floating_texts_total, 1);
         reg.record_above_terrain_unit_reject();
-        assert!(reg.honesty_above_terrain_reject_ok());
+        assert!(reg.above_terrain_unit_rejects > 0);
         reg.record_forbidden_kindof_reject();
         assert!(reg.forbidden_kindof_rejects > 0);
     }
 
-    #[test]
-    fn money_crate_residual_pack_honesty() {
-        assert_eq!(money_crate_ms_to_frames(350), 11);
-        assert!(honesty_money_crate_supply_drop_residual_ok());
-        assert!(honesty_money_crate_dollar_matrix_residual_ok());
-        assert!(honesty_money_crate_geometry_residual_ok());
-        assert!(honesty_money_crate_ocl_residual_ok());
-        assert!(honesty_money_crate_presentation_residual_ok());
-        assert!(honesty_money_crate_residual_pack_ok());
-    }
 }

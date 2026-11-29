@@ -372,47 +372,6 @@ impl GameLogic {
         self.hacker_income.cash_total()
     }
 
-    /// Residual America Supply Drop Zone honesty: at least one OCL cash credit.
-    /// Fail-closed: not full CreateAtEdge aircraft Object / parachute fall physics.
-    pub fn honesty_supply_drop_zone_ok(&self) -> bool {
-        self.supply_drop_zones.honesty_ok()
-    }
-
-    /// Residual Supply Drop Zone drop honesty (alias).
-    pub fn honesty_supply_drop_zone_drop_ok(&self) -> bool {
-        self.supply_drop_zones.honesty_drop_ok()
-    }
-
-    /// Residual Supply Drop Zone cargo flight started honesty (OCL create residual).
-    pub fn honesty_supply_drop_zone_flight_ok(&self) -> bool {
-        self.supply_drop_zones.honesty_flight_ok()
-    }
-
-    /// Residual MoneyCrateCollide unit pickup honesty.
-    pub fn honesty_money_crate_unit_pickup_ok(&self) -> bool {
-        self.host_money_crates.honesty_unit_pickup_ok()
-    }
-
-    /// Residual MoneyCrateCollide path honesty (unit or building).
-    pub fn honesty_money_crate_collide_ok(&self) -> bool {
-        self.host_money_crates.honesty_money_crate_collide_ok()
-    }
-
-    /// Residual MoneyPickUp Anim2D ExecuteAnimation honesty.
-    pub fn honesty_money_pickup_anim_ok(&self) -> bool {
-        self.host_money_crates.honesty_money_pickup_anim_ok()
-    }
-
-    /// Residual floating cash text presentation honesty.
-    pub fn honesty_money_floating_text_ok(&self) -> bool {
-        self.host_money_crates.honesty_money_floating_text_ok()
-    }
-
-    /// Residual above-terrain unit pickup reject honesty.
-    pub fn honesty_money_crate_above_terrain_reject_ok(&self) -> bool {
-        self.host_money_crates.honesty_above_terrain_reject_ok()
-    }
-
     /// Host MoneyCrateCollide registry (observability / tests).
     pub fn host_money_crates(
         &self,

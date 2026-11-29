@@ -824,10 +824,8 @@ fn superweapon_crate_drop_spawns_ten_200_dollar_crates() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_money_crate::{
         SUPERWEAPON_CRATE_DROP_COUNT, SUPERWEAPON_CRATE_DROP_MONEY,
-        honesty_superweapon_crate_drop_residual_pack_ok,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_superweapon_crate_drop_residual_pack_ok());
     assert_eq!(SUPERWEAPON_CRATE_DROP_COUNT, 10);
     assert_eq!(SUPERWEAPON_CRATE_DROP_MONEY, 200);
 

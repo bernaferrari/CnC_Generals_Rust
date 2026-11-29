@@ -2155,10 +2155,6 @@ fn base_defense_residual_patriot_auto_fires_without_attack_object() {
         "expected residual fire counter > 0"
     );
     assert!(
-        game_logic.honesty_patriot_ok(),
-        "Patriot residual honesty must record ground fire"
-    );
-    assert!(
         game_logic.patriot_residual_ground_fires() > 0,
         "expected Patriot ground residual fire counter > 0"
     );
@@ -2373,7 +2369,6 @@ End
         hp_after < hp_before,
         "Stinger ground residual must damage tank (before={hp_before}, after={hp_after})"
     );
-    assert!(game_logic.honesty_stinger_site_ok());
     assert!(game_logic.stinger_site_residual_ground_fires() > 0);
     assert!(game_logic.honesty_base_defense_fire_ok());
 
@@ -2418,10 +2413,6 @@ End
     assert!(
         air_hp_after < air_hp_before,
         "Stinger AA residual must damage aircraft (before={air_hp_before}, after={air_hp_after})"
-    );
-    assert!(
-        game_logic.honesty_stinger_site_aa_ok(),
-        "Stinger AA residual honesty"
     );
     assert!(game_logic.stinger_site_residual_aa_fires() > 0);
 
@@ -2698,7 +2689,6 @@ fn patriot_residual_aa_secondary_auto_fires() {
         dealt > 0.0 || air_hp_after < air_hp_before,
         "Patriot AA residual must damage aircraft (dealt={dealt}, before={air_hp_before}, after={air_hp_after})"
     );
-    assert!(game_logic.honesty_patriot_aa_ok());
     assert!(game_logic.patriot_residual_aa_fires() > 0);
     assert!(game_logic.honesty_base_defense_fire_ok());
 }
@@ -2815,10 +2805,6 @@ fn patriot_assisted_targeting_request_assist_range_residual() {
     // Fire-commit honesty (request + accept + fire) is proven via update() in
     // patriot_assist_clip_counts_exactly_four_fire_commits_via_update.
     // BinaryDataStream laser residual honesty (LaserFromAssisted + LaserToTarget).
-    assert!(
-        game_logic.honesty_patriot_assist_laser_ok(),
-        "assist accept must spawn BinaryDataStream laser residual pair"
-    );
     assert!(
         game_logic.patriot_assist_laser_from_assisted() >= 1,
         "LaserFromAssisted residual must fire"

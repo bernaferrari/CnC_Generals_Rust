@@ -672,7 +672,6 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
             .expect("valid battle-plan test state");
         if logic.strategy_center_gun_scatter_applied > 0
             || logic.strategy_center_gun_scatter_misses > 0
-            || logic.honesty_strategy_center_gun_scatter_ok()
         {
             break;
         }
@@ -681,8 +680,7 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
 
     assert!(
         logic.strategy_center_gun_scatter_applied > 0
-            || logic.strategy_center_gun_scatter_misses > 0
-            || logic.honesty_strategy_center_gun_scatter_ok(),
+            || logic.strategy_center_gun_scatter_misses > 0,
         "strategy center gun scatter residual must peel vs infantry"
     );
     assert!((STRATEGY_CENTER_GUN_SCATTER - 15.0).abs() < 0.01);
@@ -710,17 +708,14 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
         logic
             .tick_battle_plan_door_residuals()
             .expect("valid battle-plan test state");
-        if logic.strategy_center_gun_scatter_applied > before_applied
-            || logic.honesty_strategy_center_gun_scatter_ok()
-        {
+        if logic.strategy_center_gun_scatter_applied > before_applied {
             break;
         }
         logic.frame = logic.frame.saturating_add(1);
     }
 
     assert!(
-        logic.strategy_center_gun_scatter_applied > before_applied
-            || logic.honesty_strategy_center_gun_scatter_ok(),
+        logic.strategy_center_gun_scatter_applied > before_applied,
         "vehicle target still peels base ScatterRadius"
     );
     let _ = tank;
@@ -829,8 +824,8 @@ fn strategy_center_stealth_detector_enable_residual() {
 
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
-        game_logic.honesty_stealth_detector_rate_ok(),
-        "DetectionRate residual must record scan honesty"
+        game_logic.stealth_detector_rate_scans() > 0,
+        "DetectionRate residual must record a scan"
     );
     assert!(game_logic.host_object(near_id).unwrap().is_effectively_stealthed());
     game_logic.update_stealth_and_detection().unwrap();
@@ -1005,7 +1000,6 @@ fn strategy_center_stealth_detector_detection_rate_residual() {
             "refresh hold residual = scan_frame + rate + 1"
         );
     }
-    assert!(game_logic.honesty_stealth_detector_rate_ok());
 }
 
 #[test]

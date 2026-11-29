@@ -263,8 +263,7 @@ fn supw_emp_scatter_misses_infantry_residual() {
     logic.apply_supw_patriot_emp_residual_at(impact, bat, Team::USA, Some(inf));
     assert!(
         logic.supw_emp_scatter_applied > 0
-            || logic.supw_emp_scatter_misses > 0
-            || logic.honesty_supw_emp_scatter_ok(),
+            || logic.supw_emp_scatter_misses > 0,
         "supw emp scatter residual must peel vs infantry"
     );
     assert!((SUPW_EMP_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -282,7 +281,7 @@ fn supw_emp_scatter_misses_infantry_residual() {
     let before = logic.supw_patriot_emp_residual_grants;
     logic.apply_supw_patriot_emp_residual_at(impact, bat, Team::USA, Some(tank));
     assert!(
-        logic.supw_patriot_emp_residual_grants > before || logic.honesty_supw_patriot_emp_ok(),
+        logic.supw_patriot_emp_residual_grants > before,
         "vehicle EMP grant residual"
     );
 }

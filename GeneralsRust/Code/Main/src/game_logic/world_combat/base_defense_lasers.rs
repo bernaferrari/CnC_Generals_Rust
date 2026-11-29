@@ -16,40 +16,10 @@ impl GameLogic {
         self.technical_residual_unloads
     }
 
-    /// Residual honesty: Toxin Tractor stream / spray path.
-    pub fn honesty_toxin_tractor_ok(&self) -> bool {
-        self.toxin_tractor.honesty_host_path_ok()
-    }
-
-    pub fn honesty_toxin_tractor_stream_ok(&self) -> bool {
-        self.toxin_tractor.honesty_stream_ok()
-    }
-
-    pub fn honesty_toxin_tractor_spray_ok(&self) -> bool {
-        self.toxin_tractor.honesty_spray_ok()
-    }
-
     pub fn toxin_tractor_registry(
         &self,
     ) -> &crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry {
         &self.toxin_tractor
-    }
-
-    /// Residual honesty: Marauder fire-rate salvage residual fired or upgraded.
-    pub fn honesty_marauder_ok(&self) -> bool {
-        self.marauder_residual_fires > 0
-            || self.marauder_residual_weapon_upgrades > 0
-            || self.marauder_shells_spawned > 0
-            || self.marauder_scatter_applied > 0
-    }
-
-    /// Residual honesty: Marauder ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_marauder_scatter_ok(&self) -> bool {
-        self.marauder_scatter_applied > 0 || self.marauder_scatter_misses > 0
-    }
-
-    pub fn honesty_marauder_weapon_upgrade_ok(&self) -> bool {
-        self.marauder_residual_weapon_upgrades > 0
     }
 
     pub fn marauder_residual_fires(&self) -> u32 {
@@ -64,27 +34,6 @@ impl GameLogic {
         self.marauder_residual_weapon_upgrades
     }
 
-    pub fn honesty_scorpion_ok(&self) -> bool {
-        self.scorpion_residual_fires > 0
-            || self.scorpion_residual_rocket_upgrades > 0
-            || self.scorpion_residual_salvage_upgrades > 0
-            || self.scorpion_scatter_applied > 0
-            || self.scorpion_shells_spawned > 0
-    }
-
-    /// Residual honesty: Scorpion ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_scorpion_scatter_ok(&self) -> bool {
-        self.scorpion_scatter_applied > 0 || self.scorpion_scatter_misses > 0
-    }
-
-    pub fn honesty_scorpion_rocket_ok(&self) -> bool {
-        self.scorpion_residual_rocket_upgrades > 0
-    }
-
-    pub fn honesty_scorpion_missile_ok(&self) -> bool {
-        self.scorpion_residual_missile_fires > 0
-    }
-
     pub fn scorpion_residual_fires(&self) -> u32 {
         self.scorpion_residual_fires
     }
@@ -93,40 +42,12 @@ impl GameLogic {
         self.scorpion_residual_units_hit
     }
 
-    pub fn honesty_tomahawk_ok(&self) -> bool {
-        self.tomahawk_residual_fires > 0
-            || self.tomahawk_missiles_spawned > 0
-            || self.tomahawk_scatter_applied > 0
-    }
-
-    /// Residual honesty: Tomahawk ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_tomahawk_scatter_ok(&self) -> bool {
-        self.tomahawk_scatter_applied > 0 || self.tomahawk_scatter_misses > 0
-    }
-
     pub fn tomahawk_residual_fires(&self) -> u32 {
         self.tomahawk_residual_fires
     }
 
     pub fn tomahawk_residual_units_hit(&self) -> u32 {
         self.tomahawk_residual_units_hit
-    }
-
-    /// Residual honesty: USA Raptor jet missile residual fired or Laser Missiles applied.
-    pub fn honesty_raptor_ok(&self) -> bool {
-        self.raptor_residual_fires > 0
-            || self.raptor_residual_laser_missiles_upgrades > 0
-            || self.raptor_scatter_applied > 0
-            || self.raptor_missiles_spawned > 0
-    }
-
-    /// Residual honesty: Raptor ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_raptor_scatter_ok(&self) -> bool {
-        self.raptor_scatter_applied > 0 || self.raptor_scatter_misses > 0
-    }
-
-    pub fn honesty_raptor_laser_missiles_ok(&self) -> bool {
-        self.raptor_residual_laser_missiles_upgrades > 0
     }
 
     pub fn raptor_residual_fires(&self) -> u32 {
@@ -139,28 +60,6 @@ impl GameLogic {
 
     pub fn raptor_residual_laser_missiles_upgrades(&self) -> u32 {
         self.raptor_residual_laser_missiles_upgrades
-    }
-
-    /// Residual honesty: China MiG napalm / Nuke residual fired or upgraded.
-    pub fn honesty_mig_ok(&self) -> bool {
-        self.mig_residual_fires > 0
-            || self.mig_residual_black_napalm_upgrades > 0
-            || self.mig_residual_tactical_nuke_upgrades > 0
-            || self.mig_scatter_applied > 0
-            || self.mig_scatter_misses > 0
-    }
-
-    /// Residual honesty: MiG ScatterRadiusVsInfantry peels applied.
-    pub fn honesty_mig_scatter_ok(&self) -> bool {
-        self.mig_scatter_applied > 0 || self.mig_scatter_misses > 0
-    }
-
-    pub fn honesty_mig_black_napalm_ok(&self) -> bool {
-        self.mig_residual_black_napalm_upgrades > 0 || self.mig_residual_fire_fields > 0
-    }
-
-    pub fn honesty_mig_tactical_nuke_ok(&self) -> bool {
-        self.mig_residual_tactical_nuke_upgrades > 0 || self.mig_residual_radiation_fields > 0
     }
 
     pub fn mig_residual_fires(&self) -> u32 {
@@ -187,31 +86,12 @@ impl GameLogic {
         self.mig_residual_radiation_fields
     }
 
-    /// Residual honesty: America Fire Base howitzer residual fired.
-    pub fn honesty_fire_base_ok(&self) -> bool {
-        self.fire_base_residual_fires > 0
-            || self.fire_base_shells_spawned > 0
-            || self.fire_base_scatter_applied > 0
-    }
-
     pub fn fire_base_residual_fires(&self) -> u32 {
         self.fire_base_residual_fires
     }
 
     pub fn fire_base_residual_units_hit(&self) -> u32 {
         self.fire_base_residual_units_hit
-    }
-
-    /// Residual honesty: Stealth Fighter missile residual fired.
-    pub fn honesty_stealth_fighter_ok(&self) -> bool {
-        self.stealth_fighter_residual_fires > 0
-            || self.stealth_jet_missiles_spawned > 0
-            || self.stealth_jet_scatter_applied > 0
-    }
-
-    /// Residual honesty: Stealth Jet ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_stealth_jet_scatter_ok(&self) -> bool {
-        self.stealth_jet_scatter_applied > 0 || self.stealth_jet_scatter_misses > 0
     }
 
     pub fn stealth_fighter_residual_fires(&self) -> u32 {
@@ -222,45 +102,12 @@ impl GameLogic {
         self.stealth_fighter_residual_units_hit
     }
 
-    /// Residual honesty: Comanche 20mm / anti-tank residual fired.
-    pub fn honesty_comanche_ok(&self) -> bool {
-        self.comanche_cannon_residual_fires > 0
-            || self.comanche_antitank_residual_fires > 0
-            || self.comanche_rocket_pod_residual_area_attacks > 0
-    }
-
-    pub fn honesty_comanche_cannon_ok(&self) -> bool {
-        self.comanche_cannon_residual_fires > 0
-    }
-
-    pub fn honesty_comanche_antitank_ok(&self) -> bool {
-        self.comanche_antitank_residual_fires > 0
-            || self.comanche_at_scatter_applied > 0
-            || self.comanche_at_scatter_misses > 0
-    }
-
-    /// Residual honesty: Comanche AT ScatterRadiusVsInfantry peels applied.
-    pub fn honesty_comanche_at_scatter_ok(&self) -> bool {
-        self.comanche_at_scatter_applied > 0 || self.comanche_at_scatter_misses > 0
-    }
-
-    /// Residual honesty: Helix PRIMARY minigun residual fired.
-    pub fn honesty_helix_minigun_ok(&self) -> bool {
-        self.helix_minigun_residual_fires > 0
-    }
-
     pub fn helix_minigun_residual_fires(&self) -> u32 {
         self.helix_minigun_residual_fires
     }
 
     pub fn helix_minigun_residual_units_hit(&self) -> u32 {
         self.helix_minigun_residual_units_hit
-    }
-
-    /// Residual honesty: Inferno BlackNapalm upgraded fire field residual.
-    pub fn honesty_inferno_black_napalm_ok(&self) -> bool {
-        self.inferno_black_napalm_residual_upgrades > 0
-            || self.inferno_black_napalm_residual_zones > 0
     }
 
     pub fn inferno_black_napalm_residual_upgrades(&self) -> u32 {
@@ -287,25 +134,6 @@ impl GameLogic {
         self.comanche_antitank_residual_units_hit
     }
 
-    /// Residual honesty: Battle Drone attach / fire / repair residual path.
-    pub fn honesty_battle_drone_ok(&self) -> bool {
-        self.battle_drone_residual_attaches > 0
-            || self.battle_drone_residual_fires > 0
-            || self.battle_drone_residual_repairs > 0
-    }
-
-    pub fn honesty_battle_drone_attach_ok(&self) -> bool {
-        self.battle_drone_residual_attaches > 0
-    }
-
-    pub fn honesty_battle_drone_fire_ok(&self) -> bool {
-        self.battle_drone_residual_fires > 0
-    }
-
-    pub fn honesty_battle_drone_repair_ok(&self) -> bool {
-        self.battle_drone_residual_repairs > 0
-    }
-
     pub fn battle_drone_residual_attaches(&self) -> u32 {
         self.battle_drone_residual_attaches
     }
@@ -326,23 +154,6 @@ impl GameLogic {
         self.battle_drone_residual_repair_amount
     }
 
-    /// Residual honesty: Overlord / Emperor main gun dual-radius / Uranium residual.
-    pub fn honesty_overlord_gun_ok(&self) -> bool {
-        self.overlord_gun_residual_fires > 0
-            || self.overlord_gun_residual_uranium_upgrades > 0
-            || self.overlord_scatter_applied > 0
-            || self.overlord_shells_spawned > 0
-    }
-
-    /// Residual honesty: Overlord ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_overlord_scatter_ok(&self) -> bool {
-        self.overlord_scatter_applied > 0 || self.overlord_scatter_misses > 0
-    }
-
-    pub fn honesty_overlord_gun_uranium_ok(&self) -> bool {
-        self.overlord_gun_residual_uranium_upgrades > 0
-    }
-
     pub fn overlord_gun_residual_fires(&self) -> u32 {
         self.overlord_gun_residual_fires
     }
@@ -351,43 +162,12 @@ impl GameLogic {
         self.overlord_gun_residual_units_hit
     }
 
-    /// Residual honesty: Jarmen Kell sniper / AP Bullets residual.
-    pub fn honesty_jarmen_kell_ok(&self) -> bool {
-        self.jarmen_kell_residual_fires > 0 || self.jarmen_kell_residual_ap_upgrades > 0
-    }
-
-    pub fn honesty_jarmen_kell_ap_ok(&self) -> bool {
-        self.jarmen_kell_residual_ap_upgrades > 0
-    }
-
     pub fn jarmen_kell_residual_fires(&self) -> u32 {
         self.jarmen_kell_residual_fires
     }
 
     pub fn jarmen_kell_residual_units_hit(&self) -> u32 {
         self.jarmen_kell_residual_units_hit
-    }
-
-    /// Residual honesty: Battlemaster tank gun / Uranium / horde / nationalism residual.
-    pub fn honesty_battlemaster_ok(&self) -> bool {
-        self.battlemaster_residual_fires > 0
-            || self.battlemaster_residual_uranium_upgrades > 0
-            || self.battlemaster_residual_horde_grants > 0
-            || self.battlemaster_scatter_applied > 0
-            || self.battlemaster_shells_spawned > 0
-    }
-
-    /// Residual honesty: Battlemaster ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_battlemaster_scatter_ok(&self) -> bool {
-        self.battlemaster_scatter_applied > 0 || self.battlemaster_scatter_misses > 0
-    }
-
-    pub fn honesty_battlemaster_uranium_ok(&self) -> bool {
-        self.battlemaster_residual_uranium_upgrades > 0
-    }
-
-    pub fn honesty_battlemaster_horde_ok(&self) -> bool {
-        self.battlemaster_residual_horde_grants > 0
     }
 
     pub fn battlemaster_residual_fires(&self) -> u32 {
@@ -406,49 +186,12 @@ impl GameLogic {
         self.battlemaster_residual_horde_grants
     }
 
-    /// Residual honesty: Red Guard gun / bayonet / horde / nationalism residual.
-    pub fn honesty_red_guard_ok(&self) -> bool {
-        self.red_guard_residual_fires > 0
-            || self.red_guard_residual_bayonet_kills > 0
-            || self.red_guard_residual_horde_grants > 0
-    }
-
-    pub fn honesty_red_guard_horde_ok(&self) -> bool {
-        self.red_guard_residual_horde_grants > 0
-    }
-
-    pub fn honesty_red_guard_bayonet_ok(&self) -> bool {
-        self.red_guard_residual_bayonet_kills > 0
-    }
-
     pub fn red_guard_residual_fires(&self) -> u32 {
         self.red_guard_residual_fires
     }
 
     pub fn red_guard_residual_bayonet_kills(&self) -> u32 {
         self.red_guard_residual_bayonet_kills
-    }
-
-    /// Residual honesty: Tank Hunter RPG / TNT / horde / nationalism residual.
-    pub fn honesty_tank_hunter_ok(&self) -> bool {
-        self.tank_hunter_residual_fires > 0
-            || self.tank_hunter_residual_tnt_plants > 0
-            || self.tank_hunter_residual_horde_grants > 0
-            || self.tank_hunter_scatter_applied > 0
-            || self.tank_hunter_missiles_spawned > 0
-    }
-
-    /// Residual honesty: Tank Hunter ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_tank_hunter_scatter_ok(&self) -> bool {
-        self.tank_hunter_scatter_applied > 0 || self.tank_hunter_scatter_misses > 0
-    }
-
-    pub fn honesty_tank_hunter_tnt_ok(&self) -> bool {
-        self.tank_hunter_residual_tnt_plants > 0
-    }
-
-    pub fn honesty_tank_hunter_horde_ok(&self) -> bool {
-        self.tank_hunter_residual_horde_grants > 0
     }
 
     pub fn tank_hunter_residual_fires(&self) -> u32 {
@@ -463,29 +206,6 @@ impl GameLogic {
         self.tank_hunter_residual_tnt_plants
     }
 
-    /// Residual honesty: GLA Rebel gun / AP Bullets residual.
-    pub fn honesty_rebel_ok(&self) -> bool {
-        self.rebel_residual_fires > 0 || self.rebel_residual_ap_upgrades > 0
-    }
-
-    /// Residual honesty: USA Ranger rifle and/or FlashBang residual fire observed.
-    pub fn honesty_ranger_ok(&self) -> bool {
-        self.ranger_residual_rifle_fires > 0
-            || self.ranger_residual_flashbang_fires > 0
-            || self.flashbang_scatter_applied > 0
-            || self.flashbang_grenades_spawned > 0
-    }
-
-    /// Residual honesty: Ranger FlashBang dual-radius residual fired.
-    pub fn honesty_ranger_flashbang_ok(&self) -> bool {
-        self.ranger_residual_flashbang_fires > 0 || self.flashbang_scatter_applied > 0
-    }
-
-    /// Residual honesty: Flashbang ScatterRadius applied at least once.
-    pub fn honesty_flashbang_scatter_ok(&self) -> bool {
-        self.flashbang_scatter_applied > 0 || self.flashbang_scatter_misses > 0
-    }
-
     pub fn ranger_residual_rifle_fires(&self) -> u32 {
         self.ranger_residual_rifle_fires
     }
@@ -498,17 +218,8 @@ impl GameLogic {
         self.ranger_residual_units_hit
     }
 
-    /// Residual honesty: China Hacker DisableBuilding residual observed.
-    pub fn honesty_hacker_disable_building_ok(&self) -> bool {
-        self.hacker_disable_building_count > 0
-    }
-
     pub fn hacker_disable_building_count(&self) -> u32 {
         self.hacker_disable_building_count
-    }
-
-    pub fn honesty_rebel_ap_ok(&self) -> bool {
-        self.rebel_residual_ap_upgrades > 0
     }
 
     pub fn rebel_residual_fires(&self) -> u32 {
@@ -517,28 +228,6 @@ impl GameLogic {
 
     pub fn rebel_residual_ap_upgrades(&self) -> u32 {
         self.rebel_residual_ap_upgrades
-    }
-
-    /// Residual honesty: China MiniGunner ground/AA / continuous fire / chain guns / horde.
-    pub fn honesty_minigunner_ok(&self) -> bool {
-        self.minigunner_residual_ground_fires > 0
-            || self.minigunner_residual_aa_fires > 0
-            || self.minigunner_residual_ramp_mean > 0
-            || self.minigunner_residual_ramp_fast > 0
-            || self.minigunner_residual_chain_gun_upgrades > 0
-            || self.minigunner_residual_horde_grants > 0
-    }
-
-    pub fn honesty_minigunner_ramp_ok(&self) -> bool {
-        self.minigunner_residual_ramp_mean > 0 || self.minigunner_residual_ramp_fast > 0
-    }
-
-    pub fn honesty_minigunner_aa_ok(&self) -> bool {
-        self.minigunner_residual_aa_fires > 0
-    }
-
-    pub fn honesty_minigunner_horde_ok(&self) -> bool {
-        self.minigunner_residual_horde_grants > 0
     }
 
     pub fn minigunner_residual_ground_fires(&self) -> u32 {
@@ -553,38 +242,12 @@ impl GameLogic {
         self.minigunner_residual_ramp_fast
     }
 
-    /// Residual honesty: Colonel Burton sniper / knife residual.
-    pub fn honesty_burton_ok(&self) -> bool {
-        self.burton_residual_sniper_fires > 0 || self.burton_residual_knife_kills > 0
-    }
-
-    pub fn honesty_burton_knife_ok(&self) -> bool {
-        self.burton_residual_knife_kills > 0
-    }
-
     pub fn burton_residual_sniper_fires(&self) -> u32 {
         self.burton_residual_sniper_fires
     }
 
     pub fn burton_residual_knife_kills(&self) -> u32 {
         self.burton_residual_knife_kills
-    }
-
-    /// Residual honesty: GLA RPG Trooper rocket / AP Rockets residual.
-    pub fn honesty_rpg_trooper_ok(&self) -> bool {
-        self.rpg_trooper_residual_fires > 0
-            || self.rpg_trooper_residual_ap_upgrades > 0
-            || self.rpg_trooper_scatter_applied > 0
-            || self.rpg_trooper_missiles_spawned > 0
-    }
-
-    /// Residual honesty: RPG Trooper ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_rpg_trooper_scatter_ok(&self) -> bool {
-        self.rpg_trooper_scatter_applied > 0 || self.rpg_trooper_scatter_misses > 0
-    }
-
-    pub fn honesty_rpg_trooper_ap_ok(&self) -> bool {
-        self.rpg_trooper_residual_ap_upgrades > 0
     }
 
     pub fn rpg_trooper_residual_fires(&self) -> u32 {
@@ -599,11 +262,6 @@ impl GameLogic {
         self.rpg_trooper_residual_ap_upgrades
     }
 
-    /// Residual honesty: GLA Terrorist SuicideDynamitePack detonation residual.
-    pub fn honesty_terrorist_ok(&self) -> bool {
-        self.terrorist_residual_detonations > 0 && self.terrorist_residual_damage_dealt > 0.0
-    }
-
     pub fn terrorist_residual_detonations(&self) -> u32 {
         self.terrorist_residual_detonations
     }
@@ -614,25 +272,6 @@ impl GameLogic {
 
     pub fn terrorist_residual_damage_dealt(&self) -> f32 {
         self.terrorist_residual_damage_dealt
-    }
-
-    /// Residual honesty: USA Missile Defender missile / laser guided residual.
-    pub fn honesty_missile_defender_ok(&self) -> bool {
-        self.missile_defender_residual_fires > 0
-            || self.missile_defender_residual_laser_specials > 0
-            || self.missile_defender_missiles_spawned > 0
-            || self.missile_defender_scatter_applied > 0
-    }
-
-    /// Residual honesty: Missile Defender ScatterRadiusVsInfantry applied.
-    pub fn honesty_missile_defender_scatter_ok(&self) -> bool {
-        self.missile_defender_scatter_applied > 0 || self.missile_defender_scatter_misses > 0
-    }
-
-    pub fn honesty_missile_defender_laser_ok(&self) -> bool {
-        self.missile_defender_residual_laser_specials > 0
-            || self.missile_defender_laser_beams_spawned > 0
-            || self.missile_defender_residual_laser_fires > 0
     }
 
     pub fn missile_defender_residual_fires(&self) -> u32 {
@@ -649,22 +288,6 @@ impl GameLogic {
 
     pub fn missile_defender_residual_laser_fires(&self) -> u32 {
         self.missile_defender_residual_laser_fires
-    }
-
-    /// Residual honesty: Combat Cycle rider weapon residual path.
-    pub fn honesty_combat_cycle_ok(&self) -> bool {
-        self.combat_cycle_residual_fires > 0
-            || self.combat_cycle_residual_rider_switches > 0
-            || self.combat_cycle_residual_loads > 0
-            || self.combat_cycle_residual_suicides > 0
-    }
-
-    pub fn honesty_combat_cycle_rider_switch_ok(&self) -> bool {
-        self.combat_cycle_residual_rider_switches > 0
-    }
-
-    pub fn honesty_combat_cycle_fire_ok(&self) -> bool {
-        self.combat_cycle_residual_fires > 0
     }
 
     pub fn combat_cycle_residual_fires(&self) -> u32 {
@@ -687,38 +310,12 @@ impl GameLogic {
         self.combat_cycle_residual_suicides
     }
 
-    /// Residual honesty: Dragon Tank flame residual fired or BlackNapalm applied.
-    pub fn honesty_dragon_tank_ok(&self) -> bool {
-        self.dragon_tank_residual_fires > 0 || self.dragon_tank_residual_black_napalm_upgrades > 0
-    }
-
-    pub fn honesty_dragon_tank_black_napalm_ok(&self) -> bool {
-        self.dragon_tank_residual_black_napalm_upgrades > 0
-    }
-
     pub fn dragon_tank_residual_fires(&self) -> u32 {
         self.dragon_tank_residual_fires
     }
 
     pub fn dragon_tank_residual_units_hit(&self) -> u32 {
         self.dragon_tank_residual_units_hit
-    }
-
-    /// Residual honesty: Gattling Tank fired, ramped, or chain-gun upgraded.
-    pub fn honesty_gattling_tank_ok(&self) -> bool {
-        self.gattling_tank_residual_ground_fires > 0
-            || self.gattling_tank_residual_aa_fires > 0
-            || self.gattling_tank_residual_ramp_mean > 0
-            || self.gattling_tank_residual_ramp_fast > 0
-            || self.gattling_tank_residual_chain_gun_upgrades > 0
-    }
-
-    pub fn honesty_gattling_tank_ramp_ok(&self) -> bool {
-        self.gattling_tank_residual_ramp_mean > 0 || self.gattling_tank_residual_ramp_fast > 0
-    }
-
-    pub fn honesty_gattling_tank_aa_ok(&self) -> bool {
-        self.gattling_tank_residual_aa_fires > 0
     }
 
     pub fn gattling_tank_residual_ground_fires(&self) -> u32 {
@@ -733,26 +330,6 @@ impl GameLogic {
         self.gattling_tank_residual_ramp_fast
     }
 
-    /// Residual honesty: China Gattling Cannon structure path exercised.
-    pub fn honesty_gattling_building_ok(&self) -> bool {
-        self.gattling_building_residual_ground_fires > 0
-            || self.gattling_building_residual_aa_fires > 0
-            || self.gattling_building_residual_ramp_mean > 0
-            || self.gattling_building_residual_ramp_fast > 0
-            || self.gattling_building_residual_chain_gun_upgrades > 0
-    }
-
-    /// Residual honesty: structure continuous-fire ramp reached MEAN or FAST.
-    pub fn honesty_gattling_building_ramp_ok(&self) -> bool {
-        self.gattling_building_residual_ramp_mean > 0
-            || self.gattling_building_residual_ramp_fast > 0
-    }
-
-    /// Residual honesty: structure AA secondary residual fire.
-    pub fn honesty_gattling_building_aa_ok(&self) -> bool {
-        self.gattling_building_residual_aa_fires > 0
-    }
-
     pub fn gattling_building_residual_ground_fires(&self) -> u32 {
         self.gattling_building_residual_ground_fires
     }
@@ -765,18 +342,6 @@ impl GameLogic {
         self.gattling_building_residual_ramp_fast
     }
 
-    /// Residual honesty: GLA Stinger Site dual ground/AA residual exercised.
-    pub fn honesty_stinger_site_ok(&self) -> bool {
-        self.stinger_site_residual_ground_fires > 0
-            || self.stinger_site_residual_aa_fires > 0
-            || self.stinger_site_residual_ap_rockets_upgrades > 0
-    }
-
-    /// Residual honesty: Stinger AA secondary residual fire.
-    pub fn honesty_stinger_site_aa_ok(&self) -> bool {
-        self.stinger_site_residual_aa_fires > 0
-    }
-
     pub fn stinger_site_residual_ground_fires(&self) -> u32 {
         self.stinger_site_residual_ground_fires
     }
@@ -787,16 +352,6 @@ impl GameLogic {
 
     pub fn stinger_site_residual_ap_rockets_upgrades(&self) -> u32 {
         self.stinger_site_residual_ap_rockets_upgrades
-    }
-
-    /// Residual honesty: HiveStructureBody slave damage / kill / swallow path.
-    pub fn honesty_stinger_hive_ok(&self) -> bool {
-        self.stinger_hive_residual_slave_hits > 0
-            || self.stinger_hive_residual_slave_kills > 0
-            || self.stinger_hive_residual_swallows > 0
-            || self.stinger_hive_residual_respawns > 0
-            || self.stinger_hive_residual_closest_slave_hits > 0
-            || self.stinger_slave_order_attack_count > 0
     }
 
     pub fn stinger_hive_residual_slave_hits(&self) -> u32 {
@@ -815,55 +370,12 @@ impl GameLogic {
         self.stinger_hive_residual_respawns
     }
 
-    /// Residual honesty: getClosestSlave physical roster path used.
-    pub fn honesty_stinger_closest_slave_ok(&self) -> bool {
-        self.stinger_hive_residual_closest_slave_hits > 0
-    }
-
     pub fn stinger_hive_residual_closest_slave_hits(&self) -> u32 {
         self.stinger_hive_residual_closest_slave_hits
     }
 
-    /// Residual honesty: Stinger orderSlavesToAttackTarget residual.
-    pub fn honesty_stinger_slave_order_ok(&self) -> bool {
-        self.stinger_slave_order_attack_count > 0
-    }
-
     pub fn stinger_slave_order_attack_count(&self) -> u32 {
         self.stinger_slave_order_attack_count
-    }
-
-    /// Residual honesty: Strategy Center TurretAI idle mood-target residual.
-    pub fn honesty_strategy_center_turret_mood_target_ok(&self) -> bool {
-        self.battle_plans.honesty_turret_mood_target_ok()
-    }
-
-    /// Residual honesty: StrategyCenterGun ScatterRadius peels applied.
-    pub fn honesty_strategy_center_gun_scatter_ok(&self) -> bool {
-        self.strategy_center_gun_scatter_applied > 0 || self.strategy_center_gun_scatter_misses > 0
-    }
-
-    /// Residual honesty: USA Patriot dual ground/AA residual exercised.
-    pub fn honesty_patriot_ok(&self) -> bool {
-        self.patriot_residual_ground_fires > 0
-            || self.patriot_residual_aa_fires > 0
-            || self.patriot_scatter_applied > 0
-            || self.patriot_scatter_misses > 0
-    }
-
-    /// Residual honesty: Patriot ScatterRadiusVsInfantry peels applied.
-    pub fn honesty_patriot_scatter_ok(&self) -> bool {
-        self.patriot_scatter_applied > 0 || self.patriot_scatter_misses > 0
-    }
-
-    /// Residual honesty: Stinger ScatterRadiusVsInfantry peels applied.
-    pub fn honesty_stinger_scatter_ok(&self) -> bool {
-        self.stinger_scatter_applied > 0 || self.stinger_scatter_misses > 0
-    }
-
-    /// Residual honesty: Patriot AA secondary residual fire.
-    pub fn honesty_patriot_aa_ok(&self) -> bool {
-        self.patriot_residual_aa_fires > 0
     }
 
     pub fn patriot_residual_ground_fires(&self) -> u32 {
@@ -872,18 +384,6 @@ impl GameLogic {
 
     pub fn patriot_residual_aa_fires(&self) -> u32 {
         self.patriot_residual_aa_fires
-    }
-
-    /// Residual honesty: SupW EMP Patriot applied DISABLED_EMP at least once.
-    pub fn honesty_supw_patriot_emp_ok(&self) -> bool {
-        self.supw_patriot_emp_residual_grants > 0
-            || self.supw_emp_scatter_applied > 0
-            || self.supw_emp_scatter_misses > 0
-    }
-
-    /// Residual honesty: SupW EMPBlast ScatterRadiusVsInfantry peels applied.
-    pub fn honesty_supw_emp_scatter_ok(&self) -> bool {
-        self.supw_emp_scatter_applied > 0 || self.supw_emp_scatter_misses > 0
     }
 
     pub fn supw_patriot_emp_residual_grants(&self) -> u32 {
@@ -896,23 +396,6 @@ impl GameLogic {
 
     pub fn supw_patriot_emp_sparks_spawned(&self) -> u32 {
         self.supw_patriot_emp_sparks_spawned
-    }
-
-    /// Residual honesty: EMPPatriotEffectSpheroid + EMPSparks spawned.
-    pub fn honesty_supw_patriot_emp_fx_ok(&self) -> bool {
-        self.supw_patriot_emp_spheroids_spawned > 0
-    }
-
-    /// Residual honesty: AssistedTargetingUpdate request → accept → assist fire.
-    pub fn honesty_patriot_assist_ok(&self) -> bool {
-        self.patriot_assist_residual_requests > 0
-            && self.patriot_assist_residual_accepts > 0
-            && self.patriot_assist_residual_fires() > 0
-    }
-
-    /// Residual honesty: BinaryDataStream LaserFromAssisted + LaserToTarget spawned.
-    pub fn honesty_patriot_assist_laser_ok(&self) -> bool {
-        self.patriot_assist_laser_from_assisted > 0 && self.patriot_assist_laser_to_target > 0
     }
 
     pub fn patriot_assist_residual_requests(&self) -> u32 {
@@ -1054,11 +537,6 @@ impl GameLogic {
         self.host_money_crates.money_pickup_animation_history_total = 0;
     }
 
-    /// Residual honesty: StealthDetectorUpdate DetectionRate residual scan fired.
-    pub fn honesty_stealth_detector_rate_ok(&self) -> bool {
-        self.stealth_detector_rate_scans > 0
-    }
-
     pub fn stealth_detector_rate_scans(&self) -> u32 {
         self.stealth_detector_rate_scans
     }
@@ -1128,10 +606,6 @@ impl GameLogic {
             .stinger_site_residual_ap_rockets_upgrades
             .saturating_add(1);
         true
-    }
-
-    pub fn honesty_rocket_buggy_missile_projectile_ok(&self) -> bool {
-        self.rocket_buggy_missiles_spawned > 0
     }
 
     pub fn apply_rocket_buggy_residual_at(
@@ -1304,7 +778,4 @@ impl GameLogic {
         Ok((hits, any_destroyed))
     }
 
-    pub fn honesty_scud_missile_projectile_ok(&self) -> bool {
-        self.scud_missiles_spawned > 0
-    }
 }

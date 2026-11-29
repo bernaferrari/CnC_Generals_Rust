@@ -63,7 +63,8 @@ fn patriot_assist_binary_data_stream_laser_residual() {
     );
 
     assert!(
-        game_logic.honesty_patriot_assist_laser_ok(),
+        game_logic.patriot_assist_laser_from_assisted() >= 1
+            && game_logic.patriot_assist_laser_to_target() >= 1,
         "BinaryDataStream laser residual pair must spawn on assist accept"
     );
     let lasers = game_logic.active_patriot_assist_lasers();
@@ -180,8 +181,9 @@ fn patriot_assist_binary_data_stream_laser_residual() {
         game_logic.active_patriot_assist_lasers().is_empty(),
         "BinaryDataStream residual beams must expire after 18 frames"
     );
-    // Honesty counters persist after beam expiry.
-    assert!(game_logic.honesty_patriot_assist_laser_ok());
+    // Laser counters persist after beam expiry.
+    assert!(game_logic.patriot_assist_laser_from_assisted() >= 1);
+    assert!(game_logic.patriot_assist_laser_to_target() >= 1);
 }
 
 #[test]
@@ -555,8 +557,9 @@ fn gattling_building_residual_ramp_fire_rate_and_aa() {
         "gattling building ground residual honesty"
     );
     assert!(
-        game_logic.honesty_gattling_building_ramp_ok(),
-        "gattling building continuous-fire ramp residual honesty must reach MEAN or FAST"
+        game_logic.gattling_building_residual_ramp_mean > 0
+            || game_logic.gattling_building_residual_ramp_fast() > 0,
+        "gattling building continuous-fire ramp must reach MEAN or FAST"
     );
     {
         let g = game_logic.host_object(gattling_id).expect("gattling");
@@ -617,12 +620,8 @@ fn gattling_building_residual_ramp_fire_rate_and_aa() {
         "AA secondary residual must damage aircraft (before={air_hp_before} after={air_hp_after})"
     );
     assert!(
-        game_logic.honesty_gattling_building_aa_ok(),
-        "gattling building AA residual honesty"
-    );
-    assert!(
-        game_logic.honesty_gattling_building_ok(),
-        "gattling building overall residual honesty"
+        game_logic.gattling_building_residual_aa_fires() > 0,
+        "gattling building AA residual fire counter"
     );
 }
 
