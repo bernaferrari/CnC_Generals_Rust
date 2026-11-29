@@ -632,3 +632,7 @@ pub enum UpgradeStatus {
     InProduction = 1,
     Complete = 2,
 }
+
+/// Maximum command buttons per command set (from `command_button.rs`; C++ caps
+/// the button array at 18 slots)
+pub const MAX_COMMANDS_PER_SET: usize = 18;

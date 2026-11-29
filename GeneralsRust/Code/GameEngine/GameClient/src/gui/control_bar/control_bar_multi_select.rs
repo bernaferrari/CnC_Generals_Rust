@@ -4,7 +4,7 @@
 
 use super::control_bar::ControlBar;
 use super::{CommandOption, ControlBarContext};
-use gamelogic::command_button::MAX_COMMANDS_PER_SET;
+use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
 use gamelogic::commands::CommandType;
 use generals_sim::kind_of::classic::KindOf;
 use gamelogic::common::types::OBJECT_STATUS_SOLD;

@@ -146,7 +146,7 @@ pub(crate) fn set_legacy_core_control_bar_observer_look_at(index: Option<i32>) {
 
 struct LiveControlBarUiHooks;
 
-impl gamelogic::control_bar::ControlBarUiHooks for LiveControlBarUiHooks {
+impl generals_presentation::hooks::ControlBarUiHooks for LiveControlBarUiHooks {
     fn mark_ui_dirty(&self) {
         with_legacy_core_ingress_mut(|pending| {
             pending.ui_dirty = true;

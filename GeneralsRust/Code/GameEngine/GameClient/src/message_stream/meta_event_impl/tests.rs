@@ -1031,7 +1031,7 @@ mod tests {
         let _guard = test_state_lock().lock().unwrap_or_else(|e| e.into_inner());
         #[derive(Default)]
         struct Hooks(Mutex<Vec<&'static str>>);
-        impl gamelogic::control_bar::ControlBarUiHooks for Hooks {
+        impl generals_presentation::hooks::ControlBarUiHooks for Hooks {
             fn mark_ui_dirty(&self) { self.0.lock().unwrap().push("dirty"); }
             fn on_player_science_purchase_points_changed(&self, _: i32, _: i32) {
                 self.0.lock().unwrap().push("points");

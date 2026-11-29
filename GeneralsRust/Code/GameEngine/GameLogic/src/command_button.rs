@@ -75,7 +75,9 @@ impl ScienceRequirementStatus {
 }
 
 /// Maximum commands per command set
-pub const MAX_COMMANDS_PER_SET: usize = 18;
+// Moved to generals_game_domain::primitives under hq-z1ahpj.1; re-exported so
+// `gamelogic::command_button::MAX_COMMANDS_PER_SET` keeps resolving.
+pub use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
 
 /// Core command button data.
 #[derive(Debug, Clone)]

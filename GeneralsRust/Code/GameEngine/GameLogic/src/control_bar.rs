@@ -517,12 +517,10 @@ pub fn mark_ui_dirty_in(
     }
 }
 
-/// Hooks for notifying the live UI to refresh control bar state.
-pub trait ControlBarUiHooks: Send + Sync {
-    fn mark_ui_dirty(&self);
-    fn on_player_science_purchase_points_changed(&self, player_id: i32, points: i32);
-    fn on_player_rank_changed(&self, player_id: i32, rank_level: i32, points: i32);
-}
+/// Hooks for notifying the live UI to refresh control bar state (moved to
+/// generals_presentation::hooks under hq-z1ahpj.1; re-exported so
+/// `gamelogic::control_bar::ControlBarUiHooks` keeps resolving).
+pub use generals_presentation::hooks::ControlBarUiHooks;
 
 /// Install `world`'s live ControlBar UI hooks (C++ the GameEngine's own
 /// `TheControlBar`); no other world is touched.

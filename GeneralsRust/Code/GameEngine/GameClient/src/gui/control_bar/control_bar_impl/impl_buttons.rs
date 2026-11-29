@@ -201,7 +201,7 @@ impl ControlBar {
     /// Intersect the selected objects' sets using this bar's definition owner.
     fn receiving_multi_selection_commands(&self, names: &[String]) -> Option<Vec<CommandButton>> {
         let actions = self.receiving_upgrade_actions.as_deref()?;
-        let mut common = vec![None::<String>; gamelogic::command_button::MAX_COMMANDS_PER_SET];
+        let mut common = vec![None::<String>; generals_game_domain::primitives::MAX_COMMANDS_PER_SET];
         let mut saw_first = false;
         for name in names {
             let name = name.trim();

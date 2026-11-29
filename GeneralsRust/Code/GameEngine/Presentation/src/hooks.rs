@@ -45,3 +45,13 @@ pub trait ObserverAudioViewHooks: Send + Sync {
     fn get_tactical_view_angle(&self) -> Option<Real>;
     fn get_3d_camera_position(&self) -> Option<(Real, Real, Real)>;
 }
+
+/// UI dirty-marking hooks installed by the receiving ControlBar owner so the
+/// logic-side bridge can mark the control bar dirty and report player
+/// science/rank changes without knowing the concrete UI. (C++ routes these
+/// through `TheControlBar`'s UI-facing side effects.)
+pub trait ControlBarUiHooks: Send + Sync {
+    fn mark_ui_dirty(&self);
+    fn on_player_science_purchase_points_changed(&self, player_id: i32, points: i32);
+    fn on_player_rank_changed(&self, player_id: i32, rank_level: i32, points: i32);
+}
