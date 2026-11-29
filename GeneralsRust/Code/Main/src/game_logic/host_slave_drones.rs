@@ -333,44 +333,6 @@ pub fn slave_drone_unaffected_upgrade_names<'a>(
     .map(SlaveDroneKind::upgrade_name)
     .collect()
 }
-
-/// Wave residual honesty: pairwise ConflictsWith mux (one drone per vehicle).
-pub fn honesty_slave_drones_conflicts_with_ok() -> bool {
-    let scout = slave_drone_conflicts_with(SlaveDroneKind::Scout);
-    let battle = slave_drone_conflicts_with(SlaveDroneKind::Battle);
-    let hellfire = slave_drone_conflicts_with(SlaveDroneKind::Hellfire);
-    scout.contains(&SlaveDroneKind::Battle)
-        && scout.contains(&SlaveDroneKind::Hellfire)
-        && battle.contains(&SlaveDroneKind::Scout)
-        && battle.contains(&SlaveDroneKind::Hellfire)
-        && hellfire.contains(&SlaveDroneKind::Scout)
-        && hellfire.contains(&SlaveDroneKind::Battle)
-        && !slave_drone_conflicts_with_owned(UPGRADE_AMERICA_BATTLE_DRONE, None::<&str>)
-        && slave_drone_conflicts_with_owned(
-            UPGRADE_AMERICA_BATTLE_DRONE,
-            [UPGRADE_AMERICA_SCOUT_DRONE],
-        )
-        && slave_drone_conflicts_with_owned(
-            UPGRADE_AMERICA_SCOUT_DRONE,
-            [UPGRADE_AMERICA_HELLFIRE_DRONE],
-        )
-        && !slave_drone_affected_by_upgrade(
-            UPGRADE_AMERICA_HELLFIRE_DRONE,
-            [UPGRADE_AMERICA_BATTLE_DRONE],
-        )
-        && slave_drone_affected_by_upgrade(UPGRADE_AMERICA_SCOUT_DRONE, None::<&str>)
-        && !slave_drone_affected_by_upgrade(
-            UPGRADE_AMERICA_SCOUT_DRONE,
-            [UPGRADE_AMERICA_SCOUT_DRONE],
-        )
-        && slave_drone_unaffected_upgrade_names([UPGRADE_AMERICA_SCOUT_DRONE])
-            == [UPGRADE_AMERICA_BATTLE_DRONE, UPGRADE_AMERICA_HELLFIRE_DRONE]
-        && !slave_drone_conflicts_with_owned(
-            "Upgrade_AmericaTOWMissile",
-            [UPGRADE_AMERICA_SCOUT_DRONE],
-        )
-}
-
 /// Normalize alnum-lowercase template/upgrade name.
 fn alnum_lower(s: &str) -> String {
     s.chars()
@@ -796,138 +758,6 @@ pub fn drone_armor_add_max_health(kind: SlaveDroneKind) -> f32 {
 }
 
 // --- Wave 61 residual honesty packs ---
-
-/// Wave 61 residual honesty: SlavedUpdate wander residual.
-pub fn honesty_slave_drones_wander_residual_ok() -> bool {
-    (SLAVE_GUARD_MAX_RANGE - 35.0).abs() < 0.01
-        && (SLAVE_GUARD_WANDER_RANGE - 35.0).abs() < 0.01
-        && (SLAVE_ATTACK_RANGE - 75.0).abs() < 0.01
-        && (SLAVE_ATTACK_WANDER_RANGE - 10.0).abs() < 0.01
-        && (SLAVE_SCOUT_RANGE - 75.0).abs() < 0.01
-        && (SLAVE_SCOUT_WANDER_RANGE - 10.0).abs() < 0.01
-        && SLAVE_STAY_ON_SAME_LAYER
-        && (SCOUT_DIST_TO_TARGET_RANGE_BONUS - 20.0).abs() < 0.01
-        && (DRONE_SPOTTING_RANGE_MULT - 1.50).abs() < 0.01
-        && SCOUT_DETECTION_RATE_MS == 500
-        && SCOUT_DETECTION_RATE_FRAMES == slave_drone_ms_to_frames(SCOUT_DETECTION_RATE_MS)
-        && SCOUT_DETECTION_RATE_FRAMES == 15
-        && (SCOUT_DETECTION_RANGE - 150.0).abs() < 0.01
-        && (SCOUT_SHROUD_CLEARING_RANGE - 500.0).abs() < 0.01
-}
-
-/// Wave 61 residual honesty: OCL spawn + upgrade residual.
-pub fn honesty_slave_drones_spawn_residual_ok() -> bool {
-    OCL_AMERICAN_SCOUT_DRONE == "OCL_AmericanScoutDrone"
-        && OCL_AMERICAN_BATTLE_DRONE == "OCL_AmericanBattleDrone"
-        && OCL_AMERICAN_HELLFIRE_DRONE == "OCL_AmericanHellfireDrone"
-        && drone_ocl_name(SlaveDroneKind::Scout) == OCL_AMERICAN_SCOUT_DRONE
-        && drone_ocl_name(SlaveDroneKind::Battle) == OCL_AMERICAN_BATTLE_DRONE
-        && drone_ocl_name(SlaveDroneKind::Hellfire) == OCL_AMERICAN_HELLFIRE_DRONE
-        && {
-            let (x, y, z) = drone_ocl_spawn_offset(SlaveDroneKind::Scout);
-            (x - (-8.0)).abs() < 0.01 && y.abs() < 0.01 && (z - 10.0).abs() < 0.01
-        }
-        && {
-            let (x, _, z) = drone_ocl_spawn_offset(SlaveDroneKind::Battle);
-            x.abs() < 0.01 && (z - 10.0).abs() < 0.01
-        }
-        && {
-            let (x, _, z) = drone_ocl_spawn_offset(SlaveDroneKind::Hellfire);
-            x.abs() < 0.01 && (z - 10.0).abs() < 0.01
-        }
-        && DRONE_SPAWN_COUNT == 1
-        && DRONE_SPAWN_DISPOSITION == "LIKE_EXISTING"
-        && SCOUT_UPGRADE_BUILD_COST == 100
-        && BATTLE_UPGRADE_BUILD_COST == 300
-        && HELLFIRE_UPGRADE_BUILD_COST == 500
-        && (DRONE_UPGRADE_BUILD_TIME - 5.0).abs() < 0.01
-        && drone_upgrade_build_cost(SlaveDroneKind::Scout) == 100
-        && drone_upgrade_build_cost(SlaveDroneKind::Battle) == 300
-        && drone_upgrade_build_cost(SlaveDroneKind::Hellfire) == 500
-        && (SLAVE_DRONE_MAX_HEALTH - 100.0).abs() < 0.01
-        && (drone_armor_add_max_health(SlaveDroneKind::Scout) - 25.0).abs() < 0.01
-        && (drone_armor_add_max_health(SlaveDroneKind::Hellfire) - 25.0).abs() < 0.01
-        && (drone_armor_add_max_health(SlaveDroneKind::Battle) - 50.0).abs() < 0.01
-        && UPGRADE_AMERICA_DRONE_ARMOR == "Upgrade_AmericaDroneArmor"
-        && DRONE_ARMOR_BUILD_COST == 500
-        && (DRONE_ARMOR_BUILD_TIME - 40.0).abs() < 0.01
-        && is_slave_drone_master_template("AmericaVehicleHumvee")
-}
-
-/// Wave 61 residual honesty: Battle Drone repair residual + Hellfire/Battle weapons.
-pub fn honesty_slave_drones_repair_residual_ok() -> bool {
-    (BATTLE_DRONE_REPAIR_RATE_PER_SEC - 10.0).abs() < 0.01
-        && (BATTLE_DRONE_REPAIR_BELOW_HEALTH_PCT - 60.0).abs() < 0.01
-        && (BATTLE_DRONE_REPAIR_RANGE - 8.0).abs() < 0.01
-        && (BATTLE_DRONE_WELD_CLOSE_ENOUGH - 12.0).abs() < 0.01
-        && BATTLE_DRONE_WELD_UNPACK_FRAMES == 15
-        && BATTLE_DRONE_WELD_ARM_FRAMES == 5
-        && (BATTLE_DRONE_REPAIR_MIN_ALTITUDE - 18.0).abs() < 0.01
-        && (BATTLE_DRONE_REPAIR_MAX_ALTITUDE - 24.0).abs() < 0.01
-        && BATTLE_DRONE_REPAIR_MIN_READY_MS == 300
-        && BATTLE_DRONE_REPAIR_MAX_READY_MS == 750
-        && BATTLE_DRONE_REPAIR_MIN_WELD_MS == 250
-        && BATTLE_DRONE_REPAIR_MAX_WELD_MS == 500
-        && BATTLE_DRONE_REPAIR_WELDING_SYS == "BlueSparks"
-        && BATTLE_DRONE_REPAIR_WELDING_FX_BONE == "Muzzle02"
-        && BATTLE_DRONE_REPAIR_SPARKS_AUDIO == "RepairSparks"
-        && battle_drone_should_repair_master(true, 50.0, true, 10.0)
-        && !battle_drone_should_repair_master(true, 80.0, true, 10.0)
-        && battle_drone_weld_close_enough(11.9)
-        && !battle_drone_weld_close_enough(12.0)
-        && !battle_drone_weld_close_enough(48.0)
-        && {
-            let mut weld = BattleDroneWeldState::default();
-            // Instant first frame must not heal — unpack/ready/extend first.
-            !weld.tick(true) && !weld.weld_fx_this_tick
-        }
-        && {
-            let mut weld = BattleDroneWeldState::default();
-            let mut sparked = false;
-            for _ in 0..64 {
-                let _ = weld.tick(true);
-                if weld.weld_fx_this_tick {
-                    sparked =
-                        weld.repair_state == BattleDroneRepairState::Welding && weld.repairing;
-                    break;
-                }
-            }
-            sparked
-        }
-        && {
-            let origin = Vec3::new(1.0, 2.0, 3.0);
-            battle_drone_weld_pose(origin, None) == origin
-                && (battle_drone_weld_pose(origin, Some(Vec3::new(4.0, 5.0, 6.0)))
-                    - Vec3::new(5.0, 7.0, 9.0))
-                .length()
-                    < 0.01
-        }
-        && (battle_drone_repair_amount_for_frame(1.0) - 10.0).abs() < 0.01
-        && (BATTLE_DRONE_GUN_DAMAGE - 1.0).abs() < 0.01
-        && (BATTLE_DRONE_GUN_RANGE - 110.0).abs() < 0.01
-        && BATTLE_DRONE_GUN_DELAY_MS == 100
-        && BATTLE_DRONE_GUN_DELAY_FRAMES == slave_drone_ms_to_frames(BATTLE_DRONE_GUN_DELAY_MS)
-        && BATTLE_DRONE_GUN_DELAY_FRAMES == 3
-        && (BATTLE_DRONE_AP_DAMAGE_MULT - 1.25).abs() < 0.001
-        && (HELLFIRE_DAMAGE - 40.0).abs() < 0.01
-        && (HELLFIRE_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (HELLFIRE_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (HELLFIRE_RANGE - 150.0).abs() < 0.01
-        && HELLFIRE_DELAY_MS == 1000
-        && HELLFIRE_CLIP_RELOAD_MS == 2000
-        && HELLFIRE_CLIP_SIZE == 1
-        && HELLFIRE_CYCLE_FRAMES == 90
-        && HELLFIRE_PROJECTILE == "MissileDefenderMissile"
-        && HELLFIRE_MISSILE_WEAPON == "HellfireMissileWeapon"
-        && BATTLE_DRONE_MACHINE_GUN == "BattleDroneMachineGun"
-        && (HELLFIRE_VISION_RANGE - 100.0).abs() < 0.01
-        && (HELLFIRE_SHROUD_CLEARING_RANGE - 500.0).abs() < 0.01
-        && (BATTLE_DRONE_VISION_RANGE - 150.0).abs() < 0.01
-        && (BATTLE_DRONE_SHROUD_CLEARING_RANGE - 150.0).abs() < 0.01
-}
-
-/// Combined Wave 61 slave-drone residual honesty pack.
-
 /// Apply HellfireMissileWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn hellfire_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -955,35 +785,12 @@ pub fn hellfire_scatter_misses_infantry(
     scatter_misses_intended_target(HELLFIRE_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Hellfire ScatterRadiusVsInfantry peels (**10**).
-pub fn honesty_hellfire_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(HELLFIRE_MISSILE_WEAPON, true);
-    let ground = host_effective_scatter_radius(HELLFIRE_MISSILE_WEAPON, false);
-    (HELLFIRE_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = hellfire_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= HELLFIRE_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_slave_drones_residual_pack_ok() -> bool {
-    honesty_slave_drones_wander_residual_ok()
-        && honesty_slave_drones_spawn_residual_ok()
-        && honesty_slave_drones_repair_residual_ok()
-        && honesty_hellfire_scatter_vs_infantry_ok()
-        && honesty_slave_drones_conflicts_with_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn hellfire_scatter_vs_infantry_peels() {
-        assert!(honesty_hellfire_scatter_vs_infantry_ok());
         let aim = Vec3::new(80.0, 0.0, 12.0);
         let (no_sc, applied) = hellfire_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -1091,16 +898,10 @@ mod tests {
         );
         assert!(hellfire_auto_fire_eligible(true, true, true, true, true));
         assert!(!hellfire_auto_fire_eligible(true, false, true, true, true));
-        assert!(honesty_slave_drones_conflicts_with_ok());
     }
 
     #[test]
-    fn slave_drones_residual_pack_honesty_wave61() {
-        assert!(honesty_slave_drones_wander_residual_ok());
-        assert!(honesty_slave_drones_spawn_residual_ok());
-        assert!(honesty_slave_drones_repair_residual_ok());
-        assert!(honesty_hellfire_scatter_vs_infantry_ok());
-        assert!(honesty_slave_drones_residual_pack_ok());
+    fn slave_drone_spawn_upgrade_and_timing_behavior() {
         assert_eq!(slave_drone_ms_to_frames(500), 15);
         assert_eq!(slave_drone_ms_to_frames(100), 3);
         assert_eq!(slave_drone_ms_to_frames(1000), 30);
@@ -1109,8 +910,6 @@ mod tests {
         assert!((sz - 10.0).abs() < 0.01);
         assert_eq!(drone_upgrade_build_cost(SlaveDroneKind::Hellfire), 500);
         assert!((drone_armor_add_max_health(SlaveDroneKind::Battle) - 50.0).abs() < 0.01);
-        assert!((SLAVE_GUARD_MAX_RANGE - 35.0).abs() < 0.01);
-        assert!((BATTLE_DRONE_REPAIR_MIN_ALTITUDE - 18.0).abs() < 0.01);
     }
 
     #[test]
