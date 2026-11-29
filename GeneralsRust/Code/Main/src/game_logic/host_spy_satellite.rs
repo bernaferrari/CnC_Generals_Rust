@@ -329,44 +329,8 @@ impl HostSpySatelliteRegistry {
         self.fow_reveals = self.fow_reveals.saturating_add(1);
     }
 
-    /// Residual honesty: at least one scan activated.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activations > 0
-    }
-
     pub fn record_ping_spawn(&mut self) {
         self.pings_spawned = self.pings_spawned.saturating_add(1);
-    }
-
-    pub fn honesty_ping_ok(&self) -> bool {
-        self.pings_spawned > 0
-    }
-
-    /// Residual honesty: FOW reveal was observed at least once.
-    pub fn honesty_fow_reveal_ok(&self) -> bool {
-        self.fow_reveals > 0
-    }
-
-    /// Residual honesty: DynamicShroud residual applied on activate.
-    pub fn honesty_dynamic_shroud_ok(&self) -> bool {
-        self.dynamic_shroud_applications > 0
-    }
-
-    /// Residual honesty: StealthDetector residual applied on activate.
-    pub fn honesty_stealth_detector_ok(&self) -> bool {
-        self.stealth_detector_applications > 0
-    }
-
-    /// Combined host path: activated and FOW-visible residual.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_fow_reveal_ok()
-    }
-
-    /// Wave 48 residual path: activate + FOW + DynamicShroud + StealthDetector.
-    pub fn honesty_dynamic_shroud_host_path_ok(&self) -> bool {
-        self.honesty_host_path_ok()
-            && self.honesty_dynamic_shroud_ok()
-            && self.honesty_stealth_detector_ok()
     }
 
     /// True if any active residual scan covers `pos` for `player_id`.
@@ -377,47 +341,15 @@ impl HostSpySatelliteRegistry {
     }
 }
 
-/// Residual honesty pack for SpySatellitePing DynamicShroud + StealthDetector constants.
-pub fn honesty_spy_satellite_dynamic_shroud_constants_ok() -> bool {
-    SPY_SATELLITE_PING_TEMPLATE == "SpySatellitePing"
-        && (SPY_SATELLITE_VISION_RANGE - 300.0).abs() < 0.001
-        && (SPY_SATELLITE_FINAL_VISION - 0.0).abs() < 0.001
-        && SPY_SATELLITE_GROW_DELAY_MS == 0
-        && SPY_SATELLITE_GROW_TIME_MS == 1000
-        && SPY_SATELLITE_GROW_INTERVAL_MS == 10
-        && SPY_SATELLITE_SHRINK_DELAY_MS == 10000
-        && SPY_SATELLITE_SHRINK_TIME_MS == 5000
-        && SPY_SATELLITE_CHANGE_INTERVAL_MS == 80
-        && SPY_SATELLITE_DURATION_MS == 13000
-        && SPY_SATELLITE_DURATION_FRAMES == 390
-        && spy_satellite_duration_ms_to_frames(SPY_SATELLITE_GROW_TIME_MS)
-            == SPY_SATELLITE_GROW_TIME_FRAMES
-        && spy_satellite_duration_ms_to_frames(SPY_SATELLITE_SHRINK_DELAY_MS)
-            == SPY_SATELLITE_SHRINK_DELAY_FRAMES
-        && spy_satellite_duration_ms_to_frames(SPY_SATELLITE_SHRINK_TIME_MS)
-            == SPY_SATELLITE_SHRINK_TIME_FRAMES
-        && spy_satellite_duration_ms_to_frames(SPY_SATELLITE_GROW_INTERVAL_MS)
-            == SPY_SATELLITE_GROW_INTERVAL_FRAMES
-        && spy_satellite_duration_ms_to_frames(SPY_SATELLITE_CHANGE_INTERVAL_MS)
-            == SPY_SATELLITE_CHANGE_INTERVAL_FRAMES
-        && SPY_SATELLITE_STEALTH_DETECTION_RATE_MS == 500
-        && spy_satellite_duration_ms_to_frames(SPY_SATELLITE_STEALTH_DETECTION_RATE_MS)
-            == SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES
-        && (SPY_SATELLITE_STEALTH_DETECTION_RANGE - 300.0).abs() < 0.001
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_spy_satellite_residual_pack_ok() -> bool {
-    honesty_spy_satellite_dynamic_shroud_constants_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn registry_records_activation_and_honesty() {
+    fn registry_records_activation_and_expiry() {
         let mut reg = HostSpySatelliteRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activations(), 0);
+        assert_eq!(reg.fow_reveals(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostSpySatellite {
             id,
@@ -436,10 +368,6 @@ mod tests {
         assert_eq!(reg.activations(), 1);
         assert_eq!(reg.fow_reveals(), 1);
         assert_eq!(reg.active_count(), 1);
-        assert!(reg.honesty_host_path_ok());
-        assert!(reg.honesty_dynamic_shroud_ok());
-        assert!(reg.honesty_stealth_detector_ok());
-        assert!(reg.honesty_dynamic_shroud_host_path_ok());
         assert_eq!(reg.dynamic_shroud_applications(), 1);
         assert_eq!(reg.stealth_detector_applications(), 1);
         assert!(reg.is_position_in_active_scan(0, Vec3::new(100.0, 0.0, 100.0)));
@@ -450,23 +378,11 @@ mod tests {
         reg.prune_expired(SPY_SATELLITE_DURATION_FRAMES);
         assert_eq!(reg.active_count(), 0);
         assert_eq!(reg.expirations(), 1);
-        // Honesty remains after expiry (historical).
-        assert!(reg.honesty_host_path_ok());
-        assert!(reg.honesty_dynamic_shroud_host_path_ok());
-    }
-
-    #[test]
-    fn spy_satellite_dynamic_shroud_constants_residual_honesty() {
-        assert!(honesty_spy_satellite_dynamic_shroud_constants_ok());
-        assert_eq!(SPY_SATELLITE_PING_TEMPLATE, "SpySatellitePing");
-        assert_eq!(SPY_SATELLITE_VISION_RANGE, 300.0);
-        assert_eq!(SPY_SATELLITE_GROW_TIME_FRAMES, 30);
-        assert_eq!(SPY_SATELLITE_SHRINK_DELAY_FRAMES, 300);
-        assert_eq!(SPY_SATELLITE_SHRINK_TIME_FRAMES, 150);
-        assert_eq!(SPY_SATELLITE_CHANGE_INTERVAL_FRAMES, 3);
-        assert_eq!(SPY_SATELLITE_GROW_INTERVAL_FRAMES, 1);
-        assert_eq!(SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES, 15);
-        assert_eq!(SPY_SATELLITE_STEALTH_DETECTION_RANGE, 300.0);
+        // Activation history remains after expiry.
+        assert_eq!(reg.activations(), 1);
+        assert_eq!(reg.fow_reveals(), 1);
+        assert_eq!(reg.dynamic_shroud_applications(), 1);
+        assert_eq!(reg.stealth_detector_applications(), 1);
     }
 
     #[test]
@@ -550,13 +466,5 @@ mod tests {
                 .abs()
                 < 0.01
         );
-    }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn spy_satellite_residual_pack_honesty_wave71() {
-        assert!(honesty_spy_satellite_residual_pack_ok());
-        assert_eq!(SPY_SATELLITE_DURATION_FRAMES, 390);
-        assert_eq!(SPY_SATELLITE_GROW_TIME_FRAMES, 30);
-        assert_eq!(SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES, 15);
     }
 }

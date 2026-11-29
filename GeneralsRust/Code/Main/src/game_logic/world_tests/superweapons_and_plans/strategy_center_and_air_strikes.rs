@@ -2358,7 +2358,6 @@ fn spy_satellite_spawns_ping_object() {
         .unwrap();
     assert!(logic.activate_spy_satellite(0, Team::USA, Vec3::new(100.0, 0.0, 100.0), Some(cc_id),));
     assert!(logic.spy_satellites.pings_spawned >= 1);
-    assert!(logic.spy_satellites.honesty_ping_ok());
     let ping = logic
         .host_objects()
         .registered_values()

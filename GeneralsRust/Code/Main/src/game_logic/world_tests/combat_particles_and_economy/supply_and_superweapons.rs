@@ -2398,9 +2398,10 @@ fn spy_satellite_does_not_queue_superweapon_strike() {
             .unwrap()
             .special_power_ready
     );
-    assert!(
-        game_logic.honesty_spy_satellite_activate_ok(),
-        "SpySatellite residual must record activation honesty"
+    assert_eq!(
+        game_logic.spy_satellites().activations(),
+        1,
+        "SpySatellite residual must record activation"
     );
 }
 
@@ -2498,8 +2499,8 @@ fn spy_satellite_special_power_reveals_fow() {
     }
 
     assert!(
-        game_logic.honesty_spy_satellite_ok(),
-        "SpySatellite host residual path honesty (activate + FOW)"
+        game_logic.spy_satellites().fow_reveals() >= 1,
+        "SpySatellite must record FOW reveal"
     );
     assert!(
         game_logic
