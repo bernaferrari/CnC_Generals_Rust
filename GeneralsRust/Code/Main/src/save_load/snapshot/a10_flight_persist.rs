@@ -10,7 +10,7 @@ use crate::game_logic::special_power_strikes::{
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAGIC: &[u8; 4] = b"A10F";
 const VERSION: u32 = 2;
@@ -231,7 +231,7 @@ pub(super) fn append_to_lifecycle_tail(
 /// Decode and cross-check before restore retires any receiving objects.
 pub(super) fn decode_and_validate(
     bytes: &[u8],
-    objects: &HashMap<ObjectId, super::ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
     strikes: &[HostSpecialPowerStrike],
     lifecycle: &super::lifecycle_tail::LifecycleTail,
     receiving_world: &GameLogic,
@@ -299,75 +299,32 @@ pub(super) fn decode_and_validate(
     })
 }
 
-/// Prefix boundary before the optional A10F continuation. This lets earlier
-/// owner frames (such as AIQF) locate themselves without scanning through A10F.
-pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    let end = super::body_rules_persist::suffix_start(bytes)?;
-    let prefix = bytes
-        .get(..end)
-        .ok_or_else(|| corrupted("A10 footer boundary invalid"))?;
-    if !prefix.ends_with(MAGIC) {
-        return Ok(end);
+/// Eager capsule validation shared by the footer boundary peel and the
+/// payload reader; rejects malformed payloads before their owner runs.
+pub(super) fn validate_capsule_payload(payload: &[u8]) -> SaveLoadResult<()> {
+    let (decoded, consumed): (Payload, usize) =
+        bincode::serde::decode_from_slice(payload, bincode::config::legacy())
+            .map_err(|error| corrupted(format!("A10 capsule decode: {error}")))?;
+    let _ = decoded;
+    if consumed != payload.len() {
+        return Err(corrupted("A10 capsule payload has trailing bytes"));
     }
-    // Validate the complete typed frame before exposing its boundary to an
-    // earlier owner reader. This is read-only and performs no restore mutation.
-    decode_suffix(bytes)?;
-    if prefix.len() < 12 {
-        return Err(corrupted("A10 capsule footer truncated"));
-    }
-    let footer = prefix.len() - 12;
-    let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-    if version != VERSION {
-        return Err(corrupted(format!(
-            "unsupported A10 capsule version {version}"
-        )));
-    }
-    let len = u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    if len > MAX_PAYLOAD_BYTES {
-        return Err(corrupted("A10 capsule exceeds size limit"));
-    }
-    let start = footer
-        .checked_sub(len)
-        .ok_or_else(|| corrupted("A10 capsule length underflow"))?;
-    if prefix[..start].ends_with(MAGIC) {
-        return Err(corrupted("duplicate A10 registry capsule"));
-    }
-    Ok(start)
+    Ok(())
 }
 
 fn decode_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Payload>> {
-    // A10F precedes the optional Body-rules frame and APRO; its boundary comes from the next
-    // framed footer instead of scanning arbitrary actor/template payloads.
-    let end = super::body_rules_persist::suffix_start(bytes)?;
-    let prefix = bytes
-        .get(..end)
-        .ok_or_else(|| corrupted("A10 footer boundary invalid"))?;
-    if !prefix.ends_with(MAGIC) {
+    // The footer index locates A10F by tag; its trailer was already validated
+    // during the boundary peel.
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer_frame) = footers.get(MAGIC) else {
         return Ok(None);
-    }
-    if prefix.len() < 12 {
-        return Err(corrupted("A10 capsule footer truncated"));
-    }
-    let footer = prefix.len() - 12;
-    let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-    if version != VERSION {
-        return Err(corrupted(format!(
-            "unsupported A10 capsule version {version}"
-        )));
-    }
-    let len = u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    if len > MAX_PAYLOAD_BYTES {
-        return Err(corrupted("A10 capsule exceeds size limit"));
-    }
-    let start = footer
-        .checked_sub(len)
-        .ok_or_else(|| corrupted("A10 capsule length underflow"))?;
-    if prefix[..start].ends_with(MAGIC) {
-        return Err(corrupted("duplicate A10 registry capsule"));
-    }
-    let (payload, consumed): (Payload, usize) =
-        bincode::serde::decode_from_slice(&prefix[start..footer], bincode::config::legacy())
-            .map_err(|error| corrupted(format!("A10 capsule decode: {error}")))?;
+    };
+    let len = footer_frame.payload.len();
+    let (payload, consumed): (Payload, usize) = bincode::serde::decode_from_slice(
+        footer_frame.payload,
+        bincode::config::legacy(),
+    )
+    .map_err(|error| corrupted(format!("A10 capsule decode: {error}")))?;
     if consumed != len {
         return Err(corrupted("A10 capsule payload has trailing bytes"));
     }
@@ -377,7 +334,7 @@ fn decode_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Payload>> {
 fn validate_registry(
     registry: &HostA10StrikeFlightRegistry,
     live_transport_bindings: &std::collections::BTreeSet<ObjectId>,
-    objects: &HashMap<ObjectId, super::ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
     strikes: &[HostSpecialPowerStrike],
     lifecycle: &super::lifecycle_tail::LifecycleTail,
 ) -> SaveLoadResult<()> {
@@ -651,12 +608,11 @@ mod tests {
     }
 
     pub(super) fn rewrite_capsule(tail: &mut Vec<u8>, edit: impl FnOnce(&mut Payload)) {
-        let end = super::super::body_rules_persist::suffix_start(tail).unwrap();
-        let footer = end - 12;
-        assert_eq!(&tail[end - 4..end], MAGIC);
-        let len = u32::from_le_bytes(tail[footer + 4..footer + 8].try_into().unwrap()) as usize;
-        let start = footer - len;
-        let mut payload: Payload = bincode_legacy::deserialize(&tail[start..footer]).unwrap();
+        let footers = super::super::lifecycle_records::LifecycleFooters::parse(tail).unwrap();
+        let footer = footers.get(MAGIC).expect("A10F footer");
+        let start = footer.start;
+        let end = footer.end;
+        let mut payload: Payload = bincode_legacy::deserialize(footer.payload).unwrap();
         edit(&mut payload);
         let encoded = bincode_legacy::serialize(&payload).unwrap();
         let mut replacement = tail[..start].to_vec();
@@ -690,7 +646,7 @@ mod tests {
         );
         let decoded = decode_and_validate(
             &bytes,
-            &HashMap::new(),
+            &BTreeMap::new(),
             &[],
             &super::super::lifecycle_tail::LifecycleTail::default(),
             &source,
@@ -822,16 +778,14 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&receiver).unwrap();
 
-        let end = super::super::body_rules_persist::suffix_start(&snapshot.lifecycle_tail).unwrap();
-        let footer = end - 12;
-        assert_eq!(&snapshot.lifecycle_tail[end - 4..end], MAGIC);
-        let payload_len = u32::from_le_bytes(
-            snapshot.lifecycle_tail[footer + 4..footer + 8]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        let start = footer - payload_len;
-        snapshot.lifecycle_tail.drain(start..end);
+        let range = {
+            let footers =
+                super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
+                    .unwrap();
+            let footer = footers.get(MAGIC).expect("A10F footer");
+            footer.start..footer.end
+        };
+        snapshot.lifecycle_tail.drain(range);
 
         assert!(
             builder

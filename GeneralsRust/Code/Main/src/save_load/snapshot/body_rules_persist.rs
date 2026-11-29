@@ -30,16 +30,19 @@ pub(super) fn prepare(
     bytes: &[u8],
     world_version: u32,
 ) -> SaveLoadResult<Option<BodyDamagePolicy>> {
-    let (start, end) = frame(bytes)?;
-    if start == end {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer) = footers.get(MAGIC) else {
         if world_version >= 31 {
             return Err(corrupt("world31 requires receiving Body rules"));
         }
         // Versions23–30 did not save these rules. Their policy comes from the
         // receiving application/map content; custom continuation was not encoded.
         return Ok(None);
-    }
-    let payload = &bytes[start..end - 12];
+    };
+    decode_policy(footer.payload)
+}
+
+pub(super) fn decode_policy(payload: &[u8]) -> SaveLoadResult<Option<BodyDamagePolicy>> {
     let damaged = f32::from_le_bytes(payload[1..5].try_into().unwrap());
     let really_damaged = f32::from_le_bytes(payload[5..9].try_into().unwrap());
     let rules = BodyDamageRules::from_thresholds(damaged, really_damaged)
@@ -52,38 +55,6 @@ pub(super) fn prepare(
         _ => Err(corrupt("invalid Body rules policy provenance")),
     }
 }
-pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    let (start, end) = frame(bytes)?;
-    if start != end {
-        prepare(bytes, 31)?;
-    }
-    Ok(start)
-}
-fn frame(bytes: &[u8]) -> SaveLoadResult<(usize, usize)> {
-    let end = super::garrison_team_identity_persist::suffix_start(bytes)?;
-    let prefix = bytes
-        .get(..end)
-        .ok_or_else(|| corrupt("Body rules boundary invalid"))?;
-    if !prefix.ends_with(MAGIC) {
-        return Ok((end, end));
-    }
-    let footer = end
-        .checked_sub(12)
-        .ok_or_else(|| corrupt("Body rules footer truncated"))?;
-    let version = u32::from_le_bytes(bytes[footer..footer + 4].try_into().unwrap());
-    let len = u32::from_le_bytes(bytes[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    if version != VERSION || len != PAYLOAD_BYTES {
-        return Err(corrupt("invalid Body rules version/length"));
-    }
-    let start = footer
-        .checked_sub(len)
-        .ok_or_else(|| corrupt("Body rules payload truncated"))?;
-    if bytes[..start].ends_with(MAGIC) {
-        return Err(corrupt("duplicate Body rules frame"));
-    }
-    Ok((start, end))
-}
-
 #[cfg(test)]
 #[path = "body_rules_persist_tests.rs"]
 mod tests;

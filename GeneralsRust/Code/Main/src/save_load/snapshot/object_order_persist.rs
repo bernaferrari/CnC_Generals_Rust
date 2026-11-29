@@ -1,18 +1,17 @@
 //! GameLogic.cpp:4699-4786 transfers Objects in global-list order. Loading
 //! recreates them in that order; registerObject prepends each new Object.
 //! Keep this order independent of the ID lookup table and native map encoding.
+use super::lifecycle_records::LifecycleRecords;
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const TAG: &[u8; 4] = b"OLST";
 const VERSION: u32 = 1;
 
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub saved_order: Option<Vec<ObjectId>>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
@@ -30,52 +29,29 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     Ok(())
 }
 
-/// Preceding native capsules have been removed. Never search inside an opaque
-/// module payload for a tag: its bytes may legitimately contain these letters.
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.is_empty() && suffix.len() < TAG.len() && TAG.starts_with(suffix) {
-        return Err(corrupted("truncated tag"));
-    }
-    if !suffix.starts_with(TAG) {
-        return Ok(Decoded {
-            saved_order: None,
-            legacy_tail: Cow::Borrowed(bytes),
-        });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
-    if version != VERSION || length % 4 != 0 {
+/// The tagged-record index owns framing, versioning and duplicate rejection;
+/// never search inside an opaque module payload for a tag: its bytes may
+/// legitimately contain these letters.
+pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records.get(TAG) else {
+        return Ok(Decoded { saved_order: None });
+    };
+    let payload = record.payload();
+    if record.version() != VERSION || payload.len() % 4 != 0 {
         return Err(corrupted("invalid version or list length"));
-    }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated list"))?;
-    if suffix[end..].starts_with(TAG) {
-        return Err(corrupted("duplicate list"));
     }
     let saved_order = payload
         .chunks_exact(4)
         .map(|word| ObjectId(u32::from_le_bytes(word.try_into().unwrap())))
         .collect();
-    let mut tail = bytes[..boundary].to_vec();
-    tail.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         saved_order: Some(saved_order),
-        legacy_tail: Cow::Owned(tail),
     })
 }
 
 pub(super) fn validate(
     order: Option<&[ObjectId]>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let Some(order) = order else {
         // Historical native saves did not record list order. Their former

@@ -538,7 +538,7 @@ pub(super) fn apply(
 pub(super) fn validate_completion_provenance_before_restore(
     payload: Option<&ObjectModuleXferPersistPayload>,
     version: u32,
-    objects: &std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>,
+    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
     special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
     game_logic: &GameLogic,
 ) -> SaveLoadResult<()> {
@@ -667,7 +667,7 @@ pub fn append_empty_completion_capsule(bytes: &mut Vec<u8>) -> SaveLoadResult<()
 pub fn upgrade_completion_capsule_for_save(
     bytes: &mut Vec<u8>,
     version: u32,
-    objects: &std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>,
+    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
     special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
 ) -> SaveLoadResult<()> {
     let mut payload = decode_payload(bytes)?;
@@ -785,7 +785,7 @@ fn append_payload_record(
 }
 
 fn completion_record_boundary(bytes: &[u8]) -> SaveLoadResult<usize> {
-    super::named_unit_history_persist::suffix_start(bytes)
+    Ok(super::lifecycle_records::LifecycleFooters::parse(bytes)?.region_start())
 }
 
 fn completion_record_range(bytes: &[u8]) -> SaveLoadResult<Option<(usize, usize)>> {
@@ -1778,8 +1778,7 @@ mod tests {
         // envelope which would otherwise overwrite the restored owner.
         for corruption in 0..4 {
             let mut bad = super::super::decode_bincode_world_snapshot(&wire).unwrap();
-            let prefix_len = super::super::combat_projectile_persist::historical_prefix_len(&bad.lifecycle_tail).unwrap();
-            let mut tail = super::super::lifecycle_tail::decode_lifecycle_tail(&bad.lifecycle_tail).unwrap();
+            let tail = &mut bad.lifecycle;
             let envelope = tail.envelopes.iter_mut().find(|entry| entry.entity_id == id.0).unwrap();
             if corruption == 3 {
                 let mut duplicate = envelope.clone();
@@ -1793,8 +1792,6 @@ mod tests {
                     _ => physics.tag = "PhysicsBehavioX".into(),
                 }
             }
-            let prefix = super::super::lifecycle_tail::encode_lifecycle_tail(&tail);
-            bad.lifecycle_tail.splice(..prefix_len, prefix);
             let error = builder.restore_from_snapshot(&bad, &mut receiver).unwrap_err();
             let message = error.to_string();
             if corruption == 3 {

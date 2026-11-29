@@ -228,9 +228,6 @@ mod tests {
 mod mixed_goal_tests {
     use super::*;
     use crate::game_logic::object::entity_lifecycle_tags::TAG_TURRET_RUNTIME;
-    use crate::game_logic::object::{
-        decode_lifecycle_snapshot_block, encode_lifecycle_snapshot_block,
-    };
     use crate::game_logic::{GameLogic, ObjectId, Team, ThingTemplate};
 
     #[test]
@@ -265,9 +262,9 @@ mod mixed_goal_tests {
         world.set_turret_target_object(owner, Some(victim), false);
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-        let mut envelopes = decode_lifecycle_snapshot_block(&snapshot.lifecycle_tail).unwrap();
-        let prefix_len = encode_lifecycle_snapshot_block(&envelopes).len();
-        let component = envelopes
+        let component = snapshot
+            .lifecycle
+            .envelopes
             .iter_mut()
             .find(|e| e.entity_id == owner.0)
             .unwrap()
@@ -282,9 +279,6 @@ mod mixed_goal_tests {
         component.payload = MAGIC.to_vec();
         component.payload.push(VERSION);
         component.payload.extend(encode_payload(&payload).unwrap());
-        let suffix = snapshot.lifecycle_tail[prefix_len..].to_vec();
-        snapshot.lifecycle_tail = encode_lifecycle_snapshot_block(&envelopes);
-        snapshot.lifecycle_tail.extend(suffix);
         let bytes = bincode_legacy::serialize(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut candidate = GameLogic::new();

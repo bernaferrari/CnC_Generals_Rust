@@ -27,49 +27,23 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, world: &GameLogic) {
     bytes.extend_from_slice(MAGIC);
 }
 
-/// Locate the outer, EOF-framed admission suffix without interpreting earlier
-/// markers. Inner owner suffixes end exactly at this boundary.
-pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    super::combat_particle_attachment_persist::suffix_start(bytes)
-}
-
-pub(super) fn own_suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    let bytes = super::script_lists_persist::lifecycle_prefix(bytes)?;
-    if !bytes.ends_with(MAGIC) {
-        return Ok(bytes.len());
-    }
-    if bytes.len() < 16 {
-        return Err(SaveLoadError::Corrupted("invalid CPAD footer".into()));
-    }
-    let footer = bytes.len() - 12;
-    let length = u32::from_le_bytes(bytes[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    footer
-        .checked_sub(length)
-        .ok_or_else(|| SaveLoadError::Corrupted("invalid CPAD length".into()))
-}
-
 pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
-    let bytes = super::script_lists_persist::lifecycle_prefix(bytes)?;
-    if !bytes.ends_with(MAGIC) {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer_frame) = footers.get(MAGIC) else {
         // Historical saves do not prove admission. Never infer it from
         // transient factory percent or invoke completion while loading.
         for object in world.host_objects_mut().registered_values_mut() {
             object.construction_power_admitted = false;
         }
         return Ok(());
-    }
+    };
     let invalid = || SaveLoadError::Corrupted("invalid CPAD construction admission footer".into());
-    if bytes.len() < 16 {
-        return Err(invalid());
-    }
-    let footer = bytes.len() - 12;
-    let version = u32::from_le_bytes(bytes[footer..footer + 4].try_into().unwrap());
-    let length = u32::from_le_bytes(bytes[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    let start = footer.checked_sub(length).ok_or_else(invalid)?;
+    let version = footer_frame.version;
+    let length = footer_frame.payload.len();
     if !matches!(version, 1 | 2) || length < 4 {
         return Err(invalid());
     }
-    let tail = &bytes[start..footer];
+    let tail = footer_frame.payload;
     let read = |offset| u32::from_le_bytes(tail[offset..offset + 4].try_into().unwrap());
     let count = read(0) as usize;
     let stride = if version == 1 { 4 } else { 8 };

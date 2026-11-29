@@ -19,7 +19,7 @@ use super::lifecycle_records::LifecycleRecords;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const PPRD_MAGIC: &[u8; 4] = b"PPRD";
 const PPRD_VERSION: u32 = 1;
@@ -52,7 +52,7 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
 
 pub(super) fn prepare(
     records: &LifecycleRecords<'_>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<PowerPlantRodsPersistPayload> {
     let Some(record) = records.get(PPRD_MAGIC) else {
         return Ok(PowerPlantRodsPersistPayload::default());

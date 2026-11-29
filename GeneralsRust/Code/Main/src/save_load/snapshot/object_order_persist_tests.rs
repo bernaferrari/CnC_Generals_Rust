@@ -1,4 +1,9 @@
 use super::*;
+
+fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
+    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
+    decode(&records)
+}
 use crate::game_logic::{Player, Team, ThingTemplate};
 use crate::save_load::SnapshotBuilder;
 use glam::Vec3;
@@ -108,39 +113,31 @@ fn order_codec_validates_exact_coverage_and_never_scans_opaque_bytes() {
         vec![700, 9, 0],
         vec![700, 9, 444],
     ] {
-        let mut bytes = vec![0; 12]; // empty lifecycle envelopes + two link lists
-        bytes.extend(capsule(&ids));
-        let decoded = decode(&bytes).unwrap();
+        let bytes = capsule(&ids);
+        let decoded = decode_bytes(&bytes).unwrap();
         assert!(validate(decoded.saved_order.as_deref(), &snapshot.objects).is_err());
     }
-    let mut bytes = vec![0; 12];
-    bytes.extend(capsule(&[300, 9, 700]));
-    let decoded = decode(&bytes).unwrap();
+    let bytes = capsule(&[300, 9, 700]);
+    let decoded = decode_bytes(&bytes).unwrap();
     validate(decoded.saved_order.as_deref(), &snapshot.objects).unwrap();
-    assert_eq!(decoded.legacy_tail.as_ref(), &[0; 12]);
     let mut legacy = vec![1, 0, 0, 0, 4, 0, 0, 0];
     legacy.extend(TAG); // opaque four-byte lifecycle envelope
-    assert!(decode(&legacy).unwrap().saved_order.is_none());
-    assert!(decode(&[0; 12]).unwrap().saved_order.is_none());
+    assert!(decode_bytes(&legacy).unwrap().saved_order.is_none());
+    assert!(decode_bytes(&[0; 12]).unwrap().saved_order.is_none());
 }
 
 #[test]
 fn truncated_duplicate_and_unknown_order_capsules_are_rejected() {
     let complete = capsule(&[9]);
-    for end in 1..complete.len() {
-        let mut bytes = vec![0; 12];
-        bytes.extend(&complete[..end]);
-        assert!(decode(&bytes).is_err(), "accepted truncated prefix {end}");
+    for end in 4..complete.len() {
+        assert!(decode_bytes(&complete[..end]).is_err(), "accepted truncated prefix {end}");
     }
-    let mut bytes = vec![0; 12];
+    let mut bytes = complete.clone();
     bytes.extend(&complete);
-    bytes.extend(&complete);
-    assert!(decode(&bytes).is_err());
-    let mut bytes = vec![0; 12];
+    assert!(decode_bytes(&bytes).is_err());
     let mut unknown = complete;
     unknown[4..8].copy_from_slice(&2u32.to_le_bytes());
-    bytes.extend(unknown);
-    assert!(decode(&bytes).is_err());
+    assert!(decode_bytes(&unknown).is_err());
 }
 
 #[test]

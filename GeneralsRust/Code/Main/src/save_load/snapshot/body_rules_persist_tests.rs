@@ -81,7 +81,13 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
     receiving.set_current_frame(77);
     let token = receiving.objects[&old].visual_draw_identity_token.clone();
     let policy = receiving.body_damage_policy();
-    let (start, end) = frame(&valid.lifecycle_tail).unwrap();
+    let (start, end) = {
+        let footers =
+            super::super::lifecycle_records::LifecycleFooters::parse(&valid.lifecycle_tail)
+                .unwrap();
+        let footer = footers.get(b"BDRF").expect("BDRF footer");
+        (footer.start, footer.end)
+    };
     for mode in 0..4 {
         let mut bad = builder.create_world_snapshot(&source).unwrap();
         match mode {
@@ -163,5 +169,10 @@ fn threshold_payload_magic_bits_do_not_become_frame_headers() {
         prepare(&bytes, 31).unwrap(),
         Some(source.body_damage_policy())
     );
-    assert_eq!(suffix_start(&bytes).unwrap(), 0);
+    assert_eq!(
+        super::super::lifecycle_records::LifecycleFooters::parse(&bytes)
+            .unwrap()
+            .region_start(),
+        0
+    );
 }

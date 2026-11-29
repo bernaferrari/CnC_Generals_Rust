@@ -1,12 +1,12 @@
 //! Resource, combat, experience, and pathfinding snapshot residual.
 
-use super::xfer_helpers::{xfer_hashmap_default, xfer_option, xfer_vec_default};
+use super::xfer_helpers::{xfer_btreemap_default, xfer_option, xfer_vec_default};
 use super::*;
 use crate::game_logic::*;
 use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 /// Resource manager snapshot
@@ -60,7 +60,7 @@ pub struct DeathEventSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ExperienceTrackerSnapshot {
     pub experience_events: Vec<ExperienceEventSnapshot>,
-    pub veterancy_bonuses: HashMap<ObjectId, VeterancyBonuses>,
+    pub veterancy_bonuses: BTreeMap<ObjectId, VeterancyBonuses>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,8 +82,8 @@ pub struct VeterancyBonuses {
 /// Pathfinding cache snapshot
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PathfindingCacheSnapshot {
-    pub cached_paths: HashMap<(SerializableVec3, SerializableVec3), Vec<SerializableVec3>>,
-    pub cache_timestamps: HashMap<(SerializableVec3, SerializableVec3), f32>,
+    pub cached_paths: BTreeMap<(SerializableVec3, SerializableVec3), Vec<SerializableVec3>>,
+    pub cache_timestamps: BTreeMap<(SerializableVec3, SerializableVec3), f32>,
 }
 
 impl XferData for SupplyDepositSnapshot {
@@ -249,7 +249,7 @@ impl XferData for ExperienceTrackerSnapshot {
             },
         )?;
         xfer.xfer_marker_label("VeterancyBonuses")?;
-        xfer_hashmap_default(
+        xfer_btreemap_default(
             xfer,
             &mut self.veterancy_bonuses,
             ObjectId(0),

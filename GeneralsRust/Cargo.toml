@@ -30,6 +30,7 @@ members = [
     "Code/GameEngine/UI",
     "Code/GameEngine/Particles",
     "Code/GameEngine/GameClient",
+    "Code/GameEngine/Save",
 
     # WWVegas libraries
     "Code/Libraries/Source/WWVegas/WWMath",

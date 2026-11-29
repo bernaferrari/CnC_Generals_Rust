@@ -204,11 +204,10 @@ impl SnapshotBuilder {
             particle_system_archive: None,
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud: self.snapshot_shroud_state(game_logic)?,
+            lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
+            camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
             lifecycle_tail: {
-                let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(
-                    &super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
-                );
-                super::super::camera_continuation::append(&mut bytes, game_logic)?;
+                let mut bytes = Vec::new();
                 super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
                 super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
                 super::super::geometry_shape_persist::append(&mut bytes, game_logic)?;
@@ -620,7 +619,7 @@ impl SnapshotBuilder {
                 .map_err(crate::save_load::SaveLoadError::Corrupted)?;
         }
         let camera_continuation =
-            super::super::camera_continuation::decode(&snapshot.lifecycle_tail)?;
+            super::super::camera_continuation::decode(snapshot.camera_continuation.as_ref())?;
         if let Some(camera) = camera_continuation.as_ref() {
             game_logic
                 .validate_camera_continuation_admission(&camera.logic)
@@ -634,43 +633,37 @@ impl SnapshotBuilder {
         let particle_attachments =
             super::super::combat_particle_attachment_persist::decode_and_validate(snapshot)?;
         let projectile_continuation = super::super::combat_projectile_persist::decode(
-            &snapshot.lifecycle_tail,
+            &records,
             snapshot.version >= 28,
         )?;
         projectile_continuation.validate_world_objects(&snapshot.objects)?;
-        let partition_continuation = super::super::partition_continuation_persist::decode(
-            projectile_continuation.legacy_tail.as_ref(),
-        )?;
+        let partition_continuation =
+            super::super::partition_continuation_persist::decode(&records)?;
         super::super::partition_continuation_persist::validate(
             partition_continuation.state.as_ref(),
             &snapshot.objects,
             &snapshot.shroud,
         )?;
-        let geometry_shapes = super::super::geometry_shape_persist::decode(
-            partition_continuation.legacy_tail.as_ref(),
-        )?;
+        let geometry_shapes = super::super::geometry_shape_persist::decode(&records)?;
         super::super::geometry_shape_persist::validate(
             geometry_shapes.records.as_deref(),
             &snapshot.objects,
         )?;
-        let body_definitions =
-            super::super::body_kind_persist::decode(geometry_shapes.legacy_tail.as_ref())?;
+        let body_definitions = super::super::body_kind_persist::decode(&records)?;
         let body_kinds = super::super::body_kind_persist::validate(
             body_definitions.records.as_deref(),
             &snapshot.objects,
             game_logic,
         )?;
-        let native_lifecycle =
-            super::super::native_lifecycle_persist::decode(body_definitions.legacy_tail.as_ref())?;
+        let native_lifecycle = super::super::native_lifecycle_persist::decode(&records)?;
         let native_lifecycle_runtimes = super::super::native_lifecycle_persist::validate(
             native_lifecycle.records.as_deref(),
             &snapshot.objects,
             game_logic,
-            native_lifecycle.legacy_tail.as_ref(),
+            &snapshot.lifecycle,
             native_lifecycle.predates_emp,
         )?;
-        let original_disabled =
-            super::super::original_disabled_persist::decode(native_lifecycle.legacy_tail.as_ref())?;
+        let original_disabled = super::super::original_disabled_persist::decode(&records)?;
         super::super::original_disabled_persist::validate(
             original_disabled.records.as_deref(),
             &original_disabled.held_deadlines,
@@ -684,28 +677,26 @@ impl SnapshotBuilder {
             &original_disabled.script_disables,
             &snapshot.objects,
         )?;
-        let repair_dock =
-            super::super::repair_dock_persist::decode(original_disabled.legacy_tail.as_ref())?;
+        let repair_dock = super::super::repair_dock_persist::decode(&records)?;
         super::super::repair_dock_persist::validate(
             repair_dock.records.as_deref(),
             &snapshot.objects,
             game_logic,
         )?;
-        let object_order =
-            super::super::object_order_persist::decode(repair_dock.legacy_tail.as_ref())?;
+        let object_order = super::super::object_order_persist::decode(&records)?;
         super::super::object_order_persist::validate(
             object_order.saved_order.as_deref(),
             &snapshot.objects,
         )?;
-        let object_layers =
-            super::super::object_layer_persist::decode(object_order.legacy_tail.as_ref())?;
+        let object_layers = super::super::object_layer_persist::decode(&records)?;
         let current_layers = super::super::object_layer_persist::validate(
             object_layers.records.as_deref(),
             &snapshot.objects,
         )?;
-        let native_die =
-            super::super::native_die_persist::decode(object_layers.legacy_tail.as_ref())?;
-        let lifecycle_tail = native_die.legacy_tail.as_ref();
+        let native_die = super::super::native_die_persist::decode(&records)?;
+        // Footer readers peel only the blob tail; the full capsule serves as
+        // their input identically to the old post-record remainder.
+        let lifecycle_tail = snapshot.lifecycle_tail.as_slice();
         let stealth_grants =
             super::super::stealth_grant_persist::prepare(&records, &snapshot.objects)?;
         let power_plant_rods =
@@ -739,10 +730,9 @@ impl SnapshotBuilder {
 
         let body_rules_candidate =
             super::super::body_rules_persist::prepare(lifecycle_tail, snapshot.version)?;
-        let decoded_lifecycle =
-            super::super::lifecycle_tail::decode_lifecycle_tail(lifecycle_tail)?;
+        let decoded_lifecycle = &snapshot.lifecycle;
         let object_status_bits = super::super::lifecycle_tail::preflight_object_status_bits(
-            &decoded_lifecycle,
+            decoded_lifecycle,
             &snapshot.objects,
         )?;
         let mut physics_owner_count = 0;
@@ -769,7 +759,7 @@ impl SnapshotBuilder {
             ));
         }
         super::super::lifecycle_tail::preflight_spawn_behavior_rosters(
-            &decoded_lifecycle,
+            decoded_lifecycle,
             &snapshot.objects,
             game_logic,
         )?;
@@ -777,7 +767,7 @@ impl SnapshotBuilder {
             lifecycle_tail,
             &snapshot.objects,
             &snapshot.special_power_strikes.strikes,
-            &decoded_lifecycle,
+            decoded_lifecycle,
             game_logic,
         )?;
         // The candidate already owns the incoming authored graph. TerrainSnapshot
@@ -1060,7 +1050,7 @@ impl SnapshotBuilder {
             }
         }
         super::super::lifecycle_tail::apply_lifecycle_tail_to_host_with_object_snapshots(
-            &decoded_lifecycle,
+            decoded_lifecycle,
             game_logic,
             &snapshot.objects,
         )?;

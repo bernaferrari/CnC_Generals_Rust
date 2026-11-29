@@ -64,6 +64,7 @@ mod battle_plan_persist;
 mod body_rules_persist;
 mod builder;
 mod camera_continuation;
+pub use camera_continuation::CameraContinuationSnapshot;
 pub(crate) use camera_continuation::{
     read_native_camera_continuation, read_owned_session_camera, write_native_camera_continuation,
 };
@@ -173,7 +174,6 @@ pub use hotkey_squad_persist::{
 };
 pub use lifecycle_tail::{
     ContainLink, LifecycleTail, ProducerLink, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
-    decode_lifecycle_tail, encode_lifecycle_tail,
 };
 pub use object::*;
 pub use particle_system_save::{

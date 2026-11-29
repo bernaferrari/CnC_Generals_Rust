@@ -1,9 +1,9 @@
 //! Object.cpp:4248 transfers the current layer separately from destination.
+use super::lifecycle_records::LifecycleRecords;
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const TAG: &[u8; 4] = b"OLYR";
 const VERSION: u32 = 1;
@@ -16,9 +16,8 @@ pub(super) struct Record {
     layer: u8,
 }
 
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub records: Option<Vec<Record>>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
@@ -47,32 +46,13 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     Ok(())
 }
 
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    // Earlier capsules have already been removed; never search an opaque body.
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.starts_with(TAG) {
-        return Ok(Decoded {
-            records: None,
-            legacy_tail: Cow::Borrowed(bytes),
-        });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
-    if version != VERSION || length % ROW_SIZE != 0 {
+pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records.get(TAG) else {
+        return Ok(Decoded { records: None });
+    };
+    let payload = record.payload();
+    if record.version() != VERSION || payload.len() % ROW_SIZE != 0 {
         return Err(corrupted("invalid version or record length"));
-    }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated records"))?;
-    if suffix[end..].starts_with(TAG) {
-        return Err(corrupted("duplicate record block"));
     }
     let records = payload
         .chunks_exact(ROW_SIZE)
@@ -81,17 +61,14 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
             layer: row[4],
         })
         .collect();
-    let mut tail = bytes[..boundary].to_vec();
-    tail.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         records: Some(records),
-        legacy_tail: Cow::Owned(tail),
     })
 }
 
 pub(super) fn validate(
     records: Option<&[Record]>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<HashMap<ObjectId, u8>> {
     let mut layers = HashMap::new();
     let Some(records) = records else {

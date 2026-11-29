@@ -76,14 +76,21 @@ fn combat_particle_attachment_absent_historical_capsule_keeps_unattached_semanti
     let mut snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let (start, footer) = framing(&snapshot.lifecycle_tail).unwrap().unwrap();
-    snapshot.lifecycle_tail.drain(start..footer + 12);
+    let range = {
+        let footers = super::super::lifecycle_records::LifecycleFooters::parse(
+            &snapshot.lifecycle_tail,
+        )
+        .unwrap();
+        let footer = footers.get(super::MAGIC).expect("CPAT footer");
+        footer.start..footer.end
+    };
+    snapshot.lifecycle_tail.drain(range);
     assert!(decode_and_validate(&snapshot).unwrap().is_empty());
-    assert_eq!(
-        super::super::construction_completion_persist::suffix_start(&snapshot.lifecycle_tail)
-            .unwrap(),
-        super::super::construction_completion_persist::own_suffix_start(&snapshot.lifecycle_tail)
+    assert!(
+        super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
             .unwrap()
+            .get(b"CPAD")
+            .is_some()
     );
 }
 
@@ -93,7 +100,11 @@ fn combat_particle_attachment_rejects_malformed_keyed_descriptors_before_restore
     let baseline = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let (start, _) = framing(&baseline.lifecycle_tail).unwrap().unwrap();
+    let start = super::super::lifecycle_records::LifecycleFooters::parse(&baseline.lifecycle_tail)
+        .unwrap()
+        .get(super::MAGIC)
+        .expect("CPAT footer")
+        .start;
     // Host id, owner id, nonfinite offset, invalid optional lifetime, nonfinite rotation.
     for (offset, value) in [
         (4, u32::MAX),
@@ -124,7 +135,14 @@ fn combat_particle_attachment_rejects_duplicate_records_and_footer_corruption() 
     let baseline = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let (start, footer) = framing(&baseline.lifecycle_tail).unwrap().unwrap();
+    let (start, footer) = {
+        let footers = super::super::lifecycle_records::LifecycleFooters::parse(
+            &baseline.lifecycle_tail,
+        )
+        .unwrap();
+        let frame = footers.get(super::MAGIC).expect("CPAT footer");
+        (frame.start, frame.end - 12)
+    };
     let mut duplicate = copied_snapshot(&baseline);
     let record = duplicate.lifecycle_tail[start + 4..footer].to_vec();
     duplicate.lifecycle_tail.splice(footer..footer, record);

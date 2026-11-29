@@ -74,10 +74,11 @@ pub(super) fn append_to_lifecycle_tail(
 /// no original Garrison Team rows. The capsule belongs immediately before the
 /// APRO/CPAT/CPAD footer chain, after all lifecycle prefix records.
 pub(super) fn ensure_empty_capsule(bytes: &mut Vec<u8>) -> SaveLoadResult<()> {
-    if frame(bytes)?.is_some() {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    if footers.get(MAGIC).is_some() {
         return Ok(());
     }
-    let boundary = super::player_academy_persist::suffix_start(bytes)?;
+    let boundary = footers.start_at_or_after(b"APRO");
     let capsule = encode_capsule(&[])?;
     bytes.splice(boundary..boundary, capsule);
     Ok(())
@@ -101,11 +102,12 @@ fn encode_capsule(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult
 pub(super) fn rows_from_lifecycle_tail(
     bytes: &[u8],
 ) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
-    let Some((start, footer)) = frame(bytes)? else {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer) = footers.get(MAGIC) else {
         return Ok(Vec::new());
     };
     let rows: Vec<ObjectGarrisonOriginalTeamSnapshot> =
-        bincode_legacy::deserialize(&bytes[start..footer]).map_err(|_| invalid())?;
+        bincode_legacy::deserialize(footer.payload).map_err(|_| invalid())?;
     let mut objects = HashSet::new();
     for row in &rows {
         if row.object_id == ObjectId(0)
@@ -126,34 +128,9 @@ pub(super) fn rows_from_lifecycle_tail(
 }
 
 pub(super) fn has_lifecycle_capsule(bytes: &[u8]) -> SaveLoadResult<bool> {
-    Ok(frame(bytes)?.is_some())
-}
-
-pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    let prior_end = super::player_academy_persist::suffix_start(bytes)?;
-    let prefix = bytes.get(..prior_end).ok_or_else(invalid)?;
-    Ok(frame(bytes)?
-        .map(|(start, _)| start)
-        .unwrap_or(prefix.len()))
-}
-
-fn frame(bytes: &[u8]) -> SaveLoadResult<Option<(usize, usize)>> {
-    let end = super::player_academy_persist::suffix_start(bytes)?;
-    let prefix = bytes.get(..end).ok_or_else(invalid)?;
-    if !prefix.ends_with(MAGIC) {
-        return Ok(None);
-    }
-    if prefix.len() < 12 {
-        return Err(invalid());
-    }
-    let footer = prefix.len() - 12;
-    let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-    let length = u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    let start = footer.checked_sub(length).ok_or_else(invalid)?;
-    if version != VERSION || length == 0 || prefix[..start].ends_with(MAGIC) {
-        return Err(invalid());
-    }
-    Ok(Some((start, footer)))
+    Ok(super::lifecycle_records::LifecycleFooters::parse(bytes)?
+        .get(MAGIC)
+        .is_some())
 }
 
 pub(super) fn validate_snapshot_rows(

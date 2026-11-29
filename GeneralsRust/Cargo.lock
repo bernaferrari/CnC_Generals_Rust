@@ -3788,6 +3788,7 @@ dependencies = [
  "generals_game_domain",
  "generals_map",
  "generals_presentation",
+ "generals_save",
  "glam",
  "hex",
  "image",
@@ -3838,6 +3839,15 @@ dependencies = [
  "generals_game_domain",
  "glam",
  "serde",
+]
+
+[[package]]
+name = "generals_save"
+version = "0.1.0"
+dependencies = [
+ "bincode_legacy",
+ "serde",
+ "zstd",
 ]
 
 [[package]]

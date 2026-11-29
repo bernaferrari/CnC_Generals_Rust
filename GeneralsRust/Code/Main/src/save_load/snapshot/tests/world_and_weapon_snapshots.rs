@@ -337,14 +337,7 @@ fn object_snapshot_visibility_wins_over_legacy_status_bits_residual() {
     let visibility_mask = object_status_mask_from_names(&["STEALTHED", "DETECTED"]);
     let detected_mask = object_status_mask_from_names(&["DETECTED"]);
     for stale_visibility in [Some(0), Some(detected_mask), None] {
-        let prefix = super::super::combat_projectile_persist::historical_prefix_len(
-            &snapshot.lifecycle_tail,
-        )
-        .expect("lifecycle prefix");
-        let mut tail = super::super::lifecycle_tail::decode_lifecycle_tail(
-            &snapshot.lifecycle_tail,
-        )
-        .expect("decode lifecycle tail");
+        let mut tail = snapshot.lifecycle.clone();
         let envelope = tail
             .envelopes
             .iter_mut()
@@ -365,10 +358,7 @@ fn object_snapshot_visibility_wins_over_legacy_status_bits_residual() {
                 .module_states
                 .retain(|module| module.tag != "StatusBits");
         }
-        let mut encoded = super::super::lifecycle_tail::encode_lifecycle_tail(&tail);
-        // Preserve OXFR and every subsequent owner continuation unchanged.
-        encoded.extend_from_slice(&snapshot.lifecycle_tail[prefix..]);
-        snapshot.lifecycle_tail = encoded;
+        snapshot.lifecycle = tail;
 
         let mut receiving = GameLogic::new();
         receiving.templates = source.templates.clone();

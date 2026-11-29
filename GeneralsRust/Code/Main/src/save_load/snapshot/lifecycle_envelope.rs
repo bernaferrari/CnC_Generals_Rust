@@ -4,20 +4,21 @@
 //! the tagged block contract. The Rust envelope also stores the object ID and
 //! its deferred destruction state. An absent envelope has the legacy default.
 
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Current envelope schema version. `0` / absent bytes decode as default.
 pub const ENTITY_LIFECYCLE_ENVELOPE_VERSION: u8 = 1;
 
 /// One ordered module-tag + length-delimited payload (C++ xfer v9 block).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntityModuleState {
     pub tag: String,
     pub payload: Vec<u8>,
 }
 
 /// Versioned object lifecycle record.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntityLifecycleEnvelope {
     pub version: u8,
     pub entity_id: u32,

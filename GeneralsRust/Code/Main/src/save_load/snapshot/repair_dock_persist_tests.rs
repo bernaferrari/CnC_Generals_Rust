@@ -1,4 +1,9 @@
 use super::*;
+
+fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
+    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
+    decode(&records)
+}
 use crate::game_logic::{Team, ThingTemplate};
 use crate::save_load::snapshot::SnapshotBuilder;
 
@@ -189,8 +194,8 @@ fn repair_cache_absent_legacy_capsule_resets_previous_session_only() {
         .get_mut(&id)
         .unwrap()
         .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-    let empty = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
-    let decoded = decode(&empty).unwrap();
+    let empty = Vec::new();
+    let decoded = decode_bytes(&empty).unwrap();
     assert!(decoded.records.is_none());
     apply(decoded.records.as_deref(), &mut receiving);
     assert_eq!(receiving.objects[&id].repair_dock_last_id, None);
@@ -207,21 +212,21 @@ fn repair_cache_absent_legacy_capsule_resets_previous_session_only() {
 #[test]
 fn repair_cache_structural_decoder_rejects_truncation_version_and_duplicates() {
     let (world, _) = owner(1.0);
-    let prefix = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    let prefix = Vec::new();
     let mut bytes = prefix.clone();
     append(&mut bytes, &world).unwrap();
-    for end in prefix.len() + 1..bytes.len() {
+    for end in prefix.len() + 4..bytes.len() {
         assert!(
-            decode(&bytes[..end]).is_err(),
+            decode_bytes(&bytes[..end]).is_err(),
             "accepted truncated capsule at {end}"
         );
     }
     let mut version = bytes.clone();
     version[prefix.len() + 4..prefix.len() + 8].copy_from_slice(&2u32.to_le_bytes());
-    assert!(decode(&version).is_err());
+    assert!(decode_bytes(&version).is_err());
     let duplicate = bytes[prefix.len()..].to_vec();
     bytes.extend_from_slice(&duplicate);
-    assert!(decode(&bytes).is_err());
+    assert!(decode_bytes(&bytes).is_err());
 }
 
 #[test]

@@ -180,7 +180,7 @@ fn physical_retirement_detaches_runtime_leases_before_returning_object() {
 #[test]
 fn encoded_lifecycle_continuation_moves_same_birth_attachment_rights_without_touching_peer() {
     use crate::save_load::snapshot::{apply_lifecycle_tail_to_host, capture_lifecycle_tail};
-    use crate::save_load::snapshot::{decode_lifecycle_tail, encode_lifecycle_tail};
+    use crate::save_load::snapshot::LifecycleTail;
     let (mut owner, id) = world(Vec3::new(120.0, 0.0, 140.0));
     let (peer, peer_id) = world(Vec3::new(320.0, 0.0, 340.0));
     assert_eq!(id, peer_id);
@@ -194,7 +194,8 @@ fn encoded_lifecycle_continuation_moves_same_birth_attachment_rights_without_tou
         .visual_draw_identity_token
         .clone();
     let tail = capture_lifecycle_tail(&owner).unwrap();
-    let decoded = decode_lifecycle_tail(&encode_lifecycle_tail(&tail)).unwrap();
+    let decoded: LifecycleTail =
+        bincode_legacy::deserialize(&bincode_legacy::serialize(&tail).unwrap()).unwrap();
     // Duplicate envelopes retain the existing ordered last-value-wins policy.
     let mut duplicate = decoded.clone();
     duplicate.envelopes.extend(decoded.envelopes);

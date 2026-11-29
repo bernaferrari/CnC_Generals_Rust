@@ -4,7 +4,7 @@
 use super::WorldSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use crate::skirmish_config::saved_admission::SavedSkirmishAdmission;
-const TAG: &[u8; 4] = b"SINI";
+pub(super) const TAG: &[u8; 4] = b"SINI";
 const LIMIT: usize = 1024 * 1024;
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) enum InitialAdmissionRecord {
@@ -27,23 +27,16 @@ fn invalid(message: impl Into<String>) -> SaveLoadError {
     SaveLoadError::Corrupted(message.into())
 }
 
-pub(super) fn split(bytes: &[u8]) -> SaveLoadResult<(&[u8], Option<InitialAdmissionRecord>)> {
-    if !bytes.ends_with(TAG) {
-        return Ok((bytes, None));
-    }
-    let footer = bytes
-        .len()
-        .checked_sub(8)
-        .ok_or_else(|| invalid("truncated initial Skirmish admission footer"))?;
-    let size = u32::from_le_bytes(bytes[footer..footer + 4].try_into().unwrap()) as usize;
-    if size > LIMIT * 2 || size % 2 != 0 {
-        return Err(invalid("invalid initial Skirmish admission length"));
-    }
-    let start = footer
-        .checked_sub(size)
-        .ok_or_else(|| invalid("truncated initial Skirmish admission"))?;
-    let mut decoded = Vec::with_capacity(size / 2);
-    for pair in bytes[start..footer].chunks_exact(2) {
+fn admission_record(world: &WorldSnapshot) -> SaveLoadResult<Option<InitialAdmissionRecord>> {
+    super::lifecycle_records::LifecycleFooters::parse(&world.lifecycle_tail)?
+        .get(TAG)
+        .map(|footer| decode_admission(footer.payload))
+        .transpose()
+}
+
+pub(super) fn decode_admission(payload: &[u8]) -> SaveLoadResult<InitialAdmissionRecord> {
+    let mut decoded = Vec::with_capacity(payload.len() / 2);
+    for pair in payload.chunks_exact(2) {
         let digit = |n| match n {
             b'0'..=b'9' => Ok(n - b'0'),
             b'a'..=b'f' => Ok(n - b'a' + 10),
@@ -66,11 +59,11 @@ pub(super) fn split(bytes: &[u8]) -> SaveLoadResult<(&[u8], Option<InitialAdmiss
         )));
     }
     admission.validate()?;
-    Ok((&bytes[..start], Some(admission)))
+    Ok(admission)
 }
 
 pub(crate) fn read(world: &WorldSnapshot) -> SaveLoadResult<Option<Box<SavedSkirmishAdmission>>> {
-    Ok(match split(&world.lifecycle_tail)?.1 {
+    Ok(match admission_record(world)? {
         Some(InitialAdmissionRecord::Native(value)) => Some(Box::new(value)),
         _ => None,
     })
@@ -88,7 +81,7 @@ pub(crate) fn read_for_restore_with_settings(
     definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,
     multiplayer: Option<&game_engine::common::ini::ini_multiplayer::MultiplayerSettings>,
 ) -> SaveLoadResult<Option<Box<SavedSkirmishAdmission>>> {
-    match split(&world.lifecycle_tail)?.1 {
+    match admission_record(world)? {
         Some(InitialAdmissionRecord::Native(value)) => Ok(Some(Box::new(value))),
         Some(InitialAdmissionRecord::Original(source)) => {
             let admission = match definitions {
@@ -112,7 +105,7 @@ pub(crate) fn read_for_restore_with_settings(
 pub(crate) fn source(
     world: &WorldSnapshot,
 ) -> SaveLoadResult<Option<game_engine::common::system::skirmish_game_info::SkirmishGameInfo>> {
-    Ok(match split(&world.lifecycle_tail)?.1 {
+    Ok(match admission_record(world)? {
         Some(InitialAdmissionRecord::Native(value)) => value.source,
         Some(InitialAdmissionRecord::Original(value)) => Some(value),
         None => None,
@@ -140,8 +133,9 @@ pub(super) fn append_record(
     if encoded.len() > LIMIT {
         return Err(invalid("initial Skirmish admission exceeds 1 MiB"));
     }
-    let (prefix, _) = split(bytes)?;
-    let mut next = prefix.to_vec();
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let prefix_len = footers.start_at_or_after(TAG);
+    let mut next = bytes[..prefix_len].to_vec();
     const HEX: &[u8; 16] = b"0123456789abcdef";
     for byte in &encoded {
         next.push(HEX[(byte >> 4) as usize]);
@@ -164,14 +158,15 @@ mod tests {
             b"01000000\xff\xff\xff\xffSINI".to_vec(),
             b"z002000000SINI".to_vec(),
         ] {
-            assert!(split(&bytes).is_err());
+            assert!(super::super::lifecycle_records::LifecycleFooters::parse(&bytes).is_err());
         }
         let mut world = crate::game_logic::GameLogic::new();
         let source = game_engine::common::system::skirmish_game_info::SkirmishGameInfo::default();
         let mut bytes = original.clone();
         append_original(&mut bytes, source.clone()).unwrap();
-        let (prefix, record) = split(&bytes).unwrap();
-        assert_eq!(prefix, &original);
+        let footers = super::super::lifecycle_records::LifecycleFooters::parse(&bytes).unwrap();
+        let record = footers.get(TAG).map(|f| decode_admission(f.payload)).transpose().unwrap();
+        assert_eq!(footers.start_at_or_after(TAG), original.len());
         assert!(matches!(record,Some(InitialAdmissionRecord::Original(value)) if value==source));
         let mut bad = source;
         bad.map_name = "x".repeat(256);

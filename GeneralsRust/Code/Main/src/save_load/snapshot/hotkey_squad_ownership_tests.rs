@@ -2,27 +2,27 @@ use super::*;
 
 fn owned(ids: &[u32]) -> ControlGroupSave {
     ControlGroupSave {
-        players: HashMap::from([(0, HashMap::from([(3, ids.to_vec())]))]),
+        players: BTreeMap::from([(0, BTreeMap::from([(3, ids.to_vec())]))]),
     }
 }
 
 #[test]
 fn owned_control_groups_interleaved_candidates_never_share_values() {
-    let mut a = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    let mut a = Vec::new();
     let mut b = a.clone();
     write_control_groups(&mut a, &owned(&[42, 43])).unwrap();
     write_control_groups(&mut b, &owned(&[42, 99])).unwrap();
     assert_eq!(read_control_groups(&a).unwrap().unwrap()[&0][&3], [42, 43]);
     assert_eq!(read_control_groups(&b).unwrap().unwrap()[&0][&3], [42, 99]);
-    let pristine = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    let pristine = Vec::new();
     assert!(read_control_groups(&pristine).unwrap().is_none());
 }
 
 #[test]
 fn detached_squad_capsule_round_trips_every_player_and_explicit_empty_owner() {
-    let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    let mut bytes = Vec::new();
     let owned = ControlGroupSave {
-        players: HashMap::from([(0, HashMap::from([(3, vec![42, 43])])), (1, HashMap::new())]),
+        players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])])), (1, BTreeMap::new())]),
     };
     write_control_groups(&mut bytes, &owned).unwrap();
     let parsed = read_control_groups(&bytes).unwrap().unwrap();
@@ -38,7 +38,7 @@ fn owned_control_groups_empty_replaces_all_old_slots_and_keeps_later_extensions(
     write_control_groups(
         &mut bytes,
         &ControlGroupSave {
-            players: HashMap::from([(0, HashMap::new())]),
+            players: BTreeMap::from([(0, BTreeMap::new())]),
         },
     )
     .unwrap();
@@ -78,9 +78,11 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
             .unwrap()
             .is_none()
     );
-    let prefix = super::super::player_team_chunks::lifecycle_prefix(&snapshot.lifecycle_tail)
-        .unwrap()
-        .len();
+    let prefix = super::super::lifecycle_records::LifecycleFooters::parse(
+        &snapshot.lifecycle_tail,
+    )
+    .unwrap()
+    .start_at_or_after(b"PTSC");
     let terminal = snapshot.lifecycle_tail[prefix..].to_vec();
     write_control_groups(&mut snapshot.lifecycle_tail, &owned(&[42, 9001, 42])).unwrap();
     assert!(snapshot.lifecycle_tail.ends_with(&terminal));
@@ -108,7 +110,7 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
 
 #[test]
 fn control_groups_traverse_legacy_records_without_scanning_their_payloads() {
-    let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    let mut bytes = Vec::new();
     // An opaque module payload may contain even a completely valid HSQD frame.
     let mut decoy = Vec::new();
     write_control_groups(&mut decoy, &owned(&[123])).unwrap();
@@ -132,7 +134,7 @@ fn control_groups_traverse_legacy_records_without_scanning_their_payloads() {
 #[test]
 fn control_groups_keep_supported_spcd_v1_and_v2_timer_names_opaque() {
     for version in [1u32, 2] {
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(b"SPCD");
         bytes.extend_from_slice(&version.to_le_bytes());
         bytes.extend_from_slice(&1u32.to_le_bytes()); // player table

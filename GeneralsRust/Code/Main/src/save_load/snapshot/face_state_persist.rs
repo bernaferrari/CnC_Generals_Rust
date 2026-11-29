@@ -20,7 +20,7 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const FACE_VERSION: u8 = 1;
 const FACE_STATE_KEY: &str = "AIFaceState";
@@ -100,7 +100,7 @@ pub(super) fn capture(object: &Object) -> SaveLoadResult<Option<AIUpdateModuleSn
         .map_err(|error| corrupted(format!("Could not encode Face continuation: {error}")))?;
     Ok(Some(AIUpdateModuleSnapshot {
         current_state: module_state.to_owned(),
-        state_machine_data: HashMap::from([(FACE_STATE_KEY.to_owned(), encoded)]),
+        state_machine_data: BTreeMap::from([(FACE_STATE_KEY.to_owned(), encoded)]),
         target_object: object.target,
         current_task: None,
         task_queue: Vec::new(),
@@ -355,7 +355,7 @@ mod tests {
         assert!(capture(&object).unwrap().is_none());
         let snapshot = AIUpdateModuleSnapshot {
             current_state: "AI_PANIC".to_owned(),
-            state_machine_data: HashMap::new(),
+            state_machine_data: BTreeMap::new(),
             target_object: Some(ObjectId(23)),
             current_task: None,
             task_queue: Vec::new(),

@@ -5,7 +5,7 @@ use crate::game_logic::*;
 use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 // ---------------------------------------------------------------------------
@@ -62,6 +62,39 @@ pub(super) fn xfer_hashmap_default<K, V>(
 ) -> SaveLoadResult<()>
 where
     K: Clone + std::hash::Hash + Eq + XferData,
+    V: Clone + XferData,
+{
+    let mut len = data.len() as u32;
+    xfer.xfer_u32(&mut len)?;
+    if xfer.get_mode() == XferMode::Load {
+        data.clear();
+        for _ in 0..len {
+            let mut k = key_default.clone();
+            let mut v = val_default.clone();
+            k.xfer(xfer)?;
+            v.xfer(xfer)?;
+            data.insert(k, v);
+        }
+    } else {
+        for (k, v) in data.iter_mut() {
+            let mut kc = k.clone();
+            kc.xfer(xfer)?;
+            v.xfer(xfer)?;
+        }
+    }
+    Ok(())
+}
+
+/// `BTreeMap` twin of `xfer_hashmap_default`: saved maps are ordered so the
+/// positional mirror iterates deterministically too.
+pub(super) fn xfer_btreemap_default<K, V>(
+    xfer: &mut dyn Xfer,
+    data: &mut std::collections::BTreeMap<K, V>,
+    key_default: K,
+    val_default: V,
+) -> SaveLoadResult<()>
+where
+    K: Clone + Ord + XferData,
     V: Clone + XferData,
 {
     let mut len = data.len() as u32;
@@ -250,7 +283,7 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
         weapons: Vec::new(),
         contained_objects: Vec::new(),
         container_object: None,
-        modules: HashMap::new(),
+        modules: BTreeMap::new(),
         object_type: ObjectTypeSnapshot::Unit(UnitSnapshot {
             unit_type: String::new(),
             formation_position: None,
@@ -293,7 +326,7 @@ pub(super) fn default_player_snapshot() -> PlayerSnapshot {
             unlocked_units: Vec::new(),
             unlocked_buildings: Vec::new(),
             unlocked_upgrades: Vec::new(),
-            research_progress: HashMap::new(),
+            research_progress: BTreeMap::new(),
         },
         upgrades: Vec::new(),
         build_queue: Vec::new(),
@@ -316,7 +349,7 @@ pub(super) fn default_ai_strategic_state() -> AIStrategicStateSnapshot {
         current_phase: String::new(),
         objectives: Vec::new(),
         threat_assessment: ThreatAssessmentSnapshot {
-            enemy_strengths: HashMap::new(),
+            enemy_strengths: BTreeMap::new(),
             vulnerable_areas: Vec::new(),
             threat_level: 0.0,
         },

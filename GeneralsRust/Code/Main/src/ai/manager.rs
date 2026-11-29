@@ -308,7 +308,7 @@ impl AIManager {
                         current_phase: Self::build_phase_name(ai.build_phase).to_string(),
                         objectives: Vec::new(),
                         threat_assessment: crate::save_load::ThreatAssessmentSnapshot {
-                            enemy_strengths: HashMap::new(),
+                            enemy_strengths: BTreeMap::new(),
                             vulnerable_areas: Vec::new(),
                             threat_level: 0.0,
                         },

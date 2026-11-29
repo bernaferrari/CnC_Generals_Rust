@@ -1,11 +1,11 @@
 //! Original disabled-mask state absent from the positional host status.
+use super::lifecycle_records::LifecycleRecords;
 use super::ObjectSnapshot;
 use crate::game_logic::object::ScriptDisable;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 const TAG: &[u8; 4] = b"ODIS";
 const VERSION_WITH_SCRIPT_STATUS: u32 = 2;
 const VERSION_WITH_HELD_DEADLINES: u32 = 3;
@@ -62,12 +62,11 @@ struct RecordPayloadWithScriptDisables {
     script_disables: Vec<ScriptDisableRecord>,
 }
 
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub records: Option<Vec<Record>>,
     pub held_deadlines: Vec<HeldDeadline>,
     pub inactive_underpowered: Vec<u32>,
     pub script_disables: Vec<ScriptDisableRecord>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
     use game_engine::common::game_common::{FOREVER, NEVER};
@@ -156,27 +155,17 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     bytes.extend_from_slice(&payload);
     Ok(())
 }
-/// BDKD and CPRJ have already been removed. Never scan arbitrary payload bytes.
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.is_empty() && suffix.len() < TAG.len() && TAG.starts_with(suffix) {
-        return Err(corrupted("truncated tag"));
-    }
-    if !suffix.starts_with(TAG) {
+/// The tagged-record index owns framing. Never scan arbitrary payload bytes.
+pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records_index.get(TAG) else {
         return Ok(Decoded {
             records: None,
             held_deadlines: Vec::new(),
             inactive_underpowered: Vec::new(),
             script_disables: Vec::new(),
-            legacy_tail: Cow::Borrowed(bytes),
         });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
+    };
+    let version = record.version();
     if !matches!(
         version,
         1 | VERSION_WITH_SCRIPT_STATUS | VERSION_WITH_HELD_DEADLINES
@@ -184,12 +173,7 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
     ) {
         return Err(corrupted("unknown version"));
     }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated records"))?;
+    let payload = record.payload();
     let payload_length = payload.len();
     let (records, held_deadlines, inactive_underpowered, script_disables, consumed) = match version {
         1 => {
@@ -254,24 +238,21 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
     {
         return Err(corrupted("missing script status"));
     }
-    if consumed != payload_length || suffix[end..].starts_with(TAG) {
+    if consumed != payload_length {
         return Err(corrupted("trailing or duplicate records"));
     }
-    let mut tail = bytes[..boundary].to_vec();
-    tail.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         records: Some(records),
         held_deadlines,
         inactive_underpowered,
         script_disables,
-        legacy_tail: Cow::Owned(tail),
     })
 }
 
 pub(super) fn validate(
     records: Option<&[Record]>,
     held_deadlines: &[HeldDeadline],
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let Some(records) = records else {
         return Ok(());
@@ -310,7 +291,7 @@ pub(super) fn apply_held_deadlines(held_deadlines: &[HeldDeadline], world: &mut 
 
 pub(super) fn validate_inactive_underpowered_deadlines(
     ids: &[u32],
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let mut seen = HashSet::new();
     for &id in ids {
@@ -336,7 +317,7 @@ pub(super) fn apply_inactive_underpowered_deadlines(ids: &[u32], world: &mut Gam
 
 pub(super) fn validate_script_disables(
     records: &[ScriptDisableRecord],
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let mut seen = HashSet::new();
     for record in records {

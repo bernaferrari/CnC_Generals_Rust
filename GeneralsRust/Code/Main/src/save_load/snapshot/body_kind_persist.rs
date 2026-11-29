@@ -1,13 +1,13 @@
 //! Saved module identity is immutable reconstruction input, not another Body.
 //! The frame follows CPRJ at the structural lifecycle boundary. Old positional
 //! Object/Thing records and world versions remain unchanged.
+use super::lifecycle_records::LifecycleRecords;
 use super::ObjectSnapshot;
 use crate::game_logic::thing::BodyKind;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const TAG: &[u8; 4] = b"BDKD";
 const VERSION: u32 = 1;
@@ -19,9 +19,8 @@ pub(super) struct Record {
     kind: u8,
 }
 
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub records: Option<Vec<Record>>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
@@ -49,50 +48,29 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     Ok(())
 }
 
-/// Called after CPRJ was removed. Never search for a tag inside user strings or
-/// positional payloads; only the known structural boundary can contain BDKD.
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.is_empty() && suffix.len() < TAG.len() && TAG.starts_with(suffix) {
-        return Err(corrupted("truncated body-kind tag"));
-    }
-    if !suffix.starts_with(TAG) {
-        return Ok(Decoded {
-            records: None,
-            legacy_tail: Cow::Borrowed(bytes),
-        });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated body-kind header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
-    if version != VERSION {
+/// The tagged-record index owns framing; never search for a tag inside user
+/// strings or positional payloads — only the indexed record can be BDKD.
+pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records.get(TAG) else {
+        return Ok(Decoded { records: None });
+    };
+    if record.version() != VERSION {
         return Err(corrupted("unknown body-kind version"));
     }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("body-kind length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated body-kind records"))?;
+    let payload = record.payload();
     let (records, consumed) =
         bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if consumed != payload.len() || suffix[end..].starts_with(TAG) {
+    if consumed != payload.len() {
         return Err(corrupted("trailing or duplicate body-kind record"));
     }
-    let mut legacy = bytes[..boundary].to_vec();
-    legacy.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         records: Some(records),
-        legacy_tail: Cow::Owned(legacy),
     })
 }
 
 pub(super) fn validate(
     records: Option<&[Record]>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
     world: &GameLogic,
 ) -> SaveLoadResult<HashMap<ObjectId, BodyKind>> {
     let Some(records) = records else {
@@ -153,22 +131,29 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 mod tests {
     use super::*;
 
+    fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
+        let records = LifecycleRecords::parse(bytes)?;
+        decode(&records)
+    }
+
     #[test]
     fn body_kind_frame_rejects_unknown_version_duplicate_and_truncation() {
         let source = GameLogic::new();
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         let boundary = bytes.len();
         append(&mut bytes, &source).unwrap();
-        assert_eq!(decode(&bytes).unwrap().records.unwrap().len(), 0);
-        for length in boundary + 1..bytes.len() {
-            assert!(decode(&bytes[..length]).is_err(), "truncation {length}");
+        assert_eq!(decode_bytes(&bytes).unwrap().records.unwrap().len(), 0);
+        // A complete tag with any truncation is corruption; a partial tag
+        // simply means the record was never written.
+        for length in boundary + 4..bytes.len() {
+            assert!(decode_bytes(&bytes[..length]).is_err(), "truncation {length}");
         }
         let mut unknown = bytes.clone();
         unknown[boundary + 4..boundary + 8].copy_from_slice(&2u32.to_le_bytes());
-        assert!(decode(&unknown).is_err());
+        assert!(decode_bytes(&unknown).is_err());
         let mut duplicate = bytes.clone();
         duplicate.extend_from_slice(&bytes[boundary..]);
-        assert!(decode(&duplicate).is_err());
+        assert!(decode_bytes(&duplicate).is_err());
     }
 
     #[test]

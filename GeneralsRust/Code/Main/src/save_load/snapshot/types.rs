@@ -1,5 +1,7 @@
 //! Core snapshot trait, world snapshot, and shared utility types.
 
+use super::camera_continuation::CameraContinuationSnapshot;
+use super::lifecycle_tail::LifecycleTail;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,
@@ -13,7 +15,7 @@ use crate::save_load::{SaveLoadResult, Xfer, XferData};
 use gamelogic::system::shroud_manager::ShroudSnapshot;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::SystemTime;
 
 /// World body schema 23 remains unchanged. Versions 24–27 advertise required
@@ -58,8 +60,11 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version56 requires the receiving Object for all authored DumbProjectile flights.
 /// Version57 preserves the active player-upgrade armor flag in WSFL.
 /// Version58 persists ordered drawable sub-object overrides.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 58;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 58;
+/// Version59 made the structural lifecycle prefix a typed serde field
+/// (`lifecycle`); Version60 lifts the CAMC camera continuation to a typed
+/// field, so `lifecycle_tail` shrinks to [records][footers].
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 60;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 60;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -182,7 +187,9 @@ pub struct WorldSnapshot {
     pub random_seed: u64,
 
     // Game objects and state
-    pub objects: HashMap<ObjectId, ObjectSnapshot>,
+    /// Ordered by `ObjectId`: the archive must encode deterministically and
+    /// restore iterates this map, so it cannot be a randomized `HashMap`.
+    pub objects: BTreeMap<ObjectId, ObjectSnapshot>,
     pub players: Vec<PlayerSnapshot>,
     pub teams: Vec<TeamSnapshot>,
     pub terrain: TerrainSnapshot,
@@ -235,7 +242,20 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub shroud: ShroudSnapshot,
 
-    /// v9 Entity lifecycle envelope + contain/producer fixup side block.
+    /// v9 Entity lifecycle envelopes + contain/producer links + SpawnBehavior
+    /// rosters. Typed serde since schema 59; before that it was the leading
+    /// hand-rolled positional section of `lifecycle_tail`.
+    #[serde(default)]
+    pub lifecycle: LifecycleTail,
+
+    /// v60 camera continuation (was the CAMC positional record heading
+    /// `lifecycle_tail`). None models a legacy save without a CAMC record.
+    #[serde(default)]
+    pub camera_continuation: Option<CameraContinuationSnapshot>,
+
+    /// Lifecycle capsule minus the typed prefix: `[tagged records]
+    /// [footer onion]` — see `lifecycle_records` for record indexing and each
+    /// `*_persist` module for record/footer ownership.
     #[serde(default)]
     pub lifecycle_tail: Vec<u8>,
 
@@ -634,7 +654,7 @@ impl Default for WorldSnapshot {
             timestamp: SystemTime::now(),
             frame_number: 0,
             random_seed: 0,
-            objects: HashMap::new(),
+            objects: BTreeMap::new(),
             players: Vec::new(),
             teams: Vec::new(),
             terrain: TerrainSnapshot::default(),
@@ -652,6 +672,8 @@ impl Default for WorldSnapshot {
             client_drawables: ClientDrawableWorldSnapshot::default(),
             player_template_bindings: Vec::new(),
             shroud: ShroudSnapshot::default(),
+            lifecycle: LifecycleTail::default(),
+            camera_continuation: None,
             // Metadata suffixes follow the lifecycle record, including when
             // that record contains no objects or links.
             lifecycle_tail: {
@@ -721,8 +743,9 @@ impl Default for WorldSnapshot {
     }
 }
 
-/// Serializable Vec3 wrapper that can be used as HashMap key
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Serializable Vec3 wrapper that can be used as a saved-map key. `Ord` is
+/// field order and exists so saved maps key deterministically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SerializableVec3 {
     pub x: i32, // Use integer representation for hashing
     pub y: i32,

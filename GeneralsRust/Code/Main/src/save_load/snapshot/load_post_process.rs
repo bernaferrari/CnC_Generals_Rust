@@ -200,6 +200,10 @@ impl Snapshot for WorldSnapshot {
         xfer.xfer_marker_label("Shroud")?;
         self.shroud.xfer(xfer)?;
 
+        xfer.xfer_marker_label("Lifecycle")?;
+        xfer_serde_blob(xfer, &mut self.lifecycle)?;
+        xfer.xfer_marker_label("CameraContinuation")?;
+        xfer_serde_blob(xfer, &mut self.camera_continuation)?;
         xfer.xfer_marker_label("LifecycleTail")?;
         super::xfer_helpers::xfer_vec_u8(xfer, &mut self.lifecycle_tail)?;
 

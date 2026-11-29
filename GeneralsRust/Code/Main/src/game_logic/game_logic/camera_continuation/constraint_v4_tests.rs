@@ -147,25 +147,9 @@ fn snapshot_builder_legacy_overflow_preflight_keeps_entire_persisted_owner_and_p
     let mut old = MAGIC.to_vec();
     old.extend_from_slice(&4u32.to_le_bytes());
     old.extend(codec().serialize(&current.base).unwrap());
-    // Independent historical CAMC fixture framing, preserving all other real capsules.
-    let mut payload = Vec::new();
-    payload.extend_from_slice(&(old.len() as u32).to_le_bytes());
-    payload.extend(old);
-    payload.extend_from_slice(&0u32.to_le_bytes());
-    let mut record = b"CAMC".to_vec();
-    record.extend_from_slice(&1u32.to_le_bytes());
-    record.extend_from_slice(&((payload.len() * 2) as u32).to_le_bytes());
-    for value in payload {
-        record.extend(format!("{value:02x}").as_bytes());
-    }
-    let at = incoming
-        .lifecycle_tail
-        .windows(4)
-        .position(|word| word == b"CAMC")
-        .unwrap();
-    let len =
-        u32::from_le_bytes(incoming.lifecycle_tail[at + 8..at + 12].try_into().unwrap()) as usize;
-    incoming.lifecycle_tail.splice(at..at + 12 + len, record);
+    // The legacy payload shape now crosses the wire in the typed
+    // camera_continuation field rather than a hex-framed CAMC record.
+    incoming.camera_continuation.as_mut().unwrap().logic = old;
     let mut before = builder.create_world_snapshot(&receiver).unwrap();
     let mut peer_before = builder.create_world_snapshot(&peer).unwrap();
     assert!(
@@ -185,7 +169,7 @@ fn snapshot_builder_legacy_overflow_preflight_keeps_entire_persisted_owner_and_p
         (&mut before, &mut after),
         (&mut peer_before, &mut peer_after),
     ] {
-        let timer_bits = |timers: &std::collections::HashMap<String, f32>| {
+        let timer_bits = |timers: &std::collections::BTreeMap<String, f32>| {
             timers
                 .iter()
                 .map(|(key, value)| (key.clone(), value.to_bits()))

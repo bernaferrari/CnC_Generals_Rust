@@ -19,7 +19,7 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const GUARD_VERSION: u8 = 1;
 const GUARD_KEY: &str = "AIGuardState";
@@ -117,7 +117,7 @@ pub(super) fn capture(object: &Object) -> SaveLoadResult<Option<AIUpdateModuleSn
         .map_err(|error| corrupted(format!("Could not encode Guard continuation: {error}")))?;
     Ok(Some(AIUpdateModuleSnapshot {
         current_state: mode.into(),
-        state_machine_data: HashMap::from([(GUARD_KEY.into(), encoded)]),
+        state_machine_data: BTreeMap::from([(GUARD_KEY.into(), encoded)]),
         target_object: None,
         current_task: None,
         task_queue: Vec::new(),

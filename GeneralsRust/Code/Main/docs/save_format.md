@@ -1,0 +1,115 @@
+# GeneralsRust save format
+
+This document is the schema-versioning and migration contract for
+`generals-save` — the versioned serde snapshot format that replaces the
+bespoke positional `Xfer` save stack. It is the reference a reader or writer
+of `.sav` bytes needs before touching `Code/Main/src/save_load/**` or
+`Code/GameEngine/Save`.
+
+## Layers and their versions
+
+Four version numbers exist; they are independent and must not be conflated.
+
+| Layer | Owner | Field | Current |
+| --- | --- | --- | --- |
+| Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 60 |
+| Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
+
+Rules:
+
+- **Envelope**: `[SAVE_MAGIC][u64 LE decompressed size][zstd frame]`.
+  `zstd::bulk` level 3 over a `bincode_legacy` (bincode 1 fixed-int LE layout)
+  serialization. If the framing itself ever changes, change `SAVE_MAGIC`; old
+  readers then reject with `InvalidFormat` instead of mis-parsing.
+- **Archive schema**: bump `VERSIONED_SAVE_ARCHIVE_VERSION` when
+  `SaveArchive`'s field set changes. Mismatched version → `VersionMismatch`.
+- **World schema**: bump `WORLD_SNAPSHOT_BINCODE_VERSION` /
+  `WORLD_SNAPSHOT_DIRECT_XFER_VERSION` when `WorldSnapshot` fields change in a
+  way older readers cannot interpret. `validate_direct_world_snapshot_version`
+  gates decode.
+- **Module capsules**: inside `WorldSnapshot.lifecycle_tail`, every record is
+  `[tag4][u32 version][u32 len][bincode payload]` (prefix zone) or
+  `[payload][u32 version][u32 len][tag4]` (footer zone). Each capsule's
+  version is owned by its module; readers reject unknown versions before
+  touching the payload.
+
+## Determinism contract
+
+`generals_save::encode` is byte-for-byte deterministic **iff** the serialized
+value is. For save → byte-identical-save, every map serialized into an
+archive must iterate in a deterministic order:
+
+- Use `BTreeMap` (or a sorted `Vec`) for anything persisted. `HashMap`
+  iteration order is randomized per process and must never reach the wire.
+- `WorldSnapshot.objects` must be ordered by `ObjectId`.
+- Runtime restore order must follow the same ordering — restore iterates the
+  map, so unordered iteration is not just a wire-format issue.
+
+## Explicit IDs
+
+Entity identity is positional-free: objects key by `ObjectId`, module
+continuations by explicit four-byte tags, footer chains by their own magic.
+When converting a positional capsule, keep the tag constants — they are the
+stable IDs external fixtures and docs refer to.
+
+## Error model
+
+`generals_save::SaveError` distinguishes `InvalidFormat` (not this file
+family), `Corrupted` (authenticated but malformed: size lies, cap exceeded,
+trailing bytes), `Compression`, and `Serialization`. `Main::SaveLoadError`
+maps these 1:1 onto its existing variants. Decode never panics on crafted
+input: the 512 MiB cap is enforced before decompression allocation, and
+bincode must consume the payload exactly.
+
+## Migration policy
+
+- Retail C++ `.sav` binary compatibility is intentionally broken (Phase 2
+  authorization); the named-chunk `CHUNK_*` container is rejected with
+  `InvalidFormat` at the info-scan boundary.
+- GeneralsRust v6 archives keep decoding while `VERSIONED_SAVE_ARCHIVE_VERSION`
+  stays 6; bumping it is a deliberate break that must be recorded here and in
+  the bead tracker.
+- `#[serde(default)]` fields on `WorldSnapshot` are the in-schema
+  compatibility mechanism: they let older v6 bodies decode while new fields
+  still reach the wire. A field that older readers could not safely ignore
+  requires a `WORLD_SNAPSHOT_BINCODE_VERSION` bump instead.
+- `#[serde(skip)]` fields (`w3d_ghost_archive`, `particle_system_archive`,
+  `garrison_original_team_instances`) are archive-owned companions moved into
+  the snapshot at decode time; they are not part of the world body schema.
+
+## lifecycle_tail migration
+
+`WorldSnapshot.lifecycle_tail` is the last positional capsule container.
+Two former regions are already promoted to typed `WorldSnapshot` fields:
+
+- `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
+  entity envelopes, contain/producer links, spawn rosters.
+- `WorldSnapshot.camera_continuation: Option<CameraContinuationSnapshot>`
+  (v60) — the CAMC hex-framed camera record (`logic` + `native` byte
+  payloads owned by their respective continuation codecs).
+
+The remaining blob layout, in write order:
+
+```text
+[prefix records: tag4 + u32 ver + u32 len + bincode payload]   (~50 tags)
+[NMLF?]  (legacy/test only)
+[AIQF wrapping AITQ][A10F][BDRL][GOTS][ACAD][CPAT][CPAD][SLSR]  (footers)
+[PTSC]   (players/team chunks, hex-encoded)
+[SINI]   (initial skirmish admission, hex-encoded)
+```
+
+Footer frames are `payload + u32 ver + u32 len + MAGIC` (SINI/PTSC use a
+versionless `u32 len + MAGIC` trailer). They are indexed once by
+`LifecycleFooters::parse`, which peels the canonical tag sequence back from
+EOF applying each owner's validation rules, then walks the region
+back-to-front labeling every frame by tag; every footer reader looks its tag up in that
+index (the `suffix_start` delegation onion is gone — no module re-peels to
+position another). Prefix records are likewise indexed once by
+`LifecycleRecords::parse` (the former positional `legacy_tail` peel chain is
+gone — decoders no longer splice records out to position one another).
+Migration target:
+promote each region to typed serde fields (or tag-keyed record maps) module
+by module where behavior is proven, until `lifecycle_tail` is empty and the
+field is deleted.

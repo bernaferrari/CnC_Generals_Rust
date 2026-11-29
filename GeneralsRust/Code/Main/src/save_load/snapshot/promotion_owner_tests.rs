@@ -74,17 +74,8 @@ fn legacy_without_camera_record_restore_clears_receiving_transient_animations() 
         .unwrap();
     let builder = SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&source).unwrap();
-    // Remove only the optional framed CAMC record at its structural boundary.
-    // Preserve every following lifecycle record; never search arbitrary bytes.
-    let start =
-        super::combat_projectile_persist::historical_prefix_len(&saved.lifecycle_tail).unwrap();
-    assert_eq!(&saved.lifecycle_tail[start..start + 4], b"CAMC");
-    let length = u32::from_le_bytes(
-        saved.lifecycle_tail[start + 8..start + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    saved.lifecycle_tail.drain(start..start + 12 + length);
+    // A legacy save simply lacks the optional camera continuation field.
+    saved.camera_continuation = None;
     let encoded = bincode_legacy::serialize(&saved).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut receiving = promotion_catalog_world("ReceivingBodyCue");

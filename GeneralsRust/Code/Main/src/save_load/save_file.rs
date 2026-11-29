@@ -18,10 +18,12 @@ use decoded::{SaveArchiveRef, SaveMapArchive};
 /// Production saves are a single versioned serde archive compressed with zstd.
 /// The archive owns the world snapshot, campaign state, map admission payload,
 /// and client companions explicitly; decoding never publishes pieces of one
-/// candidate for another restore to take.
-pub(crate) const VERSIONED_SAVE_MAGIC: &[u8; 8] = b"GZHRSAV\0";
+/// candidate for another restore to take. The wire envelope (magic, size
+/// field, zstd+bincode-legacy codec) is owned by the `generals_save` crate;
+/// `VERSIONED_SAVE_ARCHIVE_VERSION` is the schema version decoded *inside*
+/// that envelope.
+pub(crate) const VERSIONED_SAVE_MAGIC: &[u8; 8] = generals_save::SAVE_MAGIC;
 pub(crate) const VERSIONED_SAVE_ARCHIVE_VERSION: u32 = 6;
-const MAX_VERSIONED_SAVE_BYTES: usize = 512 * 1024 * 1024;
 
 /// Stored game-mode integers written by `GameStateMap::xfer` v2
 /// (`GameLogic.h`, `GameStateMap.cpp:324-329`).
@@ -239,40 +241,11 @@ fn extract_archived_map(
 }
 
 fn encode_versioned_save_archive(archive: &SaveArchiveRef<'_>) -> SaveLoadResult<Vec<u8>> {
-    let plain = bincode_legacy::serialize(archive)
-        .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-    let compressed = zstd::bulk::compress(&plain, 3)
-        .map_err(|error| SaveLoadError::Compression(error.to_string()))?;
-    let mut out = Vec::with_capacity(compressed.len() + 16);
-    out.extend_from_slice(VERSIONED_SAVE_MAGIC);
-    out.extend_from_slice(&(plain.len() as u64).to_le_bytes());
-    out.extend_from_slice(&compressed);
-    Ok(out)
+    generals_save::encode(archive).map_err(SaveLoadError::from)
 }
 
 fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
-    if data.len() < 16 || &data[..8] != VERSIONED_SAVE_MAGIC {
-        return Err(SaveLoadError::InvalidFormat);
-    }
-    let plain_len = u64::from_le_bytes(data[8..16].try_into().expect("archive size field"));
-    let plain_len = usize::try_from(plain_len).map_err(|_| {
-        SaveLoadError::Corrupted("versioned save size does not fit this platform".into())
-    })?;
-    if plain_len > MAX_VERSIONED_SAVE_BYTES {
-        return Err(SaveLoadError::Corrupted(format!(
-            "versioned save is too large: {plain_len} bytes"
-        )));
-    }
-    let plain = zstd::bulk::decompress(&data[16..], plain_len)
-        .map_err(|error| SaveLoadError::Compression(error.to_string()))?;
-    if plain.len() != plain_len {
-        return Err(SaveLoadError::Corrupted(format!(
-            "versioned save size mismatch: expected {plain_len}, got {}",
-            plain.len()
-        )));
-    }
-    let mut archive: SaveArchive = bincode_legacy::deserialize(&plain)
-        .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+    let mut archive: SaveArchive = generals_save::decode(data).map_err(SaveLoadError::from)?;
     if archive.version != VERSIONED_SAVE_ARCHIVE_VERSION {
         return Err(SaveLoadError::VersionMismatch {
             expected: VERSIONED_SAVE_ARCHIVE_VERSION,
@@ -647,7 +620,7 @@ impl SaveFileManager {
         }
         if let Some(bytes) = state.camera_continuation.as_deref() {
             crate::save_load::snapshot::write_native_camera_continuation(
-                &mut world_snapshot.lifecycle_tail,
+                &mut world_snapshot,
                 bytes,
             )?;
         }

@@ -6,7 +6,7 @@ use generals_main::save_load::{
     XferData, XferLoad, XferSave,
 };
 use glam::Vec3;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
 
 fn world() -> GameLogic {
@@ -103,7 +103,7 @@ fn state_projection_accepts_long_values_and_rejects_oversized_framing() {
     let value = "state payload ".repeat(100);
     let mut saved = ModuleSnapshot::AIUpdate(AIUpdateModuleSnapshot {
         current_state: "Guard".into(),
-        state_machine_data: HashMap::from([("Guard".into(), value.clone())]),
+        state_machine_data: BTreeMap::from([("Guard".into(), value.clone())]),
         target_object: Some(ObjectId(19)),
         current_task: None,
         task_queue: vec![],

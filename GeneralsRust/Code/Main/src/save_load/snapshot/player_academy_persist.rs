@@ -22,46 +22,21 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, world: &GameLogic) {
     bytes.extend_from_slice(MAGIC);
 }
 
-/// Boundary for the preceding owner continuation. Only peel known outer
-/// footers; APRO bytes inside arbitrary payloads never select a capsule.
-pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    let end = super::construction_completion_persist::suffix_start(bytes)?;
-    let prefix = &bytes[..end];
-    if !prefix.ends_with(MAGIC) {
-        return Ok(end);
-    }
-    let invalid = || SaveLoadError::Corrupted("invalid APRO Academy framing".into());
-    let footer = end.checked_sub(12).ok_or_else(invalid)?;
-    let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-    let length = u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    let start = footer.checked_sub(length).ok_or_else(invalid)?;
-    if version != 1 || length < 4 || prefix[..start].ends_with(MAGIC) {
-        return Err(invalid());
-    }
-    Ok(start)
-}
-
 pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
-    let end = super::construction_completion_persist::suffix_start(bytes)?;
-    let bytes = &bytes[..end];
-    if !bytes.ends_with(MAGIC) {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer_frame) = footers.get(MAGIC) else {
         return Ok(());
-    }
+    };
     let invalid = || SaveLoadError::Corrupted("invalid APRO Academy continuation".into());
-    if bytes.len() < 16 {
+    if footer_frame.version != 1 {
         return Err(invalid());
     }
-    let footer = bytes.len() - 12;
-    let version = u32::from_le_bytes(bytes[footer..footer + 4].try_into().unwrap());
-    let length = u32::from_le_bytes(bytes[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    let start = footer.checked_sub(length).ok_or_else(invalid)?;
-    if version != 1 {
-        return Err(invalid());
-    }
-    let mut cursor = start;
+    let payload = footer_frame.payload;
+    let footer = payload.len();
+    let mut cursor = 0usize;
     let read_u32 = |cursor: &mut usize| -> SaveLoadResult<u32> {
         let end = cursor.checked_add(4).ok_or_else(invalid)?;
-        let raw = bytes
+        let raw = payload
             .get(*cursor..end)
             .filter(|_| end <= footer)
             .ok_or_else(invalid)?;
@@ -80,7 +55,7 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoa
             .checked_add(length)
             .filter(|end| *end <= footer)
             .ok_or_else(invalid)?;
-        let raw = &bytes[cursor..end];
+        let raw = &payload[cursor..end];
         if world.get_player(id).is_none() || states.iter().any(|(existing, _)| *existing == id) {
             return Err(invalid());
         }
@@ -133,7 +108,9 @@ mod tests {
                 .had_a_supply_center()
         );
         let expected = restored.get_player(0).unwrap().academy_stats.serialize();
-        let end = super::super::construction_completion_persist::suffix_start(&bytes).unwrap();
+        let end = super::super::lifecycle_records::LifecycleFooters::parse(&bytes)
+            .unwrap()
+            .start_at_or_after(b"CPAT");
         bytes[end - 12] = 7;
         assert!(apply_from_lifecycle_tail(&bytes, &mut restored).is_err());
         assert_eq!(

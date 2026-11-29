@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 /// Identity assigned during map admission. Overflow spans share a layer, and
 /// the reconstructed actor ID can differ from its ID in the save.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// `Ord` is declaration order so saved maps can key deterministically.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MapBridgeSource {
     Drawable(i32),
     Landmark(usize),
