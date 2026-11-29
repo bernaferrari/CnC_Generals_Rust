@@ -38,7 +38,7 @@ impl Snapshot for WorldSnapshot {
             // The legacy completion editor is byte-positional. Materialize the
             // typed records once at this legacy direct-Xfer boundary, run the
             // same validation/migration, then immediately repartition the
-            // bytes so schema 64 stores typed records/footers plus remaining
+            // bytes so schema 65 stores typed records/footers plus remaining
             // footer bytes.
             let mut lifecycle_bytes = self.lifecycle_records.to_legacy_bytes();
             lifecycle_bytes.extend_from_slice(&self.lifecycle_tail);
@@ -55,19 +55,21 @@ impl Snapshot for WorldSnapshot {
             lifecycle_bytes.drain(..prefix_len);
             self.lifecycle_records = records;
             self.lifecycle_tail = lifecycle_bytes;
-            if self.version < WORLD_SNAPSHOT_GARRISON_TEAM_VERSION {
-                super::garrison_team_identity_persist::ensure_empty_capsule(
-                    &mut self.lifecycle_tail,
-                )?;
-            } else if !super::garrison_team_identity_persist::has_lifecycle_capsule(
-                &self.lifecycle_tail,
-            )? {
+            // A detached legacy GOTS capsule is lifted once at this boundary;
+            // schema-65 writers emit the typed continuation instead.
+            super::lifecycle_footers::LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
+                &mut self.lifecycle_tail,
+                &mut self.lifecycle_footers,
+            )?;
+            if self.version >= WORLD_SNAPSHOT_GARRISON_TEAM_VERSION
+                && self.lifecycle_footers.garrison_team_identity.is_none()
+            {
                 return Err(SaveLoadError::Corrupted(
                     "version-36+ save is missing its framed original Garrison Team identity continuation"
                         .into(),
                 ));
             }
-            // Upgrade and GOTS frames precede APRO, particle, and CPAD footers.
+            // Upgrade and GOTS state precedes APRO, particle, and CPAD footers.
             self.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
         }
         self.version.xfer(xfer)?;

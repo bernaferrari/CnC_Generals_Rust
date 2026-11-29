@@ -176,7 +176,7 @@ pub use hotkey_squad_persist::{
 };
 pub use lifecycle_footers::{
     A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
-    LifecycleFooterSnapshots,
+    GarrisonTeamIdentityFooterSnapshot, LifecycleFooterSnapshots,
 };
 pub use lifecycle_records::{LifecycleRecordSnapshot, LifecycleRecordSnapshots};
 pub use lifecycle_tail::{

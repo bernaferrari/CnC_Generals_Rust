@@ -1794,17 +1794,12 @@ fn named_garrison_uses_entering_player_identity_not_display_name() {
 }
 
 fn replace_gots_rows(snapshot: &mut WorldSnapshot, rows: &[ObjectGarrisonOriginalTeamSnapshot]) {
-    let tail = &mut snapshot.lifecycle_tail;
-    let magic = tail
-        .windows(4)
-        .rposition(|window| window == b"GOTS")
-        .expect("GOTS capsule marker");
-    let old_len = u32::from_le_bytes(tail[magic - 4..magic].try_into().unwrap()) as usize;
-    let old_start = magic - 8 - old_len;
-    let payload = bincode_legacy::serialize(rows).expect("encode GOTS rows");
-    tail.splice(old_start..magic - 8, payload.iter().copied());
-    let new_magic = old_start + payload.len() + 8;
-    tail[new_magic - 4..new_magic].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+    snapshot
+        .lifecycle_footers
+        .garrison_team_identity
+        .as_mut()
+        .expect("typed GOTS continuation")
+        .payload = bincode_legacy::serialize(rows).expect("encode GOTS rows");
 }
 
 fn clone_bincode_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
@@ -1850,8 +1845,15 @@ fn legacy_garrison_versions_follow_direct_xfer_envelope_validation() {
 fn current_default_snapshot_roundtrips_and_restores() {
     let snapshot = WorldSnapshot::default();
     assert!(
-        snapshot.lifecycle_tail.windows(4).any(|tag| tag == b"GOTS"),
-        "a current default snapshot must contain its mandatory empty GOTS frame"
+        snapshot
+            .lifecycle_footers
+            .garrison_team_identity
+            .is_some(),
+        "a current default snapshot must contain its mandatory empty typed GOTS continuation"
+    );
+    assert!(
+        !snapshot.lifecycle_tail.windows(4).any(|tag| tag == b"GOTS"),
+        "schema 65 must not emit a positional GOTS frame"
     );
     let bincode_bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let bincode_decoded: WorldSnapshot = bincode_legacy::deserialize(&bincode_bytes).unwrap();
@@ -1874,6 +1876,12 @@ fn current_default_snapshot_roundtrips_and_restores() {
     assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
     assert!(
         direct_decoded
+            .lifecycle_footers
+            .garrison_team_identity
+            .is_some()
+    );
+    assert!(
+        !direct_decoded
             .lifecycle_tail
             .windows(4)
             .any(|tag| tag == b"GOTS")
@@ -2040,28 +2048,19 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
 
     let mut truncated = clone_bincode_snapshot(&snapshot);
     truncated.garrison_original_team_instances.clear();
-    let tail = &mut truncated.lifecycle_tail;
-    let magic = tail
-        .windows(4)
-        .rposition(|window| window == b"GOTS")
-        .expect("GOTS capsule marker");
-    let payload_len = u32::from_le_bytes(tail[magic - 4..magic].try_into().unwrap()) as usize;
-    let payload_start = magic - 8 - payload_len;
-    tail.remove(magic - 9);
-    assert!(payload_start < magic - 9);
+    truncated
+        .lifecycle_footers
+        .garrison_team_identity
+        .as_mut()
+        .expect("typed GOTS continuation")
+        .payload
+        .pop();
     assert_bad_gots_is_preflighted(&truncated, &map_a, "truncated GOTS payload");
 
     let mut erased = clone_bincode_snapshot(&snapshot);
     erased.garrison_original_team_instances.clear();
-    let tail = &mut erased.lifecycle_tail;
-    let magic = tail
-        .windows(4)
-        .rposition(|window| window == b"GOTS")
-        .expect("GOTS capsule marker");
-    let payload_len = u32::from_le_bytes(tail[magic - 4..magic].try_into().unwrap()) as usize;
-    let payload_start = magic - 8 - payload_len;
-    tail.drain(payload_start..magic + 4);
-    assert_bad_gots_is_preflighted(&erased, &map_a, "fully erased current GOTS capsule");
+    erased.lifecycle_footers.garrison_team_identity = None;
+    assert_bad_gots_is_preflighted(&erased, &map_a, "fully erased current GOTS continuation");
 
     let encoded = bincode_legacy::serialize(&snapshot).expect("encode Garrison snapshot");
     let decoded: WorldSnapshot = bincode_legacy::deserialize(&encoded).expect("decode snapshot");
