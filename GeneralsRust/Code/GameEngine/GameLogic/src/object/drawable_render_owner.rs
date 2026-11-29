@@ -34,6 +34,17 @@ impl<'a> DrawableRenderOwner<'a> {
         self.drawable.is_drawable_effectively_hidden()
     }
 
+    /// The visual world bound when this drawable was created. The upgrade is
+    /// synchronous and never selects whichever world is currently active.
+    pub(crate) fn visual_world_services(
+        &self,
+    ) -> Option<std::sync::Arc<crate::system::engine_stores::WorldServices>> {
+        self.drawable
+            .visual_owner
+            .as_ref()
+            .and_then(|owner| owner.world_services())
+    }
+
     pub(crate) fn get_bone_local_transform(&self, name: &str) -> Option<Matrix3D> {
         self.drawable.get_bone_local_transform(name)
     }

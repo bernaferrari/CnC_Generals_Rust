@@ -5,8 +5,9 @@
 //!
 use super::draw_module::*;
 use crate::common::*;
-use crate::helpers::{remove_scene_line, submit_scene_line, update_scene_line};
-use game_engine::common::system::{SceneLineDesc, SceneLineId, Snapshotable, Xfer, XferVersion};
+use game_engine::common::system::{
+    SceneLineDesc, SceneLineId, SceneSubmission, Snapshotable, Xfer, XferVersion,
+};
 use game_engine::common::thing::module::{Module, ModuleData};
 use std::any::Any;
 
@@ -86,6 +87,7 @@ pub struct W3DTracerDraw {
     /// C++ `Line3DClass` world transform (independent of drawable after create).
     line_transform: Option<Matrix3D>,
     scene_line_id: Option<SceneLineId>,
+    scene_line_submission: Option<std::sync::Weak<dyn SceneSubmission>>,
     hidden: bool,
     fully_obscured_by_shroud: bool,
     shadows_enabled: bool,
@@ -111,6 +113,7 @@ impl W3DTracerDraw {
             line_end: Coord3D::origin(),
             line_transform: None,
             scene_line_id: None,
+            scene_line_submission: None,
             hidden: false,
             fully_obscured_by_shroud: false,
             shadows_enabled: true,
@@ -217,7 +220,13 @@ impl W3DTracerDraw {
             visible,
             scroll_rate: 0.0,
         };
-        update_scene_line(id, &desc);
+        if let Some(submission) = self
+            .scene_line_submission
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            submission.update_line(id, &desc);
+        }
     }
 
     /// C++ `W3DTracerDraw::doDrawModule` opacity step:
@@ -265,16 +274,35 @@ impl W3DTracerDraw {
         }
     }
 
-    fn submit_or_update_line(&mut self) {
+    fn submit_or_update_line_with(
+        &mut self,
+        submission: Option<std::sync::Arc<dyn SceneSubmission>>,
+    ) {
         let desc = self.current_geometry();
         match self.scene_line_id {
             None => {
-                self.scene_line_id = submit_scene_line(0, &desc);
+                if let Some(s) = submission {
+                    self.scene_line_id = s.submit_line(0, &desc);
+                    if self.scene_line_id.is_some() {
+                        self.scene_line_submission = Some(std::sync::Arc::downgrade(&s));
+                    }
+                }
             }
             Some(id) => {
-                update_scene_line(id, &desc);
+                let submission = self
+                    .scene_line_submission
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .or(submission);
+                if let Some(s) = submission {
+                    s.update_line(id, &desc);
+                }
             }
         }
+    }
+
+    fn submit_or_update_line(&mut self) {
+        self.submit_or_update_line_with(crate::helpers::active_scene_submission());
     }
 }
 
@@ -282,8 +310,15 @@ impl Module for W3DTracerDraw {
     fn on_drawable_bound_to_object(&mut self) {}
     fn on_delete(&mut self) {
         if let Some(id) = self.scene_line_id.take() {
-            remove_scene_line(id);
+            if let Some(submission) = self
+                .scene_line_submission
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+            {
+                submission.remove_line(id);
+            }
         }
+        self.scene_line_submission = None;
     }
     fn get_module_name_key(&self) -> NameKeyType {
         game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("W3DTracerDraw")
@@ -309,8 +344,26 @@ impl DrawModule for W3DTracerDraw {
         transform_mtx: &Matrix3D,
         time: &crate::helpers::DrawTimeObservation,
     ) {
-        self.draw_geometry_at_frame(transform_mtx, crate::helpers::TheGameLogic::get_frame());
+        self.draw_geometry_at_frame(transform_mtx, time.logic_frame());
         self.submit_or_update_line();
+    }
+
+    fn do_draw_module_for_owner(
+        &mut self,
+        transform_mtx: &Matrix3D,
+        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
+        time: &crate::helpers::DrawTimeObservation,
+    ) {
+        self.draw_geometry_at_frame(transform_mtx, time.logic_frame());
+        let submission = match driver.and_then(|driver| driver.visual_world_services()) {
+            Some(services) => services
+                .scene_submission()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            None => crate::helpers::active_scene_submission(),
+        };
+        self.submit_or_update_line_with(submission);
     }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
@@ -464,6 +517,145 @@ mod tests {
     }
 
     #[test]
+    fn do_draw_module_uses_observation_logic_frame_for_opacity_decay() {
+        let input = TracerVisualInput::new(0.0, 12.0, 1.5, RGBColor::new(4, 5, 6), 0.8, 4);
+        let mut first = W3DTracerDraw::new(W3DTracerDrawModuleData::new());
+        let mut second = W3DTracerDraw::new(W3DTracerDrawModuleData::new());
+        first.set_tracer_input(&input);
+        second.set_tracer_input(&input);
+
+        first.do_draw_module(
+            &Matrix3D::IDENTITY,
+            &crate::helpers::DrawTimeObservation::new(None, false, false, true)
+                .with_logic_frame(1),
+        );
+        second.do_draw_module(
+            &Matrix3D::IDENTITY,
+            &crate::helpers::DrawTimeObservation::new(None, false, false, true)
+                .with_logic_frame(2),
+        );
+
+        assert!((first.opacity() - (0.8 - 0.8 / 3.0)).abs() < 1.0e-5);
+        assert!((second.opacity() - (0.8 - 0.8 / 2.0)).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn drawable_draw_dispatch_passes_observation_frame_to_real_tracer_module() {
+        let mut drawable = crate::object::drawable::Drawable::new(
+            0x7A_CE_01,
+            crate::common::INVALID_ID,
+            "TracerFrameDispatch".into(),
+            crate::object::drawable::DrawableType::Static,
+        );
+        let data = game_engine::common::thing::module::ModuleDataHandle::new(
+            W3DTracerDrawModuleData::new(),
+        );
+        let entry = drawable.add_module(
+            game_engine::common::thing::module::ModuleInterfaceType::DRAW,
+            "W3DTracerDraw".into(),
+            "Tracer".into(),
+            data.clone(),
+            Box::new(W3DTracerDraw::new_with_module_data(data)),
+        );
+        let input = TracerVisualInput::new(0.0, 12.0, 1.5, RGBColor::new(4, 5, 6), 0.8, 4);
+        entry
+            .with_module_downcast::<W3DTracerDraw, _, _>(|draw| draw.set_tracer_input(&input))
+            .expect("registered tracer module");
+
+        let time = crate::helpers::DrawTimeObservation::new(None, false, false, true)
+            .with_logic_frame(1);
+        crate::drawable::Drawable::draw(&mut drawable, None, &time);
+
+        let opacity = entry
+            .with_module_downcast::<W3DTracerDraw, _, _>(|draw| draw.opacity())
+            .expect("registered tracer module");
+        assert!((opacity - (0.8 - 0.8 / 3.0)).abs() < 1.0e-5);
+    }
+
+    struct CaptureSceneLines {
+        submissions: std::sync::Mutex<Vec<SceneLineDesc>>,
+    }
+
+    impl SceneSubmission for CaptureSceneLines {
+        fn submit_line(&self, _drawable_id: u32, desc: &SceneLineDesc) -> Option<SceneLineId> {
+            self.submissions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(desc.clone());
+            Some(1)
+        }
+        fn update_line(&self, _id: SceneLineId, _desc: &SceneLineDesc) {}
+        fn remove_line(&self, _id: SceneLineId) {}
+        fn submit_model(&self, _desc: game_engine::common::system::scene_submission::SceneModelDesc) {}
+        fn submit_projectile_stream(
+            &self,
+            _desc: game_engine::common::system::scene_submission::SceneProjectileStreamDesc,
+        ) {
+        }
+        fn begin_logic_frame(&self) {}
+        fn end_logic_frame(&self) {}
+    }
+
+    impl CaptureSceneLines {
+        fn submission_count(&self) -> usize {
+            self.submissions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .len()
+        }
+    }
+
+    #[test]
+    fn owner_aware_draw_submits_line_to_bound_visual_world_not_active_world() {
+        let foreign_engine = crate::system::engine_stores::new_for_world();
+        let foreign_scene = std::sync::Arc::new(CaptureSceneLines {
+            submissions: std::sync::Mutex::new(Vec::new()),
+        });
+        *foreign_engine
+            .services()
+            .scene_submission()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
+        crate::system::engine_stores::install_active(foreign_engine);
+
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let owner_scene = std::sync::Arc::new(CaptureSceneLines {
+            submissions: std::sync::Mutex::new(Vec::new()),
+        });
+        *owner_world
+            .scene_submission()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
+
+        let mut drawable = crate::object::drawable::Drawable::new(
+            0x7A_CE_02,
+            crate::common::INVALID_ID,
+            "TracerSceneOwner".into(),
+            crate::object::drawable::DrawableType::Static,
+        );
+        drawable.bind_visual_owner(
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade(),
+        );
+        let data = game_engine::common::thing::module::ModuleDataHandle::new(
+            W3DTracerDrawModuleData::new(),
+        );
+        drawable.add_module(
+            game_engine::common::thing::module::ModuleInterfaceType::DRAW,
+            "W3DTracerDraw".into(),
+            "Tracer".into(),
+            data.clone(),
+            Box::new(W3DTracerDraw::new_with_module_data(data)),
+        );
+
+        let time = crate::helpers::DrawTimeObservation::new(None, false, false, true)
+            .with_logic_frame(1);
+        crate::drawable::Drawable::draw(&mut drawable, None, &time);
+
+        assert_eq!(owner_scene.submission_count(), 1);
+        assert_eq!(foreign_scene.submission_count(), 0);
+    }
+
+    #[test]
     fn hidden_shadow_and_shroud_hooks_match_cpp_noops() {
         let mut draw = W3DTracerDraw::new(W3DTracerDrawModuleData::new());
 
@@ -512,8 +704,8 @@ mod tests {
         draw.set_tracer_parms(0.0, 10.0, 0.5, &color, 1.0);
         draw.set_expiration_date(4);
 
-        // current_frame() is 0 in unit tests without GameLogic init, so remaining
-        // stays expDate (4). C++ `opacity -= opacity / (expDate - frame)`.
+        // The compatibility observation defaults to frame 0 in unit harnesses,
+        // so remaining stays expDate (4). C++ `opacity -= opacity / (expDate - frame)`.
         draw.do_draw_module(
             &Matrix3D::IDENTITY,
             &crate::helpers::DrawTimeObservation::new(None, false, false, true),
