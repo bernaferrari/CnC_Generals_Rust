@@ -196,23 +196,7 @@ impl HostGlaWorkerRegistry {
         self.shoes_boost_drop_offs = self.shoes_boost_drop_offs.saturating_add(1);
         self.shoes_bonus_cash_total = self.shoes_bonus_cash_total.saturating_add(amount);
     }
-
-    /// Residual honesty: shoes upgrade affected at least one worker.
-    pub fn honesty_shoes_apply_ok(&self) -> bool {
-        self.shoes_units_affected > 0
-    }
-
-    /// Residual honesty: shoes supply boost observed on drop-off.
-    pub fn honesty_shoes_boost_ok(&self) -> bool {
-        self.shoes_boost_drop_offs > 0 && self.shoes_bonus_cash_total > 0
-    }
-
-    /// Combined worker residual honesty.
-    pub fn honesty_worker_ok(&self) -> bool {
-        self.honesty_shoes_apply_ok() || self.honesty_shoes_boost_ok()
-    }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -259,14 +243,18 @@ mod tests {
     }
 
     #[test]
-    fn honesty_flags() {
+    fn worker_registry_counters() {
         let mut reg = HostGlaWorkerRegistry::new();
-        assert!(!reg.honesty_worker_ok());
+        assert_eq!(reg.shoes_units_affected, 0);
+        assert_eq!(reg.shoes_boost_drop_offs, 0);
+        assert_eq!(reg.shoes_bonus_cash_total, 0);
         reg.record_shoes_applied(2);
-        assert!(reg.honesty_shoes_apply_ok());
-        assert!(reg.honesty_worker_ok());
+        assert_eq!(reg.shoes_units_affected, 2);
         reg.record_shoes_drop_off_boost(8);
-        assert!(reg.honesty_shoes_boost_ok());
+        assert_eq!(reg.shoes_boost_drop_offs, 1);
+        assert_eq!(reg.shoes_bonus_cash_total, 8);
+        reg.record_shoes_drop_off_boost(0);
+        assert_eq!(reg.shoes_boost_drop_offs, 1);
         assert_eq!(reg.shoes_bonus_cash_total, 8);
     }
 

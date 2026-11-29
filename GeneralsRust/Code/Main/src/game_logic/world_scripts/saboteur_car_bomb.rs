@@ -1083,21 +1083,6 @@ impl GameLogic {
         &self.gla_worker
     }
 
-    /// Residual honesty: WorkerShoes speed applied to workers.
-    pub fn honesty_worker_shoes_apply_ok(&self) -> bool {
-        self.gla_worker.honesty_shoes_apply_ok()
-    }
-
-    /// Residual honesty: WorkerShoes supply boost on drop-off.
-    pub fn honesty_worker_shoes_boost_ok(&self) -> bool {
-        self.gla_worker.honesty_shoes_boost_ok()
-    }
-
-    /// Combined GLA Worker residual honesty.
-    pub fn honesty_worker_ok(&self) -> bool {
-        self.gla_worker.honesty_worker_ok()
-    }
-
     /// Host bomb-truck disguise residual registry.
     pub fn bomb_truck_disguise(
         &self,
