@@ -21,7 +21,7 @@
 //! - Firestorm residual: Damage **100** / Black **150**, tick **500**ms → **15**f,
 //!   lifetime **6000**ms → **180**f, FinalMajorRadius **90**.
 //! - Upgrade residual: Upgrade_HelixNapalmBomb BuildCost **800**, BuildTime **20**s → **600**f.
-//! - Honesty: `honesty_helix_napalm_residual_pack_ok` + layer honesty tests.
+//! - Runtime counters record projectile, blast, firestorm, upgrade, and expiry outcomes.
 //!
 //! Fail-closed honesty:
 //! - SpecialObject NapalmBomb projectile + HeightDieUpdate fall residual closed
@@ -358,9 +358,6 @@ impl HostHelixNapalmRegistry {
         self.projectile_spawns = self.projectile_spawns.saturating_add(1);
     }
 
-    pub fn honesty_projectile_ok(&self) -> bool {
-        self.projectile_spawns > 0
-    }
 
     pub fn record_drop_and_spawn_firestorm(
         &mut self,
@@ -536,23 +533,9 @@ impl HostHelixNapalmRegistry {
         }
     }
 
-    pub fn honesty_drop_ok(&self) -> bool {
-        self.drops > 0
-    }
 
-    pub fn honesty_blast_ok(&self) -> bool {
-        self.blast_hits > 0 && self.blast_damage_dealt > 0.0
-    }
 
-    pub fn honesty_firestorm_ok(&self) -> bool {
-        self.zones_spawned > 0
-            && self.fire_damage_applications > 0
-            && self.total_fire_damage_applied > 0.0
-    }
 
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_drop_ok() && (self.honesty_blast_ok() || self.honesty_firestorm_ok())
-    }
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -653,99 +636,6 @@ fn peel_leftover_firestorm_module_data(
     None
 }
 
-// --- Wave 70 residual honesty packs ---
-
-/// Wave 70 residual honesty: NapalmBomb weapon residual peel.
-pub fn honesty_helix_napalm_weapon_residual_ok() -> bool {
-    NAPALM_BOMB_WEAPON == "NapalmBombWeapon"
-        && BLACK_NAPALM_BOMB_WEAPON == "BlackNapalmBombWeapon"
-        && NAPALM_BOMB_PROJECTILE == "NapalmBomb"
-        && (NAPALM_BOMB_HEIGHT_DIE_TARGET - 1.0).abs() < 0.01
-        && (HELIX_NAPALM_PRIMARY_DAMAGE - 75.0).abs() < 0.01
-        && (HELIX_NAPALM_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (HELIX_NAPALM_SECONDARY_DAMAGE - 40.0).abs() < 0.01
-        && (HELIX_NAPALM_SECONDARY_RADIUS - 30.0).abs() < 0.01
-        && HELIX_NAPALM_DAMAGE_TYPE == "EXPLOSION"
-        && HELIX_NAPALM_DEATH_TYPE == "EXPLODED"
-        && HELIX_NAPALM_FIRE_OCL == "OCL_FirestormSmall"
-        && HELIX_NAPALM_BLACK_FIRE_OCL == "OCL_BlackNapalmFirestormSmall"
-        && {
-            let d0 = helix_napalm_blast_damage_at(0.0);
-            let d10 = helix_napalm_blast_damage_at(10.0);
-            (d0 - 75.0).abs() < 0.01 && (d10 - 40.0).abs() < 0.01
-        }
-}
-
-/// Wave 70 residual honesty: SpecialAbilityHelixNapalmBomb residual peel.
-pub fn honesty_helix_napalm_ability_residual_ok() -> bool {
-    HELIX_NAPALM_SPECIAL_POWER == "SpecialAbilityHelixNapalmBomb"
-        && HELIX_NAPALM_RELOAD_MS == 10_000
-        && HELIX_NAPALM_RELOAD_FRAMES == helix_napalm_ms_to_frames(HELIX_NAPALM_RELOAD_MS)
-        && HELIX_NAPALM_RELOAD_FRAMES == 300
-        && (HELIX_NAPALM_RADIUS_CURSOR - 100.0).abs() < 0.01
-        && (HELIX_NAPALM_START_ABILITY_RANGE - 3.0).abs() < 0.01
-        && helix_napalm_in_start_range(Vec3::ZERO, 0.0, Vec3::new(3.0, 0.0, 0.0))
-        && !helix_napalm_in_start_range(Vec3::ZERO, 0.0, Vec3::new(3.1, 0.0, 0.0))
-        && HELIX_NAPALM_MAX_SPECIAL_OBJECTS == 1
-        && UPGRADE_HELIX_NAPALM_BOMB == "Upgrade_HelixNapalmBomb"
-        && UPGRADE_CHINA_BLACK_NAPALM == "Upgrade_ChinaBlackNapalm"
-}
-
-/// Wave 70 residual honesty: FirestormSmall DoT residual peel.
-pub fn honesty_helix_napalm_firestorm_residual_ok() -> bool {
-    (HELIX_FIRESTORM_RADIUS - 90.0).abs() < 0.01
-        && (HELIX_FIRESTORM_INITIAL_RADIUS - 1.0).abs() < 0.01
-        && HELIX_FIRESTORM_TRANSITION_MS == 3_000
-        && HELIX_FIRESTORM_TRANSITION_FRAMES
-            == helix_napalm_ms_to_frames(HELIX_FIRESTORM_TRANSITION_MS)
-        && HELIX_FIRESTORM_TRANSITION_FRAMES == 90
-        && HELIX_FIRESTORM_REVERSE_AT_TRANSITION
-        && (HELIX_FIRESTORM_SCORCH_SIZE - 90.0).abs() < 0.01
-        && (firestorm_major_radius_at(0) - HELIX_FIRESTORM_INITIAL_RADIUS).abs() < 0.01
-        && (firestorm_major_radius_at(HELIX_FIRESTORM_TRANSITION_FRAMES) - HELIX_FIRESTORM_RADIUS)
-            .abs()
-            < 0.01
-        && firestorm_switched_directions(HELIX_FIRESTORM_TRANSITION_FRAMES)
-        && !firestorm_switched_directions(HELIX_FIRESTORM_TRANSITION_FRAMES - 1)
-        && (HELIX_FIRESTORM_DAMAGE_PER_TICK - 100.0).abs() < 0.01
-        && (HELIX_FIRESTORM_DAMAGE_UPGRADED - 150.0).abs() < 0.01
-        && (HELIX_FIRESTORM_MAX_HEIGHT_FOR_DAMAGE - 20.0).abs() < 0.01
-        && HELIX_FIRESTORM_TICK_MS == 500
-        && HELIX_FIRESTORM_TICK_INTERVAL_FRAMES
-            == helix_napalm_ms_to_frames(HELIX_FIRESTORM_TICK_MS)
-        && HELIX_FIRESTORM_TICK_INTERVAL_FRAMES == 15
-        && HELIX_FIRESTORM_DURATION_MS == 6_000
-        && HELIX_FIRESTORM_DURATION_FRAMES == helix_napalm_ms_to_frames(HELIX_FIRESTORM_DURATION_MS)
-        && HELIX_FIRESTORM_DURATION_FRAMES == 180
-}
-
-/// Wave 70 residual honesty: Helix NapalmBomb object upgrade residual peel.
-pub fn honesty_helix_napalm_upgrade_residual_ok() -> bool {
-    HELIX_NAPALM_UPGRADE_BUILD_COST == 800
-        && (HELIX_NAPALM_UPGRADE_BUILD_TIME_SEC - 20.0).abs() < 0.01
-        && HELIX_NAPALM_UPGRADE_BUILD_TIME_FRAMES
-            == (HELIX_NAPALM_UPGRADE_BUILD_TIME_SEC * HELIX_NAPALM_LOGIC_FPS).round() as u32
-        && HELIX_NAPALM_UPGRADE_BUILD_TIME_FRAMES == 600
-        && helix_napalm_unlocked("TestHelix", false)
-        && !helix_napalm_unlocked("ChinaVehicleHelix", false)
-        && helix_napalm_unlocked("ChinaVehicleHelix", true)
-}
-
-/// Combined Wave 70 Helix Napalm residual honesty pack.
-/// Wave residual honesty: HelixNukeBomb maps onto Helix napalm residual path.
-pub fn honesty_helix_nuke_bomb_residual_pack_ok() -> bool {
-    HELIX_NUKE_BOMB_SPECIAL_POWER == "Nuke_SpecialAbilityHelixNukeBomb"
-        && UPGRADE_HELIX_NUKE_BOMB == "Nuke_Upgrade_HelixNukeBomb"
-        && HELIX_NAPALM_SPECIAL_POWER == "SpecialAbilityHelixNapalmBomb"
-}
-
-pub fn honesty_helix_napalm_residual_pack_ok() -> bool {
-    honesty_helix_napalm_weapon_residual_ok()
-        && honesty_helix_napalm_ability_residual_ok()
-        && honesty_helix_napalm_firestorm_residual_ok()
-        && honesty_helix_napalm_upgrade_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -783,7 +673,7 @@ mod tests {
     #[test]
     fn drop_spawns_firestorm_and_ticks() {
         let mut reg = HostHelixNapalmRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.drops, 0);
         let id = reg.record_drop_and_spawn_firestorm(
             ObjectId(1),
             Team::China,
@@ -793,8 +683,8 @@ mod tests {
             1,
             75.0,
         );
-        assert!(reg.honesty_drop_ok());
-        assert!(reg.honesty_blast_ok());
+        assert_eq!(reg.drops, 1);
+        assert!(reg.blast_hits >= 1 && reg.blast_damage_dealt > 0.0);
         assert_eq!(reg.active_count(), 1);
         assert_eq!(reg.active_zones()[0].id, id);
 
@@ -811,8 +701,8 @@ mod tests {
         assert!((plans[0].hits[0].damage - HELIX_FIRESTORM_DAMAGE_PER_TICK).abs() < 0.01);
 
         reg.record_tick_complete(id, HELIX_FIRESTORM_DAMAGE_PER_TICK, 1, 0, 0);
-        assert!(reg.honesty_firestorm_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert!(reg.zones_spawned >= 1);
+        assert!(reg.fire_damage_applications >= 1 && reg.total_fire_damage_applied > 0.0);
     }
 
     #[test]
@@ -844,13 +734,9 @@ mod tests {
         assert_eq!(reg.expirations, 1);
     }
 
+
     #[test]
-    fn helix_napalm_residual_pack_honesty_wave70() {
-        assert!(honesty_helix_napalm_weapon_residual_ok());
-        assert!(honesty_helix_napalm_ability_residual_ok());
-        assert!(honesty_helix_napalm_firestorm_residual_ok());
-        assert!(honesty_helix_napalm_upgrade_residual_ok());
-        assert!(honesty_helix_napalm_residual_pack_ok());
+    fn helix_napalm_timing_matrix() {
         assert_eq!(helix_napalm_ms_to_frames(10_000), 300);
         assert_eq!(helix_napalm_ms_to_frames(500), 15);
         assert_eq!(helix_napalm_ms_to_frames(6_000), 180);

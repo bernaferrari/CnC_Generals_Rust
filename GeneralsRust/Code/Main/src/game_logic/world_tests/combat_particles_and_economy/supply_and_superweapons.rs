@@ -2967,8 +2967,8 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
     let wall_id = logic
         .activate_firewall(caster, Vec3::new(80.0, 0.0, 0.0))
         .expect("firewall");
-    assert!(logic.fire_walls.honesty_upgraded_ok());
-    assert!(logic.honesty_firewall_black_napalm_ok());
+    assert!(logic.fire_walls().upgraded_activations >= 1);
+    assert!(logic.fire_walls().upgraded_activations >= 1 || logic.dragon_tank_residual_black_napalm_upgrades > 0);
 
     let upgraded_segments = logic
         .objects
@@ -3002,7 +3002,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
             || hp_after + 0.01 < hp_before,
         "upgraded wall should apply 5 dmg residual, before={hp_before} after={hp_after}"
     );
-    assert!(logic.honesty_firewall_damage_ok());
+    assert!(logic.fire_walls().damage_applications >= 1 && logic.fire_walls().total_damage_applied > 0.0);
 }
 
 #[test]
@@ -3040,8 +3040,7 @@ fn firewall_inch_forward_moves_segment_objects() {
         (after.x - before.x - FIREWALL_INCH_PER_FRAME).abs() < 0.01,
         "segment should inch forward +X, before={before:?} after={after:?}"
     );
-    assert!(logic.honesty_firewall_inch_forward_ok());
-    assert!(logic.fire_walls.honesty_crawl_ok());
+    assert!(logic.fire_walls().crawl_steps >= 1);
 }
 
 #[test]
@@ -3059,7 +3058,7 @@ fn firewall_spawns_segment_objects_residual() {
     let id = logic
         .activate_firewall(caster, Vec3::new(80.0, 0.0, 0.0))
         .expect("firewall");
-    assert!(logic.fire_walls().honesty_segment_spawn_ok());
+    assert!(logic.fire_walls().segments_spawned >= 1);
     assert!(logic.fire_walls().segments_spawned >= 1);
     let segs: Vec<_> = logic
         .host_objects()
@@ -3135,7 +3134,7 @@ fn firewall_does_not_queue_superweapon_strike() {
             .special_power_ready
     );
     assert!(
-        game_logic.honesty_firewall_activate_ok(),
+        game_logic.fire_walls().activations >= 1,
         "FireWall residual must record activation honesty"
     );
     assert!(
@@ -3211,7 +3210,7 @@ fn firewall_special_power_applies_line_fire_damage() {
     game_logic.process_commands();
 
     assert!(
-        game_logic.honesty_firewall_activate_ok(),
+        game_logic.fire_walls().activations >= 1,
         "FireWall activation honesty"
     );
     assert!(
@@ -3247,11 +3246,11 @@ fn firewall_special_power_applies_line_fire_damage() {
         "units off the fire line must not take residual FireWall damage"
     );
     assert!(
-        game_logic.honesty_firewall_damage_ok(),
+        game_logic.fire_walls().damage_applications >= 1 && game_logic.fire_walls().total_damage_applied > 0.0,
         "FireWall damage honesty after tick"
     );
     assert!(
-        game_logic.honesty_firewall_ok(),
+        game_logic.fire_walls().activations >= 1 && game_logic.fire_walls().damage_applications >= 1,
         "combined FireWall host path honesty"
     );
 
@@ -3335,7 +3334,7 @@ fn angry_mob_projectile_flies_and_impacts() {
             AngryMobProjectileKind::Molotov,
         )
         .expect("spawn molotov");
-    assert!(logic.honesty_angry_mob_projectile_ok());
+    assert!(logic.angry_mob_projectiles_spawned >= 1);
     assert_eq!(
         logic.host_object(mid).map(|o| o.template_name.as_str()),
         Some(ANGRY_MOB_MOLOTOV_PROJECTILE)
@@ -3518,12 +3517,13 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         "same-team ally must not take residual Angry Mob damage"
     );
     assert!(
-        game_logic.honesty_angry_mob_damage_ok(),
-        "Angry Mob damage honesty after first tick"
+        game_logic.angry_mobs().damage_applications >= 1
+            && game_logic.angry_mobs().total_damage_applied > 0.0,
+        "Angry Mob damage counters after first tick"
     );
     assert!(
-        game_logic.honesty_angry_mob_ok(),
-        "Angry Mob host path honesty"
+        game_logic.angry_mobs().fire_ticks >= 1,
+        "Angry Mob fire tick counter"
     );
 
     // Second tick only after residual interval (damage over frames).

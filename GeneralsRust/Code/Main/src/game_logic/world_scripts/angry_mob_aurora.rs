@@ -546,30 +546,10 @@ impl GameLogic {
         &self.fire_walls
     }
 
-    /// Residual honesty: FireWall activated at least once.
-    pub fn honesty_firewall_activate_ok(&self) -> bool {
-        self.fire_walls.honesty_activate_ok()
-    }
 
-    /// Residual honesty: FireWall applied fire damage at least once.
-    pub fn honesty_firewall_damage_ok(&self) -> bool {
-        self.fire_walls.honesty_damage_ok()
-    }
 
-    /// Combined host path honesty for FireWall residual.
-    pub fn honesty_firewall_ok(&self) -> bool {
-        self.fire_walls.honesty_host_path_ok()
-    }
 
-    /// Residual honesty: BlackNapalm FireWall segment upgrade used at least once.
-    pub fn honesty_firewall_black_napalm_ok(&self) -> bool {
-        self.fire_walls.honesty_upgraded_ok() || self.dragon_tank_residual_black_napalm_upgrades > 0
-    }
 
-    /// Residual honesty: InchForward crawl applied at least once.
-    pub fn honesty_firewall_inch_forward_ok(&self) -> bool {
-        self.fire_walls.honesty_crawl_ok()
-    }
 
     /// Activate China FireWall residual: line of fire damage zones from caster
     /// toward `target_position` (retail DragonTankFireWallWeapon → OCL_FireWallSegment).
@@ -741,31 +721,10 @@ impl GameLogic {
         &self.inferno_fire_zones
     }
 
-    /// Residual honesty: Inferno fire zone spawned at least once.
-    pub fn honesty_inferno_fire_spawn_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_spawn_ok()
-    }
 
-    /// Residual honesty: Inferno fire zone applied damage at least once.
-    pub fn honesty_inferno_fire_damage_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_damage_ok()
-    }
 
-    /// Combined host path honesty for Inferno Cannon fire residual.
-    pub fn honesty_inferno_cannon_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_host_path_ok()
-            || self.inferno_shells_spawned > 0
-            || self.inferno_scatter_applied > 0
-    }
 
-    /// Residual honesty: Inferno Cannon ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_inferno_scatter_ok(&self) -> bool {
-        self.inferno_scatter_applied > 0 || self.inferno_scatter_misses > 0
-    }
 
-    pub fn honesty_inferno_shell_projectile_ok(&self) -> bool {
-        self.inferno_shells_spawned > 0
-    }
 
     /// Apply InfernoTankShell primary splash residual at impact.
     pub fn apply_inferno_shell_residual_at(
@@ -1023,9 +982,6 @@ impl GameLogic {
         Some(pid)
     }
 
-    pub fn honesty_inferno_fire_field_object_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_fire_field_object_ok()
-    }
 
     /// Advance Inferno fire zones: apply periodic flame damage in residual radius.
     pub(in super::super) fn update_inferno_fire_zones(&mut self) -> generals_sim::GameLogicResult<()> {
@@ -1109,17 +1065,6 @@ impl GameLogic {
     /// Host GLA Angry Mob residual registry (member expand + aggregate fire).
     pub fn angry_mobs(&self) -> &crate::game_logic::host_angry_mob::HostAngryMobRegistry {
         &self.angry_mobs
-    }
-
-    /// Residual honesty: Angry Mob applied damage to nearby enemies.
-    pub fn honesty_angry_mob_damage_ok(&self) -> bool {
-        self.angry_mobs.honesty_damage_ok()
-    }
-
-
-    /// Combined host path honesty for Angry Mob residual.
-    pub fn honesty_angry_mob_ok(&self) -> bool {
-        self.angry_mobs.honesty_host_path_ok()
     }
 
     /// Bind an authored mob slave after canonical SpawnBehavior roster admission.
@@ -1327,10 +1272,6 @@ impl GameLogic {
             }
             self.mark_object_for_destruction_with_effects(mid, None, effects);
         }
-    }
-
-    pub fn honesty_angry_mob_member_spawn_ok(&self) -> bool {
-        self.angry_mobs.honesty_member_spawn_ok()
     }
 
     /// C++ `PartitionFilterLiveMapEnemies` / `findClosestEnemy`: ENEMIES only
@@ -1615,29 +1556,9 @@ impl GameLogic {
     // Fail-closed: not full AuroraBombLocomotor / HeightDieUpdate / gas OCL path.
     // -----------------------------------------------------------------------
 
-    /// Host Aurora dive-bomb residual registry (queue + honesty).
+    /// Host Aurora dive-bomb residual registry.
     pub fn aurora_bombs(&self) -> &crate::game_logic::host_aurora_bomb::HostAuroraBombRegistry {
         &self.aurora_bombs
-    }
-
-    /// Residual honesty: at least one Aurora bomb dive activated/queued.
-    pub fn honesty_aurora_bomb_activate_ok(&self) -> bool {
-        self.aurora_bombs.honesty_activate_ok()
-    }
-
-    /// Residual honesty: at least one delayed Aurora detonation completed.
-    pub fn honesty_aurora_bomb_complete_ok(&self) -> bool {
-        self.aurora_bombs.honesty_complete_ok()
-    }
-
-    /// Residual honesty: Aurora blast damage applied.
-    pub fn honesty_aurora_bomb_damage_ok(&self) -> bool {
-        self.aurora_bombs.honesty_damage_ok()
-    }
-
-    /// Combined host path honesty for Aurora dive bomb residual.
-    pub fn honesty_aurora_bomb_ok(&self) -> bool {
-        self.aurora_bombs.honesty_host_path_ok()
     }
 
     /// Queue a residual Aurora dive bomb at target. Returns mission id.
@@ -2016,10 +1937,6 @@ impl GameLogic {
         }
         self.aurora_fuel_air_gas_spawned = self.aurora_fuel_air_gas_spawned.saturating_add(1);
         Some(gid)
-    }
-
-    pub fn honesty_aurora_fuel_air_gas_object_ok(&self) -> bool {
-        self.aurora_fuel_air_gas_spawned > 0
     }
 
     pub(in super::super) fn update_aurora_bombs(&mut self) -> generals_sim::GameLogicResult<()> {

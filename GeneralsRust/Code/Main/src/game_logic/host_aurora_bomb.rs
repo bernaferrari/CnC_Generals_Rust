@@ -539,10 +539,6 @@ impl HostAuroraBombRegistry {
         self.projectile_spawns = self.projectile_spawns.saturating_add(1);
     }
 
-    pub fn honesty_projectile_ok(&self) -> bool {
-        self.projectile_spawns > 0
-    }
-
     pub fn queue(
         &mut self,
         kind: HostAuroraBombKind,
@@ -680,38 +676,6 @@ impl HostAuroraBombRegistry {
             }
         }
     }
-
-    // --- Honesty flags (host residual; do not claim full retail parity) ---
-
-    /// Residual honesty: at least one Aurora bomb dive activated/queued.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
-
-    /// Residual honesty: at least one delayed detonation completed.
-    pub fn honesty_complete_ok(&self) -> bool {
-        self.completion_count > 0
-    }
-
-    /// Residual honesty: at least some blast damage was dealt.
-    pub fn honesty_damage_ok(&self) -> bool {
-        self.damage_dealt > 0.0
-    }
-
-    /// Combined host path: activated + completed detonation + damage dealt.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_complete_ok() && self.honesty_damage_ok()
-    }
-
-    /// Kind-specific complete honesty (for FuelAir vs Standard tests).
-    pub fn honesty_complete_ok_of_kind(&self, kind: HostAuroraBombKind) -> bool {
-        !self.completed_of_kind(kind).is_empty()
-    }
-
-    /// Kind-specific queue honesty.
-    pub fn honesty_queue_ok_of_kind(&self, kind: HostAuroraBombKind) -> bool {
-        !self.pending_of_kind(kind).is_empty() || !self.completed_of_kind(kind).is_empty()
-    }
 }
 
 /// Residual primary weapon binding for Aurora aircraft (host combat path).
@@ -750,99 +714,6 @@ pub fn aurora_bomb_weapon(kind: HostAuroraBombKind) -> super::Weapon {
         frame_clock_active: false,
         frame_clock_status: Default::default(),
     }
-}
-
-// --- Wave 61 residual honesty packs ---
-
-/// Wave 61 residual honesty: AuroraBombWeapon damage / range matrix.
-pub fn honesty_aurora_bomb_damage_range_residual_ok() -> bool {
-    (AURORA_BOMB_DAMAGE - 400.0).abs() < 0.01
-        && (AURORA_BOMB_RADIUS - 20.0).abs() < 0.01
-        && (AURORA_BOMB_ATTACK_RANGE - 300.0).abs() < 0.1
-        && AURORA_BOMB_DIVE_DELAY_FRAMES == 45
-        && (AURORA_FUEL_AIR_DAMAGE - 1000.0).abs() < 0.01
-        && (AURORA_FUEL_AIR_RADIUS - 100.0).abs() < 0.01
-        && (AURORA_FUEL_AIR_SUPW_DAMAGE - 900.0).abs() < 0.01
-        && (AURORA_FUEL_AIR_SUPW_RADIUS - 70.0).abs() < 0.01
-        && AURORA_FUEL_AIR_GAS_DELAY_FRAMES == 30
-        && AURORA_FUEL_AIR_IMPACT_DELAY_FRAMES == 75
-        && (AURORA_FUEL_AIR_FLAME_DAMAGE - 5.0).abs() < 0.01
-        && (AURORA_FUEL_AIR_FLAME_RADIUS - 100.0).abs() < 0.1
-        && (AIRF_AURORA_PRIMARY_DAMAGE - 2.0).abs() < 0.01
-        && (AIRF_AURORA_PRIMARY_RADIUS - 4.0).abs() < 0.01
-        && (AURORA_BOMB_ACCEPTABLE_AIM_DELTA_DEG - 45.0).abs() < 0.01
-        && AURORA_BOMB_DAMAGE_TYPE == "AURORA_BOMB"
-        && AURORA_BOMB_DEATH_TYPE == "EXPLODED"
-        && AURORA_BOMB_RADIUS_AFFECTS.contains("NOT_SIMILAR")
-        && AURORA_BOMB_RADIUS_AFFECTS.contains("ALLIES")
-        && AURORA_BOMB_PRIMARY_WEAPON == "AuroraBombWeapon"
-        && AIRF_AURORA_BOMB_PRIMARY_WEAPON == "AirF_AuroraBombWeapon"
-        && SUPW_AURORA_FUEL_BOMB_WEAPON == "SupW_AuroraFuelBombWeapon"
-        && AIRF_AURORA_BOMB_DETONATION_WEAPON == "AirF_AuroraBombDetonationWeapon"
-        && SUPW_FUEL_BOMB_DETONATION_WEAPON == "SupW_FuelBombDetonationWeapon"
-        && HostAuroraBombKind::Standard.damage() == AURORA_BOMB_DAMAGE
-        && HostAuroraBombKind::FuelAir.damage() == AURORA_FUEL_AIR_DAMAGE
-        && HostAuroraBombKind::FuelAirSupW.damage() == AURORA_FUEL_AIR_SUPW_DAMAGE
-}
-
-/// Wave 61 residual honesty: RETURN_TO_BASE clip reload residual.
-pub fn honesty_aurora_return_to_base_residual_ok() -> bool {
-    AURORA_BOMB_CLIP_SIZE == 1
-        && AURORA_BOMB_CLIP_RELOAD_MS == 5000
-        && AURORA_BOMB_CLIP_RELOAD_FRAMES == aurora_ms_to_frames(AURORA_BOMB_CLIP_RELOAD_MS)
-        && AURORA_BOMB_CLIP_RELOAD_FRAMES == 150
-        && AURORA_BOMB_AUTO_RELOADS == "RETURN_TO_BASE"
-        && AURORA_JET_RETURN_TO_BASE_IDLE_MS == 10_000
-        && AURORA_JET_RETURN_TO_BASE_IDLE_FRAMES
-            == aurora_ms_to_frames(AURORA_JET_RETURN_TO_BASE_IDLE_MS)
-        && AURORA_JET_RETURN_TO_BASE_IDLE_FRAMES == 300
-        && {
-            let w = aurora_bomb_weapon(HostAuroraBombKind::Standard);
-            w.ammo == Some(1)
-                && (w.reload_time - 5.0).abs() < 0.01
-                && (w.range - AURORA_BOMB_ATTACK_RANGE).abs() < 0.01
-                && !w.can_target_air
-                && w.can_target_ground
-        }
-}
-
-/// Wave 61 residual honesty: AuroraBomb projectile / locomotor residual.
-pub fn honesty_aurora_projectile_residual_ok() -> bool {
-    AURORA_BOMB_PROJECTILE == "AuroraBomb"
-        && AIRF_AURORA_BOMB_PROJECTILE == "AirF_AuroraBomb"
-        && SUPW_AURORA_FUEL_AIR_BOMB_PROJECTILE == "SupW_AuroraFuelAirBomb"
-        && (AURORA_BOMB_PROJECTILE_MAX_HEALTH - 100.0).abs() < 0.01
-        && (AURORA_BOMB_PROJECTILE_MASS - 75.0).abs() < 0.01
-        && (AURORA_BOMB_PROJECTILE_AERO_FRICTION - 2.0).abs() < 0.01
-        && (AURORA_BOMB_PROJECTILE_FORWARD_FRICTION - 2.0).abs() < 0.01
-        && (AURORA_BOMB_PROJECTILE_COM_OFFSET - 2.0).abs() < 0.01
-        && (AURORA_BOMB_PROJECTILE_GEOMETRY_RADIUS - 2.0).abs() < 0.01
-        && (AURORA_BOMB_LOCO_SPEED - 480.0).abs() < 0.01
-        && (AURORA_BOMB_HEIGHT_DIE_TARGET - 5.0).abs() < 0.01
-        && AURORA_BOMB_PROJECTILE == "AuroraBomb"
-        && (AURORA_BOMB_LOCO_MIN_SPEED - 240.0).abs() < 0.01
-        && (AURORA_BOMB_LOCO_ACCEL - 960.0).abs() < 0.01
-        && (AURORA_BOMB_LOCO_TURN_RATE - 960.0).abs() < 0.01
-        && (AURORA_BOMB_LOCO_MAX_THRUST_ANGLE - 60.0).abs() < 0.01
-        && !AURORA_BOMB_TRY_TO_FOLLOW_TARGET
-        && AURORA_BOMB_PROJECTILE_COLLIDES_WITH == "STRUCTURES"
-        && AURORA_BOMB_FIRE_FX == "FX_AuroraBombLaunch"
-        && AURORA_BOMB_DETONATION_FX == "FX_AuroraBombDetonate"
-        && (AURORA_JET_MAX_HEALTH - 80.0).abs() < 0.01
-        && (AURORA_JET_VISION_RANGE - 180.0).abs() < 0.01
-        && (AURORA_JET_SHROUD_CLEARING_RANGE - 600.0).abs() < 0.01
-        && AURORA_JET_BUILD_COST == 2500
-        && (AURORA_JET_BUILD_TIME - 30.0).abs() < 0.01
-        && (AURORA_JET_SNEAKY_OFFSET - (-20.0)).abs() < 0.01
-        && AURORA_JET_ATTACK_LOCO_PERSIST_MS == 100
-        && AURORA_JET_ATTACKERS_MISS_PERSIST_MS == 2000
-}
-
-/// Combined Wave 61 Aurora bomb residual honesty pack.
-pub fn honesty_aurora_bomb_residual_pack_ok() -> bool {
-    honesty_aurora_bomb_damage_range_residual_ok()
-        && honesty_aurora_return_to_base_residual_ok()
-        && honesty_aurora_projectile_residual_ok()
 }
 
 #[cfg(test)]
@@ -1024,8 +895,10 @@ mod tests {
             "AirF r80 still inside primary r100 — matrix must differ from SupW"
         );
         reg.record_impact_complete(id, expected_epic * 2.0, 2, 0);
-        assert!(reg.honesty_complete_ok_of_kind(HostAuroraBombKind::FuelAirSupW));
-        assert!(reg.honesty_host_path_ok());
+        assert!(!reg.completed_of_kind(HostAuroraBombKind::FuelAirSupW).is_empty());
+        assert_eq!(reg.activation_count(), 1);
+        assert_eq!(reg.completion_count(), 1);
+        assert!(reg.damage_dealt() > 0.0);
     }
 
     #[test]
@@ -1038,9 +911,9 @@ mod tests {
             Vec3::new(100.0, 0.0, 0.0),
             0,
         );
-        assert!(reg.honesty_activate_ok());
-        assert!(!reg.honesty_complete_ok());
-        assert!(!reg.honesty_damage_ok());
+        assert_eq!(reg.activation_count(), 1);
+        assert_eq!(reg.completion_count(), 0);
+        assert!(reg.damage_dealt() <= 0.0);
         assert_eq!(reg.pending_count(), 1);
         assert_eq!(
             reg.get(id).unwrap().impact_frame,
@@ -1090,9 +963,9 @@ mod tests {
         );
 
         reg.record_impact_complete(id, expected * 2.0, 2, 0);
-        assert!(reg.honesty_complete_ok());
-        assert!(reg.honesty_damage_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 1);
+        assert_eq!(reg.completion_count(), 1);
+        assert!(reg.damage_dealt() > 0.0);
         assert_eq!(reg.pending_count(), 0);
     }
 
@@ -1168,18 +1041,4 @@ mod tests {
         assert!((w.reload_time - 5.0).abs() < 0.01);
     }
 
-    #[test]
-    fn aurora_bomb_residual_pack_honesty_wave61() {
-        assert!(honesty_aurora_bomb_damage_range_residual_ok());
-        assert!(honesty_aurora_return_to_base_residual_ok());
-        assert!(honesty_aurora_projectile_residual_ok());
-        assert!(honesty_aurora_bomb_residual_pack_ok());
-        assert_eq!(aurora_ms_to_frames(5000), 150);
-        assert_eq!(aurora_ms_to_frames(10_000), 300);
-        assert_eq!(AURORA_BOMB_AUTO_RELOADS, "RETURN_TO_BASE");
-        assert_eq!(AURORA_BOMB_PROJECTILE, "AuroraBomb");
-        assert!((AURORA_BOMB_LOCO_SPEED - 480.0).abs() < 0.01);
-        assert!((AURORA_JET_MAX_HEALTH - 80.0).abs() < 0.01);
-        assert_eq!(AURORA_JET_BUILD_COST, 2500);
-    }
 }

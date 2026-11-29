@@ -702,7 +702,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
         .expect("helix napalm activation")
         .expect("drop");
     let _ = zone;
-    assert!(logic.helix_napalm.honesty_projectile_ok());
+    assert!(logic.helix_napalm.projectile_spawns >= 1);
     let bomb_id = logic
         .objects
         .registered()
@@ -853,7 +853,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     logic.set_current_frame(1);
     tick_nexus_spawn_modules(&mut logic, nid);
     logic.update_angry_mobs();
-    assert!(logic.honesty_angry_mob_member_spawn_ok());
+    assert!(logic.angry_mobs().members_spawned >= 1);
     // C++ SpawnBehavior.cpp:221-243 replacement-times drain: the first
     // ANGRY_MOB_INITIAL_MEMBERS slots are due at sync, the rest stream in on
     // exit-delay dues. Advance through the replacement window to SpawnNumber.
@@ -1068,7 +1068,6 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
         .saturating_add(AURORA_FUEL_AIR_DIVE_IMPACT_FRAMES);
     logic.update_aurora_bombs();
 
-    assert!(logic.honesty_aurora_fuel_air_gas_object_ok());
     assert!(logic.aurora_fuel_air_gas_spawned >= 1);
     let gas = logic
         .host_objects()

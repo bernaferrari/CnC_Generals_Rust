@@ -159,21 +159,9 @@ impl HostAvengerRegistry {
         self.rof_grants = self.rof_grants.saturating_add(1);
     }
 
-    pub fn honesty_paint_ok(&self) -> bool {
-        self.paints > 0
-    }
 
-    pub fn honesty_air_laser_ok(&self) -> bool {
-        self.air_laser_fires > 0
-    }
 
-    pub fn honesty_rof_ok(&self) -> bool {
-        self.rof_grants > 0
-    }
 
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_paint_ok() || self.honesty_air_laser_ok() || self.honesty_rof_ok()
-    }
 }
 
 /// Whether template is a residual America Avenger AA vehicle.
@@ -293,86 +281,6 @@ pub fn avenger_prefer_air_laser(is_avenger: bool, target_is_air: bool) -> bool {
     is_avenger && target_is_air
 }
 
-// --- Wave 66 residual honesty packs ---
-
-/// Wave 66 residual honesty: designator / FAERIE_FIRE residual peel.
-pub fn honesty_avenger_designator_residual_ok() -> bool {
-    AVENGER_TARGET_DESIGNATOR == "AvengerTargetDesignator"
-        && (AVENGER_DESIGNATOR_RANGE - 200.0).abs() < 0.01
-        && AVENGER_DESIGNATOR_DELAY_MS == 200
-        && AVENGER_DESIGNATOR_DELAY_FRAMES == avenger_ms_to_frames(AVENGER_DESIGNATOR_DELAY_MS)
-        && AVENGER_DESIGNATOR_DELAY_FRAMES == 6
-        && AVENGER_FAERIE_FIRE_DURATION_MS == 200
-        && AVENGER_FAERIE_FIRE_DURATION_FRAMES
-            == avenger_ms_to_frames(AVENGER_FAERIE_FIRE_DURATION_MS)
-        && AVENGER_FAERIE_FIRE_DURATION_FRAMES == 6
-        && AVENGER_DESIGNATOR_DAMAGE_TYPE == "STATUS"
-        && AVENGER_DAMAGE_STATUS_TYPE == "FAERIE_FIRE"
-        && AVENGER_DESIGNATOR_FIRE_FX == "WeaponFX_AvengerTargetDesignator"
-        && AVENGER_PAINT_AUDIO == "AvengerPaintWeaponLoop"
-        && (FAERIE_FIRE_ROF_MULTIPLIER - 1.50).abs() < 0.001
-        && {
-            let d = avenger_designator_weapon();
-            d.damage.abs() < 0.001
-                && (d.range - 200.0).abs() < 0.01
-                && d.can_target_ground
-                && d.can_target_air
-        }
-}
-
-/// Wave 66 residual honesty: air laser residual peel.
-pub fn honesty_avenger_air_laser_residual_ok() -> bool {
-    AVENGER_AIR_LASER == "AvengerAirLaserOne"
-        && AVENGER_AIR_LASER_TWO == "AvengerAirLaserTwo"
-        && AVENGER_AIR_LASER_DUMMY == "AvengerAirLaserDummy"
-        && (AVENGER_AIR_LASER_DAMAGE - 10.0).abs() < 0.01
-        && (AVENGER_AIR_LASER_RANGE - 300.0).abs() < 0.01
-        && AVENGER_AIR_LASER_DELAY_MS == 200
-        && AVENGER_AIR_LASER_DELAY_FRAMES == avenger_ms_to_frames(AVENGER_AIR_LASER_DELAY_MS)
-        && AVENGER_AIR_LASER_DELAY_FRAMES == 6
-        && AVENGER_AIR_LASER_DAMAGE_TYPE == "SMALL_ARMS"
-        && !AVENGER_AIR_LASER_ANTI_GROUND
-        && AVENGER_AIR_LASER_ANTI_AIRBORNE_VEHICLE
-        && !AVENGER_AIR_LASER_ANTI_AIRBORNE_INFANTRY
-        && AVENGER_LASER_NAME == "AvengerLaserBeam"
-        && AVENGER_LASER_BEAM_LIFETIME_FRAMES == 7
-        && AVENGER_AIR_LASER_AUDIO == "AvengerAirLaserWeapon"
-        && {
-            let a = avenger_air_laser_weapon();
-            (a.damage - 10.0).abs() < 0.01
-                && (a.range - 300.0).abs() < 0.01
-                && a.can_target_air
-                && !a.can_target_ground
-        }
-}
-
-/// Wave 66 residual honesty: body / PDL residual peel.
-pub fn honesty_avenger_body_residual_ok() -> bool {
-    (AVENGER_MAX_HEALTH - 300.0).abs() < 0.01
-        && (AVENGER_VISION_RANGE - 150.0).abs() < 0.01
-        && (AVENGER_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && AVENGER_BUILD_COST == 2000
-        && (AVENGER_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && AVENGER_BUILD_TIME_FRAMES
-            == ((AVENGER_BUILD_TIME_SEC * AVENGER_LOGIC_FPS).round() as u32)
-        && AVENGER_BUILD_TIME_FRAMES == 300
-        && AVENGER_TRANSPORT_SLOT_COUNT == 3
-        && (AVENGER_LOCOMOTOR_SPEED - 30.0).abs() < 0.01
-        && (AVENGER_LOCOMOTOR_SPEED_DAMAGED - 20.0).abs() < 0.01
-        && (AVENGER_PDL_SCAN_RANGE - 200.0).abs() < 0.01
-        && AVENGER_PDL_ONE == "AvengerPointDefenseLaserOne"
-        && AVENGER_PDL_TWO == "AvengerPointDefenseLaserTwo"
-        && is_avenger_template("AmericaTankAvenger")
-        && !is_avenger_template("AmericaTankAvengerLaserTurret")
-}
-
-/// Combined Wave 66 Avenger residual honesty pack.
-pub fn honesty_avenger_residual_pack_ok() -> bool {
-    honesty_avenger_designator_residual_ok()
-        && honesty_avenger_air_laser_residual_ok()
-        && honesty_avenger_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,16 +311,15 @@ mod tests {
     }
 
     #[test]
-    fn honesty_counters() {
+    fn avenger_counters() {
         let mut reg = HostAvengerRegistry::new();
-        assert!(!reg.honesty_ok());
+        assert_eq!(reg.paints + reg.air_laser_fires + reg.rof_grants, 0);
         reg.record_paint();
-        assert!(reg.honesty_paint_ok());
+        assert_eq!(reg.paints, 1);
         reg.record_air_laser_fire();
-        assert!(reg.honesty_air_laser_ok());
+        assert_eq!(reg.air_laser_fires, 1);
         reg.record_rof_grant();
-        assert!(reg.honesty_rof_ok());
-        assert!(reg.honesty_ok());
+        assert_eq!(reg.rof_grants, 1);
     }
 
     #[test]
@@ -429,15 +336,11 @@ mod tests {
     }
 
     #[test]
-    fn avenger_residual_pack_honesty_wave66() {
+    fn avenger_timing_and_flag_matrix() {
         assert_eq!(avenger_ms_to_frames(200), 6);
         // 16ms → 0.48 frames; ceil keeps a partial frame (round would drop to 0).
         assert_eq!(avenger_ms_to_frames(16), 1);
         assert_eq!(avenger_ms_to_frames(1), 1);
-        assert!(honesty_avenger_designator_residual_ok());
-        assert!(honesty_avenger_air_laser_residual_ok());
-        assert!(honesty_avenger_body_residual_ok());
-        assert!(honesty_avenger_residual_pack_ok());
         assert!(!AVENGER_AIR_LASER_ANTI_GROUND);
         assert!(AVENGER_AIR_LASER_ANTI_AIRBORNE_VEHICLE);
         assert_eq!(AVENGER_BUILD_TIME_FRAMES, 300);

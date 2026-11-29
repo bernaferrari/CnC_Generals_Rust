@@ -2256,10 +2256,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub fn honesty_angry_mob_projectile_ok(&self) -> bool {
-        self.angry_mob_projectiles_spawned > 0
-    }
-
     /// Apply rock/molotov splash residual at impact.
     pub fn apply_angry_mob_projectile_at(
         &mut self,
