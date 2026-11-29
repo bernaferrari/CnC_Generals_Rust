@@ -598,19 +598,8 @@ pub use game_engine::common::thing::radius_decal_data::{
     SHADOW_VOLUME,
 };
 
-/// Particle emission volume type (mirrors C++ EmissionVolumeType, subset used by gameplay).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EmissionVolumeType {
-    None,
-    Sphere,
-    Cylinder,
-}
-
-impl Default for EmissionVolumeType {
-    fn default() -> Self {
-        EmissionVolumeType::None
-    }
-}
+// EmissionVolumeType moved to `generals_game_domain::primitives` under
+// hq-z1ahpj.1 (re-exported via `pub use` in `primitives.rs`).
 
 /// Trait for particle system manager interface used by UpdateContext
 pub trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {

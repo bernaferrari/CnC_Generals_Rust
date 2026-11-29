@@ -85,7 +85,7 @@ pub struct FrozenDirectShroudStatus {
     /// The status is ignored unless all four identity components still match.
     pub binding_key: PresentationDirectDrawableBindingKey,
     /// Exact raw status returned by `Object::getShroudedStatus`.
-    pub raw_status: gamelogic::common::types::ObjectShroudStatus,
+    pub raw_status: generals_sim::object::ObjectShroudStatus,
     /// Exact `Object::isEffectivelyDead()` result for the extended grace limit.
     pub effectively_dead: bool,
 }
@@ -103,7 +103,7 @@ pub struct FrozenDirectSceneShroudCandidate {
     /// Exact runtime binding that produced the candidate.
     pub binding_key: PresentationDirectDrawableBindingKey,
     /// Exact raw status for the frozen host object.
-    pub raw_status: gamelogic::common::types::ObjectShroudStatus,
+    pub raw_status: generals_sim::object::ObjectShroudStatus,
     /// Exact effective-death fact for the source grace extension.
     pub effectively_dead: bool,
 }
@@ -319,7 +319,7 @@ pub enum PresentationDrawableMutation<'a> {
     Destroyed {
         host_epoch: u64,
         object_id: u32,
-        terrain_tracks: &'a [gamelogic::object::draw::client_visual::NativeTerrainTrackBinding],
+        terrain_tracks: &'a [generals_presentation::draw::NativeTerrainTrackBinding],
     },
 }
 impl PresentationDrawableMutation<'_> {

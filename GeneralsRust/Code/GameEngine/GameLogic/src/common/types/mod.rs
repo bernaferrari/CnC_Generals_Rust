@@ -28,8 +28,8 @@ use std::fmt;
 use std::io;
 use std::sync::{Arc, OnceLock, RwLock};
 
-// Import Object and ThingId for UpdateContext trait methods
-use super::ThingId;
+// Import Object for UpdateContext trait methods (ThingId arrives via the
+// `generals_game_domain::primitives` glob in primitives.rs).
 use crate::helpers::get_game_logic_random_value_real;
 use crate::object::Object;
 

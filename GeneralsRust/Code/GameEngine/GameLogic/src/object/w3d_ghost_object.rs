@@ -1,96 +1,17 @@
 //! W3D-specific ghost object snapshot layer.
 //!
 //! CPU-side parity port for `W3DDevice/GameLogic/W3DGhostObject.cpp`.
+//!
+//! The frozen snapshot records (Matrix3x4, Render*/W3D* snapshot types,
+//! scene events, DrawableInfo, ParentGeometrySnapshot) moved to
+//! `generals_presentation::ghost` under hq-z1ahpj.1 and are re-exported
+//! below so existing `w3d_ghost_object::*` paths keep resolving. The ghost
+//! object, its manager, and the capture hooks remain here.
 
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
-pub const INVALID_OBJECT_ID: u32 = u32::MAX;
-pub const INVALID_DRAWABLE_ID: u32 = 0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Matrix3x4 {
-    pub rows: [[f32; 4]; 3],
-}
-
-impl Matrix3x4 {
-    pub const IDENTITY: Self = Self {
-        rows: [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ],
-    };
-
-    /// Reconstruct the structural affine row used by C++ Matrix3D.
-    pub fn to_logic_matrix(self) -> glam::Mat4 {
-        glam::Mat4::from_cols_array(&[
-            self.rows[0][0],
-            self.rows[1][0],
-            self.rows[2][0],
-            0.0,
-            self.rows[0][1],
-            self.rows[1][1],
-            self.rows[2][1],
-            0.0,
-            self.rows[0][2],
-            self.rows[1][2],
-            self.rows[2][2],
-            0.0,
-            self.rows[0][3],
-            self.rows[1][3],
-            self.rows[2][3],
-            1.0,
-        ])
-    }
-
-    /// Copy the affine portion of the logic-side matrix without changing its
-    /// row/column convention.  The active GameLogic `Matrix3D` is a glam
-    /// `Mat4`; this adapter transposes its column-major storage into the
-    /// row-major three-row payload used by the C++ ghost snapshot. It does
-    /// not derive any mesh-local transform.
-    pub fn from_logic_matrix(matrix: glam::Mat4) -> Self {
-        let columns = matrix.to_cols_array_2d();
-        Self {
-            rows: [
-                [columns[0][0], columns[1][0], columns[2][0], columns[3][0]],
-                [columns[0][1], columns[1][1], columns[2][1], columns[3][1]],
-                [columns[0][2], columns[1][2], columns[2][2], columns[3][2]],
-            ],
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RenderSubObjectSnapshot {
-    pub name: String,
-    pub visible: bool,
-    /// C++ Get_Sub_Object(i)->Get_Transform: complete world matrix, not local.
-    pub transform: Matrix3x4,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct RenderObjectState {
-    pub name: String,
-    /// Original Get_ObjectScale metadata, serialized by the named ghost block.
-    pub scale: f32,
-    /// Runtime-only geometry/prototype scale. C++ Clone copies scaled mesh/
-    /// HTree data independently while RenderObjClass resets ObjectScale to1.
-    /// Loading recreates geometry with the saved metadata scale.
-    pub geometry_scale: f32,
-    pub color: u32,
-    pub transform: Matrix3x4,
-    pub sub_objects: Vec<RenderSubObjectSnapshot>,
-    pub class_id: RenderObjectClass,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RenderObjectClass {
-    Mesh,
-    HLod,
-    Other,
-}
+pub use generals_presentation::ghost::*;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct W3DRenderObjectSnapshot {
@@ -136,31 +57,6 @@ impl W3DRenderObjectSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GhostSceneEvent {
-    RemoveParentObject(u32),
-    RestoreParentObject(u32),
-    AddSnapshot {
-        player_index: usize,
-        snapshot: usize,
-    },
-    RemoveSnapshot {
-        player_index: usize,
-        snapshot: usize,
-    },
-}
-
-/// Stable identity for one pooled W3D ghost. Vector positions are not identities:
-/// the C++ manager inserts at the list head and recycles modules from a free list.
-pub type W3DGhostSceneId = u64;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct W3DGhostSnapshotKey {
-    pub ghost_id: W3DGhostSceneId,
-    pub player_index: usize,
-    pub snapshot_index: usize,
-}
-
 /// Exact immutable payload handed from the logic-owned ghost manager to the
 /// client scene boundary. It deliberately carries DrawableInfo and geometry;
 /// neither ownership nor shroud alpha is inferred downstream.
@@ -173,19 +69,18 @@ pub struct FrozenW3DGhostSnapshot {
     pub render_object: W3DRenderObjectSnapshot,
 }
 
-/// Exact device-owned state required when PartitionData crosses into fog.
-/// The partition layer accepts this payload but never derives it from a model
-/// name or asset defaults.
 #[derive(Debug, Clone, PartialEq)]
-pub struct W3DGhostSnapshotCapture {
-    /// Renderer-owned generation of the exact flushed W3DModelDraw handoff
-    /// that produced this capture.  A value is required by the device-side
-    /// final hook; logic-only fixtures may leave it absent until a renderer
-    /// has matched the source to a committed submission.
-    pub capture_window_generation: Option<u64>,
-    pub drawable_effectively_hidden: bool,
-    pub render_objects: Vec<RenderObjectState>,
-    pub geometry: ParentGeometrySnapshot,
+pub enum FrozenW3DGhostSceneEvent {
+    RemoveParentObject {
+        ghost_id: W3DGhostSceneId,
+        parent_object_id: u32,
+    },
+    RestoreParentObject {
+        ghost_id: W3DGhostSceneId,
+        parent_object_id: u32,
+    },
+    UpsertSnapshot(FrozenW3DGhostSnapshot),
+    RemoveSnapshot(W3DGhostSnapshotKey),
 }
 
 /// Exact logic-owned inputs available before a renderer-side W3D clone exists.
@@ -250,47 +145,6 @@ pub fn capture_w3d_ghost_snapshot_source(object_id: u32) -> Option<W3DGhostSnaps
         .ok()?
         .clone()?;
     hook(object_id)
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum FrozenW3DGhostSceneEvent {
-    RemoveParentObject {
-        ghost_id: W3DGhostSceneId,
-        parent_object_id: u32,
-    },
-    RestoreParentObject {
-        ghost_id: W3DGhostSceneId,
-        parent_object_id: u32,
-    },
-    UpsertSnapshot(FrozenW3DGhostSnapshot),
-    RemoveSnapshot(W3DGhostSnapshotKey),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct W3DDrawableInfo {
-    pub drawable_id: u32,
-    pub flags: i32,
-    pub shroud_status_object_id: u32,
-}
-
-impl Default for W3DDrawableInfo {
-    fn default() -> Self {
-        Self {
-            drawable_id: INVALID_DRAWABLE_ID,
-            flags: 0,
-            shroud_status_object_id: INVALID_OBJECT_ID,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct ParentGeometrySnapshot {
-    pub geometry_type: u32,
-    pub is_small: bool,
-    pub major_radius: f32,
-    pub minor_radius: f32,
-    pub position: [f32; 3],
-    pub angle: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]

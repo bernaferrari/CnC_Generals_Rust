@@ -294,7 +294,7 @@ pub(super) fn pending_special_power_can_target_object(
             continue;
         }
 
-        if power.source_object_id != gamelogic::common::INVALID_ID
+        if power.source_object_id != generals_game_domain::primitives::INVALID_ID
             && sel_guard.get_id() != power.source_object_id
         {
             continue;
@@ -350,7 +350,7 @@ pub(super) fn pending_special_power_can_target_position(
             continue;
         }
 
-        if power.source_object_id != gamelogic::common::INVALID_ID
+        if power.source_object_id != generals_game_domain::primitives::INVALID_ID
             && sel_guard.get_id() != power.source_object_id
         {
             continue;
@@ -531,7 +531,7 @@ pub(super) fn pending_command_for_position(
                     power.power_id,
                     position,
                     -1.0,
-                    object_in_way.unwrap_or(gamelogic::common::INVALID_ID),
+                    object_in_way.unwrap_or(generals_game_domain::primitives::INVALID_ID),
                     power.options,
                     power.source_object_id,
                 )
@@ -637,5 +637,5 @@ pub(super) fn selection_source_object_id(
         }
     }
 
-    gamelogic::common::INVALID_ID
+    generals_game_domain::primitives::INVALID_ID
 }

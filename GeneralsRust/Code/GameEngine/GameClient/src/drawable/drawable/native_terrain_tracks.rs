@@ -1,7 +1,5 @@
-use gamelogic::object::{
-    draw::{W3DModelDraw, client_visual::NativeTerrainTrackBinding},
-    drawable::with_native_terrain_track_model,
-};
+use gamelogic::object::{draw::W3DModelDraw, drawable::with_native_terrain_track_model};
+use generals_presentation::draw::NativeTerrainTrackBinding;
 
 use super::BasicDrawable;
 

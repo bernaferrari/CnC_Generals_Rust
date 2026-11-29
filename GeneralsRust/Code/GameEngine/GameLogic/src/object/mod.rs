@@ -1925,27 +1925,9 @@ pub use crate::common::CONSTRUCTION_COMPLETE;
 pub const NEVER: UnsignedInt = 0xFFFFFFFF;
 pub const INVALID_ID: ObjectID = 0;
 
-// Enumerations
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CrushSquishTestType {
-    TestCrushOnly,
-    TestSquishOnly,
-    TestCrushOrSquish,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ObjectScriptStatusBit {
-    /// This object is disabled via script.
-    ScriptDisabled = 0x01,
-    /// This object is unpowered via script.
-    ScriptUnderpowered = 0x02,
-    /// Prevents selling (used by scripts/cinematics and AI capture edge cases).
-    Unsellable = 0x04,
-    /// Marks an object as forcibly unstealthed by script.
-    ScriptUnstealthed = 0x08,
-    /// Allows scripts to target the object even if normal targeting would not.
-    ScriptTargetable = 0x10,
-}
+// Enumerations (moved to generals_game_domain::primitives under hq-z1ahpj.1;
+// re-exported so `gamelogic::object::X` keeps resolving for logic-side users)
+pub use generals_game_domain::primitives::{CrushSquishTestType, ObjectScriptStatusBit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 // Private status bits for Object

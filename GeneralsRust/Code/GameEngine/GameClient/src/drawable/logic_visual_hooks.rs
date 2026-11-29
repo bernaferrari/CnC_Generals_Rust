@@ -6,13 +6,14 @@
 
 use crate::radius_decal::{ShadowHandle, ShadowTypeInfo, with_projected_shadow_manager_mut};
 use crate::terrain::terrain_visual::get_terrain_visual;
-use gamelogic::common::{ObjectID, Real};
+use generals_game_domain::primitives::{ObjectID, Real};
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use gamelogic::helpers::TheGameLogic;
+use generals_presentation::draw::{TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient};
 use gamelogic::object::draw::{
-    TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient, register_model_bounds_hook,
-    register_preload_asset_hook, register_pristine_bone_lookup_hook, register_sub_object_name_hook,
+    register_model_bounds_hook, register_preload_asset_hook,
+    register_pristine_bone_lookup_hook, register_sub_object_name_hook,
     register_terrain_decal_client, register_terrain_track_client, register_texture_aspect_hook,
 };
 use glam::{Mat4, Vec3};
@@ -113,7 +114,7 @@ impl TerrainDecalClient for ProjectedDecalClient {
             allow_updates: false,
             allow_world_align: true,
             shadow_type: game_engine::common::thing::radius_decal_data::SHADOW_ALPHA_DECAL,
-            shadow_name: gamelogic::common::AsciiString::from(desc.texture_name.as_str()),
+            shadow_name: game_engine::common::ascii_string::AsciiString::from(desc.texture_name.as_str()),
             size_x: desc.size_x,
             size_y: desc.size_y,
             offset_x: desc.offset_x,
@@ -232,7 +233,7 @@ impl TerrainDecalClient for ProjectedDecalClient {
             allow_updates: false,
             allow_world_align: true,
             shadow_type: desc.shadow_type,
-            shadow_name: gamelogic::common::AsciiString::from(shadow_name),
+            shadow_name: game_engine::common::ascii_string::AsciiString::from(shadow_name),
             size_x: desc.size_x,
             size_y: desc.size_y,
             offset_x: desc.offset_x,
@@ -531,7 +532,7 @@ mod tests {
                 allow_updates: false,
                 allow_world_align: true,
                 shadow_type: SHADOW_ALPHA_DECAL,
-                shadow_name: gamelogic::common::AsciiString::from(name),
+                shadow_name: game_engine::common::ascii_string::AsciiString::from(name),
                 size_x: 10.0,
                 size_y: 8.0,
                 offset_x: 0.0,

@@ -713,7 +713,7 @@ fn native_presentation_prefix_does_not_reactivate_hidden_shell_or_replace_match(
     gamelogic::system::game_logic::get_game_logic()
         .lock()
         .unwrap()
-        .set_game_mode(gamelogic::system::game_logic::GAME_NONE);
+        .set_game_mode(generals_game_domain::primitives::GAME_NONE);
     let mut a = client(1);
     let mut b = client(1);
     let mut a_shell = a.window_manager_owner().shell_handle();

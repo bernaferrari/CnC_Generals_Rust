@@ -2198,7 +2198,7 @@ impl MainMenu {
             game_info_starting_cash: None,
             player_template_name: None,
             player_template_index: None,
-            game_mode_code: gamelogic::system::game_logic::GAME_SINGLE_PLAYER,
+            game_mode_code: generals_game_domain::primitives::GAME_SINGLE_PLAYER,
             difficulty_code: difficulty,
             rank_points,
             max_fps: None,

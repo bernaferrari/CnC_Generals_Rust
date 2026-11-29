@@ -546,7 +546,7 @@ impl TerrainVisualImpl {
 
     pub fn receives_terrain_track(
         &self,
-        binding: &gamelogic::object::draw::client_visual::NativeTerrainTrackBinding,
+        binding: &generals_presentation::draw::NativeTerrainTrackBinding,
     ) -> bool {
         self.terrain_tracks.receives_track(binding)
     }
@@ -561,7 +561,7 @@ impl TerrainVisualImpl {
 
     pub fn retire_terrain_track(
         &mut self,
-        binding: &gamelogic::object::draw::client_visual::NativeTerrainTrackBinding,
+        binding: &generals_presentation::draw::NativeTerrainTrackBinding,
     ) -> bool {
         self.terrain_tracks.retire_receiving_track(binding)
     }
@@ -572,7 +572,7 @@ impl TerrainVisualImpl {
 
     pub(crate) fn apply_receiving_track_motion(
         &mut self,
-        binding: &gamelogic::object::draw::client_visual::NativeTerrainTrackBinding,
+        binding: &generals_presentation::draw::NativeTerrainTrackBinding,
         logic: &gamelogic::terrain::TerrainLogic,
         position: Vec3,
         layer: generals_sim::pathfinding::PathfindLayerEnum,

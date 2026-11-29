@@ -15,7 +15,8 @@ use game_engine::common::ini::get_global_data;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::game_common::Relationship;
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::player::{PlayerIndex, ThePlayerList};
+use generals_game_domain::primitives::PlayerIndex;
+use gamelogic::player::ThePlayerList;
 use log::{debug, info, warn};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -301,7 +302,7 @@ impl Default for ReplayControlCallbacks {
 /// Idle worker system
 pub struct IdleWorkerCallbacks {
     worker_count: i32,
-    idle_workers: Vec<gamelogic::common::ObjectID>,
+    idle_workers: Vec<generals_game_domain::primitives::ObjectID>,
     next_index: usize,
     last_action: ResidualIdleWorkerAction,
 }
@@ -339,9 +340,9 @@ impl IdleWorkerCallbacks {
     pub fn apply_idle_worker_events(
         &mut self,
         local_player: i32,
-        events: impl IntoIterator<Item = gamelogic::helpers::IdleWorkerEvent>,
+        events: impl IntoIterator<Item = generals_presentation::draw::IdleWorkerEvent>,
     ) {
-        use gamelogic::helpers::IdleWorkerEvent;
+        use generals_presentation::draw::IdleWorkerEvent;
         for event in events {
             match event {
                 IdleWorkerEvent::Add { object, player } if player == local_player => {
@@ -358,7 +359,7 @@ impl IdleWorkerCallbacks {
         self.worker_count = self.idle_workers.len() as i32;
     }
 
-    fn next_idle_worker(&mut self) -> Option<gamelogic::common::ObjectID> {
+    fn next_idle_worker(&mut self) -> Option<generals_game_domain::primitives::ObjectID> {
         if self.idle_workers.is_empty() {
             return None;
         }
@@ -1101,7 +1102,7 @@ mod replay_control_os_wnd_tests {
 #[cfg(test)]
 mod owned_idle_worker_event_tests {
     use super::*;
-    use gamelogic::helpers::{IdleWorkerEvent, IdleWorkerEvents};
+    use generals_presentation::draw::{IdleWorkerEvent, IdleWorkerEvents};
     #[test]
     fn actual_ui_receivers_preserve_opposite_callback_orders_dedup_and_local_filter() {
         crate::test_support::ensure_ambient_host();
@@ -1200,7 +1201,7 @@ pub fn idle_worker_system_receiving(
                                 if let Some(selection) = manager.get_player_selection(local) {
                                     let _ = selection.select_objects(
                                         vec![object],
-                                        gamelogic::commands::selection::SelectionType::Replace,
+                                        generals_game_domain::primitives::SelectionType::Replace,
                                     );
                                 }
                             }
@@ -1219,7 +1220,7 @@ pub fn idle_worker_system_receiving(
                     .read()
                     .ok()
                     .map(|list| list.get_local_player_index())
-                    .unwrap_or(gamelogic::player::PLAYER_INDEX_INVALID);
+                    .unwrap_or(generals_game_domain::primitives::PLAYER_INDEX_INVALID);
                 let count = effects.with_ingame_ui(|owner| {
                     owner
                         .idle_worker

@@ -112,7 +112,7 @@ fn should_block_chat(effects: &WindowEventEffects<'_>) -> Result<bool, Box<dyn s
                 .menu_world
                 .ok_or_else(|| missing_context("native chat requires world facts"))?
                 .game_mode
-                == gamelogic::system::game_logic::GAME_REPLAY
+                == generals_game_domain::primitives::GAME_REPLAY
         }
         ClientInputAuthority::StandaloneCore => TheGameLogic::is_in_replay_game(),
     };

@@ -288,14 +288,14 @@ pub fn leftover_radar_bridge_at(
     let loc = glam::Vec3::new(world.x, world.y, world.z);
     let bridge = terrain.find_bridge_at(&loc)?;
     let info = bridge.get_bridge_info();
-    if info.bridge_object_id == gamelogic::common::INVALID_ID {
+    if info.bridge_object_id == generals_game_domain::primitives::INVALID_ID {
         return None;
     }
     let obj = gamelogic::helpers::TheGameLogic::find_object_by_id(info.bridge_object_id)?;
     let obj_g = obj.try_read().ok()?;
     let body = obj_g.get_body_module()?;
     let body_g = body.try_lock().ok()?;
-    if body_g.get_damage_state() == gamelogic::object::body::BodyDamageType::Rubble {
+    if body_g.get_damage_state() == generals_sim::object::BodyDamageType::Rubble {
         return None;
     }
     drop(body_g);

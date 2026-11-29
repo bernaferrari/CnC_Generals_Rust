@@ -132,8 +132,8 @@ pub fn ocl_timer_kind_for_object(obj_id: u32) -> OclTimerButtonKind {
     if let Some(obj_arc) = gamelogic::object::registry::OBJECT_REGISTRY.get_object(obj_id) {
         if let Ok(obj) = obj_arc.read() {
             return ocl_timer_button_kind(
-                obj.is_kind_of(gamelogic::common::types::KindOf::TechBuilding),
-                obj.is_kind_of(gamelogic::common::types::KindOf::AutoRallypoint),
+                obj.is_kind_of(generals_sim::kind_of::classic::KindOf::TechBuilding),
+                obj.is_kind_of(generals_sim::kind_of::classic::KindOf::AutoRallypoint),
             );
         }
     }
@@ -156,12 +156,12 @@ fn ocl_timer_command_button(kind: OclTimerButtonKind) -> Option<super::CommandBu
     match kind {
         OclTimerButtonKind::Sell => Some(super::CommandButton {
             command_name: "Command_Sell".to_string(),
-            command_type: gamelogic::commands::command::CommandType::Sell,
+            command_type: game_engine::common::message_stream::CommandType::Sell,
             ..Default::default()
         }),
         OclTimerButtonKind::RallyPoint => Some(super::CommandButton {
             command_name: "Command_SetRallyPoint".to_string(),
-            command_type: gamelogic::commands::command::CommandType::SetRallyPoint,
+            command_type: game_engine::common::message_stream::CommandType::SetRallyPoint,
             ..Default::default()
         }),
         OclTimerButtonKind::Hidden => None,

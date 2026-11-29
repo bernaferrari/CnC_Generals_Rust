@@ -96,7 +96,7 @@ fn host_bone_fx_uses_borrowed_receiving_client_after_move_and_peer_drop() {
             orient_to_bone: true,
         });
         let outer = FXList::from_definition(&authored);
-        let pose = gamelogic::helpers::HostFxObjectPose {
+        let pose = generals_presentation::fx::HostFxObjectPose {
             id: 73,
             position: glam::Vec3::ZERO,
             transform: glam::Mat4::IDENTITY,

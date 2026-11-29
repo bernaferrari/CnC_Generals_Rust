@@ -201,7 +201,7 @@ impl ControlBar {
     /// Intersect the selected objects' sets using this bar's definition owner.
     fn receiving_multi_selection_commands(&self, names: &[String]) -> Option<Vec<CommandButton>> {
         let actions = self.receiving_upgrade_actions.as_deref()?;
-        let mut common = vec![None::<String>; gamelogic::command_button::MAX_COMMANDS_PER_SET];
+        let mut common = vec![None::<String>; generals_game_domain::primitives::MAX_COMMANDS_PER_SET];
         let mut saw_first = false;
         for name in names {
             let name = name.trim();
@@ -777,7 +777,7 @@ impl ControlBar {
     fn resolve_command_button_id(
         &self,
         button: &CommandButton,
-    ) -> Result<gamelogic::command_button::CommandButtonId, Box<dyn std::error::Error>> {
+    ) -> Result<generals_game_domain::primitives::CommandButtonId, Box<dyn std::error::Error>> {
         let Some(control_bar) = self.control_bar_bridge() else {
             return Err("Control bar bridge not initialized".into());
         };
@@ -792,12 +792,12 @@ impl ControlBar {
         Ok(logic_button.get_id())
     }
 
-    fn map_command_source(source: CommandSourceType) -> gamelogic::common::CommandSourceType {
+    fn map_command_source(source: CommandSourceType) -> game_engine::common::game_common::CommandSourceType {
         match source {
-            CommandSourceType::FromUser => gamelogic::common::CommandSourceType::FromPlayer,
-            CommandSourceType::FromScript => gamelogic::common::CommandSourceType::FromScript,
-            CommandSourceType::FromAI => gamelogic::common::CommandSourceType::FromAi,
-            CommandSourceType::None => gamelogic::common::CommandSourceType::FromPlayer,
+            CommandSourceType::FromUser => game_engine::common::game_common::CommandSourceType::FromPlayer,
+            CommandSourceType::FromScript => game_engine::common::game_common::CommandSourceType::FromScript,
+            CommandSourceType::FromAI => game_engine::common::game_common::CommandSourceType::FromAi,
+            CommandSourceType::None => game_engine::common::game_common::CommandSourceType::FromPlayer,
         }
     }
 

@@ -25,16 +25,9 @@ impl Default for BuildPriority {
     }
 }
 
-/// Type of production entry
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProductionType {
-    /// Producing a unit
-    Unit,
-    /// Researching an upgrade
-    Upgrade,
-    /// Special ability or power
-    SpecialPower,
-}
+/// Type of production entry (moved to generals_game_domain::primitives under
+/// hq-z1ahpj.1; re-exported for logic-side users)
+pub use generals_game_domain::primitives::ProductionType;
 
 /// Entry in the build queue
 #[derive(Debug, Clone)]

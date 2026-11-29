@@ -988,7 +988,7 @@ use crate::message_stream::game_message::GameMessageType;
             global.pending_file.clear();
         }
         if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-            logic.set_game_mode(gamelogic::system::game_logic::GAME_NONE);
+            logic.set_game_mode(generals_game_domain::primitives::GAME_NONE);
         }
 
         let mut client = GameClient::new().expect("GameClient::new should succeed");

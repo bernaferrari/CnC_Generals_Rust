@@ -7,12 +7,14 @@ use glam::{IVec2, Vec3};
 use log::warn;
 use thiserror::Error;
 
-use gamelogic::commands::command::{Command, CommandType};
+use gamelogic::commands::command::Command;
+use game_engine::common::message_stream::CommandType;
 use gamelogic::commands::command_queue::{
     CommandPriority, QueuedCommand, get_command_queue_manager,
 };
-use gamelogic::common::{
-    AsciiString, Coord3D as LogicCoord3D, IRegion2D as LogicRegion2D, Int, ObjectID,
+use game_engine::common::ascii_string::AsciiString;
+use generals_game_domain::primitives::{
+    Coord3D as LogicCoord3D, IRegion2D as LogicRegion2D, Int, ObjectID,
 };
 
 use super::game_message::{

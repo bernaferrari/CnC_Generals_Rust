@@ -9,6 +9,7 @@ pub mod indexed_heap;
 pub mod ini;
 pub mod object_status;
 pub mod polygons;
+pub mod primitives;
 pub mod script_opcodes;
 pub mod terrain;
 pub mod weapon;

@@ -6,39 +6,12 @@
 // ============================================================================
 // Additional Type Aliases for C++ Compatibility
 // ============================================================================
-
-/// Object Creation List ID (matches C++ ObjectCreationListId)
-pub type ObjectCreationListId = u32;
-
-/// Particle System Template ID (matches C++ ParticleSystemTemplateId)
-pub type ParticleSystemTemplateId = u32;
-
-/// FX List ID (matches C++ FXListId)
-pub type FXListId = u32;
-
-/// Particle System ID (matches C++ ParticleSystemId)
-pub type ParticleSystemId = u32;
-
-/// Weapon Template ID (matches C++ WeaponTemplateId)
-pub type WeaponTemplateId = u32;
-
-/// Weapon ID (matches C++ WeaponId)
-pub type WeaponId = u32;
-
-/// Command Button ID (matches C++ CommandButtonId)
-pub type CommandButtonId = u32;
-
-/// Drawable ID (matches C++ DrawableId)
-pub type DrawableId = u32;
-
-/// Audio Handle (matches C++ AudioHandle)
-pub type AudioHandle = u32;
-
-/// Special Power Template ID (matches C++ SpecialPowerTemplateId)
-pub type SpecialPowerTemplateId = u32;
-
-/// Special Power Module ID (matches C++ SpecialPowerModuleId)
-pub type SpecialPowerModuleId = u32;
+//
+// The u32 id aliases (ObjectCreationListId, ParticleSystemTemplateId, FXListId,
+// ParticleSystemId, WeaponTemplateId, WeaponId, CommandButtonId, DrawableId,
+// AudioHandle, SpecialPowerTemplateId, SpecialPowerModuleId) moved to
+// `generals_game_domain::primitives` under hq-z1ahpj.1 (re-exported via
+// `pub use` in `primitives.rs`).
 
 /// Game Logic Context - provides access to game systems during updates
 /// This is an alias to UpdateContext for backwards compatibility

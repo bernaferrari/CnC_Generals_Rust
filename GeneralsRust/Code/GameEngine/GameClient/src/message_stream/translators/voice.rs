@@ -3,7 +3,7 @@
 use super::*;
 use gamelogic::common::audio::AudioEventRts;
 use gamelogic::helpers::TheAudio;
-use gamelogic::object::CrushSquishTestType;
+use generals_game_domain::primitives::CrushSquishTestType;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct VoicePlayInfo {

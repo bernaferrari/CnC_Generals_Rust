@@ -162,24 +162,10 @@ impl GameObjectInstance {
     }
 }
 
-// Object creation flags
-bitflags::bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub struct ObjectCreationFlags: u32 {
-        const NONE = 0;
-        const FROM_TEMPLATE = 1 << 0;      // Create from thing template
-        const FROM_SAVE_DATA = 1 << 1;     // Loading from save game
-        const EDITOR_OBJECT = 1 << 2;      // Editor-created object
-        const SCRIPTED = 1 << 3;           // Created by script
-        const NO_DRAWABLE = 1 << 4;        // Don't create drawable
-        const NO_AI = 1 << 5;             // Don't create AI modules
-        const TEMPORARY = 1 << 6;          // Temporary object
-        const NO_PHYSICS = 1 << 7;         // Don't apply physics
-        const NO_COLLISION = 1 << 8;       // Don't check collisions
-        const IGNORE_PREREQUISITES = 1 << 9; // Ignore build prerequisites
-        const DEFER_CONSTRUCTION_FOOTPRINT = 1 << 10; // Classify after placement.
-    }
-}
+// Object creation flags (moved to generals_game_domain::primitives under
+// hq-z1ahpj.1; re-exported so `gamelogic::object::object_factory::X` keeps
+// resolving for logic-side users)
+pub use generals_game_domain::primitives::ObjectCreationFlags;
 
 /// Object Factory responsible for creating all game objects
 pub struct ObjectFactory {

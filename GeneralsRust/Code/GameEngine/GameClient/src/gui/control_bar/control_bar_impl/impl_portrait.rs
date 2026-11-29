@@ -362,9 +362,9 @@ impl ControlBar {
 
         let veterancy = obj.get_veterancy_level();
         let veterancy_overlay = match veterancy {
-            gamelogic::common::types::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
-            gamelogic::common::types::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
-            gamelogic::common::types::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
+            generals_sim::object::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
+            generals_sim::object::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
+            generals_sim::object::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
             _ => None,
         };
 
@@ -801,7 +801,7 @@ impl ControlBar {
         };
 
         let mut common_slots: Vec<Option<gamelogic::command_button::CommandButton>> =
-            vec![None; gamelogic::command_button::MAX_COMMANDS_PER_SET];
+            vec![None; generals_game_domain::primitives::MAX_COMMANDS_PER_SET];
         let mut saw_first = false;
 
         for name in command_set_names {
@@ -819,7 +819,7 @@ impl ControlBar {
             };
 
             if !saw_first {
-                for slot in 0..gamelogic::command_button::MAX_COMMANDS_PER_SET {
+                for slot in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
                     let Some(button) = command_set
                         .buttons
                         .get(slot)
@@ -835,7 +835,7 @@ impl ControlBar {
                 continue;
             }
 
-            for slot in 0..gamelogic::command_button::MAX_COMMANDS_PER_SET {
+            for slot in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
                 let command = command_set
                     .buttons
                     .get(slot)

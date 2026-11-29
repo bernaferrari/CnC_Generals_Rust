@@ -7,7 +7,8 @@ mod tests {
     use super::*;
     use game_engine::common::ini::TimeOfDay as GlobalTimeOfDay;
     use gamelogic::player::Player;
-    use gamelogic::system::game_logic::{GAME_LAN, GAME_NONE, GAME_SINGLE_PLAYER, get_game_logic};
+    use generals_game_domain::primitives::{GAME_LAN, GAME_NONE, GAME_SINGLE_PLAYER};
+    use gamelogic::system::game_logic::get_game_logic;
     use std::sync::{Arc, RwLock};
     use std::sync::{Mutex, OnceLock};
 
@@ -1030,7 +1031,7 @@ mod tests {
         let _guard = test_state_lock().lock().unwrap_or_else(|e| e.into_inner());
         #[derive(Default)]
         struct Hooks(Mutex<Vec<&'static str>>);
-        impl gamelogic::control_bar::ControlBarUiHooks for Hooks {
+        impl generals_presentation::hooks::ControlBarUiHooks for Hooks {
             fn mark_ui_dirty(&self) { self.0.lock().unwrap().push("dirty"); }
             fn on_player_science_purchase_points_changed(&self, _: i32, _: i32) {
                 self.0.lock().unwrap().push("points");
@@ -1120,7 +1121,7 @@ mod tests {
             gamelogic::system::engine_stores::with_world_services(&first, || {
                 get_game_logic().lock().unwrap().reset();
             });
-            assert_eq!(first.players().read().unwrap().rank_level_limit(), gamelogic::player::DEFAULT_RANK_LEVEL_LIMIT);
+            assert_eq!(first.players().read().unwrap().rank_level_limit(), generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT);
             assert_eq!(second.players().read().unwrap().rank_level_limit(), 3);
             let replacement = Arc::new(RwLock::new(Player::new(0)));
             {
@@ -1145,7 +1146,7 @@ mod tests {
         let local_player = Arc::new(RwLock::new(Player::new(0)));
         {
             let mut local_guard = local_player.write().unwrap_or_else(|e| e.into_inner());
-            let _ = local_guard.set_rank_level(1, gamelogic::player::DEFAULT_RANK_LEVEL_LIMIT);
+            let _ = local_guard.set_rank_level(1, generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT);
         }
 
         {

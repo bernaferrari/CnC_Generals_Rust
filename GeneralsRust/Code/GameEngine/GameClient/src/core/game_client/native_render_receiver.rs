@@ -322,7 +322,7 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                 )
                 .map_err(GameClientError::InvalidOperation)?;
             for (module_index, outcome) in outcomes {
-                use gamelogic::object::draw::draw_module::NativeStateParticlePreparation;
+                use generals_presentation::draw::NativeStateParticlePreparation;
                 let (module_preparation, animation_pose, terrain_tracks) = match outcome {
                     NativeStateParticlePreparation::Prepared(_) => continue,
                     NativeStateParticlePreparation::Unsupported {

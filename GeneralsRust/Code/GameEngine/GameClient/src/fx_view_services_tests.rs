@@ -27,8 +27,8 @@ fn shake(list: &mut FXList, kind: CameraShakeType) {
     ));
 }
 
-fn host() -> gamelogic::helpers::HostFxObjectPose {
-    gamelogic::helpers::HostFxObjectPose {
+fn host() -> generals_presentation::fx::HostFxObjectPose {
+    generals_presentation::fx::HostFxObjectPose {
         id: 7,
         position: Coord3D::new(10.0, 0.0, 0.0),
         transform: Matrix3D::from_translation(Vec3::new(10.0, 0.0, 0.0)),

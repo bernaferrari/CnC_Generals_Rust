@@ -71,7 +71,7 @@ impl GameClient {
     pub(crate) fn capture_w3d_ghost_snapshot(
         &mut self,
         source: &gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCaptureSource,
-    ) -> Option<gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCapture> {
+    ) -> Option<generals_presentation::ghost::W3DGhostSnapshotCapture> {
         let recoil = self.recoil_glam_for_object(source.object_id);
         let bridge = self.render_bridge_mut();
         let generation = bridge.capture_window_generation_for_source(source)?;
@@ -299,7 +299,7 @@ impl GameClient {
     pub fn with_load_screen_hooks<R>(
         &mut self,
         menu_audio: &mut dyn crate::gui::menu_audio::MenuAudioEffects,
-        operation: impl FnOnce(&mut dyn gamelogic::helpers::LoadScreenHooks) -> R,
+        operation: impl FnOnce(&mut dyn generals_presentation::hooks::LoadScreenHooks) -> R,
     ) -> Result<R, String> {
         let mut hooks = crate::helpers::GameClientLoadScreenHooks::new(self, menu_audio)?;
         Ok(operation(&mut hooks))

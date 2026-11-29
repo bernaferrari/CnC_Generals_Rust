@@ -197,28 +197,28 @@ impl ControlBar {
     }
 
     fn map_logic_production_type(
-        production_type: gamelogic::object::production::queue::ProductionType,
+        production_type: generals_game_domain::primitives::ProductionType,
     ) -> ProductionType {
         match production_type {
-            gamelogic::object::production::queue::ProductionType::Unit => ProductionType::Unit,
-            gamelogic::object::production::queue::ProductionType::Upgrade => {
+            generals_game_domain::primitives::ProductionType::Unit => ProductionType::Unit,
+            generals_game_domain::primitives::ProductionType::Upgrade => {
                 ProductionType::Upgrade
             }
-            gamelogic::object::production::queue::ProductionType::SpecialPower => {
+            generals_game_domain::primitives::ProductionType::SpecialPower => {
                 ProductionType::SpecialPower
             }
         }
     }
 
     fn map_logic_queue_type(
-        production_type: gamelogic::object::production::queue::ProductionType,
+        production_type: generals_game_domain::primitives::ProductionType,
     ) -> QueueProductionType {
         match production_type {
-            gamelogic::object::production::queue::ProductionType::Unit => QueueProductionType::Unit,
-            gamelogic::object::production::queue::ProductionType::Upgrade => {
+            generals_game_domain::primitives::ProductionType::Unit => QueueProductionType::Unit,
+            generals_game_domain::primitives::ProductionType::Upgrade => {
                 QueueProductionType::Upgrade
             }
-            gamelogic::object::production::queue::ProductionType::SpecialPower => {
+            generals_game_domain::primitives::ProductionType::SpecialPower => {
                 QueueProductionType::Invalid
             }
         }

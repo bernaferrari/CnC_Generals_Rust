@@ -46,7 +46,7 @@ use crate::system::SubsystemInterface;
 use game_engine::common::ini::get_global_data;
 use game_engine::common::random_value::init_random_with_seed;
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::system::game_logic::{GAME_NONE, GAME_SHELL};
+use generals_game_domain::primitives::{GAME_NONE, GAME_SHELL};
 use std::cell::{Cell, RefCell};
 use std::cmp::min;
 use std::collections::{HashMap, HashSet, VecDeque};

@@ -15,8 +15,10 @@ use game_engine::common::bit_flags::{
 use game_engine::common::ini::{TimeOfDay as IniTimeOfDay, get_anim2d_collection, get_global_data};
 use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
-use gamelogic::common::types::{FormationID, INVALID_ID, ObjectID, WeaponSlotType};
-use gamelogic::helpers::{BoneOverrideState, ModelDrawState, TheGameClient};
+use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
+use generals_sim::weapon::WeaponSlotType;
+use generals_presentation::draw::BoneOverrideState;
+use gamelogic::helpers::{ModelDrawState, TheGameClient};
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use gamelogic::player::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS, Player};
 use parking_lot::Mutex;

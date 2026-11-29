@@ -79,7 +79,7 @@ impl MetaEventTranslator {
         let receiving_multiplayer = if world.is_some() || client.native_hosted {
             matches!(
                 client.game_mode,
-                gamelogic::system::game_logic::GAME_LAN | gamelogic::system::game_logic::GAME_INTERNET
+                generals_game_domain::primitives::GAME_LAN | generals_game_domain::primitives::GAME_INTERNET
             )
         } else {
             TheGameLogic::is_in_multiplayer_game()

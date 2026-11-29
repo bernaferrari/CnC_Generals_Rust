@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use game_network::commands::{CommandParameter, GameCommandData};
-use gamelogic::commands::command::CommandType;
+use game_engine::common::message_stream::CommandType;
 use log::warn;
 
 use crate::message_stream::game_message::{

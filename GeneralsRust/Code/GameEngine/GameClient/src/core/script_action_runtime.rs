@@ -1,5 +1,5 @@
 //! Per-client script action handoff state (was process TLS/atomics).
-use gamelogic::common::types::ObjectID;
+use generals_game_domain::primitives::ObjectID;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]

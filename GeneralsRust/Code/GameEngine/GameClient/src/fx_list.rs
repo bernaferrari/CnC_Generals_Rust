@@ -35,7 +35,7 @@ use game_engine::common::ini::{INI, INIError, INILoadType, INIResult, register_b
 use game_engine::common::name_key_generator::{NameKeyGenerator, NameKeyType};
 
 use gamelogic::common::types::FXListManagerInterface;
-use gamelogic::common::{Coord3D, FXListId, Matrix3D};
+use generals_game_domain::primitives::{Coord3D, FXListId, Matrix3D};
 use gamelogic::object::Object;
 
 use crate::display::cinematic_camera::CameraShakeSystem;
@@ -96,7 +96,7 @@ impl FXListManagerInterface for FXListManagerBridge {
         );
     }
 
-    fn do_fx_obj(&self, fx_list: FXListId, object_id: gamelogic::common::ThingId) {
+    fn do_fx_obj(&self, fx_list: FXListId, object_id: generals_game_domain::primitives::ThingId) {
         let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
             return;
@@ -122,8 +122,8 @@ impl FXListManagerInterface for FXListManagerBridge {
     fn do_fx_for_host_objects(
         &self,
         fx_list: FXListId,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
@@ -145,8 +145,8 @@ impl FXListManagerInterface for FXListManagerBridge {
     fn do_fx_obj_with_source(
         &self,
         fx_list: FXListId,
-        object_id: gamelogic::common::ThingId,
-        source_id: Option<gamelogic::common::ThingId>,
+        object_id: generals_game_domain::primitives::ThingId,
+        source_id: Option<generals_game_domain::primitives::ThingId>,
     ) {
         let Some(name) = NameKeyGenerator::key_to_name(fx_list as NameKeyType) else {
             log::debug!("FXListManager: unknown FXList id {}", fx_list);
@@ -176,12 +176,12 @@ impl game_engine::common::ini::FxListObjRuntime for DamageFxListRuntime {
     }
 }
 
-fn resolve_host_fx_object(id: u32) -> Option<gamelogic::helpers::HostFxObjectPose> {
+fn resolve_host_fx_object(id: u32) -> Option<generals_presentation::fx::HostFxObjectPose> {
     gamelogic::helpers::host_fx_object_pose(id)
 }
 
 fn host_fx_obj_is_visible(object_id: u32) -> bool {
-    use gamelogic::common::types::ObjectShroudStatus;
+    use generals_sim::object::ObjectShroudStatus;
     let player = fx_local_player_index();
     if player < 0 {
         return false;
@@ -231,12 +231,12 @@ fn do_named_fx_obj(name: &str, primary_id: Option<u32>, secondary_id: Option<u32
     true
 }
 
-fn leftover_object_fx_pose(object: &Object) -> gamelogic::helpers::HostFxObjectPose {
-    use gamelogic::common::types::ObjectShroudStatus;
+fn leftover_object_fx_pose(object: &Object) -> generals_presentation::fx::HostFxObjectPose {
+    use generals_sim::object::ObjectShroudStatus;
     let player = fx_local_player_index();
     let is_shrouded = player >= 0
         && (object.get_shrouded_status(player) as u8) >= (ObjectShroudStatus::Fogged as u8);
-    gamelogic::helpers::HostFxObjectPose {
+    generals_presentation::fx::HostFxObjectPose {
         id: object.get_id(),
         position: *object.get_position(),
         transform: object.get_transform_matrix(),
@@ -285,8 +285,8 @@ pub trait FXNugget: Send + Sync + std::any::Any {
     /// C++ `FXNugget::doFXObj` from a live host pose when leftover Object is absent.
     fn do_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         self.do_fx_pos(
             Some(&primary.position),
@@ -328,8 +328,8 @@ pub trait FXNugget: Send + Sync + std::any::Any {
 
     fn do_fx_obj_host_with_view(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         _view: &mut FxViewServices<'_>,
     ) {
         self.do_fx_obj_host(primary, secondary);
@@ -579,7 +579,7 @@ fn fx_obj_is_visible(primary: Option<&Object>) -> bool {
     let Some(primary) = primary else {
         return true;
     };
-    use gamelogic::common::types::ObjectShroudStatus;
+    use generals_sim::object::ObjectShroudStatus;
     let player = fx_local_player_index();
     if player < 0 {
         return false;
@@ -709,8 +709,8 @@ impl FXList {
 
     pub fn do_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         if primary.is_shrouded {
             return;
@@ -1115,8 +1115,8 @@ impl FXNugget for SoundFXNugget {
 
     fn do_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        _secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        _secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         play_sound_fx_event(
             &self.sound_name,
@@ -1366,8 +1366,8 @@ impl FXNugget for LightPulseFXNugget {
 
     fn do_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         with_tactical_fx_view_services(|view| {
             self.do_fx_obj_host_with_view(primary, secondary, view);
@@ -1376,8 +1376,8 @@ impl FXNugget for LightPulseFXNugget {
 
     fn do_fx_obj_host_with_view(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        _secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        _secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         view: &mut FxViewServices<'_>,
     ) {
         let mut radius = self.radius;
@@ -1465,8 +1465,8 @@ impl FXNugget for ViewShakeFXNugget {
 
     fn do_fx_obj_host_with_view(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         view: &mut FxViewServices<'_>,
     ) {
         self.do_fx_pos_with_view(
@@ -1550,8 +1550,8 @@ impl FXNugget for TerrainScorchFXNugget {
 
     fn do_fx_obj_host_with_view(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         view: &mut FxViewServices<'_>,
     ) {
         self.do_fx_pos_with_view(
@@ -1644,8 +1644,8 @@ impl ParticleSystemWrapper {
 
     fn run_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) {
         let Ok(mut manager_guard) = get_particle_system_manager_mut() else {
@@ -1735,16 +1735,16 @@ impl FXNugget for ParticleSystemWrapper {
 
     fn do_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         self.run_fx_obj_host(primary, secondary, &mut game_engine::common::random_value::RandomState::default());
     }
 
     fn do_fx_obj_host_with_view(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         view: &mut FxViewServices<'_>,
     ) {
         self.run_fx_obj_host(primary, secondary, &mut view.client_random.borrow_mut());
@@ -1852,7 +1852,7 @@ impl FXListAtBonePosFXNugget {
 
     fn do_fx_at_bones_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
+        primary: &generals_presentation::fx::HostFxObjectPose,
         start: i32,
         fx: &FXList,
         view: &mut FxViewServices<'_>,
@@ -1906,8 +1906,8 @@ impl FXNugget for FXListAtBonePosFXNugget {
 
     fn do_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         with_tactical_fx_view_services(|view| {
             self.do_fx_obj_host_with_view(primary, secondary, view)
@@ -1916,8 +1916,8 @@ impl FXNugget for FXListAtBonePosFXNugget {
 
     fn do_fx_obj_host_with_view(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        _secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        _secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
         view: &mut FxViewServices<'_>,
     ) {
         let Some(fx) = (view.find_list)(&self.fx_name) else {
@@ -2670,7 +2670,7 @@ if let Ok(mut players) = __arc_bind.write() {
             increase_frames: 1,
             decrease_frames: 1,
         };
-        let pose = gamelogic::helpers::HostFxObjectPose {
+        let pose = generals_presentation::fx::HostFxObjectPose {
             id: 7,
             position: Coord3D::new(1.0, 2.0, 3.0),
             transform: Default::default(),

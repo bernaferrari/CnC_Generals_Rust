@@ -4,9 +4,10 @@
 
 use super::control_bar::ControlBar;
 use super::{CommandOption, ControlBarContext};
-use gamelogic::command_button::MAX_COMMANDS_PER_SET;
+use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
 use gamelogic::commands::CommandType;
-use gamelogic::common::types::{KindOf, OBJECT_STATUS_SOLD};
+use generals_sim::kind_of::classic::KindOf;
+use gamelogic::common::types::OBJECT_STATUS_SOLD;
 use gamelogic::object::registry::OBJECT_REGISTRY;
 
 /// Populate multi-select buttons by intersecting command-set names

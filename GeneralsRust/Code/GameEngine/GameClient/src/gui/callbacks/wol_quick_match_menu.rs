@@ -50,7 +50,7 @@ use game_network::nat::{
 use game_network::rank_point_value::calculate_rank;
 use game_network::{FirewallBehaviorType, MAX_SLOTS, PLAYERTEMPLATE_RANDOM, SlotState};
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::system::game_logic::GAME_SHELL;
+use generals_game_domain::primitives::GAME_SHELL;
 
 const KEY_ESC: usize = 0x1B;
 const KEY_STATE_UP: usize = 0x0001;

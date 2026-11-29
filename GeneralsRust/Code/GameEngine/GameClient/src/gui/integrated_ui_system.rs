@@ -188,12 +188,12 @@ impl IntegratedUISystem {
         } else if selected_objects.len() > 1 {
             CommandPanelContext::MultiSelect
         } else {
-            let object_id = selected_objects[0] as gamelogic::common::ObjectID;
+            let object_id = selected_objects[0] as generals_game_domain::primitives::ObjectID;
             let mut context = CommandPanelContext::Unit;
             if let Some(obj) = gamelogic::object::registry::OBJECT_REGISTRY.get_object(object_id) {
                 if let Ok(guard) = obj.read() {
-                    if guard.is_kind_of(gamelogic::common::KindOf::Structure)
-                        || guard.is_kind_of(gamelogic::common::KindOf::Building)
+                    if guard.is_kind_of(generals_sim::kind_of::classic::KindOf::Structure)
+                        || guard.is_kind_of(generals_sim::kind_of::classic::KindOf::Building)
                     {
                         context = CommandPanelContext::Structure;
                     }

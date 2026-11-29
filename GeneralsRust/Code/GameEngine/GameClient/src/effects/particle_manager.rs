@@ -1460,17 +1460,17 @@ impl ParticleSystemManagerBridge {
 
     fn map_emission_volume_type_back(
         value: EmissionVolumeType,
-    ) -> gamelogic::common::EmissionVolumeType {
+    ) -> generals_game_domain::primitives::EmissionVolumeType {
         match value {
-            EmissionVolumeType::Sphere => gamelogic::common::EmissionVolumeType::Sphere,
-            EmissionVolumeType::Cylinder => gamelogic::common::EmissionVolumeType::Cylinder,
-            _ => gamelogic::common::EmissionVolumeType::None,
+            EmissionVolumeType::Sphere => generals_game_domain::primitives::EmissionVolumeType::Sphere,
+            EmissionVolumeType::Cylinder => generals_game_domain::primitives::EmissionVolumeType::Cylinder,
+            _ => generals_game_domain::primitives::EmissionVolumeType::None,
         }
     }
 }
 
 impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystemManagerBridge {
-    fn find_template(&self, name: &str) -> Option<gamelogic::common::ParticleSystemTemplateId> {
+    fn find_template(&self, name: &str) -> Option<generals_game_domain::primitives::ParticleSystemTemplateId> {
         let Ok(manager_guard) = get_particle_system_manager() else {
             return None;
         };
@@ -1485,8 +1485,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn create_particle_system(
         &self,
-        template_id: gamelogic::common::ParticleSystemTemplateId,
-    ) -> Option<gamelogic::common::ParticleSystemId> {
+        template_id: generals_game_domain::primitives::ParticleSystemTemplateId,
+    ) -> Option<generals_game_domain::primitives::ParticleSystemId> {
         let Ok(mut manager_guard) = get_particle_system_manager_mut() else {
             return None;
         };
@@ -1498,9 +1498,9 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn create_attached_particle_system_id(
         &self,
-        template_id: gamelogic::common::ParticleSystemTemplateId,
-        object_id: gamelogic::common::ObjectID,
-    ) -> Option<gamelogic::common::ParticleSystemId> {
+        template_id: generals_game_domain::primitives::ParticleSystemTemplateId,
+        object_id: generals_game_domain::primitives::ObjectID,
+    ) -> Option<generals_game_domain::primitives::ParticleSystemId> {
         let Ok(mut manager_guard) = get_particle_system_manager_mut() else {
             return None;
         };
@@ -1514,7 +1514,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn find_particle_system(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
     ) -> Option<Box<dyn std::any::Any>> {
         let Ok(manager_guard) = get_particle_system_manager() else {
             return None;
@@ -1528,7 +1528,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_position(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
         position: &glam::Vec3,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
@@ -1542,7 +1542,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn get_particle_system_position(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
     ) -> Option<glam::Vec3> {
         let manager_guard = get_particle_system_manager().ok()?;
         let manager = manager_guard.as_ref()?;
@@ -1553,8 +1553,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn attach_particle_system_to_object(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        object_id: gamelogic::common::ObjectID,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        object_id: generals_game_domain::primitives::ObjectID,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1567,8 +1567,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn attach_particle_system_to_drawable(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        drawable_id: gamelogic::common::ObjectID,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        drawable_id: generals_game_domain::primitives::ObjectID,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1581,7 +1581,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_transform(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
         transform: &glam::Mat4,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
@@ -1593,7 +1593,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
         }
     }
 
-    fn destroy_particle_system(&self, system_id: gamelogic::common::ParticleSystemId) {
+    fn destroy_particle_system(&self, system_id: generals_game_domain::primitives::ParticleSystemId) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
                 manager.destroy_particle_system(system_id);
@@ -1603,8 +1603,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn get_particle_system_emission_volume_type(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-    ) -> Option<gamelogic::common::EmissionVolumeType> {
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+    ) -> Option<generals_game_domain::primitives::EmissionVolumeType> {
         let manager_guard = get_particle_system_manager().ok()?;
         let manager = manager_guard.as_ref()?;
         manager.find_particle_system(system_id).map(|system| {
@@ -1615,8 +1615,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_emission_volume_sphere_radius(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        radius: gamelogic::common::Real,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        radius: generals_game_domain::primitives::Real,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1629,8 +1629,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_emission_volume_cylinder_radius(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        radius: gamelogic::common::Real,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        radius: generals_game_domain::primitives::Real,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1641,7 +1641,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
         }
     }
 
-    fn start_particle_system(&self, system_id: gamelogic::common::ParticleSystemId) {
+    fn start_particle_system(&self, system_id: generals_game_domain::primitives::ParticleSystemId) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
                 if let Some(system) = manager.find_particle_system_mut(system_id) {
@@ -1651,7 +1651,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
         }
     }
 
-    fn stop_particle_system(&self, system_id: gamelogic::common::ParticleSystemId) {
+    fn stop_particle_system(&self, system_id: generals_game_domain::primitives::ParticleSystemId) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
                 if let Some(system) = manager.find_particle_system_mut(system_id) {
@@ -1663,7 +1663,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_saveable(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
         saveable: bool,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
@@ -1677,8 +1677,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn rotate_particle_system_local_transform_z(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        angle: gamelogic::common::Real,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        angle: generals_game_domain::primitives::Real,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1691,7 +1691,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_skip_parent_xfrm(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
         enable: bool,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
@@ -1705,8 +1705,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn tint_particle_system_all_colors(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        color: gamelogic::common::Color,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        color: generals_game_domain::primitives::Color,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1723,7 +1723,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_velocity_multiplier(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
         multiplier: &glam::Vec3,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
@@ -1741,8 +1741,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_burst_count_multiplier(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        multiplier: gamelogic::common::Real,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        multiplier: generals_game_domain::primitives::Real,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1755,8 +1755,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_size_multiplier(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        multiplier: gamelogic::common::Real,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        multiplier: generals_game_domain::primitives::Real,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1767,7 +1767,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
         }
     }
 
-    fn trigger_particle_system(&self, system_id: gamelogic::common::ParticleSystemId) {
+    fn trigger_particle_system(&self, system_id: generals_game_domain::primitives::ParticleSystemId) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
                 if let Some(system) = manager.find_particle_system_mut(system_id) {
@@ -1777,7 +1777,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
         }
     }
 
-    fn destroy_attached_systems(&self, object_id: gamelogic::common::ObjectID) {
+    fn destroy_attached_systems(&self, object_id: generals_game_domain::primitives::ObjectID) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
                 manager.destroy_attached_systems(object_id);
@@ -1787,8 +1787,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_lifetime(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        frames: gamelogic::common::UnsignedInt,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        frames: generals_game_domain::primitives::UnsignedInt,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
@@ -1800,7 +1800,7 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
     }
     fn set_particle_lifetime_range(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
         min: f32,
         max: f32,
     ) {
@@ -1815,8 +1815,8 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn set_particle_system_initial_delay(
         &self,
-        system_id: gamelogic::common::ParticleSystemId,
-        frames: gamelogic::common::UnsignedInt,
+        system_id: generals_game_domain::primitives::ParticleSystemId,
+        frames: generals_game_domain::primitives::UnsignedInt,
     ) {
         if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
             if let Some(manager) = manager_guard.as_mut() {
