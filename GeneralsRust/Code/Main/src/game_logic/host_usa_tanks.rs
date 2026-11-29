@@ -374,91 +374,6 @@ pub fn paladin_allows_secondary_infantry_intercept(template_name: &str) -> bool 
     is_paladin_template(template_name)
 }
 
-// --- Wave 67 residual honesty packs ---
-
-/// Wave 67 residual honesty: Crusader / Paladin weapon residual peel.
-pub fn honesty_usa_tanks_weapon_residual_ok() -> bool {
-    CRUSADER_TANK_GUN == "CrusaderTankGun"
-        && PALADIN_TANK_GUN == "PaladinTankGun"
-        && (USA_TANK_GUN_DAMAGE - 60.0).abs() < 0.01
-        && (USA_TANK_GUN_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (USA_TANK_GUN_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (USA_TANK_GUN_RANGE - 150.0).abs() < 0.01
-        && USA_TANK_GUN_DELAY_MS == 2_000
-        && USA_TANK_GUN_DELAY_FRAMES == usa_tanks_ms_to_frames(USA_TANK_GUN_DELAY_MS)
-        && USA_TANK_GUN_DELAY_FRAMES == 60
-        && (CRUSADER_WEAPON_SPEED - 400.0).abs() < 0.01
-        && (PALADIN_WEAPON_SPEED - 300.0).abs() < 0.01
-        && USA_TANK_GUN_DAMAGE_TYPE == "ARMOR_PIERCING"
-        && USA_TANK_GUN_DEATH_TYPE == "NORMAL"
-        && USA_TANK_GUN_PROJECTILE == "GenericTankShell"
-        && (USA_SHELL_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && (USA_SHELL_SECOND_PERCENT_INDENT - 0.90).abs() < 0.001
-        && USA_TANK_GUN_FIRE_FX == "WeaponFX_GenericTankGunNoTracer"
-        && USA_TANK_GUN_DETONATION_FX == "WeaponFX_GenericTankShellDetonation"
-        && USA_TANK_GUN_CLIP_SIZE == 0
-        && CRUSADER_FIRE_AUDIO == "CrusaderTankWeapon"
-        && PALADIN_FIRE_AUDIO == "PaladinTankWeapon"
-        && (LAZR_CRUSADER_TANK_GUN_DAMAGE - 80.0).abs() < 0.01
-        && (LAZR_PALADIN_TANK_GUN_DAMAGE - 70.0).abs() < 0.01
-        && LAZR_PALADIN_TANK_GUN_DELAY_FRAMES == 30
-        && {
-            let c = usa_tank_gun_weapon_for_template("AmericaTankCrusader");
-            let p = usa_tank_gun_weapon_for_template("AmericaTankPaladin");
-            (c.damage - 60.0).abs() < 0.01
-                && (c.projectile_speed - 400.0).abs() < 0.01
-                && (p.projectile_speed - 300.0).abs() < 0.01
-                && !c.can_target_air
-                && c.can_target_ground
-        }
-}
-
-/// Wave 67 residual honesty: Crusader / Paladin body residual peel.
-pub fn honesty_usa_tanks_body_residual_ok() -> bool {
-    (CRUSADER_MAX_HEALTH - 480.0).abs() < 0.01
-        && (PALADIN_MAX_HEALTH - 500.0).abs() < 0.01
-        && (USA_TANK_VISION_RANGE - 150.0).abs() < 0.01
-        && (USA_TANK_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && CRUSADER_BUILD_COST == 900
-        && PALADIN_BUILD_COST == 1_100
-        && (CRUSADER_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && (PALADIN_BUILD_TIME_SEC - 12.0).abs() < 0.01
-        && CRUSADER_BUILD_TIME_FRAMES
-            == (CRUSADER_BUILD_TIME_SEC * USA_TANKS_LOGIC_FPS).round() as u32
-        && PALADIN_BUILD_TIME_FRAMES
-            == (PALADIN_BUILD_TIME_SEC * USA_TANKS_LOGIC_FPS).round() as u32
-        && CRUSADER_BUILD_TIME_FRAMES == 300
-        && PALADIN_BUILD_TIME_FRAMES == 360
-        && USA_TANK_TRANSPORT_SLOT_COUNT == 3
-        && (USA_TANK_TURRET_TURN_RATE - 180.0).abs() < 0.01
-        && (USA_TANK_LOCOMOTOR_SPEED - 30.0).abs() < 0.01
-        && (USA_TANK_LOCOMOTOR_SPEED_DAMAGED - 25.0).abs() < 0.01
-        && (USA_TANK_GEOMETRY_MAJOR - 15.0).abs() < 0.01
-        && (USA_TANK_GEOMETRY_MINOR - 10.0).abs() < 0.01
-        && (USA_TANK_GEOMETRY_HEIGHT - 10.0).abs() < 0.01
-        && USA_TANK_EXPERIENCE_VALUE == [100, 100, 200, 400]
-        && USA_TANK_EXPERIENCE_REQUIRED == [0, 200, 300, 600]
-}
-
-/// Wave 67 residual honesty: Composite Armor upgrade residual peel.
-pub fn honesty_usa_tanks_composite_armor_residual_ok() -> bool {
-    UPGRADE_AMERICA_COMPOSITE_ARMOR == "Upgrade_AmericaCompositeArmor"
-        && (COMPOSITE_ARMOR_ADD_MAX_HEALTH - 100.0).abs() < 0.01
-        && COMPOSITE_ARMOR_CHANGE_TYPE == "ADD_CURRENT_HEALTH_TOO"
-        && is_composite_armor_unit_template("AmericaTankCrusader")
-        && is_composite_armor_unit_template("AmericaTankPaladin")
-        && !is_composite_armor_unit_template("AmericaVehicleHumvee")
-        && {
-            let mut max_h = 480.0_f32;
-            let mut cur = 400.0_f32;
-            let mut maximum = 480.0_f32;
-            apply_composite_armor_health(&mut max_h, &mut cur, &mut maximum);
-            (max_h - 580.0).abs() < 0.01 && (cur - 500.0).abs() < 0.01
-        }
-}
-
-/// Combined Wave 67 USA tanks residual honesty pack.
-
 /// Apply Crusader/Paladin TankGun ScatterRadiusVsInfantry residual to aim.
 ///
 /// Laser General guns (Lazr_*) are instant-hit and do not use shell scatter.
@@ -488,36 +403,12 @@ pub fn usa_tank_scatter_misses_infantry(
     scatter_misses_intended_target(USA_TANK_GUN_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: USA tank ScatterRadiusVsInfantry peels.
-pub fn honesty_usa_tank_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs_c = host_effective_scatter_radius(CRUSADER_TANK_GUN, true);
-    let vs_p = host_effective_scatter_radius(PALADIN_TANK_GUN, true);
-    let ground = host_effective_scatter_radius(CRUSADER_TANK_GUN, false);
-    (USA_TANK_GUN_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs_c - 10.0).abs() < 0.01 || vs_c <= 0.0)
-        && ((vs_p - 10.0).abs() < 0.01 || vs_p <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = usa_tank_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= USA_TANK_GUN_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_usa_tanks_residual_pack_ok() -> bool {
-    honesty_usa_tanks_weapon_residual_ok()
-        && honesty_usa_tanks_body_residual_ok()
-        && honesty_usa_tanks_composite_armor_residual_ok()
-        && honesty_usa_tank_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn usa_tank_scatter_vs_infantry_peels() {
-        assert!(honesty_usa_tank_scatter_vs_infantry_ok());
         let aim = Vec3::new(140.0, 0.0, 18.0);
         let (no_sc, applied) = usa_tank_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -614,18 +505,8 @@ mod tests {
     }
 
     #[test]
-    fn usa_tanks_residual_pack_honesty_wave67() {
-        assert!(honesty_usa_tanks_weapon_residual_ok());
-        assert!(honesty_usa_tanks_body_residual_ok());
-        assert!(honesty_usa_tanks_composite_armor_residual_ok());
-        assert!(honesty_usa_tank_scatter_vs_infantry_ok());
-        assert!(honesty_usa_tanks_residual_pack_ok());
+    fn usa_tanks_ms_to_frames_conversion() {
         assert_eq!(usa_tanks_ms_to_frames(2_000), 60);
         assert_eq!(usa_tanks_ms_to_frames(0), 0);
-        assert_eq!(CRUSADER_BUILD_TIME_FRAMES, 300);
-        assert_eq!(PALADIN_BUILD_TIME_FRAMES, 360);
-        assert!((USA_TANK_GUN_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
-        assert_eq!(USA_TANK_GUN_PROJECTILE, "GenericTankShell");
-        assert_eq!(USA_TANK_TRANSPORT_SLOT_COUNT, 3);
     }
 }

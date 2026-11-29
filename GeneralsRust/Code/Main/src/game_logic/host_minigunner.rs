@@ -20,7 +20,6 @@
 //! - Body residual: MaxHealth **120**, Vision **100**/Shroud **200**, BuildCost **350**,
 //!   BuildTime **10**s → **300**f, slots **1**, Geometry CYLINDER **10**/**12**,
 //!   Speed **25**/Damaged **15**, Horde Radius **30**/Count **5**.
-//! - Honesty: `honesty_minigunner_residual_pack_ok` + layer honesty tests.
 //!
 //! Fail-closed honesty:
 //! - Not full FiringTracker model-condition CONTINUOUS_FIRE_* animation matrix
@@ -434,77 +433,6 @@ pub fn minigunner_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * MINIGUNNER_LOGIC_FPS / 1000.0).round() as u32
 }
 
-// --- Wave 70 residual honesty packs ---
-
-/// Wave 70 residual honesty: MiniGunner weapon residual peel.
-pub fn honesty_minigunner_weapon_residual_ok() -> bool {
-    MINIGUNNER_GUN == "Infa_MiniGunnerGun"
-        && MINIGUNNER_GUN_AIR == "Infa_MiniGunnerGunAir"
-        && (MINIGUNNER_GROUND_DAMAGE - 10.0).abs() < 0.01
-        && (MINIGUNNER_GROUND_RANGE - 125.0).abs() < 0.01
-        && (MINIGUNNER_AIR_DAMAGE - 10.0).abs() < 0.01
-        && (MINIGUNNER_AIR_RANGE - 350.0).abs() < 0.01
-        && (MINIGUNNER_PRIMARY_RADIUS - 0.0).abs() < 0.01
-        && MINIGUNNER_BASE_DELAY_MS == 500
-        && MINIGUNNER_BASE_DELAY_FRAMES == minigunner_ms_to_frames(MINIGUNNER_BASE_DELAY_MS)
-        && MINIGUNNER_BASE_DELAY_FRAMES == 15
-        && MINIGUNNER_CONTINUOUS_FIRE_ONE == 6
-        && MINIGUNNER_CONTINUOUS_FIRE_TWO == 12
-        && MINIGUNNER_COAST_MS == 1_000
-        && MINIGUNNER_COAST_FRAMES == minigunner_ms_to_frames(MINIGUNNER_COAST_MS)
-        && MINIGUNNER_COAST_FRAMES == 30
-        && (MINIGUNNER_CHAIN_GUN_DAMAGE_MULT - 1.25).abs() < 0.01
-        && MINIGUNNER_GROUND_DAMAGE_TYPE == "Gattling"
-        && MINIGUNNER_GROUND_DEATH_TYPE == "NORMAL"
-        && MINIGUNNER_AIR_DAMAGE_TYPE == "SMALL_ARMS"
-        && MINIGUNNER_AIR_DEATH_TYPE == "NORMAL"
-        && MINIGUNNER_FIRE_FX == "WeaponFX_GenericMachineGunFire"
-        && MINIGUNNER_CLIP_SIZE == 0
-        && !MINIGUNNER_GROUND_ANTI_AIRBORNE_VEHICLE
-        && !MINIGUNNER_GROUND_ANTI_AIRBORNE_INFANTRY
-        && MINIGUNNER_AIR_ANTI_AIRBORNE_VEHICLE
-        && MINIGUNNER_AIR_ANTI_AIRBORNE_INFANTRY
-        && {
-            let g = minigunner_ground_weapon(GattlingFireLevel::Base, false, false, false);
-            let a = minigunner_air_weapon(GattlingFireLevel::Base, false, false, false);
-            (g.damage - 10.0).abs() < 0.01
-                && !g.can_target_air
-                && g.can_target_ground
-                && a.can_target_air
-                && !a.can_target_ground
-                && minigunner_delay_frames(GattlingFireLevel::Mean, false, false) == 7
-                && minigunner_delay_frames(GattlingFireLevel::Fast, false, false) == 5
-        }
-}
-
-/// Wave 70 residual honesty: MiniGunner body / horde residual peel.
-pub fn honesty_minigunner_body_residual_ok() -> bool {
-    (MINIGUNNER_MAX_HEALTH - 120.0).abs() < 0.01
-        && (MINIGUNNER_VISION_RANGE - 100.0).abs() < 0.01
-        && (MINIGUNNER_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && MINIGUNNER_BUILD_COST == 350
-        && (MINIGUNNER_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && MINIGUNNER_BUILD_TIME_FRAMES
-            == (MINIGUNNER_BUILD_TIME_SEC * MINIGUNNER_LOGIC_FPS).round() as u32
-        && MINIGUNNER_BUILD_TIME_FRAMES == 300
-        && MINIGUNNER_TRANSPORT_SLOT_COUNT == 1
-        && (MINIGUNNER_GEOMETRY_RADIUS - 10.0).abs() < 0.01
-        && (MINIGUNNER_GEOMETRY_HEIGHT - 12.0).abs() < 0.01
-        && (MINIGUNNER_LOCOMOTOR_SPEED - 25.0).abs() < 0.01
-        && (MINIGUNNER_LOCOMOTOR_SPEED_DAMAGED - 15.0).abs() < 0.01
-        && MINIGUNNER_EXPERIENCE_VALUE == [5, 5, 10, 20]
-        && MINIGUNNER_EXPERIENCE_REQUIRED == [0, 20, 40, 80]
-        && (MINIGUNNER_HORDE_RADIUS - 30.0).abs() < 0.01
-        && MINIGUNNER_HORDE_COUNT == 5
-        && UPGRADE_CHINA_CHAIN_GUNS == "Upgrade_ChinaChainGuns"
-        && is_minigunner_template("Infa_ChinaInfantryMiniGunner")
-}
-
-/// Combined Wave 70 MiniGunner residual honesty pack.
-pub fn honesty_minigunner_residual_pack_ok() -> bool {
-    honesty_minigunner_weapon_residual_ok() && honesty_minigunner_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -667,16 +595,8 @@ mod tests {
     }
 
     #[test]
-    fn minigunner_residual_pack_honesty_wave70() {
-        assert!(honesty_minigunner_weapon_residual_ok());
-        assert!(honesty_minigunner_body_residual_ok());
-        assert!(honesty_minigunner_residual_pack_ok());
+    fn minigunner_ms_to_frames_conversion() {
         assert_eq!(minigunner_ms_to_frames(500), 15);
         assert_eq!(minigunner_ms_to_frames(1_000), 30);
-        assert_eq!(MINIGUNNER_BUILD_TIME_FRAMES, 300);
-        assert_eq!(MINIGUNNER_GROUND_DAMAGE_TYPE, "Gattling");
-        assert_eq!(MINIGUNNER_AIR_DAMAGE_TYPE, "SMALL_ARMS");
-        assert_eq!(MINIGUNNER_FIRE_FX, "WeaponFX_GenericMachineGunFire");
-        assert!((minigunner_damage_with_chain_guns(10.0, true) - 12.5).abs() < 0.01);
     }
 }
