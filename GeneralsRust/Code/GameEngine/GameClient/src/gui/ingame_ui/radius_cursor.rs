@@ -40,29 +40,48 @@ impl InGameUI {
 
         self.clear_radius_cursor();
 
-        let resolved_radius = self.resolve_radius_cursor_radius(cursor_type, radius, ui);
-        if resolved_radius <= 0.0 {
+        let visual_handle = ui
+            .state
+            .logic_world()
+            .map(gamelogic::helpers::ClientVisualHandle::new);
+        let radius_port = visual_handle
+            .as_ref()
+            .map(gamelogic::helpers::ClientVisualHandle::radius_cursor_port);
+        // A missing port is the documented ownerless-harness compatibility path
+        // and keeps the legacy ambient lookups below. Production InGameUI is
+        // bound to a logic world and never uses those active-world fallbacks.
+        let object_id = self.first_selected_object_for_radius_cursor(ui, radius_port.as_ref());
+        let owner_facts = object_id.and_then(|id| {
+            radius_port
+                .as_ref()
+                .and_then(|port| port.owner_facts(id))
+        });
+        let legacy_owner = if owner_facts.is_none() && radius_port.is_none() {
+            object_id
+                .and_then(|id| OBJECT_REGISTRY.get_object(id))
+                .and_then(|obj| {
+                    obj.read()
+                        .ok()
+                        .and_then(|guard| guard.get_controlling_player())
+                })
+        } else {
+            None
+        };
+
+        if owner_facts.is_none() && legacy_owner.is_none() {
             return;
         }
 
-        let controller = self
-            .first_selected_object_for_radius_cursor(ui)
-            .and_then(|id| OBJECT_REGISTRY.get_object(id))
-            .and_then(|obj| {
-                obj.read()
-                    .ok()
-                    .and_then(|guard| guard.get_controlling_player())
-            })
-            .or_else(|| {
-                player_list()
-                    .read()
-                    .ok()
-                    .and_then(|list| list.get_local_player().cloned())
-            });
-
-        let Some(controller) = controller else {
+        let resolved_radius = Self::leftover_resolve_radius_cursor_radius(
+            cursor_type,
+            object_id,
+            radius,
+            ui,
+            radius_port.as_ref(),
+        );
+        if resolved_radius <= 0.0 {
             return;
-        };
+        }
 
         if self.radius_cursor_templates.is_empty() {
             self.radius_cursor_templates = Self::default_radius_cursor_templates();
@@ -75,17 +94,25 @@ impl InGameUI {
             self.radius_cursor_templates[index].set_texture(DEFAULT_RADIUS_DECAL_TEXTURE);
         }
 
-        let owner = controller;
-        let player_status_port = ui.state.logic_world().map(|world| {
-            gamelogic::helpers::ClientVisualHandle::new(world).player_status_port()
-        });
-        self.radius_cursor_templates[index].create_radius_decal_with_port(
-            &Self::radius_decal_pos(position),
-            resolved_radius,
-            Some(owner),
-            player_status_port.as_ref(),
-            &mut self.cur_radius_decal,
-        );
+        if let Some(owner_facts) = owner_facts {
+            let local_index = visual_handle
+                .as_ref()
+                .and_then(|handle| handle.player_status_port().local_player_index());
+            self.radius_cursor_templates[index].create_radius_decal_with_facts(
+                &Self::radius_decal_pos(position),
+                resolved_radius,
+                Some(owner_facts),
+                local_index,
+                &mut self.cur_radius_decal,
+            );
+        } else if let Some(owner) = legacy_owner {
+            self.radius_cursor_templates[index].create_radius_decal(
+                &Self::radius_decal_pos(position),
+                resolved_radius,
+                Some(owner),
+                &mut self.cur_radius_decal,
+            );
+        }
 
         self.radius_cursor.cursor_type = cursor_type;
         self.radius_cursor.active = !self.cur_radius_decal.is_empty();
@@ -190,6 +217,7 @@ impl InGameUI {
     fn first_selected_object_for_radius_cursor(
         &self,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
+        radius_port: Option<&gamelogic::helpers::ClientRadiusCursorPort>,
     ) -> Option<u32> {
         if let Some(pending) = ui.get_pending_special_power() {
             if self
@@ -197,10 +225,18 @@ impl InGameUI {
                 .as_deref()
                 .is_some_and(|cmd| cmd.to_ascii_uppercase().contains("SHORTCUT"))
             {
-                if let Some(id) = Self::most_ready_shortcut_object(pending.power_id) {
-                    return Some(id);
-                }
+                let shortcut_id = if let Some(port) = radius_port {
+                    port.most_ready_shortcut_object(pending.power_id)
+                } else {
+                    Self::most_ready_shortcut_object(pending.power_id)
+                };
+                // C++ does not fall through to the current selection when the
+                // shortcut-power scan finds no ready object; NULL obj returns.
+                return shortcut_id;
             }
+        }
+        if let Some(port) = radius_port {
+            return port.first_selected_object(self.player_id as i32);
         }
         self.get_selection().into_iter().next()
     }
@@ -250,9 +286,25 @@ impl InGameUI {
         obj_id: Option<u32>,
         requested: f32,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
+        radius_port: Option<&gamelogic::helpers::ClientRadiusCursorPort>,
     ) -> f32 {
         if let Some(obj_id) = obj_id {
-            if let Some(obj) = OBJECT_REGISTRY.get_object(obj_id) {
+            if let Some(port) = radius_port {
+                let radius = match cursor_type {
+                    RadiusCursorType::AttackDamageArea => port.primary_damage_radius(obj_id),
+                    RadiusCursorType::AttackScatterArea => port.scatter_radius(obj_id),
+                    RadiusCursorType::AttackContinueArea | RadiusCursorType::ClearMines => {
+                        port.continue_attack_range(obj_id)
+                    }
+                    RadiusCursorType::GuardArea => port.guard_radius(obj_id),
+                    _ => None,
+                };
+                if let Some(radius) = radius {
+                    if radius > 0.0 {
+                        return radius;
+                    }
+                }
+            } else if let Some(obj) = OBJECT_REGISTRY.get_object(obj_id) {
                 if let Ok(guard) = obj.read() {
                     let slot = WeaponSlotType::Primary;
                     match cursor_type {
@@ -294,7 +346,13 @@ impl InGameUI {
         }
 
         if let Some(pending) = ui.get_pending_special_power() {
-            if let Some(__sp) = get_special_power_store() {
+            if let Some(port) = radius_port {
+                if let Some(radius) = port.special_power_radius(pending.power_id) {
+                    if radius > 0.0 {
+                        return radius;
+                    }
+                }
+            } else if let Some(__sp) = get_special_power_store() {
                 if let Ok(store) = __sp.read() {
                     if let Some(template) = store.find_special_power_template_by_id(pending.power_id) {
                         let radius = template.get_radius_cursor_radius();
@@ -317,9 +375,10 @@ impl InGameUI {
     ) -> f32 {
         Self::leftover_resolve_radius_cursor_radius(
             cursor_type,
-            self.first_selected_object_for_radius_cursor(ui),
+            self.first_selected_object_for_radius_cursor(ui, None),
             requested,
             ui,
+            None,
         )
     }
 
