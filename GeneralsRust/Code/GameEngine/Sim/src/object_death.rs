@@ -359,7 +359,7 @@ where
             && candidate.producer_id == Some(target_id)
             && candidate.distance <= scan_radius
     });
-    // C++ iterates FROM_BOUNDINGSPHERE_2D sorted near to far. The host supplies
+    // C++ iterates FROM_CENTER_2D sorted near to far. The host supplies
     // its partition iteration order; a stable distance sort preserves ties in
     // that order while making the ordering decision executable in sim.
     candidates.sort_by(|a, b| a.distance.total_cmp(&b.distance));
