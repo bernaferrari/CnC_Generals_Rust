@@ -900,6 +900,125 @@ mod tests {
         );
     }
 
+    fn typed_turret_aim_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "TurretArchive".to_string(),
+            crate::game_logic::ThingTemplate::new("TurretArchive"),
+        );
+        let turret = source
+            .create_object(
+                "TurretArchive",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
+            .unwrap();
+        let object = source.host_object_mut(turret).unwrap();
+        object.turret_ai.turret_angle_deg = 45.0;
+        object.turret_ai.turret_pitch_deg = 8.0;
+        object.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
+        object.turret_ai.turret_target_id = Some(crate::game_logic::ObjectId(9));
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_turret_aim_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_turret_aim_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .turret_aim
+            .clone()
+            .expect("typed TRAI record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.turret_aim.as_ref(),
+            Some(&typed),
+            "legacy TRAI bytes must lift into schema-75 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_turret_aim_record_is_rejected_before_migration() {
+        let mut snapshot = typed_turret_aim_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    fn typed_stealth_grant_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "GrantArchive".to_string(),
+            crate::game_logic::ThingTemplate::new("GrantArchive"),
+        );
+        let grant = source
+            .create_object(
+                "GrantArchive",
+                crate::game_logic::Team::GLA,
+                glam::Vec3::ZERO,
+            )
+            .unwrap();
+        source
+            .host_object_mut(grant)
+            .unwrap()
+            .stealth_frames_granted = 42;
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_stealth_grant_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_stealth_grant_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .stealth_grant
+            .clone()
+            .expect("typed STLG record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.stealth_grant.as_ref(),
+            Some(&typed),
+            "legacy STLG bytes must lift into schema-75 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_stealth_grant_record_is_rejected_before_migration() {
+        let mut snapshot = typed_stealth_grant_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn duplicate_legacy_and_typed_prefix_records_are_rejected() {
         let mut snapshot = WorldSnapshot::default();

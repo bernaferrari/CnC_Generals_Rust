@@ -7,7 +7,8 @@
 //! OLYR Object-layer, GMSH geometry and RDCK repair-cache rows; schema 71 adds
 //! TXEB transport-exit and WLCH weapon-leech rows; schema 72 adds WHCR
 //! warehouse-crippling and CLHA cleanup-hazard rows; schema 73 adds PPRD
-//! power-plant rod rows and RHBH rebuild-hole rows. Tags, positional
+//! power-plant rod rows and RHBH rebuild-hole rows; schema 75 adds TRAI
+//! turret-aim and STLG stealth-grant rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -21,7 +22,9 @@ use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
 use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
+use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::transport_exit_persist::TransportExitRecordSnapshot;
+use super::turret_aim_persist::TurretAimRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use crate::game_logic::ObjectId;
@@ -47,7 +50,8 @@ use std::ops::Range;
 /// Schema-72 `WarehouseCrippling` decodes warehouse heal-clock rows, and
 /// `CleanupHazards` decodes cleanup-area order rows. Schema-73
 /// `PowerPlantRods` decodes power-plant rod rows, and `RebuildHoles` decodes
-/// rebuild-hole rows.
+/// rebuild-hole rows. Schema-75 `TurretAims` decodes turret-aim rows, and
+/// `StealthGrants` decodes stealth-grant rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -88,6 +92,10 @@ pub enum LifecycleRecordPayload {
     ProductionDoors(Vec<ProductionDoorRecordSnapshot>),
     /// Schema-74 typed StealthDetector rows; ranges retain exact IEEE bits.
     StealthDetectors(Vec<StealthDetectorRecordSnapshot>),
+    /// Schema-75 typed TurretAI rows; angles retain exact IEEE bits.
+    TurretAims(Vec<TurretAimRecordSnapshot>),
+    /// Schema-75 typed stealth-grant rows; pulse phase values retain exact IEEE bits.
+    StealthGrants(Vec<StealthGrantRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -207,6 +215,20 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn turret_aims(version: u32, payload: Vec<TurretAimRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::TurretAims(payload),
+        }
+    }
+
+    pub fn stealth_grants(version: u32, payload: Vec<StealthGrantRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::StealthGrants(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -225,7 +247,9 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::PowerPlantRods(_)
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
-            | LifecycleRecordPayload::StealthDetectors(_) => None,
+            | LifecycleRecordPayload::StealthDetectors(_)
+            | LifecycleRecordPayload::TurretAims(_)
+            | LifecycleRecordPayload::StealthGrants(_) => None,
         }
     }
 
@@ -245,7 +269,9 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::PowerPlantRods(_)
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
-            | LifecycleRecordPayload::StealthDetectors(_) => None,
+            | LifecycleRecordPayload::StealthDetectors(_)
+            | LifecycleRecordPayload::TurretAims(_)
+            | LifecycleRecordPayload::StealthGrants(_) => None,
         }
     }
 
@@ -394,6 +420,26 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::StealthDetectors(records) => {
                 let payload = super::stealth_detector_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::TurretAims(records) => {
+                let payload = super::turret_aim_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::StealthGrants(records) => {
+                let payload = super::stealth_grant_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -830,6 +876,16 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::stealth_detector_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"TRAI" {
+                    LifecycleRecordSnapshot::turret_aims(
+                        record.version(),
+                        super::turret_aim_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"STLG" {
+                    LifecycleRecordSnapshot::stealth_grants(
+                        record.version(),
+                        super::stealth_grant_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1143,6 +1199,8 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
             | LifecycleRecordPayload::StealthDetectors(_)
+            | LifecycleRecordPayload::TurretAims(_)
+            | LifecycleRecordPayload::StealthGrants(_)
     )
 }
 
@@ -1279,6 +1337,30 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::stealth_detector_persist::validate_typed_payload,
         );
     }
+    if &tag == b"STLG" {
+        return validate_promoted(
+            tag,
+            record,
+            "stealth-grant",
+            |payload| match payload {
+                LifecycleRecordPayload::StealthGrants(records) => Some(records),
+                _ => None,
+            },
+            super::stealth_grant_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"TRAI" {
+        return validate_promoted(
+            tag,
+            record,
+            "turret-aim",
+            |payload| match payload {
+                LifecycleRecordPayload::TurretAims(records) => Some(records),
+                _ => None,
+            },
+            super::turret_aim_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"PPRD" {
         return validate_promoted(
             tag,
@@ -1345,7 +1427,9 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::PowerPlantRods(_)
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
-            | LifecycleRecordPayload::StealthDetectors(_),
+            | LifecycleRecordPayload::StealthDetectors(_)
+            | LifecycleRecordPayload::TurretAims(_)
+            | LifecycleRecordPayload::StealthGrants(_),
             _,
         ) => {
             unreachable!("handled above")
