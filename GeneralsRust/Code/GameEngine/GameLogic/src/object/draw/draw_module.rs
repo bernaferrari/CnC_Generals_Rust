@@ -10,6 +10,9 @@ use crate::effects::FXList;
 mod client_particle_bones;
 #[path = "projectile_launch.rs"]
 mod projectile_launch;
+// `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1.
+pub use generals_presentation::draw::RGBColor;
+
 pub use client_particle_bones::{
     ClientParticleBoneRuntime, ClientParticleStateRuntime, InstalledStateParticleRow,
     NativeStateParticleContext, NativeStateParticlePreparation,
@@ -645,27 +648,8 @@ pub trait LaserDrawInterface {
     fn get_laser_template_width(&self) -> Real;
 }
 
-/// RGB color (no alpha)
-#[derive(Debug, Clone, Copy)]
-pub struct RGBColor {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-}
-
-impl RGBColor {
-    pub fn new(r: u8, g: u8, b: u8) -> Self {
-        Self { r, g, b }
-    }
-
-    pub fn white() -> Self {
-        Self::new(255, 255, 255)
-    }
-
-    pub fn black() -> Self {
-        Self::new(0, 0, 0)
-    }
-}
+// `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1
+// (re-exported at the top of this file).
 
 /// Oriented bounding box
 #[derive(Debug, Clone)]

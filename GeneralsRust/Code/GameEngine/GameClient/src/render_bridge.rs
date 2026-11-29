@@ -26,10 +26,12 @@ use std::sync::{Arc, Mutex, Weak};
 use crate::drawable::drawable_draw_pipeline::{DrawableDrawPipeline, MeshVertex};
 use gamelogic::helpers::{ModelDrawSourceIdentity, ModelDrawState, ModelDrawWeaponBoneBindings};
 use gamelogic::object::w3d_ghost_object::{
-    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, INVALID_DRAWABLE_ID, INVALID_OBJECT_ID,
-    RenderObjectClass, RenderObjectState, RenderSubObjectSnapshot, W3DGhostSceneId,
-    W3DGhostSnapshotCapture, W3DGhostSnapshotCaptureSource, W3DGhostSnapshotKey,
+    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DGhostSnapshotCaptureSource,
     W3DRenderObjectSnapshot,
+};
+use generals_presentation::ghost::{
+    INVALID_DRAWABLE_ID, INVALID_OBJECT_ID, RenderObjectClass, RenderObjectState,
+    RenderSubObjectSnapshot, W3DGhostSceneId, W3DGhostSnapshotCapture, W3DGhostSnapshotKey,
 };
 use ww3d_assets::AssetManager;
 use ww3d_assets::prototypes::MeshPrototype;
@@ -1740,7 +1742,7 @@ impl WrapRenderObj {
                 // relative to identity; compose its actual parent exactly once.
                 for child in &mut sub_objects {
                     child.transform =
-                        gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(
+                        generals_presentation::ghost::Matrix3x4::from_logic_matrix(
                             transform * child.transform.to_logic_matrix(),
                         );
                 }
@@ -1754,7 +1756,7 @@ impl WrapRenderObj {
             scale,
             geometry_scale: scale,
             color,
-            transform: gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(transform),
+            transform: generals_presentation::ghost::Matrix3x4::from_logic_matrix(transform),
             sub_objects,
             class_id,
         }))
@@ -1964,7 +1966,7 @@ fn game_logic_matrix3d_to_glam(m: &game_engine::common::system::geometry::Matrix
     glam::Mat4::from_cols_array(&cols)
 }
 
-fn matrix3x4_is_finite(matrix: &gamelogic::object::w3d_ghost_object::Matrix3x4) -> bool {
+fn matrix3x4_is_finite(matrix: &generals_presentation::ghost::Matrix3x4) -> bool {
     matrix.rows.iter().flatten().all(|value| value.is_finite())
 }
 
@@ -2369,7 +2371,7 @@ mod tests {
         assert_eq!(snapshot.render_object.sub_objects, Vec::new());
         assert_eq!(
             snapshot.render_object.transform,
-            gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(
+            generals_presentation::ghost::Matrix3x4::from_logic_matrix(
                 submission.legacy_render_object_transform.unwrap()
             )
         );
@@ -2505,7 +2507,7 @@ mod tests {
         // bind pose. Parent legacy transform (2,3,4) * bind (2,0,0) = (4,3,4).
         assert_eq!(
             snapshot.render_object.sub_objects[0].transform,
-            gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(
+            generals_presentation::ghost::Matrix3x4::from_logic_matrix(
                 GameMat4::from_translation(GameVec3::new(2.0, 3.0, 4.0))
                     * GameMat4::from_translation(GameVec3::new(2.0, 0.0, 0.0))
             )
@@ -2596,10 +2598,10 @@ mod tests {
             object_id: 9004,
             drawable_id: 44,
             drawable_effectively_hidden: false,
-            drawable_transform: gamelogic::object::w3d_ghost_object::Matrix3x4::IDENTITY,
+            drawable_transform: generals_presentation::ghost::Matrix3x4::IDENTITY,
             drawable_scale: [1.0, 1.0, 1.0],
             model_draws: vec![model_draw],
-            geometry: gamelogic::object::w3d_ghost_object::ParentGeometrySnapshot {
+            geometry: generals_presentation::ghost::ParentGeometrySnapshot {
                 geometry_type: 2,
                 is_small: false,
                 major_radius: 4.0,
@@ -2620,7 +2622,7 @@ mod tests {
         let expected_child = GameMat4::from_translation(GameVec3::new(2.0, 0.0, 0.0)) * frozen;
         assert_eq!(
             capture.render_objects[0].sub_objects[0].transform,
-            gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(expected_child)
+            generals_presentation::ghost::Matrix3x4::from_logic_matrix(expected_child)
         );
         assert!(capture.render_objects[0].sub_objects[0].visible);
         assert!(
@@ -2781,10 +2783,10 @@ mod tests {
             object_id: 9005,
             drawable_id: 55,
             drawable_effectively_hidden: false,
-            drawable_transform: gamelogic::object::w3d_ghost_object::Matrix3x4::IDENTITY,
+            drawable_transform: generals_presentation::ghost::Matrix3x4::IDENTITY,
             drawable_scale: [1.0, 1.0, 1.0],
             model_draws: vec![model_draw.clone()],
-            geometry: gamelogic::object::w3d_ghost_object::ParentGeometrySnapshot {
+            geometry: generals_presentation::ghost::ParentGeometrySnapshot {
                 geometry_type: 2,
                 is_small: false,
                 major_radius: 4.0,
@@ -2799,7 +2801,7 @@ mod tests {
             .expect("anim-applied HLOD child should capture");
         assert_eq!(
             capture.render_objects[0].sub_objects[0].transform,
-            gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(expected_mid)
+            generals_presentation::ghost::Matrix3x4::from_logic_matrix(expected_mid)
         );
         assert!(capture.render_objects[0].sub_objects[0].visible);
         assert!(!capture.render_objects[0].sub_objects[1].visible);
@@ -2811,7 +2813,7 @@ mod tests {
             object_id: 9005,
             drawable_id: 55,
             drawable_effectively_hidden: false,
-            drawable_transform: gamelogic::object::w3d_ghost_object::Matrix3x4::IDENTITY,
+            drawable_transform: generals_presentation::ghost::Matrix3x4::IDENTITY,
             drawable_scale: [1.0, 1.0, 1.0],
             model_draws: vec![later],
             geometry: source.geometry.clone(),
@@ -2825,7 +2827,7 @@ mod tests {
         );
         assert_eq!(
             capture.render_objects[0].sub_objects[0].transform,
-            gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(expected_mid)
+            generals_presentation::ghost::Matrix3x4::from_logic_matrix(expected_mid)
         );
 
         let animation = bridge
@@ -2867,10 +2869,10 @@ mod tests {
             object_id: 9001,
             drawable_id,
             drawable_effectively_hidden: false,
-            drawable_transform: gamelogic::object::w3d_ghost_object::Matrix3x4::IDENTITY,
+            drawable_transform: generals_presentation::ghost::Matrix3x4::IDENTITY,
             drawable_scale: [1.0, 1.0, 1.0],
             model_draws: vec![model_draw],
-            geometry: gamelogic::object::w3d_ghost_object::ParentGeometrySnapshot {
+            geometry: generals_presentation::ghost::ParentGeometrySnapshot {
                 geometry_type: 2,
                 is_small: false,
                 major_radius: 4.0,
@@ -2957,11 +2959,11 @@ mod tests {
         bridge.submit(submission);
         bridge.flush();
 
-        let expected = gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(owner_recoil);
+        let expected = generals_presentation::ghost::Matrix3x4::from_logic_matrix(owner_recoil);
         let captured = owner.capture_w3d_ghost_snapshot(&source).unwrap();
         assert_eq!(captured.render_objects[0].transform, expected);
         assert_ne!(captured.render_objects[0].transform,
-            gamelogic::object::w3d_ghost_object::Matrix3x4::from_logic_matrix(peer_recoil));
+            generals_presentation::ghost::Matrix3x4::from_logic_matrix(peer_recoil));
     }
 
     #[test]
@@ -3522,10 +3524,10 @@ mod tests {
     #[test]
     fn ghost_scene_freeze_is_owned_stable_and_event_driven() {
         crate::test_support::ensure_ambient_host();
-        use gamelogic::object::w3d_ghost_object::{
-            Matrix3x4, ParentGeometrySnapshot, RenderObjectClass, RenderObjectState,
-            W3DDrawableInfo, W3DRenderObjectSnapshot,
+        use generals_presentation::ghost::{
+            Matrix3x4, ParentGeometrySnapshot, RenderObjectClass, RenderObjectState, W3DDrawableInfo,
         };
+        use gamelogic::object::w3d_ghost_object::W3DRenderObjectSnapshot;
 
         let key = W3DGhostSnapshotKey {
             ghost_id: 9,

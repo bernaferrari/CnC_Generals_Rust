@@ -2,7 +2,7 @@
 
 use game_engine::map_object::MAP_XY_FACTOR;
 use glam::Vec3;
-use gamelogic::object::draw::client_visual::NativeTerrainTrackBinding;
+use generals_presentation::draw::NativeTerrainTrackBinding;
 
 /// C++ `MAX_TRACK_EDGE_COUNT`.
 pub const MAX_TRACK_EDGE_COUNT: usize = 100;

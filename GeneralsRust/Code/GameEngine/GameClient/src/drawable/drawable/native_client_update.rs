@@ -3,7 +3,7 @@ use super::*;
 use crate::effects::particle_manager::ParticleSystemManager;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::object::draw::draw_module::ClientParticleBoneRuntime;
+use generals_presentation::draw::ClientParticleBoneRuntime;
 use gamelogic::object::update::AnimatedParticleSysBoneClientUpdateModule;
 
 struct ReceivingBonePose<'a> {

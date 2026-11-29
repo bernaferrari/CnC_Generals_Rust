@@ -71,7 +71,7 @@ impl GameClient {
     pub(crate) fn capture_w3d_ghost_snapshot(
         &mut self,
         source: &gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCaptureSource,
-    ) -> Option<gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCapture> {
+    ) -> Option<generals_presentation::ghost::W3DGhostSnapshotCapture> {
         let recoil = self.recoil_glam_for_object(source.object_id);
         let bridge = self.render_bridge_mut();
         let generation = bridge.capture_window_generation_for_source(source)?;

@@ -10,9 +10,10 @@ use generals_game_domain::primitives::{ObjectID, Real};
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use gamelogic::helpers::TheGameLogic;
+use generals_presentation::draw::{TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient};
 use gamelogic::object::draw::{
-    TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient, register_model_bounds_hook,
-    register_preload_asset_hook, register_pristine_bone_lookup_hook, register_sub_object_name_hook,
+    register_model_bounds_hook, register_preload_asset_hook,
+    register_pristine_bone_lookup_hook, register_sub_object_name_hook,
     register_terrain_decal_client, register_terrain_track_client, register_texture_aspect_hook,
 };
 use glam::{Mat4, Vec3};

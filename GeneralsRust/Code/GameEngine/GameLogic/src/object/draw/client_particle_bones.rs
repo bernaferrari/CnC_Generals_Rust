@@ -1,34 +1,16 @@
 //! Borrowed native particle and bone operations for one receiving Drawable.
+//!
+//! `ClientParticleBoneRuntime`, `NativeStateParticlePreparation`, and
+//! `InstalledStateParticleRow` moved to `generals_presentation::draw` under
+//! hq-z1ahpj.1 (re-exported below). `NativeStateParticleContext` and
+//! `ClientParticleStateRuntime` stay here — they bind `ModelConditionFlags`
+//! and `NameKeyGenerator`, which presentation cannot see.
+
 use crate::common::{Coord3D, Matrix3D};
 
-/// Keeps particle existence, bone queries, and writes in their original order.
-/// Implementations borrow the receiving manager and Drawable pose; they must
-/// not select a global object, particle manager, or another active session.
-pub trait ClientParticleBoneRuntime {
-    fn particle_system_exists(&mut self, id: u32) -> bool;
-    fn bone_transform(&mut self, model: &str, bone_index: i32, name: &str) -> Option<Matrix3D>;
-    /// Apply position, local Z rotation, world transform, then skip-parent=true.
-    fn set_particle_bone_transform(
-        &mut self,
-        id: u32,
-        position: &Coord3D,
-        z_rotation: f32,
-        transform: &Matrix3D,
-    );
-}
-
-/// Preparation is separate from malformed factory/admission errors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NativeStateParticlePreparation {
-    Prepared(bool),
-    /// This valid ObjectDraw interface has no native preparation implementation.
-    UnsupportedModule,
-    /// Authored behavior requires receiving services that are not supplied yet.
-    Unsupported {
-        animation_pose: bool,
-        terrain_tracks: bool,
-    },
-}
+pub use generals_presentation::draw::{
+    ClientParticleBoneRuntime, InstalledStateParticleRow, NativeStateParticlePreparation,
+};
 
 /// Inputs admitted at the actual receiving Draw phase, distinct from logic time.
 #[derive(Debug, Clone, Copy)]
@@ -40,17 +22,6 @@ pub struct NativeStateParticleContext {
     pub hidden: bool,
     pub fully_obscured: bool,
     pub creation_frame: u32,
-}
-
-/// One authored row from the installed RenderObj's current Draw state.
-#[derive(Debug, Clone)]
-pub struct InstalledStateParticleRow {
-    pub template: String,
-    pub bone_name: String,
-    /// An absent name has the source Get_Bone_Index zero result.
-    pub bone: Option<(i32, Matrix3D)>,
-    /// The same installed bone in the receiving RenderObj's world space.
-    pub world_bone: Option<Matrix3D>,
 }
 
 /// Selected static-model state/emitter operations on explicit receiving owners.

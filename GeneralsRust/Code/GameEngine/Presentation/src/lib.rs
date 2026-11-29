@@ -4,8 +4,10 @@
 //! builder, simulation adapter, UI behavior, renderer behavior, or dependency on `generals_main`.
 
 pub mod command;
+pub mod draw;
 pub mod events;
 pub mod fx;
+pub mod ghost;
 pub mod hud;
 pub mod objective;
 pub mod shroud;

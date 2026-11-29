@@ -330,7 +330,7 @@ impl NativeDrawableOwner<'_> {
     pub fn terrain_track_bindings_for_retirement(
         &mut self,
         key: PresentationDirectDrawableBindingKey,
-    ) -> GameClientResult<Vec<gamelogic::object::draw::client_visual::NativeTerrainTrackBinding>> {
+    ) -> GameClientResult<Vec<generals_presentation::draw::NativeTerrainTrackBinding>> {
         if self.binding_key(key.host_epoch, key.object_id) != Some(key) {
             return Err(GameClientError::InvalidOperation(
                 "terrain track retirement has a stale Drawable binding".into(),
@@ -427,7 +427,7 @@ impl NativeDrawableOwner<'_> {
         key: PresentationDirectDrawableBindingKey,
         module_tag: &str,
         state_index: u32,
-        rows: Option<&[gamelogic::object::draw::draw_module::InstalledStateParticleRow]>,
+        rows: Option<&[generals_presentation::draw::InstalledStateParticleRow]>,
         frame: u32,
     ) -> Result<bool, String> {
         if self.binding_key(key.host_epoch, key.object_id) != Some(key) {

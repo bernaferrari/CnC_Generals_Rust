@@ -514,7 +514,8 @@ impl NativeDrawableOwner<'_> {
         template: &ThingTemplate,
         request: &crate::fx_list::FxTracerRequest<'_>,
     ) -> GameClientResult<DrawableId> {
-        use gamelogic::object::draw::draw_module::{RGBColor, TracerDrawInterface};
+        use generals_presentation::draw::RGBColor;
+        use gamelogic::object::draw::draw_module::TracerDrawInterface;
         use gamelogic::object::draw::{W3DTracerDraw, W3DTracerDrawModuleData};
         if template.get_client_update_module_info().iter().count() != 0
             || template.get_draw_module_info().iter().count() == 0

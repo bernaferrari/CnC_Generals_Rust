@@ -3,10 +3,8 @@ use super::*;
 use crate::effects::particle_manager::ParticleSystemManager;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::object::draw::draw_module::{
-    ClientParticleStateRuntime, InstalledStateParticleRow, NativeStateParticleContext,
-    NativeStateParticlePreparation,
-};
+use gamelogic::object::draw::draw_module::{ClientParticleStateRuntime, NativeStateParticleContext};
+use generals_presentation::draw::{InstalledStateParticleRow, NativeStateParticlePreparation};
 use gamelogic::object::draw::W3DModelDraw;
 
 struct ReceivingStateParticles<'a> {

@@ -319,8 +319,8 @@ fn clear_tracer_drawables() {
     with_tracer_drawables(|store| store.drawables.clear());
 }
 
-fn rgb_from_fx_color(color: [f32; 3]) -> gamelogic::object::draw::draw_module::RGBColor {
-    gamelogic::object::draw::draw_module::RGBColor::new(
+fn rgb_from_fx_color(color: [f32; 3]) -> generals_presentation::draw::RGBColor {
+    generals_presentation::draw::RGBColor::new(
         (color[0] * 255.0).round().clamp(0.0, 255.0) as u8,
         (color[1] * 255.0).round().clamp(0.0, 255.0) as u8,
         (color[2] * 255.0).round().clamp(0.0, 255.0) as u8,
