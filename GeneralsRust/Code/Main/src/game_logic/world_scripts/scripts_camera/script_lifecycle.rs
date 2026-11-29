@@ -49,7 +49,7 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
                 .as_ref()
                 .is_some_and(|name| object.template_name == *name),
             tech_building: object.is_kind_of(KindOf::TechBuilding),
-            same_team: object.team_instance_name == self.team_name,
+            same_team: object.team_instance_id == Some(self.team_id),
         })
     }
 

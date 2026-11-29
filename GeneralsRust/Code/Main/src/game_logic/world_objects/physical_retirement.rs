@@ -1,6 +1,44 @@
 //! GameLogic::processDestroyList unlinks lookup/list before Object::~Object.
 //! Earlier onDie/onDelete callbacks still operate on the installed Object.
 use super::super::*;
+use generals_sim::team_destruction::{
+    TeamDepartureFacts, TeamDepartureHost, execute_team_membership_departure,
+};
+
+/// Detached-object adapter for the Object destructor's `setTeam(NULL)` team
+/// propagation. The object has already been unlinked from lookup/list, so its
+/// facts come from the detached body rather than the object registry.
+struct RetiringTeamDepartureHost<'w, 'o> {
+    world: &'w mut GameLogic,
+    object: &'o mut Object,
+    controller: Option<u32>,
+}
+
+impl TeamDepartureHost for RetiringTeamDepartureHost<'_, '_> {
+    fn team_departure_facts(&mut self, _object_id: u32) -> Option<TeamDepartureFacts> {
+        Some(TeamDepartureFacts {
+            current_team: self.object.team_instance_id,
+        })
+    }
+
+    fn remove_departing_roster_member(&mut self, object_id: u32, team: u32) -> bool {
+        self.controller = self
+            .world
+            .unlink_retiring_team_host_member(ObjectId(object_id), Some(team));
+        self.controller.is_some()
+    }
+
+    fn departing_team_member(&mut self, _object_id: u32) {
+        if let Some(owner) = self.controller {
+            self.world.admit_retiring_object_energy(self.object, owner);
+        }
+    }
+
+    fn commit_team_departure(&mut self, _object_id: u32) {
+        self.object.team_instance_id = None;
+        self.object.team_instance_name.clear();
+    }
+}
 
 #[cfg(all(test, feature = "game_client"))]
 #[path = "physical_retirement_tests.rs"]
@@ -41,7 +79,10 @@ impl GameLogic {
         // MissileAIUpdate dies with its Object. InstantDeathBehavior can
         // remove the actor before KILL_SELF reaches its flight deadline.
         let birth = Some((object.visual_object_generation, self.visual_world_epoch));
-        if self.combat_system.get_projectiles().get(&id)
+        if self
+            .combat_system
+            .get_projectiles()
+            .get(&id)
             .is_some_and(|projectile| projectile.projectile_actor_birth == birth)
         {
             self.combat_system.remove_projectile(id);
@@ -79,11 +120,16 @@ impl GameLogic {
                 .retain_failed_retirement(object, reason.clone());
             return Err(generals_sim::GameLogicError::Configuration(reason));
         }
-        if let Some(owner) = self.unlink_retiring_team_host_member(id, object.team_instance_id) {
-            // setTeam(NULL) invokes becomingTeamMember after unlinking, while
-            // the detached Object still carries its original template and status.
-            self.admit_retiring_object_energy(&object, owner);
-        }
+        // Object.cpp604 sendObjectDestroyed completes before setTeam(NULL)607.
+        // Sim-owned departure order unlinks the retained exact team instance,
+        // then invokes becomingTeamMember while the detached Object still
+        // carries its original template and status.
+        let mut departure = RetiringTeamDepartureHost {
+            world: self,
+            object: &mut object,
+            controller: None,
+        };
+        execute_team_membership_departure(&mut departure, id.0)?;
         // Original SightingInfo destruction does not undo remaining values.
         // Live direct-deletion residual stays in this owner grid until reset.
         object.forget_retired_partition_scalar_receipt();
@@ -93,7 +139,8 @@ impl GameLogic {
         self.host_ghost_draws.remove(&id);
         if !self.partition_manager.unregister_object(id.0) {
             // Contained actors can still have visibility-query cache entries.
-            self.partition_manager.retire_object_shroud_history(id.0, false);
+            self.partition_manager
+                .retire_object_shroud_history(id.0, false);
         }
         // Object::~Object removes group membership after partition teardown,
         // before module destruction.
@@ -162,7 +209,10 @@ impl GameLogic {
                     object,
                     live_objects: &self.objects,
                 },
-                effects.terrain.as_deref_mut().and_then(|terrain| terrain.track_terrain()),
+                effects
+                    .terrain
+                    .as_deref_mut()
+                    .and_then(|terrain| terrain.track_terrain()),
             )
         }
         #[cfg(not(feature = "game_client"))]
