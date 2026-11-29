@@ -2229,7 +2229,8 @@ fn sell_process_scaffold_sold_model_and_refund() {
         }
     }
     assert!(logic.host_object(id).is_none(), "sold object destroyed");
-    assert!(logic.honesty_sell_process_ok());
+    assert!(logic.sell_process_starts > 0);
+    assert!(logic.sell_process_finishes > 0);
     // Refund 50% of 800 = 400 with default sell percentage.
     let money = logic
         .get_players()
@@ -2678,7 +2679,7 @@ fn structure_and_unit_complete_notify_local_feedback() {
     logic
         .notify_unit_production_complete(uid, sid, "AmericaInfantryRanger")
         .expect("production callback");
-    assert!(logic.honesty_unit_ready_ok());
+    assert!(logic.unit_ready_events > 0);
 }
 
 #[test]

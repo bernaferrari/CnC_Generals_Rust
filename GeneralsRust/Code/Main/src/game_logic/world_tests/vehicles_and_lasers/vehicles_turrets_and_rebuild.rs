@@ -2501,7 +2501,7 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         h.health.current = 100.0;
     }
     logic.update_rebuild_holes();
-    assert!(logic.honesty_rebuild_hole_heal_ok());
+    assert!(logic.rebuild_hole_heals > 0);
     // Force ready → worker + reconstructing building; hole stays masked.
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
@@ -2533,7 +2533,9 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
     logic.process_destroy_list();
     assert!(logic.host_object(hole).is_none());
     assert!(logic.rebuild_hole_completes > 0);
-    assert!(logic.honesty_rebuild_hole_ok());
+    assert!(logic.rebuild_hole_spawns > 0);
+    assert!(logic.rebuild_hole_reconstructs > 0);
+    assert!(logic.rebuild_hole_workers > 0);
 }
 
 #[test]

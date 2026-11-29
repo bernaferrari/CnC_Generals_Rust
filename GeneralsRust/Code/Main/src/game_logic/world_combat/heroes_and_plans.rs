@@ -1531,21 +1531,6 @@ impl GameLogic {
         &self.cleanup_areas
     }
 
-    /// Residual honesty: CleanupArea activated at least once.
-    pub fn honesty_cleanup_area_activate_ok(&self) -> bool {
-        self.cleanup_areas.honesty_activate_ok() || self.cleanup_stream_missiles_spawned > 0
-    }
-
-    /// Residual honesty: CleanupArea cleared at least one hazard/mine.
-    pub fn honesty_cleanup_area_clear_ok(&self) -> bool {
-        self.cleanup_areas.honesty_clear_ok()
-    }
-
-    /// Combined host path honesty for Cleanup Area residual.
-    pub fn honesty_cleanup_area_ok(&self) -> bool {
-        self.cleanup_areas.honesty_host_path_ok() || self.cleanup_stream_missiles_spawned > 0
-    }
-
     /// Activate Cleanup Area: C++ CleanupAreaPower → setCleanupAreaParameters.
     /// Never recharges. Ambulance drives to the click, then sprays until clean.
     pub fn activate_cleanup_area(
@@ -2380,10 +2365,6 @@ impl GameLogic {
             }
         }
         Ok((hits, any_destroyed))
-    }
-
-    pub fn honesty_cleanup_stream_projectile_ok(&self) -> bool {
-        self.cleanup_stream_missiles_spawned > 0
     }
 
     /// Activate Emergency Repair residual: SingleBurst heal of ally vehicles in radius.

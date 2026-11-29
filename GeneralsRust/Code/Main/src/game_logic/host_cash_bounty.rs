@@ -303,94 +303,54 @@ impl HostCashBountyRegistry {
     pub fn record_last_damage_source_kill(&mut self) {
         self.last_damage_source_kills = self.last_damage_source_kills.saturating_add(1);
     }
-
-    /// Residual honesty: at least one bounty award completed.
-    pub fn honesty_bounty_award_ok(&self) -> bool {
-        self.bounty_kills > 0 && self.bounty_earned_total > 0
-    }
-
-    /// Residual honesty: cash bounty percent was configured.
-    pub fn honesty_bounty_configured_ok(&self) -> bool {
-        self.max_bounty_percent > 0.0
-    }
-
-    /// Residual honesty: floating cash text presentation spawned.
-    pub fn honesty_floating_text_ok(&self) -> bool {
-        self.floating_texts_total > 0
-            && self.floating_texts.iter().any(|t| {
-                t.amount > 0
-                    && t.text_key == CASH_BOUNTY_FLOATING_TEXT_ADD_CASH_KEY
-                    && t.color_rgba == CASH_BOUNTY_FLOATING_TEXT_COLOR_RGBA
-            })
-    }
-
-    pub fn honesty_floating_text_constants_ok() -> bool {
-        CASH_BOUNTY_FLOATING_TEXT_ADD_CASH_KEY == "GUI:AddCash"
-            && (CASH_BOUNTY_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01
-            && CASH_BOUNTY_FLOATING_TEXT_COLOR_RGBA == (255, 255, 0, 255)
-    }
-
-    /// Residual honesty: at least one bounty used last_damage_source killer residual.
-    pub fn honesty_last_damage_source_killer_ok(&self) -> bool {
-        self.last_damage_source_kills > 0
-    }
-
-    /// Combined residual honesty (configured + awarded).
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_bounty_configured_ok() && self.honesty_bounty_award_ok()
-    }
 }
-
-// --- Wave 66 residual honesty packs ---
-
-/// Wave 66 residual honesty: science / percent tier residual peel.
-pub fn honesty_cash_bounty_science_residual_ok() -> bool {
-    SCIENCE_CASH_BOUNTY1 == "SCIENCE_CashBounty1"
-        && SCIENCE_CASH_BOUNTY2 == "SCIENCE_CashBounty2"
-        && SCIENCE_CASH_BOUNTY3 == "SCIENCE_CashBounty3"
-        && (CASH_BOUNTY1_PERCENT - 0.05).abs() < 0.0001
-        && (CASH_BOUNTY2_PERCENT - 0.10).abs() < 0.0001
-        && (CASH_BOUNTY3_PERCENT - 0.20).abs() < 0.0001
-        && CASH_BOUNTY1_PERCENT_STR == "5%"
-        && CASH_BOUNTY2_PERCENT_STR == "10%"
-        && CASH_BOUNTY3_PERCENT_STR == "20%"
-        && CASH_BOUNTY_SCIENCE_POINT_COST == 1
-        && CASH_BOUNTY1_PREREQ_SCIENCES == ["SCIENCE_GLA", "SCIENCE_Rank3"]
-        && CASH_BOUNTY2_PREREQ_SCIENCES == ["SCIENCE_CashBounty1", "SCIENCE_Rank3"]
-        && CASH_BOUNTY3_PREREQ_SCIENCES == ["SCIENCE_CashBounty2", "SCIENCE_Rank3"]
-}
-
-
-/// Wave 66 residual honesty: floating text residual peel.
-pub fn honesty_cash_bounty_floating_text_residual_ok() -> bool {
-    HostCashBountyRegistry::honesty_floating_text_constants_ok()
-        && CASH_BOUNTY_FLOATING_TEXT_ADD_CASH_KEY == "GUI:AddCash"
-        && (CASH_BOUNTY_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01
-        && CASH_BOUNTY_FLOATING_TEXT_COLOR_RGBA == (255, 255, 0, 255)
-}
-
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-
     #[test]
-    fn honesty_tracks_awards() {
+    fn registry_tracks_configuration_and_awards() {
         let mut reg = HostCashBountyRegistry::new();
-        assert!(!reg.honesty_ok());
+        assert_eq!(reg.max_bounty_percent, 0.0);
+        assert_eq!(reg.bounty_kills, 0);
+        assert_eq!(reg.bounty_earned_total, 0);
         reg.record_bounty_set(0.20);
-        assert!(reg.honesty_bounty_configured_ok());
-        assert!(!reg.honesty_bounty_award_ok());
+        assert_eq!(reg.max_bounty_percent, 0.20);
+        assert_eq!(reg.bounty_kills, 0);
         reg.record_bounty_award(120);
-        assert!(reg.honesty_ok());
         assert_eq!(reg.bounty_earned_total, 120);
         assert_eq!(reg.bounty_kills, 1);
     }
 
     #[test]
+    fn science_tier_constant_matrix() {
+        assert_eq!(SCIENCE_CASH_BOUNTY1, "SCIENCE_CashBounty1");
+        assert_eq!(SCIENCE_CASH_BOUNTY2, "SCIENCE_CashBounty2");
+        assert_eq!(SCIENCE_CASH_BOUNTY3, "SCIENCE_CashBounty3");
+        assert!((CASH_BOUNTY1_PERCENT - 0.05).abs() < 0.0001);
+        assert!((CASH_BOUNTY2_PERCENT - 0.10).abs() < 0.0001);
+        assert!((CASH_BOUNTY3_PERCENT - 0.20).abs() < 0.0001);
+        assert_eq!(CASH_BOUNTY1_PERCENT_STR, "5%");
+        assert_eq!(CASH_BOUNTY2_PERCENT_STR, "10%");
+        assert_eq!(CASH_BOUNTY3_PERCENT_STR, "20%");
+        assert_eq!(CASH_BOUNTY_SCIENCE_POINT_COST, 1);
+        assert_eq!(CASH_BOUNTY1_PREREQ_SCIENCES, ["SCIENCE_GLA", "SCIENCE_Rank3"]);
+        assert_eq!(
+            CASH_BOUNTY2_PREREQ_SCIENCES,
+            ["SCIENCE_CashBounty1", "SCIENCE_Rank3"]
+        );
+        assert_eq!(
+            CASH_BOUNTY3_PREREQ_SCIENCES,
+            ["SCIENCE_CashBounty2", "SCIENCE_Rank3"]
+        );
+    }
+
+    #[test]
     fn floating_text_residual_yellow_z10() {
-        assert!(HostCashBountyRegistry::honesty_floating_text_constants_ok());
+        assert_eq!(CASH_BOUNTY_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
+        assert!((CASH_BOUNTY_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01);
+        assert_eq!(CASH_BOUNTY_FLOATING_TEXT_COLOR_RGBA, (255, 255, 0, 255));
         let mut reg = HostCashBountyRegistry::new();
         let ft = HostCashBountyFloatingText::new(
             ObjectId(1),
@@ -400,19 +360,22 @@ mod tests {
             10,
         );
         assert_eq!(ft.text, "+$120");
+        assert_eq!(ft.text_key, "GUI:AddCash");
         assert_eq!(ft.color_rgba, (255, 255, 0, 255));
         assert!((ft.position.y - 10.0).abs() < 0.01);
         reg.record_floating_text(ft);
-        assert!(reg.honesty_floating_text_ok());
+        assert_eq!(reg.floating_texts_total, 1);
+        let recorded = reg.floating_texts.last().expect("recorded floating text");
+        assert_eq!(recorded.amount, 120);
+        assert_eq!(recorded.killer_id, ObjectId(1));
+        assert_eq!(recorded.victim_id, ObjectId(2));
     }
 
     #[test]
-    fn last_damage_source_killer_residual_honesty() {
+    fn last_damage_source_killer_counter() {
         let mut reg = HostCashBountyRegistry::new();
-        assert!(!reg.honesty_last_damage_source_killer_ok());
+        assert_eq!(reg.last_damage_source_kills, 0);
         reg.record_last_damage_source_kill();
-        assert!(reg.honesty_last_damage_source_killer_ok());
         assert_eq!(reg.last_damage_source_kills, 1);
     }
-
 }

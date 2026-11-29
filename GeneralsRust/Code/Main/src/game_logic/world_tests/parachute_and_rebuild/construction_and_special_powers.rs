@@ -55,7 +55,7 @@ fn dozer_repair_sets_actively_constructing_and_completes() {
     logic.host_object_mut(sid).unwrap().health.current = max;
     drive_dozer_frame(&mut logic, &[did, sid]);
     assert!(
-        !logic.honesty_repair_complete_ok(),
+        logic.repair_complete_events == 0,
         "the validation cancel precedes the action state's full-health branch"
     );
     assert_eq!(logic.host_object(did).unwrap().dozer_tasks.current, DozerTask::Invalid);
@@ -86,7 +86,7 @@ fn resume_construction_assigns_dozer_and_model_bits() {
         .create_object("TestDozer", Team::USA, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("dozer");
     assert_eq!(logic.resume_construction(&[did], sid).expect("result"), true);
-    assert!(logic.honesty_resume_construction_ok());
+    assert!(logic.resume_construction_events > 0);
     // privateResumeConstruction -> newTask(BUILD) records the request and
     // claims the site (DozerAIUpdate.cpp:1985-1986 setBuilder).
     assert_eq!(logic.host_object(did).unwrap().dozer_tasks.requests[0].target, Some(sid));
@@ -453,7 +453,7 @@ fn cancel_construction_clears_dozer_actively_constructing() {
         d.model_condition_bits,
         actively_constructing_model_bit()
     ));
-    assert!(logic.honesty_dozer_cancel_task_ok());
+    assert!(logic.dozer_cancel_task_events > 0);
 }
 
 #[test]
@@ -2280,7 +2280,7 @@ fn airfield_dock_reloads_countermeasures_residual() {
 
     logic.tick_airfield_parking_heal();
     assert!(
-        logic.honesty_countermeasures_reload_ok(),
+        logic.countermeasures.total_reloads() > 0,
         "airfield dock must reload CM residual"
     );
     assert_eq!(
@@ -2292,12 +2292,10 @@ fn airfield_dock_reloads_countermeasures_residual() {
 #[test]
 fn countermeasures_diverts_projectile_direct_hits() {
     use crate::game_logic::host_countermeasures::{
-        EVASION_RATE, FULL_LOAD_COUNTERMEASURES, honesty_countermeasures_residual_pack_ok,
-        try_divert_missile,
+        EVASION_RATE, FULL_LOAD_COUNTERMEASURES, try_divert_missile,
     };
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_COUNTERMEASURES;
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
-    assert!(honesty_countermeasures_residual_pack_ok());
     assert!((EVASION_RATE - 0.30).abs() < 1e-6);
     assert_eq!(FULL_LOAD_COUNTERMEASURES, 20);
 
@@ -2349,7 +2347,7 @@ fn countermeasures_diverts_projectile_direct_hits() {
         }
     }
     assert!(any, "registry diversion residual");
-    assert!(logic.honesty_countermeasures_divert_ok());
+    assert!(logic.countermeasures.total_diverts() > 0);
 
     // Integration residual: hitscan projectile + Direct damage path.
     logic.countermeasures.clear();
@@ -2389,7 +2387,7 @@ fn countermeasures_diverts_projectile_direct_hits() {
         );
     }
     assert!(
-        logic.honesty_countermeasures_report_ok(),
+        logic.countermeasures.total_reports() > 0,
         "expected Direct-path missile reports, reports={}",
         logic.countermeasures.total_reports()
     );
@@ -2398,8 +2396,8 @@ fn countermeasures_diverts_projectile_direct_hits() {
         .map(|o| o.health.current)
         .unwrap_or(0.0);
     // With 30% diversion, expected damage ~ 0.7 * 60 * 5 = 210 > 160 so may die;
-    // honesty is reports + at least one divert from registry path above.
-    assert!(hp1 <= hp0 || logic.honesty_countermeasures_divert_ok());
+    // Direct counters require reports plus at least one divert from the registry path above.
+    assert!(hp1 <= hp0 || logic.countermeasures.total_diverts() > 0);
     let _ = hp0;
     let _ = hp1;
     let _ = shooter;

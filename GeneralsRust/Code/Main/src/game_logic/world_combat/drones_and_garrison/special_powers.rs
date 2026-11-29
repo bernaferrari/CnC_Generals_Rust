@@ -1,10 +1,6 @@
 use super::super::super::*;
 
 impl GameLogic {
-    pub fn honesty_baikonur_ok(&self) -> bool {
-        self.baikonur_launches.honesty_host_path_ok()
-    }
-
     pub fn baikonur_launches(
         &self,
     ) -> &crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry {

@@ -1211,7 +1211,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
     // the spray stream spawns in the update loop (GameLogic step ticks it
     // every frame). One loop tick fires the first shot at the idle caster.
     logic.update_cleanup_area_orders();
-    assert!(logic.honesty_cleanup_stream_projectile_ok());
+    assert!(logic.cleanup_stream_missiles_spawned > 0);
     let snap = logic.projectile_stream_snapshot();
     assert!(
         snap.iter().any(|(sid, name, pts, _)| {
@@ -1243,7 +1243,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
 
     assert!(
         logic.special_power_strikes().toxin_fields().is_empty()
-            || logic.honesty_cleanup_area_clear_ok(),
+            || logic.cleanup_areas().toxin_cleared_total() > 0,
         "cleanup stream impact should clear toxin residual"
     );
     assert!(
@@ -1368,17 +1368,23 @@ fn cleanup_area_residual_clears_hazards_and_mines() {
     game_logic.process_destroy_list();
 
     assert!(
-        game_logic.honesty_cleanup_area_activate_ok()
-            || game_logic.honesty_cleanup_stream_projectile_ok(),
+        game_logic.cleanup_areas().activation_count() > 0,
         "CleanupArea must record activation"
     );
+    let cleared_total = game_logic.cleanup_areas().radiation_cleared_total()
+        + game_logic.cleanup_areas().toxin_cleared_total()
+        + game_logic.cleanup_areas().mines_cleared_total();
     assert!(
-        game_logic.honesty_cleanup_area_clear_ok(),
+        cleared_total > 0,
         "CleanupArea must clear at least one residual hazard/mine"
     );
     assert!(
-        game_logic.honesty_cleanup_area_ok(),
-        "CleanupArea host path honesty"
+        game_logic
+            .cleanup_areas()
+            .activations()
+            .iter()
+            .any(|a| a.total_cleared() > 0),
+        "a CleanupArea activation must carry the clear bookkeeping"
     );
     assert!(
         game_logic.special_power_strikes().toxin_fields().is_empty(),
@@ -1467,7 +1473,7 @@ fn cleanup_area_does_not_queue_superweapon_strike() {
         0,
         "CleanupArea must not enqueue superweapon residual strikes"
     );
-    assert!(game_logic.honesty_cleanup_area_activate_ok());
+    assert!(game_logic.cleanup_areas().activation_count() > 0);
 }
 
 #[test]
