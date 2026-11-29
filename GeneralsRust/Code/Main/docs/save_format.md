@@ -100,11 +100,16 @@ The remaining blob layout, in write order:
 [SINI]   (initial skirmish admission, hex-encoded)
 ```
 
-Footer frames are `payload + u32 ver + u32 len + MAGIC` peeled from the end
-by a chained `suffix_start` delegation; prefix records are indexed once by
-`LifecycleRecords::parse` and every record module looks its tag up in that
-index (the former positional `legacy_tail` peel chain is gone — decoders no
-longer splice records out to position one another). Migration target:
+Footer frames are `payload + u32 ver + u32 len + MAGIC` (SINI/PTSC use a
+versionless `u32 len + MAGIC` trailer). They are indexed once by
+`LifecycleFooters::parse`, which peels the canonical tag sequence back from
+EOF applying each owner's validation rules, then walks the region
+back-to-front labeling every frame by tag; every footer reader looks its tag up in that
+index (the `suffix_start` delegation onion is gone — no module re-peels to
+position another). Prefix records are likewise indexed once by
+`LifecycleRecords::parse` (the former positional `legacy_tail` peel chain is
+gone — decoders no longer splice records out to position one another).
+Migration target:
 promote each region to typed serde fields (or tag-keyed record maps) module
 by module where behavior is proven, until `lifecycle_tail` is empty and the
 field is deleted.

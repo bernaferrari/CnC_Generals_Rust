@@ -78,9 +78,11 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
             .unwrap()
             .is_none()
     );
-    let prefix = super::super::player_team_chunks::lifecycle_prefix(&snapshot.lifecycle_tail)
-        .unwrap()
-        .len();
+    let prefix = super::super::lifecycle_records::LifecycleFooters::parse(
+        &snapshot.lifecycle_tail,
+    )
+    .unwrap()
+    .start_at_or_after(b"PTSC");
     let terminal = snapshot.lifecycle_tail[prefix..].to_vec();
     write_control_groups(&mut snapshot.lifecycle_tail, &owned(&[42, 9001, 42])).unwrap();
     assert!(snapshot.lifecycle_tail.ends_with(&terminal));

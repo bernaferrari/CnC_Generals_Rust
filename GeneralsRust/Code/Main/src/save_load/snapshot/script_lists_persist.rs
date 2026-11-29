@@ -32,31 +32,6 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     Ok(())
 }
 
-fn split(bytes: &[u8]) -> SaveLoadResult<(&[u8], Option<&[u8]>)> {
-    let bytes = super::player_team_chunks::lifecycle_prefix(bytes)?;
-    if !bytes.ends_with(MAGIC) {
-        return Ok((bytes, None));
-    }
-    let footer = bytes
-        .len()
-        .checked_sub(12)
-        .ok_or_else(|| invalid("truncated footer"))?;
-    let version = u32::from_le_bytes(bytes[footer..footer + 4].try_into().unwrap());
-    let length = u32::from_le_bytes(bytes[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    if version != VERSION || length == 0 || length > MAX_BYTES * 2 || length % 2 != 0 {
-        return Err(invalid("invalid version or payload length"));
-    }
-    let start = footer
-        .checked_sub(length)
-        .ok_or_else(|| invalid("truncated payload"))?;
-    let (prefix, payload) = bytes[..footer].split_at(start);
-    Ok((prefix, Some(payload)))
-}
-
-pub(super) fn lifecycle_prefix(bytes: &[u8]) -> SaveLoadResult<&[u8]> {
-    Ok(split(bytes)?.0)
-}
-
 pub(super) fn prepare(
     bytes: &[u8],
     world: &GameLogic,

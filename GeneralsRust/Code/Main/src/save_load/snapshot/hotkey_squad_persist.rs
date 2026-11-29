@@ -70,7 +70,8 @@ pub fn write_control_groups(bytes: &mut Vec<u8>, owned: &ControlGroupSave) -> Sa
     // Players/teams is an outer terminal capsule. Edit only its validated
     // lifecycle prefix and carry its original bytes through unchanged.
     super::player_team_chunks::validate_lifecycle_capsule(bytes)?;
-    let prefix_len = super::player_team_chunks::lifecycle_prefix(bytes)?.len();
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let prefix_len = footers.start_at_or_after(b"PTSC");
     let mut prefix = bytes[..prefix_len].to_vec();
     write_control_groups_prefix(&mut prefix, owned)?;
     prefix.extend_from_slice(&bytes[prefix_len..]);
@@ -107,7 +108,7 @@ fn write_control_groups_prefix(
     } else {
         // Footer-based continuations must remain terminal for their readers.
         // A first HSQD belongs before that chain, just like builder capture.
-        let at = super::named_unit_history_persist::suffix_start(bytes)?;
+        let at = super::lifecycle_records::LifecycleFooters::parse(bytes)?.region_start();
         bytes.splice(at..at, record);
     }
     Ok(())

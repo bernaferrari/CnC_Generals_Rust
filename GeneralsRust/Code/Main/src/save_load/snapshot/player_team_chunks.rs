@@ -125,41 +125,15 @@ pub(crate) fn validate_host_alliances(
 }
 
 fn footer_start(bytes: &[u8]) -> SaveLoadResult<Option<usize>> {
-    if !bytes.ends_with(MAGIC) {
-        return Ok(None);
-    }
-    if bytes.len() < 8 {
-        return Err(SaveLoadError::Corrupted(
-            "Players/teams footer truncated".into(),
-        ));
-    }
-    let Some(size) = bytes.get(bytes.len().saturating_sub(8)..bytes.len() - 4) else {
-        return Err(SaveLoadError::Corrupted(
-            "Players/teams footer truncated".into(),
-        ));
-    };
-    let size = u32::from_le_bytes(
-        size.try_into()
-            .map_err(|_| SaveLoadError::Corrupted("Players/teams footer length".into()))?,
-    ) as usize;
-    bytes
-        .len()
-        .checked_sub(size.checked_add(8).ok_or_else(|| {
-            SaveLoadError::Corrupted("Players/teams footer length overflow".into())
-        })?)
-        .map(Some)
-        .ok_or_else(|| SaveLoadError::Corrupted("Players/teams payload truncated".into()))
+    Ok(
+        super::lifecycle_records::LifecycleFooters::parse(bytes)?
+            .get(MAGIC)
+            .map(|footer| footer.start),
+    )
 }
 
 pub(crate) fn chunks_from_world(world: &WorldSnapshot) -> SaveLoadResult<PlayerTeamChunks> {
     Ok(decode_world_capsule(world)?.0)
-}
-
-/// Locate the inner lifecycle records by framing. Archive decode and world
-/// restore validate the capsule's contents once at their admission boundary.
-pub(super) fn lifecycle_prefix(bytes: &[u8]) -> SaveLoadResult<&[u8]> {
-    let (bytes, _) = super::initial_skirmish::split(bytes)?;
-    Ok(&bytes[..footer_start(bytes)?.unwrap_or(bytes.len())])
 }
 
 pub(super) fn validate_lifecycle_capsule(bytes: &[u8]) -> SaveLoadResult<()> {
@@ -322,8 +296,12 @@ pub(crate) fn bind_chunks_to_world(
     }
     let size = u32::try_from(encoded.len())
         .map_err(|_| SaveLoadError::Serialization("Players/teams capsule too large".into()))?;
-    let (prefix, initial) = super::initial_skirmish::split(&world.lifecycle_tail)?;
-    let prefix_len = prefix.len();
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&world.lifecycle_tail)?;
+    let initial = footers
+        .get(super::initial_skirmish::TAG)
+        .map(|footer| super::initial_skirmish::decode_admission(footer.payload))
+        .transpose()?;
+    let prefix_len = footers.start_at_or_after(super::initial_skirmish::TAG);
     world.lifecycle_tail.truncate(prefix_len);
     if let Some(start) = footer_start(&world.lifecycle_tail)? {
         world.lifecycle_tail.truncate(start);

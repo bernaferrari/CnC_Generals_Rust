@@ -785,7 +785,7 @@ fn append_payload_record(
 }
 
 fn completion_record_boundary(bytes: &[u8]) -> SaveLoadResult<usize> {
-    super::named_unit_history_persist::suffix_start(bytes)
+    Ok(super::lifecycle_records::LifecycleFooters::parse(bytes)?.region_start())
 }
 
 fn completion_record_range(bytes: &[u8]) -> SaveLoadResult<Option<(usize, usize)>> {

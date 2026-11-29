@@ -70,28 +70,6 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     Ok(())
 }
 
-fn framing(bytes: &[u8]) -> SaveLoadResult<Option<(usize, usize)>> {
-    let end = super::construction_completion_persist::own_suffix_start(bytes)?;
-    let prefix = bytes.get(..end).ok_or_else(invalid)?;
-    if !prefix.ends_with(MAGIC) {
-        return Ok(None);
-    }
-    let footer = end.checked_sub(12).ok_or_else(invalid)?;
-    let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-    let length = u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    let start = footer.checked_sub(length).ok_or_else(invalid)?;
-    if version != 1 || length < 4 || prefix[..start].ends_with(MAGIC) {
-        return Err(invalid());
-    }
-    Ok(Some((start, footer)))
-}
-
-pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    Ok(framing(bytes)?.map(|(start, _)| start).unwrap_or(
-        super::construction_completion_persist::own_suffix_start(bytes)?,
-    ))
-}
-
 pub(super) fn decode_and_validate(
     snapshot: &WorldSnapshot,
 ) -> SaveLoadResult<HashMap<u32, CombatParticleAttachment>> {
