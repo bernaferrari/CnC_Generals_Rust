@@ -800,7 +800,7 @@ fn inferno_fire_field_object_spawns_on_zone() {
         .expect("cannon");
     let impact = Vec3::new(50.0, 0.0, 0.0);
     let _zone = logic.spawn_inferno_fire_zone(cannon, Team::China, impact, false);
-    assert!(logic.honesty_inferno_fire_field_object_ok());
+    assert!(logic.inferno_fire_zones().fire_field_objects_spawned >= 1);
     // Retail FireFieldSmall uses `Body = InactiveBody`
     // (INIZH Data/INI/Object/System.ini:523260+); C++ InactiveBody.cpp:19 sets
     // EFFECTIVELY_DEAD at construction, so the spawned field object is

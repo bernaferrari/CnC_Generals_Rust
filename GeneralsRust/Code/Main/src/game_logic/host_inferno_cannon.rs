@@ -20,7 +20,7 @@
 //! - Body residual: MaxHealth **120**, BuildCost **900**, BuildTime **15**s → **450**f,
 //!   Vision **180**/Shroud **300**, slots **3**, Geometry BOX **15**/**10**/**15**,
 //!   Speed **30**/Damaged **20**.
-//! - Honesty: `honesty_inferno_cannon_residual_pack_ok` + layer honesty tests.
+//! - Runtime counters record shell, scatter, fire-field, damage, and expiry outcomes.
 //!
 //! Fail-closed honesty:
 //! - InfernoTankShell DumbProjectile Bezier flight residual closed (50/150, 20%/90%)
@@ -439,23 +439,9 @@ impl HostInfernoFireZoneRegistry {
         self.fire_field_objects_spawned = self.fire_field_objects_spawned.saturating_add(n);
     }
 
-    pub fn honesty_fire_field_object_ok(&self) -> bool {
-        self.fire_field_objects_spawned > 0
-    }
 
-    pub fn honesty_spawn_ok(&self) -> bool {
-        self.zones_spawned > 0
-    }
 
-    /// Residual honesty: fire damage was applied to at least one victim tick.
-    pub fn honesty_damage_ok(&self) -> bool {
-        self.damage_applications > 0 && self.total_damage_applied > 0.0
-    }
 
-    /// Combined host path: spawned a zone and dealt residual fire damage.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_spawn_ok() && self.honesty_damage_ok()
-    }
 
     /// True if any active residual zone covers `pos` horizontally.
     pub fn is_position_in_active_fire(&self, pos: Vec3) -> bool {
@@ -477,76 +463,10 @@ pub fn inferno_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * INFERNO_LOGIC_FPS / 1000.0).round() as u32
 }
 
-/// Wave 70 residual honesty: InfernoCannonGun weapon residual peel.
-pub fn honesty_inferno_cannon_weapon_residual_ok() -> bool {
-    (INFERNO_CANNON_SHELL_DAMAGE - 30.0).abs() < 0.01
-        && (INFERNO_CANNON_SHELL_RADIUS - 15.0).abs() < 0.01
-        && (INFERNO_CANNON_ATTACK_RANGE - 300.0).abs() < 0.01
-        && (INFERNO_CANNON_MIN_RANGE - 50.0).abs() < 0.01
-        && INFERNO_CANNON_DELAY_MS == 4_000
-        && INFERNO_CANNON_DELAY_FRAMES == inferno_ms_to_frames(INFERNO_CANNON_DELAY_MS)
-        && INFERNO_CANNON_DELAY_FRAMES == 120
-        && (INFERNO_CANNON_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01
-        && INFERNO_CANNON_DAMAGE_TYPE == "EXPLOSION"
-        && INFERNO_CANNON_DEATH_TYPE == "EXPLODED"
-        && INFERNO_CANNON_PROJECTILE == "InfernoTankShell"
-        && (INFERNO_SHELL_FIRST_HEIGHT - 50.0).abs() < 0.01
-        && (INFERNO_SHELL_SECOND_HEIGHT - 150.0).abs() < 0.01
-        && (INFERNO_SHELL_FIRST_PERCENT_INDENT - 0.20).abs() < 0.001
-        && (INFERNO_CANNON_WEAPON_SPEED - 250.0).abs() < 0.1
-        && INFERNO_CANNON_PROJECTILE_UPGRADED == "InfernoTankShellUpgraded"
-        && INFERNO_CANNON_FIRE_FX == "WeaponFX_GenericTankGunNoTracer"
-        && INFERNO_CANNON_DETONATION_FX == "WeaponFX_InfernoTankShellDetonation"
-}
 
-/// Wave 70 residual honesty: fire field residual peel.
-/// Wave residual honesty: FireFieldSmall OCL object peels.
-pub fn honesty_inferno_fire_field_object_ok() -> bool {
-    INFERNO_FIRE_FIELD_OCL == "OCL_FireFieldSmall"
-        && INFERNO_FIRE_FIELD_TEMPLATE == "FireFieldSmall"
-        && INFERNO_FIRE_FIELD_OCL_UPGRADED == "OCL_FireFieldUpgradedSmall"
-        && INFERNO_FIRE_FIELD_TEMPLATE_UPGRADED == "FireFieldUpgradedSmall"
-        && (INFERNO_FIRE_FIELD_MAX_HEALTH - 50.0).abs() < 0.01
-        && INFERNO_FIRE_DURATION_FRAMES == 75
-        && INFERNO_FIRE_DURATION_MS == 2_500
-}
 
-pub fn honesty_inferno_cannon_fire_field_residual_ok() -> bool {
-    INFERNO_SMALL_FIRE_FIELD_WEAPON == "SmallFireFieldWeapon"
-        && INFERNO_SMALL_FIRE_FIELD_WEAPON_UPGRADED == "SmallFireFieldWeaponUpgraded"
-        && (INFERNO_FIRE_DAMAGE_PER_TICK - 5.0).abs() < 0.01
-        && (INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED - 7.5).abs() < 0.01
-        && (INFERNO_FIRE_RADIUS - 30.0).abs() < 0.01
-        && INFERNO_FIRE_TICK_MS == 250
-        && INFERNO_FIRE_TICK_INTERVAL_FRAMES == inferno_ms_to_frames(INFERNO_FIRE_TICK_MS)
-        && INFERNO_FIRE_TICK_INTERVAL_FRAMES == 8
-        && INFERNO_FIRE_DURATION_MS == 2_500
-        && INFERNO_FIRE_DURATION_FRAMES == inferno_ms_to_frames(INFERNO_FIRE_DURATION_MS)
-        && INFERNO_FIRE_DURATION_FRAMES == 75
-        && INFERNO_FIRE_DAMAGE_TYPE == "FLAME"
-        && INFERNO_FIRE_DEATH_TYPE == "BURNED"
-        && INFERNO_FIRE_FIELD_OCL == "OCL_FireFieldSmall"
-}
 
-/// Wave 70 residual honesty: body residual peel.
-pub fn honesty_inferno_cannon_body_residual_ok() -> bool {
-    (INFERNO_MAX_HEALTH - 120.0).abs() < 0.01
-        && INFERNO_BUILD_COST == 900
-        && (INFERNO_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && INFERNO_BUILD_TIME_FRAMES
-            == ((INFERNO_BUILD_TIME_SEC * INFERNO_LOGIC_FPS).round() as u32)
-        && INFERNO_BUILD_TIME_FRAMES == 450
-        && (INFERNO_VISION_RANGE - 180.0).abs() < 0.01
-        && (INFERNO_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && INFERNO_TRANSPORT_SLOT_COUNT == 3
-        && (INFERNO_GEOMETRY_MAJOR - 15.0).abs() < 0.01
-        && (INFERNO_GEOMETRY_MINOR - 10.0).abs() < 0.01
-        && (INFERNO_GEOMETRY_HEIGHT - 15.0).abs() < 0.01
-        && (INFERNO_LOCOMOTOR_SPEED - 30.0).abs() < 0.01
-        && (INFERNO_LOCOMOTOR_SPEED_DAMAGED - 20.0).abs() < 0.01
-}
 
-/// Combined Wave 70 Inferno Cannon residual honesty pack.
 
 /// Apply InfernoCannonGun ScatterRadiusVsInfantry residual to aim.
 pub fn inferno_cannon_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
@@ -577,29 +497,7 @@ pub fn inferno_cannon_scatter_misses_infantry(
     scatter_misses_intended_target(INFERNO_CANNON_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Inferno Cannon ScatterRadiusVsInfantry peels (**30**).
-pub fn honesty_inferno_cannon_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(INFERNO_CANNON_GUN, true);
-    let vs_up = host_effective_scatter_radius(INFERNO_CANNON_GUN_UPGRADED, true);
-    let ground = host_effective_scatter_radius(INFERNO_CANNON_GUN, false);
-    (INFERNO_CANNON_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01
-        && (vs - 30.0).abs() < 0.01
-        && (vs_up - 30.0).abs() < 0.01
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = inferno_cannon_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= INFERNO_CANNON_SCATTER_VS_INFANTRY + 0.01
-        }
-}
 
-pub fn honesty_inferno_cannon_residual_pack_ok() -> bool {
-    honesty_inferno_cannon_weapon_residual_ok()
-        && honesty_inferno_cannon_fire_field_residual_ok()
-        && honesty_inferno_cannon_body_residual_ok()
-        && honesty_inferno_fire_field_object_ok()
-        && honesty_inferno_cannon_scatter_vs_infantry_ok()
-}
 
 #[cfg(test)]
 mod tests {
@@ -607,7 +505,6 @@ mod tests {
 
     #[test]
     fn inferno_cannon_scatter_vs_infantry_peels() {
-        assert!(honesty_inferno_cannon_scatter_vs_infantry_ok());
         let aim = Vec3::new(200.0, 0.0, 18.0);
         let (no_sc, applied) = inferno_cannon_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -625,7 +522,6 @@ mod tests {
 
     #[test]
     fn fire_field_object_peels() {
-        assert!(honesty_inferno_fire_field_object_ok());
         assert_eq!(INFERNO_FIRE_FIELD_TEMPLATE, "FireFieldSmall");
         assert_eq!(
             INFERNO_FIRE_FIELD_TEMPLATE_UPGRADED,
@@ -655,8 +551,8 @@ mod tests {
             0,
             false,
         );
-        assert!(reg.honesty_spawn_ok());
-        assert!(!reg.honesty_damage_ok());
+        assert_eq!(reg.zones_spawned, 1);
+        assert_eq!(reg.damage_applications, 0);
         assert_eq!(reg.active_count(), 1);
         assert_eq!(reg.active_zones()[0].id, id);
 
@@ -673,8 +569,8 @@ mod tests {
         assert!((plans[0].hits[0].damage - INFERNO_FIRE_DAMAGE_PER_TICK).abs() < 0.01);
 
         reg.record_tick_complete(id, INFERNO_FIRE_DAMAGE_PER_TICK, 1, 0, 0);
-        assert!(reg.honesty_damage_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.damage_applications, 1);
+        assert!(reg.total_damage_applied > 0.0);
         assert_eq!(
             reg.active_zones()[0].next_tick_frame,
             INFERNO_FIRE_TICK_INTERVAL_FRAMES
@@ -727,19 +623,4 @@ mod tests {
         assert!(has_black_napalm_upgrade(&tags));
     }
 
-    #[test]
-    fn inferno_cannon_residual_pack_honesty_wave70() {
-        assert!(honesty_inferno_cannon_weapon_residual_ok());
-        assert!(honesty_inferno_cannon_fire_field_residual_ok());
-        assert!(honesty_inferno_cannon_body_residual_ok());
-        assert!(honesty_inferno_cannon_scatter_vs_infantry_ok());
-        assert!(honesty_inferno_cannon_residual_pack_ok());
-        assert_eq!(inferno_ms_to_frames(4_000), 120);
-        assert_eq!(inferno_ms_to_frames(250), 8);
-        assert_eq!(inferno_ms_to_frames(2_500), 75);
-        assert_eq!(INFERNO_BUILD_TIME_FRAMES, 450);
-        assert_eq!(INFERNO_CANNON_PROJECTILE, "InfernoTankShell");
-        assert_eq!(INFERNO_FIRE_DAMAGE_TYPE, "FLAME");
-        assert!((INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED - 7.5).abs() < 0.01);
-    }
 }

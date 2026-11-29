@@ -721,31 +721,10 @@ impl GameLogic {
         &self.inferno_fire_zones
     }
 
-    /// Residual honesty: Inferno fire zone spawned at least once.
-    pub fn honesty_inferno_fire_spawn_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_spawn_ok()
-    }
 
-    /// Residual honesty: Inferno fire zone applied damage at least once.
-    pub fn honesty_inferno_fire_damage_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_damage_ok()
-    }
 
-    /// Combined host path honesty for Inferno Cannon fire residual.
-    pub fn honesty_inferno_cannon_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_host_path_ok()
-            || self.inferno_shells_spawned > 0
-            || self.inferno_scatter_applied > 0
-    }
 
-    /// Residual honesty: Inferno Cannon ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_inferno_scatter_ok(&self) -> bool {
-        self.inferno_scatter_applied > 0 || self.inferno_scatter_misses > 0
-    }
 
-    pub fn honesty_inferno_shell_projectile_ok(&self) -> bool {
-        self.inferno_shells_spawned > 0
-    }
 
     /// Apply InfernoTankShell primary splash residual at impact.
     pub fn apply_inferno_shell_residual_at(
@@ -1003,9 +982,6 @@ impl GameLogic {
         Some(pid)
     }
 
-    pub fn honesty_inferno_fire_field_object_ok(&self) -> bool {
-        self.inferno_fire_zones.honesty_fire_field_object_ok()
-    }
 
     /// Advance Inferno fire zones: apply periodic flame damage in residual radius.
     pub(in super::super) fn update_inferno_fire_zones(&mut self) -> generals_sim::GameLogicResult<()> {
