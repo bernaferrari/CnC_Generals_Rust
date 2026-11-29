@@ -96,11 +96,9 @@ fn test_save_file_paths() {
 
     let save_path = manager.get_save_path("test_save");
     assert!(save_path.to_string_lossy().contains("test_save"));
-    assert!(
-        save_path
-            .to_string_lossy()
-            .ends_with(&format!(".{}", SAVE_EXTENSION))
-    );
+    assert!(save_path
+        .to_string_lossy()
+        .ends_with(&format!(".{}", SAVE_EXTENSION)));
 
     let temp_path = manager.get_temp_path("test_temp");
     assert!(temp_path.to_string_lossy().contains("test_temp"));
@@ -488,13 +486,11 @@ fn versioned_archive_roundtrip_preserves_typed_cleanup_hazard_record() {
         archive.snapshot.lifecycle_records.cleanup_hazard.as_ref(),
         Some(&typed)
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"CLHA")
-    );
+    assert!(!archive
+        .snapshot
+        .lifecycle_tail
+        .windows(4)
+        .any(|window| window == b"CLHA"));
     assert_eq!(encode_versioned_archive(&archive), encoded);
     let mut restored = GameLogic::new();
     builder
@@ -531,8 +527,7 @@ fn versioned_archive_roundtrip_preserves_typed_power_plant_rods_record() {
         .power_plant_rods
         .clone()
         .expect("typed PPRD continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::PowerPlantRods(rows) =
-        &typed.payload
+    let crate::save_load::snapshot::LifecycleRecordPayload::PowerPlantRods(rows) = &typed.payload
     else {
         panic!("typed PPRD payload expected");
     };
@@ -595,7 +590,7 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let typed = snapshot
         .lifecycle_records
-       .rebuild_holes
+        .rebuild_holes
         .clone()
         .expect("typed RHBH continuation must be captured");
     let crate::save_load::snapshot::LifecycleRecordPayload::RebuildHoles(rows) = &typed.payload
@@ -603,7 +598,10 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
         panic!("typed RHBH payload expected");
     };
     assert_eq!(rows[0].object_id, hole);
-    assert_eq!(rows[0].rebuild_template_name.as_deref(), Some("GLABarracks"));
+    assert_eq!(
+        rows[0].rebuild_template_name.as_deref(),
+        Some("GLABarracks")
+    );
     assert_eq!(rows[0].rebuild_ready_frame, 780);
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
@@ -639,6 +637,137 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
     assert_eq!(object.rebuild_ready_frame, 780);
     assert_eq!(object.rebuild_spawner_id, Some(ObjectId(11)));
     assert_eq!(object.rebuild_worker_id, Some(ObjectId(22)));
+}
+
+#[test]
+fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "ProductionDoorArchive".to_string(),
+        ThingTemplate::new("ProductionDoorArchive"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let factory = source
+        .create_object("ProductionDoorArchive", Team::USA, Vec3::ZERO)
+        .unwrap();
+    {
+        let object = source.host_object_mut(factory).unwrap();
+        object.production_door_phases = [1, 0, 0, 0];
+        object.production_door_phase_end_frames = [140, 0, 0, 0];
+        object.production_door_hold_open = true;
+        object.construction_complete_clear_frame = 90;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .production_doors
+        .clone()
+        .expect("typed PDRP continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::ProductionDoors(rows) = &typed.payload
+    else {
+        panic!("typed PDRP payload expected");
+    };
+    assert_eq!(rows[0].object_id, factory);
+    assert_eq!(rows[0].phases, [1, 0, 0, 0]);
+    assert_eq!(rows[0].phase_end_frames, [140, 0, 0, 0]);
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.production_doors.as_ref(),
+        Some(&typed),
+        "typed PDRP state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"PDRP"),
+        "schema-74 lifecycle tail must not contain a legacy PDRP frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed PDRP decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let object = restored.host_object(factory).unwrap();
+    assert_eq!(object.production_door_phases, [1, 0, 0, 0]);
+    assert_eq!(object.production_door_phase_end_frames, [140, 0, 0, 0]);
+    assert!(object.production_door_hold_open);
+    assert_eq!(object.construction_complete_clear_frame, 90);
+}
+
+#[test]
+fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "DetectorArchive".to_string(),
+        ThingTemplate::new("DetectorArchive"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let detector = source
+        .create_object("DetectorArchive", Team::USA, Vec3::ZERO)
+        .unwrap();
+    {
+        let object = source.host_object_mut(detector).unwrap();
+        object.set_detector_state(true, 500.0, 15);
+        object.next_detection_scan_frame = 42;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .stealth_detector
+        .clone()
+        .expect("typed SDEN continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::StealthDetectors(rows) = &typed.payload
+    else {
+        panic!("typed SDEN payload expected");
+    };
+    assert_eq!(rows[0].object_id, detector);
+    assert_eq!(rows[0].detection_range_bits, 500.0f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.stealth_detector.as_ref(),
+        Some(&typed),
+        "typed SDEN state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"SDEN"),
+        "schema-74 lifecycle tail must not contain a legacy SDEN frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed SDEN decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let object = restored.host_object(detector).unwrap();
+    assert!(object.is_detector);
+    assert_eq!(object.detection_range, 500.0);
+    assert_eq!(object.detection_rate_frames, 15);
+    assert_eq!(object.next_detection_scan_frame, 42);
 }
 
 #[test]
