@@ -8,9 +8,9 @@ use game_engine::common::game_lod;
 use game_engine::common::ini::{FieldParse, INI, INIError, INIResult};
 use game_engine::common::system::{Coord3D, Xfer, XferMode, XferVersion};
 use game_engine::common::ascii_string::AsciiString;
-use gamelogic::common::{
-    Bool, LOGICFRAMES_PER_SECOND, Real, SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL,
-    SHADOW_NAMES, UnsignedInt,
+use gamelogic::common::{Bool, LOGICFRAMES_PER_SECOND, Real, UnsignedInt};
+use game_engine::common::thing::radius_decal_data::{
+    SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL, SHADOW_NAMES,
 };
 use gamelogic::helpers::TheGameLogic;
 use gamelogic::player::{Player, ThePlayerList};
