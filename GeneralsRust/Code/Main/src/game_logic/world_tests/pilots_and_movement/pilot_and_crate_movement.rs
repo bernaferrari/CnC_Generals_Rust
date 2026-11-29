@@ -1068,7 +1068,6 @@ fn aurora_fuel_air_impact_spawns_gas_object() {
         .saturating_add(AURORA_FUEL_AIR_DIVE_IMPACT_FRAMES);
     logic.update_aurora_bombs();
 
-    assert!(logic.honesty_aurora_fuel_air_gas_object_ok());
     assert!(logic.aurora_fuel_air_gas_spawned >= 1);
     let gas = logic
         .host_objects()

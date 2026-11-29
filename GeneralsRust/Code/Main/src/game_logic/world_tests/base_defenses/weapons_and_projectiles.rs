@@ -743,7 +743,7 @@ fn aurora_bomb_projectile_guided_drop_flight() {
     let aim = Vec3::new(120.0, 0.0, 0.0);
     let mid = logic.queue_aurora_bomb(HostAuroraBombKind::Standard, src, Team::USA, aim);
     assert!(mid > 0);
-    assert!(logic.aurora_bombs.honesty_projectile_ok());
+    assert!(logic.aurora_bombs.projectile_spawns >= 1);
     let pid = logic
         .objects
         .registered()

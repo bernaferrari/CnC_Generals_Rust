@@ -1615,29 +1615,9 @@ impl GameLogic {
     // Fail-closed: not full AuroraBombLocomotor / HeightDieUpdate / gas OCL path.
     // -----------------------------------------------------------------------
 
-    /// Host Aurora dive-bomb residual registry (queue + honesty).
+    /// Host Aurora dive-bomb residual registry.
     pub fn aurora_bombs(&self) -> &crate::game_logic::host_aurora_bomb::HostAuroraBombRegistry {
         &self.aurora_bombs
-    }
-
-    /// Residual honesty: at least one Aurora bomb dive activated/queued.
-    pub fn honesty_aurora_bomb_activate_ok(&self) -> bool {
-        self.aurora_bombs.honesty_activate_ok()
-    }
-
-    /// Residual honesty: at least one delayed Aurora detonation completed.
-    pub fn honesty_aurora_bomb_complete_ok(&self) -> bool {
-        self.aurora_bombs.honesty_complete_ok()
-    }
-
-    /// Residual honesty: Aurora blast damage applied.
-    pub fn honesty_aurora_bomb_damage_ok(&self) -> bool {
-        self.aurora_bombs.honesty_damage_ok()
-    }
-
-    /// Combined host path honesty for Aurora dive bomb residual.
-    pub fn honesty_aurora_bomb_ok(&self) -> bool {
-        self.aurora_bombs.honesty_host_path_ok()
     }
 
     /// Queue a residual Aurora dive bomb at target. Returns mission id.
@@ -2016,10 +1996,6 @@ impl GameLogic {
         }
         self.aurora_fuel_air_gas_spawned = self.aurora_fuel_air_gas_spawned.saturating_add(1);
         Some(gid)
-    }
-
-    pub fn honesty_aurora_fuel_air_gas_object_ok(&self) -> bool {
-        self.aurora_fuel_air_gas_spawned > 0
     }
 
     pub(in super::super) fn update_aurora_bombs(&mut self) -> generals_sim::GameLogicResult<()> {
