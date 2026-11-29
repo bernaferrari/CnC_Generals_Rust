@@ -7,6 +7,8 @@ mod authored;
 mod radar_decal;
 #[path = "death/spawn_notification.rs"]
 mod spawn_notification;
+#[path = "death/partition_maintenance.rs"]
+mod partition_maintenance;
 #[path = "death/post_team.rs"]
 mod post_team;
 mod eject_pilot;
@@ -459,6 +461,16 @@ impl GameLogic {
                     .map(|_| ());
             }
         }
+        if result.is_ok() {
+            if let Some(birth) = dying_generation {
+                // C++ Object::onDie next refreshes partition/shroud/value/threat
+                // maintenance. Sim owns stamp validity, masks, gates, and the
+                // exact effect sequence; Main performs the host mutations.
+                result = self
+                    .execute_owned_object_death_partition_maintenance(id, birth, dying_epoch)
+                    .map(|_| ());
+            }
+        }
         if result.is_ok() && dying_generation.is_some() {
             result = self.notify_owned_team_of_object_death_with_effects(
                 id,
@@ -569,7 +581,8 @@ impl GameLogic {
         self.stop_ambient_sound(id);
 
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.unstamp_partition_value_threat_with_partition_owner(&mut self.partition_manager);
+            // C++ retires partition value/threat in the later onDie partition
+            // maintenance phase, not inside Die-module postlude.
             // C++ BoneFXUpdate dtor / onDelete: killRunningParticleSystems.
             if let Some(bfx) = obj.bone_fx_damage.as_mut() {
                 bfx.stop_all_bone_fx_with_owner(presentation_effects);
