@@ -2121,7 +2121,7 @@ fn garrison_residual_fire_uses_garrisoned_133_range() {
         hp_after < hp_before - 0.01,
         "garrisoned 133% range must reach 120 with base 100 (before={hp_before} after={hp_after})"
     );
-    assert!(logic.honesty_garrison_fire_ok());
+    assert!(logic.garrison_residual_fires() > 0);
 }
 
 /// hq-nzyae: Helix infantry stay Docked but still get GARRISONED 133% range.
@@ -2447,7 +2447,7 @@ fn firebase_does_not_spawn_garrison_gun() {
 
     logic.set_current_frame(30);
     logic.try_garrison_residual_fire(ranger);
-    assert!(logic.honesty_garrison_fire_ok());
+    assert!(logic.garrison_residual_fires() > 0);
     let guns = logic
         .host_object(fb)
         .and_then(|c| c.building_data.as_ref())
@@ -2528,7 +2528,7 @@ fn poison_garrison_shot_skips_muzzle_flash() {
 
     logic.set_current_frame(30);
     logic.try_garrison_residual_fire(rebel);
-    assert!(logic.honesty_garrison_fire_ok());
+    assert!(logic.garrison_residual_fires() > 0);
     let gun_id = logic
         .host_object(bunker)
         .and_then(|c| c.building_data.as_ref())
@@ -2604,7 +2604,7 @@ fn garrison_gun_aims_at_occupant_target() {
 
     logic.set_current_frame(30);
     logic.try_garrison_residual_fire(ranger);
-    assert!(logic.honesty_garrison_fire_ok());
+    assert!(logic.garrison_residual_fires() > 0);
     let gun_id = logic
         .host_object(bunker)
         .and_then(|c| c.building_data.as_ref())

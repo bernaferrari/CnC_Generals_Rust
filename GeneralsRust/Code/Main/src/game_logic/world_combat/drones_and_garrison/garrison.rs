@@ -1795,25 +1795,4 @@ impl GameLogic {
             }
         }
     }
-
-    /// Residual honesty: enter → garrisoned → exit path was exercised.
-    pub fn honesty_garrison_enter_exit_ok(&self) -> bool {
-        self.garrison_residual_enters > 0 && self.garrison_residual_exits > 0
-    }
-
-    /// Residual honesty: at least one fire-from-garrison residual shot.
-    pub fn honesty_garrison_fire_ok(&self) -> bool {
-        self.garrison_residual_fires > 0
-    }
-
-    /// Residual honesty: load → docked → unload path was exercised.
-    pub fn honesty_transport_load_unload_ok(&self) -> bool {
-        self.transport_residual_loads > 0 && self.transport_residual_unloads > 0
-    }
-
-    /// Residual honesty: Overlord BattleBunker enter → docked → exit path.
-    /// Fail-closed: not full OverlordContain redirect / portable-structure spawn.
-    pub fn honesty_overlord_bunker_enter_exit_ok(&self) -> bool {
-        self.overlord_bunker_residual_enters > 0 && self.overlord_bunker_residual_exits > 0
-    }
 }

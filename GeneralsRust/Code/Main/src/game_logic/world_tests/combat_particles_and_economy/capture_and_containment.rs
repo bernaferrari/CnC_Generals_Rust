@@ -1841,10 +1841,6 @@ fn garrison_residual_exit_frees_unit_and_capacity() {
     assert!(infantry.target.is_none());
     assert!(infantry.can_move(), "exited unit must be free to move");
     assert_eq!(game_logic.garrison_residual_exits(), 1);
-    assert!(
-        game_logic.honesty_garrison_enter_exit_ok(),
-        "enter+exit residual honesty"
-    );
 }
 
 #[test]
@@ -2215,8 +2211,8 @@ fn garrison_residual_fire_from_garrison_damages_nearby_enemy() {
         "garrison residual fire must damage nearby enemy (before={enemy_hp_before}, after={enemy_hp_after})"
     );
     assert!(
-        game_logic.honesty_garrison_fire_ok(),
-        "fire-from-garrison residual honesty"
+        game_logic.garrison_residual_fires() > 0,
+        "fire-from-garrison residual counter must advance"
     );
     assert_eq!(
         game_logic.host_object(infantry_id).unwrap().ai_state(),
@@ -2421,10 +2417,6 @@ fn transport_residual_load_two_unload_both_free() {
     }
 
     assert_eq!(game_logic.transport_residual_unloads(), 2);
-    assert!(
-        game_logic.honesty_transport_load_unload_ok(),
-        "load+unload residual honesty"
-    );
     assert_eq!(
         game_logic.garrison_residual_exits(),
         0,
@@ -2909,10 +2901,6 @@ fn overlord_bunker_residual_load_two_unload_both_free() {
     }
 
     assert_eq!(game_logic.overlord_bunker_residual_exits(), 2);
-    assert!(
-        game_logic.honesty_overlord_bunker_enter_exit_ok(),
-        "enter+exit residual honesty"
-    );
     assert_eq!(
         game_logic.transport_residual_unloads(),
         0,
