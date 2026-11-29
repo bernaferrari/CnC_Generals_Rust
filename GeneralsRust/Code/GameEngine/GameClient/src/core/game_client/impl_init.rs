@@ -429,6 +429,12 @@ impl GameClient {
             visual_world.world_services(),
         );
         crate::helpers::register_observer_audio_locality_hooks_in(visual_world.world_services());
+        crate::helpers::register_observer_audio_view_hooks_in(visual_world.world_services());
+        visual_world
+            .observer_audio_view_port()
+            .set_observer_audio_view(crate::helpers::observer_audio_view_state(
+                &self.tactical_view,
+            ));
         self.visual_world = Some(visual_world);
     }
 
@@ -1245,10 +1251,10 @@ impl GameClient {
 
         crate::core::subsystems::register_tactical_view_snapshot_block();
 
-        // Observer-locality hooks are installed by bind_visual_world into the
-        // exact admitted world; installing them here would select whatever
-        // world happened to be active during client initialization.
-        crate::helpers::register_observer_audio_view_hooks();
+        // Observer-locality and tactical-view audio hooks are installed by
+        // bind_visual_world into the exact admitted world; installing them
+        // here would select whatever world happened to be active during
+        // client initialization.
         if self.input_authority == ClientInputAuthority::StandaloneCore {
             // The hooks belong to this client's own world; an unbound
             // client has no world to install them in (fails closed).

@@ -560,31 +560,74 @@ pub fn register_observer_audio_locality_hooks() {
     ));
 }
 
-struct GameClientObserverAudioViewHooks;
+struct GameClientObserverAudioViewHooks {
+    world: Option<Weak<gamelogic::system::engine_stores::WorldServices>>,
+}
 
-impl generals_presentation::hooks::ObserverAudioViewHooks for GameClientObserverAudioViewHooks {
-    fn get_tactical_view_position(&self) -> Option<(f32, f32, f32)> {
-        Some(with_tactical_view_ref(|view| {
-            let pos = view.position();
-            (pos.x, pos.y, pos.z)
-        }))
-    }
-
-    fn get_tactical_view_angle(&self) -> Option<f32> {
-        Some(with_tactical_view_ref(|view| view.angle()))
-    }
-
-    fn get_3d_camera_position(&self) -> Option<(f32, f32, f32)> {
-        Some(with_tactical_view_ref(|view| {
-            let camera = view.get_3d_camera_position();
-            (camera.x, camera.y, camera.z)
-        }))
+/// Freeze exactly the values C++ `AudioManager::update` reads from
+/// `TheTacticalView`: look-at position, angle, and the computed 3D camera eye.
+pub(crate) fn observer_audio_view_state(
+    view: &crate::display::view::View,
+) -> gamelogic::helpers::ObserverAudioViewState {
+    let position = view.position();
+    let camera = view.get_3d_camera_position();
+    gamelogic::helpers::ObserverAudioViewState {
+        tactical_view_position: [position.x, position.y, position.z],
+        tactical_view_angle: view.angle(),
+        camera_position: [camera.x, camera.y, camera.z],
     }
 }
 
+impl GameClientObserverAudioViewHooks {
+    fn state(&self) -> Option<gamelogic::helpers::ObserverAudioViewState> {
+        let Some(weak) = self.world.as_ref() else {
+            // Ownerless harness compatibility: no receiving world was captured.
+            return Some(with_tactical_view_ref(observer_audio_view_state));
+        };
+        let world = weak.upgrade()?;
+        ClientVisualHandle::new(world)
+            .observer_audio_view_port()
+            .observer_audio_view()
+    }
+}
+
+impl generals_presentation::hooks::ObserverAudioViewHooks for GameClientObserverAudioViewHooks {
+    fn get_tactical_view_position(&self) -> Option<(f32, f32, f32)> {
+        self.state()
+            .map(|state| state.tactical_view_position)
+            .map(|[x, y, z]| (x, y, z))
+    }
+
+    fn get_tactical_view_angle(&self) -> Option<f32> {
+        self.state()
+            .map(|state| state.tactical_view_angle)
+    }
+
+    fn get_3d_camera_position(&self) -> Option<(f32, f32, f32)> {
+        self.state()
+            .map(|state| state.camera_position)
+            .map(|[x, y, z]| (x, y, z))
+    }
+}
+
+/// Install observer tactical-view audio hooks in exactly the world admitted
+/// to this client. The hook weakly rejoins only that world's frozen plain
+/// values; an expired owner fails closed rather than reading foreign state.
+pub fn register_observer_audio_view_hooks_in(
+    world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+) -> bool {
+    gamelogic::helpers::register_observer_audio_view_hooks_in(
+        world,
+        Arc::new(GameClientObserverAudioViewHooks {
+            world: Some(Arc::downgrade(world)),
+        }),
+    )
+}
+
+/// Ownerless compatibility registration for harnesses without a receiving world.
 pub fn register_observer_audio_view_hooks() {
     let _ = gamelogic::helpers::register_observer_audio_view_hooks(Arc::new(
-        GameClientObserverAudioViewHooks,
+        GameClientObserverAudioViewHooks { world: None },
     ));
 }
 
@@ -1537,4 +1580,81 @@ mod receiving_control_bar_events_tests {
             assert_eq!(resolver.get_observer_look_at_player_index(), Some(4));
         });
     }
+
+
+    #[test]
+    fn observer_audio_view_reads_bound_world_pose_while_foreign_active() {
+        use game_engine::common::audio::game_audio::AudioViewResolver;
+
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        assert!(register_observer_audio_view_hooks_in(&foreign));
+        ClientVisualHandle::new(Arc::clone(&foreign))
+            .observer_audio_view_port()
+            .set_observer_audio_view(gamelogic::helpers::ObserverAudioViewState {
+                tactical_view_position: [900.0, 901.0, 902.0],
+                tactical_view_angle: 9.0,
+                camera_position: [910.0, 911.0, 912.0],
+            });
+
+        let mut client = crate::core::game_client::GameClient::new().unwrap();
+        client.bind_visual_world(ClientVisualHandle::new(Arc::clone(&owner)));
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.get_view_mut(|view| {
+                view.set_position(&Point3::new(120.0, 240.0, 0.0));
+                view.set_angle(0.625);
+                view.set_zoom(0.8);
+            });
+        });
+
+        let (expected_position, expected_angle, expected_camera) = client.get_view(|view| {
+            let position = view.position();
+            let camera = view.get_3d_camera_position();
+            (
+                [position.x, position.y, position.z],
+                view.angle(),
+                [camera.x, camera.y, camera.z],
+            )
+        });
+        assert_eq!(
+            ClientVisualHandle::new(Arc::clone(&owner))
+                .observer_audio_view_port()
+                .observer_audio_view(),
+            Some(gamelogic::helpers::ObserverAudioViewState {
+                tactical_view_position: expected_position,
+                tactical_view_angle: expected_angle,
+                camera_position: expected_camera,
+            })
+        );
+        assert_ne!(
+            ClientVisualHandle::new(Arc::clone(&foreign))
+                .observer_audio_view_port()
+                .observer_audio_view()
+                .map(|state| state.tactical_view_position),
+            Some(expected_position)
+        );
+
+        gamelogic::helpers::TheAudio::of(&owner).install_resolvers();
+        let resolver = owner
+            .common()
+            .system
+            .audio_view_resolver
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("owner audio view resolver");
+
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            let position = resolver.get_tactical_view_position();
+            assert_eq!(
+                [position.x, position.y, position.z],
+                expected_position
+            );
+            assert_eq!(resolver.get_tactical_view_angle(), expected_angle);
+            let camera = resolver.get_3d_camera_position();
+            assert_eq!([camera.x, camera.y, camera.z], expected_camera);
+        });
+    }
+
 }

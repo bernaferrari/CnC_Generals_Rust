@@ -173,6 +173,18 @@ impl ScenePointLightFade {
     }
 }
 
+/// Frozen tactical-view inputs consumed by gameplay audio for one world.
+///
+/// C++ `AudioManager::update` reads `TheTacticalView` directly. The receiving
+/// GameClient owns that view in Rust, so it publishes these plain values into
+/// its admitted world; no view or client object crosses the gameplay boundary.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ObserverAudioViewState {
+    pub tactical_view_position: [Real; 3],
+    pub tactical_view_angle: Real,
+    pub camera_position: [Real; 3],
+}
+
 /// Light value and its transient fade state share the point-light map's lock.
 #[derive(Clone, Debug)]
 pub(crate) struct ScenePointLightState {
@@ -243,6 +255,9 @@ pub(crate) struct ClientVisualState {
     /// Latest observer look-at target published by the receiving UI for this
     /// world/session only. `None` is the C++ no-target state.
     pub(crate) observer_look_at: Mutex<Option<i32>>,
+    /// Latest tactical-view audio pose published by the receiving client for
+    /// this world/session only. `None` means no owning client has bound yet.
+    pub(crate) observer_audio_view: Mutex<Option<ObserverAudioViewState>>,
     /// Presentation FX object poses for this world/session only.
     pub(crate) host_fx_poses: Mutex<HostFxPoseMap>,
     /// GameClient terrain-water callbacks for this world/session only.
@@ -275,6 +290,7 @@ impl Default for ClientVisualState {
             weapon_recoils: Mutex::new(Vec::new()),
             receives_dynamic_light_states: Mutex::new(HashMap::new()),
             observer_look_at: Mutex::new(None),
+            observer_audio_view: Mutex::new(None),
             host_fx_poses: Mutex::new(HostFxPoseMap::default()),
             water_hooks: Mutex::new(crate::terrain_water::VisualWaterHooks::default()),
             terrain_visual_raw_height: Mutex::new(None),
@@ -546,6 +562,40 @@ impl ClientObserverTargetPort {
             .observer_look_at
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = target;
+    }
+}
+
+/// Narrow observer audio view state pinned to one admitted logic world.
+///
+/// The port carries only frozen camera/listener inputs. It never lends the
+/// receiving `View`, `GameClient`, or backing `WorldServices` across the
+/// client boundary.
+#[derive(Clone)]
+pub struct ClientObserverAudioViewPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientObserverAudioViewPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    pub fn observer_audio_view(&self) -> Option<ObserverAudioViewState> {
+        *self
+            .stores
+            .client_visuals()
+            .observer_audio_view
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn set_observer_audio_view(&self, state: ObserverAudioViewState) {
+        *self
+            .stores
+            .client_visuals()
+            .observer_audio_view
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(state);
     }
 }
 
@@ -897,6 +947,11 @@ impl ClientVisualHandle {
         ClientObserverTargetPort::new(Arc::clone(&self.stores))
     }
 
+    /// Narrow observer audio view input pinned to the captured world.
+    pub fn observer_audio_view_port(&self) -> ClientObserverAudioViewPort {
+        ClientObserverAudioViewPort::new(Arc::clone(&self.stores))
+    }
+
     pub(crate) fn downgrade(&self) -> DrawableVisualOwner {
         DrawableVisualOwner {
             stores: Arc::downgrade(&self.stores),
@@ -1035,6 +1090,10 @@ impl ClientVisualHandle {
             .clear();
         *visuals
             .observer_look_at
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = None;
+        *visuals
+            .observer_audio_view
             .lock()
             .unwrap_or_else(|p| p.into_inner()) = None;
         drop(drawables);
