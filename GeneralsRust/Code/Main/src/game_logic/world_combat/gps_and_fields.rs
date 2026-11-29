@@ -1277,36 +1277,6 @@ impl GameLogic {
         &mut self.hero_abilities
     }
 
-    /// Residual honesty: Jarmen Kell snipe unmanned a vehicle at least once.
-    pub fn honesty_snipe_vehicle_ok(&self) -> bool {
-        self.hero_abilities.honesty_snipe_ok()
-    }
-
-    /// Residual honesty: Burton planted a timed demo charge via special ability.
-    pub fn honesty_plant_timed_demo_charge_ok(&self) -> bool {
-        self.hero_abilities.honesty_timed_charge_plant_ok()
-    }
-
-    /// Residual honesty: Burton planted a remote demo charge via special ability.
-    pub fn honesty_plant_remote_demo_charge_ok(&self) -> bool {
-        self.hero_abilities.honesty_remote_charge_plant_ok()
-    }
-
-    /// Residual honesty: plant remote charge → detonate remote charges path.
-    pub fn honesty_remote_demo_charge_detonate_ok(&self) -> bool {
-        self.hero_abilities.honesty_remote_charge_detonate_ok()
-    }
-
-    /// Residual honesty: Black Lotus cash-hack completed at least once.
-    pub fn honesty_steal_cash_ok(&self) -> bool {
-        self.hero_abilities.honesty_cash_steal_ok()
-    }
-
-    /// Residual honesty: Black Lotus / hero CaptureBuilding completed at least once.
-    pub fn honesty_black_lotus_capture_ok(&self) -> bool {
-        self.hero_abilities.honesty_building_capture_ok()
-    }
-
     /// Host black market residual registry (deposits + honesty).
     pub fn black_markets(&self) -> &crate::game_logic::host_black_market::HostBlackMarketRegistry {
         &self.black_markets
@@ -1346,15 +1316,6 @@ impl GameLogic {
         self.host_radar.honesty_online_ok()
     }
 
-    /// Residual honesty: Black Lotus disable-vehicle hack completed at least once.
-    pub fn honesty_disable_vehicle_hack_ok(&self) -> bool {
-        self.hero_abilities.honesty_vehicle_disable_ok()
-    }
-
-    /// Combined residual honesty: any hero special ability path observed.
-    pub fn honesty_hero_ability_ok(&self) -> bool {
-        self.hero_abilities.honesty_any_ok()
-    }
 }
 
 #[cfg(test)]
