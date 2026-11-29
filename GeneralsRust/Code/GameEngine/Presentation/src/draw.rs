@@ -5,7 +5,7 @@
 //! registration fns and live draw modules remain in gamelogic.
 
 use generals_game_domain::primitives::{
-    Coord3D, Int, Matrix3D, ObjectID, Real, WEAPONSLOT_COUNT,
+    Coord3D, Int, Matrix3D, ObjectID, Real, UnsignedInt, WEAPONSLOT_COUNT,
 };
 use std::sync::Arc;
 
@@ -119,7 +119,7 @@ pub struct InstalledStateParticleRow {
 }
 
 /// RGB color (no alpha)
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RGBColor {
     pub r: u8,
     pub g: u8,
@@ -138,6 +138,83 @@ impl RGBColor {
     pub fn black() -> Self {
         Self::new(0, 0, 0)
     }
+}
+
+/// Positions and width captured at one laser DRAW ordinal.
+///
+/// This is temporary render input, never a second owner of LaserUpdate state.
+/// The capture boundary clears the C++ dirty flag before constructing it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LaserDrawInput {
+    pub start_pos: Coord3D,
+    pub end_pos: Coord3D,
+    pub width_scale: Real,
+}
+
+impl LaserDrawInput {
+    pub fn new(start_pos: Coord3D, end_pos: Coord3D, width_scale: Real) -> Self {
+        Self {
+            start_pos,
+            end_pos,
+            width_scale,
+        }
+    }
+
+    pub fn from_update_parts(start: [f32; 3], end: [f32; 3], width_scale: Real) -> Self {
+        Self::new(
+            Coord3D::new(start[0], start[1], start[2]),
+            Coord3D::new(end[0], end[1], end[2]),
+            width_scale,
+        )
+    }
+}
+
+/// Visual and lifetime inputs supplied to one authored W3D tracer draw module.
+///
+/// C++ passes these values through `setTracerParms` plus the Drawable/module
+/// expiration date. Keeping them in one renderer-owned snapshot prevents the
+/// render adapter from depending on mutable module state to reconstruct inputs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TracerVisualInput {
+    pub speed_in_dist_per_frame: Real,
+    pub length: Real,
+    pub width: Real,
+    pub color: RGBColor,
+    pub initial_opacity: Real,
+    pub expiration_date: UnsignedInt,
+}
+
+impl TracerVisualInput {
+    pub fn new(
+        speed_in_dist_per_frame: Real,
+        length: Real,
+        width: Real,
+        color: RGBColor,
+        initial_opacity: Real,
+        expiration_date: UnsignedInt,
+    ) -> Self {
+        Self {
+            speed_in_dist_per_frame,
+            length,
+            width,
+            color,
+            initial_opacity,
+            expiration_date,
+        }
+    }
+}
+
+/// Authored W3DLaserDraw fields consumed by the FXList ray renderer.
+///
+/// This is an immutable template observation captured before ray creation;
+/// it does not expose or mutate the live LaserUpdate/Draw module objects.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RayEffectTemplateVisuals {
+    pub outer_beam_width: Real,
+    pub color: [f32; 4],
+    pub texture_name: String,
+    pub max_intensity_frames: u32,
+    pub fade_frames: u32,
 }
 
 // --- helpers::game_client / camera_time / idle_workers records (hq-z1ahpj.1) ---

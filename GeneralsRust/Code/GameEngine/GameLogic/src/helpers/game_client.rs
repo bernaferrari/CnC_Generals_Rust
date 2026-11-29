@@ -7,7 +7,7 @@
 // re-exported so `gamelogic::helpers::X` keeps resolving for logic-side users.
 pub use generals_presentation::draw::{
     BoneOverrideState, DrawWheelInfo, MeshUvOverrideState, ModelDrawWeaponBoneBindings,
-    SubObjectVisibilityState,
+    RayEffectTemplateVisuals, SubObjectVisibilityState,
 };
 
 #[derive(Clone, Debug)]
@@ -762,16 +762,6 @@ impl TheGameClient {
         );
         id
     }
-}
-
-/// Authored W3DLaserDraw fields used by FXList RayEffect present.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RayEffectTemplateVisuals {
-    pub outer_beam_width: Real,
-    pub color: [f32; 4],
-    pub texture_name: String,
-    pub max_intensity_frames: u32,
-    pub fade_frames: u32,
 }
 
 fn laser_visuals_from_thing_template(
