@@ -522,7 +522,7 @@ impl GameLogic {
                     return None;
                 }
                 Some(
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id,
                         team: candidate.team,
                         position: candidate.get_position(),
@@ -541,7 +541,7 @@ impl GameLogic {
                 )
             });
 
-        crate::game_logic::host_residual_acquire::pick_nearest_residual_target(
+        crate::game_logic::target_acquisition::pick_nearest_target(
             attacker_id,
             attacker_team,
             target_location,

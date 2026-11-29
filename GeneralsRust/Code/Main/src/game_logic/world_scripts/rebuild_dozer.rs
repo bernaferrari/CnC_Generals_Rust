@@ -1446,7 +1446,7 @@ impl GameLogic {
                     return None;
                 }
                 Some(
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id,
                         team: obj.team,
                         position: obj.get_position(),
@@ -1464,7 +1464,7 @@ impl GameLogic {
         let mut candidates = candidates;
         candidates
             .retain(|candidate| !self.is_enter_target_shrouded_for_action(dozer_id, candidate.id));
-        crate::game_logic::host_residual_acquire::pick_nearest_residual_target_xz(
+        crate::game_logic::target_acquisition::pick_nearest_target_xz(
             Some(dozer_id),
             (pos.x, pos.z),
             candidates,
@@ -1519,7 +1519,7 @@ impl GameLogic {
                     return None;
                 }
                 Some(
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id,
                         team: obj.team,
                         position: obj.get_position(),
@@ -1534,7 +1534,7 @@ impl GameLogic {
                 )
             })
             .collect();
-        crate::game_logic::host_residual_acquire::pick_nearest_residual_target_xz(
+        crate::game_logic::target_acquisition::pick_nearest_target_xz(
             Some(dozer_id),
             (pos.x, pos.z),
             candidates,

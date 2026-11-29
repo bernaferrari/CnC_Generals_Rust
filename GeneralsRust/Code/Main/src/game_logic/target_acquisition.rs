@@ -1,18 +1,18 @@
-//! Pure residual auto-fire target acquisition (query phase).
+//! Pure auto-fire target acquisition (query phase).
 //!
-//! Host residual scanners (base defense / sentry / hellfire / …) choose targets
-//! via these helpers so fire *decision* is a pure function of snapshot inputs.
-//! Apply phase (fire-spawn / hitscan / AI decision log) stays on the caller.
+//! Base-defense, sentry, hellfire, and similar scanners choose targets through
+//! these helpers so the fire decision is a pure function of snapshot inputs.
+//! The apply phase (fire-spawn / hitscan / AI decision log) stays on the caller.
 //!
 //! Fail-closed: not full PartitionManager / AcquirePlayerTargets / stealth
-//! detector matrix — residual legality hooks stay caller-supplied.
+//! detector matrix — legality hooks stay caller-supplied.
 
 use crate::game_logic::{ObjectId, Team};
 use glam::Vec3;
 
-/// Snapshot fields required for residual nearest-in-range acquire.
+/// Snapshot fields required for nearest-in-range target acquisition.
 #[derive(Debug, Clone, Copy)]
-pub struct ResidualAcquireCandidate {
+pub struct AcquisitionCandidate {
     pub id: ObjectId,
     pub team: Team,
     pub position: Vec3,
@@ -29,13 +29,13 @@ pub struct ResidualAcquireCandidate {
 
 /// Nearest legal candidate in range. `range_for_air` returns max engagement range
 /// for air vs ground (dual-slot defenses use different ranges).
-pub fn pick_nearest_residual_target(
+pub fn pick_nearest_target(
     self_id: ObjectId,
     self_team: Team,
     fire_pos: Vec3,
-    candidates: impl IntoIterator<Item = ResidualAcquireCandidate>,
+    candidates: impl IntoIterator<Item = AcquisitionCandidate>,
     mut range_for_air: impl FnMut(bool) -> f32,
-    mut is_legal: impl FnMut(&ResidualAcquireCandidate) -> bool,
+    mut is_legal: impl FnMut(&AcquisitionCandidate) -> bool,
 ) -> Option<(ObjectId, f32, bool)> {
     let mut best: Option<(ObjectId, f32, bool)> = None;
     for c in candidates {
@@ -45,7 +45,7 @@ pub fn pick_nearest_residual_target(
         if !is_legal(&c) {
             continue;
         }
-        // Stealthed + undetected residual: skip enemy stealth (parity with update_combat).
+        // Stealthed and undetected objects are skipped for enemy teams (parity with update_combat).
         if c.effectively_stealthed && c.team != self_team {
             continue;
         }
@@ -61,8 +61,8 @@ pub fn pick_nearest_residual_target(
     best
 }
 
-/// Standard combat-kind residual union used by base-defense / drone residual scanners.
-pub fn residual_combat_kind(
+/// Standard combat-kind union used by base-defense and drone scanners.
+pub fn combat_target_kind(
     attackable: bool,
     structure: bool,
     infantry: bool,
@@ -75,11 +75,11 @@ pub fn residual_combat_kind(
 /// Nearest legal service target (heal pad / repair pad / unfinished structure).
 /// Unlike combat acquire, does **not** auto-skip stealthed candidates — callers
 /// encode pad/structure legality only.
-/// Nearest residual target by XZ distance from an impact/origin point.
-/// Used by splash / impact residual (gattling) where height is ignored.
+/// Nearest target by XZ distance from an impact/origin point.
+/// Used by splash / impact acquisition (gattling) where height is ignored.
 /// `exclude` skips the firing source when present. No automatic enemy-team filter —
 /// legality is entirely `is_legal`.
-/// Candidate for priority-band residual acquire (PDL intercept, etc.).
+/// Candidate for priority-band target acquisition (PDL intercept, etc.).
 #[derive(Debug, Clone)]
 pub struct PriorityAcquireCandidate {
     pub id: ObjectId,
@@ -89,9 +89,9 @@ pub struct PriorityAcquireCandidate {
     pub priority: Option<u8>,
 }
 
-/// Best residual target by priority band (lower better), XZ range gate, 3D distance tiebreak.
+/// Best target by priority band (lower better), XZ range gate, 3D distance tiebreak.
 /// Mirrors C++ PointDefenseLaserUpdate-style selection.
-pub fn pick_best_priority_residual_target(
+pub fn pick_best_priority_target(
     exclude: ObjectId,
     origin: Vec3,
     origin_xz: (f32, f32),
@@ -124,14 +124,14 @@ pub fn pick_best_priority_residual_target(
     best
 }
 
-/// All residual targets in XZ range that pass `is_legal` (order: nearest first).
-/// Used by multi-fire residuals (Patriot assist) that engage every legal assistant.
-pub fn filter_residual_targets_xz(
+/// All targets in XZ range that pass `is_legal` (order: nearest first).
+/// Used by multi-fire acquisition paths (Patriot assist) that engage every legal assistant.
+pub fn filter_targets_xz(
     exclude: Option<ObjectId>,
     origin_xz: (f32, f32),
     max_range: f32,
-    candidates: impl IntoIterator<Item = ResidualAcquireCandidate>,
-    is_legal: impl Fn(&ResidualAcquireCandidate) -> bool,
+    candidates: impl IntoIterator<Item = AcquisitionCandidate>,
+    is_legal: impl Fn(&AcquisitionCandidate) -> bool,
 ) -> Vec<(ObjectId, f32, bool)> {
     let mut out: Vec<(ObjectId, f32, bool)> = Vec::new();
     let range_sq = max_range * max_range;
@@ -151,12 +151,12 @@ pub fn filter_residual_targets_xz(
     out
 }
 
-pub fn pick_nearest_residual_target_xz(
+pub fn pick_nearest_target_xz(
     exclude: Option<ObjectId>,
     origin_xz: (f32, f32),
-    candidates: impl IntoIterator<Item = ResidualAcquireCandidate>,
+    candidates: impl IntoIterator<Item = AcquisitionCandidate>,
     max_range: f32,
-    is_legal: impl Fn(&ResidualAcquireCandidate) -> bool,
+    is_legal: impl Fn(&AcquisitionCandidate) -> bool,
 ) -> Option<(ObjectId, f32, bool)> {
     let mut best: Option<(ObjectId, f32, bool)> = None;
     for c in candidates {
@@ -179,12 +179,12 @@ pub fn pick_nearest_residual_target_xz(
     best
 }
 
-pub fn pick_nearest_residual_service_target(
+pub fn pick_nearest_service_target(
     self_id: ObjectId,
     origin: Vec3,
-    candidates: impl IntoIterator<Item = ResidualAcquireCandidate>,
+    candidates: impl IntoIterator<Item = AcquisitionCandidate>,
     max_range: f32,
-    mut is_legal: impl FnMut(&ResidualAcquireCandidate) -> bool,
+    mut is_legal: impl FnMut(&AcquisitionCandidate) -> bool,
 ) -> Option<(ObjectId, f32, Vec3)> {
     if max_range <= 0.0 {
         return None;
@@ -262,8 +262,8 @@ mod tests {
     use super::*;
     use crate::game_logic::ObjectId;
 
-    fn cand(id: u32, team: Team, pos: Vec3, air: bool) -> ResidualAcquireCandidate {
-        ResidualAcquireCandidate {
+    fn cand(id: u32, team: Team, pos: Vec3, air: bool) -> AcquisitionCandidate {
+        AcquisitionCandidate {
             id: ObjectId(id),
             team,
             position: pos,
@@ -286,7 +286,7 @@ mod tests {
             cand(3, Team::GLA, Vec3::new(20.0, 0.0, 0.0), false),
             cand(4, Team::GLA, Vec3::new(80.0, 0.0, 0.0), false),
         ];
-        let best = pick_nearest_residual_target(
+        let best = pick_nearest_target(
             self_id,
             Team::USA,
             fire,
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn skips_out_of_range_and_friendly() {
-        let best = pick_nearest_residual_target(
+        let best = pick_nearest_target(
             ObjectId(1),
             Team::USA,
             Vec3::ZERO,
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn dual_slot_air_uses_air_range() {
-        let best = pick_nearest_residual_target(
+        let best = pick_nearest_target(
             ObjectId(1),
             Team::USA,
             Vec3::ZERO,
@@ -333,7 +333,7 @@ mod tests {
     fn service_target_picks_nearest_pad() {
         let origin = Vec3::ZERO;
         let list = [
-            ResidualAcquireCandidate {
+            AcquisitionCandidate {
                 id: ObjectId(2),
                 team: Team::USA,
                 position: Vec3::new(100.0, 0.0, 0.0),
@@ -345,7 +345,7 @@ mod tests {
                 is_air: false,
                 eject_invulnerable: false,
             },
-            ResidualAcquireCandidate {
+            AcquisitionCandidate {
                 id: ObjectId(3),
                 team: Team::USA,
                 position: Vec3::new(30.0, 0.0, 0.0),
@@ -358,7 +358,7 @@ mod tests {
                 eject_invulnerable: false,
             },
         ];
-        let best = pick_nearest_residual_service_target(ObjectId(1), origin, list, 200.0, |c| {
+        let best = pick_nearest_service_target(ObjectId(1), origin, list, 200.0, |c| {
             c.is_alive && !c.under_construction
         });
         assert_eq!(best.map(|(id, _, _)| id), Some(ObjectId(3)));
@@ -408,9 +408,8 @@ mod tests {
             cand(2, Team::GLA, Vec3::new(5.0, 0.0, 0.0), false),
             cand(3, Team::GLA, Vec3::new(20.0, 0.0, 0.0), false), // out of 12
         ];
-        let pick = pick_nearest_residual_target_xz(Some(ObjectId(99)), origin, cands, 12.0, |c| {
-            c.combat_kind
-        });
+        let pick =
+            pick_nearest_target_xz(Some(ObjectId(99)), origin, cands, 12.0, |c| c.combat_kind);
         assert_eq!(pick.map(|(id, _, _)| id), Some(ObjectId(2)));
     }
 
@@ -437,8 +436,7 @@ mod tests {
                 priority: Some(0), // primary out of range
             },
         ];
-        let pick =
-            pick_best_priority_residual_target(ObjectId(99), origin, (0.0, 0.0), 12.0, cands);
+        let pick = pick_best_priority_target(ObjectId(99), origin, (0.0, 0.0), 12.0, cands);
         assert_eq!(pick.map(|(id, p, _)| (id, p)), Some((ObjectId(2), 0)));
     }
 
@@ -449,7 +447,7 @@ mod tests {
             cand(2, Team::USA, Vec3::new(10.0, 0.0, 0.0), false),
             cand(3, Team::USA, Vec3::new(100.0, 0.0, 0.0), false),
         ];
-        let got = filter_residual_targets_xz(Some(ObjectId(99)), (0.0, 0.0), 50.0, cands, |_| true);
+        let got = filter_targets_xz(Some(ObjectId(99)), (0.0, 0.0), 50.0, cands, |_| true);
         assert_eq!(
             got.iter().map(|(id, _, _)| *id).collect::<Vec<_>>(),
             vec![ObjectId(2), ObjectId(1)]

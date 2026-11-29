@@ -73,8 +73,8 @@ impl GameLogic {
         has_selected_units: bool,
         base_selection_radius: f32,
     ) -> Option<ObjectId> {
-        use crate::game_logic::host_residual_acquire::{
-            PriorityAcquireCandidate, pick_best_priority_residual_target,
+        use crate::game_logic::target_acquisition::{
+            PriorityAcquireCandidate, pick_best_priority_target,
         };
 
         let cands: Vec<_> = self
@@ -129,7 +129,7 @@ impl GameLogic {
             })
             .collect();
 
-        pick_best_priority_residual_target(
+        pick_best_priority_target(
             ObjectId(0),
             origin,
             (origin.x, origin.z),

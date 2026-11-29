@@ -371,7 +371,7 @@ impl GameLogic {
                         return None;
                     }
                     Some((
-                        crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                        crate::game_logic::target_acquisition::AcquisitionCandidate {
                             id,
                             team: obj.team,
                             position: obj.get_position(),
@@ -388,7 +388,7 @@ impl GameLogic {
                 })
                 .collect();
             let closest_object =
-                crate::game_logic::host_residual_acquire::pick_nearest_residual_target(
+                crate::game_logic::target_acquisition::pick_nearest_target(
                     ObjectId(u32::MAX),
                     team,
                     position,

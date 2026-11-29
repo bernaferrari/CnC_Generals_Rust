@@ -384,7 +384,7 @@ impl<'a> CommandExecutor<'a> {
                         return None;
                     }
                     Some(
-                        crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                        crate::game_logic::target_acquisition::AcquisitionCandidate {
                             id,
                             team: obj.team,
                             position: obj.get_position(),
@@ -400,7 +400,7 @@ impl<'a> CommandExecutor<'a> {
                 })
                 .collect();
             let Some((sc_id, _, _)) =
-                crate::game_logic::host_residual_acquire::pick_nearest_residual_target(
+                crate::game_logic::target_acquisition::pick_nearest_target(
                     unit_id,
                     team,
                     pos,
@@ -543,7 +543,7 @@ impl<'a> CommandExecutor<'a> {
                         return None;
                     }
                     Some(
-                        crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                        crate::game_logic::target_acquisition::AcquisitionCandidate {
                             id,
                             team: obj.team,
                             position: obj.get_position(),
@@ -559,7 +559,7 @@ impl<'a> CommandExecutor<'a> {
                 })
                 .collect();
             let Some((mine_id, _, _)) =
-                crate::game_logic::host_residual_acquire::pick_nearest_residual_target_xz(
+                crate::game_logic::target_acquisition::pick_nearest_target_xz(
                     Some(unit_id),
                     (pos.x, pos.z),
                     mine_cands,

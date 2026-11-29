@@ -91,7 +91,7 @@ impl AIDecisionSystem {
                     return None;
                 }
                 Some(
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id: object_id,
                         team: object.team,
                         position: object.get_position(),
@@ -107,7 +107,7 @@ impl AIDecisionSystem {
                 )
             })
             .collect();
-        crate::game_logic::host_residual_acquire::pick_nearest_residual_target(
+        crate::game_logic::target_acquisition::pick_nearest_target(
             ObjectId(u32::MAX),
             team,
             position,
@@ -155,7 +155,7 @@ impl AIDecisionSystem {
                     return None;
                 }
                 Some(
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id: object_id,
                         team: object.team,
                         position: object.get_position(),
@@ -171,7 +171,7 @@ impl AIDecisionSystem {
                 )
             })
             .collect();
-        crate::game_logic::host_residual_acquire::pick_nearest_residual_target(
+        crate::game_logic::target_acquisition::pick_nearest_target(
             attacker_id,
             team,
             position,

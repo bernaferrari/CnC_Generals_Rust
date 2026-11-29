@@ -361,14 +361,14 @@ impl GameLogic {
             .registered()
             .filter(|(id, _)| **id != garrisoned_id && Some(**id) != container_id)
             .map(|(id, obj)| {
-                let combat_kind = crate::game_logic::host_residual_acquire::residual_combat_kind(
+                let combat_kind = crate::game_logic::target_acquisition::combat_target_kind(
                     obj.is_kind_of(KindOf::Attackable),
                     obj.is_kind_of(KindOf::Structure),
                     obj.is_kind_of(KindOf::Infantry),
                     obj.is_kind_of(KindOf::Vehicle),
                     obj.is_kind_of(KindOf::Aircraft),
                 );
-                crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                crate::game_logic::target_acquisition::AcquisitionCandidate {
                     id: *id,
                     team: obj.team,
                     position: obj.get_position(),
@@ -391,7 +391,7 @@ impl GameLogic {
             }
             // C++ PartitionFilter / AcquirePlayerTargets: undetected stealth
             // is not a legal auto-acquire victim (transport path already
-            // skips via pick_nearest_residual_target).
+            // skips via pick_nearest_target).
             if cand.effectively_stealthed {
                 continue;
             }

@@ -310,9 +310,9 @@ pub use super::host_red_guard::{
     is_red_guard_weapon_name, should_apply_bayonet_residual,
 };
 
-pub use super::host_residual_acquire::{
-    PilotVehicleCandidate, ResidualAcquireCandidate, pick_nearest_pilot_vehicle_target,
-    pick_nearest_residual_service_target, pick_nearest_residual_target, residual_combat_kind,
+pub use super::target_acquisition::{
+    PilotVehicleCandidate, AcquisitionCandidate, pick_nearest_pilot_vehicle_target,
+    pick_nearest_service_target, pick_nearest_target, combat_target_kind,
 };
 pub use super::host_rng_residual::{
     HostRandomState, pure_client_structure_scatter, pure_logic_random_int, pure_logic_random_real,

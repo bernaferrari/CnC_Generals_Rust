@@ -63,7 +63,7 @@ impl<'a> CommandExecutor<'a> {
                     return None;
                 }
                 Some(
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id: obj_id,
                         team: obj.team,
                         position: obj.get_position(),
@@ -78,7 +78,7 @@ impl<'a> CommandExecutor<'a> {
                 )
             })
             .collect();
-        crate::game_logic::host_residual_acquire::pick_nearest_residual_target(
+        crate::game_logic::target_acquisition::pick_nearest_target(
             unit_id,
             unit_team,
             unit_pos,

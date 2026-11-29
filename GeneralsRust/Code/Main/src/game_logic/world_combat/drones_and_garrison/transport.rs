@@ -122,7 +122,7 @@ impl GameLogic {
             if id == passenger_id || id == cid || !target.is_alive()
                 || target.team == team || target.team == Team::Neutral
                 || target.is_effectively_stealthed()
-                || !crate::game_logic::host_residual_acquire::residual_combat_kind(
+                || !crate::game_logic::target_acquisition::combat_target_kind(
                     target.is_kind_of(KindOf::Attackable),
                     target.is_kind_of(KindOf::Structure),
                     target.is_kind_of(KindOf::Infantry),

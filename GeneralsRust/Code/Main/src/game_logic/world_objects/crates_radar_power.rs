@@ -416,7 +416,7 @@ impl GameLogic {
                 std::collections::HashMap::new();
             let mut owner_by_id: std::collections::HashMap<ObjectId, Option<u32>> =
                 std::collections::HashMap::new();
-            let mut cands: Vec<crate::game_logic::host_residual_acquire::ResidualAcquireCandidate> =
+            let mut cands: Vec<crate::game_logic::target_acquisition::AcquisitionCandidate> =
                 Vec::new();
             for (
                 picker_id,
@@ -529,7 +529,7 @@ impl GameLogic {
                 team_by_id.insert(*picker_id, *team);
                 owner_by_id.insert(*picker_id, *picker_owner);
                 cands.push(
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id: *picker_id,
                         team: *team,
                         position: *picker_pos,
@@ -545,7 +545,7 @@ impl GameLogic {
             }
             let max_r = MONEY_CRATE_BUILDING_PICKUP_RADIUS.max(MONEY_CRATE_UNIT_PICKUP_RADIUS);
             if let Some((picker_id, _, _)) =
-                crate::game_logic::host_residual_acquire::pick_nearest_residual_target_xz(
+                crate::game_logic::target_acquisition::pick_nearest_target_xz(
                     Some(*crate_id),
                     (crate_pos.x, crate_pos.z),
                     cands,

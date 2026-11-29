@@ -1032,7 +1032,7 @@ impl GameLogic {
                             || lower.contains("heal")
                             || lower.contains("medic")
                     });
-                crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                crate::game_logic::target_acquisition::AcquisitionCandidate {
                     id: hid,
                     team: pad.team,
                     position: pad.get_position(),
@@ -1047,7 +1047,7 @@ impl GameLogic {
                 }
             })
             .collect();
-        let best = crate::game_logic::host_residual_acquire::pick_nearest_residual_service_target(
+        let best = crate::game_logic::target_acquisition::pick_nearest_service_target(
             unit_id,
             unit_pos,
             candidates,
@@ -1350,7 +1350,7 @@ impl GameLogic {
                     || name.contains("war_factory")
                     || name.contains("airfield")
                     || name.contains("air_field");
-                crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                crate::game_logic::target_acquisition::AcquisitionCandidate {
                     id: pid,
                     team: pad.team,
                     position: pad.get_position(),
@@ -1364,7 +1364,7 @@ impl GameLogic {
                 }
             })
             .collect();
-        let best = crate::game_logic::host_residual_acquire::pick_nearest_residual_service_target(
+        let best = crate::game_logic::target_acquisition::pick_nearest_service_target(
             unit_id,
             unit_pos,
             candidates,

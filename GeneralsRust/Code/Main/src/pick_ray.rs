@@ -4,8 +4,8 @@
 //! object's origin inside a 20wu pad. C++ point-clicks first cast a camera
 //! ray against visible render-object geometry.
 
-use crate::game_logic::host_residual_acquire::{
-    PriorityAcquireCandidate, pick_best_priority_residual_target,
+use crate::game_logic::target_acquisition::{
+    PriorityAcquireCandidate, pick_best_priority_target,
 };
 use crate::game_logic::{ObjectId, Team};
 use crate::presentation_frame::{PresentationFrame, RenderableObject};
@@ -262,7 +262,7 @@ pub fn pick_object_id_along_camera_ray_ex(
             })
         })
         .collect();
-    pick_best_priority_residual_target(
+    pick_best_priority_target(
         ObjectId(0),
         ray_start,
         (ray_start.x, ray_start.z),

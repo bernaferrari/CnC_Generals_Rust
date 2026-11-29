@@ -432,7 +432,7 @@ impl UnitControlSystem {
                     priority
                 };
                 Some(
-                    crate::game_logic::host_residual_acquire::PriorityAcquireCandidate {
+                    crate::game_logic::target_acquisition::PriorityAcquireCandidate {
                         id: o.id,
                         position: o.position,
                         is_alive: true,
@@ -441,7 +441,7 @@ impl UnitControlSystem {
                 )
             })
             .collect();
-        crate::game_logic::host_residual_acquire::pick_best_priority_residual_target(
+        crate::game_logic::target_acquisition::pick_best_priority_target(
             ObjectId(0),
             position,
             (position.x, position.z),

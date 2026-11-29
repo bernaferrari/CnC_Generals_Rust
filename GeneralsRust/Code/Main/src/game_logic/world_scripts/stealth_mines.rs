@@ -553,7 +553,7 @@ impl GameLogic {
                     !*under_construction && can_clear_mine_kind(*kind) && *mine_team != *cteam
                 })
                 .map(|(mine_id, mine_team, mine_pos, _, _, _, _, _)| {
-                    crate::game_logic::host_residual_acquire::ResidualAcquireCandidate {
+                    crate::game_logic::target_acquisition::AcquisitionCandidate {
                         id: *mine_id,
                         team: *mine_team,
                         position: *mine_pos,
@@ -567,7 +567,7 @@ impl GameLogic {
                     }
                 })
                 .collect();
-            let best = crate::game_logic::host_residual_acquire::pick_nearest_residual_target_xz(
+            let best = crate::game_logic::target_acquisition::pick_nearest_target_xz(
                 Some(*cid),
                 (cpos.x, cpos.z),
                 mine_cands,
