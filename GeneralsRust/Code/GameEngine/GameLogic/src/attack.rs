@@ -1,16 +1,7 @@
 //! Attack system enums and helpers.
 
-use crate::common::*;
-
-/// Can attack result enumeration (C++ discriminant values)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-pub enum CanAttackResult {
-    NotPossible = 0,
-    InvalidShot = 1,
-    PossibleAfterMoving = 2,
-    Possible = 3,
-}
+/// C++ CanAttackResult discriminants, owned by the simulation weapon rules.
+pub use generals_sim::weapon::CanAttackResult;
 
 // Re-export canonical AbleToAttackType from Common (C++ bitmask: FORCED=0x01, CONTINUED=0x02, TUNNEL=0x04)
 pub use game_engine::common::game_common::{

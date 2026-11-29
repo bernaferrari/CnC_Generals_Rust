@@ -973,124 +973,131 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return CanAttackResult::NotPossible;
         };
-        // Basic sanity.
-        if !source.is_alive()
-            || !victim.is_alive()
-            || source.status.destroyed
-            || victim.status.destroyed
-            || unit_id == victim_id
-        {
-            return CanAttackResult::NotPossible;
-        }
-        // C++ WeaponSet rejects UNATTACKABLE before stealth, relationships, or
-        // forced-attack handling. These objects still exist for lifecycle and
-        // vision, but must never become a player/AI weapon target.
-        if victim.is_kind_of(KindOf::Unattackable) {
-            return CanAttackResult::NotPossible;
-        }
-        // C++ OBJECT_STATUS_MASKED is an explicit targetability override.  A
-        // masked object may remain alive in the world (for example during a
-        // rebuild transition), but WeaponSet must never acquire or fire on it.
-        if victim.status.masked {
-            return CanAttackResult::NotPossible;
-        }
-        // MinefieldBehavior and related C++ modules set this generic status
-        // bit to keep automatic acquisition off an object while preserving
-        // explicit player/script interactions.  All current `from_player =
-        // false` callers are the host's AI/mood/retaliation paths.
-        if !from_player && victim.has_object_status_bit("NO_ATTACK_FROM_AI") {
-            return CanAttackResult::NotPossible;
-        }
-
-        let owner_relationship_known = self.has_object_ownership_provenance(source, victim);
-        let owner_relationship = self.object_relationship(source, victim);
-        let (allies, enemies) = if owner_relationship_known {
-            (
-                owner_relationship == game_engine::common::game_common::Relationship::Allies,
-                owner_relationship == game_engine::common::game_common::Relationship::Enemies,
-            )
-        } else {
-            let allies = source.team == victim.team;
-            let enemies = !allies && source.team != Team::Neutral && victim.team != Team::Neutral;
-            (allies, enemies)
-        };
-        let force = attack_type.is_forced();
-        let same_owner_force = force && allies;
-
-        // Stealth residual.
-        let mut allow_stealth_block = true;
-        if source.status.ignoring_stealth || same_owner_force {
-            allow_stealth_block = false;
-        }
-        if force && victim.is_kind_of(KindOf::Disguiser) && victim.status.disguised {
-            allow_stealth_block = false;
-        }
-        if allow_stealth_block && victim.status.stealthed && !victim.status.detected {
-            if !victim.status.disguised {
-                return CanAttackResult::NotPossible;
-            }
-
-            // C++ StealthUpdate keeps a disguised bomb truck targetable only
-            // when the *apparent* controller is hostile to the attacker.
-            // Relationship checks below intentionally use the real owner, so
-            // they cannot substitute for this earlier visibility gate.
-            if !crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
-                victim.team,
-                victim.disguise_as_team,
-                true,
-                source.team,
-            ) {
-                return CanAttackResult::NotPossible;
-            }
-        }
-
-        // C++ WeaponSet.cpp:529-543 / leftover weapon_set_able.rs:301-311:
-        // CMD_FROM_PLAYER non-force attack on a non-enemy is NOT_POSSIBLE
-        // unless the victim is a non-allied mine or SCRIPT_TARGETABLE
-        // (map `objectTargetable` / leftover_sa `Player Targetable`).
-        let is_mine = victim.is_kind_of(KindOf::Mine);
-        if allies && !force {
-            return CanAttackResult::NotPossible;
-        }
-        if !enemies && !force && !(is_mine && !allies) && from_player {
-            if !victim.is_script_targetable() {
-                return CanAttackResult::NotPossible;
-            }
-        }
-
         if !self.passenger_allowed_to_fire(unit_id) {
             return CanAttackResult::NotPossible;
         }
 
-        // C++ WeaponSet.cpp:545-550 — reject only enclosing containers.
-        // Fire Base crew, Overlord/Helix portable, parachute riders stay
-        // targetable. MASKED already covers typical enclosing occupants.
-        if let Some(cid) = victim.contained_by {
-            if self
-                .objects
-                .get(&cid)
-                .is_some_and(|container| container.is_enclosing_container_for(victim))
-            {
-                return CanAttackResult::NotPossible;
+        struct AdmissionHost<'a> {
+            logic: &'a GameLogic,
+            source: &'a Object,
+            victim: &'a Object,
+        }
+
+        impl generals_sim::weapon::AttackTargetAdmissionHost for AdmissionHost<'_> {
+            fn disguised_controller_non_enemy(&mut self) -> bool {
+                // The host residual records only team appearance. Its existing
+                // targetability helper answers the inverse of the C++ block:
+                // true means the apparent controller is an enemy.
+                !crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
+                    self.victim.team,
+                    self.victim.disguise_as_team,
+                    true,
+                    self.source.team,
+                )
+            }
+
+            fn source_victim_relationship(
+                &mut self,
+            ) -> game_engine::common::game_common::Relationship {
+                use game_engine::common::game_common::Relationship;
+
+                if self
+                    .logic
+                    .has_object_ownership_provenance(self.source, self.victim)
+                {
+                    return self.logic.object_relationship(self.source, self.victim);
+                }
+                if self.source.team == self.victim.team {
+                    Relationship::Allies
+                } else if self.source.team != Team::Neutral && self.victim.team != Team::Neutral {
+                    Relationship::Enemies
+                } else {
+                    Relationship::Neutral
+                }
+            }
+
+            fn victim_enclosed_by_container(&mut self) -> bool {
+                self.victim.contained_by.is_some_and(|container_id| {
+                    self.logic
+                        .objects
+                        .get(&container_id)
+                        .is_some_and(|container| {
+                            container.is_enclosing_container_for(self.victim)
+                        })
+                })
+            }
+
+            fn apparent_controller_relationship(
+                &mut self,
+            ) -> Option<game_engine::common::game_common::Relationship> {
+                self.logic
+                    .host_apparent_controller_relationship(self.source, self.victim)
             }
         }
 
-        // C++ WeaponSet.cpp:552-571 / leftover apparent_controller_blocks_player.
-        // FROM_PLAYER non-force: hide-garrison apparent controller (original
-        // civilian/tech owner) that is not ENEMIES blocks unless SCRIPT_TARGETABLE.
-        if !force {
-            let r = if owner_relationship_known {
-                owner_relationship
-            } else if allies {
-                game_engine::common::game_common::Relationship::Allies
-            } else if enemies {
-                game_engine::common::game_common::Relationship::Enemies
-            } else {
-                game_engine::common::game_common::Relationship::Neutral
-            };
-            if self.host_apparent_controller_blocks_player(source, victim, from_player, r) {
-                return CanAttackResult::NotPossible;
+        let same_controlling_player = match (
+            self.host_controlling_player_id(source),
+            self.host_controlling_player_id(victim),
+        ) {
+            (Some(source_player), Some(victim_player)) => source_player == victim_player,
+            _ => source.team == victim.team,
+        };
+        let facts = generals_sim::weapon::AttackTargetAdmissionFacts {
+            source_effectively_dead: !source.is_alive(),
+            victim_effectively_dead: !victim.is_alive(),
+            source_destroyed: source.status.destroyed,
+            victim_destroyed: victim.status.destroyed,
+            same_object: unit_id == victim_id,
+            same_controlling_player,
+            victim_masked: victim.status.masked,
+            victim_unattackable: victim.is_kind_of(KindOf::Unattackable),
+            victim_no_attack_from_ai: victim.has_object_status_bit("NO_ATTACK_FROM_AI"),
+            source_ignoring_stealth: source.status.ignoring_stealth,
+            victim_disguiser_kind: victim.is_kind_of(KindOf::Disguiser),
+            victim_disguised: victim.status.disguised,
+            victim_stealthed: victim.status.stealthed,
+            victim_detected: victim.status.detected,
+            victim_mine: victim.is_kind_of(KindOf::Mine),
+            victim_script_targetable: victim.is_script_targetable(),
+        };
+        let sim_attack_type = match attack_type {
+            AbleToAttackType::NewTarget => {
+                game_engine::common::game_common::AbleToAttackType::NewTarget
             }
+            AbleToAttackType::NewTargetForced => {
+                game_engine::common::game_common::AbleToAttackType::NewTargetForced
+            }
+            AbleToAttackType::ContinuedTarget => {
+                game_engine::common::game_common::AbleToAttackType::ContinuedTarget
+            }
+            AbleToAttackType::ContinuedTargetForced => {
+                game_engine::common::game_common::AbleToAttackType::ContinuedTargetForced
+            }
+            AbleToAttackType::TunnelNetworkGuard => {
+                game_engine::common::game_common::AbleToAttackType::TunnelNetworkGuard
+            }
+        };
+        // This host API historically exposes only a player/non-player split;
+        // every false caller is an AI/mood/retaliation path, so it maps to
+        // CMD_FROM_AI rather than inventing a script source.
+        let command_source = if from_player {
+            game_engine::common::game_common::CommandSourceType::FromPlayer
+        } else {
+            game_engine::common::game_common::CommandSourceType::FromAi
+        };
+        let mut host = AdmissionHost {
+            logic: self,
+            source,
+            victim,
+        };
+        let admission = generals_sim::weapon::admit_attack_target(
+            facts,
+            sim_attack_type,
+            command_source,
+            &mut host,
+        );
+        if admission != CanAttackResult::Possible {
+            return admission;
         }
 
         // Weapon legality / range residual.
@@ -1107,28 +1114,15 @@ impl GameLogic {
         result
     }
 
-    /// C++ WeaponSet.cpp:552-571 — leftover `apparent_controller_blocks_player`.
-    fn host_apparent_controller_blocks_player(
+    /// Relationship fact used by the sim-owned WeaponSet admission chain.
+    fn host_apparent_controller_relationship(
         &self,
         source: &Object,
         victim: &Object,
-        from_player: bool,
-        source_to_victim: game_engine::common::game_common::Relationship,
-    ) -> bool {
-        let Some(_source_player_id) = self.host_controlling_player_id(source) else {
-            return false;
-        };
-        let Some(apparent_team) = self.host_contain_apparent_controller_team(source, victim) else {
-            return false;
-        };
-        let source_to_apparent = self.host_source_team_to_apparent_default(source, apparent_team);
-        gamelogic::weapon::apparent_controller_blocks_player(
-            true,
-            source_to_apparent,
-            from_player,
-            victim.is_script_targetable(),
-            source_to_victim,
-        )
+    ) -> Option<game_engine::common::game_common::Relationship> {
+        self.host_controlling_player_id(source)?;
+        let apparent_team = self.host_contain_apparent_controller_team(source, victim)?;
+        Some(self.host_source_team_to_apparent_default(source, apparent_team))
     }
 
     fn host_controlling_player_id(&self, obj: &Object) -> Option<u32> {

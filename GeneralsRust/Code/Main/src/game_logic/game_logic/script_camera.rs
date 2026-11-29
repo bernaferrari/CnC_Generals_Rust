@@ -108,18 +108,8 @@ pub mod mood_action_adjust {
     pub const AFFECT_RANGE_AGGRESSIVE: u32 = 0x80;
 }
 
-/// C++ CanAttackResult residual (WeaponSet.h).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CanAttackResult {
-    /// C++ ATTACKRESULT_NOT_POSSIBLE
-    NotPossible,
-    /// C++ ATTACKRESULT_POSSIBLE
-    Possible,
-    /// C++ ATTACKRESULT_POSSIBLE_AFTER_MOVING
-    PossibleAfterMoving,
-    /// C++ ATTACKRESULT_INVALID_SHOT
-    InvalidShot,
-}
+/// C++ CanAttackResult residual (WeaponSet.h), owned by the simulation rules.
+pub use generals_sim::weapon::CanAttackResult;
 
 /// C++ AbleToAttackType residual (GameCommon.h).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
