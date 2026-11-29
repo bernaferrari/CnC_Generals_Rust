@@ -1,8 +1,7 @@
 use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team};
 use generals_main::save_load::SnapshotBuilder;
 use generals_main::save_load::snapshot::{
-    apply_lifecycle_tail_to_host, capture_lifecycle_tail, decode_lifecycle_tail,
-    encode_lifecycle_tail,
+    LifecycleTail, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
 };
 use glam::Vec3;
 
@@ -231,12 +230,11 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
         .create_world_snapshot(&owner)
         .expect("capture complete world snapshot with ordered roster");
     // Exercise a valid stale ObjectId whose little-endian bytes equal a
-    // suffix tag used elsewhere in lifecycle persistence. SBRO hex framing
-    // keeps those bytes opaque to the older magic-window suffix scanners.
-    let mut framed_tail = decode_lifecycle_tail(&snapshot.lifecycle_tail).unwrap();
-    let modern_prefix = encode_lifecycle_tail(&framed_tail);
-    let suffix = snapshot.lifecycle_tail[modern_prefix.len()..].to_vec();
-    let spawn_roster = framed_tail
+    // suffix tag used elsewhere in lifecycle persistence. The typed
+    // lifecycle field keeps those bytes as plain data; only the raw
+    // positional blob that follows it still scans magic windows.
+    let spawn_roster = snapshot
+        .lifecycle
         .spawn_behavior_rosters
         .as_mut()
         .unwrap()
@@ -247,10 +245,6 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
     magic_id.child_id = u32::from_le_bytes(*b"WSFL");
     magic_id.tombstone = true;
     spawn_roster.children.push(magic_id.clone());
-    let mut encoded_prefix = encode_lifecycle_tail(&framed_tail);
-    assert!(!encoded_prefix.windows(4).any(|window| window == b"WSFL"));
-    encoded_prefix.extend_from_slice(&suffix);
-    snapshot.lifecycle_tail = encoded_prefix;
     let mut restored = world("OwnerRosterSoldier");
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -334,9 +328,9 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     );
 
     // A tombstone must stay unbound even when a same-ID live object exists.
-    let encoded = encode_lifecycle_tail(&saved_tail);
+    let encoded = bincode_legacy::serialize(&saved_tail).unwrap();
     assert!(
-        decode_lifecycle_tail(&encoded)
+        bincode_legacy::deserialize::<LifecycleTail>(&encoded)
             .unwrap()
             .spawn_behavior_rosters
             .unwrap()[0]
@@ -448,15 +442,8 @@ fn no_spawner_snapshot_and_legacy_no_roster_restore_remain_supported() {
         .restore_from_snapshot(&modern, &mut restored)
         .expect("restore no-spawner complete snapshot");
 
-    let decoded = decode_lifecycle_tail(&modern.lifecycle_tail).expect("decode modern tail");
-    let mut old_tail = decoded.clone();
-    old_tail.spawn_behavior_rosters = None;
-    let old_prefix = encode_lifecycle_tail(&old_tail);
-    let modern_prefix = encode_lifecycle_tail(&decoded);
-    let mut legacy = old_prefix;
-    legacy.extend_from_slice(&modern.lifecycle_tail[modern_prefix.len()..]);
     let mut legacy_snapshot = modern;
-    legacy_snapshot.lifecycle_tail = legacy;
+    legacy_snapshot.lifecycle.spawn_behavior_rosters = None;
     let mut legacy_receiver = no_spawner_world();
     builder
         .restore_from_snapshot(&legacy_snapshot, &mut legacy_receiver)
@@ -474,15 +461,8 @@ fn legacy_supported_spawner_restore_fails_before_replacing_live_objects() {
     let modern = builder
         .create_world_snapshot(&owner)
         .expect("capture source snapshot");
-    let decoded = decode_lifecycle_tail(&modern.lifecycle_tail).expect("decode modern tail");
-    let mut old_tail = decoded.clone();
-    old_tail.spawn_behavior_rosters = None;
-    let old_prefix = encode_lifecycle_tail(&old_tail);
-    let modern_prefix = encode_lifecycle_tail(&decoded);
-    let mut legacy = old_prefix;
-    legacy.extend_from_slice(&modern.lifecycle_tail[modern_prefix.len()..]);
     let mut legacy_snapshot = modern;
-    legacy_snapshot.lifecycle_tail = legacy;
+    legacy_snapshot.lifecycle.spawn_behavior_rosters = None;
 
     let mut receiver = world("OwnerRosterSoldier");
     let receiver_nest = receiver

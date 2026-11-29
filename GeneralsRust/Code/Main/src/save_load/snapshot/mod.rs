@@ -173,7 +173,6 @@ pub use hotkey_squad_persist::{
 };
 pub use lifecycle_tail::{
     ContainLink, LifecycleTail, ProducerLink, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
-    decode_lifecycle_tail, encode_lifecycle_tail,
 };
 pub use object::*;
 pub use particle_system_save::{

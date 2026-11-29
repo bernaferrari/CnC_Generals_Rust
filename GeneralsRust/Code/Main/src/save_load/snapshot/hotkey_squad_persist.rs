@@ -249,7 +249,7 @@ mod tests {
                 player.process_create_team_game_message(1, &[10, 20, 30]);
 
                 let mut bytes =
-                    super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+                    Vec::new();
                 write_control_groups(
                     &mut bytes,
                     &ControlGroupSave {

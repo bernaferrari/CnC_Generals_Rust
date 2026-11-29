@@ -33,7 +33,9 @@ fn word(bytes: &[u8], cursor: &mut usize) -> SaveLoadResult<usize> {
     Ok(u32::from_le_bytes(value.try_into().unwrap()) as usize)
 }
 fn record(bytes: &[u8]) -> SaveLoadResult<Option<Record>> {
-    let start = super::combat_projectile_persist::historical_prefix_len(bytes)?;
+    // The blob now begins directly with CAMC-or-records; the structural
+    // lifecycle prefix is the typed `lifecycle` WorldSnapshot field.
+    let start = 0;
     if !bytes[start..].starts_with(TAG) {
         return Ok(None);
     }
@@ -93,7 +95,7 @@ fn record(bytes: &[u8]) -> SaveLoadResult<Option<Record>> {
 pub(super) fn prefix_len(bytes: &[u8]) -> SaveLoadResult<usize> {
     Ok(match record(bytes)? {
         Some(record) => record.end,
-        None => super::combat_projectile_persist::historical_prefix_len(bytes)?,
+        None => 0,
     })
 }
 pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Option<Decoded>> {
@@ -143,9 +145,8 @@ fn frame(logic: &[u8], native: Option<&[u8]>) -> SaveLoadResult<Vec<u8>> {
 }
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
     let logic = world.capture_camera_continuation().map_err(invalid)?;
-    let boundary = super::combat_projectile_persist::historical_prefix_len(bytes)?;
-    if boundary != bytes.len() {
-        return Err(invalid("capture requires historical prefix"));
+    if !bytes.is_empty() {
+        return Err(invalid("capture requires an empty capsule head"));
     }
     bytes.extend(frame(&logic, None)?);
     Ok(())
@@ -179,7 +180,7 @@ pub(crate) fn read_native_camera_continuation(
 mod tests {
     use super::*;
     fn prefix() -> Vec<u8> {
-        super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default())
+        Vec::new()
     }
     #[test]
     fn camera_continuation_framing_keeps_suffix_tags_and_owner_bytes_distinct() {
@@ -227,10 +228,7 @@ mod tests {
         let mut snapshot = super::super::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
-        let start = super::super::combat_projectile_persist::historical_prefix_len(
-            &snapshot.lifecycle_tail,
-        )
-        .unwrap();
+        let start = 0;
         snapshot.lifecycle_tail[start + 4..start + 8].copy_from_slice(&99u32.to_le_bytes());
         let mut receiver = GameLogic::new();
         receiver.queue_pending_camera_zoom(1.5, 7.0);

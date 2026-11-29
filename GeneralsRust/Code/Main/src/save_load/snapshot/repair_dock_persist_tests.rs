@@ -189,7 +189,7 @@ fn repair_cache_absent_legacy_capsule_resets_previous_session_only() {
         .get_mut(&id)
         .unwrap()
         .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-    let empty = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    let empty = Vec::new();
     let decoded = decode(&empty).unwrap();
     assert!(decoded.records.is_none());
     apply(decoded.records.as_deref(), &mut receiving);
@@ -207,7 +207,7 @@ fn repair_cache_absent_legacy_capsule_resets_previous_session_only() {
 #[test]
 fn repair_cache_structural_decoder_rejects_truncation_version_and_duplicates() {
     let (world, _) = owner(1.0);
-    let prefix = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    let prefix = Vec::new();
     let mut bytes = prefix.clone();
     append(&mut bytes, &world).unwrap();
     for end in prefix.len() + 1..bytes.len() {

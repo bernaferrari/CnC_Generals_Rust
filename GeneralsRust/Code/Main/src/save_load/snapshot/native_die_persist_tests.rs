@@ -233,9 +233,7 @@ fn native_die_capsule_rejects_pending_create_and_invalid_completed_slot() {
 #[test]
 fn native_die_capsule_rejects_unknown_version_and_truncated_payload() {
     let (source, _) = owner("KeepA");
-    let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(
-        &super::super::lifecycle_tail::capture_lifecycle_tail(&source).unwrap(),
-    );
+    let mut bytes = Vec::new();
     let boundary = bytes.len();
     append(&mut bytes, &source).unwrap();
     let mut wrong = bytes.clone();

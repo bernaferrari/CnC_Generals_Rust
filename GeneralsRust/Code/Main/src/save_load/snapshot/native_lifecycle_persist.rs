@@ -135,7 +135,7 @@ pub(super) fn validate(
     records: Option<&[Record]>,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
     world: &GameLogic,
-    legacy_tail: &[u8],
+    tail: &super::lifecycle_tail::LifecycleTail,
     predates_emp: bool,
 ) -> SaveLoadResult<HashMap<ObjectId, NativeLifecycleRuntime>> {
     for object in objects.values() {
@@ -149,7 +149,6 @@ pub(super) fn validate(
             )));
         }
     }
-    let tail = super::lifecycle_tail::decode_lifecycle_tail(legacy_tail)?;
     let mut envelopes = HashMap::new();
     for envelope in &tail.envelopes {
         let id = ObjectId(envelope.entity_id);
@@ -387,7 +386,7 @@ mod tests {
     use super::*;
     #[test]
     fn frame_rejects_truncation_unknown_version_and_duplicate() {
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         let boundary = bytes.len();
         append(&mut bytes, &GameLogic::new()).unwrap();
         assert!(decode(&bytes).unwrap().records.unwrap().is_empty());
@@ -423,7 +422,7 @@ mod tests {
             runtime: Some(runtime),
             initial_transport_payload_created: false,
         }];
-        let tail = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let tail = super::super::lifecycle_tail::LifecycleTail::default();
         let accepted = validate(Some(&records), &snapshot.objects, &world, &tail, false).unwrap();
         assert!(accepted[&id].definitions.is_empty());
         assert!(accepted[&id].states.is_empty());
@@ -465,12 +464,10 @@ mod tests {
                     .unwrap(),
                 }],
             });
-        let tail = super::super::lifecycle_tail::encode_lifecycle_tail(&conflict);
-        assert!(validate(Some(&records), &snapshot.objects, &world, &tail, false).is_err());
+        assert!(validate(Some(&records), &snapshot.objects, &world, &conflict, false).is_err());
         let duplicate = conflict.envelopes[0].module_states[0].clone();
         conflict.envelopes[0].module_states.push(duplicate);
-        let tail = super::super::lifecycle_tail::encode_lifecycle_tail(&conflict);
-        assert!(validate(None, &snapshot.objects, &world, &tail, false).is_err());
+        assert!(validate(None, &snapshot.objects, &world, &conflict, false).is_err());
         assert_eq!(
             world.objects[&id].health.current,
             snapshot.objects[&id].health.current
@@ -502,9 +499,9 @@ mod tests {
                 initial_transport_payload_created: true,
             }],
         };
-        let tail = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let tail = super::super::lifecycle_tail::LifecycleTail::default();
         let payload = bincode_legacy::serialize(&fixture).unwrap();
-        let mut version_two = tail.clone();
+        let mut version_two = Vec::new();
         version_two.extend_from_slice(TAG);
         version_two.extend_from_slice(&2u32.to_le_bytes());
         version_two.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -553,7 +550,7 @@ mod transport_payload_continuation_tests {
                         .unwrap()
                         .initial_transport_payload_created = completed;
                     let mut bytes =
-                        super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+                        Vec::new();
                     append(&mut bytes, &world).unwrap();
                     let decoded = decode(&bytes).unwrap();
                     let records = decoded.records.as_deref().unwrap();
@@ -586,7 +583,7 @@ mod transport_payload_continuation_tests {
             }],
         })
         .unwrap();
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(TAG);
         bytes.extend_from_slice(&1u32.to_le_bytes());
         bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());

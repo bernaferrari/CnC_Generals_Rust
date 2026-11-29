@@ -204,10 +204,9 @@ impl SnapshotBuilder {
             particle_system_archive: None,
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud: self.snapshot_shroud_state(game_logic)?,
+            lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
             lifecycle_tail: {
-                let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(
-                    &super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
-                );
+                let mut bytes = Vec::new();
                 super::super::camera_continuation::append(&mut bytes, game_logic)?;
                 super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
                 super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
@@ -666,7 +665,7 @@ impl SnapshotBuilder {
             native_lifecycle.records.as_deref(),
             &snapshot.objects,
             game_logic,
-            native_lifecycle.legacy_tail.as_ref(),
+            &snapshot.lifecycle,
             native_lifecycle.predates_emp,
         )?;
         let original_disabled =
@@ -739,10 +738,9 @@ impl SnapshotBuilder {
 
         let body_rules_candidate =
             super::super::body_rules_persist::prepare(lifecycle_tail, snapshot.version)?;
-        let decoded_lifecycle =
-            super::super::lifecycle_tail::decode_lifecycle_tail(lifecycle_tail)?;
+        let decoded_lifecycle = &snapshot.lifecycle;
         let object_status_bits = super::super::lifecycle_tail::preflight_object_status_bits(
-            &decoded_lifecycle,
+            decoded_lifecycle,
             &snapshot.objects,
         )?;
         let mut physics_owner_count = 0;
@@ -769,7 +767,7 @@ impl SnapshotBuilder {
             ));
         }
         super::super::lifecycle_tail::preflight_spawn_behavior_rosters(
-            &decoded_lifecycle,
+            decoded_lifecycle,
             &snapshot.objects,
             game_logic,
         )?;
@@ -777,7 +775,7 @@ impl SnapshotBuilder {
             lifecycle_tail,
             &snapshot.objects,
             &snapshot.special_power_strikes.strikes,
-            &decoded_lifecycle,
+            decoded_lifecycle,
             game_logic,
         )?;
         // The candidate already owns the incoming authored graph. TerrainSnapshot
@@ -1060,7 +1058,7 @@ impl SnapshotBuilder {
             }
         }
         super::super::lifecycle_tail::apply_lifecycle_tail_to_host_with_object_snapshots(
-            &decoded_lifecycle,
+            decoded_lifecycle,
             game_logic,
             &snapshot.objects,
         )?;

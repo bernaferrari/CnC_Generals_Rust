@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn body_kind_frame_rejects_unknown_version_duplicate_and_truncation() {
         let source = GameLogic::new();
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         let boundary = bytes.len();
         append(&mut bytes, &source).unwrap();
         assert_eq!(decode(&bytes).unwrap().records.unwrap().len(), 0);

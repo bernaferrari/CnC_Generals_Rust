@@ -108,16 +108,14 @@ fn order_codec_validates_exact_coverage_and_never_scans_opaque_bytes() {
         vec![700, 9, 0],
         vec![700, 9, 444],
     ] {
-        let mut bytes = vec![0; 12]; // empty lifecycle envelopes + two link lists
-        bytes.extend(capsule(&ids));
+        let bytes = capsule(&ids);
         let decoded = decode(&bytes).unwrap();
         assert!(validate(decoded.saved_order.as_deref(), &snapshot.objects).is_err());
     }
-    let mut bytes = vec![0; 12];
-    bytes.extend(capsule(&[300, 9, 700]));
+    let bytes = capsule(&[300, 9, 700]);
     let decoded = decode(&bytes).unwrap();
     validate(decoded.saved_order.as_deref(), &snapshot.objects).unwrap();
-    assert_eq!(decoded.legacy_tail.as_ref(), &[0; 12]);
+    assert_eq!(decoded.legacy_tail.as_ref(), &[0; 0]);
     let mut legacy = vec![1, 0, 0, 0, 4, 0, 0, 0];
     legacy.extend(TAG); // opaque four-byte lifecycle envelope
     assert!(decode(&legacy).unwrap().saved_order.is_none());
@@ -128,19 +126,14 @@ fn order_codec_validates_exact_coverage_and_never_scans_opaque_bytes() {
 fn truncated_duplicate_and_unknown_order_capsules_are_rejected() {
     let complete = capsule(&[9]);
     for end in 1..complete.len() {
-        let mut bytes = vec![0; 12];
-        bytes.extend(&complete[..end]);
-        assert!(decode(&bytes).is_err(), "accepted truncated prefix {end}");
+        assert!(decode(&complete[..end]).is_err(), "accepted truncated prefix {end}");
     }
-    let mut bytes = vec![0; 12];
-    bytes.extend(&complete);
+    let mut bytes = complete.clone();
     bytes.extend(&complete);
     assert!(decode(&bytes).is_err());
-    let mut bytes = vec![0; 12];
     let mut unknown = complete;
     unknown[4..8].copy_from_slice(&2u32.to_le_bytes());
-    bytes.extend(unknown);
-    assert!(decode(&bytes).is_err());
+    assert!(decode(&unknown).is_err());
 }
 
 #[test]

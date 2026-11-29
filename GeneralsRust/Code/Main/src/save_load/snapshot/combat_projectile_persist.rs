@@ -56,7 +56,9 @@ pub(super) struct Decoded<'a> {
 }
 
 pub(super) fn empty_lifecycle_tail() -> Vec<u8> {
-    let mut bytes = super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+    // The structural lifecycle prefix is a typed WorldSnapshot field now, so
+    // an empty capsule begins directly with the CPRJ arena record.
+    let mut bytes = Vec::new();
     // This concrete record contains only an integer and empty collections;
     // serialization cannot invoke a custom fallible serializer.
     append_record(&mut bytes, &LiveProjectileArenaSnapshot::default())
@@ -164,8 +166,8 @@ impl Decoded<'_> {
 }
 
 pub(super) fn decode(bytes: &[u8], required_new: bool) -> SaveLoadResult<Decoded<'_>> {
-    // Validate the envelope contents as well as their structural byte widths.
-    super::lifecycle_tail::decode_lifecycle_tail(bytes)?;
+    // The structural lifecycle prefix is the typed `lifecycle` field; this
+    // blob begins at CAMC-or-records, so the record boundary is CAMC-end.
     let boundary = prefix_len(bytes)?;
     let suffix = &bytes[boundary..];
     if !suffix.starts_with(TAG) {
@@ -352,58 +354,10 @@ fn decode_exact<T: serde::de::DeserializeOwned>(payload: &[u8]) -> SaveLoadResul
     Ok(value)
 }
 
-// Historical envelope-only tails and envelope+contain-only tails are valid.
-// Modern captures always include both counts, even when they are zero.
+// The blob begins at CAMC-or-records; prefix_len is the records-start
+// boundary (camera continuation end, or zero when CAMC is absent).
 pub(super) fn prefix_len(bytes: &[u8]) -> SaveLoadResult<usize> {
     super::camera_continuation::prefix_len(bytes)
-}
-
-pub(super) fn historical_prefix_len(bytes: &[u8]) -> SaveLoadResult<usize> {
-    if bytes.is_empty() {
-        return Ok(0);
-    }
-    let mut offset = 0;
-    let count = word(bytes, &mut offset)? as usize;
-    if count > bytes.len() / 4 {
-        return Err(corrupted("lifecycle envelope count exceeds input"));
-    }
-    for _ in 0..count {
-        let length = word(bytes, &mut offset)? as usize;
-        advance(bytes, &mut offset, length)?;
-    }
-    for _ in 0..2 {
-        if offset == bytes.len() {
-            break;
-        }
-        let count = word(bytes, &mut offset)? as usize;
-        let length = count
-            .checked_mul(16)
-            .ok_or_else(|| corrupted("lifecycle link count overflow"))?;
-        advance(bytes, &mut offset, length)?;
-    }
-    // Ordered SpawnBehavior rosters are an additive, length-framed part of
-    // the structural lifecycle prefix. Camera continuation is appended
-    // immediately afterward, so leave old no-SBRO tails at the exact legacy
-    // boundary and consume only a fully present roster frame when tagged.
-    let suffix = bytes.get(offset..).unwrap_or(&[]);
-    const SPAWN_ROSTER_MAGIC: &[u8; 4] = b"SBRO";
-    const SPAWN_ROSTER_V2_MAGIC: &[u8; 4] = b"SBR2";
-    const SPAWN_ROSTER_V3_MAGIC: &[u8; 4] = b"SBR3";
-    const SPAWN_ROSTER_V4_MAGIC: &[u8; 4] = b"SBR4";
-    if suffix.starts_with(SPAWN_ROSTER_MAGIC) || suffix.starts_with(SPAWN_ROSTER_V2_MAGIC)
-        || suffix.starts_with(SPAWN_ROSTER_V3_MAGIC) || suffix.starts_with(SPAWN_ROSTER_V4_MAGIC) {
-        offset += 4;
-        let payload_len = word(bytes, &mut offset)? as usize;
-        advance(bytes, &mut offset, payload_len)?;
-    } else if !suffix.is_empty()
-        && (SPAWN_ROSTER_MAGIC.starts_with(suffix)
-            || SPAWN_ROSTER_V2_MAGIC.starts_with(suffix)
-            || SPAWN_ROSTER_V3_MAGIC.starts_with(suffix)
-            || SPAWN_ROSTER_V4_MAGIC.starts_with(suffix))
-    {
-        return Err(corrupted("lifecycle spawn behavior frame truncated"));
-    }
-    Ok(offset)
 }
 
 fn word(bytes: &[u8], offset: &mut usize) -> SaveLoadResult<u32> {
@@ -416,16 +370,6 @@ fn word(bytes: &[u8], offset: &mut usize) -> SaveLoadResult<u32> {
     *offset = end;
     Ok(u32::from_le_bytes(value.try_into().unwrap()))
 }
-fn advance(bytes: &[u8], offset: &mut usize, length: usize) -> SaveLoadResult<()> {
-    let end = offset
-        .checked_add(length)
-        .ok_or_else(|| corrupted("lifecycle length overflow"))?;
-    if end > bytes.len() {
-        return Err(corrupted("lifecycle prefix truncated"));
-    }
-    *offset = end;
-    Ok(())
-}
 fn corrupted(message: impl Into<String>) -> SaveLoadError {
     SaveLoadError::Corrupted(message.into())
 }
@@ -435,7 +379,7 @@ mod tests {
     use super::*;
 
     fn frame(record: &LiveProjectileArenaSnapshot) -> Vec<u8> {
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         append_record(&mut bytes, record).unwrap();
         bytes
     }
@@ -462,7 +406,7 @@ mod tests {
                 .0,
             100123
         );
-        let mut expected = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut expected = Vec::new();
         expected.extend_from_slice(b"SPCD\x02\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
         assert_eq!(decoded.legacy_tail.as_ref(), expected);
     }
@@ -472,13 +416,13 @@ mod tests {
         let bytes = frame(&Default::default());
         assert!(decode(&bytes[..bytes.len() - 1], true).is_err());
         let mut bad_tag = bytes.clone();
-        bad_tag[12] = b'X';
+        bad_tag[0] = b'X';
         assert!(decode(&bad_tag, true).is_err());
         let mut version = bytes.clone();
-        version[16..20].copy_from_slice(&99_u32.to_le_bytes());
+        version[4..8].copy_from_slice(&99_u32.to_le_bytes());
         assert!(decode(&version, true).is_err());
         let mut duplicate = bytes.clone();
-        duplicate.extend_from_slice(&bytes[12..]);
+        duplicate.extend_from_slice(&bytes);
         assert!(decode(&duplicate, true).is_err());
     }
 
@@ -550,7 +494,7 @@ mod tests {
             bindings: vec![(projectile.id, projectile.stream_binding.clone().unwrap())],
             projectile_team_ids: vec![(projectile.id, 42)],
         }).unwrap();
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(TAG);
         bytes.extend_from_slice(&4_u32.to_le_bytes());
         bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -574,7 +518,7 @@ mod tests {
             projectile_team_ids: vec![(projectile.id, 42)],
             geometries: vec![(projectile.id, projectile.collision_geometry.unwrap())],
         }).unwrap();
-        let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(TAG);
         bytes.extend_from_slice(&5_u32.to_le_bytes());
         bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -610,7 +554,7 @@ mod tests {
                 motion: framed,
                 actor_templates: Vec::new(),
             }).unwrap();
-            let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+            let mut bytes = Vec::new();
             bytes.extend_from_slice(TAG);
             bytes.extend_from_slice(&VERSION.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -639,7 +583,7 @@ mod tests {
                 actor_templates,
             };
             let payload = bincode_legacy::serialize(&framed).unwrap();
-            let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+            let mut bytes = Vec::new();
             bytes.extend_from_slice(TAG);
             bytes.extend_from_slice(&VERSION.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -662,7 +606,7 @@ mod tests {
                     motions: vec![(id, motion)],
                 };
                 let payload = bincode_legacy::serialize(&framed).unwrap();
-                let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+                let mut bytes = Vec::new();
                 bytes.extend_from_slice(TAG);
                 bytes.extend_from_slice(&version.to_le_bytes());
                 bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -695,7 +639,7 @@ mod tests {
             };
             let payload = bincode_legacy::serialize(&framed).unwrap();
             let mut bytes =
-                super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+                Vec::new();
             bytes.extend_from_slice(TAG);
             bytes.extend_from_slice(&4_u32.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
@@ -713,7 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn historical_prefix_consumes_framed_hex_spawn_roster_and_preserves_legacy_suffix() {
+    fn typed_spawn_roster_round_trips_through_lifecycle_field() {
         let mut tail = super::super::lifecycle_tail::LifecycleTail::default();
         tail.spawn_behavior_rosters =
             Some(vec![super::super::lifecycle_tail::SpawnBehaviorRoster {
@@ -728,15 +672,9 @@ mod tests {
                     slot: Some(2),
                 }],
             }]);
-        let framed = super::super::lifecycle_tail::encode_lifecycle_tail(&tail);
-        assert!(!framed.windows(4).any(|window| window == b"WSFL"));
-        assert_eq!(historical_prefix_len(&framed).unwrap(), framed.len());
-
-        let mut legacy = tail;
-        legacy.spawn_behavior_rosters = None;
-        let mut legacy = super::super::lifecycle_tail::encode_lifecycle_tail(&legacy);
-        let prefix_len = legacy.len();
-        legacy.extend_from_slice(b"CAMR\x01\x00\x00\x00");
-        assert_eq!(historical_prefix_len(&legacy).unwrap(), prefix_len);
+        let framed = bincode_legacy::serialize(&tail).unwrap();
+        let decoded: super::super::lifecycle_tail::LifecycleTail =
+            bincode_legacy::deserialize(&framed).unwrap();
+        assert_eq!(decoded, tail);
     }
 }

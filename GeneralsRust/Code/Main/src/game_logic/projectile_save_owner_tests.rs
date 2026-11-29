@@ -293,12 +293,9 @@ fn encoded_missing_target_keeps_actual_missile_retirement_without_body_damage() 
 fn corrupt_present_projectile_frame_rejects_before_receiver_mutation() {
     let (original, _, _) = launch(0);
     let mut saved = encoded_snapshot(&original);
-    let mut prefix = crate::save_load::snapshot::encode_lifecycle_tail(
-        &crate::save_load::snapshot::decode_lifecycle_tail(&saved.lifecycle_tail).unwrap(),
-    )
-    .len();
-    // A native save frames the camera continuation (CAMC) at the structural
-    // boundary, before the projectile capsule: step over exactly that record.
+    // The lifecycle_tail blob now starts at the camera continuation (CAMC)
+    // or the first record: step over CAMC to reach the projectile capsule.
+    let mut prefix = 0;
     if &saved.lifecycle_tail[prefix..prefix + 4] == b"CAMC" {
         let length = u32::from_le_bytes(
             saved.lifecycle_tail[prefix + 8..prefix + 12].try_into().unwrap(),

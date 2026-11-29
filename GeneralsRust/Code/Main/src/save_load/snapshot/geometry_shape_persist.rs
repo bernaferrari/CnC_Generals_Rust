@@ -185,7 +185,7 @@ mod tests {
         let snapshot = SnapshotBuilder::new()
             .create_world_snapshot(&world)
             .unwrap();
-        let mut prefix = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
+        let mut prefix = Vec::new();
         let boundary = prefix.len();
         append(&mut prefix, &world).unwrap();
         for length in boundary + 1..prefix.len() {

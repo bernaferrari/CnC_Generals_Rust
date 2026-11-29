@@ -76,8 +76,7 @@ fn legacy_without_camera_record_restore_clears_receiving_transient_animations() 
     let mut saved = builder.create_world_snapshot(&source).unwrap();
     // Remove only the optional framed CAMC record at its structural boundary.
     // Preserve every following lifecycle record; never search arbitrary bytes.
-    let start =
-        super::combat_projectile_persist::historical_prefix_len(&saved.lifecycle_tail).unwrap();
+    let start = 0;
     assert_eq!(&saved.lifecycle_tail[start..start + 4], b"CAMC");
     let length = u32::from_le_bytes(
         saved.lifecycle_tail[start + 8..start + 12]

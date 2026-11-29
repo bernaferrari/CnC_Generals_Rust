@@ -1,11 +1,11 @@
 //! v9 world-tail codec for the Entity lifecycle envelope + contain/producer links.
 
-use crate::game_logic::object::{decode_lifecycle_snapshot_block, encode_lifecycle_snapshot_block};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use serde::{Deserialize, Serialize};
 use super::lifecycle_envelope::EntityLifecycleEnvelope;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LifecycleTail {
     pub envelopes: Vec<EntityLifecycleEnvelope>,
     pub contain_links: Vec<ContainLink>,
@@ -38,7 +38,7 @@ pub(super) fn preflight_object_status_bits(
     Ok(result)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContainLink {
     pub container_id: u32,
     pub occupant_id: u32,
@@ -46,7 +46,7 @@ pub struct ContainLink {
     pub occupant_generation: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProducerLink {
     pub entity_id: u32,
     pub producer_id: u32,
@@ -54,7 +54,7 @@ pub struct ProducerLink {
     pub producer_generation: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpawnBehaviorRoster {
     pub producer_id: u32,
     /// Ordered C++ SpawnBehavior replacement deadlines.
@@ -69,7 +69,7 @@ pub struct SpawnBehaviorRoster {
     pub children: Vec<SpawnBehaviorRosterChild>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpawnBehaviorRosterChild {
     pub child_id: u32,
     /// A stale C++ m_spawnIDs entry must not bind to a later reused ID.
@@ -77,271 +77,6 @@ pub struct SpawnBehaviorRosterChild {
     /// Exact authored spawn-point slot for Stinger children; None for
     /// ordinary SpawnBehavior children and legacy roster entries.
     pub slot: Option<u8>,
-}
-
-const SPAWN_ROSTER_MAGIC: &[u8; 4] = b"SBRO";
-const SPAWN_ROSTER_V2_MAGIC: &[u8; 4] = b"SBR2";
-const SPAWN_ROSTER_V3_MAGIC: &[u8; 4] = b"SBR3";
-const SPAWN_ROSTER_V4_MAGIC: &[u8; 4] = b"SBR4";
-
-pub fn encode_lifecycle_tail(tail: &LifecycleTail) -> Vec<u8> {
-    let mut out = encode_lifecycle_snapshot_block(&tail.envelopes);
-    append_u32(&mut out, tail.contain_links.len() as u32);
-    for link in &tail.contain_links {
-        append_u32(&mut out, link.container_id);
-        append_u32(&mut out, link.occupant_id);
-        append_u32(&mut out, link.container_generation);
-        append_u32(&mut out, link.occupant_generation);
-    }
-    append_u32(&mut out, tail.producer_links.len() as u32);
-    for link in &tail.producer_links {
-        append_u32(&mut out, link.entity_id);
-        append_u32(&mut out, link.producer_id);
-        append_u32(&mut out, link.entity_generation);
-        append_u32(&mut out, link.producer_generation);
-    }
-    if let Some(rosters) = &tail.spawn_behavior_rosters {
-        let mut binary_payload = Vec::new();
-        append_u32(&mut binary_payload, rosters.len() as u32);
-        for roster in rosters {
-            append_u32(&mut binary_payload, roster.producer_id);
-            append_u32(&mut binary_payload, roster.replacement_times.len() as u32);
-            for due_frame in &roster.replacement_times {
-                append_u32(&mut binary_payload, *due_frame);
-            }
-            append_u32(&mut binary_payload, roster.children.len() as u32);
-            for child in &roster.children {
-                append_u32(&mut binary_payload, child.child_id);
-                append_u32(&mut binary_payload, u32::from(child.tombstone));
-                append_u32(
-                    &mut binary_payload,
-                    child.slot.map_or(0, |slot| u32::from(slot) + 1),
-                );
-            }
-            let (wait, occupants) = roster.door_state.as_ref()
-                .expect("new SpawnBehavior snapshots require door state");
-            append_u32(&mut binary_payload, *wait);
-            append_u32(&mut binary_payload, occupants.len() as u32);
-            for occupant in occupants {
-                append_u32(&mut binary_payload, occupant.unwrap_or(0));
-            }
-            let (initialized, active, remaining, template_index, burst_remaining) = roster.runtime
-                .expect("new SpawnBehavior snapshots require runtime state");
-            append_u32(&mut binary_payload, u32::from(initialized));
-            append_u32(&mut binary_payload, u32::from(active));
-            append_u32(&mut binary_payload, remaining);
-            append_u32(&mut binary_payload, template_index);
-            append_u32(&mut binary_payload, burst_remaining);
-        }
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut payload = Vec::with_capacity(binary_payload.len() * 2);
-        for byte in binary_payload {
-            payload.push(HEX[(byte >> 4) as usize]);
-            payload.push(HEX[(byte & 0x0f) as usize]);
-        }
-        out.extend_from_slice(SPAWN_ROSTER_V4_MAGIC);
-        append_u32(&mut out, payload.len() as u32);
-        out.extend_from_slice(&payload);
-    }
-    out
-}
-
-pub fn decode_lifecycle_tail(bytes: &[u8]) -> SaveLoadResult<LifecycleTail> {
-    if bytes.is_empty() {
-        return Ok(LifecycleTail::default());
-    }
-    let envelopes = decode_lifecycle_snapshot_block(bytes)
-        .map_err(|err| SaveLoadError::Corrupted(format!("lifecycle envelope tail: {err}")))?;
-    let consumed = envelope_block_len(bytes)?;
-    let mut rest = bytes.get(consumed..).unwrap_or(&[]);
-    if rest.is_empty() {
-        return Ok(LifecycleTail {
-            envelopes,
-            contain_links: Vec::new(),
-            producer_links: Vec::new(),
-            spawn_behavior_rosters: None,
-        });
-    }
-    let contain_count = take_u32(&mut rest)? as usize;
-    // Each fixed-width link requires four u32 fields. Validate the input
-    // budget before allocation, including untrusted u32::MAX counts.
-    if contain_count > rest.len() / 16 {
-        return Err(SaveLoadError::Corrupted(
-            "lifecycle contain links truncated".into(),
-        ));
-    }
-    let mut contain_links = Vec::with_capacity(contain_count);
-    for _ in 0..contain_count {
-        contain_links.push(ContainLink {
-            container_id: take_u32(&mut rest)?,
-            occupant_id: take_u32(&mut rest)?,
-            container_generation: take_u32(&mut rest)?,
-            occupant_generation: take_u32(&mut rest)?,
-        });
-    }
-    let producer_count = if rest.is_empty() {
-        0
-    } else {
-        take_u32(&mut rest)? as usize
-    };
-    if producer_count > rest.len() / 16 {
-        return Err(SaveLoadError::Corrupted(
-            "lifecycle producer links truncated".into(),
-        ));
-    }
-    let mut producer_links = Vec::with_capacity(producer_count);
-    for _ in 0..producer_count {
-        producer_links.push(ProducerLink {
-            entity_id: take_u32(&mut rest)?,
-            producer_id: take_u32(&mut rest)?,
-            entity_generation: take_u32(&mut rest)?,
-            producer_generation: take_u32(&mut rest)?,
-        });
-    }
-    // Snapshot continuations are appended after this core tail. Recognize
-    // only our framed additive section; legacy tails and unrelated suffixes
-    // remain opaque to this decoder.
-    let spawn_behavior_rosters = if rest.starts_with(SPAWN_ROSTER_MAGIC)
-        || rest.starts_with(SPAWN_ROSTER_V2_MAGIC)
-        || rest.starts_with(SPAWN_ROSTER_V3_MAGIC)
-        || rest.starts_with(SPAWN_ROSTER_V4_MAGIC)
-    {
-        let version_four = rest.starts_with(SPAWN_ROSTER_V4_MAGIC);
-        let version_three = version_four || rest.starts_with(SPAWN_ROSTER_V3_MAGIC);
-        let version_two = version_three || rest.starts_with(SPAWN_ROSTER_V2_MAGIC);
-        rest = &rest[4..];
-        let payload_len = take_u32(&mut rest)? as usize;
-        if rest.len() < payload_len {
-            return Err(SaveLoadError::Corrupted(
-                "lifecycle spawn behavior section truncated".into(),
-            ));
-        }
-        if payload_len % 2 != 0 {
-            return Err(SaveLoadError::Corrupted(
-                "lifecycle spawn behavior section has odd hex length".into(),
-            ));
-        }
-        let (encoded_payload, _outer_suffix) = rest.split_at(payload_len);
-        let nibble = |value| match value {
-            b'0'..=b'9' => Ok(value - b'0'),
-            b'a'..=b'f' => Ok(value - b'a' + 10),
-            _ => Err(SaveLoadError::Corrupted(
-                "lifecycle spawn behavior section has invalid hex".into(),
-            )),
-        };
-        let mut binary_payload = Vec::with_capacity(payload_len / 2);
-        for pair in encoded_payload.chunks_exact(2) {
-            binary_payload.push((nibble(pair[0])? << 4) | nibble(pair[1])?);
-        }
-        let mut payload = binary_payload.as_slice();
-        let roster_count = take_u32(&mut payload)? as usize;
-        if roster_count > payload.len() / 8 {
-            return Err(SaveLoadError::Corrupted(
-                "lifecycle spawn behavior roster truncated".into(),
-            ));
-        }
-        let mut rosters = Vec::with_capacity(roster_count);
-        for _ in 0..roster_count {
-            let producer_id = take_u32(&mut payload)?;
-            let replacement_times = if version_two {
-                let due_count = take_u32(&mut payload)? as usize;
-                if due_count > payload.len() / 4 {
-                    return Err(SaveLoadError::Corrupted(
-                        "lifecycle SpawnBehavior deadlines truncated".into(),
-                    ));
-                }
-                (0..due_count)
-                    .map(|_| take_u32(&mut payload))
-                    .collect::<SaveLoadResult<Vec<_>>>()?
-            } else {
-                Vec::new()
-            };
-            let child_count = take_u32(&mut payload)? as usize;
-            if child_count > payload.len() / if version_two { 12 } else { 8 } {
-                return Err(SaveLoadError::Corrupted(
-                    "lifecycle spawn behavior children truncated".into(),
-                ));
-            }
-            let mut children = Vec::with_capacity(child_count);
-            for _ in 0..child_count {
-                let child_id = take_u32(&mut payload)?;
-                let tombstone = match take_u32(&mut payload)? {
-                    0 => false,
-                    1 => true,
-                    _ => {
-                        return Err(SaveLoadError::Corrupted(
-                            "invalid SpawnBehavior child state".into(),
-                        ));
-                    }
-                };
-                let slot = if version_two {
-                    match take_u32(&mut payload)? {
-                        0 => None,
-                        encoded => Some((encoded - 1).try_into().map_err(|_| {
-                            SaveLoadError::Corrupted("SpawnBehavior slot out of range".into())
-                        })?),
-                    }
-                } else {
-                    None
-                };
-                children.push(SpawnBehaviorRosterChild {
-                    child_id,
-                    tombstone,
-                    slot,
-                });
-            }
-            let door_state = if version_three {
-                let wait = take_u32(&mut payload)?;
-                let count = take_u32(&mut payload)? as usize;
-                if wait > 15 || count > 10 || count > payload.len() / 4 {
-                    return Err(SaveLoadError::Corrupted("invalid SpawnPoint door state".into()));
-                }
-                let occupants = (0..count)
-                    .map(|_| take_u32(&mut payload).map(|id| (id != 0).then_some(id)))
-                    .collect::<SaveLoadResult<Vec<_>>>()?;
-                Some((wait, occupants))
-            } else {
-                None
-            };
-            let runtime = if version_four {
-                let initialized = match take_u32(&mut payload)? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(SaveLoadError::Corrupted("invalid SpawnBehavior initialization flag".into())),
-                };
-                let active = match take_u32(&mut payload)? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(SaveLoadError::Corrupted("invalid SpawnBehavior active flag".into())),
-                };
-                Some((initialized, active, take_u32(&mut payload)?, take_u32(&mut payload)?, take_u32(&mut payload)?))
-            } else {
-                None
-            };
-            rosters.push(SpawnBehaviorRoster {
-                producer_id,
-                replacement_times,
-                legacy_without_deadlines: !version_two,
-                door_state,
-                runtime,
-                children,
-            });
-        }
-        if !payload.is_empty() {
-            return Err(SaveLoadError::Corrupted(
-                "lifecycle spawn behavior section has trailing bytes".into(),
-            ));
-        }
-        Some(rosters)
-    } else {
-        None
-    };
-    Ok(LifecycleTail {
-        envelopes,
-        contain_links,
-        producer_links,
-        spawn_behavior_rosters,
-    })
 }
 
 pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<LifecycleTail> {
@@ -970,54 +705,6 @@ fn apply_host_contain_producer_fixup(tail: &LifecycleTail, game_logic: &mut Game
     }
 }
 
-fn envelope_block_len(bytes: &[u8]) -> SaveLoadResult<usize> {
-    if bytes.len() < 4 {
-        return Err(SaveLoadError::Corrupted(
-            "lifecycle envelope count truncated".to_string(),
-        ));
-    }
-    let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
-    let mut offset = 4usize;
-    for _ in 0..count {
-        if bytes.len() < offset + 4 {
-            return Err(SaveLoadError::Corrupted(
-                "lifecycle envelope len truncated".to_string(),
-            ));
-        }
-        let len = u32::from_le_bytes([
-            bytes[offset],
-            bytes[offset + 1],
-            bytes[offset + 2],
-            bytes[offset + 3],
-        ]) as usize;
-        offset = offset
-            .checked_add(4)
-            .and_then(|o| o.checked_add(len))
-            .ok_or_else(|| SaveLoadError::Corrupted("lifecycle envelope overflow".to_string()))?;
-        if bytes.len() < offset {
-            return Err(SaveLoadError::Corrupted(
-                "lifecycle envelope payload truncated".to_string(),
-            ));
-        }
-    }
-    Ok(offset)
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
-fn take_u32(rest: &mut &[u8]) -> SaveLoadResult<u32> {
-    if rest.len() < 4 {
-        return Err(SaveLoadError::Corrupted(
-            "lifecycle tail u32 truncated".to_string(),
-        ));
-    }
-    let value = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]);
-    *rest = &rest[4..];
-    Ok(value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1055,15 +742,8 @@ mod tests {
             .unwrap();
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let prefix = super::super::combat_projectile_persist::historical_prefix_len(
-            &snapshot.lifecycle_tail,
-        ).unwrap();
-        let mut tail = decode_lifecycle_tail(&snapshot.lifecycle_tail[..prefix]).unwrap();
-        tail.spawn_behavior_rosters.as_mut().unwrap()[0].door_state =
+        snapshot.lifecycle.spawn_behavior_rosters.as_mut().unwrap()[0].door_state =
             Some((4, vec![Some(u32::MAX)]));
-        let mut damaged = encode_lifecycle_tail(&tail);
-        damaged.extend_from_slice(&snapshot.lifecycle_tail[prefix..]);
-        snapshot.lifecycle_tail = damaged;
         let mut receiver = world();
         let sentinel = receiver.create_object("Sentinel", Team::USA, glam::Vec3::X).unwrap();
         let before = receiver.host_object(sentinel).unwrap().get_position();
@@ -1103,7 +783,11 @@ mod tests {
             .collect::<Vec<_>>();
         let envelope = u32::MAX.to_le_bytes();
         for bytes in [&contain[..], &producer[..], &envelope[..]] {
-            let result = decode_lifecycle_tail(bytes)
+            // Malformed counts are rejected by the serde wire decode before
+            // any candidate is installed, exactly like the old positional
+            // prefix decoder did.
+            let result = bincode_legacy::deserialize::<LifecycleTail>(bytes)
+                .map_err(|error| SaveLoadError::Corrupted(error.to_string()))
                 .and_then(|tail| apply_lifecycle_tail_to_host(&tail, &mut owner));
             assert!(matches!(result, Err(SaveLoadError::Corrupted(_))));
             let object = owner.host_object(ObjectId(7)).unwrap();
@@ -1111,15 +795,16 @@ mod tests {
             assert_eq!(object.occupants, vec![ObjectId(9)]);
             assert_eq!(owner.railroad_car(ObjectId(7)).unwrap().speed, 7.0);
         }
+        let bytes = bincode_legacy::serialize(&LifecycleTail::default()).unwrap();
         assert_eq!(
-            decode_lifecycle_tail(&encode_lifecycle_tail(&LifecycleTail::default())).unwrap(),
+            bincode_legacy::deserialize::<LifecycleTail>(&bytes).unwrap(),
             LifecycleTail::default()
         );
     }
 
     #[test]
-    fn empty_bytes_decode_as_empty_tail() {
-        let tail = decode_lifecycle_tail(&[]).expect("empty");
+    fn absent_lifecycle_field_defaults_to_empty_tail() {
+        let tail = LifecycleTail::default();
         assert!(tail.envelopes.is_empty());
         assert!(tail.contain_links.is_empty());
         assert!(tail.producer_links.is_empty());
@@ -1166,16 +851,19 @@ mod tests {
                 ],
             }]),
         };
-        let decoded = decode_lifecycle_tail(&encode_lifecycle_tail(&tail)).expect("roundtrip");
+        let bytes = bincode_legacy::serialize(&tail).unwrap();
+        let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
         assert_eq!(decoded, tail);
     }
 
     #[test]
-    fn old_lifecycle_tail_without_roster_section_ignores_later_suffixes() {
-        let mut old_and_later_suffixes = encode_lifecycle_tail(&LifecycleTail::default());
-        old_and_later_suffixes.extend_from_slice(b"CAMR\x04\x00\x00\x00rest");
-        let decoded = decode_lifecycle_tail(&old_and_later_suffixes)
-            .expect("old core tail remains readable before later sections");
+    fn legacy_tail_without_roster_section_round_trips_as_none() {
+        let tail = LifecycleTail {
+            spawn_behavior_rosters: None,
+            ..Default::default()
+        };
+        let bytes = bincode_legacy::serialize(&tail).unwrap();
+        let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
         assert_eq!(decoded.spawn_behavior_rosters, None);
     }
 
@@ -1225,7 +913,8 @@ mod tests {
         assert_eq!(logic.try_add_object(object).unwrap(), id);
 
         let tail = capture_lifecycle_tail(&logic).expect("valid lifecycle capture");
-        let restored = decode_lifecycle_tail(&encode_lifecycle_tail(&tail)).unwrap();
+        let bytes = bincode_legacy::serialize(&tail).unwrap();
+        let restored: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(restored, tail);
         let mut peer = GameLogic::new();
         let spawn_peer = |peer: &mut GameLogic, producer| {

@@ -1778,8 +1778,7 @@ mod tests {
         // envelope which would otherwise overwrite the restored owner.
         for corruption in 0..4 {
             let mut bad = super::super::decode_bincode_world_snapshot(&wire).unwrap();
-            let prefix_len = super::super::combat_projectile_persist::historical_prefix_len(&bad.lifecycle_tail).unwrap();
-            let mut tail = super::super::lifecycle_tail::decode_lifecycle_tail(&bad.lifecycle_tail).unwrap();
+            let tail = &mut bad.lifecycle;
             let envelope = tail.envelopes.iter_mut().find(|entry| entry.entity_id == id.0).unwrap();
             if corruption == 3 {
                 let mut duplicate = envelope.clone();
@@ -1793,8 +1792,6 @@ mod tests {
                     _ => physics.tag = "PhysicsBehavioX".into(),
                 }
             }
-            let prefix = super::super::lifecycle_tail::encode_lifecycle_tail(&tail);
-            bad.lifecycle_tail.splice(..prefix_len, prefix);
             let error = builder.restore_from_snapshot(&bad, &mut receiver).unwrap_err();
             let message = error.to_string();
             if corruption == 3 {
