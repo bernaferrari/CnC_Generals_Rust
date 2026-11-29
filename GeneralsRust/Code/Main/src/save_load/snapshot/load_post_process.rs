@@ -38,7 +38,8 @@ impl Snapshot for WorldSnapshot {
             // The legacy completion editor is byte-positional. Materialize the
             // typed records once at this legacy direct-Xfer boundary, run the
             // same validation/migration, then immediately repartition the
-            // bytes so schema 61 stores only typed records plus footer bytes.
+            // bytes so schema 62 stores typed records/footers plus remaining
+            // footer bytes.
             let mut lifecycle_bytes = self.lifecycle_records.to_legacy_bytes();
             lifecycle_bytes.extend_from_slice(&self.lifecycle_tail);
             super::object_module_xfer_persist::upgrade_completion_capsule_for_save(
@@ -399,6 +400,8 @@ impl Snapshot for WorldSnapshot {
 
         xfer.xfer_marker_label("LifecycleRecords")?;
         xfer_serde_blob(xfer, &mut self.lifecycle_records)?;
+        xfer.xfer_marker_label("LifecycleFooters")?;
+        xfer_serde_blob(xfer, &mut self.lifecycle_footers)?;
 
         if self.version >= 36 {
             xfer.xfer_marker_label("GarrisonOriginalTeamInstances")?;

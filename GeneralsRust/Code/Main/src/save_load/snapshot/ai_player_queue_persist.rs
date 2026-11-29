@@ -554,29 +554,40 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
 }
 
 pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    let suffix = if let Some(footer) = footers.get(FRAME_MAGIC) {
-        // The AIQF footer payload carries the embedded AITQ record.
-        let payload = footer.payload;
-        if payload.len() < 12 || !payload.starts_with(AITQ_MAGIC) {
-            return Err(SaveLoadError::Corrupted("invalid AI queue frame".into()));
-        }
-        let length = u32::from_le_bytes(payload[8..12].try_into().unwrap()) as usize;
-        if length.checked_add(12) != Some(payload.len()) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid AI queue frame length".into(),
+    let Some(suffix) = find_aitq_suffix(bytes)? else {
+        return Ok(());
+    };
+    apply_aitq_body(suffix, game_logic)
+}
+
+/// Apply the schema-62 typed continuation when present. Legacy byte input is
+/// still accepted as a migration aid for detached/in-memory values, but both
+/// representations together are ambiguous and rejected before mutation.
+pub fn apply_from_snapshot(
+    snapshot: &super::WorldSnapshot,
+    game_logic: &mut GameLogic,
+) -> SaveLoadResult<()> {
+    let legacy = find_aitq_suffix(&snapshot.lifecycle_tail)?;
+    if let Some(typed) = snapshot
+        .lifecycle_footers
+        .ai_player_queue
+        .as_ref()
+    {
+        if legacy.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed AI queue footer".to_string(),
             ));
         }
-        &payload[4..]
-    } else {
-        // Detached and historical continuations can also use the ordinary
-        // tagged record sequence without an AIQF footer.
-        let records = super::lifecycle_records::LifecycleRecords::parse(bytes)?;
-        match records.get(AITQ_MAGIC) {
-            Some(record) => record.body(),
-            None => return Ok(()),
-        }
+        super::lifecycle_footers::validate_ai_player_queue(typed)?;
+        return apply_aitq_body(&typed.aitq.body, game_logic);
+    }
+    let Some(suffix) = legacy else {
+        return Ok(());
     };
+    apply_aitq_body(suffix, game_logic)
+}
+
+fn apply_aitq_body(suffix: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
     let mut rest = suffix;
     let version = take_u32(&mut rest)?;
     if !(AITQ_VERSION_V1..=AITQ_VERSION).contains(&version) {
@@ -1331,10 +1342,18 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
+            snapshot
+                .lifecycle_footers
+                .ai_player_queue
+                .as_ref()
+                .is_some_and(|footer| !footer.aitq.body.is_empty()),
+            "typed AITQ continuation must be captured when AI queues are live"
+        );
+        assert!(
             find_aitq_suffix(&snapshot.lifecycle_tail)
                 .unwrap()
-                .is_some(),
-            "AITQ suffix must be appended when AI queues are live"
+                .is_none(),
+            "schema-62 lifecycle tail must not contain a legacy AIQF/AITQ record"
         );
 
         let mut restored = china_ai_logic();
