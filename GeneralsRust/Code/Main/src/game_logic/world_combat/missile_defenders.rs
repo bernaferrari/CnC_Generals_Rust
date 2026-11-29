@@ -1244,26 +1244,6 @@ impl GameLogic {
         Ok(Some(drone_id))
     }
 
-    /// Residual honesty: bunker-buster blast + garrison kill or bunker damage.
-    pub fn honesty_bunker_buster_ok(&self) -> bool {
-        self.bunker_buster.honesty_host_path_ok()
-    }
-
-    /// Residual honesty: at least one garrison occupant killed by bunker residual.
-    pub fn honesty_bunker_buster_garrison_kill_ok(&self) -> bool {
-        self.bunker_buster.honesty_garrison_kill_ok()
-    }
-
-    /// Residual honesty: amplified bunker structure damage residual applied.
-    pub fn honesty_bunker_buster_damage_ok(&self) -> bool {
-        self.bunker_buster.honesty_bunker_damage_ok()
-    }
-
-    /// Residual honesty: KILL_GARRISONED microwave-style clearer residual.
-    pub fn honesty_kill_garrisoned_ok(&self) -> bool {
-        self.bunker_buster.honesty_kill_garrisoned_ok()
-    }
-
     /// Host bunker-buster residual registry (tests / HUD honesty).
     pub fn bunker_buster_residual(
         &self,

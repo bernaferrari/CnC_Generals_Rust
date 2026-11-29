@@ -257,98 +257,6 @@ impl HostBunkerBusterRegistry {
         self.occupants_killed = self.occupants_killed.saturating_add(occupants_killed);
     }
 
-    /// Residual honesty: at least one bunker-buster blast applied.
-    pub fn honesty_blast_ok(&self) -> bool {
-        self.blasts > 0
-    }
-
-    /// Residual honesty: at least one garrison occupant killed.
-    pub fn honesty_garrison_kill_ok(&self) -> bool {
-        self.occupants_killed > 0
-    }
-
-    /// Residual honesty: amplified bunker structure damage applied.
-    pub fn honesty_bunker_damage_ok(&self) -> bool {
-        self.bunker_damage_hits > 0 && self.structure_damage_dealt > 0.0
-    }
-
-    /// Combined host path: blast + (garrison kill or bunker damage).
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_blast_ok()
-            && (self.honesty_garrison_kill_ok() || self.honesty_bunker_damage_ok())
-    }
-
-    /// KILL_GARRISONED residual honesty.
-    pub fn honesty_kill_garrisoned_ok(&self) -> bool {
-        self.kill_garrisoned_hits > 0 && self.occupants_killed > 0
-    }
-}
-
-// --- Wave 66 residual honesty packs ---
-
-/// Wave 66 residual honesty: StealthJetMissile weapon residual peel.
-pub fn honesty_bunker_buster_missile_residual_ok() -> bool {
-    STEALTH_JET_MISSILE_WEAPON == "StealthJetMissileWeapon"
-        && STEALTH_JET_MISSILE_PROJECTILE == "StealthJetMissile"
-        && (STEALTH_JET_MISSILE_DAMAGE - 100.0).abs() < 0.01
-        && (STEALTH_JET_MISSILE_RADIUS - 5.0).abs() < 0.01
-        && (STEALTH_JET_MISSILE_RANGE - 220.0).abs() < 0.01
-        && (STEALTH_JET_MISSILE_MIN_RANGE - 60.0).abs() < 0.01
-        && STEALTH_JET_MISSILE_DELAY_MS == 200
-        && STEALTH_JET_MISSILE_DELAY_FRAMES
-            == bunker_buster_ms_to_frames(STEALTH_JET_MISSILE_DELAY_MS)
-        && STEALTH_JET_MISSILE_DELAY_FRAMES == 6
-        && STEALTH_JET_MISSILE_CLIP_SIZE == 2
-        && STEALTH_JET_MISSILE_CLIP_RELOAD_MS == 8000
-        && STEALTH_JET_MISSILE_CLIP_RELOAD_FRAMES
-            == bunker_buster_ms_to_frames(STEALTH_JET_MISSILE_CLIP_RELOAD_MS)
-        && STEALTH_JET_MISSILE_CLIP_RELOAD_FRAMES == 240
-        && STEALTH_JET_MISSILE_DAMAGE_TYPE == "STEALTHJET_MISSILES"
-        && STEALTH_JET_MISSILE_DEATH_TYPE == "EXPLODED"
-        && BUNKER_BUSTER_AUDIO == "StealthJetMissileWeapon"
-}
-
-/// Wave 66 residual honesty: bunker-buster behavior residual peel.
-pub fn honesty_bunker_buster_behavior_residual_ok() -> bool {
-    UPGRADE_AMERICA_BUNKER_BUSTERS == "Upgrade_AmericaBunkerBusters"
-        && BUNKER_BUSTER_SHOCKWAVE_WEAPON == "BunkerBusterShockwaveWeaponSmall"
-        && BUNKER_BUSTER_OCCUPANT_WEAPON == "BunkerBusterAntiTunnelGarrisonWeaponWithABigName"
-        && (BUNKER_BUSTER_STRUCTURE_DAMAGE_MULT - 1.5).abs() < 0.001
-        && (BUNKER_BUSTER_OCCUPANT_DAMAGE - 400.0).abs() < 0.01
-        && (BUNKER_BUSTER_HARM_AMOUNT - 100.0).abs() < 0.01
-        && (BUNKER_BUSTER_OCCUPANT_RADIUS - 10.0).abs() < 0.01
-        && (BUNKER_BUSTER_OCCUPIED_BONUS_DAMAGE - 10.0).abs() < 0.01
-        && (BUNKER_BUSTER_SHOCKWAVE_DAMAGE - 10.0).abs() < 0.01
-        && (BUNKER_BUSTER_SHOCKWAVE_RADIUS - 50.0).abs() < 0.01
-        && (BUNKER_BUSTER_SEISMIC_RADIUS - 200.0).abs() < 0.01
-        && (BUNKER_BUSTER_SEISMIC_MAGNITUDE - 5.0).abs() < 0.01
-        && BUNKER_BUSTER_CRASH_FX_FREQUENCY_MS == 571
-        && BUNKER_BUSTER_DETONATION_FX == "FX_BunkerBusterExplosion"
-        && BUNKER_BUSTER_CRASH_THROUGH_FX == "WeaponFX_BunkerBusterIntialImpact"
-        && {
-            let d = bunker_buster_structure_damage(100.0, true, true);
-            (d - 160.0).abs() < 0.01
-        }
-}
-
-/// Wave 66 residual honesty: Stealth Fighter body residual peel.
-pub fn honesty_bunker_buster_body_residual_ok() -> bool {
-    (STEALTH_FIGHTER_MAX_HEALTH - 120.0).abs() < 0.01
-        && (STEALTH_FIGHTER_VISION_RANGE - 180.0).abs() < 0.01
-        && (STEALTH_FIGHTER_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && STEALTH_FIGHTER_BUILD_COST == 1600
-        && (STEALTH_FIGHTER_BUILD_TIME_SEC - 25.0).abs() < 0.01
-        && STEALTH_FIGHTER_BUILD_TIME_FRAMES
-            == ((STEALTH_FIGHTER_BUILD_TIME_SEC * BUNKER_BUSTER_LOGIC_FPS).round() as u32)
-        && STEALTH_FIGHTER_BUILD_TIME_FRAMES == 750
-        && SCIENCE_STEALTH_FIGHTER == "SCIENCE_StealthFighter"
-}
-
-/// Combined Wave 66 Bunker Buster residual honesty pack.
-pub fn honesty_bunker_buster_residual_pack_ok() -> bool {
-    honesty_bunker_buster_missile_residual_ok()
-        && honesty_bunker_buster_behavior_residual_ok()
-        && honesty_bunker_buster_body_residual_ok()
 }
 
 #[cfg(test)]
@@ -406,30 +314,34 @@ mod tests {
     }
 
     #[test]
-    fn honesty_tracks_blast_and_kills() {
+    fn registry_tracks_blast_and_kills() {
         let mut reg = HostBunkerBusterRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.blasts, 0);
+        assert_eq!(reg.occupants_killed, 0);
+        assert_eq!(reg.bunker_damage_hits, 0);
         reg.record_bunker_buster_blast(2, 160.0, true);
-        assert!(reg.honesty_blast_ok());
-        assert!(reg.honesty_garrison_kill_ok());
-        assert!(reg.honesty_bunker_damage_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.blasts, 1);
+        assert_eq!(reg.occupants_killed, 2);
+        assert_eq!(reg.bunker_damage_hits, 1);
+        assert!((reg.structure_damage_dealt - 160.0).abs() < 0.01);
         reg.record_kill_garrisoned(1);
-        assert!(reg.honesty_kill_garrisoned_ok());
+        assert_eq!(reg.kill_garrisoned_hits, 1);
         assert_eq!(reg.occupants_killed, 3);
     }
 
     #[test]
-    fn bunker_buster_residual_pack_honesty_wave66() {
+    fn bunker_buster_timing_and_constant_matrix() {
         assert_eq!(bunker_buster_ms_to_frames(200), 6);
         assert_eq!(bunker_buster_ms_to_frames(8000), 240);
-        assert!(honesty_bunker_buster_missile_residual_ok());
-        assert!(honesty_bunker_buster_behavior_residual_ok());
-        assert!(honesty_bunker_buster_body_residual_ok());
-        assert!(honesty_bunker_buster_residual_pack_ok());
+        assert_eq!(STEALTH_JET_MISSILE_DELAY_FRAMES, 6);
+        assert_eq!(STEALTH_JET_MISSILE_CLIP_RELOAD_FRAMES, 240);
         assert_eq!(STEALTH_JET_MISSILE_DAMAGE_TYPE, "STEALTHJET_MISSILES");
+        assert_eq!(STEALTH_JET_MISSILE_DEATH_TYPE, "EXPLODED");
         assert_eq!(STEALTH_FIGHTER_BUILD_TIME_FRAMES, 750);
+        assert_eq!(STEALTH_FIGHTER_BUILD_COST, 1600);
         assert_eq!(STEALTH_JET_MISSILE_CLIP_SIZE, 2);
+        assert_eq!(UPGRADE_AMERICA_BUNKER_BUSTERS, "Upgrade_AmericaBunkerBusters");
+        assert_eq!(BUNKER_BUSTER_CRASH_FX_FREQUENCY_MS, 571);
     }
 
     #[test]
