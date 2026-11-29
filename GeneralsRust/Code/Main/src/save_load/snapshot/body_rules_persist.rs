@@ -1,5 +1,6 @@
 //! Immutable receiving Body rules continuation. Framed after A10F and before
 //! APRO. Each owner asks the next frame for its boundary; payloads are never scanned.
+use super::lifecycle_footers::BodyRulesPayloadSnapshot;
 use crate::game_logic::GameLogic;
 use crate::game_logic::body_damage_rules::{BodyDamagePolicy, BodyDamageRules};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -42,7 +43,7 @@ pub(super) fn prepare(
     decode_policy(footer.payload)
 }
 
-/// Read the schema-64 typed continuation when present. Legacy byte input is
+/// Read the schema-67 typed continuation when present. Legacy byte input is
 /// still accepted as a migration aid for detached/in-memory values, but both
 /// representations together are ambiguous and rejected before mutation.
 pub(super) fn prepare_from_snapshot(
@@ -57,7 +58,7 @@ pub(super) fn prepare_from_snapshot(
             ));
         }
         super::lifecycle_footers::validate_body_rules(typed)?;
-        return decode_policy(&typed.payload);
+        return decode_typed_policy(&typed.payload).map(Some);
     }
     if let Some(footer) = legacy {
         return decode_policy(footer.payload);
@@ -73,11 +74,68 @@ pub(super) fn prepare_from_snapshot(
 /// Validate the versioned typed representation before restore. This is the
 /// same owner capsule validation as the positional peel, without depending on
 /// byte positions that typed serde state intentionally does not have.
-pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
-    if frame_version != VERSION || payload.len() != PAYLOAD_BYTES {
-        return Err(corrupt("invalid Body rules version/length"));
+pub(super) fn validate_typed_capsule(
+    frame_version: u32,
+    payload: &BodyRulesPayloadSnapshot,
+) -> SaveLoadResult<()> {
+    if frame_version != VERSION {
+        return Err(corrupt("invalid Body rules version"));
     }
-    decode_policy(payload).map(|_| ())
+    validate_typed_payload(payload)
+}
+
+fn validate_typed_payload(payload: &BodyRulesPayloadSnapshot) -> SaveLoadResult<()> {
+    if let BodyRulesPayloadSnapshot::Receiving {
+        damaged_bits,
+        really_damaged_bits,
+    } = *payload
+    {
+        let damaged = f32::from_bits(damaged_bits);
+        let really_damaged = f32::from_bits(really_damaged_bits);
+        BodyDamageRules::from_thresholds(damaged, really_damaged)
+            .map_err(|error| corrupt(&error))?;
+    }
+    Ok(())
+}
+
+/// Decode the semantic schema-67 payload for restore. Exact bits are retained
+/// in typed storage; conversion back to f32 happens only after validation.
+pub(super) fn decode_typed_policy(
+    payload: &BodyRulesPayloadSnapshot,
+) -> SaveLoadResult<BodyDamagePolicy> {
+    validate_typed_payload(payload)?;
+    Ok(match *payload {
+        BodyRulesPayloadSnapshot::StandaloneRetail => BodyDamagePolicy::StandaloneRetail,
+        BodyRulesPayloadSnapshot::Receiving {
+            damaged_bits,
+            really_damaged_bits,
+        } => BodyDamagePolicy::Receiving(
+            BodyDamageRules::from_thresholds(
+                f32::from_bits(damaged_bits),
+                f32::from_bits(really_damaged_bits),
+            )
+            .map_err(|error| corrupt(&error))?,
+        ),
+    })
+}
+
+/// Lift one legacy nine-byte capsule body into semantic typed state. Valid
+/// legacy provenance zero always carries the standalone retail thresholds, so
+/// those redundant bytes are normalized away without losing accepted state.
+pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<BodyRulesPayloadSnapshot> {
+    let Some(policy) = decode_policy(payload)? else {
+        return Err(corrupt("invalid Body rules payload"));
+    };
+    Ok(match policy {
+        BodyDamagePolicy::StandaloneRetail => BodyRulesPayloadSnapshot::StandaloneRetail,
+        BodyDamagePolicy::Receiving(rules) => {
+            let (damaged, really_damaged) = rules.thresholds();
+            BodyRulesPayloadSnapshot::Receiving {
+                damaged_bits: damaged.to_bits(),
+                really_damaged_bits: really_damaged.to_bits(),
+            }
+        }
+    })
 }
 
 pub(super) fn decode_policy(payload: &[u8]) -> SaveLoadResult<Option<BodyDamagePolicy>> {

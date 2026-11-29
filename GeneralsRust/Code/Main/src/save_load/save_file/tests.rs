@@ -170,6 +170,13 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
         .body_rules
         .clone()
         .expect("typed BDRF continuation must be captured");
+    assert!(matches!(
+        typed.payload,
+        crate::save_load::snapshot::BodyRulesPayloadSnapshot::Receiving {
+            damaged_bits,
+            really_damaged_bits,
+        } if damaged_bits == 0.8f32.to_bits() && really_damaged_bits == 0.4f32.to_bits()
+    ));
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
@@ -184,7 +191,7 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
             .lifecycle_tail
             .windows(4)
             .any(|window| window == b"BDRF"),
-        "schema-64 lifecycle tail must not contain a legacy BDRF frame"
+        "schema-67 lifecycle tail must not contain a legacy BDRF frame"
     );
 
     let mut receiving = GameLogic::new();

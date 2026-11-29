@@ -71,8 +71,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version64 promotes the BDRF Body rules footer to typed serde.
 /// Version65 promotes the GOTS original Garrison Team identity footer to typed serde.
 /// Version66 promotes the remaining NMLF/APRO/CPAT/CPAD/SLSR/PTSC/SINI footers to typed serde.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 66;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 66;
+/// Version67 decodes the BDRF footer payload into typed semantic Body rules state.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 67;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 67;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -410,9 +411,9 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
 
-    /// Schema-62/63/64/65 typed lifecycle footer continuations. AIQF/AITQ,
-    /// A10F, BDRF, and GOTS are promoted; remaining footer capsules stay in
-    /// `lifecycle_tail` until their own module migrations land.
+    /// Schema-62 through schema-67 typed lifecycle footer continuations. All
+    /// footer capsules are promoted; schema 67 also stores the BDRF capsule
+    /// body as decoded semantic state rather than positional bytes.
     #[serde(default)]
     pub lifecycle_footers: LifecycleFooterSnapshots,
 
