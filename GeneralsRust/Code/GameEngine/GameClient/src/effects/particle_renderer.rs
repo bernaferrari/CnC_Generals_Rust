@@ -431,9 +431,10 @@ pub fn system_is_heat_smudge(system: &ParticleSystem) -> bool {
 }
 
 /// C++ `doParticles` start: `setSmudgeCountLastFrame(0)` then one `addSmudgeSet`.
-pub fn begin_particle_heat_smudge_frame() {
-    let __smudge = get_smudge_manager();
-    let Ok(mut manager) = __smudge.lock() else {
+pub fn begin_particle_heat_smudge_frame_on(
+    smudge_manager: &Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
+) {
+    let Ok(mut manager) = smudge_manager.lock() else {
         return;
     };
     manager.set_smudge_count_last_frame(0);
@@ -441,17 +442,25 @@ pub fn begin_particle_heat_smudge_frame() {
     let _ = manager.add_smudge_set();
 }
 
+/// Ownerless harness compatibility for the original ambient manager.
+pub fn begin_particle_heat_smudge_frame() {
+    begin_particle_heat_smudge_frame_on(&get_smudge_manager());
+}
+
 /// Convert a SMUD-prefixed particle-name system into `TheSmudgeManager` heat smudges.
 /// C++ `W3DParticleSys.cpp:142-172` — never drawn as sprites.
-pub fn feed_system_heat_smudges(system: &ParticleSystem, random: &mut dyn FnMut(f32, f32) -> f32) -> usize {
+pub fn feed_system_heat_smudges_on(
+    system: &ParticleSystem,
+    random: &mut dyn FnMut(f32, f32) -> f32,
+    smudge_manager: &Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
+) -> usize {
     if !system_is_heat_smudge(system) {
         return 0;
     }
     let use_heat = game_engine::common::global_data::read_safe()
         .map(|data| data.use_heat_effects)
         .unwrap_or(true);
-    let __smudge = get_smudge_manager();
-    let Ok(mut manager) = __smudge.lock() else {
+    let Ok(mut manager) = smudge_manager.lock() else {
         return 0;
     };
     if !manager.get_hardware_support() || !use_heat {
@@ -484,6 +493,11 @@ pub fn feed_system_heat_smudges(system: &ParticleSystem, random: &mut dyn FnMut(
     let prev = manager.get_smudge_count_last_frame();
     manager.set_smudge_count_last_frame(prev.saturating_add(added));
     visible
+}
+
+/// Ownerless harness compatibility for the original ambient manager.
+pub fn feed_system_heat_smudges(system: &ParticleSystem, random: &mut dyn FnMut(f32, f32) -> f32) -> usize {
+    feed_system_heat_smudges_on(system, random, &get_smudge_manager())
 }
 
 fn particle_billboard_vertex(particle: &Particle, system: &ParticleSystem) -> ParticleVertex {
@@ -1347,7 +1361,28 @@ impl ParticleRenderer {
         ranges
     }
 
-    /// Render all particle systems
+    /// Render all particle systems through an explicitly owned smudge manager.
+    pub fn render_particles_with_smudge_manager(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        depth_view: &wgpu::TextureView,
+        systems: &[&ParticleSystem],
+        uniforms: &ParticleUniforms,
+        client_random: &mut game_engine::common::random_value::RandomState,
+        smudge_manager: &Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
+    ) {
+        let prepared = ParticleRenderFrame::prepare_with_smudge_manager(
+            systems,
+            uniforms,
+            client_random,
+            smudge_manager,
+        );
+        let mut render_pass = begin_load_pass(encoder, "Particle Render Pass", view, depth_view);
+        self.render_prepared_particles(&mut render_pass, &prepared);
+    }
+
+    /// Ownerless harness compatibility for the original ambient manager.
     pub fn render_particles(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1357,9 +1392,15 @@ impl ParticleRenderer {
         uniforms: &ParticleUniforms,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) {
-        let prepared = ParticleRenderFrame::prepare(systems, uniforms, client_random);
-        let mut render_pass = begin_load_pass(encoder, "Particle Render Pass", view, depth_view);
-        self.render_prepared_particles(&mut render_pass, &prepared);
+        self.render_particles_with_smudge_manager(
+            encoder,
+            view,
+            depth_view,
+            systems,
+            uniforms,
+            client_random,
+            &get_smudge_manager(),
+        );
     }
 
     /// Submit immutable CPU data. No live ParticleSystem or manager borrow
@@ -2422,6 +2463,38 @@ mod tests {
         begin_particle_heat_smudge_frame();
         assert!(
             get_smudge_manager()
+                .lock()
+                .unwrap()
+                .collect_decal_render_items()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn explicit_smudge_owner_feeds_only_the_receiving_manager() {
+        crate::test_support::ensure_ambient_host();
+        let receiving = Arc::new(std::sync::Mutex::new(
+            crate::system::smudge::SmudgeManager::new(),
+        ));
+        let foreign = Arc::new(std::sync::Mutex::new(
+            crate::system::smudge::SmudgeManager::new(),
+        ));
+        begin_particle_heat_smudge_frame_on(&receiving);
+        begin_particle_heat_smudge_frame_on(&foreign);
+
+        let mut system = smudge_named_system("SMUDjetExhaust.tga", ParticleType::Particle);
+        system.push_particle(live_particle(10.0, 20.0, 30.0, 8.0, 0.4));
+        assert_eq!(
+            feed_system_heat_smudges_on(&system, &mut |lo, _| lo, &receiving),
+            1
+        );
+
+        assert_eq!(
+            receiving.lock().unwrap().collect_decal_render_items().len(),
+            1
+        );
+        assert!(
+            foreign
                 .lock()
                 .unwrap()
                 .collect_decal_render_items()

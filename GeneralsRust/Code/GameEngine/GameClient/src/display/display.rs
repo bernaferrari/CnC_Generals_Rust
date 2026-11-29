@@ -21,6 +21,7 @@ use crate::gui::ui_renderer::UIRect;
 use crate::platform::GraphicsContext;
 use crate::system::SubsystemInterface;
 use crate::system::debug_display::DebugDisplay;
+use crate::system::smudge::get_smudge_manager;
 use crate::terrain::TerrainVisual;
 use crate::terrain::terrain_visual::get_terrain_visual;
 use crate::video_buffer::{SoftwareVideoBuffer, VideoBuffer, VideoBufferType};
@@ -757,10 +758,12 @@ impl Display {
         owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
         ui: Option<&crate::core::subsystems::InGameUISubsystem>,
         client_frame: u32,
+        logic_frame: u32,
         client_fx: &crate::fx_list::FxClientState,
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
         tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
+        smudge_manager: &std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.draw_with_snow_state(
             Some(snow),
@@ -769,14 +772,16 @@ impl Display {
             owner,
             ui,
             client_frame,
+            logic_frame,
             None,
             None,
             client_fx,
             projected_decals,
             client_random,
+            tracer_ray_input,
             None,
             None,
-            None,
+            smudge_manager,
         )
     }
 
@@ -790,6 +795,7 @@ impl Display {
         owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
         ui: Option<&crate::core::subsystems::InGameUISubsystem>,
         client_frame: u32,
+        logic_frame: u32,
         drawable_manager: &mut crate::drawable::DrawableManager,
         render_bridge: &mut crate::render_bridge::RenderBridge,
         client_fx: &crate::fx_list::FxClientState,
@@ -798,6 +804,7 @@ impl Display {
         tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
         particle_manager: Option<&mut crate::effects::particle_manager::ParticleSystemManager>,
         particle_ground_height: Option<&crate::effects::particle_renderer::ParticleGroundHeight<'_>>,
+        smudge_manager: &std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.draw_with_snow_state(
             Some(snow),
@@ -806,6 +813,7 @@ impl Display {
             owner,
             ui,
             client_frame,
+            logic_frame,
             Some(drawable_manager),
             Some(render_bridge),
             client_fx,
@@ -814,6 +822,7 @@ impl Display {
             tracer_ray_input,
             particle_manager,
             particle_ground_height,
+            smudge_manager,
         )
     }
 
@@ -825,6 +834,7 @@ impl Display {
         owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
         ui: Option<&crate::core::subsystems::InGameUISubsystem>,
         client_frame: u32,
+        logic_frame: u32,
         mut drawable_manager: Option<&mut crate::drawable::DrawableManager>,
         mut render_bridge: Option<&mut crate::render_bridge::RenderBridge>,
         client_fx: &crate::fx_list::FxClientState,
@@ -833,6 +843,7 @@ impl Display {
         tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
         mut particle_manager: Option<&mut crate::effects::particle_manager::ParticleSystemManager>,
         particle_ground_height: Option<&crate::effects::particle_renderer::ParticleGroundHeight<'_>>,
+        smudge_manager: &std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let empty_tracer_ray_input = crate::effects::particle_renderer::TracerRayFxRenderInput::empty();
         let tracer_ray_input = tracer_ray_input.unwrap_or(&empty_tracer_ray_input);
@@ -1145,10 +1156,9 @@ impl Display {
             // Preserve the old CPU phase ordering: only a live filter with a
             // prepared RTT advances the tactical filter, after scene/decal
             // rendering and before presentation/UI composition.
-            let frame = gamelogic::helpers::TheGameLogic::get_frame();
             let post = crate::display::view::with_tactical_view(|view| {
                 view.tick_filter_fade();
-                view.filter_post_render(frame)
+                view.filter_post_render(logic_frame)
             });
             self.shader_filter_resources.finish_render_to_texture(
                 self.graphics.device(),
@@ -1253,12 +1263,14 @@ impl DisplayInterface for Display {
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let logic_frame = gamelogic::helpers::TheGameLogic::get_frame();
         self.draw_with_snow_state(
-            None, fx, renderer, owner, ui, client_frame, None, None, client_fx, projected_decals,
+            None, fx, renderer, owner, ui, client_frame, logic_frame, None, None, client_fx, projected_decals,
             client_random,
             None,
             None,
             None,
+            &get_smudge_manager(),
         )
     }
 
@@ -1275,6 +1287,7 @@ impl DisplayInterface for Display {
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let logic_frame = gamelogic::helpers::TheGameLogic::get_frame();
         self.draw_with_snow_state(
             None,
             fx,
@@ -1282,6 +1295,7 @@ impl DisplayInterface for Display {
             owner,
             ui,
             client_frame,
+            logic_frame,
             Some(drawable_manager),
             Some(render_bridge),
             client_fx,
@@ -1290,6 +1304,7 @@ impl DisplayInterface for Display {
             None,
             None,
             None,
+            &get_smudge_manager(),
         )
     }
 

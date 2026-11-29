@@ -86,9 +86,17 @@ impl W3DParticleSystemBridge {
         // C++ fills smudges during the system loop, draws point groups, then
         // `W3DSmudgeManager::render`. Live `render_particles` does the same
         // SMUD*/SMUDGE `addSmudgeToSet` feed; draw the set afterwards.
-        renderer.render_particles(encoder, view, depth_view, &systems, uniforms, client_random);
+        renderer.render_particles_with_smudge_manager(
+            encoder,
+            view,
+            depth_view,
+            &systems,
+            uniforms,
+            client_random,
+            smudge_manager,
+        );
 
-        let smudges = collect_manager_smudge_render_items();
+        let smudges = collect_manager_smudge_render_items_on(smudge_manager);
         if !smudges.is_empty() {
             renderer.render_decals_with_ground_height(
                 encoder, view, depth_view, &smudges, uniforms, ground_height,

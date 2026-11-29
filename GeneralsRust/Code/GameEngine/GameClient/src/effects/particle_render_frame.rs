@@ -82,15 +82,17 @@ impl ParticleRenderFrame {
         frame
     }
 
-    /// Call at the existing DoParticles phase after culling. SMUD reset and
-    /// RNG consumption retain their original order relative to each system.
-    pub fn prepare(
+    /// Call at the existing DoParticles phase after culling, using the
+    /// receiving client's explicit smudge owner. SMUD reset and RNG
+    /// consumption retain their original order relative to each system.
+    pub fn prepare_with_smudge_manager(
         systems: &[&ParticleSystem],
         uniforms: &ParticleUniforms,
         client_random: &mut game_engine::common::random_value::RandomState,
+        smudge_manager: &Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
     ) -> Self {
         let preparation_started = std::time::Instant::now();
-        begin_particle_heat_smudge_frame();
+        begin_particle_heat_smudge_frame_on(smudge_manager);
         let mut frame = Self {
             preloaded_texture_assets: Arc::default(),
             uniforms: *uniforms,
@@ -101,11 +103,14 @@ impl ParticleRenderFrame {
             heat_smudges: Vec::new(),
         };
         for system in systems {
-            frame.collect_system_particles(system, uniforms.camera_position, &mut |lo, hi| {
-                client_random.next_real(lo, hi)
-            });
+            frame.collect_system_particles_with_smudge_manager(
+                system,
+                uniforms.camera_position,
+                &mut |lo, hi| client_random.next_real(lo, hi),
+                smudge_manager,
+            );
         }
-        frame.heat_smudges = get_smudge_manager()
+        frame.heat_smudges = smudge_manager
             .lock()
             .map(|manager| {
                 crate::effects::heat_haze::collect_heat_haze_smudges(
@@ -115,6 +120,20 @@ impl ParticleRenderFrame {
             .unwrap_or_default();
         frame.preparation_time = preparation_started.elapsed();
         frame
+    }
+
+    /// Ownerless harness compatibility for the original ambient manager.
+    pub fn prepare(
+        systems: &[&ParticleSystem],
+        uniforms: &ParticleUniforms,
+        client_random: &mut game_engine::common::random_value::RandomState,
+    ) -> Self {
+        Self::prepare_with_smudge_manager(
+            systems,
+            uniforms,
+            client_random,
+            &get_smudge_manager(),
+        )
     }
 
     pub fn heat_smudges(&self) -> &[crate::effects::heat_haze::HeatHazeSmudge] {
@@ -127,6 +146,21 @@ impl ParticleRenderFrame {
         camera_position: [f32; 3],
         random: &mut dyn FnMut(f32, f32) -> f32,
     ) {
+        self.collect_system_particles_with_smudge_manager(
+            system,
+            camera_position,
+            random,
+            &get_smudge_manager(),
+        );
+    }
+
+    fn collect_system_particles_with_smudge_manager(
+        &mut self,
+        system: &ParticleSystem,
+        camera_position: [f32; 3],
+        random: &mut dyn FnMut(f32, f32) -> f32,
+        smudge_manager: &Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
+    ) {
         let info = system.info();
         if matches!(
             info.particle_type,
@@ -138,7 +172,7 @@ impl ParticleRenderFrame {
         // into heat smudges and continue — never submit as sprites
         // (`W3DParticleSys.cpp:142-172`).
         if system_is_heat_smudge(system) {
-            let _ = feed_system_heat_smudges(system, random);
+            let _ = feed_system_heat_smudges_on(system, random, smudge_manager);
             return;
         }
         if info.shader_type == ParticleShaderType::Invalid {
