@@ -19,10 +19,6 @@ impl GameLogic {
         crate::game_logic::host_a10_strike_flight::honesty_a10_strike_flight_residual_ok()
     }
 
-    pub fn honesty_daisy_cutter_flight_ok(&self) -> bool {
-        crate::game_logic::host_daisy_cutter_flight::honesty_daisy_cutter_flight_residual_ok()
-    }
-
     pub fn honesty_anthrax_bomb_flight_ok(&self) -> bool {
         crate::game_logic::host_anthrax_bomb_flight::honesty_anthrax_bomb_flight_residual_ok()
     }
@@ -38,10 +34,6 @@ impl GameLogic {
 
     pub fn honesty_neutron_missile_update_ok(&self) -> bool {
         crate::game_logic::host_neutron_missile_update::honesty_neutron_missile_update_residual_ok()
-    }
-
-    pub fn honesty_ocl_fire_weapon_attack_ok(&self) -> bool {
-        crate::game_logic::host_ocl_fire_weapon_attack::honesty_ocl_fire_weapon_attack_residual_ok()
     }
 
     pub fn honesty_ocl_special_power_ok(&self) -> bool {

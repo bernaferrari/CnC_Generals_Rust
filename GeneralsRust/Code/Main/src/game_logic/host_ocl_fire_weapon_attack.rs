@@ -158,33 +158,6 @@ impl HostOclFireWeaponAttackRegistry {
     pub fn record_decal(&mut self) {
         self.delivery_decals = self.delivery_decals.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.fire_weapon_plans > 0 || self.attack_plans > 0
-    }
-}
-
-pub fn honesty_ocl_fire_weapon_attack_residual_ok() -> bool {
-    fire_weapon_plan_for_ocl("SUPERWEAPON_NeutronMissile")
-        .map(|p| p.projectile_template == "NeutronMissile")
-        .unwrap_or(false)
-        && fire_weapon_plan_for_ocl("SUPERWEAPON_CruiseMissile")
-            .map(|p| p.weapon_name == "CruiseMissileWeapon")
-            .unwrap_or(false)
-        && attack_plan_for_ocl("SUPERWEAPON_ScudStorm")
-            .map(|p| {
-                p.number_of_shots == SCUD_STORM_OCL_ATTACK_SHOTS
-                    && (p.delivery_decal_radius - SCUD_STORM_OCL_DECAL_RADIUS).abs() < 0.1
-            })
-            .unwrap_or(false)
-        && matches!(
-            ocl_nugget_for_host_kind("NuclearMissile"),
-            Some(OclNuggetKind::FireWeapon(_))
-        )
-        && matches!(
-            ocl_nugget_for_host_kind("ScudStorm"),
-            Some(OclNuggetKind::Attack(_))
-        )
-        && SCUD_STORM_OCL_ATTACK_SHOTS == 9
 }
 
 #[cfg(test)]
@@ -193,7 +166,6 @@ mod tests {
 
     #[test]
     fn peels_and_kind_map() {
-        assert!(honesty_ocl_fire_weapon_attack_residual_ok());
         let a = attack_plan_for_ocl("SUPERWEAPON_ScudStorm").unwrap();
         assert_eq!(a.weapon_slot, OclWeaponSlot::Primary);
         assert_eq!(

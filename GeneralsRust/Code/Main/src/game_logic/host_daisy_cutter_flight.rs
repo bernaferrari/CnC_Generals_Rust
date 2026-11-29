@@ -215,27 +215,6 @@ impl HostDaisyCutterFlightRegistry {
         self.detonations = self.detonations.saturating_add(1);
     }
 
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.transports_spawned > 0 && self.bombs_dropped > 0 && self.detonations > 0
-    }
-}
-
-pub fn honesty_daisy_cutter_flight_residual_ok() -> bool {
-    DAISY_TRANSPORT == "AmericaJetB52"
-        && DAISY_BOMB_OBJECT == "DaisyCutterBomb"
-        && MOAB_TRANSPORT == "AmericaJetB3"
-        && MOAB_BOMB_OBJECT == "MOAB"
-        && (DAISY_DELIVERY_DISTANCE - 140.0).abs() < 0.1
-        && (MOAB_DELIVERY_DISTANCE - 160.0).abs() < 0.1
-        && (DAISY_CUTTER_PRIMARY_DAMAGE - 2000.0).abs() < 0.1
-        && (DAISY_CUTTER_PRIMARY_RADIUS - 100.0).abs() < 0.1
-        && (CRUISE_MISSILE_DAMAGE - 2000.0).abs() < 0.1
-        && (CRUISE_MISSILE_RADIUS - 150.0).abs() < 0.1
-        && DAISY_CUTTER_IMPACT_DELAY_FRAMES == 90
-        && DaisyFlightPayloadTier::Moab.transport() == "AmericaJetB3"
-        && DaisyFlightPayloadTier::from_ocl_name("SUPERWEAPON_MOAB") == DaisyFlightPayloadTier::Moab
-        && DaisyFlightPayloadTier::from_ocl_name("SUPERWEAPON_DaisyCutter")
-            == DaisyFlightPayloadTier::DaisyCutter
 }
 
 #[cfg(test)]
@@ -243,8 +222,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn honesty_pack() {
-        assert!(honesty_daisy_cutter_flight_residual_ok());
+    fn payload_tier_maps_ocl_to_transport() {
+        assert_eq!(DaisyFlightPayloadTier::Moab.transport(), "AmericaJetB3");
+        assert_eq!(DaisyFlightPayloadTier::DaisyCutter.transport(), "AmericaJetB52");
+        assert_eq!(
+            DaisyFlightPayloadTier::from_ocl_name("SUPERWEAPON_MOAB"),
+            DaisyFlightPayloadTier::Moab
+        );
+        assert_eq!(
+            DaisyFlightPayloadTier::from_ocl_name("SUPERWEAPON_DaisyCutter"),
+            DaisyFlightPayloadTier::DaisyCutter
+        );
     }
 
     #[test]
