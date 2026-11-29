@@ -1,6 +1,7 @@
 //! Core snapshot trait, world snapshot, and shared utility types.
 
 use super::camera_continuation::CameraContinuationSnapshot;
+use super::lifecycle_footers::LifecycleFooterSnapshots;
 use super::lifecycle_records::LifecycleRecordSnapshots;
 use super::lifecycle_tail::LifecycleTail;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
@@ -65,8 +66,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// (`lifecycle`); Version60 lifted the CAMC camera continuation to a typed
 /// field. Version61 promotes the 53 independent prefix records to typed
 /// serde fields, so `lifecycle_tail` shrinks to footer-owned capsules.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 61;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 61;
+/// Version62 promotes the AIQF/AITQ footer continuation to typed serde.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 62;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 62;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -266,9 +268,10 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
-    /// Footer-owned lifecycle capsules. Schema 61 removes every independent
-    /// prefix record into `lifecycle_records`; this byte field now starts at
-    /// the AIQF/AITQ footer-owned continuation (or later footer bytes).
+    /// Footer-owned lifecycle capsules still awaiting typed promotion. Schema 61
+    /// removed every independent prefix record into `lifecycle_records`; schema 62
+    /// removes AIQF/AITQ into `lifecycle_footers`, so this byte field starts at
+    /// A10F or a later footer.
     #[serde(default)]
     pub lifecycle_tail: Vec<u8>,
 
@@ -401,6 +404,12 @@ pub struct WorldSnapshot {
     /// older positional bodies are rejected by their archive/world versions.
     #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
+
+    /// Schema-62 typed lifecycle footer continuations. AIQF/AITQ is the first
+    /// promoted footer; remaining footer capsules stay in `lifecycle_tail`
+    /// until their own module migrations land.
+    #[serde(default)]
+    pub lifecycle_footers: LifecycleFooterSnapshots,
 
     /// Exact original Garrison Team instance. The bincode world body predates
     /// this state; it is carried in the existing lifecycle-tail capsule and
@@ -729,6 +738,7 @@ impl Default for WorldSnapshot {
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
             lifecycle_records,
+            lifecycle_footers: LifecycleFooterSnapshots::default(),
             garrison_original_team_instances: Vec::new(),
             w3d_ghost_archive: None,
             particle_system_archive: None,

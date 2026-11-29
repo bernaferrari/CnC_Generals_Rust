@@ -107,6 +107,10 @@ impl SnapshotBuilder {
         // mutation, just like the other detached lifecycle candidates.
         super::super::player_team_chunks::validate_lifecycle_capsule(&snapshot.lifecycle_tail)?;
         super::super::weapon_set_persist::validate_typed_records(&snapshot.lifecycle_records)?;
+        super::super::lifecycle_footers::LifecycleFooterSnapshots::validate_migration(
+            &snapshot.lifecycle_tail,
+            &snapshot.lifecycle_footers,
+        )?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
             &snapshot.lifecycle_records,
@@ -194,10 +198,10 @@ impl SnapshotBuilder {
         super::super::player_upgrade_persist::stamp_completed_upgrades(&mut players, game_logic);
 
         // Capture the legacy module payloads once, then lift their tagged prefix
-        // records into typed serde fields. Footer-owned bytes remain in
+        // records into typed serde fields. Unpromoted footer-owned bytes remain in
         // lifecycle_tail; this conversion preserves exact capsule presence,
         // ordering-independent identity, versions, and validation failures.
-        let (lifecycle_records, lifecycle_tail) = {
+        let (lifecycle_records, lifecycle_tail, lifecycle_footers) = {
             let mut bytes = Vec::new();
             super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
             super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
@@ -293,7 +297,12 @@ impl SnapshotBuilder {
                     &bytes,
                 )?;
             bytes.drain(..prefix_len);
-            (records, bytes)
+            let mut footers = crate::save_load::snapshot::LifecycleFooterSnapshots::default();
+            crate::save_load::snapshot::LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(
+                &mut bytes,
+                &mut footers,
+            )?;
+            (records, bytes, footers)
         };
 
         // Create the world snapshot with actual game state
@@ -385,6 +394,7 @@ impl SnapshotBuilder {
             },
             dynamic_debris_generations: game_logic.current_dynamic_debris_generations(),
             lifecycle_records,
+            lifecycle_footers,
         };
         snapshot
             .pending_combat
@@ -471,6 +481,10 @@ impl SnapshotBuilder {
         }
         let records = super::super::lifecycle_records::LifecycleRecords::from_typed(
             &snapshot.lifecycle_records,
+        )?;
+        super::super::lifecycle_footers::LifecycleFooterSnapshots::validate_migration(
+            &snapshot.lifecycle_tail,
+            &snapshot.lifecycle_footers,
         )?;
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(&records, snapshot, game_logic)?;
@@ -1162,10 +1176,7 @@ impl SnapshotBuilder {
             lifecycle_tail,
             game_logic,
         )?;
-        super::super::ai_player_queue_persist::apply_from_lifecycle_tail(
-            lifecycle_tail,
-            game_logic,
-        )?;
+        super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::inferno_fire_persist::apply(&records, game_logic)?;
         super::super::firewall_persist::apply(&records, game_logic)?;
         super::super::neutron_slow_death_persist::apply(&records, game_logic)?;

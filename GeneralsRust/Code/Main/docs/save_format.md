@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 61 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 62 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -31,10 +31,13 @@ Rules:
   gates decode.
 - **Module capsules**: schema-61 typed prefix fields store each module's
   legacy body (`u32 version` plus its framed payload; SPCD keeps counted
-  tables) in `WorldSnapshot.lifecycle_records`. Footer capsules in
-  `WorldSnapshot.lifecycle_tail` remain `[payload][u32 version][u32 len][tag4]`.
-  Each capsule's version is owned by its module; readers reject unknown
-  versions before touching the payload.
+  tables) in `WorldSnapshot.lifecycle_records`. Schema-62 typed footer fields
+  apply the same principle to their owner capsules: the AIQF trailer version
+  and embedded AITQ body are explicit serde fields, while the AIQF/AITQ tags,
+  trailer lengths, and byte positions are no longer wire state. Footer
+  capsules not yet promoted remain `[payload][u32 version][u32 len][tag4]`
+  in `WorldSnapshot.lifecycle_tail`. Each capsule's version is owned by its
+  module; readers reject unknown versions before touching the payload.
 
 ## Determinism contract
 
@@ -83,7 +86,7 @@ bincode must consume the payload exactly.
 ## lifecycle_tail migration
 
 `WorldSnapshot.lifecycle_tail` is the last positional capsule container.
-Three former regions are already promoted to typed `WorldSnapshot` fields:
+Four former regions are already promoted to typed `WorldSnapshot` fields:
 
 - `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
   entity envelopes, contain/producer links, spawn rosters.
@@ -97,30 +100,40 @@ Three former regions are already promoted to typed `WorldSnapshot` fields:
   are no longer wire state. `AITQ` is not one of these fields because it is
   the payload of the footer-owned `AIQF` continuation. `DZRP` is not one
   either: the v60 indexer tolerated that tag, but no writer ever emitted it.
+- `WorldSnapshot.lifecycle_footers: LifecycleFooterSnapshots` (v62) — the
+  footer-owned AIQF/AITQ AI queue continuation. The typed field owns the AIQF
+  frame version and embedded AITQ record body; the AIQF/AITQ tags, trailer
+  lengths, and byte position are no longer wire state.
 
-**v61 compatibility boundary:** appending `lifecycle_records` changes the
+**v61/v62 compatibility boundary:** appending `lifecycle_records` changed the
 positional `WorldSnapshot` body length, so v60 (and older) world bodies are
-not silently reinterpreted. `validate_direct_world_snapshot_version` accepts
-exactly world schema 61 and rejects v60 with `VersionMismatch` before body
-decode. The archive schema remains 6 because `SaveArchive`'s own field set is
-unchanged; archive decode validates the direct world version before using the
-body. For in-memory/tooling values that bypass archive framing, decode
-validation recognizes a `lifecycle_tail` beginning with `CPRJ`, lifts the
-legacy tag index once into `lifecycle_records`, and drains exactly the parsed
-prefix, preserving footer bytes. This is a migration aid, not dual wire
-compatibility: v61 writers never emit tagged prefix records in
+not silently reinterpreted. Schema 62 appends `lifecycle_footers` for the
+typed AIQF/AITQ continuation and is likewise a deliberate break:
+`validate_direct_world_snapshot_version` accepts exactly world schema 62 and
+rejects v61 and older with `VersionMismatch` before body decode. The archive
+schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
+decode validates the direct world version before using the body. For
+in-memory/tooling values that bypass archive framing, decode validation
+recognizes a `lifecycle_tail` beginning with `CPRJ`, lifts the legacy tag
+index once into `lifecycle_records`, and drains exactly the parsed prefix,
+preserving footer bytes. It also recognizes a legacy AIQF footer, validates
+its embedded AITQ length, strips the redundant AIQF/AITQ tags, lifts the
+frame version plus AITQ record body into `lifecycle_footers.ai_player_queue`,
+and drains exactly that frame. Either migration rejects duplicate legacy plus
+typed state. These are migration aids, not dual wire compatibility: v62
+writers never emit tagged prefix records or an AIQF footer in
 `lifecycle_tail`.
 
 The remaining blob layout, in write order:
 
 ```text
 [NMLF?]  (legacy/test only)
-[AIQF wrapping AITQ][A10F][BDRL][GOTS][ACAD][CPAT][CPAD][SLSR]  (footers)
+[A10F][BDRF][GOTS][APRO][CPAT][CPAD][SLSR]  (footers)
 [PTSC]   (players/team chunks, hex-encoded)
 [SINI]   (initial skirmish admission, hex-encoded)
 ```
 
-Footer frames are `payload + u32 ver + u32 len + MAGIC` (SINI/PTSC use a
+Remaining footer frames are `payload + u32 ver + u32 len + MAGIC` (SINI/PTSC use a
 versionless `u32 len + MAGIC` trailer). They are indexed once by
 `LifecycleFooters::parse`, which peels the canonical tag sequence back from
 EOF applying each owner's validation rules, then walks the region
@@ -128,9 +141,12 @@ back-to-front labeling every frame by tag; every footer reader looks its tag up 
 index (the `suffix_start` delegation onion is gone — no module re-peels to
 position another). Schema-61 prefix records are indexed once by
 `LifecycleRecords::from_typed` without materializing positional bytes. The
-legacy byte indexer remains only for v60 migration tests and byte-level
-compatibility helpers. Restore still prepares/applies module state in the
-same order as before; only record identity and storage are typed.
+schema-62 AI queue footer is read from `lifecycle_footers.ai_player_queue`;
+its embedded AITQ body remains module-owned legacy bytes, but neither the
+AIQF nor AITQ tag is scanned or positionally significant. The legacy byte
+indexer remains only for v60/v61 migration tests and byte-level compatibility
+helpers. Restore still prepares/applies module state in the same order as
+before; only record/footer identity and storage are typed.
 Migration target:
 promote each footer region to typed serde fields module by module where
 behavior is proven, until `lifecycle_tail` is empty and the field is deleted.
