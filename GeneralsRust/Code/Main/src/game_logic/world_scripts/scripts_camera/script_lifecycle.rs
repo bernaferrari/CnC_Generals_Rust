@@ -2,6 +2,119 @@
 use super::*;
 use generals_sim::scripting::lifecycle_actions::LifecycleAction;
 
+struct LifecycleNeutralTransfer {
+    player: Option<u32>,
+    default_name: String,
+    destination: std::sync::Arc<std::sync::RwLock<gamelogic::team::Team>>,
+    destination_id: u32,
+}
+
+struct OwnedTeamLifecycleHost<'w, 's, 'e> {
+    world: &'w mut GameLogic,
+    team_id: u32,
+    team_name: String,
+    beacon: Option<String>,
+    neutral: Option<LifecycleNeutralTransfer>,
+    interpreter: Option<crate::game_logic::ScriptExecution<'s>>,
+    effects: &'w mut crate::game_logic::ScriptPresentationEffects<'e>,
+}
+
+impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<'_, '_, '_> {
+    fn roster_members(&mut self) -> Vec<u32> {
+        let factory = self
+            .world
+            .team_factory
+            .lock()
+            .expect("owned lifecycle roster");
+        let Some(team) = factory.find_team_by_id(self.team_id) else {
+            return Vec::new();
+        };
+        team.read()
+            .expect("owned lifecycle roster read")
+            .get_members()
+            .to_vec()
+    }
+
+    fn member_facts(
+        &mut self,
+        object_id: u32,
+    ) -> Option<generals_sim::team_lifecycle::TeamLifecycleMemberFacts> {
+        let object = self.world.host_object(ObjectId(object_id))?;
+        Some(generals_sim::team_lifecycle::TeamLifecycleMemberFacts {
+            destroyed: object.status.destroyed,
+            effectively_dead: object.status.effectively_dead,
+            occupied: !object.contained_units().is_empty(),
+            beacon: self
+                .beacon
+                .as_ref()
+                .is_some_and(|name| object.template_name == *name),
+            tech_building: object.is_kind_of(KindOf::TechBuilding),
+            same_team: object.team_instance_name == self.team_name,
+        })
+    }
+
+    fn evacuate_container(&mut self, object_id: u32) -> generals_sim::GameLogicResult<()> {
+        self.world.evacuate_container_now_with_effects(
+            ObjectId(object_id),
+            false,
+            self.effects,
+        )?;
+        Ok(())
+    }
+
+    fn destroy_object(&mut self, object_id: u32) -> generals_sim::GameLogicResult<()> {
+        self.world
+            .destroy_object_with_effects(ObjectId(object_id), self.effects)
+    }
+
+    fn transfer_to_neutral(&mut self, object_id: u32) -> generals_sim::GameLogicResult<()> {
+        let Some(neutral) = &self.neutral else {
+            return Ok(());
+        };
+        let source = self
+            .world
+            .team_factory
+            .lock()
+            .expect("owned lifecycle transfer source")
+            .find_team_by_id(self.team_id);
+        if let Some((object, ownership_events, partition)) = self
+            .world
+            .host_object_ownership_partition_mut(ObjectId(object_id))
+        {
+            object.set_team_and_owner_with_partition_owner(
+                Team::Neutral,
+                neutral.player,
+                ownership_events,
+                partition,
+            );
+            object.team_instance_name = neutral.default_name.clone();
+            object.team_instance_id = Some(neutral.destination_id);
+        }
+        if let Some(source) = source {
+            source
+                .write()
+                .expect("owned lifecycle transfer source roster")
+                .remove_member(object_id);
+        }
+        neutral
+            .destination
+            .write()
+            .expect("neutral lifecycle destination roster")
+            .add_member(object_id);
+        Ok(())
+    }
+
+    fn kill_object(&mut self, object_id: u32) -> generals_sim::GameLogicResult<()> {
+        self.world.host_script_damage_with_interpreter_with_effects(
+            ObjectId(object_id),
+            0.0,
+            true,
+            self.interpreter,
+            self.effects,
+        )
+    }
+}
+
 impl GameLogic {
     pub(super) fn apply_owned_script_lifecycle_with_effects(
         &mut self,
@@ -118,7 +231,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some((team_id, initial)) = self.resolve_owned_script_team(raw, calling, condition)?
+        let Some((team_id, _initial)) = self.resolve_owned_script_team(raw, calling, condition)?
         else {
             return Ok(());
         };
@@ -136,32 +249,6 @@ impl GameLogic {
         let default = controller
             .and_then(|id| self.players.get(&id))
             .is_some_and(|p| self.default_host_team_instance_name(Some(p.id), p.team) == name);
-        if delete.is_none() || default {
-            let containers: Vec<_> = initial
-                .into_iter()
-                .map(ObjectId)
-                .filter(|id| {
-                    self.host_object(*id).is_some_and(|o| {
-                        (delete.is_some() || (!o.status.destroyed && !o.status.effectively_dead))
-                            && !o.contained_units().is_empty()
-                    })
-                })
-                .collect();
-            for id in containers {
-                self.evacuate_container_now_with_effects(id, false, effects)?;
-            }
-        }
-        let members = {
-            let factory = self
-                .team_factory
-                .lock()
-                .expect("fresh owned lifecycle roster");
-            let Some(team) = factory.find_team_by_id(team_id) else {
-                return Ok(());
-            };
-            let members = team.read().expect("fresh roster").get_members().to_vec();
-            members
-        };
         let beacon = controller
             .and_then(|id| self.resolved_player_template(id))
             .map(|p| p.get_beacon_template().to_string());
@@ -170,85 +257,41 @@ impl GameLogic {
             .values()
             .find(|p| p.team == Team::Neutral && !p.is_observer)
             .map(|p| p.id);
-        // This owned ID list is frozen after evacuation; callback mutations are
-        // observed again before applying each original operation.
-        for member in members {
-            let id = ObjectId(member);
-            let Some(object) = self.host_object(id) else {
-                continue;
-            };
-            if let Some(ignore_dead) = delete {
-                if ignore_dead && object.status.effectively_dead {
-                    continue;
-                }
-                self.destroy_object_with_effects(id, effects)?;
-                continue;
-            }
-            if object.status.destroyed
-                || (object.status.effectively_dead
-                    && !beacon
-                        .as_ref()
-                        .is_some_and(|name| object.template_name == *name))
-            {
-                continue;
-            }
-            if object.team_instance_name != name {
-                continue;
-            }
-            if object.is_kind_of(KindOf::TechBuilding) {
-                let default_name = self.default_host_team_instance_name(neutral, Team::Neutral);
-                let destination = {
-                    let mut factory = self
-                        .team_factory
-                        .lock()
-                        .expect("neutral lifecycle destination");
-                    factory.find_team(&default_name)
-                };
-                let Some(destination) = destination else {
-                    continue;
-                };
-                let source = self
+        let neutral_transfer = neutral.and_then(|player| {
+            let default_name = self.default_host_team_instance_name(Some(player), Team::Neutral);
+            let destination = {
+                let mut factory = self
                     .team_factory
                     .lock()
-                    .expect("owned source")
-                    .find_team_by_id(team_id);
-                // C++ Object::setTeam retargets m_team (Object.cpp:806).
-                let destination_id = destination
-                    .read()
-                    .expect("neutral transfer roster")
-                    .get_id();
-                if let Some((object, ownership_events, partition)) =
-                    self.host_object_ownership_partition_mut(id)
-                {
-                    object.set_team_and_owner_with_partition_owner(
-                        Team::Neutral,
-                        neutral,
-                        ownership_events,
-                        partition,
-                    );
-                    object.team_instance_name = default_name;
-                    object.team_instance_id = Some(destination_id);
-                }
-                if let Some(source) = source {
-                    source
-                        .write()
-                        .expect("owned transfer source")
-                        .remove_member(member);
-                }
-                destination
-                    .write()
-                    .expect("neutral transfer roster")
-                    .add_member(member);
-            } else {
-                self.host_script_damage_with_interpreter_with_effects(
-                    id,
-                    0.0,
-                    true,
-                    interpreter,
-                    effects,
-                )?;
-            }
-        }
-        Ok(())
+                    .expect("neutral lifecycle destination");
+                factory.find_team(&default_name)
+            }?;
+            let destination_id = destination
+                .read()
+                .expect("neutral lifecycle destination identity")
+                .get_id();
+            Some(LifecycleNeutralTransfer {
+                player: Some(player),
+                default_name,
+                destination,
+                destination_id,
+            })
+        });
+        let mode = match delete {
+            Some(ignore_dead) => generals_sim::team_lifecycle::TeamLifecycleMode::Delete {
+                ignore_dead,
+            },
+            None => generals_sim::team_lifecycle::TeamLifecycleMode::Kill,
+        };
+        let mut host = OwnedTeamLifecycleHost {
+            world: self,
+            team_id,
+            team_name: name,
+            beacon,
+            neutral: neutral_transfer,
+            interpreter,
+            effects,
+        };
+        generals_sim::team_lifecycle::execute_team_lifecycle(mode, default, &mut host)
     }
 }

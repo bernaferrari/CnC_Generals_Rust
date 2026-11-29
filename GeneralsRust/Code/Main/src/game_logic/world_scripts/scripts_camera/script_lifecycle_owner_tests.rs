@@ -275,6 +275,26 @@ fn team_delete_living_uses_effectively_dead_state_instead_of_health() {
 }
 
 #[test]
+fn team_kill_uses_the_receiving_roster_and_isolates_same_id_peer() {
+    let (mut owner, id, target) = world();
+    let (mut peer, peer_id, peer_target) = world();
+    assert_eq!((id, target), (peer_id, peer_target));
+    roster(&mut owner, "OwnedKillLifecycle", &[id, target]);
+    roster(&mut peer, "OwnedKillLifecycle", &[peer_id, peer_target]);
+    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    execute(
+        &mut owner,
+        &engine,
+        ScriptActionType::TeamKill,
+        "OwnedKillLifecycle",
+    );
+    assert!(owner.host_object(id).unwrap().status.effectively_dead);
+    assert!(owner.host_object(target).unwrap().status.effectively_dead);
+    assert!(peer.host_object(peer_id).unwrap().is_alive());
+    assert!(peer.host_object(peer_target).unwrap().is_alive());
+}
+
+#[test]
 fn refresh_radar_script_action_targets_only_the_receiving_world() {
     let (mut owner, _, _) = world();
     let (mut peer, _, _) = world();
