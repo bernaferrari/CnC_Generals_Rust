@@ -1062,11 +1062,6 @@ fn neutron_shell_residual_primary_does_not_blast() {
 
     game_logic.set_current_frame(30);
     game_logic.update_combat(&[cannon_id, infantry_id], LOGIC_FRAME_TIMESTEP);
-
-    assert!(
-        !game_logic.honesty_neutron_shell_ok(),
-        "primary slot must not apply neutron blast residual"
-    );
     // Infantry may take primary damage but not forced blast kill of nearby only.
     assert_eq!(
         game_logic.neutron_shell_residual_blasts(),

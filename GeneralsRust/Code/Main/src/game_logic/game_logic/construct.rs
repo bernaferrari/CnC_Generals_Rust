@@ -419,9 +419,6 @@ impl GameLogic {
             rocket_buggy_scatter_applied: 0,
             scud_launcher_scatter_applied: 0,
             scud_launcher_scatter_misses: 0,
-            neutron_shells_spawned: 0,
-            neutron_shell_scatter_applied: 0,
-            neutron_shell_scatter_misses: 0,
             rpg_trooper_missiles_spawned: 0,
             rpg_trooper_scatter_applied: 0,
             rpg_trooper_scatter_misses: 0,
@@ -1299,9 +1296,6 @@ impl GameLogic {
         self.rocket_buggy_scatter_applied = 0;
         self.scud_launcher_scatter_applied = 0;
         self.scud_launcher_scatter_misses = 0;
-        self.neutron_shells_spawned = 0;
-        self.neutron_shell_scatter_applied = 0;
-        self.neutron_shell_scatter_misses = 0;
         self.rpg_trooper_missiles_spawned = 0;
         self.rpg_trooper_scatter_applied = 0;
         self.rpg_trooper_scatter_misses = 0;

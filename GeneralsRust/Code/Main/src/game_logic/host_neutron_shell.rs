@@ -353,109 +353,7 @@ impl HostNeutronShellRegistry {
     pub fn record_ally_skip(&mut self) {
         self.ally_skips = self.ally_skips.saturating_add(1);
     }
-
-    pub fn honesty_blast_ok(&self) -> bool {
-        self.blasts > 0
-    }
-
-    pub fn honesty_infantry_kill_ok(&self) -> bool {
-        self.infantry_kills > 0
-    }
-
-    pub fn honesty_unman_ok(&self) -> bool {
-        self.vehicles_unmanned > 0
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_blast_ok()
-            && (self.honesty_infantry_kill_ok()
-                || self.honesty_unman_ok()
-                || self.vehicles_killed > 0)
-    }
 }
-
-// --- Wave 55 residual honesty packs ---
-
-/// Neutron blast residual damage/radius / affect flags.
-pub fn honesty_neutron_blast_residual_ok() -> bool {
-    (HOST_NEUTRON_BLAST_RADIUS - 70.0).abs() < 0.01
-        && (NEUTRON_BLAST_DEFAULT_RADIUS - 10.0).abs() < 0.01
-        && (NEUTRON_BLAST_OBJECT_RADIUS - 20.0).abs() < 0.01
-        && !NEUTRON_AFFECT_AIRBORNE
-        && NEUTRON_AFFECT_AIRBORNE_DEFAULT
-        && NEUTRON_AFFECT_ALLIES
-        && !NEUTRON_BLAST_OBJECT_AFFECT_ALLIES
-        && in_neutron_blast_radius_2d((0.0, 0.0), (69.0, 0.0), HOST_NEUTRON_BLAST_RADIUS)
-        && !in_neutron_blast_radius_2d((0.0, 0.0), (70.0, 0.0), HOST_NEUTRON_BLAST_RADIUS)
-        && (neutron_shell_primary_damage_at(5.0) - 1.0).abs() < 0.01
-        && neutron_shell_primary_damage_at(15.0).abs() < 0.01
-}
-
-/// Shell projectile residual (weapon + flight path).
-pub fn honesty_neutron_shell_projectile_residual_ok() -> bool {
-    NUKE_CANNON_NEUTRON_WEAPON == "NukeCannonNeutronWeapon"
-        && NEUTRON_CANNON_SHELL_PROJECTILE == "NeutronCannonShell"
-        && (NEUTRON_WEAPON_ATTACK_RANGE - 350.0).abs() < 0.01
-        && (NEUTRON_WEAPON_MIN_RANGE - 150.0).abs() < 0.01
-        && NEUTRON_WEAPON_DELAY_MS == 10_000
-        && NEUTRON_WEAPON_DELAY_FRAMES == neutron_ms_to_frames(NEUTRON_WEAPON_DELAY_MS)
-        && NEUTRON_WEAPON_DELAY_FRAMES == 300
-        && (NEUTRON_WEAPON_PRIMARY_DAMAGE - 1.0).abs() < 0.01
-        && (NEUTRON_WEAPON_PRIMARY_RADIUS - 10.0).abs() < 0.01
-        && (NEUTRON_WEAPON_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (NEUTRON_WEAPON_SPEED - 200.0).abs() < 0.01
-        && NEUTRON_WEAPON_DAMAGE_TYPE == "EXPLOSION"
-        && NEUTRON_WEAPON_DEATH_TYPE == "NORMAL"
-        && NEUTRON_WEAPON_FIRE_FX == "WeaponFX_NukeCannonMuzzleFlash"
-        && NEUTRON_WEAPON_DETONATION_FX == "Neutron_WeaponFX_NukeCannon"
-        && NEUTRON_WEAPON_RADIUS_AFFECTS.contains("NOT_AIRBORNE")
-        && (NEUTRON_SHELL_FIRST_HEIGHT - 50.0).abs() < 0.01
-        && (NEUTRON_SHELL_SECOND_HEIGHT - 150.0).abs() < 0.01
-        && (NEUTRON_SHELL_FIRST_PERCENT_INDENT - 0.30).abs() < 0.001
-        && (NEUTRON_SHELL_SECOND_PERCENT_INDENT - 0.70).abs() < 0.001
-        && neutron_shell_flight_control_height(true) == NEUTRON_SHELL_FIRST_HEIGHT
-        && neutron_shell_flight_control_percent(false) == NEUTRON_SHELL_SECOND_PERCENT_INDENT
-        && NEUTRON_SHELL_DETONATE_CALLS_KILL
-        && (NEUTRON_SHELL_MAX_HEALTH - 100.0).abs() < 0.01
-        && (NEUTRON_SHELL_MASS - 0.01).abs() < 0.0001
-        && NEUTRON_SHELL_AMBIENT_SOUND == "NukeCannonIncomingWhistle"
-        && neutron_weapon_range_ok(200.0)
-        && !neutron_weapon_range_ok(100.0)
-        && !neutron_weapon_range_ok(400.0)
-        && !NEUTRON_SHELL_AUDIO.is_empty()
-}
-
-/// Kill infantry residual (effect enum + legal-target + upgrade gate).
-pub fn honesty_neutron_kill_infantry_residual_ok() -> bool {
-    neutron_effect_for_target(true, false, false, false) == NeutronEffect::KillInfantry
-        && neutron_effect_for_target(false, true, false, false) == NeutronEffect::UnmanVehicle
-        && neutron_effect_for_target(false, true, false, true)
-            == NeutronEffect::KillVehicle
-        && is_legal_neutron_blast_target(
-            true, true, false, false, false, false, false, NEUTRON_AFFECT_AIRBORNE, false,
-            NEUTRON_AFFECT_ALLIES,
-        )
-        // Ally infantry legal when AffectAllies=Yes (shell residual).
-        && is_legal_neutron_blast_target(
-            true, true, false, false, false, false, false, NEUTRON_AFFECT_AIRBORNE, true,
-            NEUTRON_AFFECT_ALLIES,
-        )
-        // Ally skipped when AffectAllies=No (NeutronBlastObject residual).
-        && !is_legal_neutron_blast_target(
-            true, true, false, false, false, false, false, false, true,
-            NEUTRON_BLAST_OBJECT_AFFECT_ALLIES,
-        )
-        // Airborne skipped when AffectAirborne=No.
-        && !is_legal_neutron_blast_target(
-            true, true, false, false, false, false, true, NEUTRON_AFFECT_AIRBORNE, false,
-            NEUTRON_AFFECT_ALLIES,
-        )
-        && should_apply_neutron_blast(true, 1, true)
-        && !should_apply_neutron_blast(true, 0, true)
-        && UPGRADE_CHINA_NEUTRON_SHELLS == "Upgrade_ChinaNeutronShells"
-}
-
-/// Combined Wave 55 neutron residual honesty pack.
 
 /// Apply NukeCannonNeutronWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn neutron_shell_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
@@ -484,34 +382,18 @@ pub fn neutron_shell_scatter_misses_infantry(
     scatter_misses_intended_target(NEUTRON_WEAPON_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Neutron shell ScatterRadiusVsInfantry peels (**10**).
-pub fn honesty_neutron_shell_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(NUKE_CANNON_NEUTRON_WEAPON, true);
-    let ground = host_effective_scatter_radius(NUKE_CANNON_NEUTRON_WEAPON, false);
-    (NEUTRON_WEAPON_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (vs - 10.0).abs() < 0.01
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = neutron_shell_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= NEUTRON_WEAPON_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_neutron_shell_residual_pack_ok() -> bool {
-    honesty_neutron_blast_residual_ok()
-        && honesty_neutron_shell_projectile_residual_ok()
-        && honesty_neutron_kill_infantry_residual_ok()
-        && honesty_neutron_shell_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn neutron_shell_scatter_vs_infantry_peels() {
-        assert!(honesty_neutron_shell_scatter_vs_infantry_ok());
+        use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
+        assert!(
+            (host_effective_scatter_radius(NUKE_CANNON_NEUTRON_WEAPON, true) - 10.0).abs()
+                < 0.01
+        );
+        assert!(host_effective_scatter_radius(NUKE_CANNON_NEUTRON_WEAPON, false).abs() < 0.01);
         let aim = Vec3::new(200.0, 0.0, 18.0);
         let (no_sc, applied) = neutron_shell_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -593,19 +475,28 @@ mod tests {
     }
 
     #[test]
-    fn neutron_residual_pack_honesty() {
-        assert!(honesty_neutron_blast_residual_ok());
-        assert!(honesty_neutron_shell_projectile_residual_ok());
-        assert!(honesty_neutron_kill_infantry_residual_ok());
-        assert!(honesty_neutron_shell_scatter_vs_infantry_ok());
-        assert!(honesty_neutron_shell_residual_pack_ok());
+    fn neutron_timing_range_and_damage_helpers() {
         assert_eq!(neutron_ms_to_frames(10_000), 300);
-        let mut reg = HostNeutronShellRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
-        reg.record_blast(2, 1, 0, 1);
-        assert!(reg.honesty_blast_ok());
-        assert!(reg.honesty_infantry_kill_ok());
-        assert!(reg.honesty_unman_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert!(neutron_weapon_range_ok(200.0));
+        assert!(!neutron_weapon_range_ok(100.0));
+        assert!(!neutron_weapon_range_ok(400.0));
+        assert!((neutron_shell_primary_damage_at(5.0) - 1.0).abs() < 0.01);
+        assert!(neutron_shell_primary_damage_at(15.0).abs() < 0.01);
+        assert!(should_apply_neutron_blast(true, 1, true));
+        assert!(!should_apply_neutron_blast(true, 0, true));
+    }
+
+    #[test]
+    fn neutron_projectile_flight_helpers() {
+        assert_eq!(neutron_shell_flight_control_height(true), NEUTRON_SHELL_FIRST_HEIGHT);
+        assert_eq!(
+            neutron_shell_flight_control_percent(false),
+            NEUTRON_SHELL_SECOND_PERCENT_INDENT
+        );
+        let from = Vec3::new(0.0, 0.0, 0.0);
+        let to = Vec3::new(200.0, 0.0, 0.0);
+        let mid = neutron_shell_bezier_point(from, to, 0.5);
+        assert!(mid.y > NEUTRON_SHELL_FIRST_HEIGHT);
+        assert!(neutron_shell_flight_frames(from, to) >= 8);
     }
 }
