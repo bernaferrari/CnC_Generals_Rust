@@ -24,6 +24,7 @@ pub mod frame;
 pub mod kind_of;
 pub mod object;
 pub mod object_creation_list;
+pub mod object_death;
 pub mod pathfinding;
 pub mod player_init;
 pub mod player_rank;

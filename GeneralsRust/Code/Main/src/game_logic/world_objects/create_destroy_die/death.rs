@@ -453,16 +453,12 @@ impl GameLogic {
                 }
             }
         }
-        if result.is_ok()
-            && dying_generation.is_some_and(|birth| {
-                self.spawn_identity_matches(id, birth, dying_epoch)
-                    && self.objects.get(&id).is_some_and(|object| object.status.on_die_started)
-            })
-        {
+        if result.is_ok() && dying_generation.is_some() {
             result = self.notify_owned_team_of_object_death_with_effects(
                 id,
                 topple_interpreter,
                 presentation_effects,
+                dying_generation.map(|birth| (birth, dying_epoch)),
             );
         }
         self.object_lifecycle_callback_depth -= 1;

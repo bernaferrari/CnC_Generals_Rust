@@ -379,7 +379,7 @@ fn native_death_notification_never_creates_or_retargets_a_same_name_team() {
     world.host_object_mut(unit).unwrap().team_instance_name = "MissingResident".into();
     world.host_object_mut(unit).unwrap().team_instance_id = None;
     world
-        .notify_owned_team_of_object_death_with_effects(unit, None, &mut Default::default())
+        .notify_owned_team_of_object_death_with_effects(unit, None, &mut Default::default(), None)
         .unwrap();
     assert!(
         world
@@ -408,7 +408,7 @@ fn native_death_notification_never_creates_or_retargets_a_same_name_team() {
     let identity = first.read().unwrap().get_id();
     world.host_object_mut(unit).unwrap().team_instance_id = Some(identity);
     world
-        .notify_owned_team_of_object_death_with_effects(unit, None, &mut Default::default())
+        .notify_owned_team_of_object_death_with_effects(unit, None, &mut Default::default(), None)
         .unwrap();
     assert!(
         first.read().unwrap().has_member(unit.0),

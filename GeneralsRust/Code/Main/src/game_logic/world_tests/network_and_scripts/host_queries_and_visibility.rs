@@ -687,6 +687,7 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
             id,
             Some(logic.script_execution_for(&interpreter)),
             &mut Default::default(),
+            None,
         )
         .unwrap();
     {
