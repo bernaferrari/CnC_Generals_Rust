@@ -2,11 +2,13 @@
 //!
 //! Schema 61 stores every prefix record as a named serde field. Schema 68
 //! stores each field as an explicit module version plus typed payload-framing
-//! state instead of the former uniform opaque byte body. Tags, positional
+//! state instead of the former uniform opaque byte body. Schema 69 begins
+//! semantic payload promotion with BDKD Body-kind rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
 
+use super::body_kind_persist::BodyKindRecordSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -20,10 +22,13 @@ use std::ops::Range;
 /// regular legacy capsule shape; `CountedTables` is the SPCD owner's counted
 /// table shape. Both remain opaque pending per-module semantic promotion, but
 /// they are validated as the correct per-record representation before restore.
+/// Schema-69 `BodyKinds` is the first fully decoded payload family: object IDs
+/// and module classes are typed rows rather than bincode-opaque bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
     CountedTables(Vec<u8>),
+    BodyKinds(Vec<BodyKindRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -49,17 +54,28 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    pub(super) fn payload_bytes(&self) -> &[u8] {
-        match &self.payload {
-            LifecycleRecordPayload::LengthPrefixed(payload)
-            | LifecycleRecordPayload::CountedTables(payload) => payload,
+    pub fn body_kinds(version: u32, payload: Vec<BodyKindRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::BodyKinds(payload),
         }
     }
 
-    pub(super) fn payload_bytes_mut(&mut self) -> &mut Vec<u8> {
+    /// Borrow the byte payload of a still-opaque representation. Promoted
+    /// semantic variants intentionally have no byte view in typed state.
+    pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
+        match &self.payload {
+            LifecycleRecordPayload::LengthPrefixed(payload)
+            | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
+            LifecycleRecordPayload::BodyKinds(_) => None,
+        }
+    }
+
+    pub(super) fn opaque_payload_bytes_mut(&mut self) -> Option<&mut Vec<u8>> {
         match &mut self.payload {
             LifecycleRecordPayload::LengthPrefixed(payload)
-            | LifecycleRecordPayload::CountedTables(payload) => payload,
+            | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
+            LifecycleRecordPayload::BodyKinds(_) => None,
         }
     }
 
@@ -82,6 +98,14 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::CountedTables(payload) => {
                 body.extend_from_slice(payload);
+            }
+            LifecycleRecordPayload::BodyKinds(records) => {
+                let payload = super::body_kind_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted("lifecycle record payload exceeds legacy u32 framing".into())
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
             }
         }
         Ok(body)
@@ -451,6 +475,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         record.payload().to_vec(),
                     )
+                } else if **tag == *b"BDKD" {
+                    LifecycleRecordSnapshot::body_kinds(
+                        record.version(),
+                        super::body_kind_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -528,7 +557,14 @@ impl LifecycleRecordSnapshots {
                 bytes.extend_from_slice(tag);
                 bytes.extend_from_slice(&record.legacy_body()?);
                 if tag == b"OXFR" && record.version >= 9 {
-                    let len = u32::try_from(record.payload_bytes().len()).map_err(|_| {
+                    let payload_len = match &record.payload {
+                        LifecycleRecordPayload::LengthPrefixed(payload)
+                        | LifecycleRecordPayload::CountedTables(payload) => payload.len(),
+                        LifecycleRecordPayload::BodyKinds(_) => {
+                            return Err(corrupted(*tag, "promoted Body-kind payload on OXFR"));
+                        }
+                    };
+                    let len = u32::try_from(payload_len).map_err(|_| {
                         corrupted(*tag, "payload exceeds legacy u32 framing")
                     })?;
                     bytes.extend_from_slice(&len.to_le_bytes());
@@ -552,11 +588,18 @@ const TYPED_RECORD_TAGS: &[&[u8; 4]] = &[
     b"SCKP", b"GFPT", b"SDEN",
 ];
 
+pub(super) fn starts_with_typed_record_tag(bytes: &[u8]) -> bool {
+    bytes
+        .get(..4)
+        .is_some_and(|tag| TYPED_RECORD_TAGS.iter().any(|typed| typed.as_slice() == tag))
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct LifecycleRecord<'a> {
     tag: [u8; 4],
     version: u32,
     payload: &'a [u8],
+    typed_payload: Option<&'a LifecycleRecordPayload>,
     positional_start: usize,
     positional_end: usize,
     has_position: bool,
@@ -572,6 +615,7 @@ impl<'a> LifecycleRecord<'a> {
             tag,
             version,
             payload: &bytes[payload_offset..],
+            typed_payload: None,
             positional_start: offset,
             positional_end: offset + bytes.len() + footer_len,
             has_position: true,
@@ -582,7 +626,8 @@ impl<'a> LifecycleRecord<'a> {
         Self {
             tag,
             version: snapshot.version,
-            payload: snapshot.payload_bytes(),
+            payload: snapshot.opaque_payload_bytes().unwrap_or(&[]),
+            typed_payload: Some(&snapshot.payload),
             positional_start: 0,
             positional_end: 0,
             has_position: false,
@@ -606,6 +651,12 @@ impl<'a> LifecycleRecord<'a> {
     /// length removed; for SPCD it is the counted-table byte stream.
     pub(super) fn payload(self) -> &'a [u8] {
         self.payload
+    }
+
+    /// Typed serde representation when this record came from schema-61+
+    /// fields. Legacy positional input has no typed representation.
+    pub(super) fn typed_payload(self) -> Option<&'a LifecycleRecordPayload> {
+        self.typed_payload
     }
 
     pub(super) fn decode<T: DeserializeOwned>(self, version: u32) -> SaveLoadResult<T> {
@@ -712,6 +763,24 @@ impl<'a> LifecycleRecords<'a> {
 }
 
 fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> SaveLoadResult<()> {
+    if &tag == b"BDKD" {
+        return match &record.payload {
+            LifecycleRecordPayload::BodyKinds(records) => {
+                super::body_kind_persist::validate_typed_payload(records)
+            }
+            LifecycleRecordPayload::LengthPrefixed(_) => Err(corrupted(
+                tag,
+                "opaque length-prefixed payload on the promoted Body-kind record",
+            )),
+            LifecycleRecordPayload::CountedTables(_) => Err(corrupted(
+                tag,
+                "counted-table payload on the promoted Body-kind record",
+            )),
+        };
+    }
+    if matches!(record.payload, LifecycleRecordPayload::BodyKinds(_)) {
+        return Err(corrupted(tag, "Body-kind payload on the wrong record"));
+    }
     match (&record.payload, &tag == b"SPCD") {
         (LifecycleRecordPayload::CountedTables(payload), true) => {
             let mut framed = Vec::with_capacity(payload.len() + 8);
@@ -736,6 +805,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         (LifecycleRecordPayload::LengthPrefixed(_), true) => {
             Err(corrupted(tag, "length-prefixed payload on the counted-table record"))
         }
+        (LifecycleRecordPayload::BodyKinds(_), _) => unreachable!("handled above"),
     }
 }
 
@@ -1232,7 +1302,7 @@ mod tests {
     fn schema68_legacy_lift_removes_redundant_lengths_and_reconstructs_exactly() {
         let mut bytes = Vec::new();
         append(&mut bytes, b"CPRJ", 7, b"payload");
-        append(&mut bytes, b"BDKD", 1, b"body-kinds");
+        append(&mut bytes, b"BDKD", 1, &0u64.to_le_bytes());
         let (typed, drained) = LifecycleRecordSnapshots::from_legacy_bytes(&bytes).unwrap();
         assert_eq!(drained, bytes.len());
         let cprj = typed.combat_projectile.as_ref().unwrap();
@@ -1241,8 +1311,11 @@ mod tests {
             cprj.payload,
             LifecycleRecordPayload::LengthPrefixed(_)
         ));
-        assert_eq!(cprj.payload_bytes(), b"payload");
-        assert_eq!(typed.body_kinds.as_ref().unwrap().payload_bytes(), b"body-kinds");
+        assert_eq!(cprj.opaque_payload_bytes().unwrap(), b"payload");
+        assert!(matches!(
+            typed.body_kinds.as_ref().unwrap().payload,
+            LifecycleRecordPayload::BodyKinds(ref rows) if rows.is_empty()
+        ));
         assert_eq!(typed.to_legacy_bytes().unwrap(), bytes);
     }
 

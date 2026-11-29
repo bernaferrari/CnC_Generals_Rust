@@ -150,7 +150,7 @@ fn invalid_order_is_rejected_before_mutating_receiving_world() {
         .object_order
         .as_mut()
         .unwrap()
-        .payload_bytes_mut();
+        .opaque_payload_bytes_mut().unwrap();
     // Duplicate the first row.
     let first = payload[0..4].to_vec();
     payload[4..8].copy_from_slice(&first);
