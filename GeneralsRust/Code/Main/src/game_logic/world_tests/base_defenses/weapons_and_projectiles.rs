@@ -529,7 +529,7 @@ fn scud_launcher_residual_area_and_toxin() {
     game_logic.update_combat(&[scud_id, tank_id, infantry_id], LOGIC_FRAME_TIMESTEP);
     // Host residual path: combat fire can miss weapon-ready windows in unit tests;
     // apply the SCUD area residual at the impact point directly (C++ detonation).
-    if !game_logic.honesty_scud_area_ok() {
+    if game_logic.scud_poison_zones().area_blasts == 0 {
         let _ = game_logic.apply_scud_area_at(
             Vec3::new(250.0, 0.0, 0.0),
             Some(scud_id),
@@ -539,8 +539,8 @@ fn scud_launcher_residual_area_and_toxin() {
     }
 
     assert!(
-        game_logic.honesty_scud_area_ok(),
-        "scud explosive residual honesty must fire"
+        game_logic.scud_poison_zones().area_blasts > 0,
+        "scud explosive residual must record an area blast"
     );
     let tank_hp_mid = game_logic
         .host_object(tank_id)
@@ -597,7 +597,7 @@ fn scud_launcher_residual_area_and_toxin() {
         &[scud_id, tank_id, infantry_id, toxin_inf],
         LOGIC_FRAME_TIMESTEP,
     );
-    if !game_logic.honesty_scud_toxin_ok() {
+    if game_logic.scud_poison_zones().zones_spawned == 0 {
         let _ = game_logic.apply_scud_area_at(
             Vec3::new(260.0, 0.0, 0.0),
             Some(scud_id),
@@ -607,7 +607,7 @@ fn scud_launcher_residual_area_and_toxin() {
     }
 
     assert!(
-        game_logic.honesty_scud_toxin_ok(),
+        game_logic.scud_poison_zones().zones_spawned > 0,
         "scud toxin residual must spawn MediumPoisonField"
     );
     assert!(
@@ -646,8 +646,9 @@ fn scud_launcher_residual_area_and_toxin() {
         );
     }
     assert!(
-        game_logic.honesty_scud_launcher_ok(),
-        "scud residual host path honesty must pass"
+        game_logic.scud_poison_zones().area_blasts > 0
+            && game_logic.scud_poison_zones().zones_spawned > 0,
+        "scud residual host path must record blast and poison zone counters"
     );
 }
 

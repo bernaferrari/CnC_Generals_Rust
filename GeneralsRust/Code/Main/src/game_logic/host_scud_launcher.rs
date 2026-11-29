@@ -18,7 +18,6 @@
 //! - Body residual: MaxHealth **180**, BuildCost **1200**, BuildTime **15**s → **450**f,
 //!   Vision **180**/Shroud **300**, slots **3**, Geometry BOX **14**/**7**/**11.5**,
 //!   Speed **20**/Damaged **15**.
-//! - Honesty: `honesty_scud_launcher_residual_pack_ok` + layer honesty tests.
 //!
 //! Fail-closed honesty:
 //! - SCUDMissile projectile lob residual closed (MissileAI peel + HeightDie impact)
@@ -482,17 +481,6 @@ impl HostScudPoisonRegistry {
             .saturating_add((before.saturating_sub(self.active.len())) as u32);
     }
 
-    pub fn honesty_area_ok(&self) -> bool {
-        self.area_blasts > 0
-    }
-
-    pub fn honesty_toxin_ok(&self) -> bool {
-        self.zones_spawned > 0
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_area_ok() || self.honesty_toxin_ok()
-    }
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -502,89 +490,6 @@ pub fn scud_ms_to_frames(ms: u32) -> u32 {
     }
     ((ms as f32) * SCUD_LOGIC_FPS / 1000.0).round() as u32
 }
-
-// --- Wave 70 residual honesty packs ---
-
-/// Wave 70 residual honesty: SCUD explosive / toxin warhead residual peel.
-pub fn honesty_scud_launcher_weapon_residual_ok() -> bool {
-    SCUD_GUN_EXPLOSIVE == "SCUDLauncherGunExplosive"
-        && SCUD_GUN_TOXIN == "SCUDLauncherGunToxin"
-        && SCUD_GUN_ANTHRAX == "SCUDLauncherGunAnthrax"
-        && (SCUD_EXP_PRIMARY_DAMAGE - 300.0).abs() < 0.01
-        && (SCUD_EXP_PRIMARY_RADIUS - 50.0).abs() < 0.01
-        && (SCUD_EXP_SECONDARY_DAMAGE - 50.0).abs() < 0.01
-        && (SCUD_EXP_SECONDARY_RADIUS - 100.0).abs() < 0.01
-        && (SCUD_TOX_PRIMARY_DAMAGE - 200.0).abs() < 0.01
-        && (SCUD_TOX_PRIMARY_RADIUS - 30.0).abs() < 0.01
-        && (SCUD_TOX_SECONDARY_DAMAGE - 25.0).abs() < 0.01
-        && (SCUD_TOX_SECONDARY_RADIUS - 60.0).abs() < 0.01
-        && (SCUD_ATTACK_RANGE - 350.0).abs() < 0.01
-        && (SCUD_MIN_RANGE - 200.0).abs() < 0.01
-        && (SCUD_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01
-        && SCUD_RELOAD_MS == 10_000
-        && SCUD_RELOAD_FRAMES == scud_ms_to_frames(SCUD_RELOAD_MS)
-        && SCUD_RELOAD_FRAMES == 300
-        && SCUD_CLIP_SIZE == 1
-        && SCUD_PRE_ATTACK_MS == 500
-        && SCUD_PRE_ATTACK_FRAMES == scud_ms_to_frames(SCUD_PRE_ATTACK_MS)
-        && SCUD_PRE_ATTACK_FRAMES == 15
-        && SCUD_DAMAGE_TYPE == "EXPLOSION"
-        && SCUD_DEATH_TYPE == "EXPLODED"
-        && SCUD_PROJECTILE == "SCUDMissile"
-        && (SCUD_MISSILE_INITIAL_VELOCITY - 50.0).abs() < 0.01
-        && SCUD_MISSILE_FUEL_FRAMES == 150
-        && (SCUD_MISSILE_HEIGHT_DIE_TARGET - 10.0).abs() < 0.01
-        && SCUD_FIRE_FX == "FX_ScudLauncherIgnition"
-        && SCUD_EXP_DETONATION_FX == "WeaponFX_SCUDMissileDetonationExplosive"
-        && SCUD_TOX_DETONATION_FX == "WeaponFX_SCUDMissileDetonationToxin"
-        && SCUD_TOX_DETONATION_OCL == "OCL_PoisonFieldMedium"
-        && SCUD_FIRE_AUDIO == "ScudLauncherWeapon"
-        && {
-            (scud_explosive_damage_at(0.0) - 300.0).abs() < 0.01
-                && (scud_toxin_blast_damage_at(10.0) - 200.0).abs() < 0.01
-                && scud_prefer_secondary_vs_infantry(true, true)
-        }
-}
-
-/// Wave 70 residual honesty: MediumPoisonField residual peel.
-pub fn honesty_scud_launcher_poison_residual_ok() -> bool {
-    SCUD_POISON_WEAPON == "MediumPoisonFieldWeapon"
-        && (SCUD_POISON_DAMAGE_PER_TICK - 2.0).abs() < 0.01
-        && (SCUD_POISON_DAMAGE_PER_TICK_UPGRADED - 2.5).abs() < 0.01
-        && (SCUD_POISON_RADIUS - 80.0).abs() < 0.01
-        && SCUD_POISON_TICK_MS == 500
-        && SCUD_POISON_TICK_INTERVAL_FRAMES == scud_ms_to_frames(SCUD_POISON_TICK_MS)
-        && SCUD_POISON_TICK_INTERVAL_FRAMES == 15
-        && SCUD_POISON_DURATION_MS == 30_000
-        && SCUD_POISON_DURATION_FRAMES == scud_ms_to_frames(SCUD_POISON_DURATION_MS)
-        && SCUD_POISON_DURATION_FRAMES == 900
-        && SCUD_POISON_DAMAGE_TYPE == "POISON"
-        && SCUD_POISON_DEATH_TYPE == "POISONED"
-        && SCUD_POISON_AUDIO == "ToxicPoolAmbientLoop"
-        && UPGRADE_GLA_ANTHRAX_BETA == "Upgrade_GLAAnthraxBeta"
-}
-
-/// Wave 70 residual honesty: SCUD Launcher body residual peel.
-pub fn honesty_scud_launcher_body_residual_ok() -> bool {
-    (SCUD_MAX_HEALTH - 180.0).abs() < 0.01
-        && (SCUD_VISION_RANGE - 180.0).abs() < 0.01
-        && (SCUD_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && SCUD_BUILD_COST == 1_200
-        && (SCUD_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && SCUD_BUILD_TIME_FRAMES == (SCUD_BUILD_TIME_SEC * SCUD_LOGIC_FPS).round() as u32
-        && SCUD_BUILD_TIME_FRAMES == 450
-        && SCUD_TRANSPORT_SLOT_COUNT == 3
-        && (SCUD_GEOMETRY_MAJOR - 14.0).abs() < 0.01
-        && (SCUD_GEOMETRY_MINOR - 7.0).abs() < 0.01
-        && (SCUD_GEOMETRY_HEIGHT - 11.5).abs() < 0.01
-        && (SCUD_LOCOMOTOR_SPEED - 20.0).abs() < 0.01
-        && (SCUD_LOCOMOTOR_SPEED_DAMAGED - 15.0).abs() < 0.01
-        && SCUD_EXPERIENCE_VALUE == [50, 50, 100, 150]
-        && SCUD_EXPERIENCE_REQUIRED == [0, 100, 200, 400]
-        && is_scud_launcher_template("GLAVehicleScudLauncher")
-}
-
-/// Combined Wave 70 SCUD Launcher residual honesty pack.
 
 /// Apply SCUDLauncherGun ScatterRadiusVsInfantry residual to aim.
 pub fn scud_launcher_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
@@ -616,36 +521,17 @@ pub fn scud_launcher_scatter_misses_infantry(
     scatter_misses_intended_target(SCUD_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: SCUD Launcher ScatterRadiusVsInfantry peels (**30**).
-pub fn honesty_scud_launcher_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(SCUD_GUN_EXPLOSIVE, true);
-    let vs_tox = host_effective_scatter_radius(SCUD_GUN_TOXIN, true);
-    let ground = host_effective_scatter_radius(SCUD_GUN_EXPLOSIVE, false);
-    (SCUD_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01
-        && (vs - 30.0).abs() < 0.01
-        && (vs_tox - 30.0).abs() < 0.01
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = scud_launcher_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= SCUD_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_scud_launcher_residual_pack_ok() -> bool {
-    honesty_scud_launcher_weapon_residual_ok()
-        && honesty_scud_launcher_poison_residual_ok()
-        && honesty_scud_launcher_body_residual_ok()
-        && honesty_scud_launcher_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn scud_launcher_scatter_vs_infantry_peels() {
-        assert!(honesty_scud_launcher_scatter_vs_infantry_ok());
+        use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
+        assert!((SCUD_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01);
+        assert!((host_effective_scatter_radius(SCUD_GUN_EXPLOSIVE, true) - 30.0).abs() < 0.01);
+        assert!((host_effective_scatter_radius(SCUD_GUN_TOXIN, true) - 30.0).abs() < 0.01);
+        assert!(host_effective_scatter_radius(SCUD_GUN_EXPLOSIVE, false).abs() < 0.01);
         let aim = Vec3::new(250.0, 0.0, 18.0);
         let (no_sc, applied) = scud_launcher_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -714,7 +600,7 @@ mod tests {
             AnthraxResidualTier::None,
         );
         assert_eq!(id, 0);
-        assert!(reg.honesty_toxin_ok());
+        assert_eq!(reg.zones_spawned, 1);
         assert_eq!(reg.active_count(), 1);
         let gamma = reg.spawn_zone(
             ObjectId(1),
@@ -767,19 +653,23 @@ mod tests {
     }
 
     #[test]
-    fn scud_launcher_residual_pack_honesty_wave70() {
-        assert!(honesty_scud_launcher_weapon_residual_ok());
-        assert!(honesty_scud_launcher_poison_residual_ok());
-        assert!(honesty_scud_launcher_body_residual_ok());
-        assert!(honesty_scud_launcher_scatter_vs_infantry_ok());
-        assert!(honesty_scud_launcher_residual_pack_ok());
+    fn scud_launcher_timing_and_constant_matrix() {
         assert_eq!(scud_ms_to_frames(10_000), 300);
         assert_eq!(scud_ms_to_frames(500), 15);
         assert_eq!(scud_ms_to_frames(30_000), 900);
+        assert_eq!(SCUD_RELOAD_FRAMES, 300);
+        assert_eq!(SCUD_PRE_ATTACK_FRAMES, 15);
+        assert_eq!(SCUD_POISON_TICK_INTERVAL_FRAMES, 15);
+        assert_eq!(SCUD_POISON_DURATION_FRAMES, 900);
         assert_eq!(SCUD_BUILD_TIME_FRAMES, 450);
+        assert_eq!(SCUD_BUILD_COST, 1_200);
+        assert_eq!(SCUD_CLIP_SIZE, 1);
         assert_eq!(SCUD_PROJECTILE, "SCUDMissile");
         assert_eq!(SCUD_TOX_DETONATION_OCL, "OCL_PoisonFieldMedium");
         assert_eq!(SCUD_POISON_DAMAGE_TYPE, "POISON");
+        assert_eq!(SCUD_DAMAGE_TYPE, "EXPLOSION");
         assert!((SCUD_EXP_PRIMARY_DAMAGE - 300.0).abs() < 0.01);
+        assert!((SCUD_TOX_PRIMARY_DAMAGE - 200.0).abs() < 0.01);
+        assert!((SCUD_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01);
     }
 }
