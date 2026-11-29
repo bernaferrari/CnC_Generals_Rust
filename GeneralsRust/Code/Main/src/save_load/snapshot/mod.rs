@@ -176,6 +176,7 @@ pub use hotkey_squad_persist::{
 };
 pub use lifecycle_footers::{
     A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
+    BodyRulesPayloadSnapshot,
     CombatParticleAttachmentsFooterSnapshot, ConstructionCompletionFooterSnapshot,
     GarrisonTeamIdentityFooterSnapshot, InitialSkirmishFooterSnapshot, LifecycleFooterSnapshots,
     NamedUnitHistoryFooterSnapshot, PlayerAcademyFooterSnapshot, PlayerTeamChunksFooterSnapshot,

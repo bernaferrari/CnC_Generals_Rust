@@ -48,8 +48,14 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
             .lifecycle_footers
             .body_rules
             .as_ref()
-            .is_some_and(|footer| footer.frame_version == 1 && footer.payload.len() == 9),
-        "typed BDRF continuation must be captured"
+            .is_some_and(|footer| {
+                footer.frame_version == 1
+                    && matches!(
+                        footer.payload,
+                        super::super::lifecycle_footers::BodyRulesPayloadSnapshot::Receiving { .. }
+                    )
+            }),
+        "typed schema-67 BDRF continuation must be captured"
     );
     assert!(
         super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
@@ -120,19 +126,22 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
     for mode in 0..5 {
         let mut bad = builder.create_world_snapshot(&source).unwrap();
         match mode {
-            0 => bad
-                .lifecycle_footers
-                .body_rules
-                .as_mut()
-                .unwrap()
-                .payload[1..5]
-                .copy_from_slice(&f32::NAN.to_le_bytes()),
+            0 => {
+                bad.lifecycle_footers
+                    .body_rules
+                    .as_mut()
+                    .unwrap()
+                    .payload = super::super::lifecycle_footers::BodyRulesPayloadSnapshot::Receiving {
+                    damaged_bits: f32::NAN.to_bits(),
+                    really_damaged_bits: 0.4f32.to_bits(),
+                };
+            }
             1 => {
                 bad.lifecycle_footers
                     .body_rules
                     .as_mut()
                     .unwrap()
-                    .payload[0] = 9;
+                    .frame_version = 9;
             }
             2 => {
                 bad.lifecycle_footers.body_rules = None;
@@ -145,8 +154,10 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
                     .body_rules
                     .as_mut()
                     .unwrap()
-                    .payload
-                    .push(0);
+                    .payload = super::super::lifecycle_footers::BodyRulesPayloadSnapshot::Receiving {
+                    damaged_bits: 0.8f32.to_bits(),
+                    really_damaged_bits: f32::INFINITY.to_bits(),
+                };
             }
         }
         assert!(builder.restore_from_snapshot(&bad, &mut receiving).is_err());

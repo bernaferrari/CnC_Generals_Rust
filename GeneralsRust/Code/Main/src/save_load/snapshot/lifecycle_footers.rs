@@ -3,11 +3,12 @@
 //! Schema 62 begins the footer migration with the AI queue continuation; schema
 //! 63 adds the A10 flight registry continuation, schema 64 adds the Body
 //! rules continuation, and schema 65 adds the original Garrison Team identity
-//! continuation; schema 66 completes the remaining footer migration. The typed values keep the owner capsule versions and
-//! payload bytes, while footer tags, trailer lengths, and positions in
-//! `lifecycle_tail` cease to be wire state. The embedded AITQ tag is redundant
-//! in typed storage too: `aitq` is the record body (`u32 AITQ version + u32
-//! payload length + payload`).
+//! continuation; schema 66 completes the remaining footer migration. Schema 67
+//! decodes the BDRF capsule body into typed threshold state. Typed values keep
+//! owner capsule versions and semantic payload state, while footer tags,
+//! trailer lengths, byte positions, and positional escaping cease to be wire
+//! state. The embedded AITQ tag is redundant in typed storage too: `aitq` is
+//! the record body (`u32 AITQ version + u32 payload length + payload`).
 
 use super::lifecycle_records::LifecycleRecordSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -31,13 +32,27 @@ pub struct A10FlightFooterSnapshot {
     pub payload: Vec<u8>,
 }
 
+/// Decoded schema-67 BDRF capsule body. Thresholds are stored as exact IEEE
+/// bits so `-0.0` and authored bit patterns survive; validation rejects
+/// non-finite values before restore. The standalone variant needs no threshold
+/// payload because valid legacy standalone capsules always encode the retail
+/// thresholds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BodyRulesPayloadSnapshot {
+    StandaloneRetail,
+    Receiving {
+        damaged_bits: u32,
+        really_damaged_bits: u32,
+    },
+}
+
 /// BDRF footer continuation without its positional frame. `frame_version` is
-/// the BDRF trailer version (currently 1); `payload` remains the module-owned
-/// nine-byte Body rules capsule validated by `body_rules_persist`.
+/// the BDRF trailer version (currently 1); `payload` is the decoded semantic
+/// Body rules capsule validated by `body_rules_persist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BodyRulesFooterSnapshot {
     pub frame_version: u32,
-    pub payload: Vec<u8>,
+    pub payload: BodyRulesPayloadSnapshot,
 }
 
 /// GOTS footer continuation without its positional frame. `frame_version` is
@@ -286,7 +301,7 @@ impl LifecycleFooterSnapshots {
         }
         typed.body_rules = Some(BodyRulesFooterSnapshot {
             frame_version: frame.version,
-            payload: frame.payload.to_vec(),
+            payload: super::body_rules_persist::decode_legacy_payload(frame.payload)?,
         });
         validate_body_rules(typed.body_rules.as_ref().expect("just stored"))?;
         lifecycle_tail.drain(frame.start..frame.end);
@@ -586,7 +601,10 @@ mod tests {
         let mut bytes = Vec::new();
         super::super::body_rules_persist::append_policy(
             &mut bytes,
-            crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
+            crate::game_logic::body_damage_rules::BodyDamagePolicy::Receiving(
+                crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.8, 0.4)
+                    .unwrap(),
+            ),
         );
         bytes
     }
@@ -722,8 +740,14 @@ mod tests {
         assert_eq!(bytes, later);
         let body_rules = typed.body_rules.as_ref().expect("typed Body rules footer");
         assert_eq!(body_rules.frame_version, 1);
-        assert_eq!(body_rules.payload.len(), 9);
-        assert_eq!(body_rules.payload.len() + 12 + later.len(), original_len);
+        assert_eq!(
+            body_rules.payload,
+            BodyRulesPayloadSnapshot::Receiving {
+                damaged_bits: 0.8f32.to_bits(),
+                really_damaged_bits: 0.4f32.to_bits(),
+            }
+        );
+        assert_eq!(bdrf_len + later.len(), original_len);
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
     }
 
@@ -750,7 +774,10 @@ mod tests {
         let mut typed = LifecycleFooterSnapshots::default();
         LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(&mut bytes, &mut typed)
             .unwrap();
-        typed.body_rules.as_mut().unwrap().payload.push(0);
+        typed.body_rules.as_mut().unwrap().payload = BodyRulesPayloadSnapshot::Receiving {
+            damaged_bits: f32::NAN.to_bits(),
+            really_damaged_bits: 0,
+        };
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
 

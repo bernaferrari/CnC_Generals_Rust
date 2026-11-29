@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 66 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 67 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -36,7 +36,10 @@ Rules:
   module-owned frame version (where the legacy frame had one) plus the
   module-owned payload bytes are explicit serde fields, while footer tags,
   trailer lengths, hex escaping, and byte positions are no longer wire state.
-  SLSR/PTSC/SINI store their decoded module bodies; their historical lowercase
+  Schema-67 begins decoding those footer payload bytes: BDRF stores semantic
+  Body rules state (standalone/receiving plus exact finite f32 threshold bits)
+  instead of its nine-byte positional body. SLSR/PTSC/SINI store their unescaped
+  module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
   payload.
@@ -102,7 +105,7 @@ Four former regions are already promoted to typed `WorldSnapshot` fields:
   are no longer wire state. `AITQ` is not one of these fields because it is
   the payload of the footer-owned `AIQF` continuation. `DZRP` is not one
   either: the v60 indexer tolerated that tag, but no writer ever emitted it.
-- `WorldSnapshot.lifecycle_footers: LifecycleFooterSnapshots` (v62-v66) —
+- `WorldSnapshot.lifecycle_footers: LifecycleFooterSnapshots` (v62-v67) —
   every footer-owned lifecycle continuation: AIQF/AITQ AI queue, A10F flight
   registry, BDRF Body rules, GOTS original Garrison Team identity, NMLF
   legacy named-unit projection, APRO Player Academy, CPAT particle
@@ -110,16 +113,19 @@ Four former regions are already promoted to typed `WorldSnapshot` fields:
   Players/TeamFactory chunks, and SINI initial Skirmish admission. The typed
   fields own module frame versions where present plus module-owned bodies;
   footer tags, trailer lengths, hex escaping, and byte positions are no
-  longer wire state.
+  longer wire state. Since v67 the BDRF body itself is decoded typed state:
+  `StandaloneRetail`, or `Receiving` with exact finite f32 threshold bits.
 
-**v61/v62/v63/v64/v65 compatibility boundary:** appending `lifecycle_records` changed the
+**v61/v62/v63/v64/v65/v66/v67 compatibility boundary:** appending `lifecycle_records` changed the
 positional `WorldSnapshot` body length, so v60 (and older) world bodies are
 not silently reinterpreted. Schema 62 appended `lifecycle_footers` for
 the typed AIQF/AITQ continuation; schema 63 extended that typed footer state
-with A10F; schema 64 extends it with BDRF, schema 65 extends it with GOTS, and schema 66
-completes the footer migration with NMLF/APRO/CPAT/CPAD/SLSR/PTSC/SINI; each is a deliberate break:
-`validate_direct_world_snapshot_version` accepts exactly world schema 66 and
-rejects v65 and older with `VersionMismatch` before body decode. The archive
+with A10F; schema 64 extended it with BDRF, schema 65 extended it with GOTS, schema 66
+completed the footer migration with NMLF/APRO/CPAT/CPAD/SLSR/PTSC/SINI, and
+schema 67 changes BDRF from nine opaque payload bytes to decoded typed state;
+each is a deliberate break:
+`validate_direct_world_snapshot_version` accepts exactly world schema 67 and
+rejects v66 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
@@ -133,17 +139,17 @@ the module payload with the same eager decoder used by the positional peel,
 lifts the frame version plus payload into `lifecycle_footers.a10_flight`, and
 drains exactly that frame. It recognizes a legacy BDRF footer, validates the
 frame version plus nine-byte Body rules payload with the same owner decoder
-used by the positional peel, lifts both into `lifecycle_footers.body_rules`,
-and drains exactly that frame. It recognizes a legacy GOTS footer, validates
+used by the positional peel, lifts the frame version plus decoded semantic
+payload into `lifecycle_footers.body_rules`, and drains exactly that frame.
+It recognizes a legacy GOTS footer, validates
 the frame version plus module row payload with the same owner decoder used by
 the positional restore, lifts both into
 `lifecycle_footers.garrison_team_identity`, and drains exactly that frame.
 Each migration rejects duplicate legacy plus typed state. These are migration
-aids, not dual wire compatibility: v65 writers never emit tagged prefix
-records, an AIQF footer, an A10F footer, a BDRF footer, or a GOTS footer in
-`lifecycle_tail`.
+aids, not dual wire compatibility: current writers never emit tagged prefix
+records or any lifecycle footer frame in `lifecycle_tail`.
 
-A schema-66 writer leaves `lifecycle_tail` empty. The historical positional
+A schema-67 writer leaves `lifecycle_tail` empty. The historical positional
 layout, retained only as a migration aid for detached/in-memory values, was:
 
 ```text
@@ -162,10 +168,11 @@ validation lifts each recognized frame exactly once into the corresponding
 `lifecycle_footers` field, validates the typed body, drains exactly that byte
 range, preserves the order of any remaining bytes, and rejects duplicate
 legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
-is not part of typed schema-66 state. Restore still prepares/applies module
+is not part of typed schema-67 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next
 deeper inventory is the legacy module capsule bodies stored inside typed v61
-fields, opaque entity/module payload bytes, the direct-Xfer positional
-compatibility mirror, and legacy in-memory migration paths.
+fields, the remaining opaque footer capsule bodies other than BDRF, opaque
+entity/module payload bytes, the direct-Xfer positional compatibility mirror,
+and legacy in-memory migration paths.
