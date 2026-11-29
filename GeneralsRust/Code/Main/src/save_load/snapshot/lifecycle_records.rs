@@ -4,7 +4,8 @@
 //! stores each field as an explicit module version plus typed payload-framing
 //! state instead of the former uniform opaque byte body. Schema 69 begins
 //! semantic payload promotion with BDKD Body-kind rows; schema 70 adds
-//! OLYR Object-layer, GMSH geometry and RDCK repair-cache rows. Tags, positional
+//! OLYR Object-layer, GMSH geometry and RDCK repair-cache rows; schema 71 adds
+//! TXEB transport-exit and WLCH weapon-leech rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -13,6 +14,8 @@ use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
+use super::transport_exit_persist::TransportExitRecordSnapshot;
+use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::de::DeserializeOwned;
@@ -31,7 +34,8 @@ use std::ops::Range;
 /// and module classes are typed rows rather than bincode-opaque bytes.
 /// Schema-70 `ObjectLayers` decodes fixed current-pathing-layer rows,
 /// `GeometryShapes` decodes mutable geometry rows, and `RepairDocks` decodes
-/// repair continuation cache rows.
+/// repair continuation cache rows. Schema-71 `TransportExits` decodes
+/// transport exit-busy rows, and `WeaponLeeches` decodes weapon range-latch rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -49,6 +53,12 @@ pub enum LifecycleRecordPayload {
     /// Schema-70 typed repair-dock continuation cache. Positional bincode
     /// framing is not state; f32 durations/rates retain exact IEEE bits.
     RepairDocks(Vec<RepairDockRecordSnapshot>),
+    /// Schema-71 typed transport exit-busy rows. Positional bincode framing
+    /// is not state.
+    TransportExits(Vec<TransportExitRecordSnapshot>),
+    /// Schema-71 typed weapon leech-range latch rows. Positional bincode framing
+    /// is not state.
+    WeaponLeeches(Vec<WeaponLeechRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -109,6 +119,20 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn transport_exits(version: u32, payload: Vec<TransportExitRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::TransportExits(payload),
+        }
+    }
+
+    pub fn weapon_leeches(version: u32, payload: Vec<WeaponLeechRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::WeaponLeeches(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -119,7 +143,9 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ObjectOrder(_)
             | LifecycleRecordPayload::ObjectLayers(_)
             | LifecycleRecordPayload::GeometryShapes(_)
-            | LifecycleRecordPayload::RepairDocks(_) => None,
+            | LifecycleRecordPayload::RepairDocks(_)
+            | LifecycleRecordPayload::TransportExits(_)
+            | LifecycleRecordPayload::WeaponLeeches(_) => None,
         }
     }
 
@@ -131,7 +157,9 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ObjectOrder(_)
             | LifecycleRecordPayload::ObjectLayers(_)
             | LifecycleRecordPayload::GeometryShapes(_)
-            | LifecycleRecordPayload::RepairDocks(_) => None,
+            | LifecycleRecordPayload::RepairDocks(_)
+            | LifecycleRecordPayload::TransportExits(_)
+            | LifecycleRecordPayload::WeaponLeeches(_) => None,
         }
     }
 
@@ -199,6 +227,26 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::RepairDocks(records) => {
                 let payload = super::repair_dock_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::TransportExits(records) => {
+                let payload = super::transport_exit_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::WeaponLeeches(records) => {
+                let payload = super::weapon_leech_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -600,6 +648,16 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::repair_dock_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"TXEB" {
+                    LifecycleRecordSnapshot::transport_exits(
+                        record.version(),
+                        super::transport_exit_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"WLCH" {
+                    LifecycleRecordSnapshot::weapon_leeches(
+                        record.version(),
+                        super::weapon_leech_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -895,6 +953,8 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::ObjectLayers(_)
             | LifecycleRecordPayload::GeometryShapes(_)
             | LifecycleRecordPayload::RepairDocks(_)
+            | LifecycleRecordPayload::TransportExits(_)
+            | LifecycleRecordPayload::WeaponLeeches(_)
     )
 }
 
@@ -959,6 +1019,30 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::repair_dock_persist::validate_typed_payload,
         );
     }
+    if &tag == b"TXEB" {
+        return validate_promoted(
+            tag,
+            record,
+            "transport-exit",
+            |payload| match payload {
+                LifecycleRecordPayload::TransportExits(records) => Some(records),
+                _ => None,
+            },
+            super::transport_exit_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"WLCH" {
+        return validate_promoted(
+            tag,
+            record,
+            "weapon-leech",
+            |payload| match payload {
+                LifecycleRecordPayload::WeaponLeeches(records) => Some(records),
+                _ => None,
+            },
+            super::weapon_leech_persist::validate_typed_payload,
+        );
+    }
     if is_semantic_payload(&record.payload) {
         return Err(corrupted(tag, "semantic payload on the wrong record"));
     }
@@ -993,7 +1077,9 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::ObjectOrder(_)
             | LifecycleRecordPayload::ObjectLayers(_)
             | LifecycleRecordPayload::GeometryShapes(_)
-            | LifecycleRecordPayload::RepairDocks(_),
+            | LifecycleRecordPayload::RepairDocks(_)
+            | LifecycleRecordPayload::TransportExits(_)
+            | LifecycleRecordPayload::WeaponLeeches(_),
             _,
         ) => {
             unreachable!("handled above")

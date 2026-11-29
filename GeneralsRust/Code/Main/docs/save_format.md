@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 70 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 71 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -43,9 +43,12 @@ Rules:
   instead of its nine-byte positional body. Schema-69 begins decoding typed
   lifecycle-record payload contents: BDKD stores typed
   ObjectId plus optional Body-module-class rows, OLST stores typed ObjectId
-  admission order, and schema 70 stores OLYR as typed ObjectId/current-layer rows plus GMSH/RDCK as typed
-  ObjectId/geometry and ObjectId/repair-cache rows (exact f32 bits), instead of their opaque byte vectors. SLSR/PTSC/SINI store their unescaped
-  module bodies; their historical lowercase
+  admission order, schema 70 stores OLYR as typed ObjectId/current-layer rows
+  plus GMSH/RDCK as typed ObjectId/geometry and ObjectId/repair-cache rows
+  (exact f32 bits), and schema 71 stores TXEB as typed ObjectId/exit-busy-frame
+  rows and WLCH as typed ObjectId/primary/secondary leech-latch rows, instead
+  of their opaque byte vectors. SLSR/PTSC/SINI store their
+  unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
   payload.
@@ -136,15 +139,17 @@ bincode bytes into typed rows (`ObjectId` plus `None` or a typed Body module
 class) and the OLST payload from raw bytes into typed `ObjectId` order; schema 70
 changes the OLYR payload from raw fixed rows into typed (`ObjectId`, layer)
 rows; GMSH stores typed geometry class plus exact extent bits; RDCK stores
-typed owner/history ids plus exact duration/rate bits. Each is a deliberate break:
-`validate_direct_world_snapshot_version` accepts exactly world schema 70 and
-rejects v69 and older with `VersionMismatch` before body decode. The archive
+typed owner/history ids plus exact duration/rate bits; schema 71 stores TXEB
+as typed owner/frame rows and WLCH as typed owner/slot-latch rows. Each is
+a deliberate break:
+`validate_direct_world_snapshot_version` accepts exactly world schema 71 and
+rejects v70 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
 recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
 index once, strips each redundant length prefix while lifting records into
-schema-70 `lifecycle_records`, and drains exactly the parsed prefix,
+schema-71 `lifecycle_records`, and drains exactly the parsed prefix,
 preserving footer bytes. It also recognizes a legacy AIQF footer, validates
 its embedded AITQ length, strips the redundant AIQF/AITQ tags, lifts the
 frame version plus AITQ record body into `lifecycle_footers.ai_player_queue`,
