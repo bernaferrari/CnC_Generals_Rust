@@ -5,6 +5,7 @@ use super::interpreter::ScriptInterpreter;
 use super::program::{ComparisonType, Condition, ConditionType, Parameter};
 use super::program_execution::ScriptConditionQueries;
 use super::world::{ScriptOwnerQuery, ScriptTeamAreaTransition};
+use crate::team_area::{team_area_all_inside, team_area_partially_inside};
 
 impl ScriptInterpreter {
     pub(super) fn try_evaluate_named_condition(
@@ -275,12 +276,12 @@ impl ScriptInterpreter {
                     condition.get_parameter(2).map_or(1, Parameter::get_int) as u32,
                 );
                 answer(query, kind == TeamOutsideAreaEntirely, |membership| {
-                    let all_inside = membership.any_considered && !membership.any_outside;
-                    let partially_inside = membership.any_considered && membership.any_inside;
                     match kind {
-                        TeamInsideAreaPartially => partially_inside,
-                        TeamInsideAreaEntirely => all_inside,
-                        _ => !(all_inside || partially_inside),
+                        TeamInsideAreaPartially => team_area_partially_inside(membership),
+                        TeamInsideAreaEntirely => team_area_all_inside(membership),
+                        _ => {
+                            !(team_area_all_inside(membership) || team_area_partially_inside(membership))
+                        }
                     }
                 })
             }
