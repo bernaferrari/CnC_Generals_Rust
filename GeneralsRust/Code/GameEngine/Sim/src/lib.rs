@@ -19,6 +19,7 @@ pub mod dozer;
 pub mod error;
 pub mod eva;
 pub mod explored_territory;
+pub mod formations;
 pub mod frame;
 pub mod kind_of;
 pub mod object;
