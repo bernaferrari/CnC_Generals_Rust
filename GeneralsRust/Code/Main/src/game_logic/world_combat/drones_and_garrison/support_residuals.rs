@@ -98,22 +98,6 @@ impl GameLogic {
         self.heal_residual_heal_pad_heals = self.heal_residual_heal_pad_heals.saturating_add(1);
     }
 
-    /// Residual ambulance infantry heal honesty: at least one radius AutoHeal tick.
-    /// Fail-closed: not full sole-benefactor / vehicle AutoHeal ModuleTag_23 parity.
-    pub fn honesty_ambulance_heal_ok(&self) -> bool {
-        self.heal_residual_ambulance_heals > 0
-    }
-
-    /// Residual HealPad infantry heal honesty: at least one SeekingHealing tick.
-    pub fn honesty_heal_pad_ok(&self) -> bool {
-        self.heal_residual_heal_pad_heals > 0
-    }
-
-    /// Combined host infantry heal residual honesty (ambulance radius or HealPad).
-    pub fn honesty_heal_ok(&self) -> bool {
-        self.honesty_ambulance_heal_ok() || self.honesty_heal_pad_ok()
-    }
-
     /// Host propaganda tower residual heal honesty ticks.
     pub fn propaganda_residual_heals(&self) -> u32 {
         self.propaganda_residual_heals
