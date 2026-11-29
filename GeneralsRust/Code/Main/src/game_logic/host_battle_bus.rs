@@ -360,39 +360,6 @@ impl HostBattleBusRegistry {
     pub fn record_empty_hulk_destruction(&mut self) {
         self.empty_hulk_destructions = self.empty_hulk_destructions.saturating_add(1);
     }
-
-    /// Residual honesty: load → docked → unload path exercised.
-    pub fn honesty_load_unload_ok(&self) -> bool {
-        self.loads > 0 && self.unloads > 0
-    }
-
-    /// Residual honesty: at least one passenger residual fire-from-bus shot.
-    pub fn honesty_passenger_fire_ok(&self) -> bool {
-        self.passenger_fires > 0
-    }
-
-    /// Residual honesty: armed riders upgraded the bus weapon set at least once.
-    pub fn honesty_weapon_set_upgrade_ok(&self) -> bool {
-        self.weapon_set_upgrades > 0
-    }
-
-    /// Wave 58 residual honesty: undeath/detonate residual booked.
-    pub fn honesty_undeath_detonate_ok(&self) -> bool {
-        self.undeath_detonates > 0
-    }
-
-    /// Wave 58 residual honesty: empty hulk destruction residual booked.
-    pub fn honesty_empty_hulk_destruction_ok(&self) -> bool {
-        self.empty_hulk_destructions > 0
-    }
-
-    /// Combined residual path honesty (load/unload and/or combat).
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_load_unload_ok()
-            || self.honesty_passenger_fire_ok()
-            || self.honesty_weapon_set_upgrade_ok()
-            || self.honesty_undeath_detonate_ok()
-    }
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -496,89 +463,6 @@ pub fn battle_bus_empty_hulk_should_destroy(
         && passenger_count == 0
         && frames_empty >= BATTLE_BUS_EMPTY_HULK_DESTRUCTION_DELAY_FRAMES
 }
-
-// --- Wave 58 residual honesty packs ---
-
-/// Wave 58 residual honesty: transport residual.
-pub fn honesty_battle_bus_transport_residual_ok() -> bool {
-    BATTLE_BUS_TRANSPORT_SLOTS == 8
-        && BATTLE_BUS_PASSENGERS_ALLOWED_TO_FIRE
-        && BATTLE_BUS_ARMED_RIDERS_UPGRADE_WEAPON_SET
-        && BATTLE_BUS_ALLOW_INFANTRY_ONLY
-        && (BATTLE_BUS_DAMAGE_PERCENT_TO_UNITS - 100.0).abs() < 0.01
-        && BATTLE_BUS_EXIT_DELAY_MS == 250
-        && BATTLE_BUS_EXIT_DELAY_FRAMES == battle_bus_ms_to_frames(BATTLE_BUS_EXIT_DELAY_MS)
-        && BATTLE_BUS_NUMBER_OF_EXIT_PATHS == 5
-        && BATTLE_BUS_GO_AGGRESSIVE_ON_EXIT
-        && BATTLE_BUS_WEAPON_BONUS_PASSED_TO_PASSENGERS
-        && BATTLE_BUS_DELAY_EXIT_IN_AIR
-        && BATTLE_BUS_TRANSPORT_SLOT_COUNT == 8
-}
-
-/// Wave 58 residual honesty: passenger dummy + AA dummy residual.
-pub fn honesty_battle_bus_weapon_dummy_residual_ok() -> bool {
-    BATTLE_BUS_PASSENGER_DUMMY_WEAPON == "BattleBusPassengerDummyWeapon"
-        && (BATTLE_BUS_PASSENGER_DUMMY_DAMAGE - 0.001).abs() < 0.0001
-        && (BATTLE_BUS_PASSENGER_DUMMY_RANGE - 90.0).abs() < 0.01
-        && BATTLE_BUS_PASSENGER_DUMMY_DELAY_MS == 10_000
-        && BATTLE_BUS_PASSENGER_DUMMY_DELAY_FRAMES
-            == battle_bus_ms_to_frames(BATTLE_BUS_PASSENGER_DUMMY_DELAY_MS)
-        && (BATTLE_BUS_PASSENGER_DUMMY_RELOAD_SEC - 10.0).abs() < 0.01
-        && BATTLE_BUS_DUMMY_WEAPON == "BattleBusDummyWeapon"
-        && (BATTLE_BUS_DUMMY_DAMAGE - 0.0001).abs() < 0.00001
-        && (BATTLE_BUS_DUMMY_RANGE - 320.0).abs() < 0.01
-        && BATTLE_BUS_DUMMY_DELAY_MS == 500
-        && BATTLE_BUS_DUMMY_DELAY_FRAMES == battle_bus_ms_to_frames(BATTLE_BUS_DUMMY_DELAY_MS)
-        && BATTLE_BUS_DUMMY_ANTI_AIR
-        && !BATTLE_BUS_DUMMY_ANTI_GROUND
-}
-
-/// Wave 58 residual honesty: suicide/detonate / SlowDeath residual.
-pub fn honesty_battle_bus_suicide_detonate_residual_ok() -> bool {
-    (BATTLE_BUS_THROW_FORCE - 100.0).abs() < 0.01
-        && (BATTLE_BUS_PERCENT_DAMAGE_TO_PASSENGERS - 50.0).abs() < 0.01
-        && BATTLE_BUS_EMPTY_HULK_DESTRUCTION_DELAY_MS == 1_000
-        && BATTLE_BUS_EMPTY_HULK_DESTRUCTION_DELAY_FRAMES
-            == battle_bus_ms_to_frames(BATTLE_BUS_EMPTY_HULK_DESTRUCTION_DELAY_MS)
-        && BATTLE_BUS_PROBABILITY_MODIFIER == 5
-        && BATTLE_BUS_DESTRUCTION_DELAY_MS == 0
-        && BATTLE_BUS_DESTRUCTION_DELAY_VARIANCE_MS == 200
-        && BATTLE_BUS_DESTRUCTION_DELAY_VARIANCE_FRAMES
-            == battle_bus_ms_to_frames(BATTLE_BUS_DESTRUCTION_DELAY_VARIANCE_MS)
-        && BATTLE_BUS_FX_START_UNDEATH == "FX_BattleBusStartUndeath"
-        && BATTLE_BUS_OCL_START_UNDEATH == "OCL_BattleBusStartUndeath"
-        && BATTLE_BUS_FX_HIT_GROUND == "FX_BattleBusHitGround"
-        && BATTLE_BUS_OCL_HIT_GROUND == "OCL_BattleBusHitGround"
-        && BATTLE_BUS_FX_FINAL_DETONATE == "FX_BuggyNewDeathExplosion"
-        && BATTLE_BUS_OCL_FINAL_DEATH == "OCL_BattleBusDeath"
-        && (battle_bus_undeath_passenger_damage(100.0) - 50.0).abs() < 0.01
-        && battle_bus_empty_hulk_should_destroy(true, 0, 30)
-        && !battle_bus_empty_hulk_should_destroy(true, 0, 29)
-        && !battle_bus_empty_hulk_should_destroy(true, 1, 30)
-        && !battle_bus_empty_hulk_should_destroy(false, 0, 30)
-        && BATTLE_BUS_GROUND_CHECK_DELAY_FRAMES == 10
-        && BATTLE_BUS_MC_BIT_SECOND_LIFE == 110
-}
-
-/// Wave 58 residual honesty: body / vision residual.
-pub fn honesty_battle_bus_body_residual_ok() -> bool {
-    (BATTLE_BUS_MAX_HEALTH - 400.0).abs() < 0.01
-        && (BATTLE_BUS_SECOND_LIFE_MAX_HEALTH - 650.0).abs() < 0.01
-        && (BATTLE_BUS_VISION_RANGE - 150.0).abs() < 0.01
-        && (BATTLE_BUS_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && BATTLE_BUS_BUILD_COST == 1_000
-        && (BATTLE_BUS_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && (BATTLE_BUS_LOCOMOTOR_SPEED - 70.0).abs() < 0.01
-}
-
-/// Combined Wave 58 Battle Bus residual honesty pack.
-pub fn honesty_battle_bus_residual_pack_ok() -> bool {
-    honesty_battle_bus_transport_residual_ok()
-        && honesty_battle_bus_weapon_dummy_residual_ok()
-        && honesty_battle_bus_suicide_detonate_residual_ok()
-        && honesty_battle_bus_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,24 +475,6 @@ mod tests {
         assert!(!is_battle_bus_template("AmericaVehicleHumvee"));
         assert!(!is_battle_bus_template("ChinaTankOverlord"));
     }
-
-    #[test]
-    fn honesty_tracks_load_unload_and_fire() {
-        let mut reg = HostBattleBusRegistry::new();
-        assert!(!reg.honesty_any_ok());
-        reg.record_load();
-        reg.record_unload();
-        assert!(reg.honesty_load_unload_ok());
-        reg.record_passenger_fire();
-        assert!(reg.honesty_passenger_fire_ok());
-        reg.record_weapon_set_upgrade();
-        assert!(reg.honesty_weapon_set_upgrade_ok());
-        reg.record_undeath_detonate();
-        assert!(reg.honesty_undeath_detonate_ok());
-        reg.record_empty_hulk_destruction();
-        assert!(reg.honesty_empty_hulk_destruction_ok());
-    }
-
     #[test]
     fn passenger_dummy_weapon_is_long_range_negligible_damage() {
         let w = battle_bus_passenger_dummy_weapon();
@@ -667,15 +533,18 @@ mod tests {
         assert!(body.tick_empty_hulk(0, due));
     }
 
-    fn battle_bus_residual_pack_honesty_wave58() {
-        assert!(honesty_battle_bus_residual_pack_ok());
+    #[test]
+    fn ms_conversion_and_undeath_helpers_match_retail_frames() {
         assert_eq!(battle_bus_ms_to_frames(250), 8);
         assert_eq!(battle_bus_ms_to_frames(500), 15);
         assert_eq!(battle_bus_ms_to_frames(1_000), 30);
         assert_eq!(battle_bus_ms_to_frames(10_000), 300);
         assert_eq!(battle_bus_ms_to_frames(200), 6);
-        assert_eq!(BATTLE_BUS_TRANSPORT_SLOTS, 8);
         assert!((battle_bus_undeath_passenger_damage(200.0) - 100.0).abs() < 0.01);
+        assert!(battle_bus_empty_hulk_should_destroy(true, 0, 30));
+        assert!(!battle_bus_empty_hulk_should_destroy(true, 0, 29));
+        assert!(!battle_bus_empty_hulk_should_destroy(true, 1, 30));
+        assert!(!battle_bus_empty_hulk_should_destroy(false, 0, 30));
     }
 
     #[test]

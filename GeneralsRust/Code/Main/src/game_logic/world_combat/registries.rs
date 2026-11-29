@@ -578,11 +578,6 @@ impl GameLogic {
         self.battle_bus.record_unload();
     }
 
-    /// Residual honesty: Battle Bus load → docked → unload path.
-    pub fn honesty_battle_bus_load_unload_ok(&self) -> bool {
-        self.battle_bus.honesty_load_unload_ok()
-    }
-
     pub fn honesty_toxin_fire_ocl_ok(&self) -> bool {
         self.toxin_tractor.fire_ocl_spawns > 0
     }

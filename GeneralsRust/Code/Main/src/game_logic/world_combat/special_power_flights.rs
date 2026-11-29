@@ -25,16 +25,6 @@ impl GameLogic {
         self.highlander_body_reg.record_clamp();
     }
 
-    /// Residual honesty: Battle Bus passenger residual fire.
-    pub fn honesty_battle_bus_passenger_fire_ok(&self) -> bool {
-        self.battle_bus.honesty_passenger_fire_ok()
-    }
-
-    /// Residual honesty: Battle Bus armed-riders weapon-set upgrade.
-    pub fn honesty_battle_bus_weapon_set_upgrade_ok(&self) -> bool {
-        self.battle_bus.honesty_weapon_set_upgrade_ok()
-    }
-
     /// Record a residual Overlord BattleBunker enter (tests / host path).
     pub fn record_overlord_bunker_residual_enter(&mut self) {
         self.overlord_bunker_residual_enters =
