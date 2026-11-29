@@ -60,6 +60,11 @@ impl GameClient {
             self.finish_frame_timing(current_time);
             return Ok(());
         }
+        // C++ applies the draw-module dynamic-light override when the module
+        // binds, before any client visual tick can render the Drawable. The
+        // world-owned state is idempotent, so applying it here also catches
+        // bindings that happened outside presentation admission.
+        self.apply_receives_dynamic_light_states();
         self.ensure_shell_visible(None)?;
         let freeze_time = self.should_freeze_visual_time();
         let mut visual_delta = if freeze_time {
@@ -1096,6 +1101,11 @@ impl GameClient {
             })
             .collect();
         let pruned = self.destroy_presentation_bindings(stale, &mut observe)?;
+        // Draw-module binding may have published a dynamic-light override
+        // before this sync created the receiving Drawable. Apply the exact
+        // bound world's persistent states after admission, preserving the C++
+        // constructor-time property before any subsequent render.
+        self.apply_receives_dynamic_light_states();
 
         Ok((created, updated, pruned))
     }

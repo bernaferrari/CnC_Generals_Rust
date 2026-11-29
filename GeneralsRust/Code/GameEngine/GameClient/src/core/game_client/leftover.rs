@@ -496,8 +496,13 @@ impl GameClient {
         drawable_id: DrawableId,
         object_id: ObjectID,
     ) -> GameClientResult<()> {
-        self.drawables
-            .bind_drawable_to_object(drawable_id, object_id)
+        let result = self
+            .drawables
+            .bind_drawable_to_object(drawable_id, object_id);
+        if result.is_ok() {
+            self.apply_receives_dynamic_light_states();
+        }
+        result
     }
 
     pub fn get_drawable_for_object(&self, object_id: ObjectID) -> Option<DrawableId> {

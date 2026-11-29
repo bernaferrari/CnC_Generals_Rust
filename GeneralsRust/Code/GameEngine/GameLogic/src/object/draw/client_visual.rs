@@ -133,6 +133,12 @@ pub fn register_preload_asset_hook(hook: fn(&str)) {
     register_preload_asset_hook_in(&services, hook);
 }
 
+/// Register a legacy observer for dynamic-light writes in an explicit world.
+/// This is not the production delivery mechanism: a plain function pointer
+/// cannot capture the receiving GameClient, and module binding can precede the
+/// client-side object-to-Drawable association. The port therefore always
+/// records the persistent exact-world value; this hook remains only for
+/// ownerless harness instrumentation.
 pub fn register_receives_dynamic_lights_hook_in(
     services: &crate::system::engine_stores::WorldServices,
     hook: fn(ObjectID, bool),
@@ -150,16 +156,15 @@ pub fn register_receives_dynamic_lights_hook(hook: fn(ObjectID, bool)) {
 }
 
 /// C++ `Drawable::setReceivesDynamicLights`.
+///
+/// Ownerless compatibility path for harnesses that never received a bound
+/// visual owner. Production draw modules reach the same port through their
+/// weak owner, so this active-service lookup never serves a bound module.
 pub fn set_receives_dynamic_lights(object_id: ObjectID, receives: bool) {
     let services = crate::system::engine_stores::active_services();
-    if let Some(hook) = *services
-        .client_visuals()
-        .receives_dynamic_lights_hook
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-    {
-        hook(object_id, receives);
-    }
+    crate::helpers::ClientVisualHandle::new(services)
+        .visual_hook_port()
+        .set_receives_dynamic_lights(object_id, receives);
 }
 
 pub fn terrain_decal_client() -> Option<Arc<dyn TerrainDecalClient>> {

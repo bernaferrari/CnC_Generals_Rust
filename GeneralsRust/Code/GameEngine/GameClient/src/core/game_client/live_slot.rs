@@ -117,6 +117,27 @@ impl GameClient {
 }
 
 impl GameClient {
+    /// Apply the bound world's latest logic-authored dynamic-light states to
+    /// this client's presentation drawables. The world keeps the state because
+    /// C++ writes a persistent Drawable property at draw-module bind time; a
+    /// later replacement Drawable for the same object must receive it too.
+    fn apply_receives_dynamic_light_states(&mut self) {
+        let Some(visual_world) = self.visual_world.as_ref() else {
+            return;
+        };
+        let states = visual_world.snapshot_receives_dynamic_light_states();
+        for (object_id, receives) in states {
+            let Some(drawable_id) = self.get_drawable_for_object(object_id) else {
+                continue;
+            };
+            if let Some(drawable) = self.find_drawable_by_id_mut(drawable_id) {
+                drawable.set_receives_dynamic_lights(receives);
+            }
+        }
+    }
+}
+
+impl GameClient {
     /// Recoil on this client's presentation drawable, if it is not identity.
     fn recoil_glam_for_object(&self, object_id: u32) -> Option<glam::Mat4> {
         let drawable_id = self.get_drawable_for_object(object_id)?;
