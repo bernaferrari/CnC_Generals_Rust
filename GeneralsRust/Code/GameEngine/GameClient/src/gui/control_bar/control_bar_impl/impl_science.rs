@@ -1636,12 +1636,16 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
-        let is_observer = logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned())
-            .and_then(|p| p.read().ok().map(|guard| guard.is_player_observer()))
-            .unwrap_or(false);
+        let is_observer = if let Some(port) = self.player_status_port() {
+            port.local_player_is_observer().unwrap_or(false)
+        } else {
+            logic_player_list()
+                .read()
+                .ok()
+                .and_then(|list| list.get_local_player().cloned())
+                .and_then(|p| p.read().ok().map(|guard| guard.is_player_observer()))
+                .unwrap_or(false)
+        };
 
         if is_observer {
             self.observer_mode = true;

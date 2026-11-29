@@ -1078,4 +1078,77 @@ if let Ok(mut list) = __arc_bind.write() {
         assert!(!pending(&a));
         assert!(!pending(&b));
     }
+
+    /// Two-world regression for the control bar's local/observer player status
+    /// family: money/power text, science star flash, and observer detection
+    /// must read the roster of the bar's bound world even while a foreign
+    /// world is the active one.
+    #[test]
+    fn player_status_facts_read_the_bound_worlds_roster() {
+        use gamelogic::player::Player;
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let admit = |world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+                     money: i32,
+                     science_points: i32,
+                     observer: bool| {
+            let mut player = Player::new_for_world(1, world);
+            player.get_money_mut().set_money(money);
+            player.add_science_purchase_points(science_points);
+            player.set_observer(observer);
+            let mut list = world.players().write().unwrap();
+            list.add_player(std::sync::Arc::new(std::sync::RwLock::new(player)));
+            list.set_local_player_index(1);
+        };
+        admit(&owner, 700, 3, true);
+        admit(&foreign, 100, 0, false);
+
+        let mut wm = crate::gui::window_manager::WindowManager::new();
+        for name in ["ControlBar.wnd:MoneyDisplay", "ControlBar.wnd:PowerWindow"] {
+            let win = wm.test_create_window(None, 0, 0, 64, 24).expect("status window");
+            win.borrow_mut().set_name(name);
+        }
+
+        let mut owner_bar = ControlBar::new();
+        owner_bar.bind_logic_world(Some(&owner));
+        let mut foreign_bar = ControlBar::new();
+        foreign_bar.bind_logic_world(Some(&foreign));
+
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            owner_bar.update_money_and_power_windows(&mut wm);
+        });
+        let money_window = wm
+            .find_window_by_name("ControlBar.wnd:MoneyDisplay")
+            .expect("money window");
+        let money_text = money_window.borrow().get_text().to_string();
+        assert!(
+            money_text.contains("700"),
+            "bound owner roster must supply the money text while foreign is active, got {money_text:?}"
+        );
+        assert!(!money_text.contains("100"));
+
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            owner_bar.update_star_image(&mut wm);
+            foreign_bar.update_star_image(&mut wm);
+        });
+        assert!(
+            owner_bar.gen_star_flash,
+            "owner local player has 3 science purchase points, so the owner bar star must flash"
+        );
+        assert!(
+            !foreign_bar.gen_star_flash,
+            "foreign local player has no science purchase points, so the foreign bar star must not flash"
+        );
+
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
+                owner_bar.apply_scheme_context(&mut wm, effects);
+            });
+        });
+        assert!(
+            owner_bar.observer_mode,
+            "owner local player is an observer; the bound bar must detect that even with foreign active"
+        );
+    }
 }
