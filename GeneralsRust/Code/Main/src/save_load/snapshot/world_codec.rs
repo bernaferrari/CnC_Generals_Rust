@@ -659,9 +659,11 @@ mod tests {
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
         let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("duplicate legacy and typed lifecycle records"));
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records")
+        );
     }
 
     fn typed_power_plant_rods_snapshot() -> WorldSnapshot {
@@ -1007,6 +1009,116 @@ mod tests {
     #[test]
     fn duplicate_legacy_and_typed_stealth_grant_record_is_rejected_before_migration() {
         let mut snapshot = typed_stealth_grant_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    fn typed_inferno_fire_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.inferno_fire_zones.spawn_zone(
+            crate::game_logic::ObjectId(7),
+            crate::game_logic::Team::China,
+            glam::Vec3::new(40.0, 0.0, 12.0),
+            10,
+            true,
+        );
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_inferno_fire_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_inferno_fire_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .inferno_fire
+            .clone()
+            .expect("typed INFR record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.inferno_fire.as_ref(),
+            Some(&typed),
+            "legacy INFR bytes must lift into schema-76 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_inferno_fire_record_is_rejected_before_migration() {
+        let mut snapshot = typed_inferno_fire_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    fn typed_gps_scrambler_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        let id = source.gps_scramblers.alloc_id();
+        source.gps_scramblers.record_activation(
+            crate::game_logic::host_gps_scrambler::HostGpsScrambler {
+                id,
+                player_id: 1,
+                location: glam::Vec3::new(80.0, 0.0, 20.0),
+                radius: 50.0,
+                activate_frame: 40,
+                caster_id: Some(crate::game_logic::ObjectId(5)),
+                grants: 3,
+                grow_index: 3,
+                growing: true,
+                marker_id: Some(crate::game_logic::ObjectId(9)),
+            },
+        );
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_gps_scrambler_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_gps_scrambler_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .gps_scrambler
+            .clone()
+            .expect("typed GPSG record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.gps_scrambler.as_ref(),
+            Some(&typed),
+            "legacy GPSG bytes must lift into schema-77 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_gps_scrambler_record_is_rejected_before_migration() {
+        let mut snapshot = typed_gps_scrambler_snapshot();
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());

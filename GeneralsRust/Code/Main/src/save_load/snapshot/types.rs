@@ -86,8 +86,10 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// payloads into typed rows.
 /// Version75 decodes TRAI turret-aim and STLG stealth-grant record payloads
 /// into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 75;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 75;
+/// Version76 decodes the INFR inferno-fire record payload into typed rows.
+/// Version77 decodes the GPSG GPS-scrambler record payload into typed rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 77;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 77;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
