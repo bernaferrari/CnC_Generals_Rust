@@ -71,6 +71,7 @@ impl W3DParticleSystemBridge {
         uniforms: &ParticleUniforms,
         client_random: &mut RandomState,
         tracer_ray_input: &crate::effects::particle_renderer::TracerRayFxRenderInput<'_>,
+        ground_height: Option<&crate::effects::particle_renderer::ParticleGroundHeight<'_>>,
     ) {
         if !self.ready_to_render {
             return;
@@ -89,7 +90,9 @@ impl W3DParticleSystemBridge {
 
         let smudges = collect_manager_smudge_render_items();
         if !smudges.is_empty() {
-            renderer.render_decals(encoder, view, depth_view, &smudges, uniforms);
+            renderer.render_decals_with_ground_height(
+                encoder, view, depth_view, &smudges, uniforms, ground_height,
+            );
         }
         renderer.render_tracer_and_ray_fx(encoder, view, depth_view, uniforms, tracer_ray_input);
 
