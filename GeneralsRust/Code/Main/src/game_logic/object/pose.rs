@@ -333,6 +333,12 @@ impl Object {
         )
     }
 
+    /// Object.cpp:560 and :588 exclude projectiles and inert objects from
+    /// lifecycle invalidation of script conditions.
+    pub(in crate::game_logic) fn affects_script_object_count(&self) -> bool {
+        !self.is_kind_of(KindOf::Projectile) && !self.is_kind_of(KindOf::Inert)
+    }
+
     fn prepare_position_reaction_with_integer_position(
         &self,
         old_position: Vec3,
@@ -350,8 +356,7 @@ impl Object {
             old_position.x as i32 != position.x as i32
                 || old_position.z as i32 != position.z as i32
         };
-        let skip = self.is_kind_of(KindOf::Projectile) || self.is_kind_of(KindOf::Inert);
-        let trigger = changed && !skip;
+        let trigger = changed && self.affects_script_object_count();
         #[cfg(feature = "game_client")]
         let tree_move = if trigger && collect_tree_fx {
             self.terrain_tree_move_observation().and_then(|unit| {

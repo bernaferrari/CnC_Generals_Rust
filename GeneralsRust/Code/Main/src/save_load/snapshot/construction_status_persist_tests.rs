@@ -68,7 +68,13 @@ fn flags_restore_without_sale_queue_or_peer_mutation() {
     apply_from_lifecycle_tail(&bytes, &mut receiving).unwrap();
     assert_eq!(state(&receiving), state(&source));
     assert_eq!(state(&peer), peer_before);
-    assert_eq!(receiving.script_object_count_changed_frame, 0);
+    assert_eq!(
+        receiving
+            .script_interpreter()
+            .unwrap()
+            .object_count_changed_frame(),
+        0
+    );
 }
 #[test]
 fn v1_keeps_exact_id_only_status_interpretation() {
@@ -163,6 +169,13 @@ fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks(
     assert_eq!((id, control), (receiving_id, receiving_control));
     assert_eq!((id, control), (peer_id, peer_control));
     source.set_current_frame(73);
+    receiving.set_current_frame(119);
+    for (world, frame) in [(&source, 69), (&receiving, 117), (&peer, 41)] {
+        world
+            .script_interpreter()
+            .unwrap()
+            .set_object_count_changed_frame(frame);
+    }
     {
         let object = source.host_object_mut(id).unwrap();
         object.construction_power_admitted = true;
@@ -180,7 +193,10 @@ fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks(
     let source_before = state(&source);
     let peer_before = state(&peer);
     let peer_frame = peer.get_current_frame();
-    let peer_callback_frame = peer.script_object_count_changed_frame;
+    let peer_callback_frame = peer
+        .script_interpreter()
+        .unwrap()
+        .object_count_changed_frame();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut encoded = Cursor::new(Vec::new());
@@ -198,7 +214,24 @@ fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks(
     assert_eq!(state(&source), source_before);
     assert_eq!(state(&peer), peer_before);
     assert_eq!(peer.get_current_frame(), peer_frame);
-    assert_eq!(peer.script_object_count_changed_frame, peer_callback_frame);
-    assert_eq!(receiving.script_object_count_changed_frame, 0);
-    assert_eq!(source.script_object_count_changed_frame, 0);
+    assert_eq!(
+        peer.script_interpreter()
+            .unwrap()
+            .object_count_changed_frame(),
+        peer_callback_frame
+    );
+    assert_eq!(
+        receiving
+            .script_interpreter()
+            .unwrap()
+            .object_count_changed_frame(),
+        0
+    );
+    assert_eq!(
+        source
+            .script_interpreter()
+            .unwrap()
+            .object_count_changed_frame(),
+        69
+    );
 }

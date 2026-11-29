@@ -133,7 +133,13 @@ mod tests {
             .construction_power_admitted = false;
         apply_from_lifecycle_tail(&bytes, &mut source).unwrap();
         assert!(source.host_object(id).unwrap().construction_power_admitted);
-        assert_eq!(source.script_object_count_changed_frame, 0);
+        assert_eq!(
+            source
+                .script_interpreter()
+                .unwrap()
+                .object_count_changed_frame(),
+            0
+        );
         let mut bad = bytes.clone();
         let version = bad.len() - 12;
         bad[version..version + 4].copy_from_slice(&3_u32.to_le_bytes());

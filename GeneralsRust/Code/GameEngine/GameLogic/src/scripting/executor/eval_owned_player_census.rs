@@ -10,7 +10,6 @@ mod tests {
     use crate::scripting::engine::ScriptEngine;
 
     struct Owner {
-        frame: u32,
         count: i32,
     }
     impl ScriptExecutionDriver for Owner {
@@ -19,9 +18,6 @@ mod tests {
         }
         fn literal_template_exists(&self, _: &str) -> ScriptOwnerQuery<bool> {
             ScriptOwnerQuery::Present(true)
-        }
-        fn object_count_changed_frame(&self) -> ScriptOwnerQuery<u32> {
-            ScriptOwnerQuery::Present(self.frame)
         }
         fn player_census(
             &mut self,
@@ -51,10 +47,8 @@ mod tests {
         condition
             .add_parameter(Parameter::with_string(ParameterType::Side, "Owner".into()))
             .unwrap();
-        let mut owner = Owner {
-            frame: 10,
-            count: 1,
-        };
+        let mut owner = Owner { count: 1 };
+        engine.interpreter().set_object_count_changed_frame(10);
         assert_eq!(
             evaluator
                 .evaluate_condition_with_driver(&mut condition, &mut owner)
@@ -69,7 +63,7 @@ mod tests {
                 .unwrap(),
             ScriptConditionResult::True
         );
-        owner.frame = 11;
+        engine.interpreter().set_object_count_changed_frame(11);
         assert_eq!(
             evaluator
                 .evaluate_condition_with_driver(&mut condition, &mut owner)

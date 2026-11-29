@@ -396,11 +396,6 @@ pub trait ScriptExecutionDriver {
         None
     }
 
-    /// CPP7785: the driving match owns object-count invalidation timing.
-    fn object_count_changed_frame(&self) -> ScriptOwnerQuery<u32> {
-        ScriptOwnerQuery::Unavailable
-    }
-
     /// Original win/lose layout selection observes this session's local player.
     fn local_player_observer(&self) -> ScriptOwnerQuery<bool> {
         ScriptOwnerQuery::Unavailable

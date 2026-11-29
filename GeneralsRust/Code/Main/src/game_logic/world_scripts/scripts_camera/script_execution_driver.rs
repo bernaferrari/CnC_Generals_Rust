@@ -1778,9 +1778,6 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         ))
     }
 
-    fn object_count_changed_frame(&self) -> ScriptOwnerQuery<u32> {
-        ScriptOwnerQuery::Present(self.world.script_object_count_changed_frame)
-    }
     fn scoring_enabled(&mut self, enabled: bool) -> ScriptOwnerQuery<()> {
         self.world.set_scoring_enabled(enabled);
         ScriptOwnerQuery::Present(())
@@ -3568,6 +3565,22 @@ impl GameLogic {
         &self,
     ) -> Option<&generals_sim::scripting::interpreter::ScriptInterpreter> {
         self.owned_script_engine.as_ref().map(|engine| engine.interpreter())
+    }
+
+    /// ScriptEngine.cpp:7785 stamps the current logic frame at each lifecycle callback.
+    pub(in crate::game_logic) fn notify_script_object_count_changed(
+        &self,
+        interpreter: Option<&ScriptInterpreter>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let interpreter = interpreter
+            .or_else(|| self.script_interpreter())
+            .ok_or_else(|| {
+                generals_sim::GameLogicError::Configuration(
+                    "object count notification requires the receiving script interpreter".into(),
+                )
+            })?;
+        interpreter.set_object_count_changed_frame(self.frame);
+        Ok(())
     }
 
     /// Move the interpreter into one bounded operation; Drop restores it on unwind.

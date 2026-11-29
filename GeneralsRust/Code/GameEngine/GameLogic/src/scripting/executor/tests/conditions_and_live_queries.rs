@@ -2260,9 +2260,6 @@ fn live_skirmish_leftover_conditions_read_host_snapshot() {
         fn after_action(&mut self) -> GameLogicResult<()> {
             Ok(())
         }
-        fn object_count_changed_frame(&self) -> ScriptOwnerQuery<u32> {
-            ScriptOwnerQuery::Present(0)
-        }
         fn player_area_value(
             &mut self,
             player: &str,

@@ -63,9 +63,6 @@ impl ScriptExecutionDriver for NextActionProbe<'_> {
     fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
         self.inner.after_action()
     }
-    fn object_count_changed_frame(&self) -> ScriptOwnerQuery<u32> {
-        self.inner.object_count_changed_frame()
-    }
     fn named_upgrade(
         &mut self,
         name: &str,

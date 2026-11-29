@@ -143,6 +143,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
         WeaponLockType::NotLocked,
         "production allocation must not fire onBuildComplete before factory delivery"
     );
+    world.set_current_frame(14);
     let mut callbacks = 0;
     assert_eq!(
         world
@@ -150,6 +151,14 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
                 |world, delivered| {
                     callbacks += 1;
                     assert_eq!(delivered, unit);
+                    assert_eq!(
+                        world
+                            .script_interpreter()
+                            .unwrap()
+                            .object_count_changed_frame(),
+                        14,
+                        "Player::onUnitCreated invalidates the census before Create callbacks"
+                    );
                     assert!(
                         world.host_object(unit).is_some(),
                         "unit stays in canonical store during callback"

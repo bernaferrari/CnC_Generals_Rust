@@ -597,9 +597,11 @@ impl GameLogic {
         }
         // SpawnBehavior notifies the player before assigning the producer,
         // enslaving the child, admitting its roster entry, or exiting it.
-        if let Some(recipient) = ui.script_events {
-            recipient.notify_object_creation_or_destruction(self.frame);
-        }
+        self.notify_script_object_count_changed(
+            interpreter
+                .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                .or_else(|| ui.script_interpreter()),
+        )?;
         if self.host_object(spawned_id).is_some_and(|object| object.is_kind_of(KindOf::Structure)) {
             self.record_structure_completion(spawned_id);
         } else {
@@ -2640,6 +2642,19 @@ impl GameLogic {
 
             self.apply_difficulty_bonuses_for_object_with_effects(id, ui);
             self.verify_factory_birth(id, birth)?;
+            // Object.cpp:560–566 invalidates the census at initObject, before
+            // returning the Object to the factory caller for placement.
+            if self
+                .objects
+                .get(&id)
+                .is_some_and(Object::affects_script_object_count)
+            {
+                self.notify_script_object_count_changed(
+                    interpreter
+                        .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                        .or_else(|| ui.script_interpreter()),
+                )?;
+            }
 
             // Factory return-equivalent boundary: caller placement must never
             // become observable during constructor, onCreate or Drawable birth.
@@ -2936,8 +2951,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let enabled = effects
-            .script_events
-            .map(crate::game_logic::ScriptEventRecipient::interpreter)
+            .script_interpreter()
             .or_else(|| self.script_interpreter())
             .expect("object creation requires the receiving script interpreter")
             .frame()

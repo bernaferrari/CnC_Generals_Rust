@@ -846,6 +846,9 @@ pub(super) fn restore_persist_v18_with_scale_encoding(
         .collect();
     game_logic.admit_session_difficulty(script_tail.map_or(1, |tail| tail.game_difficulty));
     if let Some(interpreter) = game_logic.script_interpreter() {
+        // ScriptEngine.cpp resets this stamp and omits it from Xfer. Discard
+        // the outgoing timeline's stamp after its objects have retired.
+        interpreter.set_object_count_changed_frame(0);
         let _ = interpreter.frame_mut().variables.restore(&counters, &flags);
         interpreter.restore_sequence_heads(&sequential);
         interpreter.restore_named_reveals(&named_reveals);

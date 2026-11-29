@@ -805,7 +805,14 @@ pub(crate) struct ScriptPresentationEffects<'a> {
     /// no handle to their world).
     pub(crate) trigger_world: Option<&'a std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>>,
 }
-impl ScriptPresentationEffects<'_> {
+impl<'session> ScriptPresentationEffects<'session> {
+    pub(crate) fn script_interpreter(
+        &self,
+    ) -> Option<&'session generals_sim::scripting::interpreter::ScriptInterpreter> {
+        self.script_events
+            .map(super::ScriptEventRecipient::interpreter)
+    }
+
     #[cfg(feature = "game_client")]
     pub(crate) fn particle_systems_mut(
         &mut self,

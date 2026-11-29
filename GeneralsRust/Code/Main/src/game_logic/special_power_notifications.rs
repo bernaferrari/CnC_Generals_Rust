@@ -4,9 +4,8 @@ use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::scripting::events::PlayerEventKind;
 use generals_sim::scripting::interpreter::ScriptInterpreter;
 
-/// A short loan with only event delivery and its immediate UI ending observation exposed; it owns no interpreter.
-/// The historical effects type already carries the simulation PartitionManager.
-/// This is an operation capability, not presentation state or a World locator.
+/// The interpreter loan carried through a synchronous world callback.
+/// Team scripts can reenter using the same receiving interpreter.
 #[derive(Clone, Copy)]
 pub(crate) struct ScriptEventRecipient<'a>(&'a ScriptEngine);
 impl<'a> ScriptEventRecipient<'a> {
@@ -18,9 +17,6 @@ impl<'a> ScriptEventRecipient<'a> {
     }
     pub(crate) fn is_game_ending(self) -> bool {
         self.0.is_game_ending()
-    }
-    pub(crate) fn notify_object_creation_or_destruction(self, frame: u32) {
-        self.0.set_frame_object_count_changed(frame);
     }
     pub(crate) fn run_team_script(
         self,

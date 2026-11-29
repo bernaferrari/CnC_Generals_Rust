@@ -16,10 +16,6 @@ pub trait ScriptCensusQueries {
         ScriptOwnerQuery::Unavailable
     }
 
-    fn count_changed_frame(&self) -> Option<u32> {
-        None
-    }
-
     fn template_exists(&self, _name: &str) -> ScriptOwnerQuery<bool> {
         ScriptOwnerQuery::Unavailable
     }
@@ -84,11 +80,8 @@ impl ScriptInterpreter {
             _ => return Ok(None),
         };
 
-        let cache_frame = if matches!(kind, BuiltByPlayer | PlayerHasObjectComparison) {
-            queries.count_changed_frame()
-        } else {
-            None
-        };
+        let cache_frame = matches!(kind, BuiltByPlayer | PlayerHasObjectComparison)
+            .then(|| self.object_count_changed_frame());
         if cache_frame == Some(condition.custom_frame) {
             match condition.custom_data {
                 1 => return Ok(Some(true)),

@@ -65,6 +65,11 @@ impl GameLogic {
             );
         }
         self.pathfinding_system.retire_detached_wall_piece(&object);
+        // Object.cpp:588–592 notifies after unlinking and path removal, before
+        // radar and the Drawable's destruction callback see the retired Object.
+        if object.affects_script_object_count() {
+            self.notify_script_object_count_changed(None)?;
+        }
         // GameLogic.cpp2501–2506 removes BOTH lookup and original list before
         // friend_deleteInstance. The owned value keeps its original team until
         // Object.cpp604 sendObjectDestroyed completes, then setTeam(NULL)607.

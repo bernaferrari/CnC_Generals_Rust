@@ -186,9 +186,6 @@ impl crate::scripting::engine::ScriptExecutionDriver for OwnedAreaCensus {
     fn after_action(&mut self) -> GameLogicResult<()> {
         Ok(())
     }
-    fn object_count_changed_frame(&self) -> crate::scripting::engine::ScriptOwnerQuery<u32> {
-        crate::scripting::engine::ScriptOwnerQuery::Present(0)
-    }
     fn player_area_value(
         &mut self,
         player: &str,

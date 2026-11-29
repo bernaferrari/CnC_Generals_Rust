@@ -95,7 +95,6 @@ impl<'a> ReceivingScriptProgram<'a> {
         frame: u32,
     ) -> GameLogicResult<()> {
         let interpreter = self.interpreter;
-        interpreter.observe_object_count_changed_frame(self.world);
         let player = team.and_then(|id| match self.world.team_current_player(id) {
             ScriptOwnerQuery::Present(player) => player,
             ScriptOwnerQuery::Missing => None,

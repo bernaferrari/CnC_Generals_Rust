@@ -62,7 +62,7 @@ fn assert_core(r: &ShellSmokeResult) {
 
 #[test]
 fn skirmish_session_advances_and_updates_presentation_consumers() {
-    let result = run_shell_smoke(8).unwrap();
-    assert_eq!(result.frames_advanced, 8, "{}", result.detail);
+    let result = run_shell_smoke(10).unwrap();
+    assert_eq!(result.frames_advanced, 10, "{}", result.detail);
     assert_core(&result);
 }

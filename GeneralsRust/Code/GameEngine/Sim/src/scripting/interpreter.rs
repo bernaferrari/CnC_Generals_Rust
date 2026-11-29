@@ -1,7 +1,6 @@
 //! State and execution scopes of one authored-script interpreter.
 
 use super::attack_priorities::AttackPriorityTable;
-use super::driver::ScriptExecutionDriver;
 use super::events::{ScriptEventHistory, ScriptEvents};
 use super::frame::{ScriptFrame, ScriptFrameDriver};
 use super::map_reveals::{NamedReveal, NamedReveals};
@@ -10,7 +9,6 @@ use super::program::{Script, ScriptTemplateLookup};
 use super::program_execution::{self, ScriptProgramDriver};
 use super::sequential_scripts::{SequentialProgramDriver, SequentialScript, SequentialScripts};
 use super::side_scripts::SideScripts;
-use super::world::ScriptOwnerQuery;
 use crate::GameLogicResult;
 use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::script_templates::ScriptTemplateCatalog;
@@ -118,6 +116,7 @@ impl ScriptInterpreter {
         self.topple_directions.get_mut().clear();
         self.transport_observations.get_mut().clear();
         self.frame.get_mut().reset();
+        self.object_count_changed_frame.set(0);
         self.invocation = Invocation::default();
         self.sequential.clear();
         self.sides.clear();
@@ -212,14 +211,6 @@ impl ScriptInterpreter {
 
     pub fn set_object_count_changed_frame(&self, frame: u32) {
         self.object_count_changed_frame.set(frame);
-    }
-
-    pub fn observe_object_count_changed_frame(&self, world: &dyn ScriptExecutionDriver) {
-        match world.object_count_changed_frame() {
-            ScriptOwnerQuery::Present(frame) => self.set_object_count_changed_frame(frame),
-            ScriptOwnerQuery::Missing => self.set_object_count_changed_frame(0),
-            ScriptOwnerQuery::Unavailable => {}
-        }
     }
 
     pub fn sides(&self) -> &SideScripts {
@@ -533,6 +524,9 @@ mod tests {
 
     #[test]
     fn unit_emptied_reports_busy_observations_without_consuming_the_edge() {
+        use super::super::driver::ScriptExecutionDriver;
+        use super::super::world::ScriptOwnerQuery;
+
         struct Transport;
 
         impl ScriptExecutionDriver for Transport {

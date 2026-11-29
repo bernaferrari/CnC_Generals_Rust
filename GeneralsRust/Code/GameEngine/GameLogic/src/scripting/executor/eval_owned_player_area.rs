@@ -8,7 +8,6 @@ mod tests {
     use super::*;
     use crate::scripting::engine::ScriptEngine;
     struct Owner {
-        frame: u32,
         count: i32,
         changed: bool,
         missing: bool,
@@ -34,9 +33,6 @@ mod tests {
                     membership_changed: self.changed,
                 })
             }
-        }
-        fn object_count_changed_frame(&self) -> ScriptOwnerQuery<u32> {
-            ScriptOwnerQuery::Present(self.frame)
         }
     }
     fn condition(kind: ConditionType) -> Condition {
@@ -77,18 +73,18 @@ mod tests {
         ] {
             let mut condition = condition(kind);
             let mut owner = Owner {
-                frame: 10,
                 count: 1,
                 changed: false,
                 missing: false,
             };
+            engine.interpreter().set_object_count_changed_frame(10);
             assert_eq!(
                 evaluator
                     .evaluate_condition_with_driver(&mut condition, &mut owner)
                     .unwrap(),
                 ScriptConditionResult::True
             );
-            owner.frame = 9;
+            engine.interpreter().set_object_count_changed_frame(9);
             owner.count = 0;
             let expected = if kind == ConditionType::SkirmishValueInArea {
                 ScriptConditionResult::False
@@ -125,11 +121,11 @@ mod tests {
         let mut evaluator = ScriptConditionEvaluator::new(&engine, &context);
         let mut condition = condition(ConditionType::PlayerHasComparisonUnitKindInTriggerArea);
         let mut owner = Owner {
-            frame: 18,
             count: 1,
             changed: false,
             missing: false,
         };
+        engine.interpreter().set_object_count_changed_frame(18);
         assert_eq!(
             evaluator
                 .evaluate_condition_with_driver(&mut condition, &mut owner)

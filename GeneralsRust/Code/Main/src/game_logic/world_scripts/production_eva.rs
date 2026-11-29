@@ -1145,6 +1145,7 @@ impl GameLogic {
         self.notify_unit_production_presentation(unit_id, template_name);
         // C++ Player::onUnitCreated (ProductionUpdate.cpp:815) completes
         // this match's AI work order before authored Create callbacks.
+        self.notify_script_object_count_changed(effects.script_interpreter())?;
         self.notify_owned_ai_unit_produced_with_effects(producer_id, unit_id, effects)?;
         // C++ ProductionUpdate.cpp:819-825 create onBuildComplete after spawn,
         // including SpecialPowerCreate::startPowerRecharge.

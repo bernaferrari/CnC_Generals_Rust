@@ -1405,8 +1405,6 @@ pub struct GameLogic {
     pub(super) pending_camera_bw_mode: Option<CameraBwModeRequest>,
     pub(super) pending_camera_motion_blur: Vec<CameraMotionBlurRequest>,
     pub(super) script_skybox_enabled: bool,
-    /// CPP ScriptEngine::m_frameObjectCountChanged, owned by this match.
-    pub(crate) script_object_count_changed_frame: u32,
     pub(super) script_cameo_flash_count: HashMap<String, i32>,
     pub(super) script_named_timers: HashMap<String, (String, bool)>,
     pub(super) script_named_timer_display_shown: bool,

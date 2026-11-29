@@ -157,8 +157,19 @@ fn completion_refreshes_only_its_current_footprint_in_the_receiving_world() {
     assert_eq!((site, other, cell), (peer_site, peer_other, peer_cell));
     owner.frame = 17;
     owner.notify_structure_construction_complete(site).unwrap();
-    assert_eq!(owner.script_object_count_changed_frame, 17);
-    assert_ne!(peer.script_object_count_changed_frame, 17);
+    assert_eq!(
+        owner
+            .script_interpreter()
+            .unwrap()
+            .object_count_changed_frame(),
+        17
+    );
+    assert_ne!(
+        peer.script_interpreter()
+            .unwrap()
+            .object_count_changed_frame(),
+        17
+    );
 
     let grid = &mut owner.pathfinding_system.grid;
     assert_eq!(grid.cell_type(cell), PathfindCellType::Obstacle);
@@ -225,7 +236,13 @@ fn assert_owned_completion(world: &GameLogic, id: ObjectId) {
     assert_eq!(ai.next_team_queue_time, 0.0);
     assert!(ai.building_queue[0].is_built);
     assert!(!ai.building_queue[1].is_built);
-    assert_eq!(world.script_object_count_changed_frame, 8);
+    assert_eq!(
+        world
+            .script_interpreter()
+            .unwrap()
+            .object_count_changed_frame(),
+        8
+    );
     assert!(world.host_object(id).unwrap().construction_power_admitted);
 }
 
@@ -349,20 +366,18 @@ fn instant_build_player_completion_admits_power_and_owned_ai_synchronously() {
     let admitted_power = world.get_player(0).unwrap().power_available;
     world.update_player_resources(0.0);
     assert_eq!(world.get_player(0).unwrap().power_available, admitted_power);
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
-    world
-        .update_local_script_engine_with_owner(&engine)
-        .unwrap();
-    assert_eq!(engine.get_frame_object_count_changed(), 8);
     let (mut foreign, _) = construction_world(400, 2);
-    foreign
-        .update_local_script_engine_with_owner(&engine)
-        .unwrap();
-    assert_eq!(engine.get_frame_object_count_changed(), 0);
-    world
-        .update_local_script_engine_with_owner(&engine)
-        .unwrap();
-    assert_eq!(engine.get_frame_object_count_changed(), 8);
+    let assert_census_frame = |world: &mut GameLogic, expected| {
+        world
+            .with_owned_script_engine(|engine, world| {
+                world.update_local_script_engine_with_owner(engine).unwrap();
+                assert_eq!(engine.interpreter().object_count_changed_frame(), expected);
+            })
+            .unwrap();
+    };
+    assert_census_frame(&mut world, 8);
+    assert_census_frame(&mut foreign, 0);
+    assert_census_frame(&mut world, 8);
 }
 
 #[test]

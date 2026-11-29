@@ -158,9 +158,7 @@ impl ScriptInterpreter {
                 (value, membership_changed)
             }
         };
-        let Some(frame) = queries.count_changed_frame() else {
-            return Ok(Some(false));
-        };
+        let frame = self.object_count_changed_frame();
         let frame_changed = if kind == SkirmishValueInArea {
             frame != condition.custom_frame
         } else {

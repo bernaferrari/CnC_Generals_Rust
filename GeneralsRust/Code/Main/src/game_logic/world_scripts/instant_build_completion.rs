@@ -129,7 +129,11 @@ impl GameLogic {
         let cost = self.modified_build_cost_supplies(owner, &template_name, base_cost);
         // Player.cpp1639: invalidate this session's script census before
         // footprint, scoring, power, AI and CreateModule observations.
-        self.script_object_count_changed_frame = self.frame;
+        self.notify_script_object_count_changed(
+            interpreter
+                .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                .or_else(|| ui.script_interpreter()),
+        )?;
         self.release_mobile_path_footprint(structure);
         self.apply_live_wall_footprint_removal(structure, interpreter, ui)?;
         if let Some(object) = self.objects.get(&structure) {

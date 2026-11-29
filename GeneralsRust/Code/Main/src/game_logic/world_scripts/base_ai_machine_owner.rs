@@ -213,7 +213,7 @@ impl GameLogic {
         );
         unit.unit_ai_runtime.lock_machine();
         unit.refresh_model_condition_bits();
-        self.script_object_count_changed_frame = self.frame;
+        self.notify_script_object_count_changed(effects.script_interpreter())?;
         Ok(true)
     }
 

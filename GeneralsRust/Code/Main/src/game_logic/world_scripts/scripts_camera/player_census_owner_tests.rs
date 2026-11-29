@@ -30,7 +30,7 @@ fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_change
     use generals_sim::scripting::program::{OrCondition, Script};
 
     let (mut owner, unit, _) = world();
-    let (mut peer, peer_unit, _) = world();
+    let (peer, peer_unit, _) = world();
     assert_eq!(unit, peer_unit);
     let mut condition = side(ConditionType::PlayerHasObjectComparison, "NamedOwner");
     for parameter in [
@@ -45,13 +45,96 @@ fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_change
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
     let engine = ScriptEngine::new_with_services(&owner.world_services).unwrap();
-    owner.script_object_count_changed_frame = 17;
+    engine.interpreter().set_object_count_changed_frame(17);
     assert!(owner.evaluate_owned_script_conditions(&engine, &mut script, None));
-    owner.host_object_mut(unit).unwrap().status.under_construction = true;
-    peer.script_object_count_changed_frame = 18;
+    owner
+        .host_object_mut(unit)
+        .unwrap()
+        .status
+        .under_construction = true;
+    peer.script_interpreter()
+        .unwrap()
+        .set_object_count_changed_frame(18);
     assert!(owner.evaluate_owned_script_conditions(&engine, &mut script, None));
-    owner.script_object_count_changed_frame = 19;
+    engine.interpreter().set_object_count_changed_frame(19);
     assert!(!owner.evaluate_owned_script_conditions(&engine, &mut script, None));
+}
+
+#[test]
+fn factory_birth_and_physical_retirement_refresh_only_the_receiving_script_census() {
+    use crate::fixture_content::FixtureObject;
+    use crate::game_logic::GameMode;
+    use generals_sim::scripting::program::{ComparisonType, OrCondition, Script};
+
+    let (mut owner, unit, _) = world_with(
+        &[
+            FixtureObject::new("CensusProjectile").kind_of("PROJECTILE"),
+            FixtureObject::new("CensusInert").kind_of("INERT"),
+        ],
+        &[],
+        "",
+    );
+    let (mut peer, peer_unit, _) = world();
+    assert_eq!(unit, peer_unit);
+    owner.game_mode = GameMode::SinglePlayer;
+    peer.game_mode = GameMode::SinglePlayer;
+    let mut condition = side(ConditionType::PlayerHasObjectComparison, "NamedOwner");
+    for parameter in [
+        Parameter::with_int(ParameterType::Comparison, ComparisonType::Greater as i32),
+        Parameter::with_int(ParameterType::Int, 1),
+        Parameter::with_string(ParameterType::ObjectType, "OwnedNamedInfantry".into()),
+    ] {
+        condition.add_parameter(parameter).unwrap();
+    }
+    let mut branch = OrCondition::new();
+    branch.set_first_and_condition(Some(Box::new(condition)));
+    let mut owner_script = Script::new();
+    owner_script.condition = Some(Box::new(branch));
+    let mut peer_script = owner_script.clone();
+    let evaluate = |world: &mut GameLogic, script: &mut Script| {
+        world
+            .with_owned_script_engine(|interpreter, world| {
+                world.evaluate_owned_script_conditions(interpreter, script, None)
+            })
+            .unwrap()
+    };
+    let census_frame = |world: &GameLogic| {
+        world
+            .script_interpreter()
+            .unwrap()
+            .object_count_changed_frame()
+    };
+    assert!(!evaluate(&mut owner, &mut owner_script));
+    assert!(!evaluate(&mut peer, &mut peer_script));
+
+    owner.set_current_frame(12);
+    for ignored in ["CensusProjectile", "CensusInert"] {
+        let id = owner
+            .create_object_for_player(ignored, 1, Vec3::ZERO)
+            .unwrap();
+        owner.destroy_object(id).unwrap();
+        owner.process_destroy_list();
+        assert_eq!(census_frame(&owner), 0);
+    }
+
+    owner.set_current_frame(13);
+    let replacement = owner
+        .create_object_for_player("OwnedNamedInfantry", 1, Vec3::new(52.0, 0.0, 52.0))
+        .unwrap();
+    assert_eq!(census_frame(&owner), 13);
+    assert!(evaluate(&mut owner, &mut owner_script));
+    assert!(!evaluate(&mut peer, &mut peer_script));
+
+    owner.set_current_frame(14);
+    owner.destroy_object(replacement).unwrap();
+    assert_eq!(census_frame(&owner), 13);
+    assert!(evaluate(&mut owner, &mut owner_script));
+    owner.set_current_frame(15);
+    owner.process_destroy_list();
+    assert_eq!(census_frame(&owner), 15);
+    assert!(!evaluate(&mut owner, &mut owner_script));
+    assert_eq!(census_frame(&peer), 0);
+    assert!(peer.host_object(peer_unit).is_some());
 }
 
 #[test]

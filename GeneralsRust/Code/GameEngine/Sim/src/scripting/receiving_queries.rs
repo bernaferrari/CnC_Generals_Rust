@@ -100,13 +100,6 @@ impl ScriptCensusQueries for ScriptDriverQueries<'_> {
         self.world.player_census(player, mask, current, scope)
     }
 
-    fn count_changed_frame(&self) -> Option<u32> {
-        match self.world.object_count_changed_frame() {
-            ScriptOwnerQuery::Present(frame) => Some(frame),
-            ScriptOwnerQuery::Missing | ScriptOwnerQuery::Unavailable => None,
-        }
-    }
-
     fn template_exists(&self, name: &str) -> ScriptOwnerQuery<bool> {
         self.world.literal_template_exists(name)
     }
