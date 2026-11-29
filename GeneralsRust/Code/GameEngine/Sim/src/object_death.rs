@@ -1101,3 +1101,244 @@ mod die_module_tests {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Radar removal and terrain-decal fade (third/fourth C++ Object::onDie phases)
+// ---------------------------------------------------------------------------
+
+/// C++ Object.cpp:4573 uses target zero for the death-time terrain-decal fade.
+pub const OBJECT_DEATH_TERRAIN_DECAL_FADE_TARGET: f32 = 0.0;
+/// C++ Object.cpp:4573 uses a negative 0.03 per-frame fade rate.
+pub const OBJECT_DEATH_TERRAIN_DECAL_FADE_RATE: f32 = -0.03;
+
+/// Host-observed facts at the post-Die radar cleanup boundary.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObjectDeathRadarDecalFacts {
+    /// The object birth whose Die callbacks ran is still the installed object.
+    /// C++ uses the Object pointer itself; Rust hosts must prove that the
+    /// reentrant callback chain did not replace the same numeric ObjectID.
+    pub exact_instance_live: bool,
+    /// C++ `m_radarData != NULL`.
+    pub radar_data_present: bool,
+}
+
+/// Effects admitted by the portable radar/decal phase chain.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObjectDeathRadarDecalOutcome {
+    pub radar_removed: bool,
+    pub terrain_decal_fade_started: bool,
+}
+
+/// Owning-world surface for the synchronous radar/decal cleanup phases.
+///
+/// The host owns radar storage, Drawable state, and object mutation. This seam
+/// owns the C++ admission checks and their exact relative order.
+pub trait ObjectDeathRadarDecalHost {
+    /// Read exact-instance and radar-data facts after the Die-module phase.
+    /// `None` means the object no longer resolves at all.
+    fn object_death_radar_decal_facts(
+        &mut self,
+        object_id: ObjectID,
+    ) -> Option<ObjectDeathRadarDecalFacts>;
+
+    /// Execute C++ `TheRadar->removeObject(this)` for the exact object.
+    fn remove_object_death_radar(&mut self, object_id: ObjectID);
+
+    /// Read C++ `getDrawable() != NULL` after the radar-removal phase.
+    /// `None` means the object no longer resolves and the decal phase is a no-op.
+    fn object_death_terrain_decal_drawable_present(&mut self, object_id: ObjectID) -> Option<bool>;
+
+    /// Execute the host Drawable mutation. The target/rate arguments are the
+    /// canonical values selected by the sim phase, not host-chosen policy.
+    fn fade_object_death_terrain_decal(&mut self, object_id: ObjectID, target: f32, rate: f32);
+}
+
+/// Execute C++ Object::onDie's radar removal followed by terrain-decal fade.
+///
+/// This function deliberately sequences the two host fact reads around the
+/// radar effect: C++ tests `m_radarData` and removes it before querying
+/// `getDrawable()`. Effects are host-owned; admission and ordering are not.
+pub fn execute_object_death_radar_and_terrain_decal<H>(
+    host: &mut H,
+    object_id: ObjectID,
+) -> GameLogicResult<ObjectDeathRadarDecalOutcome>
+where
+    H: ObjectDeathRadarDecalHost + ?Sized,
+{
+    let Some(facts) = host.object_death_radar_decal_facts(object_id) else {
+        return Ok(ObjectDeathRadarDecalOutcome::default());
+    };
+    if !facts.exact_instance_live {
+        return Ok(ObjectDeathRadarDecalOutcome::default());
+    }
+
+    let mut outcome = ObjectDeathRadarDecalOutcome::default();
+    if facts.radar_data_present {
+        host.remove_object_death_radar(object_id);
+        outcome.radar_removed = true;
+    }
+    if host
+        .object_death_terrain_decal_drawable_present(object_id)
+        .unwrap_or(false)
+    {
+        host.fade_object_death_terrain_decal(
+            object_id,
+            OBJECT_DEATH_TERRAIN_DECAL_FADE_TARGET,
+            OBJECT_DEATH_TERRAIN_DECAL_FADE_RATE,
+        );
+        outcome.terrain_decal_fade_started = true;
+    }
+    Ok(outcome)
+}
+
+#[cfg(test)]
+mod radar_decal_tests {
+    use super::*;
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Event {
+        Facts(ObjectID),
+        RemoveRadar(ObjectID),
+        DrawableFacts(ObjectID),
+        Fade(ObjectID, f32, f32),
+    }
+
+    struct Host {
+        facts: Option<ObjectDeathRadarDecalFacts>,
+        drawable_present: Option<bool>,
+        events: Vec<Event>,
+    }
+
+    impl Host {
+        fn live() -> Self {
+            Self {
+                facts: Some(ObjectDeathRadarDecalFacts {
+                    exact_instance_live: true,
+                    radar_data_present: true,
+                }),
+                drawable_present: Some(true),
+                events: Vec::new(),
+            }
+        }
+    }
+
+    impl ObjectDeathRadarDecalHost for Host {
+        fn object_death_radar_decal_facts(
+            &mut self,
+            object_id: ObjectID,
+        ) -> Option<ObjectDeathRadarDecalFacts> {
+            self.events.push(Event::Facts(object_id));
+            self.facts
+        }
+
+        fn remove_object_death_radar(&mut self, object_id: ObjectID) {
+            self.events.push(Event::RemoveRadar(object_id));
+        }
+
+        fn object_death_terrain_decal_drawable_present(
+            &mut self,
+            object_id: ObjectID,
+        ) -> Option<bool> {
+            self.events.push(Event::DrawableFacts(object_id));
+            self.drawable_present
+        }
+
+        fn fade_object_death_terrain_decal(&mut self, object_id: ObjectID, target: f32, rate: f32) {
+            self.events.push(Event::Fade(object_id, target, rate));
+        }
+    }
+
+    #[test]
+    fn radar_removal_precedes_drawable_query_and_cpp_fade_values() {
+        let mut host = Host::live();
+
+        assert_eq!(
+            execute_object_death_radar_and_terrain_decal(&mut host, 11).unwrap(),
+            ObjectDeathRadarDecalOutcome {
+                radar_removed: true,
+                terrain_decal_fade_started: true,
+            }
+        );
+        assert_eq!(
+            host.events,
+            [
+                Event::Facts(11),
+                Event::RemoveRadar(11),
+                Event::DrawableFacts(11),
+                Event::Fade(
+                    11,
+                    OBJECT_DEATH_TERRAIN_DECAL_FADE_TARGET,
+                    OBJECT_DEATH_TERRAIN_DECAL_FADE_RATE,
+                ),
+            ]
+        );
+        assert_eq!(OBJECT_DEATH_TERRAIN_DECAL_FADE_TARGET, 0.0);
+        assert_eq!(OBJECT_DEATH_TERRAIN_DECAL_FADE_RATE, -0.03);
+    }
+
+    #[test]
+    fn absent_radar_data_still_allows_the_ordered_decal_phase() {
+        let mut host = Host::live();
+        host.facts.as_mut().unwrap().radar_data_present = false;
+
+        assert_eq!(
+            execute_object_death_radar_and_terrain_decal(&mut host, 11).unwrap(),
+            ObjectDeathRadarDecalOutcome {
+                radar_removed: false,
+                terrain_decal_fade_started: true,
+            }
+        );
+        assert_eq!(
+            host.events,
+            [
+                Event::Facts(11),
+                Event::DrawableFacts(11),
+                Event::Fade(
+                    11,
+                    OBJECT_DEATH_TERRAIN_DECAL_FADE_TARGET,
+                    OBJECT_DEATH_TERRAIN_DECAL_FADE_RATE,
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_drawable_or_missing_drawable_facts_skip_only_the_decal_effect() {
+        for drawable_present in [Some(false), None] {
+            let mut host = Host::live();
+            host.drawable_present = drawable_present;
+            assert_eq!(
+                execute_object_death_radar_and_terrain_decal(&mut host, 11).unwrap(),
+                ObjectDeathRadarDecalOutcome {
+                    radar_removed: true,
+                    terrain_decal_fade_started: false,
+                }
+            );
+            assert!(
+                !host
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::Fade(..)))
+            );
+        }
+    }
+
+    #[test]
+    fn missing_or_replaced_object_never_queries_drawable_or_removes_radar() {
+        for facts in [
+            None,
+            Some(ObjectDeathRadarDecalFacts {
+                exact_instance_live: false,
+                radar_data_present: true,
+            }),
+        ] {
+            let mut host = Host::live();
+            host.facts = facts;
+            assert_eq!(
+                execute_object_death_radar_and_terrain_decal(&mut host, 11).unwrap(),
+                ObjectDeathRadarDecalOutcome::default()
+            );
+            assert_eq!(host.events, [Event::Facts(11)]);
+        }
+    }
+}
