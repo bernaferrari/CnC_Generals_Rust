@@ -20,6 +20,7 @@ use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
+use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
 use super::transport_exit_persist::TransportExitRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
@@ -85,6 +86,8 @@ pub enum LifecycleRecordPayload {
     /// Schema-74 typed ProductionUpdate door rows. Positional bincode framing
     /// and byte order are not state.
     ProductionDoors(Vec<ProductionDoorRecordSnapshot>),
+    /// Schema-74 typed StealthDetector rows; ranges retain exact IEEE bits.
+    StealthDetectors(Vec<StealthDetectorRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -197,6 +200,12 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn stealth_detectors(version: u32, payload: Vec<StealthDetectorRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::StealthDetectors(payload),
+        }
+    }
 
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
@@ -216,6 +225,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::PowerPlantRods(_)
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
+            | LifecycleRecordPayload::StealthDetectors(_) => None,
         }
     }
 
@@ -235,6 +245,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::PowerPlantRods(_)
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
+            | LifecycleRecordPayload::StealthDetectors(_) => None,
         }
     }
 
@@ -373,6 +384,16 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::ProductionDoors(records) => {
                 let payload =
                     super::production_door_persist::encode_typed_payload(self.version, records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::StealthDetectors(records) => {
+                let payload = super::stealth_detector_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -804,6 +825,11 @@ impl LifecycleRecordSnapshots {
                             record.payload(),
                         )?,
                     )
+                } else if **tag == *b"SDEN" {
+                    LifecycleRecordSnapshot::stealth_detectors(
+                        record.version(),
+                        super::stealth_detector_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1116,6 +1142,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::PowerPlantRods(_)
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
+            | LifecycleRecordPayload::StealthDetectors(_)
     )
 }
 
@@ -1240,6 +1267,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::production_door_persist::validate_typed_payload,
         );
     }
+    if &tag == b"SDEN" {
+        return validate_promoted(
+            tag,
+            record,
+            "stealth-detector",
+            |payload| match payload {
+                LifecycleRecordPayload::StealthDetectors(records) => Some(records),
+                _ => None,
+            },
+            super::stealth_detector_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"PPRD" {
         return validate_promoted(
             tag,
@@ -1306,6 +1345,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::PowerPlantRods(_)
             | LifecycleRecordPayload::RebuildHoles(_)
             | LifecycleRecordPayload::ProductionDoors(_)
+            | LifecycleRecordPayload::StealthDetectors(_),
             _,
         ) => {
             unreachable!("handled above")

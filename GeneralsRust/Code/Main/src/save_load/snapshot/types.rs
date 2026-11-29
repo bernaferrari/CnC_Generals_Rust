@@ -82,7 +82,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// payloads into typed rows.
 /// Version73 decodes PPRD power-plant rod and RHBH rebuild-hole record payloads
 /// into typed rows.
-/// Version74 decodes PDRP production-door record payloads into typed rows.
+/// Version74 decodes PDRP production-door and SDEN stealth-detector record
+/// payloads into typed rows.
 pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 74;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 74;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.

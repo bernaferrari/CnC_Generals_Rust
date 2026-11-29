@@ -707,6 +707,70 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "DetectorArchive".to_string(),
+        ThingTemplate::new("DetectorArchive"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let detector = source
+        .create_object("DetectorArchive", Team::USA, Vec3::ZERO)
+        .unwrap();
+    {
+        let object = source.host_object_mut(detector).unwrap();
+        object.set_detector_state(true, 500.0, 15);
+        object.next_detection_scan_frame = 42;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .stealth_detector
+        .clone()
+        .expect("typed SDEN continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::StealthDetectors(rows) = &typed.payload
+    else {
+        panic!("typed SDEN payload expected");
+    };
+    assert_eq!(rows[0].object_id, detector);
+    assert_eq!(rows[0].detection_range_bits, 500.0f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.stealth_detector.as_ref(),
+        Some(&typed),
+        "typed SDEN state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"SDEN"),
+        "schema-74 lifecycle tail must not contain a legacy SDEN frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed SDEN decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let object = restored.host_object(detector).unwrap();
+    assert!(object.is_detector);
+    assert_eq!(object.detection_range, 500.0);
+    assert_eq!(object.detection_rate_frames, 15);
+    assert_eq!(object.next_detection_scan_frame, 42);
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
