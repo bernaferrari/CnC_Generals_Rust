@@ -253,7 +253,7 @@ fn factory_admitted_microwave_draw_creates_real_attached_particle_rows() {
         let mut draw = drawable.write().expect("owning Drawable write guard");
         draw.draw(
             None,
-            &gamelogic::helpers::DrawTimeObservation::new(None, false, false, true),
+            &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),
         );
     }
 
@@ -310,7 +310,7 @@ fn factory_admitted_microwave_draw_creates_real_attached_particle_rows() {
         let mut draw = drawable.write().expect("owning Drawable write guard");
         draw.draw(
             None,
-            &gamelogic::helpers::DrawTimeObservation::new(None, false, false, true),
+            &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),
         );
     }
     let second_ids = {
@@ -364,7 +364,7 @@ fn system_ids() -> Vec<ParticleSystemId> {
 fn ordinary_draw(drawable: &LogicDrawableHandle) {
     drawable.write().unwrap().draw(
         None,
-        &gamelogic::helpers::DrawTimeObservation::new(None, false, false, true),
+        &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),
     );
 }
 

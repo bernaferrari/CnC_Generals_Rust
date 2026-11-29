@@ -3,6 +3,13 @@
 // Split from `helpers.rs` for module-size parity.
 // Observable behavior is unchanged.
 
+// Frozen draw records moved to `generals_presentation::draw` under hq-z1ahpj.1;
+// re-exported so `gamelogic::helpers::X` keeps resolving for logic-side users.
+pub use generals_presentation::draw::{
+    BoneOverrideState, DrawWheelInfo, MeshUvOverrideState, ModelDrawWeaponBoneBindings,
+    SubObjectVisibilityState,
+};
+
 #[derive(Clone, Debug)]
 pub struct ProjectileStreamState {
     pub lines: Vec<Vec<Coord3D>>,
@@ -10,32 +17,6 @@ pub struct ProjectileStreamState {
     pub width: Real,
     pub tile_factor: Real,
     pub scroll_rate: Real,
-}
-
-/// Bone transform override for animated models (turret rotations, recoil shifts).
-/// Consumed by the render bridge to produce `render_bridge::BoneOverride`.
-#[derive(Clone, Debug)]
-pub struct BoneOverrideState {
-    pub bone_index: i32,
-    pub transform: Matrix3D,
-}
-
-/// Per-frame mesh UV override for render sub-objects selected by mesh-name prefix.
-#[derive(Clone, Debug)]
-pub struct MeshUvOverrideState {
-    pub mesh_name_prefix: String,
-    pub u_offset: Real,
-    pub v_offset: Real,
-}
-
-/// Per-frame sub-object visibility override.
-///
-/// Mirrors W3DModelDraw's C++ `HideShowSubObjInfo` list after normalization.
-/// `hidden == true` corresponds to C++ `showSubObject(name, FALSE)`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SubObjectVisibilityState {
-    pub sub_object_name: String,
-    pub hidden: bool,
 }
 
 /// Stable identity for one actual DrawModule invocation in a logic drawable
@@ -50,18 +31,6 @@ pub struct ModelDrawSourceIdentity {
     pub module_name: String,
     pub module_tag: String,
     pub module_tag_name_key: NameKeyType,
-}
-
-/// The four authored W3D weapon-bone bases selected by this draw module's
-/// current model-condition state.  They are transported as names, never as
-/// renderer-local bone indices, so a later presentation layer can validate
-/// them against a freshly loaded W3D hierarchy.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ModelDrawWeaponBoneBindings {
-    pub fire_fx: [String; WEAPONSLOT_COUNT],
-    pub recoil: [String; WEAPONSLOT_COUNT],
-    pub muzzle_flash: [String; WEAPONSLOT_COUNT],
-    pub launch: [String; WEAPONSLOT_COUNT],
 }
 
 /// Per-frame model draw data written by W3DModelDraw::do_draw_module().
@@ -153,18 +122,6 @@ pub(crate) struct ObjectModelDrawFrameState {
     active_source: Option<ModelDrawSourceIdentity>,
     active: Option<ModelDrawState>,
     committed: Vec<ModelDrawState>,
-}
-
-/// C++ `TWheelInfo` subset used by W3DTruckDraw bone placement.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct DrawWheelInfo {
-    pub front_left_height_offset: Real,
-    pub front_right_height_offset: Real,
-    pub rear_left_height_offset: Real,
-    pub rear_right_height_offset: Real,
-    pub wheel_angle: Real,
-    /// C++ `TWheelInfo::m_framesAirborne`.
-    pub frames_airborne: i32,
 }
 
 /// Persistent point light (C++ `W3DDynamicLight` used by police cars).

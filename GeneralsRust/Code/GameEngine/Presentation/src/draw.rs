@@ -4,7 +4,9 @@
 //! Moved verbatim from `gamelogic::object::draw` under hq-z1ahpj.1. The
 //! registration fns and live draw modules remain in gamelogic.
 
-use generals_game_domain::primitives::{Coord3D, Matrix3D, ObjectID, Real};
+use generals_game_domain::primitives::{
+    Coord3D, Int, Matrix3D, ObjectID, Real, WEAPONSLOT_COUNT,
+};
 use std::sync::Arc;
 
 /// Description of a terrain decal to create or replace (C++ `Shadow::ShadowTypeInfo`).
@@ -135,5 +137,220 @@ impl RGBColor {
 
     pub fn black() -> Self {
         Self::new(0, 0, 0)
+    }
+}
+
+// --- helpers::game_client / camera_time / idle_workers records (hq-z1ahpj.1) ---
+
+/// Immutable camera/script observations for one receiving engine operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CameraTimeObservation {
+    pub time_frozen: bool,
+    pub movement_finished: bool,
+}
+impl CameraTimeObservation {
+    pub const fn freezes_time(self) -> bool {
+        self.time_frozen && !self.movement_finished
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrawTimeObservation {
+    pub camera: Option<CameraTimeObservation>,
+    pub script_debug_frozen: bool,
+    pub script_frozen: bool,
+    pub show_client_physics: bool,
+}
+impl DrawTimeObservation {
+    pub const fn new(
+        camera: Option<CameraTimeObservation>,
+        script_debug_frozen: bool,
+        script_frozen: bool,
+        show_client_physics: bool,
+    ) -> Self {
+        Self {
+            camera,
+            script_debug_frozen,
+            script_frozen,
+            show_client_physics,
+        }
+    }
+    pub fn is_frozen(self) -> bool {
+        self.camera.is_some_and(CameraTimeObservation::freezes_time)
+            || self.script_debug_frozen
+            || self.script_frozen
+    }
+    pub fn client_physics_active(self) -> bool {
+        self.show_client_physics && !self.is_frozen()
+    }
+}
+
+/// Session-owned idle-worker presentation events, retaining callback order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleWorkerEvent {
+    Add { object: ObjectID, player: Int },
+    Remove { object: ObjectID, player: Int },
+}
+
+#[derive(Debug, Default)]
+pub struct IdleWorkerEvents {
+    events: Vec<IdleWorkerEvent>,
+}
+
+impl IdleWorkerEvents {
+    pub fn add(&mut self, object: ObjectID, player: Int) {
+        self.events.push(IdleWorkerEvent::Add { object, player });
+    }
+    pub fn remove(&mut self, object: ObjectID, player: Int) {
+        self.events.push(IdleWorkerEvent::Remove { object, player });
+    }
+    pub fn take(&mut self) -> Vec<IdleWorkerEvent> {
+        std::mem::take(&mut self.events)
+    }
+}
+
+/// Bone transform override for animated models (turret rotations, recoil shifts).
+/// Consumed by the render bridge to produce `render_bridge::BoneOverride`.
+#[derive(Clone, Debug)]
+pub struct BoneOverrideState {
+    pub bone_index: i32,
+    pub transform: Matrix3D,
+}
+
+/// Per-frame mesh UV override for render sub-objects selected by mesh-name prefix.
+#[derive(Clone, Debug)]
+pub struct MeshUvOverrideState {
+    pub mesh_name_prefix: String,
+    pub u_offset: Real,
+    pub v_offset: Real,
+}
+
+/// Per-frame sub-object visibility override.
+///
+/// Mirrors W3DModelDraw's C++ `HideShowSubObjInfo` list after normalization.
+/// `hidden == true` corresponds to C++ `showSubObject(name, FALSE)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubObjectVisibilityState {
+    pub sub_object_name: String,
+    pub hidden: bool,
+}
+
+/// The four authored W3D weapon-bone bases selected by this draw module's
+/// current model-condition state.  They are transported as names, never as
+/// renderer-local bone indices, so a later presentation layer can validate
+/// them against a freshly loaded W3D hierarchy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelDrawWeaponBoneBindings {
+    pub fire_fx: [String; WEAPONSLOT_COUNT],
+    pub recoil: [String; WEAPONSLOT_COUNT],
+    pub muzzle_flash: [String; WEAPONSLOT_COUNT],
+    pub launch: [String; WEAPONSLOT_COUNT],
+}
+
+/// C++ `TWheelInfo` subset used by W3DTruckDraw bone placement.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawWheelInfo {
+    pub front_left_height_offset: Real,
+    pub front_right_height_offset: Real,
+    pub rear_left_height_offset: Real,
+    pub rear_right_height_offset: Real,
+    pub wheel_angle: Real,
+    /// C++ `TWheelInfo::m_framesAirborne`.
+    pub frames_airborne: i32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn explicit_receiving_observations_preserve_camera_debug_script_and_physics_terms() {
+        for camera_frozen in [false, true] {
+            for movement_finished in [false, true] {
+                for debug in [false, true] {
+                    for script in [false, true] {
+                        for show in [false, true] {
+                            let input = DrawTimeObservation::new(
+                                Some(CameraTimeObservation {
+                                    time_frozen: camera_frozen,
+                                    movement_finished,
+                                }),
+                                debug,
+                                script,
+                                show,
+                            );
+                            let expected = (camera_frozen && !movement_finished) || debug || script;
+                            assert_eq!(input.is_frozen(), expected);
+                            assert_eq!(input.client_physics_active(), show && !expected);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(!DrawTimeObservation::new(None, false, false, true).is_frozen());
+        let peer = DrawTimeObservation::new(
+            Some(CameraTimeObservation {
+                time_frozen: true,
+                movement_finished: false,
+            }),
+            false,
+            false,
+            true,
+        );
+        let running = DrawTimeObservation::new(
+            Some(CameraTimeObservation {
+                time_frozen: true,
+                movement_finished: true,
+            }),
+            false,
+            false,
+            true,
+        );
+        assert!(peer.is_frozen());
+        assert!(!running.is_frozen());
+        assert!(peer.is_frozen());
+    }
+
+    #[test]
+    fn opposite_callbacks_keep_exact_order_and_drain_once_without_peer_events() {
+        let mut first = IdleWorkerEvents::default();
+        let mut peer = IdleWorkerEvents::default();
+        first.remove(17, 2);
+        first.add(17, 2);
+        peer.add(17, 7);
+        assert_eq!(
+            first.take(),
+            vec![
+                IdleWorkerEvent::Remove {
+                    object: 17,
+                    player: 2
+                },
+                IdleWorkerEvent::Add {
+                    object: 17,
+                    player: 2
+                }
+            ]
+        );
+        assert!(first.take().is_empty());
+        assert_eq!(
+            peer.take(),
+            vec![IdleWorkerEvent::Add {
+                object: 17,
+                player: 7
+            }]
+        );
+        first.add(17, 2);
+        first.remove(17, 2);
+        assert_eq!(
+            first.take(),
+            vec![
+                IdleWorkerEvent::Add {
+                    object: 17,
+                    player: 2
+                },
+                IdleWorkerEvent::Remove {
+                    object: 17,
+                    player: 2
+                }
+            ]
+        );
     }
 }

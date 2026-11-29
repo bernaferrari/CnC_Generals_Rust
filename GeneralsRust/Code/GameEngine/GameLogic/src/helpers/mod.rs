@@ -86,11 +86,9 @@ include!("particles.rs");
 include!("game_client.rs");
 include!("object_helpers.rs");
 include!("globals.rs");
-mod idle_workers;
-pub use idle_workers::{IdleWorkerEvent, IdleWorkerEvents};
+pub use generals_presentation::draw::{IdleWorkerEvent, IdleWorkerEvents};
 
 include!("leftover.rs");
 include!("select_object_apply.rs");
 
-mod camera_time;
-pub use camera_time::{CameraTimeObservation, DrawTimeObservation};
+pub use generals_presentation::draw::{CameraTimeObservation, DrawTimeObservation};

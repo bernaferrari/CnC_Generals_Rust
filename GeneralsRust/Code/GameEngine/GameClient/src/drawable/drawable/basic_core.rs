@@ -22,7 +22,8 @@ use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
 use generals_sim::object::ObjectShroudStatus;
-use gamelogic::helpers::{BoneOverrideState, ModelDrawState, TheGameClient};
+use generals_presentation::draw::BoneOverrideState;
+use gamelogic::helpers::{ModelDrawState, TheGameClient};
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use gamelogic::player::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS, Player};
 use parking_lot::Mutex;
@@ -89,7 +90,7 @@ impl BasicDrawable {
         if let Some(client) = gamelogic::helpers::TheGameClient::get() {
             client.set_object_wheel_info(
                 object_id,
-                gamelogic::helpers::DrawWheelInfo {
+                generals_presentation::draw::DrawWheelInfo {
                     front_left_height_offset: wheel.front_left_height_offset,
                     front_right_height_offset: wheel.front_right_height_offset,
                     rear_left_height_offset: wheel.rear_left_height_offset,

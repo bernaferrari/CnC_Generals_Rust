@@ -12,9 +12,8 @@ use glam::Mat4 as Matrix3D;
 use generals_game_domain::primitives::INVALID_ID;
 use generals_sim::weapon::WeaponSlotType;
 use generals_sim::object::ObjectShroudStatus;
-use gamelogic::helpers::{
-    BoneOverrideState, ModelDrawSourceIdentity, ModelDrawState, TheGameClient,
-};
+use generals_presentation::draw::BoneOverrideState;
+use gamelogic::helpers::{ModelDrawSourceIdentity, ModelDrawState, TheGameClient};
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use parking_lot::Mutex;
 

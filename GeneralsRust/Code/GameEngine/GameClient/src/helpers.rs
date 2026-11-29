@@ -269,7 +269,7 @@ impl<'a> GameClientLoadScreenHooks<'a> {
     }
 }
 
-impl gamelogic::helpers::LoadScreenHooks for GameClientLoadScreenHooks<'_> {
+impl generals_presentation::hooks::LoadScreenHooks for GameClientLoadScreenHooks<'_> {
     fn replay_controls_visibility(&mut self, hidden: bool) -> Result<(), String> {
         self.client.admit_replay_control_visibility(hidden);
         Ok(())
@@ -446,7 +446,7 @@ mod load_screen_hook_tests {
     use crate::gui::load_screen::{
         clear_load_screen_presentation_pump, register_load_screen_presentation_pump,
     };
-    use gamelogic::helpers::LoadScreenHooks;
+    use generals_presentation::hooks::LoadScreenHooks;
     use std::cell::Cell;
     use std::rc::Rc;
     #[test]
@@ -521,7 +521,7 @@ fn load_screen_init_context_from_globals() -> LoadScreenInitContext {
     context
 }
 
-impl gamelogic::helpers::ObserverAudioLocalityHooks for GameClientObserverAudioLocalityHooks {
+impl generals_presentation::hooks::ObserverAudioLocalityHooks for GameClientObserverAudioLocalityHooks {
     fn get_observer_look_at_player_index(&self) -> Option<i32> {
         TheControlBar::get_observer_look_at_player_index()
     }
@@ -535,7 +535,7 @@ pub fn register_observer_audio_locality_hooks() {
 
 struct GameClientObserverAudioViewHooks;
 
-impl gamelogic::helpers::ObserverAudioViewHooks for GameClientObserverAudioViewHooks {
+impl generals_presentation::hooks::ObserverAudioViewHooks for GameClientObserverAudioViewHooks {
     fn get_tactical_view_position(&self) -> Option<(f32, f32, f32)> {
         Some(with_tactical_view_ref(|view| {
             let pos = view.position();

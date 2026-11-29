@@ -18,7 +18,8 @@ use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
-use gamelogic::helpers::{BoneOverrideState, ModelDrawState, TheGameClient, TheGameLogic};
+use generals_presentation::draw::BoneOverrideState;
+use gamelogic::helpers::{ModelDrawState, TheGameClient, TheGameLogic};
 use gamelogic::scripting::{TFade, get_script_engine};
 
 use gamelogic::object::registry::OBJECT_REGISTRY;

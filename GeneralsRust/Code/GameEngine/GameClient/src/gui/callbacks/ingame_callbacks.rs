@@ -340,9 +340,9 @@ impl IdleWorkerCallbacks {
     pub fn apply_idle_worker_events(
         &mut self,
         local_player: i32,
-        events: impl IntoIterator<Item = gamelogic::helpers::IdleWorkerEvent>,
+        events: impl IntoIterator<Item = generals_presentation::draw::IdleWorkerEvent>,
     ) {
-        use gamelogic::helpers::IdleWorkerEvent;
+        use generals_presentation::draw::IdleWorkerEvent;
         for event in events {
             match event {
                 IdleWorkerEvent::Add { object, player } if player == local_player => {
@@ -1102,7 +1102,7 @@ mod replay_control_os_wnd_tests {
 #[cfg(test)]
 mod owned_idle_worker_event_tests {
     use super::*;
-    use gamelogic::helpers::{IdleWorkerEvent, IdleWorkerEvents};
+    use generals_presentation::draw::{IdleWorkerEvent, IdleWorkerEvents};
     #[test]
     fn actual_ui_receivers_preserve_opposite_callback_orders_dedup_and_local_filter() {
         crate::test_support::ensure_ambient_host();

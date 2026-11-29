@@ -261,7 +261,7 @@ impl GameClient {
         scripts: &ScriptEngine,
         bar: &mut crate::gui::control_bar::ControlBar,
         frame: u32,
-        observe_camera: impl FnOnce() -> Option<gamelogic::helpers::CameraTimeObservation>,
+        observe_camera: impl FnOnce() -> Option<generals_presentation::draw::CameraTimeObservation>,
     ) -> generals_sim::GameLogicResult<()> {
         logic
             .update_with_script_phase(

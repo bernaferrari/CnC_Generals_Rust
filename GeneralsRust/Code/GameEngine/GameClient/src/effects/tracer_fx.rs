@@ -390,7 +390,7 @@ pub fn spawn_tracer_drawable_like_cpp(
         draw.set_expiration_date(expire);
         draw.do_draw_module(
             &xform,
-            &gamelogic::helpers::DrawTimeObservation::new(None, false, false, true),
+            &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),
         );
         tracer_parms_applied = true;
         let start = draw.line_start();

@@ -299,7 +299,7 @@ impl GameClient {
     pub fn with_load_screen_hooks<R>(
         &mut self,
         menu_audio: &mut dyn crate::gui::menu_audio::MenuAudioEffects,
-        operation: impl FnOnce(&mut dyn gamelogic::helpers::LoadScreenHooks) -> R,
+        operation: impl FnOnce(&mut dyn generals_presentation::hooks::LoadScreenHooks) -> R,
     ) -> Result<R, String> {
         let mut hooks = crate::helpers::GameClientLoadScreenHooks::new(self, menu_audio)?;
         Ok(operation(&mut hooks))

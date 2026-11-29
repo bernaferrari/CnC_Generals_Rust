@@ -24,7 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::drawable::drawable_draw_pipeline::{DrawableDrawPipeline, MeshVertex};
-use gamelogic::helpers::{ModelDrawSourceIdentity, ModelDrawState, ModelDrawWeaponBoneBindings};
+use gamelogic::helpers::{ModelDrawSourceIdentity, ModelDrawState};
+use generals_presentation::draw::ModelDrawWeaponBoneBindings;
 use gamelogic::object::w3d_ghost_object::{
     FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DGhostSnapshotCaptureSource,
     W3DRenderObjectSnapshot,
@@ -2579,7 +2580,7 @@ mod tests {
             render_object_scale: Some(1.25),
             render_object_color: Some(0x7f10_2030),
             condition_flags_bits: 0,
-            bone_overrides: vec![gamelogic::helpers::BoneOverrideState {
+            bone_overrides: vec![generals_presentation::draw::BoneOverrideState {
                 bone_index: 1,
                 transform: frozen,
             }],
@@ -2587,7 +2588,7 @@ mod tests {
             animation_time: 0.5,
             animation_mode: 3,
             mesh_uv_overrides: Vec::new(),
-            sub_object_visibility: vec![gamelogic::helpers::SubObjectVisibilityState {
+            sub_object_visibility: vec![generals_presentation::draw::SubObjectVisibilityState {
                 sub_object_name: "GhostHlodBody".to_string(),
                 hidden: false,
             }],

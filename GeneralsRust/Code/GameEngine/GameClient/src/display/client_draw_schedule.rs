@@ -136,8 +136,8 @@ pub fn run_dual_world_cpu_phases(
     let (region, time) = {
         (
             view_aabb_from_tactical(view),
-            gamelogic::helpers::DrawTimeObservation::new(
-                Some(gamelogic::helpers::CameraTimeObservation {
+            generals_presentation::draw::DrawTimeObservation::new(
+                Some(generals_presentation::draw::CameraTimeObservation {
                     time_frozen: view.is_time_frozen(),
                     movement_finished: view.is_camera_movement_finished(),
                 }),
@@ -189,7 +189,7 @@ fn update_particles_after_transforms() {
 
 fn draw_logic_drawables_in_region(
     region: ViewAabb,
-    time: &gamelogic::helpers::DrawTimeObservation,
+    time: &generals_presentation::draw::DrawTimeObservation,
     #[cfg(test)] drawn: &mut Vec<u32>,
 ) {
     use gamelogic::drawable::Drawable as LogicDrawable;
