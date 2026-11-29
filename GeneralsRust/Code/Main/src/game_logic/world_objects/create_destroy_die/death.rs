@@ -7,6 +7,8 @@ mod authored;
 mod radar_decal;
 #[path = "death/spawn_notification.rs"]
 mod spawn_notification;
+#[path = "death/post_team.rs"]
+mod post_team;
 mod eject_pilot;
 #[path = "death/slow_death.rs"]
 mod slow_death;
@@ -464,6 +466,38 @@ impl GameLogic {
                 presentation_effects,
                 dying_generation.map(|birth| (birth, dying_epoch)),
             );
+        }
+        if result.is_ok() {
+            if let Some(birth) = dying_generation {
+                // C++ Object::onDie then performs local-loss EVA/fake-radar
+                // notification, idle-worker UI removal, and reconstruction
+                // restart/attacker transfer in that order.
+                result = self
+                    .execute_owned_object_death_loss_notification(
+                        id,
+                        birth,
+                        dying_epoch,
+                        input.and_then(|damage| damage.source),
+                    )
+                    .map(|_| ());
+            }
+        }
+        if result.is_ok() {
+            if let Some(birth) = dying_generation {
+                result = self
+                    .execute_owned_object_death_idle_worker_removal(id, birth, dying_epoch)
+                    .map(|_| ());
+            }
+        }
+        if result.is_ok() {
+            if let Some(birth) = dying_generation {
+                result = self.execute_owned_object_death_reconstruction_restart(
+                    id,
+                    birth,
+                    dying_epoch,
+                    presentation_effects,
+                );
+            }
         }
         self.object_lifecycle_callback_depth -= 1;
         result

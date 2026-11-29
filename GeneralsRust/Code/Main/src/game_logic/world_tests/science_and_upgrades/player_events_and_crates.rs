@@ -3092,3 +3092,106 @@ fn set_min_veterancy_level_matches_cpp_noop_and_assignment() {
         "C++ assigns getExperienceRequired(newLevel)"
     );
 }
+
+
+#[test]
+fn death_start_loss_notification_is_not_replayed_at_physical_retirement() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    use gamelogic::helpers::EvaEvent;
+    let mut logic = GameLogic::new();
+    logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
+    logic.add_player(crate::game_logic::Player::new(1, Team::GLA, "Enemy", false));
+    let mut template = ThingTemplate::new("DeathStartRanger");
+    template
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(100.0);
+    logic.templates.insert("DeathStartRanger".into(), template);
+    let id = logic
+        .create_object("DeathStartRanger", Team::USA, glam::Vec3::ZERO)
+        .expect("ranger");
+
+    logic
+        .mark_object_for_destruction(id, Some(Team::GLA))
+        .expect("death start");
+    assert_eq!(logic.saboteur.eva_unit_lost, 1);
+    assert!(logic.take_eva_requests().contains(&EvaEvent::UnitLost));
+
+    logic.process_destroy_list();
+    assert_eq!(
+        logic.saboteur.eva_unit_lost, 1,
+        "physical retirement must not replay the synchronous Object::onDie EVA phase"
+    );
+    assert!(!logic.take_eva_requests().contains(&EvaEvent::UnitLost));
+}
+
+#[test]
+fn death_start_self_infliction_uses_exact_input_source_not_damage_history() {
+    use crate::game_logic::{KindOf, ObjectId, Team, ThingTemplate};
+    use crate::game_logic::object::OnDieInput;
+    let mut logic = GameLogic::new();
+    logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
+    let mut template = ThingTemplate::new("SelfInflictedRanger");
+    template
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(100.0);
+    logic.templates.insert("SelfInflictedRanger".into(), template);
+    let id = logic
+        .create_object("SelfInflictedRanger", Team::USA, glam::Vec3::ZERO)
+        .expect("ranger");
+    // Mutable preferred history may name another source; C++ selfInflicted is
+    // damageInfo->in.m_sourceID at this exact onDie invocation.
+    if let Some(object) = logic.objects.get_mut(&id) {
+        object.last_damage_source = Some(ObjectId(9999));
+    }
+    let input = OnDieInput {
+        source: Some(id),
+        damage_type: crate::game_logic::combat::DamageType::Unresistable,
+        death_type: crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+        actual_damage_dealt: 100.0,
+        actual_damage_clipped: 100.0,
+    };
+    logic
+        .mark_object_for_destruction_with_topple(id, None, input, None)
+        .expect("self-inflicted death start");
+    assert_eq!(logic.saboteur.eva_unit_lost, 0);
+}
+
+#[test]
+fn death_start_idle_worker_removal_updates_presentation_membership() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    use crate::presentation_frame::PresentationFrame;
+    let mut logic = GameLogic::new();
+    logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
+    let mut template = ThingTemplate::new("AmericaWorkerDeathTest");
+    template
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(100.0);
+    logic
+        .templates
+        .insert("AmericaWorkerDeathTest".into(), template);
+    let id = logic
+        .create_object("AmericaWorkerDeathTest", Team::USA, glam::Vec3::ZERO)
+        .expect("worker");
+    let before = PresentationFrame::try_build_from_logic(&mut logic, 0).expect("frame before");
+    assert!(
+        before
+            .alive_selectable_friendly_idle_worker_ids(Team::USA)
+            .contains(&id),
+        "worker-like object fixture must start in the derived idle list"
+    );
+
+    logic
+        .mark_object_for_destruction(id, None)
+        .expect("death start");
+    assert!(logic.objects[&id].status.idle_worker_removed);
+    let after = PresentationFrame::try_build_from_logic(&mut logic, 0).expect("frame after");
+    assert!(
+        !after
+            .alive_selectable_friendly_idle_worker_ids(Team::USA)
+            .contains(&id),
+        "Object::onDie removeIdleWorker receipt must subtract this birth before physical retirement"
+    );
+}

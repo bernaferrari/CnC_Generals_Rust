@@ -231,32 +231,9 @@ impl GameLogic {
                     rubble_stamps.push((death_pos, r));
                 }
                 let victim_team = obj.team;
-                // C++ Object::onDie EVA residual (local, non-self-inflicted).
-                let is_infantry = obj.is_kind_of(KindOf::Infantry);
-                let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
-                // KINDOF_MP_COUNT_FOR_VICTORY residual class (main base buildings).
-                let is_mp_count = is_structure
-                    && (obj.is_kind_of(KindOf::CommandCenter)
-                        || obj.is_kind_of(KindOf::FSPower)
-                        || obj.is_kind_of(KindOf::PowerPlant)
-                        || obj.is_kind_of(KindOf::FSBarracks)
-                        || obj.is_kind_of(KindOf::FSWarFactory)
-                        || obj.is_kind_of(KindOf::FSAirfield)
-                        || obj.is_kind_of(KindOf::FSSuperweapon)
-                        || obj.is_kind_of(KindOf::FSStrategyCenter)
-                        || obj.is_kind_of(KindOf::FSTechnology)
-                        || obj.is_kind_of(KindOf::SupplyCenter)
-                        || obj.is_kind_of(KindOf::FSSupplyCenter));
-                self.try_eva_on_local_object_death(
-                    event.id,
-                    victim_team,
-                    is_structure,
-                    is_infantry,
-                    is_vehicle,
-                    is_mp_count,
-                    death_pos,
-                    event.killer,
-                );
+                // C++ Object::onDie EVA/fake-radar loss notification ran at
+                // death-start through the sim-owned post-team phase. Physical
+                // retirement must not replay it for deferred or restored deaths.
                 let frame = self.frame;
                 let death_type = obj.status.death_type;
                 let skip_generic_death_fx = obj

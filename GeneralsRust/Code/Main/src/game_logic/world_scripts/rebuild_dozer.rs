@@ -7,6 +7,101 @@ use crate::game_logic::world_objects::ObjectCapture;
 
 mod capture_modules;
 
+use generals_sim::object_death::{
+    ObjectDeathReconstructionFacts, ObjectDeathReconstructionHoleFacts,
+    ObjectDeathReconstructionHost, ObjectDeathReconstructionOutcome,
+};
+
+struct OwnedObjectDeathReconstructionHost<'world, 'effects, 'presentation> {
+    world: &'world mut GameLogic,
+    effects: &'effects mut crate::game_logic::ScriptPresentationEffects<'presentation>,
+    admission: Option<(u64, u64)>,
+}
+
+impl ObjectDeathReconstructionHost for OwnedObjectDeathReconstructionHost<'_, '_, '_> {
+    fn object_death_reconstruction_facts(
+        &mut self,
+        object_id: generals_game_domain::primitives::ObjectID,
+    ) -> Option<ObjectDeathReconstructionFacts> {
+        let id = ObjectId(object_id);
+        let object = self.world.objects.get(&id)?;
+        let exact_instance_live = self.admission.map_or(true, |(birth, epoch)| {
+            self.world.spawn_identity_matches(id, birth, epoch)
+        });
+        Some(ObjectDeathReconstructionFacts {
+            exact_instance_live,
+            // A direct boundary invocation is already the phase invocation; production
+            // requires the actual Object::onDie receipt captured for this birth.
+            on_die_started: self.admission.is_none() || object.status.on_die_started,
+            reconstructing: object.status.reconstructing,
+            producer_id: object.producer_id.map(|producer| producer.0),
+            template_name: object.template_name.clone(),
+        })
+    }
+
+    fn object_death_reconstruction_hole_facts(
+        &mut self,
+        hole_id: generals_game_domain::primitives::ObjectID,
+    ) -> Option<ObjectDeathReconstructionHoleFacts> {
+        let hole = self.world.objects.get(&ObjectId(hole_id))?;
+        Some(ObjectDeathReconstructionHoleFacts {
+            rebuild_hole_behavior_present: hole.is_rebuild_hole,
+            restart_base_frame: self.world.frame.max(1),
+            worker_respawn_delay: REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
+        })
+    }
+
+    fn restart_object_death_rebuild_process(
+        &mut self,
+        hole_id: generals_game_domain::primitives::ObjectID,
+        template_name: &str,
+        spawner_id: generals_game_domain::primitives::ObjectID,
+        worker_due_frame: u32,
+    ) -> generals_sim::GameLogicResult<()> {
+        let hole_id = ObjectId(hole_id);
+        // C++ startRebuildProcess → newWorkerRespawnProcess(existingWorker).
+        self.world
+            .destroy_rebuild_hole_worker_with_effects(hole_id, &mut *self.effects)?;
+        let Some(hole) = self.world.objects.get_mut(&hole_id) else {
+            return Ok(());
+        };
+        hole.rebuild_template_name = Some(template_name.to_owned());
+        hole.rebuild_spawner_id = Some(ObjectId(spawner_id));
+        hole.rebuild_reconstructing_id = None;
+        hole.set_status_masked(false);
+        hole.set_status_unselectable(false);
+        hole.rebuild_ready_frame = worker_due_frame;
+        Ok(())
+    }
+
+    fn object_death_attack_transfer_candidates(&mut self) -> Vec<generals_game_domain::primitives::ObjectID> {
+        self.world
+            .objects
+            .ordered_ids()
+            .iter()
+            .map(|id| id.0)
+            .collect()
+    }
+
+    fn transfer_object_death_attack(
+        &mut self,
+        candidate_id: generals_game_domain::primitives::ObjectID,
+        dying_id: generals_game_domain::primitives::ObjectID,
+        hole_id: generals_game_domain::primitives::ObjectID,
+    ) {
+        if self.world.transfer_attack_on_object(
+            ObjectId(candidate_id),
+            ObjectId(dying_id),
+            ObjectId(hole_id),
+        ) {
+            self.world.rebuild_hole_attack_transfers = self
+                .world
+                .rebuild_hole_attack_transfers
+                .saturating_add(1);
+        }
+    }
+}
+
 impl GameLogic {
     #[cfg(test)]
     pub(crate) fn unmanned_reclaim_count_for_test(&self) -> u32 {
@@ -1725,6 +1820,47 @@ impl GameLogic {
         Ok(())
     }
 
+    /// Owning-world adapter for the sim-owned Object::onDie reconstruction
+    /// phase. `None` admission is the legacy direct-boundary invocation used by
+    /// focused callers; production carries the birth/epoch captured before Die callbacks.
+    fn reconstruction_death_receipt_present(&self, destroyed_id: ObjectId) -> bool {
+        let Some(producer) = self.objects.get(&destroyed_id).and_then(|o| o.producer_id) else {
+            return false;
+        };
+        self.objects
+            .get(&producer)
+            .is_some_and(|hole| hole.rebuild_spawner_id == Some(destroyed_id))
+    }
+
+    /// Execute the reconstruction phase through its sim decision owner.
+    pub(crate) fn execute_owned_object_death_reconstruction_restart(
+        &mut self,
+        destroyed_id: ObjectId,
+        birth: u64,
+        epoch: u64,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        if self.reconstruction_death_receipt_present(destroyed_id) {
+            return Ok(());
+        }
+        let mut host = OwnedObjectDeathReconstructionHost {
+            world: self,
+            effects,
+            admission: Some((birth, epoch)),
+        };
+        let outcome = generals_sim::object_death::execute_object_death_reconstruction_restart(
+            &mut host,
+            destroyed_id.0,
+        )?;
+        if matches!(
+            outcome,
+            ObjectDeathReconstructionOutcome::HoleNotified { .. }
+        ) {
+            self.rebuild_hole_recon_deaths = self.rebuild_hole_recon_deaths.saturating_add(1);
+        }
+        Ok(())
+    }
+
     /// C++ Object::onDie RECONSTRUCTING residual — transfer attackers back to hole
     /// and restart RebuildHole worker spawn process.
     pub fn handle_reconstructing_death(
@@ -1739,50 +1875,26 @@ impl GameLogic {
         destroyed_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let (is_recon, producer, template_name) = {
-            let Some(o) = self.objects.get(&destroyed_id) else {
-                return Ok(false);
-            };
-            (
-                o.status.reconstructing,
-                o.producer_id,
-                o.template_name.clone(),
-            )
-        };
-        if !is_recon {
+        if self.reconstruction_death_receipt_present(destroyed_id) {
             return Ok(false);
         }
-        let Some(hole_id) = producer else {
-            return Ok(false);
+        let mut host = OwnedObjectDeathReconstructionHost {
+            world: self,
+            effects,
+            admission: None,
         };
-        let Some(hole) = self.objects.get(&hole_id) else {
-            return Ok(false);
-        };
-        if !hole.is_rebuild_hole {
-            return Ok(false);
+        let outcome = generals_sim::object_death::execute_object_death_reconstruction_restart(
+            &mut host,
+            destroyed_id.0,
+        )?;
+        let handled = matches!(
+            outcome,
+            ObjectDeathReconstructionOutcome::HoleNotified { .. }
+        );
+        if handled {
+            self.rebuild_hole_recon_deaths = self.rebuild_hole_recon_deaths.saturating_add(1);
         }
-        // C++ startRebuildProcess → newWorkerRespawnProcess(existingWorker).
-        self.destroy_rebuild_hole_worker_with_effects(hole_id, effects)?;
-        let Some(hole) = self.objects.get_mut(&hole_id) else {
-            return Ok(false);
-        };
-        // Restart rebuild process residual.
-        hole.rebuild_template_name = Some(template_name);
-        hole.rebuild_reconstructing_id = None;
-        hole.set_status_masked(false);
-        hole.set_status_unselectable(false);
-        hole.rebuild_ready_frame = self
-            .frame
-            .max(1)
-            .saturating_add(REBUILD_HOLE_WORKER_RESPAWN_FRAMES);
-        // Transfer attackers from lost reconstruction to hole.
-        let n = self.transfer_attack(destroyed_id, hole_id);
-        if n > 0 {
-            self.rebuild_hole_attack_transfers =
-                self.rebuild_hole_attack_transfers.saturating_add(n as u32);
-        }
-        self.rebuild_hole_recon_deaths = self.rebuild_hole_recon_deaths.saturating_add(1);
-        Ok(true)
+        Ok(handled)
     }
 
     /// C++ RebuildHoleBehavior::transferBombs residual.

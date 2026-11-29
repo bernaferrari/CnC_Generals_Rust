@@ -14,6 +14,7 @@ impl PresentationFrame {
             .filter(|o| {
                 if o.team != player_team
                     || o.destroyed
+                    || o.idle_worker_removed
                     || !UnitControlSystem::presentation_is_selectable(o)
                 {
                     return false;

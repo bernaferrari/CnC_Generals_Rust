@@ -2332,17 +2332,17 @@ fn reconstructing_death_transfers_attackers_back_to_hole() {
         );
         a.target = Some(rid);
     }
-    assert!(
-        logic
-            .handle_reconstructing_death(rid)
-            .expect("reconstruction death handling")
-    );
+    logic
+        .mark_object_for_destruction(rid, None)
+        .expect("reconstruction death start");
     assert!(logic.rebuild_hole_recon_deaths > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
     let h = logic.host_object(hole).unwrap();
     assert!(h.rebuild_reconstructing_id.is_none());
     assert!(!h.status.masked);
     assert!(h.rebuild_ready_frame > 0);
+    assert_eq!(h.rebuild_spawner_id, Some(rid));
+    assert_eq!(h.rebuild_template_name.as_deref(), Some("GLATunnelNetwork"));
 }
 
 #[test]

@@ -1350,61 +1350,74 @@ impl GameLogic {
             if id == from_id || id == to_id {
                 continue;
             }
-            // Snapshot engagement before mut borrow.
-            let (had_target, had_turret) = {
-                let Some(u) = self.objects.get(&id) else {
-                    continue;
-                };
-                (
-                    u.target == Some(from_id),
-                    u.turret_ai.turret_target_id == Some(from_id),
-                )
-            };
-            // C++ transferAttack (AIUpdate.cpp:4149-4151): the state machine
-            // goal object follows the transfer independently of currentVictim.
-            if self
-                .objects
-                .get(&id)
-                .is_some_and(|u| u.unit_ai_runtime.machine().goals.object == Some(from_id))
-            {
-                let to_pos = self.objects.get(&to_id).map(|o| o.get_position());
-                if let (Some(pos), Some(u)) = (to_pos, self.objects.get_mut(&id)) {
-                    u.unit_ai_runtime.set_machine_goal_object(Some((to_id, pos)));
-                }
+            if self.transfer_attack_on_object(id, from_id, to_id) {
+                transferred += 1;
             }
-            if !had_target && !had_turret {
-                continue;
-            }
-            if had_target {
-                // C++ transferAttack always retargets on the host immediately
-                // (rebuild-hole / death handoff). Still log under decision authority
-                // so GameWorld can last-write, but never leave host pointing at a corpse.
-                if let Some(u) = self.objects.get_mut(&id) {
-                    u.target = Some(to_id);
-                }
-                {}
-            }
-            if had_turret {
-                // Turret aim residual stays host (not AI decision channel).
-                let initial_team = self.objects.get(&to_id).map(|victim| victim.team);
-                if let Some(u) = self.objects.get_mut(&id) {
-                    u.turret_ai.turret_target_id = Some(to_id);
-                    u.turret_runtime.target_pos = None;
-                    u.turret_runtime.victim_team = initial_team;
-                    u.turret_ai.turret_force_attacking = true;
-                    if matches!(
-                        u.turret_ai.turret_substate,
-                        crate::game_logic::object::TurretSubState::Idle
-                            | crate::game_logic::object::TurretSubState::Hold
-                            | crate::game_logic::object::TurretSubState::Recenter
-                    ) {
-                        u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
-                    }
-                }
-            }
-            transferred += 1;
         }
         transferred
+    }
+
+    /// C++ `AIUpdateInterface::transferAttack` for one object. Returns whether
+    /// any victim, goal-object, or turret reference moved to the replacement.
+    pub(in crate::game_logic) fn transfer_attack_on_object(
+        &mut self,
+        id: ObjectId,
+        from_id: ObjectId,
+        to_id: ObjectId,
+    ) -> bool {
+        // Snapshot engagement before mut borrow.
+        let (had_target, had_turret) = {
+            let Some(u) = self.objects.get(&id) else {
+                return false;
+            };
+            (
+                u.target == Some(from_id),
+                u.turret_ai.turret_target_id == Some(from_id),
+            )
+        };
+        // C++ transferAttack (AIUpdate.cpp:4149-4151): the state machine
+        // goal object follows the transfer independently of currentVictim.
+        if self
+            .objects
+            .get(&id)
+            .is_some_and(|u| u.unit_ai_runtime.machine().goals.object == Some(from_id))
+        {
+            let to_pos = self.objects.get(&to_id).map(|o| o.get_position());
+            if let (Some(pos), Some(u)) = (to_pos, self.objects.get_mut(&id)) {
+                u.unit_ai_runtime.set_machine_goal_object(Some((to_id, pos)));
+            }
+        }
+        if !had_target && !had_turret {
+            return false;
+        }
+        if had_target {
+            // C++ transferAttack always retargets on the host immediately
+            // (rebuild-hole / death handoff). Still log under decision authority
+            // so GameWorld can last-write, but never leave host pointing at a corpse.
+            if let Some(u) = self.objects.get_mut(&id) {
+                u.target = Some(to_id);
+            }
+            {}
+        }
+        if had_turret {
+            // Turret aim residual stays host (not AI decision channel).
+            let initial_team = self.objects.get(&to_id).map(|victim| victim.team);
+            if let Some(u) = self.objects.get_mut(&id) {
+                u.turret_ai.turret_target_id = Some(to_id);
+                u.turret_runtime.target_pos = None;
+                u.turret_runtime.victim_team = initial_team;
+                u.turret_ai.turret_force_attacking = true;
+                if matches!(
+                    u.turret_ai.turret_substate,
+                    crate::game_logic::object::TurretSubState::Idle
+                        | crate::game_logic::object::TurretSubState::Hold
+                        | crate::game_logic::object::TurretSubState::Recenter
+                ) {
+                    u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
+                }
+            }
+        }
+        true
     }
 
     /// C++ `Locomotor::handleBehaviorZ` live pose (Locomotor.cpp:2196-2323).

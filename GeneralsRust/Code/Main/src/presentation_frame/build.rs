@@ -857,6 +857,7 @@ impl PresentationFrame {
                 selection_flash_color: obj.selection_flash_color,
 
                 destroyed: obj.status.destroyed || auth_health <= 0.01,
+                idle_worker_removed: obj.status.idle_worker_removed,
                 model_condition_bits,
                 radar_active: obj.radar_active,
                 radar_extend_complete: obj.radar_extend_complete,

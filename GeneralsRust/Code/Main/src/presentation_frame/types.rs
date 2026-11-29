@@ -441,6 +441,9 @@ pub struct RenderableObject {
     pub selection_flash_color: Option<[f32; 3]>,
 
     pub destroyed: bool,
+    /// C++ InGameUI::removeIdleWorker receipt frozen for idle-worker queries.
+    #[serde(default)]
+    pub idle_worker_removed: bool,
     /// C++ ModelConditionFlags residual (ALLOW_SURRENDER-off bit layout, low 128).
     pub model_condition_bits: u128,
     /// C++ RadarUpdate m_radarActive residual.
