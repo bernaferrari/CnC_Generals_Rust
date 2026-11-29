@@ -12,14 +12,10 @@ use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::Arc;
 
 /// Status of an upgrade instance
-/// Matches C++ UpgradeStatusType from Upgrade.h
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-pub enum UpgradeStatus {
-    Invalid = 0,
-    InProduction = 1,
-    Complete = 2,
-}
+/// Matches C++ UpgradeStatusType from Upgrade.h (moved to
+/// generals_game_domain::primitives under hq-z1ahpj.1; re-exported for
+/// logic-side users)
+pub use generals_game_domain::primitives::UpgradeStatus;
 
 /// An upgrade instance
 /// Matches C++ Upgrade from Upgrade.h

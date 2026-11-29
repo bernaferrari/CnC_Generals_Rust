@@ -179,7 +179,7 @@ fn actual_shortcut_population_observes_each_receiving_upgrade_operation() {
             owner_bar.populate_special_power_shortcut_with_upgrade_source(UpgradeTooltipSource::Standalone, wm).unwrap();
         });
         assert_row(&owner_bar, false, &owner);
-        local.add_upgrade(&upgrade, gamelogic::upgrade::UpgradeStatus::Complete, None);
+        local.add_upgrade(&upgrade, generals_game_domain::primitives::UpgradeStatus::Complete, None);
         assert!(local.has_upgrade_complete(&upgrade));
         owner.with_manager(|wm| {
             owner_bar.populate_special_power_shortcut_with_upgrade_source(UpgradeTooltipSource::Standalone, wm).unwrap();

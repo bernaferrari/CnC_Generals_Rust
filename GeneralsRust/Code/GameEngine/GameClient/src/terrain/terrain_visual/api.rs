@@ -295,7 +295,7 @@ pub fn leftover_radar_bridge_at(
     let obj_g = obj.try_read().ok()?;
     let body = obj_g.get_body_module()?;
     let body_g = body.try_lock().ok()?;
-    if body_g.get_damage_state() == gamelogic::object::body::BodyDamageType::Rubble {
+    if body_g.get_damage_state() == generals_sim::object::BodyDamageType::Rubble {
         return None;
     }
     drop(body_g);

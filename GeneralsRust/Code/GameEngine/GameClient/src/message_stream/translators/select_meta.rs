@@ -54,7 +54,7 @@ if let Ok(mut manager) = __arc_bind.write() {
         if let Some(selection) = manager.get_player_selection(local_player) {
             selection.select_objects(
                 vec![id],
-                gamelogic::commands::selection::SelectionType::Replace,
+                generals_game_domain::primitives::SelectionType::Replace,
             );
         }
     }

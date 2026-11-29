@@ -596,3 +596,39 @@ bitflags::bitflags! {
         const DEFER_CONSTRUCTION_FOOTPRINT = 1 << 10; // Classify after placement.
     }
 }
+
+// ---------------------------------------------------------------------------
+// Production / selection / upgrade enums (from `object::production::queue`,
+// `commands::selection`, `upgrade::instance`) — pure value types consumed by
+// the client world.
+// ---------------------------------------------------------------------------
+
+/// Production item types (C++ ProductionType from ProductionUpdate.h)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProductionType {
+    /// Producing a unit
+    Unit,
+    /// Researching an upgrade
+    Upgrade,
+    /// Special ability or power
+    SpecialPower,
+}
+
+/// Selection type matching C++ selection types
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionType {
+    Replace, // Replace current selection
+    Add,     // Add to current selection (Ctrl+click)
+    Remove,  // Remove from current selection (Ctrl+click on selected)
+    Toggle,  // Toggle selection state
+}
+
+/// Status of an upgrade instance
+/// Matches C++ UpgradeStatusType from Upgrade.h
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum UpgradeStatus {
+    Invalid = 0,
+    InProduction = 1,
+    Complete = 2,
+}

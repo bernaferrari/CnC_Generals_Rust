@@ -34,14 +34,10 @@ pub const MAX_SELECTION_SIZE: usize = 200;
 /// Maximum number of control groups (hotkey groups)
 pub const MAX_CONTROL_GROUPS: usize = 10;
 
-/// Selection types - matches C++ selection system
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectionType {
-    Replace, // Replace current selection
-    Add,     // Add to current selection (Ctrl+click)
-    Remove,  // Remove from current selection (Ctrl+click on selected)
-    Toggle,  // Toggle selection state
-}
+/// Selection types - matches C++ selection system (moved to
+/// generals_game_domain::primitives under hq-z1ahpj.1; re-exported for
+/// logic-side users)
+pub use generals_game_domain::primitives::SelectionType;
 
 /// Object categories for selection filtering - matches C++ KindOf system
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -1201,7 +1201,7 @@ pub fn idle_worker_system_receiving(
                                 if let Some(selection) = manager.get_player_selection(local) {
                                     let _ = selection.select_objects(
                                         vec![object],
-                                        gamelogic::commands::selection::SelectionType::Replace,
+                                        generals_game_domain::primitives::SelectionType::Replace,
                                     );
                                 }
                             }

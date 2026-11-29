@@ -42,7 +42,8 @@ use game_engine::common::ini::ini_language::{FontDesc, get_global_language_read}
 use game_engine::common::thing::get_thing_factory;
 use gamelogic::action_manager::ActionManager;
 use game_engine::common::message_stream::CommandType;
-use gamelogic::commands::selection::{SelectionType, get_selection_manager};
+use generals_game_domain::primitives::SelectionType;
+use gamelogic::commands::selection::get_selection_manager;
 use game_engine::common::game_common::CommandSourceType;
 use gamelogic::common::audio::AudioEventRts;
 use generals_game_domain::primitives::{IRegion2D, MAX_PLAYER_COUNT, ObjectID};
