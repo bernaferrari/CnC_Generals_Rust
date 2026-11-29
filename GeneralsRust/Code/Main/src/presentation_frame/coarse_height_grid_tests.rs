@@ -1,5 +1,5 @@
 use super::*;
-use gamelogic::common::AsciiString;
+use game_engine::common::ascii_string::AsciiString;
 use generals_sim::object::BodyDamageType;
 use glam::Vec3 as Coord3D;
 use generals_sim::pathfinding::PathfindLayerEnum;

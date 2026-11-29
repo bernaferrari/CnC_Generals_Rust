@@ -1889,7 +1889,7 @@ mod tests {
             if active {
                 team.set_active();
             }
-            team.set_state(gamelogic::common::AsciiString::from("SourceState"));
+            team.set_state(game_engine::common::ascii_string::AsciiString::from("SourceState"));
         }
 
         let chunks = stamp_from_live(&source).expect("capture owner");

@@ -164,7 +164,7 @@ impl HostSlowDeathIni {
     pub fn die_applies(
         &self,
         death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        veterancy: gamelogic::common::VeterancyLevel,
+        veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> bool {
         if !self.death_type_applies(death_type) {
@@ -693,7 +693,7 @@ fn status_bits_from(raw: &str) -> Option<u64> {
 pub fn select_slow_death_ini(
     modules: &[HostSlowDeathIni],
     death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-    veterancy: gamelogic::common::VeterancyLevel,
+    veterancy: generals_sim::object::VeterancyLevel,
     status_bits: u64,
     overkill_fraction: f32,
 ) -> Option<HostSlowDeathIni> {

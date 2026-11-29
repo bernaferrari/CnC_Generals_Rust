@@ -7,7 +7,7 @@ use generals_sim::scripting::program::{
 use gamelogic::scripting::engine::{ScriptEngine, get_script_engine, with_script_engine_ref};
 
 fn area() -> game_engine::polygon_trigger::PolygonTrigger {
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     game_engine::polygon_trigger::PolygonTrigger::new(
         19321,

@@ -1610,7 +1610,7 @@ if let Ok(mut list) = __arc_bind.write() {
             .unwrap_or_else(|e| e.into_inner())
             .prepend_bridge_on_layer(
                 info.clone(),
-                gamelogic::common::AsciiString::from(template_name),
+                game_engine::common::ascii_string::AsciiString::from(template_name),
                 generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
             );
         self.bridge_behavior.register_span(

@@ -3,7 +3,7 @@ use super::*;
 use crate::game_logic::host_bridge_behavior::bridge_deck_corners;
 use generals_sim::bridge_behavior::MapBridgeSource;
 
-use gamelogic::common::AsciiString;
+use game_engine::common::ascii_string::AsciiString;
 use game_engine::map_data::{BridgeData, BridgeEndpoints, BridgeModels, MAX_AUTHORED_BRIDGES, MapData, read_mounted_bridge_model};
 use gamelogic::terrain::TerrainLogic;
 use generals_sim::terrain::BridgeInfo;

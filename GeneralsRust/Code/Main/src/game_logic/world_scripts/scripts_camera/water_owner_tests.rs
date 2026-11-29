@@ -2,7 +2,7 @@
 use super::*;
 use crate::game_logic::pathfinding::GridPos;
 use generals_sim::pathfinding::PathfindCellType;
-use gamelogic::common::AsciiString;
+use game_engine::common::ascii_string::AsciiString;
 use glam::IVec3 as ICoord3D;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use gamelogic::scripting::engine::ScriptEngine;

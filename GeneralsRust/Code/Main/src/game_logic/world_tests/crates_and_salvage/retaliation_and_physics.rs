@@ -381,7 +381,8 @@ fn resolve_host_team_name_covers_cpp_aliases() {
 fn inherit_uses_named_team_proto_not_faction() {
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
     use gamelogic::common::well_known_keys::key_team_aggressiveness;
-    use gamelogic::common::{AsciiString, Dict};
+    use game_engine::common::ascii_string::AsciiString;
+    use gamelogic::common::Dict;
     let mut logic = GameLogic::new();
 
     {
@@ -449,7 +450,8 @@ fn create_inherits_authored_team_attack_priority_profile() {
         AttackPriorityInfo, KindOf, Object, ObjectId, Team, ThingTemplate,
     };
     use gamelogic::common::well_known_keys::key_team_aggressiveness;
-    use gamelogic::common::{AsciiString, Dict};
+    use game_engine::common::ascii_string::AsciiString;
+    use gamelogic::common::Dict;
 
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(

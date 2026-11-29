@@ -5,7 +5,7 @@ use crate::game_logic::{
     GameLogic, KindOf, ObjectId, Player, SpecialPowerModuleKind, SpecialPowerModuleMetadata, Team,
     ThingTemplate,
 };
-use gamelogic::common::AsciiString;
+use game_engine::common::ascii_string::AsciiString;
 use glam::IVec2 as ICoord2D;
 use glam::IVec3 as ICoord3D;
 use game_engine::polygon_trigger::PolygonTrigger;

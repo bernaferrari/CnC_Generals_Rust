@@ -132,7 +132,7 @@ impl HostFxListDieData {
     pub fn leftover_die_mux_allows(
         &self,
         death_type: HostDeathType,
-        veterancy: gamelogic::common::VeterancyLevel,
+        veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> bool {
         if !self.death_type_allowed(death_type) {
@@ -157,7 +157,7 @@ impl HostFxListDieData {
         &mut self,
         owned_upgrades: &[String],
         death_type: HostDeathType,
-        veterancy: gamelogic::common::VeterancyLevel,
+        veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> Option<HostFxListDieHit> {
         if self.fired {
@@ -205,7 +205,7 @@ impl HostFxListDieData {
         self.collect_applicable_mux_hits(
             owned_upgrades,
             death_type,
-            gamelogic::common::VeterancyLevel::Regular,
+            generals_sim::object::VeterancyLevel::Regular,
             0,
         )
     }
@@ -214,7 +214,7 @@ impl HostFxListDieData {
         &mut self,
         owned_upgrades: &[String],
         death_type: HostDeathType,
-        veterancy: gamelogic::common::VeterancyLevel,
+        veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> Vec<(Option<String>, Option<String>)> {
         self.collect_applicable_mux_hits(owned_upgrades, death_type, veterancy, status_bits)
@@ -227,7 +227,7 @@ impl HostFxListDieData {
         &mut self,
         owned_upgrades: &[String],
         death_type: HostDeathType,
-        veterancy: gamelogic::common::VeterancyLevel,
+        veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> Vec<HostFxListDieHit> {
         let mut out = Vec::new();
@@ -259,7 +259,7 @@ impl HostFxListDieData {
         &mut self,
         owned_upgrades: &[String],
         death_type: HostDeathType,
-        veterancy: gamelogic::common::VeterancyLevel,
+        veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> Option<(Option<String>, Option<String>)> {
         self.collect_applicable_mux(owned_upgrades, death_type, veterancy, status_bits)
@@ -539,7 +539,7 @@ mod tests {
             d.on_die_mux(
                 &[],
                 HostDeathType::Normal,
-                gamelogic::common::VeterancyLevel::Regular,
+                generals_sim::object::VeterancyLevel::Regular,
                 burned,
             )
             .is_none()
@@ -548,7 +548,7 @@ mod tests {
             .on_die_mux(
                 &[],
                 HostDeathType::Normal,
-                gamelogic::common::VeterancyLevel::Regular,
+                generals_sim::object::VeterancyLevel::Regular,
                 0,
             )
             .unwrap();
@@ -565,7 +565,7 @@ mod tests {
             d.on_die_mux(
                 &[],
                 HostDeathType::Normal,
-                gamelogic::common::VeterancyLevel::Regular,
+                generals_sim::object::VeterancyLevel::Regular,
                 0,
             )
             .is_none()
@@ -574,7 +574,7 @@ mod tests {
             .on_die_mux(
                 &[],
                 HostDeathType::Normal,
-                gamelogic::common::VeterancyLevel::Veteran,
+                generals_sim::object::VeterancyLevel::Veteran,
                 0,
             )
             .unwrap();
@@ -591,7 +591,7 @@ mod tests {
             d.on_die_mux(
                 &[],
                 HostDeathType::Normal,
-                gamelogic::common::VeterancyLevel::Regular,
+                generals_sim::object::VeterancyLevel::Regular,
                 0,
             )
             .is_none()
@@ -601,7 +601,7 @@ mod tests {
             .on_die_mux(
                 &[],
                 HostDeathType::Normal,
-                gamelogic::common::VeterancyLevel::Regular,
+                generals_sim::object::VeterancyLevel::Regular,
                 required,
             )
             .unwrap();

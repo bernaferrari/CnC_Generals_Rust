@@ -156,7 +156,7 @@ fn installed_motion_topple_fx_precedes_trigger_update_and_is_consumed_once() {
 
 #[test]
 fn no_tree_motion_contact_marks_team_through_receiving_world_after_object_loan() {
-    use gamelogic::common::types::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
 

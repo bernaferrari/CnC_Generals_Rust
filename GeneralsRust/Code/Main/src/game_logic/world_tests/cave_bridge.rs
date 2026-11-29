@@ -432,7 +432,7 @@ fn bridge_rubble_restamps_and_splat_kills() {
 
 #[test]
 fn bridge_scaffold_pose_uses_receiving_world_after_same_id_attachment_mismatch() {
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
 

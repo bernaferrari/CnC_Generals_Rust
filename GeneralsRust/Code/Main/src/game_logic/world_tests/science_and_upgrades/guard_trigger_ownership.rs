@@ -1,6 +1,6 @@
 //! Actual guard scan regression for per-world polygon occupancy and reset.
 use super::*;
-use gamelogic::common::AsciiString;
+use game_engine::common::ascii_string::AsciiString;
 use glam::IVec3 as ICoord3D;
 use game_engine::polygon_trigger::PolygonTrigger;
 

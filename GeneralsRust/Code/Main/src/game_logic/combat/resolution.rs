@@ -420,7 +420,7 @@ impl CombatSystem {
                     for hit in data.collect_applicable_mux_hits(
                         &[],
                         crate::game_logic::host_usa_pilot::HostDeathType::Detonated,
-                        gamelogic::common::VeterancyLevel::Regular,
+                        generals_sim::object::VeterancyLevel::Regular,
                         0,
                     ) {
                         if hit.death_fx.is_some() || hit.death_audio.is_some() {
@@ -438,7 +438,7 @@ impl CombatSystem {
                     );
                     if !mux.leftover_die_mux_allows(
                         crate::game_logic::host_usa_pilot::HostDeathType::Detonated,
-                        gamelogic::common::VeterancyLevel::Regular,
+                        generals_sim::object::VeterancyLevel::Regular,
                         0,
                     ) {
                         continue;

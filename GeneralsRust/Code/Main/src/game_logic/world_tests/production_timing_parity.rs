@@ -489,7 +489,7 @@ fn worker_modifier_handoff_charges_ticks_and_spawns_through_main_production() {
                 );
                 assert_eq!(
                     core.get_production_veterancy_level("TestInfantry"),
-                    gamelogic::common::VeterancyLevel::Elite
+                    generals_sim::object::VeterancyLevel::Elite
                 );
             });
             assert_eq!(

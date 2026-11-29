@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, S
 // Both worlds use real Main objects and the production roster projection.
 #[test]
 fn host_named_unit_found_with_empty_object_registry() {
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
     let mut logic = GameLogic::new();
@@ -655,8 +655,8 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
             "OnUnitDestroyedHostHook",
         );
         let _ = factory.init_team(
-            gamelogic::common::AsciiString::from("HostHookSquad"),
-            gamelogic::common::AsciiString::from("PlyrCivilian"),
+            game_engine::common::ascii_string::AsciiString::from("HostHookSquad"),
+            game_engine::common::ascii_string::AsciiString::from("PlyrCivilian"),
             false,
             Some(&dict),
         );
@@ -3308,7 +3308,7 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     gamelogic::scripting::HostScriptQuery::from_world(gamelogic::system::engine_stores::try_active_services()).clear_host_script_query_snapshot();
     let trigger_a = game_engine::polygon_trigger::PolygonTrigger::new(
         19021,
-        gamelogic::common::AsciiString::from("OwnerProbeAreaA"),
+        game_engine::common::ascii_string::AsciiString::from("OwnerProbeAreaA"),
         vec![
             glam::IVec3::new(100, 100, 0),
             glam::IVec3::new(130, 100, 0),
@@ -3318,7 +3318,7 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     );
     let trigger_b = game_engine::polygon_trigger::PolygonTrigger::new(
         19022,
-        gamelogic::common::AsciiString::from("OwnerProbeAreaB"),
+        game_engine::common::ascii_string::AsciiString::from("OwnerProbeAreaB"),
         vec![
             glam::IVec3::new(200, 200, 0),
             glam::IVec3::new(230, 200, 0),

@@ -3409,7 +3409,7 @@ fn script_idle_and_guard_for_framecount_write_live() {
 
 #[test]
 fn script_move_towards_nearest_writes_live() {
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
 

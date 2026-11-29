@@ -1114,7 +1114,7 @@ fn default_fog_alpha() -> u8 {
 #[cfg(test)]
 mod water_area_tests {
     use super::PresentationWaterArea;
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
 

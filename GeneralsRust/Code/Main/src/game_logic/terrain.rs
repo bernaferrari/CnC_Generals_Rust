@@ -386,7 +386,7 @@ impl TerrainData {
         }
 
         if let Some(grid) =
-            logic.get_water_handle_by_name(&gamelogic::common::AsciiString::from("Water Grid"))
+            logic.get_water_handle_by_name(&game_engine::common::ascii_string::AsciiString::from("Water Grid"))
         {
             let gh = logic.get_water_height(grid);
             plane = Some(plane.map_or(gh, |p| p.max(gh)));
@@ -582,7 +582,7 @@ mod tests {
     fn crate_water_polygons_copy_into_host_is_underwater() {
         // C++ TerrainLogic.cpp:2119-2160 isUnderwater via getWaterHandle polygons.
         // Pre-fix: TerrainData.water_plane_y stayed None, lakes always dry.
-        use gamelogic::common::AsciiString;
+        use game_engine::common::ascii_string::AsciiString;
         use glam::IVec3 as ICoord3D;
         use game_engine::polygon_trigger::PolygonTrigger;
         use game_engine::map_data::MapData;

@@ -160,10 +160,10 @@ impl GameLogic {
             return Err(format!("weapon fire definition already admitted: {name}"));
         }
         let ranks = [
-            gamelogic::common::VeterancyLevel::Regular,
-            gamelogic::common::VeterancyLevel::Veteran,
-            gamelogic::common::VeterancyLevel::Elite,
-            gamelogic::common::VeterancyLevel::Heroic,
+            generals_sim::object::VeterancyLevel::Regular,
+            generals_sim::object::VeterancyLevel::Veteran,
+            generals_sim::object::VeterancyLevel::Elite,
+            generals_sim::object::VeterancyLevel::Heroic,
         ];
         let rows = std::array::from_fn(|index| ResolvedWeaponFireEffects {
             play_fx_when_stealthed: template.play_fx_when_stealthed,

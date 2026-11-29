@@ -218,7 +218,7 @@ fn projectile_detonation_selects_detonate_fx_not_fire_fx() {
     use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
 
     let mut rule = WeaponTemplate::new("DispatchFX".into());
-    let rank = gamelogic::common::VeterancyLevel::Regular as usize;
+    let rank = generals_sim::object::VeterancyLevel::Regular as usize;
     rule.fire_fx[rank] = Some(generals_sim::weapon::WeaponFxName::new("FireOnly"));
     rule.projectile_detonate_fx[rank] = Some(generals_sim::weapon::WeaponFxName::new("DetonateOnly"));
     assert_eq!(

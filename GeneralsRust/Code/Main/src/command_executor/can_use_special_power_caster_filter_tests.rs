@@ -874,7 +874,7 @@ fn location_power_unit_click_leftover_gates_shroud() {
 fn location_power_unit_click_leftover_gates_underwater_paradrop() {
     use crate::command_system::PowerTarget;
     use crate::game_logic::KindOf;
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
     use game_engine::map_data::MapData;

@@ -942,7 +942,7 @@ fn fx_selection_uses_detonate_only_when_projectile_detonation() {
     use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
 
     let mut rule = WeaponTemplate::new("TemporaryFX".into());
-    let rank = gamelogic::common::VeterancyLevel::Heroic as usize;
+    let rank = generals_sim::object::VeterancyLevel::Heroic as usize;
     rule.fire_fx[rank] = Some(generals_sim::weapon::WeaponFxName::new("FireFX"));
     rule.projectile_detonate_fx[rank] = Some(generals_sim::weapon::WeaponFxName::new("DetonateFX"));
     assert_eq!(

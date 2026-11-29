@@ -639,7 +639,7 @@ fn guarding_object_flying_only_skips_ground() {
 #[test]
 fn guard_area_polygon_rejects_outside_and_covers_far_corner() {
     use crate::game_logic::{AIState, KindOf, Object, ObjectId, Team, ThingTemplate};
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
 
@@ -1357,7 +1357,7 @@ fn enter_guard_inner_scan_requires_can_enter_object() {
 #[test]
 fn area_guard_outer_chase_uses_polygon_radius() {
     use crate::game_logic::{AIState, KindOf, Object, ObjectId, Team, ThingTemplate};
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
 
@@ -1910,7 +1910,7 @@ fn tn_guard_nemesis_rejects_unattackable_damager() {
 
 #[test]
 fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
     const NAME: &str = "OwnerGuardPolygon";
@@ -2029,7 +2029,7 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
 
 #[test]
 fn named_guard_center_height_uses_driving_world_after_other_owner_reset_and_drop() {
-    use gamelogic::common::AsciiString;
+    use game_engine::common::ascii_string::AsciiString;
     use glam::IVec3 as ICoord3D;
     use game_engine::polygon_trigger::PolygonTrigger;
     const NAME: &str = "OwnedGuardHeight";

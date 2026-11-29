@@ -103,7 +103,7 @@ fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
 fn set_list(engine: &ScriptEngine, names: &[&str]) {
     let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
     for name in names {
-        list.add_object_type(gamelogic::common::AsciiString::from(*name));
+        list.add_object_type(game_engine::common::ascii_string::AsciiString::from(*name));
     }
     engine.set_object_types(LIST.into(), list);
 }

@@ -2602,7 +2602,7 @@ mod tests {
 
     #[test]
     fn guard_area_scan_skips_when_trigger_stamp_expired() {
-        use gamelogic::common::AsciiString;
+        use game_engine::common::ascii_string::AsciiString;
         use glam::IVec3 as ICoord3D;
         use game_engine::polygon_trigger::PolygonTrigger;
         let trigger = PolygonTrigger::new(

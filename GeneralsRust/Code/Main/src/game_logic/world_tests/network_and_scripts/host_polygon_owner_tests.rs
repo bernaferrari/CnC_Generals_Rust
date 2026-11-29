@@ -8,7 +8,7 @@ fn live_host_polygon_inside_and_enter_without_object_registry() {
         module_path!(),
         "live_host_polygon_inside_and_enter_without_object_registry",
         || {
-            use gamelogic::common::AsciiString;
+            use game_engine::common::ascii_string::AsciiString;
             use glam::IVec3 as ICoord3D;
             use gamelogic::object::registry::OBJECT_REGISTRY;
             use game_engine::polygon_trigger::PolygonTrigger;
