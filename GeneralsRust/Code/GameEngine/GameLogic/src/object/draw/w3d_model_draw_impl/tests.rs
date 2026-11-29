@@ -1013,6 +1013,98 @@ mod tests {
     }
 
     #[test]
+    fn owner_aware_dynamic_light_state_uses_bound_world_while_foreign_active() {
+        let _serial = crate::test_sync::lock();
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let foreign_world = crate::system::engine_stores::new_world_services();
+        let object_id = 4244;
+
+        let mut data = W3DModelDrawModuleData::new();
+        data.receives_dynamic_lights = false;
+        let mut draw = W3DModelDraw::new(data);
+        let visual_owner =
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade();
+        let binding = DrawModuleBindingContext {
+            owner_id: object_id,
+            indicator_color: Color::white(),
+            visual_owner: Some(visual_owner),
+        };
+        let facts = ModelDrawContext {
+            instance_scale: 1.0,
+            state_particles: true,
+        };
+
+        crate::system::engine_stores::with_world_services(&foreign_world, || {
+            draw.on_bound_with_context(&binding, &facts);
+        });
+
+        assert_eq!(
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world))
+                .snapshot_receives_dynamic_light_states(),
+            vec![(object_id, false)]
+        );
+        assert!(
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&foreign_world))
+                .snapshot_receives_dynamic_light_states()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn owner_aware_dynamic_light_state_does_not_fall_back_after_owner_expiry() {
+        let _serial = crate::test_sync::lock();
+        let foreign_world = crate::system::engine_stores::new_world_services();
+        let object_id = 4245;
+        let visual_owner = {
+            let owner_world = crate::system::engine_stores::new_world_services();
+            crate::helpers::ClientVisualHandle::new(owner_world).downgrade()
+        };
+        assert!(visual_owner.world_services().is_none());
+
+        let mut data = W3DModelDrawModuleData::new();
+        data.receives_dynamic_lights = false;
+        let mut draw = W3DModelDraw::new(data);
+        let binding = DrawModuleBindingContext {
+            owner_id: object_id,
+            indicator_color: Color::white(),
+            visual_owner: Some(visual_owner),
+        };
+        let facts = ModelDrawContext {
+            instance_scale: 1.0,
+            state_particles: true,
+        };
+
+        crate::system::engine_stores::with_world_services(&foreign_world, || {
+            draw.on_bound_with_context(&binding, &facts);
+        });
+
+        assert!(
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&foreign_world))
+                .snapshot_receives_dynamic_light_states()
+                .is_empty(),
+            "an expired owner must not fall back to whichever world is active"
+        );
+    }
+
+    #[test]
+    fn receives_dynamic_light_state_is_scoped_to_world_reset() {
+        let _serial = crate::test_sync::lock();
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let owner = crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world));
+        owner
+            .visual_hook_port()
+            .set_receives_dynamic_lights(4246, false);
+        assert_eq!(
+            owner.snapshot_receives_dynamic_light_states(),
+            vec![(4246, false)]
+        );
+
+        owner.clear_visual_state_for_reset();
+
+        assert!(owner.snapshot_receives_dynamic_light_states().is_empty());
+    }
+
+    #[test]
     fn owner_aware_hlod_capture_uses_bound_world_while_foreign_active() {
         let _serial = crate::test_sync::lock();
         let owner_world = crate::system::engine_stores::new_world_services();

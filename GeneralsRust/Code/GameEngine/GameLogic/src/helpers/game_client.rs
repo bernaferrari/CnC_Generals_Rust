@@ -235,6 +235,11 @@ pub(crate) struct ClientVisualState {
     pub(crate) next_point_light: std::sync::atomic::AtomicU64,
     pub(crate) terrain_trees: Mutex<HashMap<u32, TerrainTreeRegistration>>,
     pub(crate) weapon_recoils: Mutex<Vec<(ObjectID, f32, f32)>>,
+    /// Latest logic-authored `Drawable::setReceivesDynamicLights` state by
+    /// object for this world/session only. Unlike recoil impulses this is a
+    /// backing-store state: it must remain available when presentation
+    /// admission happens after the draw-module bind that published it.
+    pub(crate) receives_dynamic_light_states: Mutex<HashMap<ObjectID, bool>>,
     /// Presentation FX object poses for this world/session only.
     pub(crate) host_fx_poses: Mutex<HostFxPoseMap>,
     /// GameClient terrain-water callbacks for this world/session only.
@@ -265,6 +270,7 @@ impl Default for ClientVisualState {
             next_point_light: std::sync::atomic::AtomicU64::new(1),
             terrain_trees: Mutex::new(HashMap::new()),
             weapon_recoils: Mutex::new(Vec::new()),
+            receives_dynamic_light_states: Mutex::new(HashMap::new()),
             host_fx_poses: Mutex::new(HostFxPoseMap::default()),
             water_hooks: Mutex::new(crate::terrain_water::VisualWaterHooks::default()),
             terrain_visual_raw_height: Mutex::new(None),
@@ -710,6 +716,15 @@ impl ClientVisualHookPort {
     }
 
     pub fn set_receives_dynamic_lights(&self, object_id: ObjectID, receives: bool) {
+        // C++ writes a persistent Drawable property, not a one-shot impulse.
+        // Publish the exact-world desired state before the legacy observer hook
+        // so the receiving GameClient can apply it even when no hook is installed.
+        self.stores
+            .client_visuals()
+            .receives_dynamic_light_states
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(object_id, receives);
         if let Some(hook) = *self
             .stores
             .client_visuals()
@@ -919,6 +934,23 @@ impl ClientVisualHandle {
         )
     }
 
+    /// Frozen latest dynamic-light states in exactly this world. The map is
+    /// snapshotted rather than drained because the value is persistent Drawable
+    /// state in C++ and may need to be applied to a later replacement Drawable.
+    pub fn snapshot_receives_dynamic_light_states(&self) -> Vec<(ObjectID, bool)> {
+        let mut states: Vec<(ObjectID, bool)> = self
+            .stores
+            .client_visuals()
+            .receives_dynamic_light_states
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .map(|(object_id, receives)| (*object_id, *receives))
+            .collect();
+        states.sort_by_key(|(object_id, _)| *object_id);
+        states
+    }
+
     /// Clear the presentation bridge for this world after its GameClient
     /// drawables have been destroyed. Save/load can stage another world in
     /// the active slot, so reset must use the owner captured by the engine.
@@ -951,6 +983,11 @@ impl ClientVisualHandle {
             .clear();
         visuals
             .weapon_recoils
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
+        visuals
+            .receives_dynamic_light_states
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clear();

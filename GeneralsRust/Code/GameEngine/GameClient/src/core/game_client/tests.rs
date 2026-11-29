@@ -332,6 +332,70 @@ use crate::message_stream::game_message::GameMessageType;
         );
     }
 
+    #[test]
+    fn owner_aware_dynamic_light_states_follow_bound_world_while_foreign_active() {
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let object_id = 4244;
+        let owner_visual = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner));
+        let foreign_visual = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&foreign));
+
+        owner_visual
+            .visual_hook_port()
+            .set_receives_dynamic_lights(object_id, false);
+        foreign_visual
+            .visual_hook_port()
+            .set_receives_dynamic_lights(object_id, true);
+
+        let mut client = GameClient::new().expect("GameClient::new should succeed");
+        client.bind_visual_world(owner_visual.clone());
+        let entry = presentation_drawable_sync_for_test(
+            object_id,
+            17,
+            "DynamicLightVisual",
+            true,
+            false,
+            [0.0, 0.0, 0.0],
+            0.0,
+        );
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client
+                .sync_presentation_drawables([entry.clone()])
+                .expect("initial dynamic-light admission");
+        });
+
+        let drawable_id = client
+            .get_drawable_for_object(object_id)
+            .expect("admitted drawable");
+        assert!(
+            !client
+                .find_drawable_by_id(drawable_id)
+                .expect("drawable")
+                .receives_dynamic_lights(),
+            "owner false must win even though the foreign active world says true"
+        );
+
+        owner_visual
+            .visual_hook_port()
+            .set_receives_dynamic_lights(object_id, true);
+        foreign_visual
+            .visual_hook_port()
+            .set_receives_dynamic_lights(object_id, false);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client
+                .sync_presentation_drawables([entry])
+                .expect("dynamic-light update admission");
+        });
+        assert!(
+            client
+                .find_drawable_by_id(drawable_id)
+                .expect("drawable")
+                .receives_dynamic_lights(),
+            "owner true must win even though the foreign active world says false"
+        );
+    }
+
     fn read_utf16_z_end(bytes: &[u8], mut offset: usize) -> usize {
         loop {
             assert!(
@@ -1182,6 +1246,51 @@ use crate::message_stream::game_message::GameMessageType;
 
         client.destroy_drawable(first_id).unwrap();
         assert_eq!(client.get_drawable_for_object(99), Some(second_id));
+    }
+
+    #[test]
+    fn owner_aware_dynamic_light_state_applies_to_direct_bind_and_rebind() {
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let object_id = 99;
+        gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner))
+            .visual_hook_port()
+            .set_receives_dynamic_lights(object_id, false);
+        gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&foreign))
+            .visual_hook_port()
+            .set_receives_dynamic_lights(object_id, true);
+
+        let mut client = GameClient::new().unwrap();
+        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner)));
+        let first_id = client
+            .register_drawable(Box::new(BasicDrawable::new(DrawableId::INVALID)))
+            .unwrap();
+        let second_id = client
+            .register_drawable(Box::new(BasicDrawable::new(DrawableId::INVALID)))
+            .unwrap();
+
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.bind_drawable_to_object(first_id, object_id).unwrap();
+        });
+        assert!(
+            !client
+                .find_drawable_by_id(first_id)
+                .unwrap()
+                .receives_dynamic_lights(),
+            "direct binding must receive the owner world value, not the foreign active value"
+        );
+
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.bind_drawable_to_object(second_id, object_id).unwrap();
+        });
+        assert!(
+            !client
+                .find_drawable_by_id(second_id)
+                .unwrap()
+                .receives_dynamic_lights(),
+            "replacement binding must receive the persistent owner world value"
+        );
     }
 
     #[test]
