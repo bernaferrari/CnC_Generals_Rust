@@ -78,7 +78,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version70 decodes the OLYR Object-layer record payload into typed rows.
 /// Version71 decodes TXEB transport-exit and WLCH weapon-leech record payloads
 /// into typed rows.
-/// Version72 decodes the WHCR warehouse-crippling record payload into typed rows.
+/// Version72 decodes WHCR warehouse-crippling and CLHA cleanup-hazard record
+/// payloads into typed rows.
 pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 72;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 72;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.

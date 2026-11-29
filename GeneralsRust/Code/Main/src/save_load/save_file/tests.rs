@@ -468,6 +468,47 @@ fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_cleanup_hazard_record() {
+    let mut source = GameLogic::new();
+    source.cleanup_areas.set_cleanup_area_parameters(
+        crate::game_logic::host_cleanup_area::HostCleanupAreaOrder {
+            caster_id: ObjectId(7),
+            player_id: 1,
+            location: glam::Vec3::new(120.0, 0.0, 40.0),
+            move_range: 300.0,
+            next_shot_frame: 88,
+        },
+    );
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot.lifecycle_records.cleanup_hazard.clone().unwrap();
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.cleanup_hazard.as_ref(),
+        Some(&typed)
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"CLHA")
+    );
+    assert_eq!(encode_versioned_archive(&archive), encoded);
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let orders = restored.cleanup_areas.orders();
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].caster_id, ObjectId(7));
+    assert_eq!(orders[0].location, glam::Vec3::new(120.0, 0.0, 40.0));
+    assert_eq!(orders[0].move_range, 300.0);
+    assert_eq!(orders[0].next_shot_frame, 88);
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();

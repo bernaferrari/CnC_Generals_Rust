@@ -48,7 +48,8 @@ Rules:
   (exact f32 bits), and schema 71 stores TXEB as typed ObjectId/exit-busy-frame
   rows and WLCH as typed ObjectId/primary/secondary leech-latch rows, and
   schema 72 stores WHCR as typed ObjectId/heal-clock rows (exact last-health
-  bits), instead of their opaque byte vectors. SLSR/PTSC/SINI store their
+  bits) and CLHA as typed cleanup-order rows (exact position/range bits),
+  instead of their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -142,7 +143,8 @@ changes the OLYR payload from raw fixed rows into typed (`ObjectId`, layer)
 rows; GMSH stores typed geometry class plus exact extent bits; RDCK stores
 typed owner/history ids plus exact duration/rate bits; schema 71 stores TXEB
 as typed owner/frame rows and WLCH as typed owner/slot-latch rows; schema 72
-stores WHCR as typed owner/heal-clock rows with exact last-health bits. Each is
+stores WHCR as typed owner/heal-clock rows with exact last-health bits and CLHA
+as typed cleanup-order rows with exact position/range bits. Each is
 a deliberate break:
 `validate_direct_world_snapshot_version` accepts exactly world schema 72 and
 rejects v71 and older with `VersionMismatch` before body decode. The archive
@@ -193,6 +195,6 @@ is not part of typed schema-72 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH and WHCR, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR and CLHA, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

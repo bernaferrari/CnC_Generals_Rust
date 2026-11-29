@@ -158,6 +158,7 @@ mod lifecycle_save_file;
 mod tests;
 pub use ai::*;
 pub use body_kind_persist::{BodyKindRecordSnapshot, BodyKindSnapshot};
+pub use cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 pub use builder::*;
 pub use client_drawable::*;
 #[cfg(feature = "game_client")]
