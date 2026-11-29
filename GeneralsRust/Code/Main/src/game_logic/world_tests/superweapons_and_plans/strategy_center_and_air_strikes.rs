@@ -209,17 +209,19 @@ fn standalone_pilot_parachute_open_dist_residual() {
         );
     }
     let opened_y = opened_y.expect("OpenDist residual must open chute");
-    assert!(
-        game_logic.honesty_pilot_parachute_open_ok(),
-        "parachute open honesty"
+    assert_eq!(
+        game_logic.usa_pilot_residual().parachute_opens,
+        1,
+        "parachute open counter"
     );
     let fallen = start_y - opened_y;
     assert!(
         fallen + 0.5 >= PARACHUTE_OPEN_DIST,
         "chute open residual after ≥OpenDist freefall, fallen={fallen}"
     );
-    assert!(
-        !game_logic.honesty_pilot_parachute_land_ok(),
+    assert_eq!(
+        game_logic.usa_pilot_residual().parachute_lands,
+        0,
         "must not land on the open frame (still elevated)"
     );
 
@@ -228,11 +230,11 @@ fn standalone_pilot_parachute_open_dist_residual() {
         game_logic
             .update_ai(&ids, 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
-        if game_logic.honesty_pilot_parachute_land_ok() {
+        if game_logic.usa_pilot_residual().parachute_lands > 0 {
             break;
         }
     }
-    assert!(game_logic.honesty_pilot_parachute_land_ok());
+    assert_eq!(game_logic.usa_pilot_residual().parachute_lands, 1);
     assert!(
         game_logic
             .host_object(pilot_id)
@@ -293,7 +295,7 @@ fn standalone_pilot_parachute_pitch_roll_sway_residual() {
                 break;
             }
         }
-        if game_logic.honesty_pilot_parachute_land_ok() {
+        if game_logic.usa_pilot_residual().parachute_lands > 0 {
             break;
         }
     }
@@ -303,8 +305,8 @@ fn standalone_pilot_parachute_pitch_roll_sway_residual() {
         "pitch/roll sway residual must leave zero after open frames"
     );
     assert!(
-        game_logic.honesty_pilot_parachute_sway_ok(),
-        "sway honesty residual must tick while chute open"
+        game_logic.usa_pilot_residual().parachute_sway_ticks > 0,
+        "sway counter must tick while chute open"
     );
     // Seed residual honesty: open sets deterministic mid rates.
     let open_seed_ok =
@@ -316,11 +318,11 @@ fn standalone_pilot_parachute_pitch_roll_sway_residual() {
         game_logic
             .update_ai(&ids, 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
-        if game_logic.honesty_pilot_parachute_land_ok() {
+        if game_logic.usa_pilot_residual().parachute_lands > 0 {
             break;
         }
     }
-    assert!(game_logic.honesty_pilot_parachute_land_ok());
+    assert_eq!(game_logic.usa_pilot_residual().parachute_lands, 1);
     let landed = game_logic.host_object(pilot_id).expect("pilot");
     assert!(!landed.is_parachuting(), "land residual clears parachuting");
     assert!(

@@ -3035,9 +3035,10 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
     game_logic.mark_object_for_destruction(rookie_id, Some(Team::GLA));
     game_logic.process_destroy_list();
 
-    assert!(
-        game_logic.honesty_pilot_eject_veterancy_gate_ok(),
-        "REGULAR gate residual must record block honesty"
+    assert_eq!(
+        game_logic.usa_pilot_residual().eject_veterancy_blocks,
+        1,
+        "REGULAR gate residual must record a block"
     );
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,
@@ -3077,7 +3078,6 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
         1,
         "Veteran vehicle must eject pilot residual"
     );
-    assert!(game_logic.honesty_pilot_eject_ok());
 
     // Elite residual → eject.
     let elite_id = game_logic
@@ -3151,9 +3151,10 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     game_logic.mark_object_for_destruction(crushed_id, Some(Team::GLA));
     game_logic.process_destroy_list();
 
-    assert!(
-        game_logic.honesty_pilot_eject_death_type_gate_ok(),
-        "DeathTypes CRUSHED residual must record block honesty"
+    assert_eq!(
+        game_logic.usa_pilot_residual().eject_death_type_blocks,
+        1,
+        "DeathTypes CRUSHED residual must record a block"
     );
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,
@@ -3227,13 +3228,10 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     }
     game_logic.mark_object_for_destruction(hijack_id, Some(Team::GLA));
     game_logic.process_destroy_list();
-    assert!(
-        game_logic.honesty_pilot_eject_hijacked_gate_ok(),
-        "ExemptStatus HIJACKED residual must record block honesty"
-    );
-    assert!(
-        game_logic.honesty_pilot_eject_die_mux_ok(),
-        "DieMux residual honesty must fire for death-type or hijacked"
+    assert_eq!(
+        game_logic.usa_pilot_residual().eject_hijacked_blocks,
+        1,
+        "ExemptStatus HIJACKED residual must record a block"
     );
     assert_eq!(
         game_logic.usa_pilot_residual().ejections,

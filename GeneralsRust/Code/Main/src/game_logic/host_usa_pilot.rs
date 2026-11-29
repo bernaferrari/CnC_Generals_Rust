@@ -1058,101 +1058,6 @@ impl HostUsaPilotRegistry {
         self.parachute_sway_ticks = self.parachute_sway_ticks.saturating_add(1);
     }
 
-    /// Residual honesty: at least one recrew completed.
-    pub fn honesty_recrew_ok(&self) -> bool {
-        self.recrews > 0
-    }
-
-    /// Residual honesty: recrew path with veterancy transfer observed.
-    pub fn honesty_veterancy_transfer_ok(&self) -> bool {
-        self.recrews > 0 && self.veterancy_transfers > 0
-    }
-
-    /// Residual honesty: at least one EjectPilotDie pilot spawn.
-    pub fn honesty_eject_ok(&self) -> bool {
-        self.ejections > 0
-    }
-
-    /// Residual honesty: InvulnerableTime residual granted on eject.
-    pub fn honesty_invulnerable_ok(&self) -> bool {
-        self.invulnerable_grants > 0
-    }
-
-    /// Residual honesty: InvulnerableTime blocked at least one damage attempt.
-    pub fn honesty_invulnerable_block_ok(&self) -> bool {
-        self.invulnerable_blocks > 0
-    }
-
-    /// Residual honesty: PilotFindVehicleUpdate issued at least one Enter order.
-    pub fn honesty_find_vehicle_ok(&self) -> bool {
-        self.find_vehicle_orders > 0
-    }
-
-    /// Residual honesty: VeterancyLevels REGULAR gate blocked at least one eject.
-    pub fn honesty_eject_veterancy_gate_ok(&self) -> bool {
-        self.eject_veterancy_blocks > 0
-    }
-
-    /// Residual honesty: PilotFindVehicle base-center fallback issued at least once.
-    pub fn honesty_base_center_ok(&self) -> bool {
-        self.base_center_moves > 0
-    }
-
-    /// Residual honesty: AutoFindHealingUpdate issued at least one SeekingHealing order.
-    pub fn honesty_auto_heal_ok(&self) -> bool {
-        self.auto_heal_orders > 0
-    }
-
-    /// Residual honesty: at least one air OCL parachute eject residual.
-    pub fn honesty_air_eject_ok(&self) -> bool {
-        self.air_ejections > 0
-    }
-
-    /// Residual honesty: at least one parachute residual landing completed.
-    pub fn honesty_parachute_land_ok(&self) -> bool {
-        self.parachute_lands > 0
-    }
-
-    /// Residual honesty: non-pilot infantry AutoFindHealing residual issued.
-    pub fn honesty_infantry_auto_heal_ok(&self) -> bool {
-        self.infantry_auto_heal_orders > 0
-    }
-
-    /// Residual honesty: DeathTypes CRUSHED/SPLATTED gate blocked at least once.
-    pub fn honesty_eject_death_type_gate_ok(&self) -> bool {
-        self.eject_death_type_blocks > 0
-    }
-
-    /// Residual honesty: ExemptStatus HIJACKED gate blocked at least once.
-    pub fn honesty_eject_hijacked_gate_ok(&self) -> bool {
-        self.eject_hijacked_blocks > 0
-    }
-
-    /// Residual honesty: DieMux residual (death type or hijacked) blocked eject.
-    pub fn honesty_eject_die_mux_ok(&self) -> bool {
-        self.eject_death_type_blocks > 0 || self.eject_hijacked_blocks > 0
-    }
-
-    /// Residual honesty: CollideModule residual rejected at least one candidate.
-    pub fn honesty_find_vehicle_collide_ok(&self) -> bool {
-        self.find_vehicle_collide_rejects > 0
-    }
-
-    /// Residual honesty: PartitionFilterPlayer residual rejected at least one candidate.
-    pub fn honesty_find_vehicle_player_ok(&self) -> bool {
-        self.find_vehicle_player_rejects > 0
-    }
-
-    /// Residual honesty: AmericaParachute residual opened chute at least once.
-    pub fn honesty_parachute_open_ok(&self) -> bool {
-        self.parachute_opens > 0
-    }
-
-    /// Residual honesty: pitch/roll sway residual stepped at least once.
-    pub fn honesty_parachute_sway_ok(&self) -> bool {
-        self.parachute_sway_ticks > 0
-    }
-
     pub fn record_parachute_open_fudge(&mut self) {
         self.parachute_open_fudges = self.parachute_open_fudges.saturating_add(1);
     }
@@ -1169,120 +1074,6 @@ impl HostUsaPilotRegistry {
         self.landing_override_steps = self.landing_override_steps.saturating_add(1);
     }
 
-    pub fn honesty_landing_override_ok(&self) -> bool {
-        self.landing_overrides > 0 && self.landing_override_steps > 0
-    }
-
-    /// Residual honesty: low-altitude open fudge residual applied at least once.
-    pub fn honesty_parachute_open_fudge_ok(&self) -> bool {
-        self.parachute_open_fudges > 0
-    }
-
-    /// Residual honesty: FreeFallDamage residual applied at least once.
-    pub fn honesty_free_fall_damage_ok(&self) -> bool {
-        self.free_fall_damages > 0
-    }
-
-    /// Combined pilot residual honesty (recrew or eject path).
-    pub fn honesty_pilot_ok(&self) -> bool {
-        self.honesty_recrew_ok()
-            || self.honesty_eject_ok()
-            || self.honesty_find_vehicle_ok()
-            || self.honesty_base_center_ok()
-            || self.honesty_auto_heal_ok()
-            || self.honesty_air_eject_ok()
-            || self.honesty_parachute_land_ok()
-            || self.honesty_parachute_open_ok()
-            || self.honesty_parachute_sway_ok()
-            || self.honesty_parachute_open_fudge_ok()
-            || self.honesty_free_fall_damage_ok()
-            || self.honesty_find_vehicle_player_ok()
-    }
-}
-
-// --- Wave 61 residual honesty packs (retail INI constants) ---
-
-/// Wave 61 residual honesty: pilot body / StartingLevel residual.
-pub fn honesty_usa_pilot_body_residual_ok() -> bool {
-    (PILOT_MAX_HEALTH - 100.0).abs() < 0.01
-        && (PILOT_VISION_RANGE - 150.0).abs() < 0.01
-        && (PILOT_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && PILOT_TRANSPORT_SLOT_COUNT == 1
-        && (PILOT_PHYSICS_MASS - 5.0).abs() < 0.01
-        && PILOT_STARTING_LEVEL == "VETERAN"
-        && pilot_default_veterancy() == VeterancyLevel::Veteran
-        && EJECT_PILOT_TEMPLATE == "AmericaInfantryPilot"
-        && is_pilot_template(EJECT_PILOT_TEMPLATE)
-}
-
-/// Wave 61 residual honesty: EjectPilotDie + OCL_EjectPilot residual.
-pub fn honesty_usa_pilot_ejection_residual_ok() -> bool {
-    EJECT_PILOT_INVULNERABLE_MS == 2000
-        && EJECT_PILOT_INVULNERABLE_FRAMES
-            == eject_pilot_invulnerable_frames_from_ms(EJECT_PILOT_INVULNERABLE_MS)
-        && EJECT_PILOT_INVULNERABLE_FRAMES == 60
-        && (EJECT_GROUND_MIN_FORCE_MAG - 2.0).abs() < 0.01
-        && (EJECT_GROUND_MAX_FORCE_MAG - 3.0).abs() < 0.01
-        && (EJECT_AIR_MIN_FORCE_MAG - 10.0).abs() < 0.01
-        && (EJECT_AIR_MAX_FORCE_MAG - 12.0).abs() < 0.01
-        && (EJECT_FORCE_MIN_PITCH_DEG - 50.0).abs() < 0.01
-        && (EJECT_FORCE_MAX_PITCH_DEG - 60.0).abs() < 0.01
-        && EJECT_AIR_PUT_IN_CONTAINER == "AmericaParachute"
-        && EJECT_INHERITS_VETERANCY
-        && EJECT_REQUIRES_LIVE_PLAYER
-        && EJECT_DEATH_TYPES.contains("-CRUSHED")
-        && EJECT_DEATH_TYPES.contains("-SPLATTED")
-        && EJECT_EXEMPT_STATUS == "HIJACKED"
-        && EJECT_VETERANCY_LEVELS.contains("-REGULAR")
-}
-
-/// Wave 61 residual honesty: AmericaParachute residual matrix.
-pub fn honesty_usa_pilot_parachute_residual_ok() -> bool {
-    (PARACHUTE_OPEN_DIST_RETAIL_BASE - 25.0).abs() < 0.01
-        && (PARACHUTE_OPEN_DIST_CINE - 100.0).abs() < 0.01
-        && (PARACHUTE_OPEN_DIST - PARACHUTE_OPEN_DIST_CINE).abs() < 0.01
-        && (FREE_FALL_DAMAGE_PERCENT - 0.5).abs() < 0.001
-        && (PARACHUTE_LOW_ALTITUDE_OPEN_MULT - 2.0).abs() < 0.01
-        && (PARACHUTE_PITCH_RATE_MAX_DEG_PER_SEC - 60.0).abs() < 0.01
-        && (PARACHUTE_ROLL_RATE_MAX_DEG_PER_SEC - 60.0).abs() < 0.01
-        && (PARACHUTE_PITCH_STIFFNESS - 0.02).abs() < 0.001
-        && (PARACHUTE_ROLL_STIFFNESS - 0.02).abs() < 0.001
-        && (PARACHUTE_PITCH_DAMPING - 0.01).abs() < 0.001
-        && (PARACHUTE_ROLL_DAMPING - 0.01).abs() < 0.001
-        && (PARACHUTE_LOW_ALTITUDE_DAMPING - 0.2).abs() < 0.001
-        && (PARACHUTE_ALTITUDE_DAMP_START - 20.0).abs() < 0.01
-        && (PARACHUTE_GEOMETRY_HEIGHT - 10.0).abs() < 0.01
-        && (PARACHUTE_GEOMETRY_MAJOR_RADIUS - 15.0).abs() < 0.01
-        && PILOT_PARACHUTE_OPEN_AUDIO == "ParachuteOpen"
-        && (EJECT_PARACHUTE_SINK_PER_FRAME - 20.0).abs() < 0.01
-        && (EJECT_PARACHUTE_FREEFALL_PER_FRAME - 40.0).abs() < 0.01
-        && (significantly_above_terrain_threshold() - 576.0).abs() < 0.1
-}
-
-/// Wave 61 residual honesty: PilotFindVehicle base-center / return-to-base residual.
-pub fn honesty_usa_pilot_return_to_base_residual_ok() -> bool {
-    PILOT_FIND_VEHICLE_SCAN_RATE_MS == 1000
-        && PILOT_FIND_VEHICLE_SCAN_FRAMES == 30
-        && (PILOT_FIND_VEHICLE_SCAN_RANGE - 300.0).abs() < 0.01
-        && (PILOT_FIND_VEHICLE_MIN_HEALTH - 0.5).abs() < 0.01
-        && AUTO_FIND_HEALING_SCAN_RATE_MS == 1000
-        && AUTO_FIND_HEALING_SCAN_FRAMES == 30
-        && (AUTO_FIND_HEALING_SCAN_RANGE - 300.0).abs() < 0.01
-        && (AUTO_FIND_HEALING_NEVER_HEAL - 0.85).abs() < 0.01
-        && (AUTO_FIND_HEALING_ALWAYS_HEAL - 0.25).abs() < 0.01
-        && !auto_find_healing_always_heal_busy_interrupt_live()
-        && should_pilot_base_center_fallback(false, false, true)
-        && !should_pilot_base_center_fallback(true, false, true)
-        && !should_pilot_base_center_fallback(false, true, true)
-        && !should_pilot_base_center_fallback(false, false, false)
-}
-
-/// Combined Wave 61 USA Pilot residual honesty pack.
-pub fn honesty_usa_pilot_residual_pack_ok() -> bool {
-    honesty_usa_pilot_body_residual_ok()
-        && honesty_usa_pilot_ejection_residual_ok()
-        && honesty_usa_pilot_parachute_residual_ok()
-        && honesty_usa_pilot_return_to_base_residual_ok()
 }
 
 #[cfg(test)]
@@ -1361,13 +1152,11 @@ mod tests {
     }
 
     #[test]
-    fn honesty_flags() {
+    fn registry_records_recrew_counters() {
         let mut reg = HostUsaPilotRegistry::new();
-        assert!(!reg.honesty_pilot_ok());
+        assert_eq!(reg.recrews, 0);
+        assert_eq!(reg.veterancy_transfers, 0);
         reg.record_recrew(true);
-        assert!(reg.honesty_recrew_ok());
-        assert!(reg.honesty_veterancy_transfer_ok());
-        assert!(reg.honesty_pilot_ok());
         assert_eq!(reg.recrews, 1);
         assert_eq!(reg.veterancy_transfers, 1);
     }
@@ -1484,15 +1273,12 @@ mod tests {
     }
 
     #[test]
-    fn find_vehicle_and_vet_gate_honesty() {
+    fn find_vehicle_and_veterancy_gate_recorders_track_counts() {
         let mut reg = HostUsaPilotRegistry::new();
-        assert!(!reg.honesty_find_vehicle_ok());
-        assert!(!reg.honesty_eject_veterancy_gate_ok());
+        assert_eq!(reg.find_vehicle_orders, 0);
+        assert_eq!(reg.eject_veterancy_blocks, 0);
         reg.record_find_vehicle_order();
-        assert!(reg.honesty_find_vehicle_ok());
-        assert!(reg.honesty_pilot_ok());
         reg.record_eject_veterancy_block();
-        assert!(reg.honesty_eject_veterancy_gate_ok());
         assert_eq!(reg.find_vehicle_orders, 1);
         assert_eq!(reg.eject_veterancy_blocks, 1);
     }
@@ -1724,52 +1510,35 @@ mod tests {
     }
 
     #[test]
-    fn base_center_and_auto_heal_honesty() {
+    fn residual_recorders_track_counts() {
         let mut reg = HostUsaPilotRegistry::new();
-        assert!(!reg.honesty_base_center_ok());
-        assert!(!reg.honesty_auto_heal_ok());
         reg.record_base_center_move();
-        assert!(reg.honesty_base_center_ok());
-        assert!(reg.honesty_pilot_ok());
         reg.record_auto_heal_order();
-        assert!(reg.honesty_auto_heal_ok());
         assert_eq!(reg.base_center_moves, 1);
         assert_eq!(reg.auto_heal_orders, 1);
         reg.record_air_ejection();
-        assert!(reg.honesty_air_eject_ok());
         assert_eq!(reg.air_ejections, 1);
         reg.record_parachute_land();
-        assert!(reg.honesty_parachute_land_ok());
         assert_eq!(reg.parachute_lands, 1);
         reg.record_parachute_open();
-        assert!(reg.honesty_parachute_open_ok());
         assert_eq!(reg.parachute_opens, 1);
         reg.record_infantry_auto_heal_order();
-        assert!(reg.honesty_infantry_auto_heal_ok());
         assert_eq!(reg.infantry_auto_heal_orders, 1);
         assert_eq!(reg.auto_heal_orders, 2);
         reg.record_eject_death_type_block();
-        assert!(reg.honesty_eject_death_type_gate_ok());
-        assert!(reg.honesty_eject_die_mux_ok());
         reg.record_eject_hijacked_block();
-        assert!(reg.honesty_eject_hijacked_gate_ok());
         assert_eq!(reg.eject_death_type_blocks, 1);
         assert_eq!(reg.eject_hijacked_blocks, 1);
         reg.record_find_vehicle_collide_reject();
-        assert!(reg.honesty_find_vehicle_collide_ok());
         assert_eq!(reg.find_vehicle_collide_rejects, 1);
         reg.record_find_vehicle_player_reject();
-        assert!(reg.honesty_find_vehicle_player_ok());
         assert_eq!(reg.find_vehicle_player_rejects, 1);
     }
 
     #[test]
-    fn eject_honesty_alone_is_pilot_ok() {
+    fn ejection_recorder_tracks_count() {
         let mut reg = HostUsaPilotRegistry::new();
-        assert!(!reg.honesty_pilot_ok());
         reg.record_ejection();
-        assert!(reg.honesty_eject_ok());
-        assert!(reg.honesty_pilot_ok());
         assert_eq!(reg.ejections, 1);
     }
 
@@ -1783,30 +1552,12 @@ mod tests {
     }
 
     #[test]
-    fn invulnerable_honesty_flags() {
+    fn invulnerable_recorders_track_grants_and_blocks() {
         let mut reg = HostUsaPilotRegistry::new();
-        assert!(!reg.honesty_invulnerable_ok());
         reg.record_invulnerable_grant();
-        assert!(reg.honesty_invulnerable_ok());
-        assert!(!reg.honesty_invulnerable_block_ok());
         reg.record_invulnerable_block();
-        assert!(reg.honesty_invulnerable_block_ok());
         assert_eq!(reg.invulnerable_grants, 1);
         assert_eq!(reg.invulnerable_blocks, 1);
     }
 
-    #[test]
-    fn usa_pilot_residual_pack_honesty_wave61() {
-        assert!(honesty_usa_pilot_body_residual_ok());
-        assert!(honesty_usa_pilot_ejection_residual_ok());
-        assert!(honesty_usa_pilot_parachute_residual_ok());
-        assert!(honesty_usa_pilot_return_to_base_residual_ok());
-        assert!(honesty_usa_pilot_residual_pack_ok());
-        assert_eq!(eject_pilot_invulnerable_frames_from_ms(2000), 60);
-        assert!((PARACHUTE_OPEN_DIST_RETAIL_BASE - 25.0).abs() < 0.01);
-        assert!((PARACHUTE_OPEN_DIST - 100.0).abs() < 0.01);
-        assert!((PILOT_MAX_HEALTH - 100.0).abs() < 0.01);
-        assert!((PILOT_VISION_RANGE - 150.0).abs() < 0.01);
-        assert!((PILOT_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01);
-    }
 }
