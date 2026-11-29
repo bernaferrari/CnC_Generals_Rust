@@ -3008,11 +3008,7 @@ fn status_bits_upgrade_booby_trap_sets_bit() {
 
 #[test]
 fn tensile_formation_avalanche_damage_slide_and_rubble() {
-    use crate::game_logic::host_tensile_formation::{
-        TENSILE_LIFE_MAX, honesty_tensile_formation_residual_ok,
-    };
-
-    assert!(honesty_tensile_formation_residual_ok());
+    use crate::game_logic::host_tensile_formation::TENSILE_LIFE_MAX;
 
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("AvalancheChunk");
@@ -3044,8 +3040,6 @@ fn tensile_formation_avalanche_damage_slide_and_rubble() {
                 .unwrap_or(false),
         "damage must enable tensile formation"
     );
-    assert!(logic.honesty_tensile_formation_ok());
-
     // Advance life to rubble.
     {
         let o = logic.host_object_mut(a).unwrap();

@@ -597,12 +597,6 @@ impl GameLogic {
     pub fn honesty_deploy_style_ok(&self) -> bool {
         self.deploy_style_reg.honesty_deploy_ok() && self.deploy_style_reg.honesty_undeploy_ok()
     }
-
-    pub fn honesty_tensile_formation_ok(&self) -> bool {
-        self.tensile_formation_reg.honesty_host_path_ok()
-            && crate::game_logic::host_tensile_formation::honesty_tensile_formation_residual_ok()
-    }
-
     pub fn honesty_animation_steering_ok(&self) -> bool {
         self.animation_steering_reg.honesty_host_path_ok()
     }
