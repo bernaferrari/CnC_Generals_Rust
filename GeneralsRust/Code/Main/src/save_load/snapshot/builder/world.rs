@@ -821,26 +821,23 @@ impl SnapshotBuilder {
             .map(decode_w3d_ghost_archive)
             .transpose()?
             .unwrap_or_default();
+        let garrison_rows_from_footer =
+            super::super::garrison_team_identity_persist::rows_from_snapshot(snapshot)?;
         if snapshot.version >= super::super::types::WORLD_SNAPSHOT_GARRISON_TEAM_VERSION
-            && !super::super::garrison_team_identity_persist::has_lifecycle_capsule(
-                &snapshot.lifecycle_tail,
-            )?
+            && garrison_rows_from_footer.is_none()
         {
             return Err(SaveLoadError::Corrupted(
                 "current snapshot is missing its framed original Garrison Team identity continuation"
                     .into(),
             ));
         }
-        let garrison_rows_from_tail =
-            super::super::garrison_team_identity_persist::rows_from_lifecycle_tail(
-                &snapshot.lifecycle_tail,
-            )?;
+        let garrison_rows_from_footer = garrison_rows_from_footer.unwrap_or_default();
         let garrison_original_team_instances =
             if snapshot.garrison_original_team_instances.is_empty() {
-                garrison_rows_from_tail
+                garrison_rows_from_footer
             } else {
-                if !garrison_rows_from_tail.is_empty()
-                    && snapshot.garrison_original_team_instances != garrison_rows_from_tail
+                if !garrison_rows_from_footer.is_empty()
+                    && snapshot.garrison_original_team_instances != garrison_rows_from_footer
                 {
                     return Err(SaveLoadError::Corrupted(
                         "conflicting original Garrison Team identity continuations".into(),

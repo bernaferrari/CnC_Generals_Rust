@@ -1,8 +1,8 @@
-//! Exact original Garrison Team identity in the existing lifecycle byte tail.
+//! Exact original Garrison Team identity continuation.
 //!
-//! WorldSnapshot's positional bincode schema is unchanged; the GOTS suffix is
-//! bounded by the existing APRO/CPAD footer chain and restored before it is
-//! attached to any BuildingData.
+//! Schema 65 stores the GOTS frame in typed `lifecycle_footers` state. Legacy
+//! positional capsules remain readable here as migration aids, and decoded rows
+//! are restored before they are attached to any BuildingData.
 
 use super::ObjectGarrisonOriginalTeamSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
@@ -84,9 +84,13 @@ pub(super) fn ensure_empty_capsule(bytes: &mut Vec<u8>) -> SaveLoadResult<()> {
     Ok(())
 }
 
+fn encode_payload(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<Vec<u8>> {
+    bincode_legacy::serialize(rows)
+        .map_err(|error| SaveLoadError::Serialization(error.to_string()))
+}
+
 fn encode_capsule(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<Vec<u8>> {
-    let payload = bincode_legacy::serialize(rows)
-        .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+    let payload = encode_payload(rows)?;
     let length = u32::try_from(payload.len())
         .map_err(|_| SaveLoadError::Serialization("GOTS payload exceeds u32 framing".into()))?;
     let mut capsule = payload;
@@ -94,6 +98,23 @@ fn encode_capsule(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult
     capsule.extend_from_slice(&length.to_le_bytes());
     capsule.extend_from_slice(MAGIC);
     Ok(capsule)
+}
+
+/// Encode the typed schema-65 representation. The payload remains the
+/// module-owned legacy row capsule body; only the GOTS tag, length, and byte
+/// position are removed from wire state.
+pub(super) fn typed_capsule(
+    rows: &[ObjectGarrisonOriginalTeamSnapshot],
+) -> SaveLoadResult<super::lifecycle_footers::GarrisonTeamIdentityFooterSnapshot> {
+    Ok(super::lifecycle_footers::GarrisonTeamIdentityFooterSnapshot {
+        frame_version: VERSION,
+        payload: encode_payload(rows)?,
+    })
+}
+
+pub(super) fn empty_typed_capsule(
+) -> SaveLoadResult<super::lifecycle_footers::GarrisonTeamIdentityFooterSnapshot> {
+    typed_capsule(&[])
 }
 
 /// Decode the GOTS capsule while validating its footer against the known
@@ -106,8 +127,12 @@ pub(super) fn rows_from_lifecycle_tail(
     let Some(footer) = footers.get(MAGIC) else {
         return Ok(Vec::new());
     };
+    decode_rows(footer.payload)
+}
+
+fn decode_rows(payload: &[u8]) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
     let rows: Vec<ObjectGarrisonOriginalTeamSnapshot> =
-        bincode_legacy::deserialize(footer.payload).map_err(|_| invalid())?;
+        bincode_legacy::deserialize(payload).map_err(|_| invalid())?;
     let mut objects = HashSet::new();
     for row in &rows {
         if row.object_id == ObjectId(0)
@@ -125,6 +150,41 @@ pub(super) fn rows_from_lifecycle_tail(
         return Err(invalid());
     }
     Ok(rows)
+}
+
+/// Validate the versioned typed representation before restore. This is the
+/// same owner capsule validation as the positional peel, without depending on
+/// byte positions that typed serde state intentionally does not have.
+pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
+    if frame_version != VERSION {
+        return Err(invalid());
+    }
+    decode_rows(payload).map(|_| ())
+}
+
+/// Read the schema-65 typed continuation when present. Legacy byte input is
+/// still accepted as a migration aid for detached/in-memory values, but both
+/// representations together are ambiguous and rejected before mutation. The
+/// option preserves the current mandatory-empty-capsule distinction: `None`
+/// means no continuation, while `Some(vec![])` is the required empty capsule.
+pub(super) fn rows_from_snapshot(
+    snapshot: &super::WorldSnapshot,
+) -> SaveLoadResult<Option<Vec<ObjectGarrisonOriginalTeamSnapshot>>> {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
+    let legacy = footers.get(MAGIC);
+    if let Some(typed) = snapshot.lifecycle_footers.garrison_team_identity.as_ref() {
+        if legacy.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed Garrison Team identity footer".to_string(),
+            ));
+        }
+        super::lifecycle_footers::validate_garrison_team_identity(typed)?;
+        return decode_rows(&typed.payload).map(Some);
+    }
+    if let Some(footer) = legacy {
+        return decode_rows(footer.payload).map(Some);
+    }
+    Ok(None)
 }
 
 pub(super) fn has_lifecycle_capsule(bytes: &[u8]) -> SaveLoadResult<bool> {
@@ -222,4 +282,51 @@ mod tests {
         let unordered = capsule(&[row(2), row(1)]);
         assert!(rows_from_lifecycle_tail(&unordered).is_err());
     }
+    #[test]
+    fn typed_capsule_validation_rejects_bad_version_and_malformed_rows() {
+        let rows = [row(1), row(2)];
+        let typed = typed_capsule(&rows).unwrap();
+        validate_typed_capsule(typed.frame_version, &typed.payload).unwrap();
+        assert!(validate_typed_capsule(2, &typed.payload).is_err());
+        let mut truncated = typed.payload.clone();
+        truncated.pop();
+        assert!(validate_typed_capsule(1, &truncated).is_err());
+        let duplicate = typed_capsule(&[row(1), row(1)]).unwrap();
+        assert!(validate_typed_capsule(1, &duplicate.payload).is_err());
+    }
+
+    #[test]
+    fn detached_legacy_gots_remains_readable_as_a_migration_aid() {
+        let source = GameLogic::new();
+        let builder = super::super::SnapshotBuilder::new();
+        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        snapshot.lifecycle_footers.garrison_team_identity = None;
+        let mut legacy = Vec::new();
+        append_to_lifecycle_tail(&mut legacy, &source).unwrap();
+        snapshot.lifecycle_tail.splice(0..0, legacy);
+
+        let mut receiving = GameLogic::new();
+        builder
+            .restore_from_snapshot(&snapshot, &mut receiving)
+            .unwrap();
+    }
+
+    #[test]
+    fn malformed_typed_gots_fails_restore_before_receiver_mutation() {
+        let source = GameLogic::new();
+        let builder = super::super::SnapshotBuilder::new();
+        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        snapshot
+            .lifecycle_footers
+            .garrison_team_identity
+            .as_mut()
+            .unwrap()
+            .payload
+            .pop();
+        let mut receiving = GameLogic::new();
+        receiving.set_current_frame(77);
+        assert!(builder.restore_from_snapshot(&snapshot, &mut receiving).is_err());
+        assert_eq!(receiving.get_current_frame(), 77);
+    }
+
 }

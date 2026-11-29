@@ -1,8 +1,9 @@
 //! Typed lifecycle footer fields promoted out of the positional byte tail.
 //!
 //! Schema 62 begins the footer migration with the AI queue continuation; schema
-//! 63 adds the A10 flight registry continuation, and schema 64 adds the Body
-//! rules continuation. The typed values keep the owner capsule versions and
+//! 63 adds the A10 flight registry continuation, schema 64 adds the Body
+//! rules continuation, and schema 65 adds the original Garrison Team identity
+//! continuation. The typed values keep the owner capsule versions and
 //! payload bytes, while footer tags, trailer lengths, and positions in
 //! `lifecycle_tail` cease to be wire state. The embedded AITQ tag is redundant
 //! in typed storage too: `aitq` is the record body (`u32 AITQ version + u32
@@ -39,6 +40,15 @@ pub struct BodyRulesFooterSnapshot {
     pub payload: Vec<u8>,
 }
 
+/// GOTS footer continuation without its positional frame. `frame_version` is
+/// the GOTS trailer version (currently 1); `payload` remains the module-owned
+/// bincode row capsule validated by `garrison_team_identity_persist`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GarrisonTeamIdentityFooterSnapshot {
+    pub frame_version: u32,
+    pub payload: Vec<u8>,
+}
+
 /// Footer continuations promoted out of `lifecycle_tail`, in canonical legacy
 /// wire order as fields are added module by module.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +62,9 @@ pub struct LifecycleFooterSnapshots {
     /// Schema-64 typed BDRF Body rules continuation.
     #[serde(default)]
     pub body_rules: Option<BodyRulesFooterSnapshot>,
+    /// Schema-65 typed GOTS original Garrison Team identity continuation.
+    #[serde(default)]
+    pub garrison_team_identity: Option<GarrisonTeamIdentityFooterSnapshot>,
 }
 
 impl LifecycleFooterSnapshots {
@@ -65,6 +78,9 @@ impl LifecycleFooterSnapshots {
         }
         if let Some(body_rules) = &self.body_rules {
             validate_body_rules(body_rules)?;
+        }
+        if let Some(garrison) = &self.garrison_team_identity {
+            validate_garrison_team_identity(garrison)?;
         }
         Ok(())
     }
@@ -90,7 +106,8 @@ impl LifecycleFooterSnapshots {
     ) -> SaveLoadResult<()> {
         Self::migrate_ai_player_queue_from_legacy_tail(lifecycle_tail, typed)?;
         Self::migrate_a10_flight_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_body_rules_from_legacy_tail(lifecycle_tail, typed)
+        Self::migrate_body_rules_from_legacy_tail(lifecycle_tail, typed)?;
+        Self::migrate_garrison_team_identity_from_legacy_tail(lifecycle_tail, typed)
     }
 
     /// Lift the legacy AIQF frame once out of a byte tail. Any later footer
@@ -176,6 +193,32 @@ impl LifecycleFooterSnapshots {
         lifecycle_tail.drain(frame.start..frame.end);
         Ok(())
     }
+
+    /// Lift the legacy GOTS frame once out of a byte tail. Any later footer
+    /// bytes remain positional for their own migration slices.
+    pub(super) fn migrate_garrison_team_identity_from_legacy_tail(
+        lifecycle_tail: &mut Vec<u8>,
+        typed: &mut Self,
+    ) -> SaveLoadResult<()> {
+        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
+        let Some(frame) = footers.get(b"GOTS") else {
+            return Ok(());
+        };
+        if typed.garrison_team_identity.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed Garrison Team identity footer".to_string(),
+            ));
+        }
+        typed.garrison_team_identity = Some(GarrisonTeamIdentityFooterSnapshot {
+            frame_version: frame.version,
+            payload: frame.payload.to_vec(),
+        });
+        validate_garrison_team_identity(
+            typed.garrison_team_identity.as_ref().expect("just stored"),
+        )?;
+        lifecycle_tail.drain(frame.start..frame.end);
+        Ok(())
+    }
 }
 
 pub(super) fn validate_ai_player_queue(
@@ -209,6 +252,15 @@ pub(super) fn validate_body_rules(body_rules: &BodyRulesFooterSnapshot) -> SaveL
     )
 }
 
+pub(super) fn validate_garrison_team_identity(
+    garrison: &GarrisonTeamIdentityFooterSnapshot,
+) -> SaveLoadResult<()> {
+    super::garrison_team_identity_persist::validate_typed_capsule(
+        garrison.frame_version,
+        &garrison.payload,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +285,21 @@ mod tests {
             &mut bytes,
             crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
         );
+        bytes
+    }
+
+    fn legacy_gots_bytes() -> Vec<u8> {
+        let rows = vec![super::super::ObjectGarrisonOriginalTeamSnapshot {
+            object_id: crate::game_logic::ObjectId(7),
+            team_instance_id: 17,
+            team_instance_name: "GarrisonTeam7".to_string(),
+        }];
+        let payload = bincode_legacy::serialize(&rows).unwrap();
+        let payload_len = payload.len() as u32;
+        let mut bytes = payload;
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&payload_len.to_le_bytes());
+        bytes.extend_from_slice(b"GOTS");
         bytes
     }
 
@@ -383,4 +450,65 @@ mod tests {
         typed.body_rules.as_mut().unwrap().payload.push(0);
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
+
+    #[test]
+    fn legacy_gots_migrates_to_typed_payload_and_preserves_later_footer_bytes() {
+        let mut bytes = legacy_gots_bytes();
+        let gots_len = bytes.len();
+        let logic = crate::game_logic::GameLogic::new();
+        super::super::player_academy_persist::append_to_lifecycle_tail(&mut bytes, &logic);
+        let later = bytes[gots_len..].to_vec();
+        let original_len = bytes.len();
+        let mut typed = LifecycleFooterSnapshots::default();
+        LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
+            &mut bytes, &mut typed,
+        )
+        .unwrap();
+        assert_eq!(bytes, later);
+        let garrison = typed
+            .garrison_team_identity
+            .as_ref()
+            .expect("typed Garrison Team identity footer");
+        assert_eq!(garrison.frame_version, 1);
+        assert!(!garrison.payload.is_empty());
+        assert_eq!(garrison.payload.len() + 12 + later.len(), original_len);
+        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_gots_is_rejected() {
+        let mut bytes = legacy_gots_bytes();
+        let mut typed = LifecycleFooterSnapshots::default();
+        LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
+            &mut bytes, &mut typed,
+        )
+        .unwrap();
+        let mut legacy_again = legacy_gots_bytes();
+        let error = LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
+            &mut legacy_again,
+            &mut typed,
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("duplicate legacy and typed Garrison Team identity"));
+    }
+
+    #[test]
+    fn malformed_typed_gots_payload_is_rejected_before_restore() {
+        let mut bytes = legacy_gots_bytes();
+        let mut typed = LifecycleFooterSnapshots::default();
+        LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
+            &mut bytes, &mut typed,
+        )
+        .unwrap();
+        typed
+            .garrison_team_identity
+            .as_mut()
+            .unwrap()
+            .payload
+            .pop();
+        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
+    }
+
 }

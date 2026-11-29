@@ -19,8 +19,8 @@ fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> SaveLoadResult<
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> SaveLoadResult<()> {
     // Version-60 in-memory/tooling values can still carry the legacy tagged
     // prefix in lifecycle_tail. Lift it once into schema-61 typed fields and
-    // retain only footer-owned bytes. A current tail starts with GOTS or a
-    // later footer once the schema-64 footer migrations below have run.
+    // retain only footer-owned bytes. A current tail starts with APRO or a
+    // later footer once the schema-65 footer migrations below have run.
     if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
         if snapshot.lifecycle_records != Default::default() {
             return Err(SaveLoadError::Serialization(

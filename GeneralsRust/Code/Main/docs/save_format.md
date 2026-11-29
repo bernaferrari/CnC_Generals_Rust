@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 64 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 65 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -31,11 +31,12 @@ Rules:
   gates decode.
 - **Module capsules**: schema-61 typed prefix fields store each module's
   legacy body (`u32 version` plus its framed payload; SPCD keeps counted
-  tables) in `WorldSnapshot.lifecycle_records`. Schema-62/63/64 typed footer
+  tables) in `WorldSnapshot.lifecycle_records`. Schema-62/63/64/65 typed footer
   fields apply the same principle to their owner capsules: the AIQF trailer
   version plus embedded AITQ body, the A10F trailer version plus module
-  payload bytes, and the BDRF trailer version plus Body rules payload bytes
-  are explicit serde fields, while the AIQF/AITQ/A10F/BDRF tags, trailer
+  payload bytes, the BDRF trailer version plus Body rules payload bytes, and
+  the GOTS trailer version plus original Garrison Team identity row bytes are
+  explicit serde fields, while the AIQF/AITQ/A10F/BDRF/GOTS tags, trailer
   lengths, and byte positions are no longer wire state. Footer capsules not
   yet promoted remain `[payload][u32 version][u32 len][tag4]` in
   `WorldSnapshot.lifecycle_tail`. Each capsule's version is owned by its
@@ -102,20 +103,20 @@ Four former regions are already promoted to typed `WorldSnapshot` fields:
   are no longer wire state. `AITQ` is not one of these fields because it is
   the payload of the footer-owned `AIQF` continuation. `DZRP` is not one
   either: the v60 indexer tolerated that tag, but no writer ever emitted it.
-- `WorldSnapshot.lifecycle_footers: LifecycleFooterSnapshots` (v62/v63/v64) —
+- `WorldSnapshot.lifecycle_footers: LifecycleFooterSnapshots` (v62/v63/v64/v65) —
   the footer-owned AIQF/AITQ AI queue continuation, A10F flight registry
-  continuation, and BDRF Body rules continuation. The typed fields own the
-  AIQF/A10F/BDRF frame versions plus their module-owned bodies; the
-  AIQF/AITQ/A10F/BDRF tags, trailer lengths, and byte positions are no longer
-  wire state.
+  continuation, BDRF Body rules continuation, and GOTS original Garrison Team
+  identity continuation. The typed fields own the AIQF/A10F/BDRF/GOTS frame
+  versions plus their module-owned bodies; the AIQF/AITQ/A10F/BDRF/GOTS tags,
+  trailer lengths, and byte positions are no longer wire state.
 
-**v61/v62/v63/v64 compatibility boundary:** appending `lifecycle_records` changed the
+**v61/v62/v63/v64/v65 compatibility boundary:** appending `lifecycle_records` changed the
 positional `WorldSnapshot` body length, so v60 (and older) world bodies are
 not silently reinterpreted. Schema 62 appended `lifecycle_footers` for
 the typed AIQF/AITQ continuation; schema 63 extended that typed footer state
-with A10F; schema 64 extends it with BDRF and is likewise a deliberate break:
-`validate_direct_world_snapshot_version` accepts exactly world schema 64 and
-rejects v63 and older with `VersionMismatch` before body decode. The archive
+with A10F; schema 64 extends it with BDRF, and schema 65 extends it with GOTS; each is a deliberate break:
+`validate_direct_world_snapshot_version` accepts exactly world schema 65 and
+rejects v64 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
@@ -130,16 +131,20 @@ lifts the frame version plus payload into `lifecycle_footers.a10_flight`, and
 drains exactly that frame. It recognizes a legacy BDRF footer, validates the
 frame version plus nine-byte Body rules payload with the same owner decoder
 used by the positional peel, lifts both into `lifecycle_footers.body_rules`,
-and drains exactly that frame. Each migration rejects duplicate legacy plus typed
-state. These are migration aids, not dual wire compatibility: v64 writers
-never emit tagged prefix records, an AIQF footer, an A10F footer, or a BDRF
-footer in `lifecycle_tail`.
+and drains exactly that frame. It recognizes a legacy GOTS footer, validates
+the frame version plus module row payload with the same owner decoder used by
+the positional restore, lifts both into
+`lifecycle_footers.garrison_team_identity`, and drains exactly that frame.
+Each migration rejects duplicate legacy plus typed state. These are migration
+aids, not dual wire compatibility: v65 writers never emit tagged prefix
+records, an AIQF footer, an A10F footer, a BDRF footer, or a GOTS footer in
+`lifecycle_tail`.
 
 The remaining blob layout, in write order:
 
 ```text
 [NMLF?]  (legacy/test only)
-[GOTS][APRO][CPAT][CPAD][SLSR]  (footers)
+[APRO][CPAT][CPAD][SLSR]  (footers)
 [PTSC]   (players/team chunks, hex-encoded)
 [SINI]   (initial skirmish admission, hex-encoded)
 ```
@@ -160,7 +165,11 @@ module-owned bincode bytes validated by the A10 owner, but the A10F tag is not
 scanned or positionally significant. The schema-64 Body rules footer is read
 from `lifecycle_footers.body_rules`; its payload remains the module-owned
 nine-byte threshold/provenance capsule validated by the Body rules owner, but
-the BDRF tag is not scanned or positionally significant. The legacy byte
+the BDRF tag is not scanned or positionally significant. The schema-65
+original Garrison Team identity footer is read from
+`lifecycle_footers.garrison_team_identity`; its payload remains the
+module-owned bincode row capsule validated by the GOTS owner, but the GOTS
+tag is not scanned or positionally significant. The legacy byte
 indexer remains only for migration tests and byte-level compatibility helpers.
 Restore still prepares/applies module state in the same order as
 before; only record/footer identity and storage are typed.

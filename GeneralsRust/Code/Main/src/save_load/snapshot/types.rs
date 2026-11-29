@@ -69,8 +69,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version62 promotes the AIQF/AITQ footer continuation to typed serde.
 /// Version63 promotes the A10F flight registry footer to typed serde.
 /// Version64 promotes the BDRF Body rules footer to typed serde.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 64;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 64;
+/// Version65 promotes the GOTS original Garrison Team identity footer to typed serde.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 65;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 65;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -273,7 +274,8 @@ pub struct WorldSnapshot {
     /// Footer-owned lifecycle capsules still awaiting typed promotion. Schema 61
     /// removed every independent prefix record into `lifecycle_records`; schema 62
     /// removes AIQF/AITQ into `lifecycle_footers`; schema 63 removes A10F;
-    /// schema 64 removes BDRF, so this byte field starts at GOTS or a later footer.
+    /// schema 64 removes BDRF, and schema 65 removes GOTS, so this byte field
+    /// starts at APRO or a later footer.
     #[serde(default)]
     pub lifecycle_tail: Vec<u8>,
 
@@ -407,15 +409,16 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub lifecycle_records: LifecycleRecordSnapshots,
 
-    /// Schema-62/63/64 typed lifecycle footer continuations. AIQF/AITQ, A10F,
-    /// and BDRF are promoted; remaining footer capsules stay in `lifecycle_tail`
-    /// until their own module migrations land.
+    /// Schema-62/63/64/65 typed lifecycle footer continuations. AIQF/AITQ,
+    /// A10F, BDRF, and GOTS are promoted; remaining footer capsules stay in
+    /// `lifecycle_tail` until their own module migrations land.
     #[serde(default)]
     pub lifecycle_footers: LifecycleFooterSnapshots,
 
-    /// Exact original Garrison Team instance. The bincode world body predates
-    /// this state; it is carried in the existing lifecycle-tail capsule and
-    /// skipped here so accepted v34/v35 positional bodies remain unchanged.
+    /// Exact original Garrison Team instance. The bincode world body carries
+    /// this state in the typed schema-65 lifecycle footer; this direct-Xfer
+    /// compatibility mirror remains skipped in bincode so accepted positional
+    /// bodies remain unchanged.
     #[serde(skip)]
     pub garrison_original_team_instances: Vec<ObjectGarrisonOriginalTeamSnapshot>,
 
@@ -756,8 +759,10 @@ impl Default for WorldSnapshot {
             &mut world.lifecycle_footers,
         )
         .expect("default Body rules footer is valid");
-        super::garrison_team_identity_persist::ensure_empty_capsule(&mut world.lifecycle_tail)
-            .expect("empty Garrison Team identity capsule is serializable");
+        world.lifecycle_footers.garrison_team_identity = Some(
+            super::garrison_team_identity_persist::empty_typed_capsule()
+                .expect("empty Garrison Team identity capsule is serializable"),
+        );
         // A current empty snapshot is still a valid session value. Encode its
         // known default admission input without constructing/publishing a world.
         // SnapshotBuilder replaces this with the driving instance's cash.

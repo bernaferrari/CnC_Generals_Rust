@@ -198,6 +198,38 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
+    let source = GameLogic::new();
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_footers
+        .garrison_team_identity
+        .clone()
+        .expect("typed GOTS continuation must be captured");
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive
+            .snapshot
+            .lifecycle_footers
+            .garrison_team_identity
+            .as_ref(),
+        Some(&typed),
+        "typed GOTS state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"GOTS"),
+        "schema-65 lifecycle tail must not contain a legacy GOTS frame"
+    );
+}
+
+#[test]
 fn mission_save_round_trip_does_not_restore_or_require_gameplay_cash() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
