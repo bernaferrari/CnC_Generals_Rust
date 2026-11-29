@@ -20,12 +20,12 @@ use crate::gui::{
 };
 use crate::message_stream::game_message::{Coord3D, ICoord2D};
 use game_engine::common::recorder::with_recorder;
-use gamelogic::helpers::{TheGameLogic, TheScriptEngine};
+use gamelogic::helpers::{ClientVisualHandle, TheGameLogic, TheScriptEngine};
 
 use log::info;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// Change only the explicitly receiving client's cursor visibility.
 pub fn set_mouse_cursor_visibility(mouse: &mut crate::input::Mouse, visible: bool) {
@@ -134,6 +134,11 @@ pub fn set_live_control_bar_observer_look_at(
     ui: &mut crate::core::subsystems::InGameUISubsystem,
 ) {
     ui.control_bar_observer_look_at = index;
+    if let Some(world) = ui.logic_world() {
+        ClientVisualHandle::new(world)
+            .observer_target_port()
+            .set_observer_look_at(index);
+    }
     if !crate::gui::control_bar::host_control_bar_bridge_enabled(ui) {
         set_legacy_core_control_bar_observer_look_at(index);
     }
@@ -206,7 +211,9 @@ mod live_control_bar_click_provenance_tests {
     }
 }
 
-struct GameClientObserverAudioLocalityHooks;
+struct GameClientObserverAudioLocalityHooks {
+    world: Option<Weak<gamelogic::system::engine_stores::WorldServices>>,
+}
 
 #[derive(Debug, Clone, Copy)]
 struct ActiveLoadScreen {
@@ -523,13 +530,33 @@ fn load_screen_init_context_from_globals() -> LoadScreenInitContext {
 
 impl generals_presentation::hooks::ObserverAudioLocalityHooks for GameClientObserverAudioLocalityHooks {
     fn get_observer_look_at_player_index(&self) -> Option<i32> {
-        TheControlBar::get_observer_look_at_player_index()
+        let Some(weak) = self.world.as_ref() else {
+            // Ownerless harness compatibility: no receiving world was captured.
+            return TheControlBar::get_observer_look_at_player_index();
+        };
+        let world = weak.upgrade()?;
+        ClientVisualHandle::new(world)
+            .observer_target_port()
+            .observer_look_at()
     }
 }
 
+/// Install observer locality in exactly the world admitted to this client.
+pub fn register_observer_audio_locality_hooks_in(
+    world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+) -> bool {
+    gamelogic::helpers::register_observer_audio_locality_hooks_in(
+        world,
+        Arc::new(GameClientObserverAudioLocalityHooks {
+            world: Some(Arc::downgrade(world)),
+        }),
+    )
+}
+
+/// Ownerless compatibility registration for harnesses without a receiving world.
 pub fn register_observer_audio_locality_hooks() {
     let _ = gamelogic::helpers::register_observer_audio_locality_hooks(Arc::new(
-        GameClientObserverAudioLocalityHooks,
+        GameClientObserverAudioLocalityHooks { world: None },
     ));
 }
 
@@ -1451,5 +1478,63 @@ mod receiving_control_bar_events_tests {
         assert_eq!(a.control_bar_observer_look_at, Some(2));
         assert_eq!(TheControlBar::get_observer_look_at_player_index(), Some(7));
         with_legacy_core_ingress_mut(|state| *state = Default::default());
+    }
+
+    #[test]
+    fn observer_target_publication_uses_bound_world_while_foreign_active() {
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let mut ui = crate::core::subsystems::InGameUISubsystem::default();
+        ui.bind_logic_world(&owner);
+
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            crate::gui::control_bar::control_bar_observer::set_observer_look_at_player(
+                Some(&mut ui),
+                Some(3),
+            );
+        });
+
+        assert_eq!(
+            ClientVisualHandle::new(Arc::clone(&owner))
+                .observer_target_port()
+                .observer_look_at(),
+            Some(3)
+        );
+        assert_eq!(
+            ClientVisualHandle::new(Arc::clone(&foreign))
+                .observer_target_port()
+                .observer_look_at(),
+            None
+        );
+    }
+
+    #[test]
+    fn observer_audio_hook_reads_bound_world_target_while_foreign_active() {
+        use game_engine::common::audio::game_audio::AudioLocalityResolver;
+
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        ClientVisualHandle::new(Arc::clone(&owner))
+            .observer_target_port()
+            .set_observer_look_at(Some(4));
+        ClientVisualHandle::new(Arc::clone(&foreign))
+            .observer_target_port()
+            .set_observer_look_at(Some(9));
+        assert!(register_observer_audio_locality_hooks_in(&owner));
+        gamelogic::helpers::TheAudio::of(&owner).install_resolvers();
+        let resolver = owner
+            .common()
+            .system
+            .audio_locality_resolver
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("owner audio locality resolver");
+
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            assert_eq!(resolver.get_observer_look_at_player_index(), Some(4));
+        });
     }
 }

@@ -240,6 +240,9 @@ pub(crate) struct ClientVisualState {
     /// backing-store state: it must remain available when presentation
     /// admission happens after the draw-module bind that published it.
     pub(crate) receives_dynamic_light_states: Mutex<HashMap<ObjectID, bool>>,
+    /// Latest observer look-at target published by the receiving UI for this
+    /// world/session only. `None` is the C++ no-target state.
+    pub(crate) observer_look_at: Mutex<Option<i32>>,
     /// Presentation FX object poses for this world/session only.
     pub(crate) host_fx_poses: Mutex<HostFxPoseMap>,
     /// GameClient terrain-water callbacks for this world/session only.
@@ -271,6 +274,7 @@ impl Default for ClientVisualState {
             terrain_trees: Mutex::new(HashMap::new()),
             weapon_recoils: Mutex::new(Vec::new()),
             receives_dynamic_light_states: Mutex::new(HashMap::new()),
+            observer_look_at: Mutex::new(None),
             host_fx_poses: Mutex::new(HostFxPoseMap::default()),
             water_hooks: Mutex::new(crate::terrain_water::VisualWaterHooks::default()),
             terrain_visual_raw_height: Mutex::new(None),
@@ -511,6 +515,39 @@ impl ClientPlayerStatusPort {
     }
 }
 
+/// Narrow observer-target state pinned to one admitted logic world.
+///
+/// The port carries only the frozen player index (`None` for no target); it
+/// never lends the ControlBar, UI, roster, or backing `WorldServices` across
+/// the client boundary.
+#[derive(Clone)]
+pub struct ClientObserverTargetPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientObserverTargetPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    pub fn observer_look_at(&self) -> Option<i32> {
+        *self
+            .stores
+            .client_visuals()
+            .observer_look_at
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn set_observer_look_at(&self, target: Option<i32>) {
+        *self
+            .stores
+            .client_visuals()
+            .observer_look_at
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = target;
+    }
+}
 
 /// Narrow HLOD live-child capture/store access pinned to one admitted logic world.
 ///
@@ -855,6 +892,11 @@ impl ClientVisualHandle {
         ClientPlayerStatusPort::new(Arc::clone(self.stores.players()))
     }
 
+    /// Narrow observer-target input pinned to the captured world.
+    pub fn observer_target_port(&self) -> ClientObserverTargetPort {
+        ClientObserverTargetPort::new(Arc::clone(&self.stores))
+    }
+
     pub(crate) fn downgrade(&self) -> DrawableVisualOwner {
         DrawableVisualOwner {
             stores: Arc::downgrade(&self.stores),
@@ -991,6 +1033,10 @@ impl ClientVisualHandle {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clear();
+        *visuals
+            .observer_look_at
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = None;
         drop(drawables);
     }
 }

@@ -8,7 +8,7 @@ use crate::game_text::GameText;
 use crate::gui::game_window::{Image, WindowStatus};
 use crate::gui::{GameWindow, WindowMessage, WindowMsgHandled};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use gamelogic::helpers::TheGameLogic;
+use gamelogic::helpers::{ClientVisualHandle, TheGameLogic};
 use gamelogic::player::{PlayerType, player_list as logic_player_list};
 
 const MAX_OBSERVER_BUTTONS: usize = 8;
@@ -100,10 +100,19 @@ pub fn set_observer_look_at_player(
     ui: Option<&mut crate::core::subsystems::InGameUISubsystem>,
     index: Option<i32>,
 ) {
+    let mut published_to_world = false;
     if let Some(ui) = ui {
         ui.control_bar_observer_look_at = index;
+        if let Some(world) = ui.logic_world() {
+            ClientVisualHandle::new(world)
+                .observer_target_port()
+                .set_observer_look_at(index);
+            published_to_world = true;
+        }
     }
-    crate::helpers::set_legacy_core_control_bar_observer_look_at(index);
+    if !published_to_world {
+        crate::helpers::set_legacy_core_control_bar_observer_look_at(index);
+    }
 }
 
 pub fn observer_look_at_player_index(

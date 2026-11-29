@@ -428,6 +428,7 @@ impl GameClient {
         crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
             visual_world.world_services(),
         );
+        crate::helpers::register_observer_audio_locality_hooks_in(visual_world.world_services());
         self.visual_world = Some(visual_world);
     }
 
@@ -1244,7 +1245,9 @@ impl GameClient {
 
         crate::core::subsystems::register_tactical_view_snapshot_block();
 
-        crate::helpers::register_observer_audio_locality_hooks();
+        // Observer-locality hooks are installed by bind_visual_world into the
+        // exact admitted world; installing them here would select whatever
+        // world happened to be active during client initialization.
         crate::helpers::register_observer_audio_view_hooks();
         if self.input_authority == ClientInputAuthority::StandaloneCore {
             // The hooks belong to this client's own world; an unbound
