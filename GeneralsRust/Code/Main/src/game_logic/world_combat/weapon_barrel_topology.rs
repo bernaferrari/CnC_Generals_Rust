@@ -8,6 +8,7 @@
 //! or guesses from a template/model suffix.
 
 use super::super::*;
+use crate::assets::pristine_bones::PristineBoneAssets;
 use generals_sim::weapon::WeaponSlotType;
 
 impl GameLogic {
@@ -80,7 +81,8 @@ impl GameLogic {
     /// [`GameLogic::configure_cached_weapon_barrel_topology_for_object`]:
     /// the cached per-condition barrel counts prove the barrel topology
     /// exists, the selected Draw models supply the authored FX-bone base,
-    /// and the pristine W3D pose hook supplies the bone offset. Returns the
+    /// and this world's bound asset owner supplies the selected Draw bone
+    /// offset. Returns the
     /// host Y-up world position plus the bone's Z-rotation (the caller
     /// composes it onto the source object matrix). `None` means no cached
     /// topology or no FX bone: callers must fall back to the source position.
@@ -113,7 +115,7 @@ impl GameLogic {
             .get(weapon_slot as usize)
             .copied()
             .flatten()?;
-        let fx_base = manager
+        let (fx_base, fx_draw) = manager
             .select_draw_models_for_object_conditions(
                 &object.template_name,
                 object.model_condition_bits,
@@ -128,8 +130,8 @@ impl GameLogic {
                     .slot(weapon_slot as u8)
                     .and_then(|slot| slot.fire_fx_bone_base.clone())
                     .filter(|base| !base.trim().is_empty())
+                    .map(|base| (base, model.clone()))
             })?;
-        drop(manager);
 
         if barrel_count == 0 || u32::from(fired_barrel) >= u32::from(barrel_count) {
             return None;
@@ -138,25 +140,28 @@ impl GameLogic {
         // C++ `validateWeaponBarrelInfo` names barrels `{base}01`.. and a
         // numbered FireFX record reuses the previous numbered FX pivot when
         // its own pivot is missing (retail multi-flash exception); the
-        // unadorned base is the single-barrel name.
-        let model_name = &object
-            .thing()
-            .template
-            .model_name_for_conditions(object.model_condition_bits);
+        // unadorned base is the single-barrel name. The selected Draw module
+        // owns the exact model: never ask the process-active client hook to
+        // reinterpret the Object template's composite model name.
         let scale = object.thing().template.asset_scale;
+        let pristine_pose = |bone_name: &str| {
+            let bones = manager
+                .pristine_bones_for_selected_draw(&fx_draw, scale, bone_name, 0, 1)
+                .ok()?;
+            let matrix = bones.first()?;
+            let cols = matrix.to_cols_array();
+            Some((matrix.w_axis.truncate(), cols[1].atan2(cols[0])))
+        };
         let mut pose = None;
         for index in (1..=u32::from(fired_barrel) + 1).rev() {
             let numbered = format!("{fx_base}{index:02}");
-            if let Some(found) =
-                gamelogic::object::draw::lookup_pristine_bone_pose(model_name, scale, &numbered)
-            {
+            if let Some(found) = pristine_pose(&numbered) {
                 pose = Some(found);
                 break;
             }
         }
-        let (bone_local, bone_yaw) = pose.or_else(|| {
-            gamelogic::object::draw::lookup_pristine_bone_pose(model_name, scale, &fx_base)
-        })?;
+        let (bone_local, bone_yaw) = pose.or_else(|| pristine_pose(&fx_base))?;
+        drop(manager);
 
         // C++ Z-up bone offset → host Y-up, then yaw-rotate into world space
         // (same mapping as the FIREPOINT helpers in `drones_and_garrison`).
@@ -175,6 +180,109 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assets::{W3dHierarchy, W3dHlod, W3dHlodLod, W3dPivot};
+
+    fn fire_fx_test_model(model_key: &str, first_bone_translation: [f32; 3]) -> crate::assets::W3DModel {
+        let pivot = |name: &str, parent_idx, translation| W3dPivot {
+            name: name.into(),
+            parent_idx,
+            translation,
+            euler_angles: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        };
+        let mut model = crate::assets::W3DModel::new(model_key.into());
+        model.hierarchy = Some(W3dHierarchy {
+            name: format!("{model_key}Rig"),
+            pivots: vec![
+                pivot("ROOT", u32::MAX, [0.0; 3]),
+                pivot("WEAPONA01", 0, first_bone_translation),
+                pivot("WEAPONA02", 1, [1.0, 2.0, 3.0]),
+            ],
+            pivot_fixups: Vec::new(),
+        });
+        model.hlods = vec![W3dHlod {
+            version: 0,
+            name: model_key.into(),
+            hierarchy_name: format!("{model_key}Rig"),
+            lods: vec![W3dHlodLod { max_screen_size: 1.0, subobjects: Vec::new() }],
+            aggregates: None,
+            proxies: None,
+            has_unrendered_aggregates: false,
+            has_invalid_trailing_records: false,
+        }];
+        model
+    }
+
+    fn fire_fx_test_definition(model_key: &str) -> crate::assets::ObjectDefinition {
+        let source = format!(
+            r#"Object SameBarrelTemplate
+  Draw = W3DModelDraw ModuleTag_01
+    DefaultConditionState
+      Model = {model_key}
+      WeaponFireFXBone = PRIMARY WeaponA
+    End
+  End
+End
+"#
+        );
+        let mut parser = crate::assets::IniParser::new();
+        parser
+            .parse_ini_content(&source, "fire_fx_owner_test.ini")
+            .expect("test Object INI");
+        parser
+            .get_definition("SameBarrelTemplate")
+            .expect("parsed test Object")
+            .clone()
+    }
+
+    fn fire_fx_world(
+        model_key: &str,
+        first_bone_translation: [f32; 3],
+    ) -> (GameLogic, ObjectId) {
+        const TEMPLATE: &str = "SameBarrelTemplate";
+        let mut world = GameLogic::new();
+        world
+            .templates
+            .insert(TEMPLATE.into(), ThingTemplate::new(TEMPLATE));
+        let id = world.create_object(TEMPLATE, Team::USA, Vec3::ZERO).unwrap();
+        let condition_bits = world.host_object(id).unwrap().model_condition_bits;
+        let mut assets = crate::assets::AssetManager::new().unwrap();
+        assets.admit_test_object_definition(fire_fx_test_definition(model_key));
+        assets.admit_test_w3d_source(model_key, fire_fx_test_model(model_key, first_bone_translation));
+        assets.seed_weapon_barrel_counts_for_test(
+            TEMPLATE,
+            condition_bits,
+            [Some(2), None, None],
+        );
+        world.bind_application_assets(std::sync::Arc::new(std::sync::Mutex::new(assets)));
+        (world, id)
+    }
+
+    #[test]
+    fn weapon_fire_fx_bone_uses_the_bound_world_assets_with_a_published_peer() {
+        let (owner, owner_id) = fire_fx_world("OwnerGunHlod", [10.0, 20.0, 30.0]);
+        let (mut foreign, foreign_id) = fire_fx_world("ForeignGunHlod", [40.0, 50.0, 60.0]);
+        assert_eq!(owner_id, foreign_id);
+
+        let owner_pose = foreign.with_own_services(|| {
+            owner.weapon_fire_fx_bone_world(owner_id, WeaponSlotType::Primary, 0)
+        });
+        assert_eq!(
+            owner_pose.map(|(position, _)| position),
+            Some(Vec3::new(10.0, 30.0, 20.0)),
+            "foreign-active publication must not replace the owner world's decoded W3D"
+        );
+
+        let mut owner = owner;
+        let foreign_pose = owner.with_own_services(|| {
+            foreign.weapon_fire_fx_bone_world(foreign_id, WeaponSlotType::Primary, 0)
+        });
+        assert_eq!(
+            foreign_pose.map(|(position, _)| position),
+            Some(Vec3::new(40.0, 60.0, 50.0)),
+            "the peer world's own bound assets must win in the opposite direction"
+        );
+    }
 
     #[test]
     fn cached_barrel_topology_uses_the_receiving_world_with_a_published_peer() {

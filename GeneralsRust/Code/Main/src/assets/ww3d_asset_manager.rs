@@ -947,6 +947,28 @@ impl WW3DAssetManager {
             .insert(definition.name.clone(), definition);
     }
 
+    /// Admit one already-resolved Object definition to this manager's own
+    /// catalogue for focused host tests. Production content still enters only
+    /// through archive initialization or a map CREATE override.
+    #[cfg(test)]
+    pub(crate) fn admit_test_object_definition(&mut self, definition: ObjectDefinition) {
+        let catalog = self.catalog_mut();
+        catalog.register_definition_indices(&definition.name);
+        if let Some(model) = definition.model_name.as_deref() {
+            catalog
+                .model_cache
+                .insert(definition.name.clone(), model.to_string());
+        }
+        if let Some(texture) = definition.get_primary_texture() {
+            catalog
+                .texture_cache
+                .insert(definition.name.clone(), texture.to_string());
+        }
+        catalog
+            .object_definitions
+            .insert(definition.name.clone(), definition);
+    }
+
     /// Check if an object is defined
     pub fn has_object(&self, object_name: &str) -> bool {
         self.resolve_object_definition(object_name, None).is_some()
