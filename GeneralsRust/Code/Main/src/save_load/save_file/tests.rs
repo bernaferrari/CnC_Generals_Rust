@@ -918,6 +918,63 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
+    let mut source = GameLogic::new();
+    source.inferno_fire_zones.spawn_zone(
+        ObjectId(7),
+        Team::China,
+        Vec3::new(40.0, 0.0, 12.0),
+        10,
+        true,
+    );
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .inferno_fire
+        .clone()
+        .expect("typed INFR continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::InfernoFires(payload) = &typed.payload
+    else {
+        panic!("typed INFR payload expected");
+    };
+    assert_eq!(payload.zones.len(), 1);
+    assert_eq!(payload.zones[0].source_object, ObjectId(7));
+    assert_eq!(payload.zones[0].damage_per_tick_bits, 7.5f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.inferno_fire.as_ref(),
+        Some(&typed),
+        "typed INFR state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"INFR"),
+        "schema-76 lifecycle tail must not contain a legacy INFR frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed INFR decode"
+    );
+
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    assert_eq!(restored.inferno_fire_zones.active_count(), 1);
+    let zone = &restored.inferno_fire_zones.active_zones()[0];
+    assert_eq!(zone.source_object, ObjectId(7));
+    assert!(zone.upgraded);
+    assert_eq!(zone.damage_per_tick, 7.5);
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();

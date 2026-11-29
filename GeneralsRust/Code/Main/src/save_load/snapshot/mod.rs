@@ -176,6 +176,7 @@ pub use geometry_shape_persist::{
     GeometryShapeRecordSnapshot, GeometryShapeSnapshot, GeometryTypeSnapshot,
 };
 pub(crate) use hotkey_squad_persist::apply_control_groups_to_logic;
+pub use inferno_fire_persist::{InfernoFireRecordSnapshot, InfernoFireZoneSnapshot};
 pub use hotkey_squad_persist::{
     ClientSaveState, ControlGroupSave, read_control_groups, read_typed_control_groups,
     write_control_groups,

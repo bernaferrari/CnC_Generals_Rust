@@ -1019,6 +1019,57 @@ mod tests {
         );
     }
 
+    fn typed_inferno_fire_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.inferno_fire_zones.spawn_zone(
+            crate::game_logic::ObjectId(7),
+            crate::game_logic::Team::China,
+            glam::Vec3::new(40.0, 0.0, 12.0),
+            10,
+            true,
+        );
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_inferno_fire_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_inferno_fire_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .inferno_fire
+            .clone()
+            .expect("typed INFR record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.inferno_fire.as_ref(),
+            Some(&typed),
+            "legacy INFR bytes must lift into schema-76 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_inferno_fire_record_is_rejected_before_migration() {
+        let mut snapshot = typed_inferno_fire_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn duplicate_legacy_and_typed_prefix_records_are_rejected() {
         let mut snapshot = WorldSnapshot::default();

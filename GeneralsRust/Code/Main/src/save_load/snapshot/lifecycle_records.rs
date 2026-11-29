@@ -8,7 +8,8 @@
 //! TXEB transport-exit and WLCH weapon-leech rows; schema 72 adds WHCR
 //! warehouse-crippling and CLHA cleanup-hazard rows; schema 73 adds PPRD
 //! power-plant rod rows and RHBH rebuild-hole rows; schema 75 adds TRAI
-//! turret-aim and STLG stealth-grant rows. Tags, positional
+//! turret-aim and STLG stealth-grant rows; schema 76 adds INFR inferno-fire
+//! rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -16,6 +17,7 @@
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
+use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
@@ -51,7 +53,8 @@ use std::ops::Range;
 /// `CleanupHazards` decodes cleanup-area order rows. Schema-73
 /// `PowerPlantRods` decodes power-plant rod rows, and `RebuildHoles` decodes
 /// rebuild-hole rows. Schema-75 `TurretAims` decodes turret-aim rows, and
-/// `StealthGrants` decodes stealth-grant rows.
+/// `StealthGrants` decodes stealth-grant rows. Schema-76 `InfernoFires`
+/// decodes the Inferno fire-zone registry, with exact IEEE bits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -96,6 +99,9 @@ pub enum LifecycleRecordPayload {
     TurretAims(Vec<TurretAimRecordSnapshot>),
     /// Schema-75 typed stealth-grant rows; pulse phase values retain exact IEEE bits.
     StealthGrants(Vec<StealthGrantRecordSnapshot>),
+    /// Schema-76 typed Inferno fire-zone registry state; positions/radii/damage
+    /// values retain exact IEEE bits.
+    InfernoFires(InfernoFireRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -229,6 +235,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn inferno_fires(version: u32, payload: InfernoFireRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::InfernoFires(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -249,7 +262,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ProductionDoors(_)
             | LifecycleRecordPayload::StealthDetectors(_)
             | LifecycleRecordPayload::TurretAims(_)
-            | LifecycleRecordPayload::StealthGrants(_) => None,
+            | LifecycleRecordPayload::StealthGrants(_)
+            | LifecycleRecordPayload::InfernoFires(_) => None,
         }
     }
 
@@ -271,7 +285,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ProductionDoors(_)
             | LifecycleRecordPayload::StealthDetectors(_)
             | LifecycleRecordPayload::TurretAims(_)
-            | LifecycleRecordPayload::StealthGrants(_) => None,
+            | LifecycleRecordPayload::StealthGrants(_)
+            | LifecycleRecordPayload::InfernoFires(_) => None,
         }
     }
 
@@ -440,6 +455,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::StealthGrants(records) => {
                 let payload = super::stealth_grant_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::InfernoFires(record) => {
+                let payload = super::inferno_fire_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -885,6 +910,11 @@ impl LifecycleRecordSnapshots {
                     LifecycleRecordSnapshot::stealth_grants(
                         record.version(),
                         super::stealth_grant_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"INFR" {
+                    LifecycleRecordSnapshot::inferno_fires(
+                        record.version(),
+                        super::inferno_fire_persist::decode_legacy_payload(record.payload())?,
                     )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
@@ -1337,6 +1367,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::stealth_detector_persist::validate_typed_payload,
         );
     }
+    if &tag == b"INFR" {
+        return validate_promoted(
+            tag,
+            record,
+            "inferno-fire",
+            |payload| match payload {
+                LifecycleRecordPayload::InfernoFires(record) => Some(record),
+                _ => None,
+            },
+            super::inferno_fire_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1429,7 +1471,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::ProductionDoors(_)
             | LifecycleRecordPayload::StealthDetectors(_)
             | LifecycleRecordPayload::TurretAims(_)
-            | LifecycleRecordPayload::StealthGrants(_),
+            | LifecycleRecordPayload::StealthGrants(_)
+            | LifecycleRecordPayload::InfernoFires(_),
             _,
         ) => {
             unreachable!("handled above")
