@@ -14,6 +14,9 @@ fn dispatch_map_entry(
         GraphicsMetaAction, ReceivingRankScienceAction as RankAction, UiInputAction,
         WindowInputDispatch, WindowInputDispatchResult,
     };
+    let shroud_control = world
+        .map(|world| world.shroud_control())
+        .or_else(|| ui.shroud_control());
     let action = if record.name.eq_ignore_ascii_case("DEMO_GIVE_RANKLEVEL") {
         Some(RankAction::GiveRank)
     } else if record.name.eq_ignore_ascii_case("DEMO_TAKE_RANKLEVEL") {
@@ -121,7 +124,7 @@ fn dispatch_map_entry(
 
     if record.name.eq_ignore_ascii_case("DEMO_DESHROUD") {
         // C++ KEEP_MESSAGE after applying.
-        reveal_local_player_map_permanently();
+        reveal_local_player_map_permanently(shroud_control.as_ref());
         return None;
     }
 
@@ -130,13 +133,13 @@ fn dispatch_map_entry(
         if TheGameLogic::is_in_multiplayer_game() {
             return None;
         }
-        reveal_local_player_map_permanently();
+        reveal_local_player_map_permanently(shroud_control.as_ref());
         return None;
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_ENSHROUD") {
         // C++ KEEP_MESSAGE after applying.
-        shroud_local_player_map();
+        shroud_local_player_map(shroud_control.as_ref());
         return None;
     }
 
@@ -372,7 +375,7 @@ fn dispatch_map_entry(
             return None;
         }
         if TheGameLogic::is_in_game() {
-            let _ = switch_to_next_non_neutral_player(ui.state);
+            let _ = switch_to_next_non_neutral_player(ui.state, shroud_control.as_ref(), logic_frame);
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -418,7 +421,7 @@ fn dispatch_map_entry(
 
     if record.name.eq_ignore_ascii_case("DEMO_SWITCH_TEAMS") {
         if TheGameLogic::is_in_game() {
-            let _ = switch_to_next_non_neutral_player(ui.state);
+            let _ = switch_to_next_non_neutral_player(ui.state, shroud_control.as_ref(), logic_frame);
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -430,7 +433,13 @@ fn dispatch_map_entry(
             .name
             .eq_ignore_ascii_case("DEMO_SWITCH_TEAMS_BETWEEN_CHINA_USA")
     {
-        let _ = switch_local_player_between_sides("America", "China", ui.state);
+        let _ = switch_local_player_between_sides(
+            "America",
+            "China",
+            ui.state,
+            shroud_control.as_ref(),
+            logic_frame,
+        );
         return Some(GameMessageDisposition::DestroyMessage);
     }
 

@@ -62,7 +62,11 @@ impl InGameUI {
         self.world_animations.clear();
     }
 
-    pub fn update_and_draw_world_animations(&mut self, renderer: &mut crate::gui::UIRenderer) {
+    pub fn update_and_draw_world_animations(
+        &mut self,
+        renderer: &mut crate::gui::UIRenderer,
+        shroud_visibility: Option<&ShroudVisibility>,
+    ) {
         const FRAMES_BEFORE_EXPIRE_TO_FADE: u32 = 30;
 
         let current_frame = self.current_frame;
@@ -103,13 +107,13 @@ impl InGameUI {
 
             let shrouded = local_player_index
                 .map(|player_idx| {
-                    get_shroud_manager()
-                        .lock()
-                        .ok()
-                        .map(|shroud| {
-                            shroud.get_shroud_state(player_idx, &self.world_animations[i].world_pos)
-                                != ShroudState::Visible
+                    shroud_visibility
+                        .and_then(|shroud| {
+                            shroud
+                                .cell_state(player_idx, &self.world_animations[i].world_pos)
+                                .ok()
                         })
+                        .map(|state| state != ShroudState::Visible)
                         .unwrap_or(false)
                 })
                 .unwrap_or(false);

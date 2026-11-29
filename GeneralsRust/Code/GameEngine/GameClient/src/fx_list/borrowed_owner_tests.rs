@@ -63,6 +63,8 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
     fx.add_fx_nugget(Box::new(ObjectNugget { calls: recorded }));
     with_fx_list_store_mut(|s| s.add_fx_list(FX_NAME.into(), fx));
     let fx_id = NameKeyGenerator::name_to_key(FX_NAME) as FXListId;
+    let shroud = Arc::new(Mutex::new(generals_sim::shroud::ShroudManager::new()));
+    let bridge = FXListManagerBridge::new(generals_sim::shroud::ShroudVisibility::new(shroud));
 
     let foreign = Arc::new(RwLock::new(Object::new_raw(
         Arc::new(DefaultThingTemplate::new("FX_ForeignOwner".into())),
@@ -80,14 +82,14 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
     )));
     {
         let borrowed_guard = borrowed.write().unwrap();
-        FXListManagerBridge.do_fx_for_object(fx_id, &borrowed_guard);
+        bridge.do_fx_for_object(fx_id, &borrowed_guard);
     }
     observed.extend(calls.try_iter());
     assert_eq!(observed, vec!["FX_BorrowedOwner"]);
     {
         // Old ID rediscovery would deadlock on this exact owner write guard.
         let foreign_guard = foreign.write().unwrap();
-        FXListManagerBridge.do_fx_for_object(fx_id, &foreign_guard);
+        bridge.do_fx_for_object(fx_id, &foreign_guard);
     }
     observed.extend(calls.try_iter());
     assert_eq!(observed, vec!["FX_BorrowedOwner", "FX_ForeignOwner"]);
@@ -100,7 +102,7 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
         // Explicit ownership also works after the foreign admission retires;
         // an empty global registry is not permission to discard the owner.
         let borrowed_guard = borrowed.write().unwrap();
-        FXListManagerBridge.do_fx_for_object(fx_id, &borrowed_guard);
+        bridge.do_fx_for_object(fx_id, &borrowed_guard);
     }
     observed.extend(calls.try_iter());
     assert_eq!(

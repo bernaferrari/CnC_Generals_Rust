@@ -908,12 +908,17 @@ impl GameClient {
             y: pos.y,
             z: pos.z,
         };
-        let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-        let Ok(shroud) = shroud_manager.lock() else {
+        let Some(visual_world) = self.visual_world.as_ref() else {
+            return ShroudStatus::Shrouded;
+        };
+        let Ok(state) = visual_world
+            .shroud_visibility()
+            .cell_state(player_index as u32, &position)
+        else {
             return ShroudStatus::Shrouded;
         };
 
-        ShroudStatus::from(shroud.get_shroud_state(player_index as u32, &position))
+        ShroudStatus::from(state)
     }
 
     // ==================================================================================

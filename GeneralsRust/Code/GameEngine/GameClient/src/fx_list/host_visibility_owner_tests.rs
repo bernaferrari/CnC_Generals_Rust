@@ -52,21 +52,18 @@ fn actual_bridge_consumes_host_visibility_without_selecting_ambient_world() {
         bounding_circle_radius: 20.0,
         is_shrouded: true,
     };
-    gamelogic::player::player_list()
-        .write()
-        .unwrap()
-        .set_local_player_index(0);
-    let shroud = gamelogic::system::shroud_manager::get_shroud_manager();
-    shroud.lock().unwrap().set_host_object_shroud_status(
-        0,
-        ID,
-        generals_sim::object::ObjectShroudStatus::Clear,
-    );
+    let foreign_manager = Arc::new(Mutex::new(generals_sim::shroud::ShroudManager::new()));
+    let foreign_visibility = generals_sim::shroud::ShroudVisibility::new(Arc::clone(&foreign_manager));
+    let foreign_control = generals_sim::shroud::ShroudControl::new(foreign_manager);
+    foreign_control
+        .set_host_object_status(0, ID, generals_sim::object::ObjectShroudStatus::Clear)
+        .unwrap();
+    let bridge = FXListManagerBridge::new(foreign_visibility);
     let mut foreign_pose = pose;
     foreign_pose.position = Coord3D::new(900.0, 901.0, 902.0);
     foreign_pose.is_shrouded = false;
     gamelogic::helpers::set_host_fx_object_pose(foreign_pose);
-    FXListManagerBridge.do_fx_for_host_objects(fx_id, &pose, None);
+    bridge.do_fx_for_host_objects(fx_id, &pose, None);
     assert_eq!(
         observations.try_iter().count(),
         0,
@@ -76,18 +73,12 @@ fn actual_bridge_consumes_host_visibility_without_selecting_ambient_world() {
     pose.is_shrouded = false;
     foreign_pose.is_shrouded = true;
     gamelogic::helpers::set_host_fx_object_pose(foreign_pose);
-    let players = gamelogic::player::player_list();
-    let mut foreign_players = players.write().unwrap();
-    foreign_players.set_local_player_index(-1);
-    let mut foreign_shroud = shroud.lock().unwrap();
-    foreign_shroud.set_host_object_shroud_status(
-        0,
-        ID,
-        generals_sim::object::ObjectShroudStatus::Shrouded,
-    );
-    // Held foreign guards make an ambient acquisition observable as a bounded
-    // failure, rather than letting coincidentally equal statuses mask it.
-    FXListManagerBridge.do_fx_for_host_objects(fx_id, &pose, None);
+    foreign_control
+        .set_host_object_status(0, ID, generals_sim::object::ObjectShroudStatus::Shrouded)
+        .unwrap();
+    // Even a contradictory foreign shroud cache must not suppress or admit FX;
+    // the host pose is the single visibility observation for this route.
+    bridge.do_fx_for_host_objects(fx_id, &pose, None);
     let events: Vec<_> = observations.try_iter().collect();
     assert_eq!(
         events.len(),

@@ -835,9 +835,10 @@ impl InGameUI {
         self.update_named_timers();
         self.update_military_subtitle(ui.state.the_audio().as_ref());
         self.handle_build_placements(mouse_position, ui);
+        let shroud_visibility = ui.shroud_visibility();
         let renderer = self.renderer.clone();
         if let Ok(mut renderer) = renderer.write() {
-            self.update_and_draw_world_animations(&mut renderer);
+            self.update_and_draw_world_animations(&mut renderer, shroud_visibility.as_ref());
         }
     }
 

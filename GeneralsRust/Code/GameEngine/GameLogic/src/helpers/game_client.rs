@@ -318,6 +318,16 @@ impl ClientVisualHandle {
         &self.stores
     }
 
+    /// Visibility queries pinned to the captured world.
+    pub fn shroud_visibility(&self) -> generals_sim::shroud::ShroudVisibility {
+        self.stores.shroud_visibility()
+    }
+
+    /// Narrow shroud mutations pinned to the captured world.
+    pub fn shroud_control(&self) -> generals_sim::shroud::ShroudControl {
+        self.stores.shroud_control()
+    }
+
     pub(crate) fn downgrade(&self) -> DrawableVisualOwner {
         DrawableVisualOwner {
             stores: Arc::downgrade(&self.stores),

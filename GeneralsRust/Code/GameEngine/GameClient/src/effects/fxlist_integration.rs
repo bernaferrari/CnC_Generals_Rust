@@ -65,6 +65,8 @@ pub struct FXContext<'a> {
     pub bone_query: Option<&'a dyn FXBoneQuery>,
     pub current_frame: u32,
     pub local_player_index: i32,
+    /// Visibility port of the world driving this FX execution.
+    pub shroud_visibility: Option<generals_sim::shroud::ShroudVisibility>,
     /// Receiving client's presentation random stream (C++ `GameClientRandomValue`).
     pub client_random: &'a mut game_engine::common::random_value::RandomState,
 }
@@ -504,22 +506,20 @@ impl FXNugget for FXListAtBonePosFXNugget {
 /// `ThePartitionManager->getShroudStatusForPlayer(localPlayer, primary) == CELLSHROUD_CLEAR`.
 /// `PartitionManager.cpp:3017-3023` returns `CELLSHROUD_SHROUDED` for
 /// `playerIndex < 0` or a missing cell (including an uninitialized grid).
-fn fx_pos_cell_is_clear(primary: Vec3, local_player_index: i32) -> bool {
+fn fx_pos_cell_is_clear(
+    primary: Vec3,
+    local_player_index: i32,
+    shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
+) -> bool {
     if local_player_index < 0 {
         return false;
     }
-    let position = glam::Vec3 {
-        x: primary.x,
-        y: primary.y,
-        z: primary.z,
-    };
-    let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-    let Ok(shroud) = shroud_manager.lock() else {
+    let Some(shroud) = shroud_visibility else {
         return false;
     };
     matches!(
-        shroud.get_shroud_state(local_player_index as u32, &position),
-        generals_sim::shroud::ShroudState::Visible
+        shroud.cell_state(local_player_index as u32, &primary),
+        Ok(generals_sim::shroud::ShroudState::Visible)
     )
 }
 
@@ -556,7 +556,11 @@ impl FXList {
         override_radius: f32,
         context: &mut FXContext,
     ) {
-        if !fx_pos_cell_is_clear(primary, context.local_player_index) {
+        if !fx_pos_cell_is_clear(
+            primary,
+            context.local_player_index,
+            context.shroud_visibility.as_ref(),
+        ) {
             return;
         }
         for nugget in &self.nuggets {
@@ -1122,6 +1126,19 @@ mod tests {
         }
     }
 
+    fn shroud_fixture() -> (
+        generals_sim::shroud::ShroudVisibility,
+        generals_sim::shroud::ShroudControl,
+    ) {
+        let manager = std::sync::Arc::new(std::sync::Mutex::new(
+            generals_sim::shroud::ShroudManager::new(),
+        ));
+        (
+            generals_sim::shroud::ShroudVisibility::new(std::sync::Arc::clone(&manager)),
+            generals_sim::shroud::ShroudControl::new(manager),
+        )
+    }
+
     fn test_context<'a>(
         manager: &'a mut ParticleSystemManager,
         bone_query: Option<&'a dyn FXBoneQuery>,
@@ -1134,6 +1151,7 @@ mod tests {
             bone_query,
             current_frame: 0,
             local_player_index: 0,
+            shroud_visibility: None,
             client_random,
         }
     }
@@ -1168,12 +1186,10 @@ mod tests {
         ) {
             return;
         }
-        let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-        {
-            let mut shroud = shroud_manager.lock().expect("shroud");
-            *shroud = generals_sim::shroud::ShroudManager::new();
-            shroud.init_shroud_grid(500.0, 500.0);
-            shroud.do_shroud_reveal(
+        let (shroud_visibility, shroud_control) = shroud_fixture();
+        shroud_control.init_grid(500.0, 500.0).expect("shroud grid");
+        shroud_control
+            .reveal(
                 &glam::Vec3 {
                     x: 4.0,
                     y: 5.0,
@@ -1181,8 +1197,8 @@ mod tests {
                 },
                 75.0,
                 1,
-            );
-        }
+            )
+            .expect("shroud reveal");
 
         let recorder = Arc::new(RecordingNugget::default());
         let mut nested = FXList::new();
@@ -1193,11 +1209,9 @@ mod tests {
         let query = TestBoneQuery;
         let mut random = game_engine::common::random_value::RandomState::default();
         let mut context = test_context(&mut manager, Some(&query), &mut random);
+        context.shroud_visibility = Some(shroud_visibility);
 
         nugget.do_fx_obj(None, None, None, &mut context);
-
-        *shroud_manager.lock().expect("shroud") =
-            generals_sim::shroud::ShroudManager::new();
 
         let positions = recorder.positions.lock().unwrap();
         assert_eq!(positions.len(), 3);
@@ -1218,12 +1232,8 @@ mod tests {
         ) {
             return;
         }
-        let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-        {
-            let mut shroud = shroud_manager.lock().expect("shroud");
-            *shroud = generals_sim::shroud::ShroudManager::new();
-            shroud.init_shroud_grid(500.0, 500.0);
-        }
+        let (shroud_visibility, shroud_control) = shroud_fixture();
+        shroud_control.init_grid(500.0, 500.0).expect("shroud grid");
 
         let recorder = Arc::new(RecordingNugget::default());
         let mut list = FXList::new();
@@ -1231,6 +1241,7 @@ mod tests {
         let mut manager = ParticleSystemManager::new();
         let mut random = game_engine::common::random_value::RandomState::default();
         let mut context = test_context(&mut manager, None, &mut random);
+        context.shroud_visibility = Some(shroud_visibility);
         let primary = Vec3::new(100.0, 100.0, 0.0);
 
         list.execute_fx_pos(primary, None, 0.0, None, 0.0, &mut context);
@@ -1239,9 +1250,8 @@ mod tests {
             "unexplored CELLSHROUD_SHROUDED must not leak FXList integration nuggets"
         );
 
-        {
-            let mut shroud = shroud_manager.lock().expect("shroud");
-            shroud.do_shroud_reveal(
+        shroud_control
+            .reveal(
                 &glam::Vec3 {
                     x: 100.0,
                     y: 100.0,
@@ -1249,8 +1259,8 @@ mod tests {
                 },
                 75.0,
                 1,
-            );
-        }
+            )
+            .expect("shroud reveal");
         list.execute_fx_pos(primary, None, 0.0, None, 0.0, &mut context);
         assert_eq!(
             recorder.positions.lock().unwrap().len(),
@@ -1258,8 +1268,6 @@ mod tests {
             "CELLSHROUD_CLEAR must play FXList integration nuggets"
         );
 
-        *shroud_manager.lock().expect("shroud") =
-            generals_sim::shroud::ShroudManager::new();
     }
 
     #[test]

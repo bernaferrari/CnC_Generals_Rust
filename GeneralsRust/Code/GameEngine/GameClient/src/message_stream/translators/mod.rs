@@ -67,8 +67,7 @@ pub(in crate::message_stream::translators) use gamelogic::object::special_power_
 };
 pub(in crate::message_stream::translators) use generals_sim::pathfinding::SURFACE_CLIFF;
 pub(in crate::message_stream::translators) use gamelogic::player::player_list;
-pub(in crate::message_stream::translators) use gamelogic::system::shroud_manager::get_shroud_manager;
-pub(in crate::message_stream::translators) use generals_sim::shroud::ShroudState;
+pub(in crate::message_stream::translators) use generals_sim::shroud::{ShroudState, ShroudVisibility};
 pub(in crate::message_stream::translators) use generals_sim::weapon::WeaponSlotType;
 pub(in crate::message_stream::translators) use log::{debug, info, warn};
 pub(in crate::message_stream::translators) use std::collections::{HashMap, HashSet};
