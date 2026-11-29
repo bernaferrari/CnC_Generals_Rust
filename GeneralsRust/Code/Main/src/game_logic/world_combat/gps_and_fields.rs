@@ -1282,11 +1282,6 @@ impl GameLogic {
         &self.black_markets
     }
 
-    /// Residual honesty: GLA Black Market AutoDeposit residual deposited cash.
-    pub fn honesty_black_market_deposit_ok(&self) -> bool {
-        self.black_markets.honesty_deposit_ok()
-    }
-
     /// Host oil derrick residual registry (deposits + capture bonus + honesty).
     pub fn oil_derricks(&self) -> &crate::game_logic::host_oil_derrick::HostOilDerrickRegistry {
         &self.oil_derricks

@@ -2086,7 +2086,7 @@ fn black_market_residual_deposits_cash_on_interval() {
     // First schedule is current_frame + interval on first observe.
     game_logic.frame = 0;
     game_logic.update_black_market_deposits();
-    assert!(!game_logic.honesty_black_market_deposit_ok());
+    assert_eq!(game_logic.black_markets().deposits, 0);
     let mid = game_logic
         .get_player_mut_by_team(Team::GLA)
         .map(|p| p.resources.supplies)
@@ -2105,10 +2105,6 @@ fn black_market_residual_deposits_cash_on_interval() {
         cash_before.saturating_add(BLACK_MARKET_DEPOSIT_AMOUNT),
         "black market must deposit residual ${BLACK_MARKET_DEPOSIT_AMOUNT}"
     );
-    assert!(
-        game_logic.honesty_black_market_deposit_ok(),
-        "black market deposit residual honesty"
-    );
     assert_eq!(game_logic.black_markets().deposits, 1);
     assert_eq!(
         game_logic.black_markets().cash_total,
@@ -2116,7 +2112,7 @@ fn black_market_residual_deposits_cash_on_interval() {
     );
     // AutoDeposit floating cash text residual (GUI:AddCash @ +Z10).
     assert!(
-        game_logic.honesty_black_market_floating_text_ok(),
+        game_logic.black_markets().floating_texts_total >= 1,
         "black market deposit must spawn floating cash text residual"
     );
     let bm_ft = game_logic

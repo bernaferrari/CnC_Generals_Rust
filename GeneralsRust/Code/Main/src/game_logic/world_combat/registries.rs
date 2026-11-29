@@ -244,17 +244,6 @@ impl GameLogic {
         self.supply_lines_bonus_cash_total
     }
 
-    /// Residual GLA Black Market honesty: at least one AutoDeposit cash credit.
-    /// Fail-closed: not full Fake ActualMoney=No / capture-bonus / InGameUI GPU draw.
-    pub fn honesty_black_market_ok(&self) -> bool {
-        self.black_markets.honesty_ok()
-    }
-
-    /// Residual Black Market floating cash text honesty.
-    pub fn honesty_black_market_floating_text_ok(&self) -> bool {
-        self.black_markets.honesty_floating_text_ok()
-    }
-
     /// Residual Black Market deposit count (observability).
     pub fn black_market_residual_deposits(&self) -> u32 {
         self.black_markets.deposits()
