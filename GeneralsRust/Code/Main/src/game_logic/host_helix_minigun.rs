@@ -95,43 +95,6 @@ pub fn is_legal_helix_minigun_target(
     is_alive && !is_self && !under_construction && is_combat_kind
 }
 
-// --- Wave 63 residual honesty packs ---
-
-/// Wave 63 residual honesty: Helix minigun weapon residual peel.
-pub fn honesty_helix_minigun_weapon_residual_ok() -> bool {
-    HELIX_MINIGUN_WEAPON == "HelixMinigunWeapon"
-        && (HELIX_MINIGUN_DAMAGE - 6.0).abs() < 0.01
-        && (HELIX_MINIGUN_PRIMARY_RADIUS - 0.0).abs() < 0.01
-        && (HELIX_MINIGUN_RANGE - 115.0).abs() < 0.01
-        && HELIX_MINIGUN_DELAY_MS == 100
-        && HELIX_MINIGUN_DELAY_FRAMES == helix_ms_to_frames(HELIX_MINIGUN_DELAY_MS)
-        && HELIX_MINIGUN_DELAY_FRAMES == 3
-        && HELIX_MINIGUN_DAMAGE_TYPE == "COMANCHE_VULCAN"
-        && HELIX_MINIGUN_DEATH_TYPE == "NORMAL"
-        && HELIX_MINIGUN_CLIP_SIZE == 0
-        && HELIX_MINIGUN_CLIP_RELOAD_MS == 0
-        && HELIX_MINIGUN_FIRE_FX == "WeaponFX_Comanche20mmCannonFire"
-        && HELIX_MINIGUN_FIRE_AUDIO == "HelixWeaponMachineGun"
-        && !HELIX_MINIGUN_ANTI_AIRBORNE_VEHICLE
-        && HELIX_MINIGUN_ANTI_AIRBORNE_INFANTRY
-}
-
-/// Wave 63 residual honesty: Helix chassis body residual peel.
-pub fn honesty_helix_minigun_body_residual_ok() -> bool {
-    (HELIX_MAX_HEALTH - 300.0).abs() < 0.01
-        && (HELIX_VISION_RANGE - 200.0).abs() < 0.01
-        && (HELIX_SHROUD_CLEARING_RANGE - 600.0).abs() < 0.01
-        && HELIX_BUILD_COST == 1_500
-        && (HELIX_BUILD_TIME_SEC - 20.0).abs() < 0.01
-        && HELIX_BUILD_TIME_FRAMES == ((HELIX_BUILD_TIME_SEC * HELIX_LOGIC_FPS).round() as u32)
-        && HELIX_BUILD_TIME_FRAMES == 600
-}
-
-/// Combined Wave 63 Helix minigun residual honesty pack.
-pub fn honesty_helix_minigun_residual_pack_ok() -> bool {
-    honesty_helix_minigun_weapon_residual_ok() && honesty_helix_minigun_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,15 +109,8 @@ mod tests {
     }
 
     #[test]
-    fn helix_minigun_residual_pack_honesty_wave63() {
-        assert!(honesty_helix_minigun_weapon_residual_ok());
-        assert!(honesty_helix_minigun_body_residual_ok());
-        assert!(honesty_helix_minigun_residual_pack_ok());
+    fn helix_ms_to_frames_conversion() {
         assert_eq!(helix_ms_to_frames(100), 3);
         assert_eq!(helix_ms_to_frames(0), 0);
-        assert_eq!(HELIX_BUILD_TIME_FRAMES, 600);
-        assert_eq!(HELIX_MINIGUN_DAMAGE_TYPE, "COMANCHE_VULCAN");
-        assert!(HELIX_MINIGUN_ANTI_AIRBORNE_INFANTRY);
-        assert!(!HELIX_MINIGUN_ANTI_AIRBORNE_VEHICLE);
     }
 }

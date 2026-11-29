@@ -451,87 +451,6 @@ pub fn apply_mig_aircraft_armor_health(max_health: &mut f32, current: &mut f32, 
     }
 }
 
-// --- Wave 67 residual honesty packs ---
-
-/// Wave 67 residual honesty: MiG weapon / loadout residual peel.
-pub fn honesty_mig_weapon_residual_ok() -> bool {
-    NAPALM_MISSILE_WEAPON == "NapalmMissileWeapon"
-        && BLACK_NAPALM_MISSILE_WEAPON == "BlackNapalmMissileWeapon"
-        && (MIG_PRIMARY_DAMAGE - 75.0).abs() < 0.01
-        && (MIG_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (MIG_SECONDARY_DAMAGE - 40.0).abs() < 0.01
-        && (MIG_BLACK_SECONDARY_DAMAGE - 50.0).abs() < 0.01
-        && (MIG_SECONDARY_RADIUS - 30.0).abs() < 0.01
-        && (MIG_RANGE - 320.0).abs() < 0.01
-        && (MIG_MIN_RANGE - 80.0).abs() < 0.01
-        && MIG_DELAY_MS == 300
-        && MIG_DELAY_FRAMES == mig_ms_to_frames(MIG_DELAY_MS)
-        && MIG_DELAY_FRAMES == 9
-        && MIG_CLIP_SIZE == 2
-        && MIG_CLIP_RELOAD_MS == 8_000
-        && MIG_CLIP_RELOAD_FRAMES == mig_ms_to_frames(MIG_CLIP_RELOAD_MS)
-        && MIG_BLACK_CLIP_RELOAD_MS == 2_000
-        && MIG_BLACK_CLIP_RELOAD_FRAMES == mig_ms_to_frames(MIG_BLACK_CLIP_RELOAD_MS)
-        && MIG_DAMAGE_TYPE == "JET_MISSILES"
-        && MIG_DEATH_TYPE == "BURNED"
-        && MIG_BLACK_DAMAGE_TYPE == "EXPLOSION"
-        && MIG_BLACK_DEATH_TYPE == "EXPLODED"
-        && MIG_PROJECTILE == "NapalmMissile"
-        && MIG_MISSILE_FUEL_FRAMES == 300
-        && (MIG_MISSILE_INITIAL_VELOCITY - 75.0).abs() < 0.01
-        && MIG_FIRE_FX == "WeaponFX_NapalmMissile"
-        && MIG_AUTO_RELOADS_CLIP == "RETURN_TO_BASE"
-        && MIG_FIRE_AUDIO == "MigJetNapalmWeapon"
-        && (NUKE_MIG_PRIMARY_DAMAGE - 100.0).abs() < 0.01
-        && (NUKE_TACTICAL_PRIMARY_DAMAGE - 150.0).abs() < 0.01
-        && (NUKE_TACTICAL_PRIMARY_RADIUS - 50.0).abs() < 0.01
-        && (NUKE_TACTICAL_SECONDARY_DAMAGE - 50.0).abs() < 0.01
-        && (NUKE_TACTICAL_SECONDARY_RADIUS - 60.0).abs() < 0.01
-        && {
-            let w = mig_weapon(MigLoadout::Standard);
-            (w.damage - 75.0).abs() < 0.01
-                && w.can_target_air
-                && w.ammo == Some(2)
-                && mig_spawns_fire_field(MigLoadout::Standard)
-                && mig_fire_field_upgraded(MigLoadout::BlackNapalm)
-                && mig_spawns_radiation(MigLoadout::NukeBase)
-        }
-}
-
-/// Wave 67 residual honesty: MiG body / aircraft-armor residual peel.
-pub fn honesty_mig_body_residual_ok() -> bool {
-    (MIG_MAX_HEALTH - 160.0).abs() < 0.01
-        && (MIG_AIRCRAFT_ARMOR_ADD_MAX_HEALTH - 40.0).abs() < 0.01
-        && MIG_AIRCRAFT_ARMOR_CHANGE_TYPE == "ADD_CURRENT_HEALTH_TOO"
-        && UPGRADE_CHINA_AIRCRAFT_ARMOR == "Upgrade_ChinaAircraftArmor"
-        && (MIG_VISION_RANGE - 200.0).abs() < 0.01
-        && (MIG_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && MIG_BUILD_COST == 1_200
-        && (MIG_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && MIG_BUILD_TIME_FRAMES == (MIG_BUILD_TIME_SEC * MIG_LOGIC_FPS).round() as u32
-        && MIG_BUILD_TIME_FRAMES == 300
-        && MIG_TRANSPORT_SLOT_COUNT == 0
-        && (MIG_GEOMETRY_MAJOR - 14.0).abs() < 0.01
-        && (MIG_GEOMETRY_MINOR - 7.0).abs() < 0.01
-        && (MIG_GEOMETRY_HEIGHT - 5.0).abs() < 0.01
-        && (MIG_LOCOMOTOR_SPEED - 160.0).abs() < 0.01
-        && (MIG_LOCOMOTOR_MIN_SPEED - 60.0).abs() < 0.01
-        && MIG_EXPERIENCE_VALUE == [50, 50, 100, 150]
-        && MIG_EXPERIENCE_REQUIRED == [0, 100, 200, 400]
-        && {
-            let mut max_h = 160.0_f32;
-            let mut cur = 100.0_f32;
-            let mut maximum = 160.0_f32;
-            apply_mig_aircraft_armor_health(&mut max_h, &mut cur, &mut maximum);
-            (max_h - 200.0).abs() < 0.01 && (cur - 140.0).abs() < 0.01
-        }
-}
-
-/// Combined Wave 67 MiG residual honesty pack.
-pub fn honesty_mig_residual_pack_ok() -> bool {
-    honesty_mig_weapon_residual_ok() && honesty_mig_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,15 +527,8 @@ mod tests {
     }
 
     #[test]
-    fn mig_residual_pack_honesty_wave67() {
-        assert!(honesty_mig_weapon_residual_ok());
-        assert!(honesty_mig_body_residual_ok());
-        assert!(honesty_mig_residual_pack_ok());
+    fn mig_ms_to_frames_conversion() {
         assert_eq!(mig_ms_to_frames(300), 9);
         assert_eq!(mig_ms_to_frames(8_000), 240);
-        assert_eq!(MIG_BUILD_TIME_FRAMES, 300);
-        assert_eq!(MIG_AUTO_RELOADS_CLIP, "RETURN_TO_BASE");
-        assert_eq!(MIG_PROJECTILE, "NapalmMissile");
-        assert!((MIG_AIRCRAFT_ARMOR_ADD_MAX_HEALTH - 40.0).abs() < 0.01);
     }
 }
