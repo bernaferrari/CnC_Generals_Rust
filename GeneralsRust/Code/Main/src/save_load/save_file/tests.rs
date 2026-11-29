@@ -509,6 +509,139 @@ fn versioned_archive_roundtrip_preserves_typed_cleanup_hazard_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_power_plant_rods_record() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "PowerPlantArchive".to_string(),
+        ThingTemplate::new("PowerPlantArchive"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let plant = source
+        .create_object("PowerPlantArchive", Team::USA, Vec3::ZERO)
+        .unwrap();
+    {
+        let object = source.host_object_mut(plant).unwrap();
+        object.power_plant_rods_extended = true;
+        object.power_plant_rods_done_frame = 120;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .power_plant_rods
+        .clone()
+        .expect("typed PPRD continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::PowerPlantRods(rows) =
+        &typed.payload
+    else {
+        panic!("typed PPRD payload expected");
+    };
+    assert_eq!(rows[0].object_id, plant);
+    assert!(rows[0].rods_extended);
+    assert_eq!(rows[0].done_frame, 120);
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.power_plant_rods.as_ref(),
+        Some(&typed),
+        "typed PPRD state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"PPRD"),
+        "schema-73 lifecycle tail must not contain a legacy PPRD frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed PPRD decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let object = restored.host_object(plant).unwrap();
+    assert!(object.power_plant_rods_extended);
+    assert_eq!(object.power_plant_rods_done_frame, 120);
+}
+
+#[test]
+fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "RebuildHoleArchive".to_string(),
+        ThingTemplate::new("RebuildHoleArchive"),
+    );
+    source.add_player(Player::new(0, Team::GLA, "GLA", true));
+    let hole = source
+        .create_object("RebuildHoleArchive", Team::GLA, Vec3::ZERO)
+        .unwrap();
+    {
+        let object = source.host_object_mut(hole).unwrap();
+        object.is_rebuild_hole = true;
+        object.rebuild_template_name = Some("GLABarracks".to_string());
+        object.rebuild_ready_frame = 780;
+        object.rebuild_spawner_id = Some(ObjectId(11));
+        object.rebuild_worker_id = Some(ObjectId(22));
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+       .rebuild_holes
+        .clone()
+        .expect("typed RHBH continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::RebuildHoles(rows) = &typed.payload
+    else {
+        panic!("typed RHBH payload expected");
+    };
+    assert_eq!(rows[0].object_id, hole);
+    assert_eq!(rows[0].rebuild_template_name.as_deref(), Some("GLABarracks"));
+    assert_eq!(rows[0].rebuild_ready_frame, 780);
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.rebuild_holes.as_ref(),
+        Some(&typed),
+        "typed RHBH state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"RHBH"),
+        "schema-73 lifecycle tail must not contain a legacy RHBH frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed RHBH decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    restored.add_player(Player::new(0, Team::GLA, "GLA", true));
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let object = restored.host_object(hole).unwrap();
+    assert!(object.is_rebuild_hole);
+    assert_eq!(object.rebuild_template_name.as_deref(), Some("GLABarracks"));
+    assert_eq!(object.rebuild_ready_frame, 780);
+    assert_eq!(object.rebuild_spawner_id, Some(ObjectId(11)));
+    assert_eq!(object.rebuild_worker_id, Some(ObjectId(22)));
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();

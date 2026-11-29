@@ -666,6 +666,124 @@ mod tests {
         );
     }
 
+    fn typed_power_plant_rods_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "PowerPlantArchive".to_string(),
+            crate::game_logic::ThingTemplate::new("PowerPlantArchive"),
+        );
+        let plant = source
+            .create_object(
+                "PowerPlantArchive",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
+            .unwrap();
+        let object = source.host_object_mut(plant).unwrap();
+        object.power_plant_rods_extended = true;
+        object.power_plant_rods_done_frame = 120;
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_power_plant_rods_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_power_plant_rods_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .power_plant_rods
+            .clone()
+            .expect("typed PPRD record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.power_plant_rods.as_ref(),
+            Some(&typed),
+            "legacy PPRD bytes must lift into schema-73 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_power_plant_rods_record_is_rejected_before_migration() {
+        let mut snapshot = typed_power_plant_rods_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    fn typed_rebuild_hole_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "RebuildHoleArchive".to_string(),
+            crate::game_logic::ThingTemplate::new("RebuildHoleArchive"),
+        );
+        let hole = source
+            .create_object(
+                "RebuildHoleArchive",
+                crate::game_logic::Team::GLA,
+                glam::Vec3::ZERO,
+            )
+            .unwrap();
+        let object = source.host_object_mut(hole).unwrap();
+        object.is_rebuild_hole = true;
+        object.rebuild_template_name = Some("GLABarracks".to_string());
+        object.rebuild_ready_frame = 780;
+        object.rebuild_spawner_id = Some(crate::game_logic::ObjectId(11));
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_rebuild_hole_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_rebuild_hole_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+           .rebuild_holes
+            .clone()
+            .expect("typed RHBH record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.rebuild_holes.as_ref(),
+            Some(&typed),
+            "legacy RHBH bytes must lift into schema-73 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_rebuild_hole_record_is_rejected_before_migration() {
+        let mut snapshot = typed_rebuild_hole_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn duplicate_legacy_and_typed_prefix_records_are_rejected() {
         let mut snapshot = WorldSnapshot::default();
