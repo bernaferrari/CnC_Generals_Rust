@@ -123,8 +123,9 @@ fn combat_chinook_residual_load_two_unload_both_free() {
 
     assert_eq!(game_logic.combat_chinook_residual_unloads(), 2);
     assert!(
-        game_logic.honesty_combat_chinook_load_unload_ok(),
-        "load+unload residual honesty"
+        game_logic.combat_chinook_residual_loads() >= 1
+            && game_logic.combat_chinook_residual_unloads() >= 1,
+        "load+unload residual counters must both advance"
     );
     assert_eq!(
         game_logic.transport_residual_unloads(),
@@ -231,8 +232,8 @@ fn combat_chinook_residual_passenger_fire_damages_nearby_enemy() {
         "Combat Chinook passenger residual fire must damage nearby enemy (before={enemy_hp_before}, after={enemy_hp_after})"
     );
     assert!(
-        game_logic.honesty_combat_chinook_passenger_fire_ok(),
-        "passenger fire residual honesty"
+        game_logic.combat_chinook_residual_passenger_fires() >= 1,
+        "passenger fire residual counter must advance"
     );
     assert_eq!(
         game_logic.host_object(infantry_id).unwrap().ai_state(),

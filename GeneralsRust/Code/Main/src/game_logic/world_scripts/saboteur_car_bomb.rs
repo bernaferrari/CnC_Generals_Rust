@@ -1105,25 +1105,9 @@ impl GameLogic {
         &self.bomb_truck_disguise
     }
 
-    /// Residual honesty: at least one bomb-truck disguise applied.
-    pub fn honesty_bomb_truck_disguise_ok(&self) -> bool {
-        self.bomb_truck_disguise.honesty_disguise_ok()
-    }
 
-    /// Residual honesty: disguiseAsObject copied from already-disguised target.
-    pub fn honesty_bomb_truck_disguise_copy_ok(&self) -> bool {
-        self.bomb_truck_disguise.honesty_disguise_copy_ok()
-    }
 
-    /// Residual honesty: at least one bomb-truck disguise reveal.
-    pub fn honesty_bomb_truck_reveal_ok(&self) -> bool {
-        self.bomb_truck_disguise.honesty_reveal_ok()
-    }
 
-    /// Combined bomb-truck disguise residual honesty.
-    pub fn honesty_bomb_truck_disguise_path_ok(&self) -> bool {
-        self.bomb_truck_disguise.honesty_host_path_ok()
-    }
 
     /// AutoFindRepair residual: AI idle damaged vehicles seek RepairPad / WarFactory.
     ///

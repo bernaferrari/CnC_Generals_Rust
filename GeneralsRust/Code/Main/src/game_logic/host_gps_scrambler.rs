@@ -210,66 +210,9 @@ pub fn in_gps_scrambler_radius_2d(center: (f32, f32), target: (f32, f32), radius
     dx * dx + dz * dz <= radius * radius
 }
 
-/// Wave 54 residual honesty: grow-radius pulse residual.
-pub fn honesty_gps_scrambler_grow_radius_residual_ok() -> bool {
-    (GPS_SCRAMBLER_START_RADIUS - 20.0).abs() < 0.01
-        && (GPS_SCRAMBLER_FINAL_RADIUS - 100.0).abs() < 0.01
-        && (HOST_GPS_SCRAMBLER_RADIUS - 100.0).abs() < 0.01
-        && (GPS_SCRAMBLER_RADIUS_CURSOR - 100.0).abs() < 0.01
-        && (GPS_SCRAMBLER_RADIUS_GROW_RATE - 10.0).abs() < 0.01
-        && GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL == 8
-        && (gps_scrambler_scan_radius_after_updates(0) - 30.0).abs() < 0.01
-        && (gps_scrambler_scan_radius_after_updates(7) - 100.0).abs() < 0.01
-        && gps_scrambler_grow_is_final(7)
-        && !gps_scrambler_grow_is_final(6)
-        && GPS_SCRAMBLER_RADIUS_PARTICLE == "ParticleUplinkCannon_LaserBaseReadyToFire"
-}
 
-/// Wave 54 residual honesty: reload / OCL / science residual.
-pub fn honesty_gps_scrambler_reload_ocl_residual_ok() -> bool {
-    GPS_SCRAMBLER_RELOAD_MS == 240_000
-        && GPS_SCRAMBLER_RELOAD_FRAMES == gps_scrambler_ms_to_frames(GPS_SCRAMBLER_RELOAD_MS)
-        && GPS_SCRAMBLER_SLTH_RELOAD_MS == 180_000
-        && GPS_SCRAMBLER_SLTH_RELOAD_FRAMES
-            == gps_scrambler_ms_to_frames(GPS_SCRAMBLER_SLTH_RELOAD_MS)
-        && SUPERWEAPON_GPS_SCRAMBLER == "SuperweaponGPSScrambler"
-        && SUPERWEAPON_GPS_SCRAMBLER_OCL == "SUPERWEAPON_GPSScrambler"
-        && GPS_SCRAMBLER_INVISIBLE_MARKER == "GPSScrambler_InvisibleMarker"
-        && SCIENCE_GPS_SCRAMBLER == "SCIENCE_GPSScrambler"
-        && SLTH_SUPERWEAPON_GPS_SCRAMBLER == "Slth_SuperweaponGPSScrambler"
-        && SLTH_SCIENCE_GPS_SCRAMBLER == "Slth_SCIENCE_GPSScrambler"
-        && GPS_SCRAMBLER_ACTIVATE_AUDIO == "GPSScrambleActivate"
-}
 
-/// Combined Wave 54 GPS Scrambler residual honesty pack.
-pub fn honesty_gps_scrambler_residual_pack_ok() -> bool {
-    honesty_gps_scrambler_grow_radius_residual_ok()
-        && honesty_gps_scrambler_reload_ocl_residual_ok()
-}
 
-/// Wave 78 residual honesty: GPS science / marker particle / KindOf residual deepen.
-///
-/// Fail-closed: not full particle GPU path / full StealthUpdate module matrix.
-pub fn honesty_gps_scrambler_residual_pack_wave78() -> bool {
-    GPS_SCRAMBLER_SCIENCE_POINT_COST == 1
-        && GPS_SCRAMBLER_PREREQ_SCIENCES == ["SCIENCE_GLA", "SCIENCE_Rank5"]
-        && GPS_SCRAMBLER_SLTH_PREREQ_SCIENCES == ["SCIENCE_GLA", "SCIENCE_Rank3"]
-        && GPS_SCRAMBLER_GRANT_KIND_OF == ["VEHICLE", "INFANTRY"]
-        && GPS_SCRAMBLER_MARKER_KIND_OF.contains("NO_COLLIDE")
-        && GPS_SCRAMBLER_MARKER_KIND_OF.contains("IMMOBILE")
-        && GPS_SCRAMBLER_MARKER_KIND_OF.contains("UNATTACKABLE")
-        && (GPS_SCRAMBLER_MARKER_MAX_HEALTH - 1.0).abs() < 0.01
-        && GPS_SCRAMBLER_PARTICLE_MICROWAVE == "GPSMicrowaveScambler"
-        && GPS_SCRAMBLER_PARTICLE_ROTISSERIE == "GPSRotisserie"
-        && GPS_SCRAMBLER_PARTICLE_CLOUD == "gpsScrambleCloud"
-        && GPS_SCRAMBLER_ENUM == "SPECIAL_GPS_SCRAMBLER"
-        && GPS_SCRAMBLER_SLTH_ENUM == "SLTH_SPECIAL_GPS_SCRAMBLER"
-        // Slth is faster reload and lower rank prereq residual.
-        && GPS_SCRAMBLER_SLTH_RELOAD_MS < GPS_SCRAMBLER_RELOAD_MS
-        && GPS_SCRAMBLER_SLTH_PREREQ_SCIENCES[1] == "SCIENCE_Rank3"
-        && GPS_SCRAMBLER_PREREQ_SCIENCES[1] == "SCIENCE_Rank5"
-        && honesty_gps_scrambler_residual_pack_ok()
-}
 
 /// One active residual GPS Scrambler activation bookkeeping entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -331,14 +274,6 @@ impl HostGpsScramblerRegistry {
         self.markers_spawned = self.markers_spawned.saturating_add(1);
     }
 
-    pub fn honesty_grow_ok(&self) -> bool {
-        self.grow_pulses > 0
-    }
-
-    pub fn honesty_marker_ok(&self) -> bool {
-        self.markers_spawned > 0
-    }
-
     /// Active grow missions still expanding.
     pub fn growing_missions_mut(&mut self) -> impl Iterator<Item = &mut HostGpsScrambler> {
         self.activations.iter_mut().filter(|a| a.growing)
@@ -366,20 +301,8 @@ impl HostGpsScramblerRegistry {
         }
     }
 
-    /// Residual honesty: at least one GPS Scrambler activated.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
 
-    /// Residual honesty: at least one unit received stealth grant.
-    pub fn honesty_grant_ok(&self) -> bool {
-        self.grant_count > 0
-    }
 
-    /// Combined host path: activated and granted stealth at least once.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_grant_ok()
-    }
 }
 
 #[cfg(test)]
@@ -450,9 +373,10 @@ mod tests {
     }
 
     #[test]
-    fn honesty_registry_records_grants() {
+    fn registry_records_grants() {
         let mut reg = HostGpsScramblerRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 0);
+        assert_eq!(reg.grant_count(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostGpsScrambler {
             id,
@@ -466,16 +390,30 @@ mod tests {
             growing: false,
             marker_id: None,
         });
-        assert!(reg.honesty_activate_ok());
-        assert!(reg.honesty_grant_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.activation_count(), 1);
         assert_eq!(reg.grant_count(), 3);
     }
 
     #[test]
-    fn gps_scrambler_residual_pack_honesty() {
-        assert!(honesty_gps_scrambler_residual_pack_ok());
+    fn gps_scrambler_constant_matrix() {
+        assert!((GPS_SCRAMBLER_START_RADIUS - 20.0).abs() < 0.01);
+        assert!((GPS_SCRAMBLER_FINAL_RADIUS - 100.0).abs() < 0.01);
+        assert!((HOST_GPS_SCRAMBLER_RADIUS - 100.0).abs() < 0.01);
+        assert!((GPS_SCRAMBLER_RADIUS_CURSOR - 100.0).abs() < 0.01);
+        assert!((GPS_SCRAMBLER_RADIUS_GROW_RATE - 10.0).abs() < 0.01);
+        assert_eq!(GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL, 8);
+        assert_eq!(GPS_SCRAMBLER_RELOAD_MS, 240_000);
+        assert_eq!(GPS_SCRAMBLER_RELOAD_FRAMES, 7_200);
+        assert_eq!(GPS_SCRAMBLER_SLTH_RELOAD_MS, 180_000);
+        assert_eq!(GPS_SCRAMBLER_SLTH_RELOAD_FRAMES, 5_400);
+        assert_eq!(SUPERWEAPON_GPS_SCRAMBLER, "SuperweaponGPSScrambler");
+        assert_eq!(SUPERWEAPON_GPS_SCRAMBLER_OCL, "SUPERWEAPON_GPSScrambler");
+        assert_eq!(GPS_SCRAMBLER_INVISIBLE_MARKER, "GPSScrambler_InvisibleMarker");
+        assert_eq!(SCIENCE_GPS_SCRAMBLER, "SCIENCE_GPSScrambler");
+        assert_eq!(SLTH_SUPERWEAPON_GPS_SCRAMBLER, "Slth_SuperweaponGPSScrambler");
+        assert_eq!(SLTH_SCIENCE_GPS_SCRAMBLER, "Slth_SCIENCE_GPSScrambler");
+        assert_eq!(GPS_SCRAMBLER_ACTIVATE_AUDIO, "GPSScrambleActivate");
+        assert_eq!(GPS_SCRAMBLER_RADIUS_PARTICLE, "ParticleUplinkCannon_LaserBaseReadyToFire");
         assert_eq!(gps_scrambler_ms_to_frames(240_000), 7_200);
         assert_eq!(gps_scrambler_ms_to_frames(180_000), 5_400);
         // Grow sequence honesty: 30,40,...,100 over 8 updates
@@ -487,8 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn gps_scrambler_residual_pack_wave78_honesty() {
-        assert!(honesty_gps_scrambler_residual_pack_wave78());
+    fn gps_scrambler_science_marker_constant_matrix() {
         assert_eq!(GPS_SCRAMBLER_SCIENCE_POINT_COST, 1);
         assert_eq!(
             GPS_SCRAMBLER_PREREQ_SCIENCES,
@@ -498,9 +435,18 @@ mod tests {
             GPS_SCRAMBLER_SLTH_PREREQ_SCIENCES,
             ["SCIENCE_GLA", "SCIENCE_Rank3"]
         );
+        assert_eq!(GPS_SCRAMBLER_GRANT_KIND_OF, ["VEHICLE", "INFANTRY"]);
+        assert!(GPS_SCRAMBLER_MARKER_KIND_OF.contains("NO_COLLIDE"));
+        assert!(GPS_SCRAMBLER_MARKER_KIND_OF.contains("IMMOBILE"));
+        assert!(GPS_SCRAMBLER_MARKER_KIND_OF.contains("UNATTACKABLE"));
+        assert!((GPS_SCRAMBLER_MARKER_MAX_HEALTH - 1.0).abs() < 0.01);
         assert_eq!(GPS_SCRAMBLER_PARTICLE_MICROWAVE, "GPSMicrowaveScambler");
+        assert_eq!(GPS_SCRAMBLER_PARTICLE_ROTISSERIE, "GPSRotisserie");
         assert_eq!(GPS_SCRAMBLER_PARTICLE_CLOUD, "gpsScrambleCloud");
         assert_eq!(GPS_SCRAMBLER_ENUM, "SPECIAL_GPS_SCRAMBLER");
+        assert_eq!(GPS_SCRAMBLER_SLTH_ENUM, "SLTH_SPECIAL_GPS_SCRAMBLER");
         assert!(GPS_SCRAMBLER_SLTH_RELOAD_MS < GPS_SCRAMBLER_RELOAD_MS);
+        assert_eq!(GPS_SCRAMBLER_SLTH_PREREQ_SCIENCES[1], "SCIENCE_Rank3");
+        assert_eq!(GPS_SCRAMBLER_PREREQ_SCIENCES[1], "SCIENCE_Rank5");
     }
 }

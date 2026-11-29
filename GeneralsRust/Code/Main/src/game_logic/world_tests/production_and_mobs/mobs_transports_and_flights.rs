@@ -1150,7 +1150,8 @@ fn paradrop_cargo_plane_drops_parachute() {
         }
     }
     assert!(logic.host_paradrops.parachutes_dropped >= 1);
-    assert!(logic.host_paradrops.honesty_cargo_plane_path_ok());
+    assert!(logic.host_paradrops.transports_spawned >= 1);
+    assert!(logic.host_paradrops.parachutes_dropped >= 1);
     // Existing infantry spawn residual still runs after approach delay.
     for f in 0..200 {
         logic.frame = f;
@@ -1160,7 +1161,9 @@ fn paradrop_cargo_plane_drops_parachute() {
     assert!(
         logic
             .host_paradrops
-            .honesty_host_path_ok(HostParadropKind::AmericaParadrop)
+            .completed_of_kind(HostParadropKind::AmericaParadrop)
+            .iter()
+            .any(|m| !m.spawned_unit_ids.is_empty())
             || logic.host_paradrops.parachutes_dropped >= 1
     );
 }
@@ -3623,8 +3626,8 @@ fn combat_chinook_residual_enter_sets_docked_and_upgrades_weapon_set() {
         "Combat Chinook load must not count as Battle Bus load"
     );
     assert!(
-        game_logic.honesty_combat_chinook_weapon_set_upgrade_ok(),
-        "weapon-set upgrade residual honesty"
+        game_logic.combat_chinook_residual_weapon_set_upgrades() >= 1,
+        "weapon-set upgrade residual counter must advance"
     );
 }
 

@@ -187,38 +187,6 @@ impl HostCombatChinookRegistry {
         self.pdl_fires = self.pdl_fires.saturating_add(1);
     }
 
-    /// Residual honesty: load → docked → unload path exercised.
-    pub fn honesty_load_unload_ok(&self) -> bool {
-        self.loads > 0 && self.unloads > 0
-    }
-
-    /// Residual honesty: at least one passenger residual fire-from-chinook shot.
-    pub fn honesty_passenger_fire_ok(&self) -> bool {
-        self.passenger_fires > 0
-    }
-
-    /// Residual honesty: armed riders upgraded the chinook weapon set at least once.
-    pub fn honesty_weapon_set_upgrade_ok(&self) -> bool {
-        self.weapon_set_upgrades > 0
-    }
-
-    /// Wave 58 residual honesty: minigun enable (dummy weapon bind) booked.
-    pub fn honesty_minigun_enable_ok(&self) -> bool {
-        self.minigun_enables > 0
-    }
-
-    /// Wave 58 residual honesty: PDL fire booked.
-    pub fn honesty_pdl_fire_ok(&self) -> bool {
-        self.pdl_fires > 0
-    }
-
-    /// Combined residual path honesty (load/unload and/or combat).
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_load_unload_ok()
-            || self.honesty_passenger_fire_ok()
-            || self.honesty_weapon_set_upgrade_ok()
-            || self.honesty_pdl_fire_ok()
-    }
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -432,83 +400,6 @@ pub fn combat_chinook_allows_rider(
     (is_infantry && COMBAT_CHINOOK_ALLOW_INFANTRY) || (is_vehicle && COMBAT_CHINOOK_ALLOW_VEHICLE)
 }
 
-// --- Wave 58 residual honesty packs ---
-
-/// Wave 58 residual honesty: transport residual.
-pub fn honesty_combat_chinook_transport_residual_ok() -> bool {
-    COMBAT_CHINOOK_TRANSPORT_SLOTS == 8
-        && COMBAT_CHINOOK_PASSENGERS_ALLOWED_TO_FIRE
-        && COMBAT_CHINOOK_ARMED_RIDERS_UPGRADE_WEAPON_SET
-        && COMBAT_CHINOOK_ALLOW_INFANTRY
-        && COMBAT_CHINOOK_ALLOW_VEHICLE
-        && COMBAT_CHINOOK_FORBID_AIRCRAFT
-        && COMBAT_CHINOOK_FORBID_HUGE_VEHICLE
-        && (COMBAT_CHINOOK_DAMAGE_PERCENT_TO_UNITS - 100.0).abs() < 0.01
-        && COMBAT_CHINOOK_EXIT_DELAY_MS == 100
-        && COMBAT_CHINOOK_EXIT_DELAY_FRAMES
-            == combat_chinook_ms_to_frames(COMBAT_CHINOOK_EXIT_DELAY_MS)
-        && COMBAT_CHINOOK_NUMBER_OF_EXIT_PATHS == 1
-        && COMBAT_CHINOOK_GO_AGGRESSIVE_ON_EXIT
-        && COMBAT_CHINOOK_CAN_ATTACK
-        && combat_chinook_allows_rider(true, false, false, false)
-        && combat_chinook_allows_rider(false, true, false, false)
-        && !combat_chinook_allows_rider(false, false, true, false)
-        && !combat_chinook_allows_rider(false, true, false, true)
-}
-
-/// Wave 58 residual honesty: passenger dummy / minigun-enable residual.
-pub fn honesty_combat_chinook_minigun_dummy_residual_ok() -> bool {
-    LISTENING_OUTPOST_DUMMY_WEAPON == "ListeningOutpostUpgradedDummyWeapon"
-        && (LISTENING_OUTPOST_DUMMY_DAMAGE - 0.1).abs() < 0.01
-        && (LISTENING_OUTPOST_DUMMY_RANGE - 90.0).abs() < 0.01
-        && LISTENING_OUTPOST_DUMMY_DELAY_MS == 1_000
-        && LISTENING_OUTPOST_DUMMY_DELAY_FRAMES
-            == combat_chinook_ms_to_frames(LISTENING_OUTPOST_DUMMY_DELAY_MS)
-        && (LISTENING_OUTPOST_DUMMY_RELOAD_SEC - 1.0).abs() < 0.01
-        && LISTENING_OUTPOST_DUMMY_ANTI_AIR
-        && (LISTENING_OUTPOST_DUMMY_AIM_DELTA - 180.0).abs() < 0.01
-        && is_passenger_dummy_weapon(&listening_outpost_upgraded_dummy_weapon())
-}
-
-
-/// Wave 58 residual honesty: ChinookAIUpdate / body residual.
-pub fn honesty_combat_chinook_ai_body_residual_ok() -> bool {
-    COMBAT_CHINOOK_MAX_BOXES == 8
-        && COMBAT_CHINOOK_NUM_ROPES == 4
-        && COMBAT_CHINOOK_PER_ROPE_DELAY_MIN_MS == 900
-        && DEFAULT_ROPE_RELEASE_DELAY_FRAMES
-            == combat_chinook_ms_to_frames(COMBAT_CHINOOK_PER_ROPE_DELAY_MIN_MS)
-        && COMBAT_CHINOOK_PER_ROPE_DELAY_MAX_MS == 1_500
-        && COMBAT_CHINOOK_PER_ROPE_DELAY_MAX_FRAMES
-            == combat_chinook_ms_to_frames(COMBAT_CHINOOK_PER_ROPE_DELAY_MAX_MS)
-        && (DEFAULT_RAPPEL_SPEED - 30.0).abs() < 0.01
-        && (DEFAULT_MIN_DROP_HEIGHT - 40.0).abs() < 0.01
-        && (COMBAT_CHINOOK_ROPE_FINAL_HEIGHT - 10.0).abs() < 0.01
-        && COMBAT_CHINOOK_SUPPLY_CENTER_DELAY_MS == 3_000
-        && COMBAT_CHINOOK_SUPPLY_CENTER_DELAY_FRAMES
-            == combat_chinook_ms_to_frames(COMBAT_CHINOOK_SUPPLY_CENTER_DELAY_MS)
-        && COMBAT_CHINOOK_SUPPLY_WAREHOUSE_DELAY_MS == 1_250
-        && COMBAT_CHINOOK_SUPPLY_WAREHOUSE_DELAY_FRAMES
-            == combat_chinook_ms_to_frames(COMBAT_CHINOOK_SUPPLY_WAREHOUSE_DELAY_MS)
-        && (COMBAT_CHINOOK_SUPPLY_WAREHOUSE_SCAN_DISTANCE - 700.0).abs() < 0.01
-        && COMBAT_CHINOOK_UPGRADED_SUPPLY_BOOST == 60
-        && (COMBAT_CHINOOK_MAX_HEALTH - 350.0).abs() < 0.01
-        && (COMBAT_CHINOOK_VISION_RANGE - 300.0).abs() < 0.01
-        && (COMBAT_CHINOOK_SHROUD_CLEARING_RANGE - 600.0).abs() < 0.01
-        && COMBAT_CHINOOK_BUILD_COST == 1_200
-        && (COMBAT_CHINOOK_BUILD_TIME_SEC - 25.0).abs() < 0.01
-        && (COMBAT_CHINOOK_LOCOMOTOR_SPEED - 150.0).abs() < 0.01
-        && (DEFAULT_PREFERRED_HEIGHT - 100.0).abs() < 0.01
-        && COMBAT_CHINOOK_TRANSPORT_SLOT_COUNT == 0
-}
-
-/// Combined Wave 58 Combat Chinook residual honesty pack.
-pub fn honesty_combat_chinook_residual_pack_ok() -> bool {
-    honesty_combat_chinook_transport_residual_ok()
-        && honesty_combat_chinook_minigun_dummy_residual_ok()
-        && honesty_combat_chinook_ai_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -552,19 +443,25 @@ mod tests {
     }
 
     #[test]
-    fn honesty_tracks_load_unload_and_fire() {
+    fn counters_track_load_unload_and_fire() {
         let mut reg = HostCombatChinookRegistry::new();
-        assert!(!reg.honesty_any_ok());
+        assert_eq!(reg.loads, 0);
+        assert_eq!(reg.unloads, 0);
+        assert_eq!(reg.passenger_fires, 0);
+        assert_eq!(reg.weapon_set_upgrades, 0);
+        assert_eq!(reg.minigun_enables, 0);
+        assert_eq!(reg.pdl_fires, 0);
         reg.record_load();
         reg.record_unload();
-        assert!(reg.honesty_load_unload_ok());
+        assert_eq!(reg.loads, 1);
+        assert_eq!(reg.unloads, 1);
         reg.record_passenger_fire();
-        assert!(reg.honesty_passenger_fire_ok());
+        assert_eq!(reg.passenger_fires, 1);
         reg.record_weapon_set_upgrade();
-        assert!(reg.honesty_weapon_set_upgrade_ok());
-        assert!(reg.honesty_minigun_enable_ok());
+        assert_eq!(reg.weapon_set_upgrades, 1);
+        assert_eq!(reg.minigun_enables, 1);
         reg.record_pdl_fire();
-        assert!(reg.honesty_pdl_fire_ok());
+        assert_eq!(reg.pdl_fires, 1);
     }
 
     #[test]
@@ -612,8 +509,7 @@ mod tests {
     }
 
     #[test]
-    fn combat_chinook_residual_pack_honesty_wave58() {
-        assert!(honesty_combat_chinook_residual_pack_ok());
+    fn combat_chinook_constant_matrix() {
         assert_eq!(combat_chinook_ms_to_frames(100), 3);
         assert_eq!(combat_chinook_ms_to_frames(250), 8);
         assert_eq!(combat_chinook_ms_to_frames(900), 27);
@@ -621,6 +517,49 @@ mod tests {
         assert_eq!(combat_chinook_ms_to_frames(1_250), 38);
         assert_eq!(combat_chinook_ms_to_frames(33), 1);
         assert_eq!(COMBAT_CHINOOK_TRANSPORT_SLOTS, 8);
+        assert!(COMBAT_CHINOOK_PASSENGERS_ALLOWED_TO_FIRE);
+        assert!(COMBAT_CHINOOK_ARMED_RIDERS_UPGRADE_WEAPON_SET);
+        assert!(COMBAT_CHINOOK_ALLOW_INFANTRY);
+        assert!(COMBAT_CHINOOK_ALLOW_VEHICLE);
+        assert!(COMBAT_CHINOOK_FORBID_AIRCRAFT);
+        assert!(COMBAT_CHINOOK_FORBID_HUGE_VEHICLE);
+        assert!((COMBAT_CHINOOK_DAMAGE_PERCENT_TO_UNITS - 100.0).abs() < 0.01);
+        assert_eq!(COMBAT_CHINOOK_EXIT_DELAY_MS, 100);
+        assert_eq!(COMBAT_CHINOOK_EXIT_DELAY_FRAMES, 3);
+        assert_eq!(COMBAT_CHINOOK_NUMBER_OF_EXIT_PATHS, 1);
+        assert!(COMBAT_CHINOOK_GO_AGGRESSIVE_ON_EXIT);
+        assert!(COMBAT_CHINOOK_CAN_ATTACK);
+        assert_eq!(LISTENING_OUTPOST_DUMMY_WEAPON, "ListeningOutpostUpgradedDummyWeapon");
+        assert!((LISTENING_OUTPOST_DUMMY_DAMAGE - 0.1).abs() < 0.01);
+        assert!((LISTENING_OUTPOST_DUMMY_RANGE - 90.0).abs() < 0.01);
+        assert_eq!(LISTENING_OUTPOST_DUMMY_DELAY_MS, 1_000);
+        assert_eq!(LISTENING_OUTPOST_DUMMY_DELAY_FRAMES, 30);
+        assert!((LISTENING_OUTPOST_DUMMY_RELOAD_SEC - 1.0).abs() < 0.01);
+        assert!(LISTENING_OUTPOST_DUMMY_ANTI_AIR);
+        assert!((LISTENING_OUTPOST_DUMMY_AIM_DELTA - 180.0).abs() < 0.01);
+        assert_eq!(COMBAT_CHINOOK_MAX_BOXES, 8);
+        assert_eq!(COMBAT_CHINOOK_NUM_ROPES, 4);
+        assert_eq!(COMBAT_CHINOOK_PER_ROPE_DELAY_MIN_MS, 900);
+        assert_eq!(DEFAULT_ROPE_RELEASE_DELAY_FRAMES, 27);
+        assert_eq!(COMBAT_CHINOOK_PER_ROPE_DELAY_MAX_MS, 1_500);
+        assert_eq!(COMBAT_CHINOOK_PER_ROPE_DELAY_MAX_FRAMES, 45);
+        assert!((DEFAULT_RAPPEL_SPEED - 30.0).abs() < 0.01);
+        assert!((DEFAULT_MIN_DROP_HEIGHT - 40.0).abs() < 0.01);
+        assert!((COMBAT_CHINOOK_ROPE_FINAL_HEIGHT - 10.0).abs() < 0.01);
+        assert_eq!(COMBAT_CHINOOK_SUPPLY_CENTER_DELAY_MS, 3_000);
+        assert_eq!(COMBAT_CHINOOK_SUPPLY_CENTER_DELAY_FRAMES, 90);
+        assert_eq!(COMBAT_CHINOOK_SUPPLY_WAREHOUSE_DELAY_MS, 1_250);
+        assert_eq!(COMBAT_CHINOOK_SUPPLY_WAREHOUSE_DELAY_FRAMES, 38);
+        assert!((COMBAT_CHINOOK_SUPPLY_WAREHOUSE_SCAN_DISTANCE - 700.0).abs() < 0.01);
+        assert_eq!(COMBAT_CHINOOK_UPGRADED_SUPPLY_BOOST, 60);
+        assert!((COMBAT_CHINOOK_MAX_HEALTH - 350.0).abs() < 0.01);
+        assert!((COMBAT_CHINOOK_VISION_RANGE - 300.0).abs() < 0.01);
+        assert!((COMBAT_CHINOOK_SHROUD_CLEARING_RANGE - 600.0).abs() < 0.01);
+        assert_eq!(COMBAT_CHINOOK_BUILD_COST, 1_200);
+        assert!((COMBAT_CHINOOK_BUILD_TIME_SEC - 25.0).abs() < 0.01);
+        assert!((COMBAT_CHINOOK_LOCOMOTOR_SPEED - 150.0).abs() < 0.01);
+        assert!((DEFAULT_PREFERRED_HEIGHT - 100.0).abs() < 0.01);
+        assert_eq!(COMBAT_CHINOOK_TRANSPORT_SLOT_COUNT, 0);
     }
 
     #[test]

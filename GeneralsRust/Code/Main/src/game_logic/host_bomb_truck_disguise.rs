@@ -229,10 +229,6 @@ impl HostBombTruckDisguiseRegistry {
         self.disguise_copies = self.disguise_copies.saturating_add(1);
     }
 
-    /// Residual honesty: copied disguise from an already-disguised target.
-    pub fn honesty_disguise_copy_ok(&self) -> bool {
-        self.disguise_copies > 0
-    }
 
     pub fn record_transition_start(&mut self) {
         self.transition_starts = self.transition_starts.saturating_add(1);
@@ -242,75 +238,16 @@ impl HostBombTruckDisguiseRegistry {
         self.transition_halfpoints = self.transition_halfpoints.saturating_add(1);
     }
 
-    pub fn honesty_transition_halfpoint_ok(&self) -> bool {
-        self.transition_halfpoints > 0
-    }
-
     pub fn record_reveal(&mut self) {
         self.reveals = self.reveals.saturating_add(1);
     }
 
-    /// Residual honesty: at least one disguise applied.
-    pub fn honesty_disguise_ok(&self) -> bool {
-        self.disguises > 0
-    }
 
-    /// Residual honesty: at least one reveal resolved.
-    pub fn honesty_reveal_ok(&self) -> bool {
-        self.reveals > 0
-    }
 
-    /// Combined residual path honesty (disguise required; reveal optional polish).
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_disguise_ok()
-    }
 }
 
-// --- Wave 66 residual honesty packs ---
 
-/// Wave 66 residual honesty: disguise special-power / stealth residual peel.
-pub fn honesty_bomb_truck_disguise_ability_residual_ok() -> bool {
-    BOMB_TRUCK_DISGUISE_SPECIAL_POWER == "SpecialAbilityDisguiseAsVehicle"
-        && BOMB_TRUCK_DISGUISE_ENUM == "SPECIAL_DISGUISE_AS_VEHICLE"
-        && (BOMB_TRUCK_DISGUISE_REVEAL_DISTANCE - 100.0).abs() < 0.01
-        && BOMB_TRUCK_DISGUISES_AS_TEAM
-        && BOMB_TRUCK_DISGUISE_TRANSITION_MS == 2000
-        && BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES
-            == bomb_truck_ms_to_frames(BOMB_TRUCK_DISGUISE_TRANSITION_MS)
-        && BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES == 60
-        && BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_MS == 1000
-        && BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_FRAMES
-            == bomb_truck_ms_to_frames(BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_MS)
-        && BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_FRAMES == 30
-        && BOMB_TRUCK_DISGUISE_FX == "FX_BombTruckDisguise"
-        && BOMB_TRUCK_DISGUISE_REVEAL_FX == "FX_BombTruckDisguiseReveal"
-        && BOMB_TRUCK_DISGUISE_AUDIO == "BombTruckVoiceDisguise"
-        && BOMB_TRUCK_DISGUISE_STARTED_AUDIO == "DisguiseStarted"
-        && BOMB_TRUCK_DISGUISE_REVEALED_SUCCESS_AUDIO == "DisguiseRevealedSuccess"
-        && BOMB_TRUCK_DISGUISE_REVEALED_FAILURE_AUDIO == "DisguiseRevealedFailure"
-}
 
-/// Wave 66 residual honesty: bomb truck body residual peel.
-pub fn honesty_bomb_truck_body_residual_ok() -> bool {
-    (BOMB_TRUCK_MAX_HEALTH - 220.0).abs() < 0.01
-        && (BOMB_TRUCK_VISION_RANGE - 150.0).abs() < 0.01
-        && (BOMB_TRUCK_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && BOMB_TRUCK_BUILD_COST == 1200
-        && (BOMB_TRUCK_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && BOMB_TRUCK_BUILD_TIME_FRAMES
-            == ((BOMB_TRUCK_BUILD_TIME_SEC * BOMB_TRUCK_LOGIC_FPS).round() as u32)
-        && BOMB_TRUCK_BUILD_TIME_FRAMES == 450
-        && BOMB_TRUCK_TRANSPORT_SLOT_COUNT == 3
-        && (BOMB_TRUCK_LOCOMOTOR_SPEED - 50.0).abs() < 0.01
-        && (BOMB_TRUCK_LOCOMOTOR_SPEED_DAMAGED - 50.0).abs() < 0.01
-        && is_bomb_truck_template("GLAVehicleBombTruck")
-        && !is_bomb_truck_template("GLAVehicleQuadCannon")
-}
-
-/// Combined Wave 66 Bomb Truck disguise residual honesty pack.
-pub fn honesty_bomb_truck_disguise_residual_pack_ok() -> bool {
-    honesty_bomb_truck_disguise_ability_residual_ok() && honesty_bomb_truck_body_residual_ok()
-}
 
 #[cfg(test)]
 mod tests {
@@ -406,29 +343,45 @@ mod tests {
     }
 
     #[test]
-    fn honesty_registry() {
+    fn registry_records_disguise_and_reveal() {
         let mut reg = HostBombTruckDisguiseRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.disguises, 0);
+        assert_eq!(reg.reveals, 0);
         reg.record_disguise(ObjectId(1), "AmericaTankCrusader");
-        assert!(reg.honesty_disguise_ok());
-        assert!(reg.honesty_host_path_ok());
-        assert!(!reg.honesty_reveal_ok());
+        assert_eq!(reg.disguises, 1);
+        assert_eq!(reg.last_disguised_id, Some(ObjectId(1)));
+        assert_eq!(reg.last_disguise_template.as_deref(), Some("AmericaTankCrusader"));
+        assert_eq!(reg.reveals, 0);
         reg.record_reveal();
-        assert!(reg.honesty_reveal_ok());
+        assert_eq!(reg.reveals, 1);
     }
 
     #[test]
-    fn bomb_truck_disguise_residual_pack_honesty_wave66() {
+    fn bomb_truck_disguise_constant_matrix() {
         assert_eq!(bomb_truck_ms_to_frames(2000), 60);
         assert_eq!(bomb_truck_ms_to_frames(1000), 30);
-        assert!(honesty_bomb_truck_disguise_ability_residual_ok());
-        assert!(honesty_bomb_truck_body_residual_ok());
-        assert!(honesty_bomb_truck_disguise_residual_pack_ok());
         assert!(BOMB_TRUCK_DISGUISES_AS_TEAM);
         assert_eq!(BOMB_TRUCK_BUILD_TIME_FRAMES, 450);
-        assert_eq!(
-            BOMB_TRUCK_DISGUISE_SPECIAL_POWER,
-            "SpecialAbilityDisguiseAsVehicle"
-        );
+        assert_eq!(BOMB_TRUCK_DISGUISE_SPECIAL_POWER, "SpecialAbilityDisguiseAsVehicle");
+        assert_eq!(BOMB_TRUCK_DISGUISE_ENUM, "SPECIAL_DISGUISE_AS_VEHICLE");
+        assert!((BOMB_TRUCK_DISGUISE_REVEAL_DISTANCE - 100.0).abs() < 0.01);
+        assert_eq!(BOMB_TRUCK_DISGUISE_TRANSITION_MS, 2000);
+        assert_eq!(BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES, 60);
+        assert_eq!(BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_MS, 1000);
+        assert_eq!(BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_FRAMES, 30);
+        assert_eq!(BOMB_TRUCK_DISGUISE_FX, "FX_BombTruckDisguise");
+        assert_eq!(BOMB_TRUCK_DISGUISE_REVEAL_FX, "FX_BombTruckDisguiseReveal");
+        assert_eq!(BOMB_TRUCK_DISGUISE_AUDIO, "BombTruckVoiceDisguise");
+        assert_eq!(BOMB_TRUCK_DISGUISE_STARTED_AUDIO, "DisguiseStarted");
+        assert_eq!(BOMB_TRUCK_DISGUISE_REVEALED_SUCCESS_AUDIO, "DisguiseRevealedSuccess");
+        assert_eq!(BOMB_TRUCK_DISGUISE_REVEALED_FAILURE_AUDIO, "DisguiseRevealedFailure");
+        assert!((BOMB_TRUCK_MAX_HEALTH - 220.0).abs() < 0.01);
+        assert!((BOMB_TRUCK_VISION_RANGE - 150.0).abs() < 0.01);
+        assert!((BOMB_TRUCK_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01);
+        assert_eq!(BOMB_TRUCK_BUILD_COST, 1200);
+        assert!((BOMB_TRUCK_BUILD_TIME_SEC - 15.0).abs() < 0.01);
+        assert_eq!(BOMB_TRUCK_TRANSPORT_SLOT_COUNT, 3);
+        assert!((BOMB_TRUCK_LOCOMOTOR_SPEED - 50.0).abs() < 0.01);
+        assert!((BOMB_TRUCK_LOCOMOTOR_SPEED_DAMAGED - 50.0).abs() < 0.01);
     }
 }

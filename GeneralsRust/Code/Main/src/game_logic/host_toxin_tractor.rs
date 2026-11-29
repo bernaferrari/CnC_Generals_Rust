@@ -730,10 +730,6 @@ impl HostToxinTractorRegistry {
         self.gamma_stream_fires = self.gamma_stream_fires.saturating_add(1);
     }
 
-    pub fn honesty_gamma_ok(&self) -> bool {
-        self.gamma_stream_fires > 0 || self.gamma_fields_spawned > 0
-    }
-
     pub fn plan_due_ticks(
         &self,
         current_frame: u32,
@@ -802,20 +798,6 @@ impl HostToxinTractorRegistry {
             .saturating_add((before.saturating_sub(self.active.len())) as u32);
     }
 
-    pub fn honesty_stream_ok(&self) -> bool {
-        self.stream_fires > 0
-    }
-
-    pub fn honesty_spray_ok(&self) -> bool {
-        // Spray fire residual: units hit and/or FireOCL medium field after MinShots+coast.
-        self.spray_fires > 0
-            && (self.spray_units_hit > 0 || self.zones_spawned > 0 || self.fire_ocl_spawns > 0)
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_stream_ok() || self.honesty_spray_ok()
-    }
-
     /// Clear residual poison fields whose epicenters fall within cleanup radius.
     ///
     /// Wave 55 clean-up interaction residual (Ambulance / CleanupArea path).
@@ -837,158 +819,13 @@ pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool
     dx * dx + dz * dz <= radius * radius
 }
 
-// --- Wave 55 residual honesty packs (retail INI constants) ---
-
-/// Contaminate puddle poison field residual (amount/radius/duration/tick/OCL).
-pub fn honesty_toxin_contaminate_puddle_residual_ok() -> bool {
-    (TOXIN_MED_FIELD_DAMAGE - 2.0).abs() < 0.01
-        && (TOXIN_MED_FIELD_DAMAGE_UPGRADED - 2.5).abs() < 0.01
-        && (TOXIN_MED_FIELD_RADIUS - 80.0).abs() < 0.01
-        && TOXIN_MED_FIELD_TICK_FRAMES == 15
-        && TOXIN_MED_FIELD_DURATION_FRAMES == 900
-        && TOXIN_MED_FIELD_LIFETIME_MS == 30_000
-        && TOXIN_MED_FIELD_DURATION_FRAMES == toxin_ms_to_frames(TOXIN_MED_FIELD_LIFETIME_MS)
-        && (TOXIN_MED_FIELD_MAX_HEALTH - 100.0).abs() < 0.01
-        && (TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED - 120.0).abs() < 0.01
-        && (TOXIN_MED_FIELD_GEOMETRY_RADIUS - 40.0).abs() < 0.01
-        && (TOXIN_SMALL_FIELD_DAMAGE - 2.0).abs() < 0.01
-        && (TOXIN_SMALL_FIELD_DAMAGE_UPGRADED - 2.5).abs() < 0.01
-        && (TOXIN_SMALL_FIELD_RADIUS - 12.0).abs() < 0.01
-        && (TOXIN_SMALL_FIELD_RADIUS_UPGRADED - 7.5).abs() < 0.01
-        && TOXIN_SMALL_FIELD_DURATION_FRAMES == 300
-        && TOXIN_SMALL_FIELD_LIFETIME_MS == 10_000
-        && TOXIN_SMALL_FIELD_DURATION_FRAMES == toxin_ms_to_frames(TOXIN_SMALL_FIELD_LIFETIME_MS)
-        && (toxin_small_field_radius(AnthraxResidualTier::None) - 12.0).abs() < 0.01
-        && (toxin_small_field_radius(AnthraxResidualTier::Beta) - 7.5).abs() < 0.01
-        && (toxin_small_field_radius(AnthraxResidualTier::Gamma) - 7.5).abs() < 0.01
-        && TOXIN_OCL_POISON_FIELD_MEDIUM == "OCL_PoisonFieldMedium"
-        && TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM == "OCL_PoisonFieldUpgradedMedium"
-        && TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM == "OCL_PoisonFieldGammaMedium"
-        && toxin_spray_ocl_name(AnthraxResidualTier::None) == TOXIN_OCL_POISON_FIELD_MEDIUM
-        && toxin_spray_ocl_name(AnthraxResidualTier::Beta) == TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM
-        && toxin_spray_ocl_name(AnthraxResidualTier::Gamma) == TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM
-}
-
-/// Spray weapon residual (coast / min shots / range / salvage matrix).
-pub fn honesty_toxin_spray_weapon_residual_ok() -> bool {
-    (TOXIN_SPRAY_DAMAGE - 2.0).abs() < 0.01
-        && (TOXIN_SPRAY_DAMAGE_UPGRADED - 2.5).abs() < 0.01
-        && (TOXIN_SPRAY_RADIUS - 75.0).abs() < 0.01
-        && (TOXIN_SPRAY_RANGE - 15.0).abs() < 0.01
-        && TOXIN_SPRAY_DELAY_MS == 200
-        && TOXIN_SPRAY_DELAY_FRAMES == toxin_ms_to_frames(TOXIN_SPRAY_DELAY_MS)
-        && TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_MS == 300
-        && TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_FRAMES
-            == toxin_ms_to_frames(TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_MS)
-        && TOXIN_SPRAY_MIN_SHOTS_TO_CREATE_OCL == 4
-        && toxin_spray_ready_for_ocl(4)
-        && !toxin_spray_ready_for_ocl(3)
-        && TOXIN_SPRAY_OCL_LIFETIME_PER_SECOND_MS == 10_000
-        && TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_MS == 180_000
-        && TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_FRAMES
-            == toxin_ms_to_frames(TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_MS)
-        && (toxin_spray_damage_with_salvage(
-            ToxinTractorSalvageTier::Two,
-            AnthraxResidualTier::None,
-        ) - 3.0)
-            .abs()
-            < 0.01
-        && (toxin_spray_damage_with_salvage(
-            ToxinTractorSalvageTier::Two,
-            AnthraxResidualTier::Beta,
-        ) - 4.0)
-            .abs()
-            < 0.01
-        && (toxin_spray_damage_with_salvage(
-            ToxinTractorSalvageTier::Two,
-            AnthraxResidualTier::Gamma,
-        ) - 4.5)
-            .abs()
-            < 0.01
-        && (TOXIN_SPRAY_ACCEPTABLE_AIM_DELTA_DEG - 180.0).abs() < 0.01
-}
-
-/// Upgrade anthrax residual (stream salvage matrix + death types + OCL).
-pub fn honesty_toxin_anthrax_upgrade_residual_ok() -> bool {
-    (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxResidualTier::Beta) - 12.5).abs()
-        < 0.01
-        && (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxResidualTier::Beta) - 15.0)
-            .abs()
-            < 0.01
-        && (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Beta) - 20.0)
-            .abs()
-            < 0.01
-        && (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxResidualTier::Gamma) - 20.5)
-            .abs()
-            < 0.01
-        && (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxResidualTier::Gamma) - 24.5)
-            .abs()
-            < 0.01
-        && (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Gamma) - 28.5)
-            .abs()
-            < 0.01
-        && toxin_death_type_name(AnthraxResidualTier::None) == TOXIN_DEATH_TYPE_POISONED
-        && toxin_death_type_name(AnthraxResidualTier::Beta) == TOXIN_DEATH_TYPE_POISONED_BETA
-        && toxin_death_type_name(AnthraxResidualTier::Gamma) == TOXIN_DEATH_TYPE_POISONED_GAMMA
-        && toxin_death_weapon_name(AnthraxResidualTier::None) == TOXIN_SHELL_WEAPON
-        && toxin_death_weapon_name(AnthraxResidualTier::Beta) == TOXIN_SHELL_WEAPON_UPGRADED
-        && toxin_death_weapon_name(AnthraxResidualTier::Gamma) == TOXIN_SHELL_WEAPON_GAMMA
-        && toxin_death_ocl_name(AnthraxResidualTier::Gamma) == TOXIN_OCL_POISON_FIELD_GAMMA_SMALL
-        && toxin_field_ambient_audio(AnthraxResidualTier::Beta) == TOXIN_ANTHRAX_POOL_AUDIO
-        && toxin_field_ambient_audio(AnthraxResidualTier::None) == TOXIN_POISON_AUDIO
-        && TOXIN_STREAM_CLIP_SIZE == 30
-        && TOXIN_STREAM_DELAY_MS == 40
-        && TOXIN_STREAM_DELAY_FRAMES == toxin_ms_to_frames(TOXIN_STREAM_DELAY_MS)
-        && TOXIN_STREAM_CLIP_RELOAD_FRAMES == toxin_ms_to_frames(TOXIN_STREAM_CLIP_RELOAD_MS)
-        && (TOXIN_STREAM_WEAPON_SPEED - 600.0).abs() < 0.01
-        && TOXIN_STREAM_ALLOW_ATTACK_GARRISONED
-        && (TOXIN_STREAM_MIN_RANGE_UPGRADED - 10.0).abs() < 0.01
-}
-
-/// Clean-up interaction residual (CLEANUP_HAZARD name + clear-in-radius).
-pub fn honesty_toxin_cleanup_interaction_residual_ok() -> bool {
-    TOXIN_FIELD_KINDOF_CLEANUP_HAZARD == "CLEANUP_HAZARD"
-        && TOXIN_FIELD_ARMOR == "HazardousMaterialArmor"
-        && TOXIN_FIELD_CORE_WEAPON == "HazardFieldCoreWeapon"
-        && is_toxin_cleanup_hazard_name("PoisonFieldMedium")
-        && is_toxin_cleanup_hazard_name("PoisonFieldUpgradedSmall")
-        && is_toxin_cleanup_hazard_name("Chem_PoisonFieldGammaMedium")
-        && !is_toxin_cleanup_hazard_name("GLAVehicleToxinTruck")
-        && !is_toxin_cleanup_hazard_name("USA_Ranger")
-        && toxin_field_clearable_by_cleanup((0.0, 0.0), (0.0, 0.0), 50.0)
-        && !toxin_field_clearable_by_cleanup((100.0, 0.0), (0.0, 0.0), 50.0)
-}
-
-/// Combined Wave 55 toxin residual honesty pack.
-/// Wave residual honesty: ToxinTruckStreamProjectile MissileAI peels.
-pub fn honesty_toxin_stream_projectile_ok() -> bool {
-    TOXIN_STREAM_PROJECTILE == "ToxinTruckStreamProjectile"
-        && TOXIN_STREAM_PROJECTILE_UPGRADED == "ToxinTruckStreamProjectileUpgraded"
-        && TOXIN_STREAM_PROJECTILE_GAMMA == "GC_Chem_ToxinStreamProjectile"
-        && TOXIN_STREAM_NAME == "ToxinStream"
-        && (TOXIN_STREAM_MISSILE_INITIAL_VELOCITY - 120.0).abs() < 0.01
-        && TOXIN_STREAM_MISSILE_FUEL_MS == 500
-        && TOXIN_STREAM_MISSILE_FUEL_FRAMES == toxin_ms_to_frames(TOXIN_STREAM_MISSILE_FUEL_MS)
-        && (TOXIN_STREAM_MISSILE_TURN_DISTANCE - 2.0).abs() < 0.01
-        && !TOXIN_STREAM_MISSILE_SEEK
-        && (TOXIN_STREAM_WEAPON_SPEED - 600.0).abs() < 0.01
-}
-
-pub fn honesty_toxin_tractor_residual_pack_ok() -> bool {
-    honesty_toxin_contaminate_puddle_residual_ok()
-        && honesty_toxin_spray_weapon_residual_ok()
-        && honesty_toxin_anthrax_upgrade_residual_ok()
-        && honesty_toxin_cleanup_interaction_residual_ok()
-        && honesty_toxin_stream_projectile_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::Team;
 
     #[test]
-    fn registry_spawn_and_honesty() {
+    fn registry_spawn_and_counters() {
         let mut reg = HostToxinTractorRegistry::new();
         let id = reg.spawn_medium_field(
             ObjectId(1),
@@ -1000,9 +837,10 @@ mod tests {
         assert_eq!(id, 0);
         assert!((reg.active_zones()[0].damage_per_tick - 2.5).abs() < 0.01);
         assert!(reg.active_zones()[0].anthrax_upgraded());
-        assert!(reg.honesty_gamma_ok());
+        assert_eq!(reg.gamma_fields_spawned, 1);
         reg.record_stream_fire(1);
-        assert!(reg.honesty_stream_ok());
+        assert_eq!(reg.stream_fires, 1);
+        assert_eq!(reg.stream_units_hit, 1);
         let _ = reg.spawn_medium_field(
             ObjectId(1),
             Team::GLA,
@@ -1011,19 +849,198 @@ mod tests {
             AnthraxResidualTier::None,
         );
         reg.record_spray_fire(2);
-        assert!(reg.honesty_spray_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.spray_fires, 1);
+        assert_eq!(reg.spray_units_hit, 2);
+        assert_eq!(reg.zones_spawned, 2);
         // gamma medium + base medium
         assert_eq!(reg.active_count(), 2);
     }
 
     #[test]
-    fn toxin_residual_pack_honesty() {
-        assert!(honesty_toxin_contaminate_puddle_residual_ok());
-        assert!(honesty_toxin_spray_weapon_residual_ok());
-        assert!(honesty_toxin_anthrax_upgrade_residual_ok());
-        assert!(honesty_toxin_cleanup_interaction_residual_ok());
-        assert!(honesty_toxin_tractor_residual_pack_ok());
+    fn toxin_field_constants_and_ocl_matrix() {
+        assert!((TOXIN_MED_FIELD_DAMAGE - 2.0).abs() < 0.01);
+        assert!((TOXIN_MED_FIELD_DAMAGE_UPGRADED - 2.5).abs() < 0.01);
+        assert!((TOXIN_MED_FIELD_RADIUS - 80.0).abs() < 0.01);
+        assert_eq!(TOXIN_MED_FIELD_TICK_FRAMES, 15);
+        assert_eq!(TOXIN_MED_FIELD_DURATION_FRAMES, 900);
+        assert_eq!(TOXIN_MED_FIELD_LIFETIME_MS, 30_000);
+        assert_eq!(
+            TOXIN_MED_FIELD_DURATION_FRAMES,
+            toxin_ms_to_frames(TOXIN_MED_FIELD_LIFETIME_MS)
+        );
+        assert!((TOXIN_MED_FIELD_MAX_HEALTH - 100.0).abs() < 0.01);
+        assert!((TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED - 120.0).abs() < 0.01);
+        assert!((TOXIN_MED_FIELD_GEOMETRY_RADIUS - 40.0).abs() < 0.01);
+        assert!((TOXIN_SMALL_FIELD_DAMAGE - 2.0).abs() < 0.01);
+        assert!((TOXIN_SMALL_FIELD_DAMAGE_UPGRADED - 2.5).abs() < 0.01);
+        assert!((TOXIN_SMALL_FIELD_RADIUS - 12.0).abs() < 0.01);
+        assert!((TOXIN_SMALL_FIELD_RADIUS_UPGRADED - 7.5).abs() < 0.01);
+        assert_eq!(TOXIN_SMALL_FIELD_DURATION_FRAMES, 300);
+        assert_eq!(TOXIN_SMALL_FIELD_LIFETIME_MS, 10_000);
+        assert_eq!(
+            TOXIN_SMALL_FIELD_DURATION_FRAMES,
+            toxin_ms_to_frames(TOXIN_SMALL_FIELD_LIFETIME_MS)
+        );
+        assert!((toxin_small_field_radius(AnthraxResidualTier::None) - 12.0).abs() < 0.01);
+        assert!((toxin_small_field_radius(AnthraxResidualTier::Beta) - 7.5).abs() < 0.01);
+        assert!((toxin_small_field_radius(AnthraxResidualTier::Gamma) - 7.5).abs() < 0.01);
+        assert_eq!(TOXIN_OCL_POISON_FIELD_MEDIUM, "OCL_PoisonFieldMedium");
+        assert_eq!(
+            TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM,
+            "OCL_PoisonFieldUpgradedMedium"
+        );
+        assert_eq!(
+            TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM,
+            "OCL_PoisonFieldGammaMedium"
+        );
+        assert_eq!(
+            toxin_spray_ocl_name(AnthraxResidualTier::None),
+            TOXIN_OCL_POISON_FIELD_MEDIUM
+        );
+        assert_eq!(
+            toxin_spray_ocl_name(AnthraxResidualTier::Beta),
+            TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM
+        );
+        assert_eq!(
+            toxin_spray_ocl_name(AnthraxResidualTier::Gamma),
+            TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM
+        );
+    }
+
+    #[test]
+    fn toxin_spray_weapon_constant_matrix() {
+        assert!((TOXIN_SPRAY_DAMAGE - 2.0).abs() < 0.01);
+        assert!((TOXIN_SPRAY_DAMAGE_UPGRADED - 2.5).abs() < 0.01);
+        assert!((TOXIN_SPRAY_RADIUS - 75.0).abs() < 0.01);
+        assert!((TOXIN_SPRAY_RANGE - 15.0).abs() < 0.01);
+        assert_eq!(TOXIN_SPRAY_DELAY_MS, 200);
+        assert_eq!(TOXIN_SPRAY_DELAY_FRAMES, toxin_ms_to_frames(TOXIN_SPRAY_DELAY_MS));
+        assert_eq!(TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_MS, 300);
+        assert_eq!(
+            TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_FRAMES,
+            toxin_ms_to_frames(TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_MS)
+        );
+        assert_eq!(TOXIN_SPRAY_MIN_SHOTS_TO_CREATE_OCL, 4);
+        assert!(toxin_spray_ready_for_ocl(4));
+        assert!(!toxin_spray_ready_for_ocl(3));
+        assert_eq!(TOXIN_SPRAY_OCL_LIFETIME_PER_SECOND_MS, 10_000);
+        assert_eq!(TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_MS, 180_000);
+        assert_eq!(
+            TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_FRAMES,
+            toxin_ms_to_frames(TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_MS)
+        );
+        assert!(
+            (toxin_spray_damage_with_salvage(
+                ToxinTractorSalvageTier::Two,
+                AnthraxResidualTier::None,
+            ) - 3.0)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (toxin_spray_damage_with_salvage(
+                ToxinTractorSalvageTier::Two,
+                AnthraxResidualTier::Beta,
+            ) - 4.0)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (toxin_spray_damage_with_salvage(
+                ToxinTractorSalvageTier::Two,
+                AnthraxResidualTier::Gamma,
+            ) - 4.5)
+                .abs()
+                < 0.01
+        );
+        assert!((TOXIN_SPRAY_ACCEPTABLE_AIM_DELTA_DEG - 180.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn toxin_stream_cleanup_and_death_constant_matrix() {
+        assert!(
+            (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxResidualTier::Beta) - 12.5)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxResidualTier::Beta) - 15.0)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Beta) - 20.0)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (toxin_stream_damage(ToxinTractorSalvageTier::Base, AnthraxResidualTier::Gamma) - 20.5)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (toxin_stream_damage(ToxinTractorSalvageTier::One, AnthraxResidualTier::Gamma) - 24.5)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (toxin_stream_damage(ToxinTractorSalvageTier::Two, AnthraxResidualTier::Gamma) - 28.5)
+                .abs()
+                < 0.01
+        );
+        assert_eq!(toxin_death_type_name(AnthraxResidualTier::None), "POISONED");
+        assert_eq!(toxin_death_type_name(AnthraxResidualTier::Beta), "POISONED_BETA");
+        assert_eq!(toxin_death_type_name(AnthraxResidualTier::Gamma), "POISONED_GAMMA");
+        assert_eq!(toxin_death_weapon_name(AnthraxResidualTier::None), TOXIN_SHELL_WEAPON);
+        assert_eq!(
+            toxin_death_weapon_name(AnthraxResidualTier::Beta),
+            TOXIN_SHELL_WEAPON_UPGRADED
+        );
+        assert_eq!(
+            toxin_death_weapon_name(AnthraxResidualTier::Gamma),
+            TOXIN_SHELL_WEAPON_GAMMA
+        );
+        assert_eq!(
+            toxin_death_ocl_name(AnthraxResidualTier::Gamma),
+            TOXIN_OCL_POISON_FIELD_GAMMA_SMALL
+        );
+        assert_eq!(toxin_field_ambient_audio(AnthraxResidualTier::Beta), TOXIN_ANTHRAX_POOL_AUDIO);
+        assert_eq!(toxin_field_ambient_audio(AnthraxResidualTier::None), TOXIN_POISON_AUDIO);
+        assert_eq!(TOXIN_STREAM_CLIP_SIZE, 30);
+        assert_eq!(TOXIN_STREAM_DELAY_MS, 40);
+        assert_eq!(TOXIN_STREAM_DELAY_FRAMES, toxin_ms_to_frames(TOXIN_STREAM_DELAY_MS));
+        assert_eq!(
+            TOXIN_STREAM_CLIP_RELOAD_FRAMES,
+            toxin_ms_to_frames(TOXIN_STREAM_CLIP_RELOAD_MS)
+        );
+        assert!((TOXIN_STREAM_WEAPON_SPEED - 600.0).abs() < 0.01);
+        assert!(TOXIN_STREAM_ALLOW_ATTACK_GARRISONED);
+        assert!((TOXIN_STREAM_MIN_RANGE_UPGRADED - 10.0).abs() < 0.01);
+        assert_eq!(TOXIN_FIELD_KINDOF_CLEANUP_HAZARD, "CLEANUP_HAZARD");
+        assert_eq!(TOXIN_FIELD_ARMOR, "HazardousMaterialArmor");
+        assert_eq!(TOXIN_FIELD_CORE_WEAPON, "HazardFieldCoreWeapon");
+        assert!(is_toxin_cleanup_hazard_name("PoisonFieldMedium"));
+        assert!(is_toxin_cleanup_hazard_name("PoisonFieldUpgradedSmall"));
+        assert!(is_toxin_cleanup_hazard_name("Chem_PoisonFieldGammaMedium"));
+        assert!(!is_toxin_cleanup_hazard_name("GLAVehicleToxinTruck"));
+        assert!(!is_toxin_cleanup_hazard_name("USA_Ranger"));
+        assert!(toxin_field_clearable_by_cleanup((0.0, 0.0), (0.0, 0.0), 50.0));
+        assert!(!toxin_field_clearable_by_cleanup((100.0, 0.0), (0.0, 0.0), 50.0));
+        assert_eq!(TOXIN_STREAM_PROJECTILE, "ToxinTruckStreamProjectile");
+        assert_eq!(
+            TOXIN_STREAM_PROJECTILE_UPGRADED,
+            "ToxinTruckStreamProjectileUpgraded"
+        );
+        assert_eq!(TOXIN_STREAM_PROJECTILE_GAMMA, "GC_Chem_ToxinStreamProjectile");
+        assert_eq!(TOXIN_STREAM_NAME, "ToxinStream");
+        assert!((TOXIN_STREAM_MISSILE_INITIAL_VELOCITY - 120.0).abs() < 0.01);
+        assert_eq!(TOXIN_STREAM_MISSILE_FUEL_MS, 500);
+        assert_eq!(
+            TOXIN_STREAM_MISSILE_FUEL_FRAMES,
+            toxin_ms_to_frames(TOXIN_STREAM_MISSILE_FUEL_MS)
+        );
+        assert!((TOXIN_STREAM_MISSILE_TURN_DISTANCE - 2.0).abs() < 0.01);
+        assert!(!TOXIN_STREAM_MISSILE_SEEK);
     }
 
     #[test]

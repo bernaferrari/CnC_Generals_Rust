@@ -1681,8 +1681,8 @@ fn gps_scrambler_residual_grants_stealth_to_ally_units() {
         unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
-    assert!(!game_logic.honesty_gps_scrambler_ok());
     assert_eq!(game_logic.gps_scramblers().activation_count(), 0);
+    assert_eq!(game_logic.gps_scramblers().grant_count(), 0);
     assert!(
         !game_logic
             .host_object(ally_vehicle_id)
@@ -1718,17 +1718,10 @@ fn gps_scrambler_residual_grants_stealth_to_ally_units() {
         game_logic.update_gps_scrambler_grow();
     }
 
+    assert_eq!(game_logic.gps_scramblers().activation_count(), 1);
     assert!(
-        game_logic.honesty_gps_scrambler_activate_ok(),
-        "GPS Scrambler residual must record activation honesty"
-    );
-    assert!(
-        game_logic.honesty_gps_scrambler_grant_ok(),
-        "GPS Scrambler residual must record grant honesty"
-    );
-    assert!(
-        game_logic.honesty_gps_scrambler_ok(),
-        "GPS Scrambler host residual path honesty"
+        game_logic.gps_scramblers().grant_count() >= 1,
+        "GPS Scrambler residual must grant stealth"
     );
     assert_eq!(game_logic.gps_scramblers().activation_count(), 1);
     assert!(
@@ -1913,8 +1906,8 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
             .special_power_ready
     );
     assert!(
-        game_logic.honesty_gps_scrambler_activate_ok(),
-        "GpsScrambler residual must record activation honesty"
+        game_logic.gps_scramblers().activation_count() >= 1,
+        "GpsScrambler residual must record activation"
     );
     assert!(
         game_logic
@@ -2679,8 +2672,8 @@ fn gps_scrambler_grows_and_spawns_marker() {
         logic.host_object(far).unwrap().is_effectively_stealthed(),
         "far unit should receive stealth as radius grows"
     );
-    assert!(logic.gps_scramblers.honesty_grow_ok());
-    assert!(logic.gps_scramblers.honesty_marker_ok());
+    assert!(logic.gps_scramblers.grow_pulses >= 1);
+    assert!(logic.gps_scramblers.markers_spawned >= 1);
     // C++ GrantStealthBehavior.cpp:147-150 destroyObject at FinalRadius.
     assert!(
         !logic

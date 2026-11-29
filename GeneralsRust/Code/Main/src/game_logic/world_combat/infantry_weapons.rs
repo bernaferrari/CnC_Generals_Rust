@@ -2459,14 +2459,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub fn honesty_nuke_cannon_shell_projectile_ok(&self) -> bool {
-        self.nuke_cannon_shells_spawned > 0
-    }
-
-    /// Residual honesty: NukeCannon ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_nuke_cannon_scatter_ok(&self) -> bool {
-        self.nuke_cannon_scatter_applied > 0 || self.nuke_cannon_scatter_misses > 0
-    }
 }
 
 #[cfg(test)]

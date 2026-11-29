@@ -1263,10 +1263,8 @@ fn disguise_transition_halfpoint_commits_appearance() {
     assert!(t.status.disguised, "halfpoint commits DISGUISED");
     assert_eq!(t.disguise_as_template.as_deref(), Some("TestTank"));
     assert!(
-        game_logic
-            .bomb_truck_disguise()
-            .honesty_transition_halfpoint_ok(),
-        "halfpoint honesty"
+        game_logic.bomb_truck_disguise().transition_halfpoints >= 1,
+        "halfpoint counter must advance"
     );
 }
 
@@ -1338,8 +1336,8 @@ fn disguise_copies_already_disguised_template() {
     );
     assert_eq!(b.disguise_as_team, Some(Team::USA));
     assert!(
-        game_logic.bomb_truck_disguise().honesty_disguise_copy_ok(),
-        "disguise-copy residual honesty"
+        game_logic.bomb_truck_disguise().disguise_copies >= 1,
+        "disguise-copy residual counter must advance"
     );
 }
 
