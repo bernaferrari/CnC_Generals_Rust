@@ -2411,14 +2411,17 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     assert!(
         game_logic
             .host_deliver_payloads()
-            .honesty_inbound_ok(HostDeliverPayloadKind::SupplyDropZoneCrate),
+            .pending_of_kind(HostDeliverPayloadKind::SupplyDropZoneCrate)
+            .len()
+            == 1,
         "DeliverPayload cargo mission must be inbound"
     );
     // CreateAtEdge residual: edge spawn at PreferredHeight on queue.
     assert!(
         game_logic
             .host_deliver_payloads()
-            .honesty_create_at_edge_ok(),
+            .create_at_edge_spawns
+            >= 1,
         "CreateAtEdge cargo plane residual must spawn on queue"
     );
     let flight0 = game_logic
@@ -2512,14 +2515,19 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
         "supply drop zone residual honesty"
     );
     assert!(game_logic.honesty_supply_drop_zone_drop_ok());
-    assert!(
-        game_logic.honesty_supply_drop_cargo_deliver_payload_ok(),
-        "DeliverPayload cargo host path honesty"
+    assert_eq!(
+        game_logic.host_deliver_payloads().payload_spawned_total,
+        SUPPLY_DROP_PAYLOAD_COUNT,
+        "DeliverPayload cargo path must spawn the full stagger"
     );
-    assert!(game_logic.honesty_deliver_payload_cargo_ok());
+    assert_eq!(
+        game_logic.host_deliver_payloads().cash_credited_total,
+        SUPPLY_DROP_ZONE_DROP_CASH,
+        "DeliverPayload cargo path must credit the crate cash"
+    );
     assert!(
-        game_logic.honesty_deliver_payload_drop_delay_stagger_ok(),
-        "DropDelay stagger honesty"
+        game_logic.host_deliver_payloads().stagger_items_total >= SUPPLY_DROP_PAYLOAD_COUNT,
+        "DropDelay must stagger the crate items"
     );
     assert_eq!(game_logic.supply_drop_zone_residual_drops(), 1);
     assert_eq!(
@@ -2586,16 +2594,18 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
         }
     }
     assert!(
-        game_logic.honesty_crate_parachute_fall_physics_ok(),
-        "AmericaCrateParachute open+land residual honesty"
+        game_logic.host_deliver_payloads().crate_parachute_opens >= 1
+            && game_logic.host_deliver_payloads().crate_parachute_lands >= 1,
+        "AmericaCrateParachute must open and land"
     );
     assert!(
-        game_logic.honesty_crate_parachute_bone_attach_ok(),
-        "AmericaCrateParachute PARA_COG bone attach residual honesty"
+        game_logic.host_deliver_payloads().crate_bone_attach_builds >= 1,
+        "AmericaCrateParachute must build the PARA_COG bone attach residual"
     );
     assert!(
-        game_logic.honesty_create_at_edge_flight_ok(),
-        "CreateAtEdge + DeliveryDistance flight residual honesty"
+        game_logic.host_deliver_payloads().create_at_edge_spawns >= 1
+            && game_logic.host_deliver_payloads().delivery_band_entries >= 1,
+        "CreateAtEdge cargo plane must enter the DeliveryDistance band"
     );
     for id in &payload_ids {
         let obj = game_logic.host_object(*id).expect("landed crate");
@@ -2911,9 +2921,9 @@ fn money_crate_above_terrain_and_forbidden_kindof_residual() {
             .unwrap_or(false),
         "crate parachute residual must land"
     );
-    assert!(game_logic.honesty_crate_parachute_fall_physics_ok());
+    assert!(game_logic.host_deliver_payloads().crate_parachute_lands >= 1);
     assert!(
-        game_logic.honesty_crate_parachute_bone_attach_ok(),
+        game_logic.host_deliver_payloads().crate_bone_attach_builds >= 1,
         "AmericaCrateParachute bone attach residual must build while open"
     );
     game_logic.update_money_crate_collides();

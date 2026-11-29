@@ -402,59 +402,6 @@ impl HostVisiblePayloadRack {
         events
     }
 
-    /// Residual honesty: retail A10 constants match INI.
-    pub fn honesty_a10_constants_ok(&self) -> bool {
-        self.drop_bone_base == A10_VISIBLE_DROP_BONE_BASE
-            && self.subobject_base == A10_VISIBLE_SUBOBJECT_BASE
-            && self.num_bones == A10_VISIBLE_NUM_BONES
-            && self.items_per_interval == A10_VISIBLE_ITEMS_DROPPED_PER_INTERVAL
-            && self.payload_template == A10_VISIBLE_PAYLOAD_TEMPLATE
-            && self.weapon_template == A10_VISIBLE_PAYLOAD_WEAPON
-    }
-}
-
-/// SupplyDropZoneCrate geometry / physics residual pack honesty.
-pub fn honesty_supply_drop_crate_geometry_pack_ok() -> bool {
-    (CRATE_RIDER_GEOMETRY_HEIGHT - 12.0).abs() < 0.01
-        && (CRATE_RIDER_GEOMETRY_MAJOR_RADIUS - 12.0).abs() < 0.01
-        && (CRATE_RIDER_GEOMETRY_MINOR_RADIUS - 12.0).abs() < 0.01
-        && CRATE_RIDER_GEOMETRY_IS_SMALL
-        && (CRATE_RIDER_MASS - 75.0).abs() < 0.01
-        && CRATE_RIDER_MONEY_PROVIDED == 250
-        && CRATE_RIDER_TRANSPORT_SLOT_COUNT == 1
-        && !CRATE_RIDER_HAS_ACTIVE_BODY_MAX_HEALTH
-}
-
-/// DropVariance residual constants honesty (supply zero + ClusterMines + CarpetBomb).
-pub fn honesty_drop_variance_constants_ok() -> bool {
-    SUPPLY_DROP_DROP_VARIANCE == (0.0, 0.0, 0.0)
-        && CLUSTER_MINES_DROP_VARIANCE == (20.0, 20.0, 0.0)
-        && CARPET_BOMB_DROP_VARIANCE == (30.0, 40.0, 0.0)
-}
-
-/// VisiblePayload A10 residual constants honesty.
-pub fn honesty_visible_payload_a10_constants_ok() -> bool {
-    A10_VISIBLE_ITEMS_DROPPED_PER_INTERVAL == 2
-        && A10_VISIBLE_DROP_BONE_BASE == "WeaponA"
-        && A10_VISIBLE_SUBOBJECT_BASE == "Missile"
-        && A10_VISIBLE_NUM_BONES == 6
-        && A10_VISIBLE_PAYLOAD_TEMPLATE == "A10ThunderboltMissile"
-        && A10_VISIBLE_PAYLOAD_WEAPON == "A10ThunderboltMissileWeapon"
-}
-/// Combined residual honesty pack (Wave 71): supply-drop OCL + drop variance + A10 visible + crate geometry.
-pub fn honesty_deliver_payload_residual_pack_ok() -> bool {
-    honesty_supply_drop_crate_geometry_pack_ok()
-        && honesty_drop_variance_constants_ok()
-        && honesty_visible_payload_a10_constants_ok()
-        && SUPPLY_DROP_PAYLOAD_COUNT == 6
-        && SUPPLY_DROP_DROP_DELAY_MS == 350
-        && SUPPLY_DROP_DROP_DELAY_FRAMES == drop_delay_frames_from_ms(SUPPLY_DROP_DROP_DELAY_MS)
-        && SUPPLY_DROP_DROP_DELAY_FRAMES == 11
-        && CARGO_PLANE_DOOR_DELAY_MS == 500
-        && CARGO_PLANE_DOOR_DELAY_FRAMES == 15
-        && SUPPLY_DROP_CARGO_TRANSPORT == "AmericaJetCargoPlane"
-        && SUPPLY_DROP_PAYLOAD_TEMPLATE == "SupplyDropZoneCrate"
-        && SUPPLY_DROP_PUT_IN_CONTAINER == "AmericaCrateParachute"
 }
 
 /// C++ TerrainLogic::findClosestEdgePoint residual on host XZ horizontal plane.
@@ -2197,69 +2144,6 @@ impl HostDeliverPayloadRegistry {
         }
     }
 
-    // --- Honesty flags (host residual; do not claim full retail parity) ---
-
-    pub fn honesty_queue_ok(&self, kind: HostDeliverPayloadKind) -> bool {
-        self.missions.values().any(|m| m.kind == kind)
-    }
-
-    pub fn honesty_inbound_ok(&self, kind: HostDeliverPayloadKind) -> bool {
-        !self.pending_of_kind(kind).is_empty()
-    }
-
-    pub fn honesty_complete_ok(&self, kind: HostDeliverPayloadKind) -> bool {
-        !self.completed_of_kind(kind).is_empty()
-    }
-
-    pub fn honesty_payload_spawn_ok(&self, kind: HostDeliverPayloadKind) -> bool {
-        self.completed_of_kind(kind)
-            .iter()
-            .any(|m| !m.spawned_payload_ids.is_empty())
-            || self.missions.values().any(|m| {
-                m.kind == kind
-                    && m.phase == HostDeliverPayloadPhase::Dropping
-                    && !m.spawned_payload_ids.is_empty()
-            })
-    }
-
-    /// DropDelay stagger honesty: more than one item event observed for a mission.
-    pub fn honesty_drop_delay_stagger_ok(&self) -> bool {
-        self.stagger_items_total > 1 || self.missions.values().any(|m| m.items_dropped > 1)
-    }
-
-    pub fn honesty_building_pickup_ok(&self) -> bool {
-        self.cash_credited_total > 0
-            && self
-                .completed_of_kind(HostDeliverPayloadKind::SupplyDropZoneCrate)
-                .iter()
-                .any(|m| m.cash_credited > 0)
-    }
-
-    pub fn honesty_supply_drop_cargo_host_path_ok(&self) -> bool {
-        self.honesty_payload_spawn_ok(HostDeliverPayloadKind::SupplyDropZoneCrate)
-            && (self.honesty_building_pickup_ok()
-                || self
-                    .completed_of_kind(HostDeliverPayloadKind::SupplyDropZoneCrate)
-                    .iter()
-                    .any(|m| m.spawned_payload_ids.len() as u32 >= SUPPLY_DROP_PAYLOAD_COUNT))
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_supply_drop_cargo_host_path_ok()
-            || self.honesty_complete_ok(HostDeliverPayloadKind::AmericaParadrop)
-    }
-
-    pub fn honesty_transport_names_ok(kind: HostDeliverPayloadKind) -> bool {
-        !kind.transport_template().is_empty() && !kind.put_in_container().is_empty()
-    }
-
-    /// Approach geometry residual honesty constants (not full flight path).
-    pub fn honesty_approach_constants_ok(kind: HostDeliverPayloadKind) -> bool {
-        kind.max_attempts() > 0
-            && kind.delivery_distance() >= 0.0
-            && kind.pre_open_distance() >= 0.0
-    }
-
     /// AmericaCrateParachute residual honesty (OpenDist chute open observed).
     pub fn record_crate_parachute_open(&mut self) {
         self.crate_parachute_opens = self.crate_parachute_opens.saturating_add(1);
@@ -2275,127 +2159,6 @@ impl HostDeliverPayloadRegistry {
 
     pub fn record_parachute_directly_step(&mut self) {
         self.parachute_directly_steps = self.parachute_directly_steps.saturating_add(1);
-    }
-
-    /// Residual honesty: ParachuteDirectly armed landingOverride at least once.
-    pub fn honesty_parachute_directly_ok(&self) -> bool {
-        self.parachute_directly_overrides > 0
-    }
-
-    /// Residual honesty: open chute stepped toward DeliverPayload LZ.
-    pub fn honesty_parachute_directly_steer_ok(&self) -> bool {
-        self.parachute_directly_overrides > 0 && self.parachute_directly_steps > 0
-    }
-
-    pub fn honesty_crate_parachute_open_ok(&self) -> bool {
-        self.crate_parachute_opens > 0
-    }
-
-    pub fn honesty_crate_parachute_land_ok(&self) -> bool {
-        self.crate_parachute_lands > 0
-    }
-
-    pub fn honesty_crate_parachute_fall_physics_ok(&self) -> bool {
-        self.honesty_crate_parachute_open_ok() && self.honesty_crate_parachute_land_ok()
-    }
-
-    /// ParachuteDirectly + OpenDist + PreferredHeight residual constants honesty.
-    pub fn honesty_crate_parachute_constants_ok() -> bool {
-        SUPPLY_DROP_PARACHUTE_DIRECTLY
-            && (CRATE_PARACHUTE_OPEN_DIST - 12.5).abs() < 0.01
-            && (CARGO_PLANE_PREFERRED_HEIGHT - 100.0).abs() < 0.01
-            && (CRATE_PARACHUTE_SPEED_LIMIT_Z - 15.0).abs() < 0.01
-    }
-
-    pub fn honesty_create_at_edge_ok(&self) -> bool {
-        self.create_at_edge_spawns > 0
-            && self.cargo_flights.values().any(|f| {
-                f.edge_spawn_pos.y >= CARGO_PLANE_PREFERRED_HEIGHT - 0.01
-                    && f.transport_template == SUPPLY_DROP_CARGO_TRANSPORT
-                    && f.model_name == CARGO_PLANE_MODEL_NAME
-            })
-    }
-
-    pub fn honesty_delivery_band_ok(&self) -> bool {
-        self.delivery_band_entries > 0
-            || self.cargo_flights.values().any(|f| {
-                matches!(
-                    f.phase,
-                    HostCargoPlaneFlightPhase::InDeliveryBand
-                        | HostCargoPlaneFlightPhase::DoorOpening
-                        | HostCargoPlaneFlightPhase::Delivering
-                        | HostCargoPlaneFlightPhase::Departing
-                        | HostCargoPlaneFlightPhase::Complete
-                )
-            })
-    }
-
-    pub fn honesty_cargo_door_ok(&self) -> bool {
-        self.door_open_events > 0
-            || self
-                .cargo_flights
-                .values()
-                .any(|f| f.door_open || f.door_condition == CARGO_PLANE_DOOR_OPENING_CONDITION)
-    }
-
-    pub fn honesty_create_at_edge_flight_ok(&self) -> bool {
-        self.honesty_create_at_edge_ok()
-            && (self.honesty_delivery_band_ok() || self.honesty_cargo_door_ok())
-            && SUPPLY_DROP_START_AT_PREFERRED_HEIGHT
-            && SUPPLY_DROP_START_AT_MAX_SPEED
-            && (B52_LOCOMOTOR_SPEED - 125.0).abs() < 0.01
-    }
-
-    pub fn honesty_crate_bone_attach_ok(&self) -> bool {
-        self.crate_bone_attach_builds > 0
-    }
-
-    pub fn honesty_crate_bone_constants_ok() -> bool {
-        CRATE_PARA_BONE_COG == "PARA_COG"
-            && CRATE_PARA_BONE_ATTCH == "PARA_ATTCH"
-            && (CRATE_PARA_GEOMETRY_HEIGHT - 10.0).abs() < 0.01
-            && (CRATE_RIDER_GEOMETRY_HEIGHT - 12.0).abs() < 0.01
-            && (CRATE_PARA_PITCH_RATE_MAX_DEG - 60.0).abs() < 0.01
-    }
-
-    /// calcMinTurnRadius residual honesty (B52 maxSpeed / maxTurnRate).
-    pub fn honesty_calc_min_turn_radius_ok() -> bool {
-        let r = b52_min_turn_radius_residual();
-        // 125/sec @ 25°/sec → radius ≈ 5 * (180/π) ≈ 286.479
-        (r - 5.0 * (180.0 / std::f32::consts::PI)).abs() < 0.5
-            && (CONSIDER_NEW_APPROACH_DIST_FUDGE - 2.2).abs() < 0.001
-            && SUPPLY_DROP_MAX_ATTEMPTS == 4
-    }
-
-    pub fn honesty_reapproach_ok(&self) -> bool {
-        self.reapproach_events > 0 || self.cargo_flights.values().any(|f| f.reapproach_count > 0)
-    }
-
-    pub fn honesty_off_map_recover_ok(&self) -> bool {
-        self.off_map_recover_events > 0
-            || self.cargo_flights.values().any(|f| {
-                f.hidden
-                    || f.phase == HostCargoPlaneFlightPhase::RecoveringFromOffMap
-                    || f.recover_frames_left > 0
-            })
-    }
-
-    pub fn honesty_head_off_map_ok(&self) -> bool {
-        self.head_off_map_events > 0
-            || self.cargo_flights.values().any(|f| {
-                matches!(
-                    f.phase,
-                    HostCargoPlaneFlightPhase::Departing | HostCargoPlaneFlightPhase::Complete
-                ) && !f.accepting_commands
-            })
-    }
-
-    /// Combined re-approach + off-map residual honesty.
-    pub fn honesty_pathfinder_reapproach_off_map_ok(&self) -> bool {
-        Self::honesty_calc_min_turn_radius_ok()
-            && (self.honesty_reapproach_ok()
-                || self.honesty_off_map_recover_ok()
-                || self.honesty_head_off_map_ok())
     }
 
     /// Apply DropVariance residual to a drop position and record honesty.
@@ -2429,27 +2192,6 @@ impl HostDeliverPayloadRegistry {
         events
     }
 
-    /// DropVariance residual path honesty (constants + at least one apply).
-    pub fn honesty_drop_variance_ok(&self) -> bool {
-        honesty_drop_variance_constants_ok() && self.drop_variance_applies > 0
-    }
-
-    /// VisiblePayload residual path honesty (A10 constants + rack drops).
-    pub fn honesty_visible_payload_ok(&self) -> bool {
-        honesty_visible_payload_a10_constants_ok() && self.visible_payload_drops > 0
-    }
-
-    /// SupplyDropZoneCrate geometry pack residual honesty.
-    pub fn honesty_crate_geometry_pack_ok() -> bool {
-        honesty_supply_drop_crate_geometry_pack_ok()
-    }
-
-    /// Wave 47 residual cluster honesty (DropVariance + VisiblePayload + geometry pack).
-    pub fn honesty_wave47_deliver_payload_residual_ok(&self) -> bool {
-        self.honesty_drop_variance_ok()
-            && self.honesty_visible_payload_ok()
-            && Self::honesty_crate_geometry_pack_ok()
-    }
 }
 
 /// DropDelay / DoorDelay ms → logic frames residual (30 FPS).
@@ -2540,13 +2282,12 @@ mod tests {
         assert!((CRATE_PARACHUTE_SPEED_LIMIT_Z - 15.0).abs() < 0.01);
         assert!(SUPPLY_DROP_PARACHUTE_DIRECTLY);
         assert!((cargo_crate_drop_height(SUPPLY_DROP_DROP_OFFSET_Y) - 95.0).abs() < 0.01);
-        assert!(HostDeliverPayloadRegistry::honesty_transport_names_ok(
-            HostDeliverPayloadKind::SupplyDropZoneCrate
-        ));
-        assert!(HostDeliverPayloadRegistry::honesty_approach_constants_ok(
-            HostDeliverPayloadKind::SupplyDropZoneCrate
-        ));
-        assert!(HostDeliverPayloadRegistry::honesty_crate_parachute_constants_ok());
+        let supply_kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
+        assert_eq!(supply_kind.transport_template(), SUPPLY_DROP_CARGO_TRANSPORT);
+        assert_eq!(supply_kind.put_in_container(), SUPPLY_DROP_PUT_IN_CONTAINER);
+        assert_eq!(supply_kind.max_attempts(), SUPPLY_DROP_MAX_ATTEMPTS);
+        assert!((supply_kind.delivery_distance() - SUPPLY_DROP_DELIVERY_DISTANCE).abs() < 0.01);
+        assert!((supply_kind.pre_open_distance() - SUPPLY_DROP_PRE_OPEN_DISTANCE).abs() < 0.01);
         assert!(
             (residual_allowed_delivery_distance(HostDeliverPayloadKind::SupplyDropZoneCrate)
                 - 410.0)
@@ -2600,8 +2341,8 @@ mod tests {
             0,
             SUPPLY_DROP_PAYLOAD_TEMPLATE,
         );
-        assert!(reg.honesty_inbound_ok(HostDeliverPayloadKind::SupplyDropZoneCrate));
-        assert!(!reg.honesty_complete_ok(HostDeliverPayloadKind::SupplyDropZoneCrate));
+        assert_eq!(reg.pending_of_kind(HostDeliverPayloadKind::SupplyDropZoneCrate).len(), 1);
+        assert!(reg.completed_of_kind(HostDeliverPayloadKind::SupplyDropZoneCrate).is_empty());
         assert_eq!(reg.flights_queued(), 1);
 
         let mission = reg.get(id).expect("mission");
@@ -2649,19 +2390,16 @@ mod tests {
             HostDeliverPayloadPhase::Completed
         );
         assert_eq!(reg.get(id).unwrap().spawned_payload_ids.len(), 6);
-        assert!(reg.honesty_drop_delay_stagger_ok());
-        assert!(reg.honesty_payload_spawn_ok(HostDeliverPayloadKind::SupplyDropZoneCrate));
+        assert!(reg.stagger_items_total > 1);
 
         reg.record_cash_credited(id, 1500);
-        assert!(reg.honesty_building_pickup_ok());
-        assert!(reg.honesty_supply_drop_cargo_host_path_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.get(id).unwrap().cash_credited, 1500);
         assert_eq!(reg.payload_spawned_total(), 6);
         assert_eq!(reg.cash_credited_total(), 1500);
     }
 
     #[test]
-    fn paradrop_cargo_honesty_no_host_spawn() {
+    fn paradrop_cargo_completes_without_host_spawn() {
         let mut reg = HostDeliverPayloadRegistry::new();
         let id = reg.queue(
             HostDeliverPayloadKind::AmericaParadrop,
@@ -2676,9 +2414,8 @@ mod tests {
         assert_eq!(plans.len(), 1);
         assert!(plans[0].spawn_positions.is_empty());
         reg.record_drop_complete(id, Vec::new(), 0);
-        assert!(reg.honesty_complete_ok(HostDeliverPayloadKind::AmericaParadrop));
-        assert!(!reg.honesty_payload_spawn_ok(HostDeliverPayloadKind::AmericaParadrop));
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.completed_of_kind(HostDeliverPayloadKind::AmericaParadrop).len(), 1);
+        assert!(reg.get(id).unwrap().spawned_payload_ids.is_empty());
         assert_eq!(
             reg.get(id).unwrap().pre_open_distance,
             PARADROP_PRE_OPEN_DISTANCE
@@ -2784,7 +2521,7 @@ mod tests {
             0,
             SUPPLY_DROP_PAYLOAD_TEMPLATE,
         );
-        assert!(reg.honesty_create_at_edge_ok());
+        assert!(reg.create_at_edge_spawns > 0);
         let flight = reg.cargo_flight(id).expect("flight residual");
         assert_eq!(flight.phase, HostCargoPlaneFlightPhase::EdgeSpawn);
         assert!((flight.current_pos.y - CARGO_PLANE_PREFERRED_HEIGHT).abs() < 0.01);
@@ -2818,11 +2555,9 @@ mod tests {
             "must enter DeliveryDistance band residual, phase={:?}",
             flight.phase
         );
-        assert!(reg.honesty_delivery_band_ok());
+        assert!(reg.delivery_band_entries > 0);
         assert!(flight.door_open || reg.door_open_events > 0);
         assert!(flight.door_condition == CARGO_PLANE_DOOR_OPENING_CONDITION || flight.door_open);
-        assert!(reg.honesty_cargo_door_ok());
-        assert!(reg.honesty_create_at_edge_flight_ok());
         for i in 0..6 {
             reg.record_item_spawned(id, Some(ObjectId(100 + i)));
         }
@@ -2840,7 +2575,6 @@ mod tests {
 
     #[test]
     fn crate_parachute_bone_attach_residual() {
-        assert!(HostDeliverPayloadRegistry::honesty_crate_bone_constants_ok());
         let bones = crate_parachute_host_bone_offsets();
         assert_eq!(CRATE_PARA_BONE_COG, "PARA_COG");
         assert_eq!(CRATE_PARA_BONE_ATTCH, "PARA_ATTCH");
@@ -2866,12 +2600,11 @@ mod tests {
             sway_mag > 0.001,
             "open chute must apply non-zero sway residual"
         );
-        assert!(reg.honesty_crate_bone_attach_ok());
+        assert!(reg.crate_bone_attach_builds > 0);
     }
 
     #[test]
     fn calc_min_turn_radius_b52_residual() {
-        assert!(HostDeliverPayloadRegistry::honesty_calc_min_turn_radius_ok());
         let speed = b52_max_speed_per_frame();
         let turn = b52_max_turn_rate_rad_per_frame();
         let radius = calc_min_turn_radius_residual(speed, turn);
@@ -3007,9 +2740,7 @@ mod tests {
         // Record one item so mission is mid-stagger incomplete.
         reg.record_item_spawned(id, Some(ObjectId(99)));
         reg.tick_cargo_flights();
-        assert!(reg.reapproach_events > 0 || reg.honesty_reapproach_ok());
-        assert!(HostDeliverPayloadRegistry::honesty_calc_min_turn_radius_ok());
-        assert!(reg.honesty_pathfinder_reapproach_off_map_ok());
+        assert!(reg.reapproach_events > 0);
     }
 
     #[test]
@@ -3034,7 +2765,9 @@ mod tests {
 
     #[test]
     fn drop_variance_residual_honesty() {
-        assert!(honesty_drop_variance_constants_ok());
+        assert_eq!(SUPPLY_DROP_DROP_VARIANCE, (0.0, 0.0, 0.0));
+        assert_eq!(CLUSTER_MINES_DROP_VARIANCE, (20.0, 20.0, 0.0));
+        assert_eq!(CARPET_BOMB_DROP_VARIANCE, (30.0, 40.0, 0.0));
         // Supply drop OCL: zero variance is identity regardless of samples.
         let base = Vec3::new(100.0, 50.0, 200.0);
         let zeroed = apply_drop_variance_residual(base, SUPPLY_DROP_DROP_VARIANCE, 1.0, -1.0, 0.5);
@@ -3065,7 +2798,7 @@ mod tests {
         assert!((clamped.y - (-20.0)).abs() < 0.001);
 
         let mut reg = HostDeliverPayloadRegistry::new();
-        assert!(!reg.honesty_drop_variance_ok());
+        assert_eq!(reg.drop_variance_applies, 0);
         let applied = reg.apply_drop_variance(
             Vec3::new(0.0, 0.0, 0.0),
             SUPPLY_DROP_DROP_VARIANCE,
@@ -3076,12 +2809,17 @@ mod tests {
         assert_eq!(applied, Vec3::ZERO);
         assert_eq!(reg.drop_variance_applies, 1);
         let _ = reg.apply_drop_variance(Vec3::ZERO, CARPET_BOMB_DROP_VARIANCE, -1.0, 1.0, 0.0);
-        assert!(reg.honesty_drop_variance_ok());
+        assert_eq!(reg.drop_variance_applies, 2);
     }
 
     #[test]
     fn visible_payload_a10_rack_residual_honesty() {
-        assert!(honesty_visible_payload_a10_constants_ok());
+        assert_eq!(A10_VISIBLE_ITEMS_DROPPED_PER_INTERVAL, 2);
+        assert_eq!(A10_VISIBLE_DROP_BONE_BASE, "WeaponA");
+        assert_eq!(A10_VISIBLE_SUBOBJECT_BASE, "Missile");
+        assert_eq!(A10_VISIBLE_NUM_BONES, 6);
+        assert_eq!(A10_VISIBLE_PAYLOAD_TEMPLATE, "A10ThunderboltMissile");
+        assert_eq!(A10_VISIBLE_PAYLOAD_WEAPON, "A10ThunderboltMissileWeapon");
         assert_eq!(
             visible_payload_indexed_name(A10_VISIBLE_DROP_BONE_BASE, 1),
             "WeaponA01"
@@ -3091,13 +2829,16 @@ mod tests {
             "Missile06"
         );
         let mut rack = HostVisiblePayloadRack::a10_thunderbolt();
-        assert!(rack.honesty_a10_constants_ok());
+        assert_eq!(rack.drop_bone_base, A10_VISIBLE_DROP_BONE_BASE);
+        assert_eq!(rack.subobject_base, A10_VISIBLE_SUBOBJECT_BASE);
+        assert_eq!(rack.payload_template, A10_VISIBLE_PAYLOAD_TEMPLATE);
+        assert_eq!(rack.weapon_template, A10_VISIBLE_PAYLOAD_WEAPON);
         assert!(rack.can_drop_more());
         assert_eq!(rack.num_bones, 6);
         assert_eq!(rack.items_per_interval, 2);
 
         let mut reg = HostDeliverPayloadRegistry::new();
-        assert!(!reg.honesty_visible_payload_ok());
+        assert_eq!(reg.visible_payload_drops, 0);
         // Interval 1: slots 1-2.
         let e1 = reg.record_visible_payload_interval(&mut rack);
         assert_eq!(e1.len(), 2);
@@ -3121,13 +2862,11 @@ mod tests {
         assert!(empty.is_empty());
         assert_eq!(reg.visible_payload_drops, 6);
         assert_eq!(reg.visible_payload_intervals, 3);
-        assert!(reg.honesty_visible_payload_ok());
+        assert_eq!(reg.visible_payload_drops, 6);
     }
 
     #[test]
     fn supply_drop_crate_geometry_pack_residual_honesty() {
-        assert!(honesty_supply_drop_crate_geometry_pack_ok());
-        assert!(HostDeliverPayloadRegistry::honesty_crate_geometry_pack_ok());
         assert!((CRATE_RIDER_GEOMETRY_HEIGHT - 12.0).abs() < 0.01);
         assert!((CRATE_RIDER_GEOMETRY_MAJOR_RADIUS - 12.0).abs() < 0.01);
         assert!((CRATE_RIDER_GEOMETRY_MINOR_RADIUS - 12.0).abs() < 0.01);
@@ -3143,32 +2882,4 @@ mod tests {
         assert!((CRATE_RIDER_GEOMETRY_HEIGHT - CRATE_PARA_GEOMETRY_HEIGHT).abs() > 0.01);
     }
 
-    #[test]
-    fn wave47_deliver_payload_residual_cluster_honesty() {
-        let mut reg = HostDeliverPayloadRegistry::new();
-        assert!(!reg.honesty_wave47_deliver_payload_residual_ok());
-        let _ = reg.apply_drop_variance(
-            Vec3::new(1.0, 2.0, 3.0),
-            CLUSTER_MINES_DROP_VARIANCE,
-            0.0,
-            0.0,
-            0.0,
-        );
-        let mut rack = HostVisiblePayloadRack::a10_thunderbolt();
-        let _ = reg.record_visible_payload_interval(&mut rack);
-        assert!(reg.honesty_drop_variance_ok());
-        assert!(reg.honesty_visible_payload_ok());
-        assert!(HostDeliverPayloadRegistry::honesty_crate_geometry_pack_ok());
-        assert!(reg.honesty_wave47_deliver_payload_residual_ok());
-    }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn deliver_payload_residual_pack_honesty_wave71() {
-        assert!(honesty_deliver_payload_residual_pack_ok());
-        assert_eq!(SUPPLY_DROP_PAYLOAD_COUNT, 6);
-        assert_eq!(SUPPLY_DROP_DROP_DELAY_FRAMES, 11);
-        assert!(honesty_drop_variance_constants_ok());
-        assert!(honesty_visible_payload_a10_constants_ok());
-        assert!(honesty_supply_drop_crate_geometry_pack_ok());
-    }
 }

@@ -2144,8 +2144,8 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
         ov
     );
     assert!(
-        logic.host_deliver_payloads.honesty_parachute_directly_ok(),
-        "DeliverPayload ParachuteDirectly honesty"
+        logic.host_deliver_payloads.parachute_directly_overrides >= 1,
+        "DeliverPayload ParachuteDirectly must arm the landing override"
     );
 
     // Open + step toward target residual.

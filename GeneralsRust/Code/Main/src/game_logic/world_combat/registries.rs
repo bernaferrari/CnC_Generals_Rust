@@ -388,23 +388,6 @@ impl GameLogic {
         self.supply_drop_zones.honesty_flight_ok()
     }
 
-    /// Residual DeliverPayload cargo host path honesty (crates spawned + cash).
-    /// Fail-closed: not full AmericaJetCargoPlane Object flight path.
-    pub fn honesty_deliver_payload_cargo_ok(&self) -> bool {
-        self.host_deliver_payloads.honesty_host_path_ok()
-    }
-
-    /// Residual Supply Drop Zone cargo DeliverPayload host path honesty.
-    pub fn honesty_supply_drop_cargo_deliver_payload_ok(&self) -> bool {
-        self.host_deliver_payloads
-            .honesty_supply_drop_cargo_host_path_ok()
-    }
-
-    /// Residual DropDelay per-item stagger honesty (host DeliverPayload).
-    pub fn honesty_deliver_payload_drop_delay_stagger_ok(&self) -> bool {
-        self.host_deliver_payloads.honesty_drop_delay_stagger_ok()
-    }
-
     /// Residual MoneyCrateCollide unit pickup honesty.
     pub fn honesty_money_crate_unit_pickup_ok(&self) -> bool {
         self.host_money_crates.honesty_unit_pickup_ok()
@@ -428,23 +411,6 @@ impl GameLogic {
     /// Residual above-terrain unit pickup reject honesty.
     pub fn honesty_money_crate_above_terrain_reject_ok(&self) -> bool {
         self.host_money_crates.honesty_above_terrain_reject_ok()
-    }
-
-    /// AmericaCrateParachute cargo fall-physics residual honesty.
-    pub fn honesty_crate_parachute_fall_physics_ok(&self) -> bool {
-        self.host_deliver_payloads
-            .honesty_crate_parachute_fall_physics_ok()
-    }
-
-    /// CreateAtEdge AmericaJetCargoPlane flight residual honesty.
-    pub fn honesty_create_at_edge_flight_ok(&self) -> bool {
-        self.host_deliver_payloads
-            .honesty_create_at_edge_flight_ok()
-    }
-
-    /// AmericaCrateParachute bone attach residual honesty.
-    pub fn honesty_crate_parachute_bone_attach_ok(&self) -> bool {
-        self.host_deliver_payloads.honesty_crate_bone_attach_ok()
     }
 
     /// Host MoneyCrateCollide registry (observability / tests).
