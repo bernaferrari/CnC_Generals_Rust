@@ -561,7 +561,7 @@ impl GameLogic {
     /// so upgrade effects that create objects can run their attached callbacks.
     pub(crate) fn host_apply_upgrade_production_completions_with_interpreter(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
     ) {
         self.host_apply_upgrade_production_completions_with_interpreter_with_effects(
@@ -573,7 +573,7 @@ impl GameLogic {
 
     pub(crate) fn host_apply_upgrade_production_completions_with_interpreter_with_effects(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
@@ -586,7 +586,7 @@ impl GameLogic {
 
     fn apply_upgrade_completions_on_owner(
         &mut self,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
     ) {
         self.apply_upgrade_completions_on_owner_with_effects(
@@ -598,7 +598,7 @@ impl GameLogic {
 
     fn apply_upgrade_completions_on_owner_with_effects(
         &mut self,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
@@ -616,7 +616,7 @@ impl GameLogic {
 
     fn complete_upgrade_on_owner_with_effects(
         &mut self,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         team: Team,
         upgrade_name: String,
         producer_id: ObjectId,
@@ -637,7 +637,7 @@ impl GameLogic {
     /// One synchronous transaction. Its observer is also used by lifetime witnesses.
     fn complete_upgrade_on_owner_with_observer(
         &mut self,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         team: Team,
         upgrade_name: String,
         producer_id: ObjectId,
@@ -678,7 +678,7 @@ impl GameLogic {
             // CPP ProductionUpdate.cpp879-925: edge precedes addUpgrade /
             // giveUpgrade, including an already-recorded completion.
             interpreter
-                .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                .map(crate::game_logic::ScriptExecution::interpreter)
                 .or_else(|| self.script_interpreter())
                 .expect("research completion requires its driving interpreter")
                 .events()

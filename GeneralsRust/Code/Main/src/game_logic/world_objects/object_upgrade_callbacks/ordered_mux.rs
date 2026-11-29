@@ -441,7 +441,7 @@ impl GameLogic {
     pub(super) fn execute_authored_ordered_upgrade_modules(
         &mut self,
         pass: AuthoredUpgradePass<'_>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let AuthoredUpgradePass {
@@ -791,7 +791,7 @@ impl GameLogic {
     pub(crate) fn update_authored_upgrade_modules_with_effects(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(pass) = self.prepare_authored_upgrade_pass(object_id, None) else {

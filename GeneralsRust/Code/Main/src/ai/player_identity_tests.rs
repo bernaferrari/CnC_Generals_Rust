@@ -140,7 +140,7 @@ fn evaluate_supply(
 ) -> bool {
     world
         .with_owned_script_engine(|engine, world| {
-            world.evaluate_owned_script_conditions(engine, condition, None)
+            world.evaluate_owned_script_conditions(world.script_execution_for(engine), condition, None)
         })
         .expect("receiving ScriptEngine")
 }

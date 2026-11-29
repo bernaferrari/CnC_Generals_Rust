@@ -52,7 +52,7 @@ impl GameLogic {
         source_index: u32,
         config: &HostSlowDeathIni,
         base: &NativeSlowDeathBase,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(object) = self.objects.get_mut(&id) else {
@@ -104,7 +104,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         phase: SlowDeathEffectPhase,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(object) = self.objects.get(&id) else {
@@ -420,7 +420,7 @@ impl GameLogic {
         id: ObjectId,
         fx: Option<&str>,
         ocl: Option<&str>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let birth = (

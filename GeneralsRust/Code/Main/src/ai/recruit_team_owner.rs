@@ -8,7 +8,7 @@ impl GameLogic {
         player: u32,
         name: &str,
         radius: f32,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let Some(ai) = self.ai_manager.ai_players.get(&player) else {
@@ -163,7 +163,7 @@ impl GameLogic {
         player: u32,
         name: &str,
         radius: f32,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,
     ) -> bool {
         let mut effects = crate::game_logic::ScriptPresentationEffects {

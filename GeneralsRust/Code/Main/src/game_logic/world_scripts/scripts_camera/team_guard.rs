@@ -320,7 +320,7 @@ impl GameLogic {
 
     pub(crate) fn execute_script_team_actions(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         action: &generals_sim::scripting::program::ScriptAction,
         team_id: Option<u32>,
     ) {
@@ -334,7 +334,7 @@ impl GameLogic {
 
     pub(crate) fn execute_script_team_actions_with_effects(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         action: &generals_sim::scripting::program::ScriptAction,
         team_id: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -350,7 +350,7 @@ impl GameLogic {
 
     pub(crate) fn execute_script_team_actions_with_effects_checked(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         action: &generals_sim::scripting::program::ScriptAction,
         team_id: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -360,7 +360,7 @@ impl GameLogic {
             engine,
             ui.reborrow(),
         );
-        driver.with_script_program(engine, |_, frame, program| {
+        driver.with_script_program(|_, frame, program| {
             program.execute_team_actions(action, team_id, frame)
         })
     }
@@ -398,7 +398,7 @@ impl GameLogic {
             action,
             None,
             self.script_context(),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::with_effects(
+            &mut super::script_execution_driver::HostScriptExecutionDriver::with_test_effects(
                 self,
                 engine,
                 Default::default(),

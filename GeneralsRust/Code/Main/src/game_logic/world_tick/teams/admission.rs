@@ -19,7 +19,7 @@ impl GameLogic {
     pub(crate) fn admit_team_for_host_object(
         &mut self,
         id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         activate: bool,
     ) {
         self.admit_team_for_host_object_with_effects(
@@ -33,7 +33,7 @@ impl GameLogic {
     pub(crate) fn admit_team_for_host_object_with_effects(
         &mut self,
         id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         activate: bool,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
@@ -49,7 +49,7 @@ impl GameLogic {
     pub(crate) fn run_team_creation_effects(
         &mut self,
         effects: Vec<String>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.run_team_creation_effects_with_effects(effects, interpreter, &mut Default::default())
     }
@@ -57,7 +57,7 @@ impl GameLogic {
     pub(crate) fn run_team_creation_effects_with_effects(
         &mut self,
         effects: Vec<String>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if effects.is_empty() {
@@ -69,7 +69,7 @@ impl GameLogic {
             }
             Ok(())
         } else {
-            self.with_owned_script_engine(|engine, world| {
+            self.with_script_execution(|engine, world| {
                 for name in effects {
                     world
                         .execute_owned_ai_condition_with_effects_checked(engine, &name, None, ui)?;
@@ -90,7 +90,7 @@ impl GameLogic {
     pub(crate) fn notify_owned_team_of_object_death_with_effects(
         &mut self,
         id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(team_id) = self
@@ -115,13 +115,12 @@ impl GameLogic {
         let Some((name, player_id)) = callback else {
             return Ok(());
         };
-        if let Some(recipient) = interpreter
-            .map(crate::game_logic::ScriptEventRecipient::new)
-            .or(effects.script_events)
-        {
-            return recipient.run_team_script(self, &name, team_id, player_id, effects);
+        if let Some(execution) = interpreter.or(effects.script_events) {
+            return self.run_owned_team_script_with_effects_checked(
+                execution, &name, team_id, player_id, effects,
+            );
         }
-        self.with_owned_script_engine(|engine, world| {
+        self.with_script_execution(|engine, world| {
             world.run_owned_team_script_with_effects_checked(
                 engine, &name, team_id, player_id, effects,
             )
@@ -159,7 +158,7 @@ impl GameLogic {
         destination: &str,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.merge_owned_script_team_with_effects(
             source,
@@ -177,12 +176,12 @@ impl GameLogic {
         destination: &str,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if interpreter.is_none() && self.owned_script_engine.is_some() {
             return self
-                .with_owned_script_engine(|engine, world| {
+                .with_script_execution(|engine, world| {
                     world.merge_owned_script_team_with_effects(
                         source,
                         destination,

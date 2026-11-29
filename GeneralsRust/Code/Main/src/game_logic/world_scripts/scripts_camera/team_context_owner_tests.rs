@@ -160,7 +160,7 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
             &force_select(&team, "OwnedNamedInfantry", true, "SelectScriptUnit"),
             None,
             context,
-            &mut HostScriptExecutionDriver::with_effects(&mut owner, &engine, effects)
+            &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &engine, effects)
                 .with_after_action_observer(&mut observe),
         )
         .unwrap();

@@ -168,7 +168,7 @@ impl AIManager {
             let requires_interpreter = game_logic
                 .team_factory
                 .generic_scripts_require_interpreter_for_controller(id);
-            match game_logic.with_owned_script_engine(|engine, world| {
+            match game_logic.with_script_execution(|engine, world| {
                 world.update_owned_team_generic_scripts_for_player_with_effects(id, engine, ui)
             }) {
                 Some(result) => result?,

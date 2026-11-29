@@ -230,6 +230,10 @@ impl ScriptInterpreter {
         &self.sides
     }
 
+    pub fn find_script_clone_by_name(&self, name: &str) -> Option<Script> {
+        self.sides.find_script(name, false, Script::clone)
+    }
+
     /// Initialize a side's authored scripts using the receiving world's RNG and prototypes.
     pub fn install_script_list(
         &self,

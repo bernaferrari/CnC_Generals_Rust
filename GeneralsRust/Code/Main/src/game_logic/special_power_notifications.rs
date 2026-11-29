@@ -1,34 +1,6 @@
 //! Synchronous ScriptEngine special-power event visits on the receiving owner.
-use super::{GameLogic, ObjectId, ScriptPresentationEffects};
-use gamelogic::scripting::engine::ScriptEngine;
+use super::{GameLogic, ObjectId, ScriptExecution, ScriptPresentationEffects};
 use generals_sim::scripting::events::PlayerEventKind;
-use generals_sim::scripting::interpreter::ScriptInterpreter;
-
-/// The interpreter loan carried through a synchronous world callback.
-/// Team scripts can reenter using the same receiving interpreter.
-#[derive(Clone, Copy)]
-pub(crate) struct ScriptEventRecipient<'a>(&'a ScriptEngine);
-impl<'a> ScriptEventRecipient<'a> {
-    pub(crate) fn new(engine: &'a ScriptEngine) -> Self {
-        Self(engine)
-    }
-    pub(crate) fn interpreter(self) -> &'a ScriptInterpreter {
-        self.0.interpreter()
-    }
-    pub(crate) fn is_game_ending(self) -> bool {
-        self.0.is_game_ending()
-    }
-    pub(crate) fn run_team_script(
-        self,
-        world: &mut GameLogic,
-        name: &str,
-        team_id: u32,
-        player_id: Option<u32>,
-        effects: &mut ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        world.run_owned_team_script_with_effects_checked(self.0, name, team_id, player_id, effects)
-    }
-}
 
 impl GameLogic {
     pub fn notify_script_engine_special_power_event(
@@ -52,7 +24,7 @@ impl GameLogic {
         power: &crate::command_system::SpecialPowerType,
         triggered: bool,
         completed: bool,
-        recipient: Option<ScriptEventRecipient<'_>>,
+        recipient: Option<ScriptExecution<'_>>,
     ) {
         if !triggered && !completed {
             return;
@@ -81,12 +53,12 @@ impl GameLogic {
         source: u32,
         triggered: bool,
         completed: bool,
-        recipient: Option<ScriptEventRecipient<'_>>,
+        recipient: Option<ScriptExecution<'_>>,
     ) {
         // The already-supplied operation loan wins while the World field is out.
         // Ordinary/scriptless calls may use only this World's existing owner.
         let Some(interpreter) = recipient
-            .map(ScriptEventRecipient::interpreter)
+            .map(ScriptExecution::interpreter)
             .or_else(|| self.script_interpreter())
         else {
             return;

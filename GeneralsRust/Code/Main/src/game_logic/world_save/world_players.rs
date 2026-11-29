@@ -1291,7 +1291,7 @@ impl GameLogic {
             // advances to the next definition. The factory is available again
             // for recursive actions and all session owners remain installed.
             if self
-                .with_owned_script_engine(|engine, world| {
+                .with_script_execution(|engine, world| {
                     for script in on_create_scripts {
                         world.execute_owned_ai_condition_with_effects(
                             engine, &script, None, effects,

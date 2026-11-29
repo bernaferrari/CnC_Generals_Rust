@@ -16,16 +16,17 @@ impl<'a> HostScriptExecutionDriver<'a> {
         };
         let interpreter = self
             .interpreter
-            .expect("live priority action retains its interpreter");
-        let info = interpreter.shared_attack_info(set);
+            .expect("live priority action retains its interpreter")
+            .interpreter();
+        let info = interpreter.attack_priorities().get(set).cloned();
         let resolved = info
             .as_ref()
             .map(|info| info.get_name().to_string())
             .filter(|name| !name.is_empty());
         if let Some(name) = resolved.as_deref() {
-            interpreter.set_object_attack_priority_set(id.0, name);
+            interpreter.attack_priorities_mut().assign(id.0, name);
         } else {
-            interpreter.clear_object_attack_priority_set(id.0);
+            interpreter.attack_priorities_mut().remove_assignment(id.0);
         }
         self.world
             .set_unit_attack_priority_set(id, resolved.as_deref());
@@ -144,7 +145,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
             Request::TransferOwnership { player, .. } => {
                 let current = self
                     .interpreter
-                    .and_then(|engine| engine.get_current_player_name());
+                    .and_then(|execution| execution.interpreter().current_player());
                 if let Some(player) = self.script_player_id(player, current.as_deref()) {
                     let birth = self.world.host_object(id).map(|object| {
                         std::sync::Arc::downgrade(&object.visual_draw_identity_token)

@@ -16,7 +16,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         config: &NativeDieCreate,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let outcome = self.execute_receiving_object_ocl_with_births(
@@ -64,7 +64,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: OnDieInput,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.run_authored_die_modules_with_effects(
             id,
@@ -80,7 +80,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: OnDieInput,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // Immutable receiving declarations, operation-local owned loan. There

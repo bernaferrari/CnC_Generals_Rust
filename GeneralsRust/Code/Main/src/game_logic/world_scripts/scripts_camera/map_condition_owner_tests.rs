@@ -78,17 +78,17 @@ fn script_faction_and_start_use_the_receiving_player_slot() {
 
         for condition in [faction, start] {
             assert!(first.evaluate_owned_script_conditions(
-                &engine,
+                first.script_execution_for(&engine),
                 &mut condition.clone(),
                 Some("MapSide")
             ));
             assert!(!peer.evaluate_owned_script_conditions(
-                &engine,
+                peer.script_execution_for(&engine),
                 &mut condition.clone(),
                 Some("MapSide")
             ));
             assert!(!first.evaluate_owned_script_conditions(
-                &engine,
+                first.script_execution_for(&engine),
                 &mut condition.clone(),
                 Some("Display Name")
             ));
@@ -118,8 +118,8 @@ fn script_start_uses_the_authored_map_index_and_its_zero_default() {
                 Parameter::with_int(ParameterType::Int, index),
             )
         };
-        assert!(session.evaluate_owned_script_conditions(&engine, &mut start(1), None));
-        assert!(!session.evaluate_owned_script_conditions(&engine, &mut start(0), None));
+        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(1), None));
+        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(0), None));
 
         side.set_int(key_multiplayer_start_index(), 5);
         session.players.get_mut(&1).unwrap().apply_map_side_dict(
@@ -127,8 +127,8 @@ fn script_start_uses_the_authored_map_index_and_its_zero_default() {
             false,
             &mut Default::default(),
         );
-        assert!(session.evaluate_owned_script_conditions(&engine, &mut start(6), None));
-        assert!(!session.evaluate_owned_script_conditions(&engine, &mut start(1), None));
+        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(6), None));
+        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(1), None));
     })
     .join()
     .unwrap();
@@ -149,18 +149,18 @@ fn script_named_area_ignores_side_and_qualifies_perimeter_from_current_player() 
         };
         let perimeter = named_area("[Skirmish]MyInnerPerimeter");
         assert!(first.evaluate_owned_script_conditions(
-            &engine,
+            first.script_execution_for(&engine),
             &mut perimeter.clone(),
             Some("MapSide")
         ));
         assert!(!peer.evaluate_owned_script_conditions(
-            &engine,
+            peer.script_execution_for(&engine),
             &mut perimeter.clone(),
             Some("MapSide")
         ));
-        assert!(!first.evaluate_owned_script_conditions(&engine, &mut perimeter.clone(), None));
-        assert!(first.evaluate_owned_script_conditions(&engine, &mut named_area("Literal"), None));
-        assert!(!peer.evaluate_owned_script_conditions(&engine, &mut named_area("Literal"), None));
+        assert!(!first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut perimeter.clone(), None));
+        assert!(first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut named_area("Literal"), None));
+        assert!(!peer.evaluate_owned_script_conditions(peer.script_execution_for(&engine), &mut named_area("Literal"), None));
     })
     .join()
     .unwrap();

@@ -151,7 +151,7 @@ fn scripted_music_completion_uses_receiving_device_receipts_and_reset() {
         };
         engine.update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
-            &mut HostScriptExecutionDriver::with_effects(world, &engine, effects),
+            &mut HostScriptExecutionDriver::with_test_effects(world, &engine, effects),
         ).unwrap();
         engine.get_counter("MusicObserved").unwrap().value == 1
     }

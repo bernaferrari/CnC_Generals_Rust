@@ -591,7 +591,7 @@ fn set_script_sound(
                 .unwrap();
             world
                 .execute_script_team_actions_with_effects_checked(
-                    engine,
+                    world.script_execution_for(engine),
                     &action,
                     None,
                     &mut attempt.effects(),

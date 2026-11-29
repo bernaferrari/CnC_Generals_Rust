@@ -81,7 +81,7 @@ impl AIPlayer {
             .filter(|team| {
                 !self.ready_team_has_on_create_orders(
                     team,
-                    AiWorldView::new(game_logic).script_engine(),
+                    AiWorldView::new(game_logic).script_interpreter(),
                 )
             })
             .flat_map(|team| {
@@ -110,7 +110,7 @@ impl AIPlayer {
     fn ready_team_has_on_create_orders(
         &self,
         team: &AITeamQueue,
-        engine: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        engine: Option<&generals_sim::scripting::interpreter::ScriptInterpreter>,
     ) -> bool {
         let on_create = self
             .team_factory
@@ -122,7 +122,7 @@ impl AIPlayer {
                     .map(|proto| proto.get_script_on_create().to_string())
             })
             .unwrap_or_default();
-        Self::classify_on_create_script_with_engine(&on_create, engine) != OnCreateIntent::None
+        Self::classify_on_create_script_with_interpreter(&on_create, engine) != OnCreateIntent::None
     }
 
     /// AIData wealth/poor rate residual: returns speed multiplier (>= rate means faster).

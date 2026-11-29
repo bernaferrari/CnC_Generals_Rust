@@ -239,7 +239,7 @@ impl GameLogic {
     pub(crate) fn kill_player_with_interpreter(
         &mut self,
         player_id: u32,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.kill_player_with_interpreter_with_effects(
             player_id,
@@ -251,7 +251,7 @@ impl GameLogic {
     pub(crate) fn kill_player_with_interpreter_with_effects(
         &mut self,
         player_id: u32,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let player_team = self.players.get(&player_id).map(|p| p.team);

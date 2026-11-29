@@ -70,10 +70,11 @@ pub(crate) fn evaluate_and_execute_scripts_for_test(logic: &mut game_logic::Game
 
 mod host_types;
 pub(crate) mod host_upgrade_rules;
+mod script_execution;
 mod special_power_notifications;
 pub use generals_sim::kind_of::KindOfSet;
 pub use host_types::*;
-pub(crate) use special_power_notifications::ScriptEventRecipient;
+pub(crate) use script_execution::ScriptExecution;
 // Child modules (`use super::*`) historically saw these parent imports.
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;

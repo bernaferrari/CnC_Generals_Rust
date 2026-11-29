@@ -433,7 +433,7 @@ fn structure_player_completion_replaces_only_its_owned_footprint() {
     );
 }
 
-fn attached_completion_engine() -> gamelogic::scripting::engine::ScriptEngine {
+fn attached_completion_scripts() -> generals_sim::scripting::program::ScriptList {
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
@@ -467,9 +467,13 @@ fn attached_completion_engine() -> gamelogic::scripting::engine::ScriptEngine {
     let mut list = ScriptList::new();
     list.append_script(Box::new(outer));
     list.append_script(Box::new(nested));
+    list
+}
+
+fn attached_completion_engine() -> gamelogic::scripting::engine::ScriptEngine {
     let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .set_script_list_for_player(0, Some(Box::new(attached_completion_scripts())))
         .unwrap();
     engine
 }
@@ -600,6 +604,10 @@ fn ordinary_completion_records_canonical_academy_exactly_once() {
 
 #[test]
 fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
+    use crate::game_logic::ScriptExecution;
+    use game_engine::common::name_key_generator::NameKeyNamespace;
+    use generals_sim::scripting::interpreter::ScriptInterpreter;
+
     let (mut world, builder) = construction_world(1000, 7);
     let id = world
         .create_dozer_scaffold(
@@ -615,7 +623,6 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         )
         .unwrap().expect("ObjectId");
     prime_ai_completion(&mut world, id);
-    world.install_owned_script_engine(attached_completion_engine());
     world
         .ai_manager
         .ai_players
@@ -628,15 +635,27 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         health_percent: 75,
         unsellable: true,
     });
-    world
-        .with_owned_script_engine(|engine, world| {
-            assert!(world.owned_script_engine.is_none());
-            world.notify_structure_construction_complete_with_interpreter(id, engine).unwrap();
-            assert_eq!(world.new_script_messages, ["Transmission: attached:done"]);
-            assert_eq!(world.host_object(id).unwrap().health.current, 675.0);
-        })
+    let detached = world.owned_script_engine.take().unwrap();
+    let detached_frame = detached.interpreter().object_count_changed_frame();
+    let runtime = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
+    runtime
+        .install_script_list(
+            0,
+            Some(Box::new(attached_completion_scripts())),
+            |_, _| panic!("attached scripts do not draw during admission"),
+            |_| None,
+        )
         .unwrap();
-    assert!(world.owned_script_engine.is_some());
+    world
+        .notify_structure_construction_complete_with_interpreter(id, ScriptExecution::Receiving(&runtime))
+        .unwrap();
+    assert_eq!(world.new_script_messages, ["Transmission: attached:done"]);
+    assert_eq!(world.host_object(id).unwrap().health.current, 675.0);
+    assert_eq!(runtime.object_count_changed_frame(), world.frame);
+    assert_eq!(detached.interpreter().object_count_changed_frame(), detached_frame);
+    assert!(world.owned_script_engine.is_none());
+
+    world.install_owned_script_engine(detached);
     world.notify_structure_construction_complete(id).unwrap();
     assert_eq!(world.new_script_messages.len(), 1);
 }

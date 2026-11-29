@@ -528,7 +528,7 @@ fn sighting_caches_side_only_after_resolving_the_observer() {
         let mut absent_player = before_observer.clone();
 
         session.named_script_cache.clear();
-        assert!(!session.evaluate_owned_script_conditions(&judge, &mut before_observer, None));
+        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None));
         let side_mask = |script: &Script| {
             script.condition.as_ref().unwrap().first_and.as_ref().unwrap()
                 .get_parameter(2).unwrap().get_int() as u32
@@ -536,17 +536,17 @@ fn sighting_caches_side_only_after_resolving_the_observer() {
         assert_eq!(side_mask(&before_observer), 0, "no observer leaves SIDE untouched");
 
         assert!(session.add_receiving_named_script_object(observer));
-        assert!(!session.evaluate_owned_script_conditions(&judge, &mut absent_player, None));
+        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut absent_player, None));
 
         session.players.get_mut(&2).unwrap().map_side.map_player_name = "Later".into();
-        assert!(!session.evaluate_owned_script_conditions(&judge, &mut absent_player, None),
+        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut absent_player, None),
             "an already-failed SIDE is inert even after its player is admitted");
         assert_eq!(side_mask(&absent_player), 0xffff_0000);
 
-        assert!(session.evaluate_owned_script_conditions(&judge, &mut before_observer, None));
+        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None));
         assert_eq!(side_mask(&before_observer), 1 << 2);
         session.players.get_mut(&2).unwrap().map_side.map_player_name = "Renamed".into();
-        assert!(session.evaluate_owned_script_conditions(&judge, &mut before_observer, None),
+        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None),
             "the cached SIDE still selects the exact player slot");
     });
 }

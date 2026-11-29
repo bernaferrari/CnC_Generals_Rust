@@ -1,5 +1,6 @@
 //! CPP AIPlayer::checkQueuedTeams and buildSpecificAITeam callback phases.
 use super::*;
+#[cfg(test)]
 use gamelogic::scripting::engine::ScriptEngine;
 
 impl GameLogic {
@@ -189,10 +190,10 @@ impl GameLogic {
             state.always_false = true;
             false
         } else {
-            self.with_owned_script_engine(|engine, world| {
+            self.with_script_execution(|engine, world| {
                 let cached = state.script.is_some();
                 if !cached {
-                    state.script = engine.find_script_clone_by_name(&condition);
+                    state.script = engine.interpreter().find_script_clone_by_name(&condition);
                     let allowed = state
                         .script
                         .as_ref()
@@ -490,7 +491,7 @@ impl GameLogic {
         player: u32,
         name: &str,
         priority: bool,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> bool {
         self.build_owned_specific_ai_team_with_effects(
             player,
@@ -506,7 +507,7 @@ impl GameLogic {
         player: u32,
         name: &str,
         priority: bool,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let prepared = (|| {
@@ -642,7 +643,7 @@ impl GameLogic {
             if let Some(engine) = interpreter {
                 self.execute_owned_ai_condition_with_effects(engine, &condition, Some(team_id), ui);
             } else {
-                self.with_owned_script_engine(|engine, world| {
+                self.with_script_execution(|engine, world| {
                     world.execute_owned_ai_condition_with_effects(
                         engine,
                         &condition,
@@ -657,7 +658,7 @@ impl GameLogic {
 
     pub(crate) fn execute_owned_ai_condition(
         &mut self,
-        engine: &ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         name: &str,
         team: Option<u32>,
     ) {
@@ -666,7 +667,7 @@ impl GameLogic {
 
     pub(crate) fn execute_owned_ai_condition_with_effects(
         &mut self,
-        engine: &ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         name: &str,
         team: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -682,12 +683,13 @@ impl GameLogic {
 
     pub(crate) fn execute_owned_ai_condition_with_effects_checked(
         &mut self,
-        engine: &ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         name: &str,
         team: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if let Some(action) = engine
+            .interpreter()
             .find_script_clone_by_name(name)
             .and_then(|script| script.get_action().cloned())
         {
@@ -802,7 +804,7 @@ impl GameLogic {
                     .then(|| (ai.prototype_production_condition(&team.name), team.team_id))
             };
             if let Some((condition, team)) = prepared {
-                self.with_owned_script_engine(|engine, world| {
+                self.with_script_execution(|engine, world| {
                     world.execute_owned_ai_condition_with_effects(engine, &condition, team, ui)
                 });
             }
@@ -1930,7 +1932,7 @@ mod tests {
             .unwrap();
         world.install_owned_script_engine(engine);
         world.with_owned_script_engine(|engine, world| {
-            world.execute_script_team_actions(engine, &build("Leaf"), Some(parent_id));
+            world.execute_script_team_actions(world.script_execution_for(engine), &build("Leaf"), Some(parent_id));
         });
         // CPP createInactiveTeam first passes null, then buildSpecificAITeam
         // passes the admitted Leaf. Neither callback can stop the caller Parent.

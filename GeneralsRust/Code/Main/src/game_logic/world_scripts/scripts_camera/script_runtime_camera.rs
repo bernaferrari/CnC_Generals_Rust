@@ -43,7 +43,7 @@ impl GameLogic {
 
         // C++ GameLogic.cpp:3600 — one TheScriptEngine->UPDATE() per logic frame.
         // The interpreter remains owned and callback-visible throughout the walk.
-        self.with_owned_script_engine(|engine, world| {
+        self.with_script_execution(|engine, world| {
             let mut driver = script_execution_driver::HostScriptExecutionDriver::with_effects(
                 world,
                 engine,

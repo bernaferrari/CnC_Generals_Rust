@@ -554,7 +554,7 @@ impl GameLogic {
         container_id: ObjectId,
         team: Team,
         position: glam::Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // Independent callers retain the existing nonfallible surface until their
@@ -575,7 +575,7 @@ impl GameLogic {
         container_id: ObjectId,
         team: Team,
         position: glam::Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(container) = self.objects.get(&container_id) else {

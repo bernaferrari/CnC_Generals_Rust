@@ -224,7 +224,7 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
                     carrier.unwrap(),
                     0.,
                     true,
-                    Some(engine),
+                    Some(world.script_execution_for(engine)),
                     &mut Default::default(),
                 ).unwrap();
             });

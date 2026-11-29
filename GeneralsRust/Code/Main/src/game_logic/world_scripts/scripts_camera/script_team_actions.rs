@@ -41,7 +41,7 @@ impl GameLogic {
         power_name: &str,
         target: crate::command_system::PowerTarget,
         waypoint_id: Option<u32>,
-        interpreter: &gamelogic::scripting::engine::ScriptEngine,
+        interpreter: crate::game_logic::ScriptExecution<'_>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let Some(power) = self.host_script_special_power_type_for(id, power_name) else {
@@ -242,7 +242,7 @@ impl GameLogic {
         range: f32,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: &gamelogic::scripting::engine::ScriptEngine,
+        interpreter: crate::game_logic::ScriptExecution<'_>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::command_executor::CommandExecutor;
@@ -554,7 +554,7 @@ impl GameLogic {
         request: generals_sim::scripting::world::ScriptObjectCreation<'_>,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut created_identity = None;
@@ -647,7 +647,7 @@ impl GameLogic {
         request: generals_sim::scripting::world::ScriptObjectCreation<'_>,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         let name = name.filter(|name| !name.is_empty());
@@ -740,7 +740,7 @@ impl GameLogic {
         &mut self,
         team_name: &str,
         waypoint_name: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let Some(dest) = self.host_script_waypoint_position(waypoint_name) else {

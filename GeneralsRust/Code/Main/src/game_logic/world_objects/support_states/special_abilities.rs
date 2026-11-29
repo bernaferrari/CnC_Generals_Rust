@@ -790,7 +790,7 @@ impl GameLogic {
         &self,
         object_id: ObjectId,
         kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
-        recipient: Option<crate::game_logic::ScriptEventRecipient<'_>>,
+        recipient: Option<crate::game_logic::ScriptExecution<'_>>,
     ) {
         use crate::command_system::SpecialPowerType;
         use crate::game_logic::host_hero_abilities::LeftoverSaKind;

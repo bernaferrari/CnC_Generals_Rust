@@ -2895,7 +2895,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
         script.condition = Some(Box::new(branch));
         logic
             .with_owned_script_engine(|engine, world| {
-                world.evaluate_owned_script_conditions(engine, &mut script, None)
+                world.evaluate_owned_script_conditions(world.script_execution_for(engine), &mut script, None)
             })
             .unwrap()
     }

@@ -776,9 +776,9 @@ impl AIPlayer {
         if members.is_empty() {
             return;
         }
-        match Self::classify_on_create_script_with_engine(
+        match Self::classify_on_create_script_with_interpreter(
             on_create,
-            game_logic.owned_script_engine.as_ref(),
+            game_logic.script_interpreter(),
         ) {
             OnCreateIntent::Hunt => self.hunt_units(game_logic, members),
             OnCreateIntent::HuntWithCommandButton => {
@@ -792,12 +792,12 @@ impl AIPlayer {
 
     #[cfg(test)]
     pub(super) fn classify_on_create_script(on_create: &str) -> OnCreateIntent {
-        Self::classify_on_create_script_with_engine(on_create, None)
+        Self::classify_on_create_script_with_interpreter(on_create, None)
     }
 
-    pub(super) fn classify_on_create_script_with_engine(
+    pub(super) fn classify_on_create_script_with_interpreter(
         on_create: &str,
-        engine: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        engine: Option<&generals_sim::scripting::interpreter::ScriptInterpreter>,
     ) -> OnCreateIntent {
         if on_create.is_empty() || on_create == "<none>" {
             return OnCreateIntent::None;
@@ -892,7 +892,7 @@ impl AIPlayer {
         on_create: &str,
     ) {
         let button =
-            Self::on_create_command_button_name(on_create, game_logic.owned_script_engine.as_ref());
+            Self::on_create_command_button_name(on_create, game_logic.script_interpreter());
         for &unit_id in units {
             if game_logic.unit_can_team_hunt_with_command_button(unit_id, button.as_deref()) {
                 let _ = game_logic.start_command_button_hunt_named(unit_id, button.as_deref());
@@ -902,7 +902,7 @@ impl AIPlayer {
 
     pub(super) fn on_create_command_button_name(
         on_create: &str,
-        engine: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        engine: Option<&generals_sim::scripting::interpreter::ScriptInterpreter>,
     ) -> Option<String> {
         use generals_sim::scripting::program::ScriptActionType;
         let e = engine?;
@@ -1073,8 +1073,9 @@ impl AIPlayer {
         if cond.is_empty() {
             return;
         }
-        game_logic.with_owned_script_engine(|engine, world| {
+        game_logic.with_script_execution(|engine, world| {
             if let Some(action) = engine
+                .interpreter()
                 .find_script_clone_by_name(&cond)
                 .and_then(|script| script.get_action().cloned())
             {
@@ -2299,8 +2300,9 @@ impl AIPlayer {
             self.activity_count = self.activity_count.saturating_add(1);
 
             if execute_actions && !production_condition.is_empty() {
-                game_logic.with_owned_script_engine(|engine, world| {
+                game_logic.with_script_execution(|engine, world| {
                     if let Some(action) = engine
+                        .interpreter()
                         .find_script_clone_by_name(&production_condition)
                         .and_then(|script| script.get_action().cloned())
                     {

@@ -210,7 +210,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: crate::game_logic::object::OnDieInput,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.mark_object_for_destruction_with_topple_with_effects(
             id,
@@ -226,7 +226,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: crate::game_logic::object::OnDieInput,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.begin_object_death_with_effects(
@@ -367,7 +367,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: Option<crate::game_logic::object::OnDieInput>,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.begin_object_death_with_effects(
             id,
@@ -383,13 +383,13 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: Option<crate::game_logic::object::OnDieInput>,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut receiving_effects = presentation_effects.reborrow();
         if let Some(interpreter) = topple_interpreter {
             receiving_effects.script_events =
-                Some(crate::game_logic::ScriptEventRecipient::new(interpreter));
+                Some(interpreter);
         }
         let presentation_effects = &mut receiving_effects;
 
@@ -474,7 +474,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: Option<crate::game_logic::object::OnDieInput>,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if self
@@ -1305,7 +1305,7 @@ impl GameLogic {
     pub(crate) fn apply_pending_create_object_die_with_interpreter_and_effects(
         &mut self,
         dying_id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let receiving_pending = self.objects.get(&dying_id).is_some_and(|object| {
@@ -1566,7 +1566,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         incoming_source: Option<ObjectId>,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> bool {
         self.try_begin_structure_topple_with_override_with_effects(
             id,
@@ -1580,7 +1580,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         incoming_source: Option<ObjectId>,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         self.try_begin_structure_die_with_override_with_effects(
@@ -1596,7 +1596,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         incoming_source: Option<ObjectId>,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         collapse_only: Option<bool>,
     ) -> bool {
         self.try_begin_structure_die_with_override_with_effects(
@@ -1612,7 +1612,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         incoming_source: Option<ObjectId>,
-        topple_interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         collapse_only: Option<bool>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
@@ -1635,7 +1635,8 @@ impl GameLogic {
             .teardown_object(id)
             .and_then(|object| {
                 topple_interpreter
-                    .or(self.owned_script_engine.as_ref())
+                    .map(crate::game_logic::ScriptExecution::interpreter)
+                    .or_else(|| self.script_interpreter())
                     .and_then(|engine| engine.topple_direction_for_name(&object.name))
             })
             .map(|direction| (direction.x, direction.y));

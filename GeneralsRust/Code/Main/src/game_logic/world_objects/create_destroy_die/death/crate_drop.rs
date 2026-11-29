@@ -10,7 +10,7 @@ impl GameLogic {
         victim_id: ObjectId,
         killer_id: Option<ObjectId>,
         crate_names: &[String],
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(victim) = self.objects.get(&victim_id) else {

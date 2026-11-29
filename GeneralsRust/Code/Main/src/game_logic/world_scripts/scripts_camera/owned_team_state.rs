@@ -1,6 +1,5 @@
 //! CPP ScriptEngine5573 -> Player::updateTeamStates -> Team::updateState.
 use super::*;
-use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::scripting::team_scripts::{TeamStateObservation, TeamStateStep};
 
 impl GameLogic {
@@ -9,7 +8,7 @@ impl GameLogic {
     pub(crate) fn update_owned_team_generic_scripts_for_player_with_effects(
         &mut self,
         player_id: u32,
-        engine: &ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if self.get_player(player_id).is_none() {
@@ -21,7 +20,7 @@ impl GameLogic {
             engine,
             ui.reborrow(),
         );
-        driver.with_script_program(engine, |runtime, frame, program| {
+        driver.with_script_program(|runtime, frame, program| {
             runtime.run_generic_team_scripts(player_id, frame, &team_factory, program)
         })
     }
@@ -30,7 +29,7 @@ impl GameLogic {
     /// after the Team borrow has ended.
     pub(crate) fn run_owned_team_script_with_effects_checked(
         &mut self,
-        engine: &ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         name: &str,
         team_id: u32,
         player_id: Option<u32>,
@@ -45,7 +44,7 @@ impl GameLogic {
             engine,
             ui.reborrow(),
         );
-        driver.with_script_program(engine, |runtime, frame, program| {
+        driver.with_script_program(|runtime, frame, program| {
             runtime.run_team_subroutine(name, Some(team_id), player_name.as_deref(), frame, program)
         })?;
         Ok(())
@@ -105,7 +104,7 @@ impl GameLogic {
 
     pub(crate) fn update_owned_script_team_states_with_effects(
         &mut self,
-        engine: &ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // CPP PlayerList executes numeric slots, each player's prototype list

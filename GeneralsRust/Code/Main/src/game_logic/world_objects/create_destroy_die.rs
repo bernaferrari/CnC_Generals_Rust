@@ -552,7 +552,7 @@ impl GameLogic {
         position: Vec3,
         orientation: f32,
         slot: Option<u8>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         if !self.ensure_spawn_behavior_unit_template(spawn_template) {
@@ -599,7 +599,7 @@ impl GameLogic {
         // enslaving the child, admitting its roster entry, or exiting it.
         self.notify_script_object_count_changed(
             interpreter
-                .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                .map(crate::game_logic::ScriptExecution::interpreter)
                 .or_else(|| ui.script_interpreter()),
         )?;
         if self.host_object(spawned_id).is_some_and(|object| object.is_kind_of(KindOf::Structure)) {
@@ -787,7 +787,7 @@ impl GameLogic {
         template_name: &str,
         team: Team,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -810,7 +810,7 @@ impl GameLogic {
         template_name: &str,
         team: Team,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
@@ -884,7 +884,7 @@ impl GameLogic {
         template_name: &str,
         owner_player_id: u32,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -907,7 +907,7 @@ impl GameLogic {
         template_name: &str,
         owner_player_id: u32,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
@@ -1191,7 +1191,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -1216,7 +1216,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         match owner_player_id {
@@ -1245,7 +1245,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
         self.create_object_for_owner_or_team_with_birth_and_purpose_checked(
@@ -1260,7 +1260,7 @@ impl GameLogic {
         owner_player_id: Option<u32>,
         position: Vec3,
         creation_purpose: FactoryCreationPurpose,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
         let (team, owner_player_id) = match owner_player_id {
@@ -1340,7 +1340,7 @@ impl GameLogic {
         team_name: &str,
         team_identity: u32,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
         let mut birth = None;
@@ -1563,7 +1563,7 @@ impl GameLogic {
         team_id: u32,
         position: Vec3,
         activate: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> Option<ObjectId> {
         self.create_object_on_exact_script_team_with_effects(
             template,
@@ -1585,7 +1585,7 @@ impl GameLogic {
         team_id: u32,
         position: Vec3,
         activate: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -1614,7 +1614,7 @@ impl GameLogic {
         team_id: u32,
         position: Vec3,
         activate: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.create_object_on_exact_team_with_purpose_checked(
@@ -1655,7 +1655,7 @@ impl GameLogic {
         team_name: &str,
         team_id: u32,
         transform: Mat4,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.create_object_on_exact_team_with_purpose_checked(
@@ -1676,7 +1676,7 @@ impl GameLogic {
         position: Vec3,
         initial_team: (&str, u32, bool),
         creation_purpose: FactoryCreationPurpose,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let Some(player) = self.players.get(&controller) else {
@@ -1708,7 +1708,7 @@ impl GameLogic {
         position: Vec3,
         creation_purpose: FactoryCreationPurpose,
         initial_team: Option<(&str, u32, bool)>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> Option<ObjectId> {
         self.create_object_with_initial_team_and_ui(
             template_name,
@@ -1747,7 +1747,7 @@ impl GameLogic {
         position: Vec3,
         creation_purpose: FactoryCreationPurpose,
         initial_team: Option<(&str, u32, bool)>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -1776,7 +1776,7 @@ impl GameLogic {
         position: Vec3,
         creation_purpose: FactoryCreationPurpose,
         initial_team: Option<(&str, u32, bool)>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.create_object_with_initial_team_and_ui_birth_checked(
@@ -1800,7 +1800,7 @@ impl GameLogic {
         position: Vec3,
         creation_purpose: FactoryCreationPurpose,
         initial_team: Option<(&str, u32, bool)>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         birth_out: Option<&mut Option<(ObjectId, (u64, u64))>>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
@@ -1829,7 +1829,7 @@ impl GameLogic {
         position: Vec3,
         creation_purpose: FactoryCreationPurpose,
         initial_team: Option<(&str, u32, bool)>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         birth_out: Option<&mut Option<(ObjectId, (u64, u64))>>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
@@ -2651,7 +2651,7 @@ impl GameLogic {
             {
                 self.notify_script_object_count_changed(
                     interpreter
-                        .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                        .map(crate::game_logic::ScriptExecution::interpreter)
                         .or_else(|| ui.script_interpreter()),
                 )?;
             }
@@ -2781,7 +2781,7 @@ impl GameLogic {
     pub(in super::super) fn apply_grant_upgrade_create_on_create_with_interpreter_and_effects(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if let Err(error) = self
@@ -2798,7 +2798,7 @@ impl GameLogic {
     pub(in super::super) fn apply_grant_upgrade_create_on_create_with_interpreter_and_effects_checked(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(obj) = self.objects.get(&object_id) else {
@@ -2837,7 +2837,7 @@ impl GameLogic {
     pub(crate) fn apply_create_modules_on_build_complete_with_effects(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // Independent callers retain the existing nonfallible surface until their
@@ -2854,7 +2854,7 @@ impl GameLogic {
     pub(crate) fn apply_create_modules_on_build_complete_with_effects_checked(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(object) = self.objects.get(&object_id) else {

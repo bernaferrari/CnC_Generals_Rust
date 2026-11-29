@@ -232,7 +232,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
                 world.owned_script_engine.is_none(),
                 "exercise actual borrowed interpreter"
             );
-            world.execute_script_team_actions(engine, &merge, None);
+            world.execute_script_team_actions(world.script_execution_for(engine), &merge, None);
             assert_eq!(
                 world.session_view.impulse.intensity, 2.0,
                 "callback completes before authored action returns"
@@ -350,7 +350,7 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
     world.host_object_mut(unit).unwrap().team_instance_id = None;
     world
         .with_owned_script_engine(|engine, world| {
-            world.admit_team_for_host_object(unit, Some(engine), true);
+            world.admit_team_for_host_object(unit, Some(world.script_execution_for(engine)), true);
             assert_eq!(world.session_view.impulse.intensity, 2.0);
             let factory = world.team_factory.lock().unwrap();
             let inner = factory.find_team_instances("InnerTeam").remove(0);
@@ -689,7 +689,7 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
                     "MissingSourceDestination",
                     None,
                     None,
-                    Some(engine),
+                    Some(world.script_execution_for(engine)),
                 )
                 .unwrap();
         })

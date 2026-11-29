@@ -221,7 +221,7 @@ fn authored_sound_and_movies_use_only_the_receiving_presentation() {
             bi_directional: false,
         });
         world.world_services.terrain().write().unwrap().load_map_data(map);
-        HostScriptExecutionDriver::with_effects(
+        HostScriptExecutionDriver::with_test_effects(
             world,
             interpreter,
             ScriptPresentationEffects { audio: Some(audio), ..Default::default() },

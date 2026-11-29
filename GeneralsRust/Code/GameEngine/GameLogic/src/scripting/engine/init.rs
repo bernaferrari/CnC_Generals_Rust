@@ -372,7 +372,7 @@ impl ScriptEngine {
 
     /// Find a script by name and return a clone (non-subroutine allowed).
     pub fn find_script_clone_by_name(&self, name: &str) -> Option<Script> {
-        self.runtime.sides().find_script(name, false, Script::clone)
+        self.runtime.find_script_clone_by_name(name)
     }
 
     /// Initial TeamPrototype cache admission uses CPP Script::duplicate.

@@ -72,7 +72,7 @@ pub(crate) struct DamageHitContext<'a> {
     incoming_history: LastDamageSourceObservation,
     previous_history: LastDamageSourceObservation,
     // Borrowed for one synchronous hit; canonical overrides stay in the engine.
-    topple_interpreter: Option<&'a gamelogic::scripting::engine::ScriptEngine>,
+    topple_interpreter: Option<crate::game_logic::ScriptExecution<'a>>,
 }
 
 impl<'a> DamageHitContext<'a> {
@@ -204,14 +204,14 @@ impl<'a> DamageHitContext<'a> {
 
     pub(in crate::game_logic) fn with_topple_interpreter(
         mut self,
-        engine: Option<&'a gamelogic::scripting::engine::ScriptEngine>,
+        engine: Option<crate::game_logic::ScriptExecution<'a>>,
     ) -> Self {
         self.topple_interpreter = engine;
         self
     }
     pub(in crate::game_logic) fn topple_interpreter(
         &self,
-    ) -> Option<&'a gamelogic::scripting::engine::ScriptEngine> {
+    ) -> Option<crate::game_logic::ScriptExecution<'a>> {
         self.topple_interpreter
     }
 

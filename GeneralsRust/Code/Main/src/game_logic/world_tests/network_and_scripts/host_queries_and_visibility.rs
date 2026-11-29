@@ -685,7 +685,7 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
     logic
         .notify_owned_team_of_object_death_with_effects(
             id,
-            Some(&interpreter),
+            Some(logic.script_execution_for(&interpreter)),
             &mut Default::default(),
         )
         .unwrap();

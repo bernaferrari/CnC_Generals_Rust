@@ -209,24 +209,24 @@ fn actual_authored_input_resets_receiving_native_fields_before_next_action_witho
                         pristine_bones: None,
 };
             owner.run_object_script_with_effects(
-                &interpreter(&[
+                owner.script_execution_for(&interpreter(&[
                     ScriptActionType::DisableInput,
                     ScriptActionType::CameraLetterboxBegin,
                     ScriptActionType::EnableInput,
                     ScriptActionType::CameraLetterboxEnd,
                     ScriptActionType::DisableInput,
                     ScriptActionType::CameraLetterboxBegin,
-                ]),
+                ])),
                 "CinematicInput",
                 ObjectId(42),
                 &mut effects,
             );
             assert!(!owner.script_input_enabled());
             owner.run_object_script_with_effects(
-                &interpreter(&[
+                owner.script_execution_for(&interpreter(&[
                     ScriptActionType::EnableInput,
                     ScriptActionType::CameraLetterboxEnd,
-                ]),
+                ])),
                 "CinematicInput",
                 ObjectId(42),
                 &mut effects,
@@ -289,10 +289,10 @@ fn missing_native_input_capability_rejects_without_ambient_handler_or_owner_writ
                 pristine_bones: None,
 };
     owner.run_object_script_with_effects(
-        &interpreter(&[
+        owner.script_execution_for(&interpreter(&[
             ScriptActionType::DisableInput,
             ScriptActionType::CameraLetterboxBegin,
-        ]),
+        ])),
         "CinematicInput",
         ObjectId(42),
         &mut effects,

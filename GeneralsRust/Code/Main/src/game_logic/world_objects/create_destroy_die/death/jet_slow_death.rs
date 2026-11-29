@@ -28,7 +28,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         jet: &NativeJetSlowDeath,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let birth = (
@@ -54,7 +54,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         jet: &NativeJetSlowDeath,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.objects.get_mut(&id).unwrap().jet_slow_death = Some(HostJetSlowDeathData {

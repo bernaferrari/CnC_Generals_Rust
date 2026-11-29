@@ -87,7 +87,7 @@ impl GameLogic {
         generic: &GenericObjectCreationNugget,
         source: OclObjectSource,
         lifetime_frames: u32,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
         created: &mut Vec<(ObjectId, (u64, u64))>,
     ) -> generals_sim::GameLogicResult<()> {

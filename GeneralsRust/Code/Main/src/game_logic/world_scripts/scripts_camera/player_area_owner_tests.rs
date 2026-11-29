@@ -125,7 +125,7 @@ fn polygon_conditions_use_authored_names_and_exact_type_membership() {
         ))));
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
-        assert!(world.evaluate_owned_script_conditions(&engine, &mut script, Some("NamedOwner")));
+        assert!(world.evaluate_owned_script_conditions(world.script_execution_for(&engine), &mut script, Some("NamedOwner")));
     }
 }
 
@@ -156,7 +156,7 @@ fn player_area_assesses_the_enemy_only_after_finding_the_trigger() {
     let evaluate = |owner: &mut GameLogic, script: &mut Script| {
         owner
             .with_owned_script_engine(|engine, world| {
-                world.evaluate_owned_script_conditions(engine, script, Some("NamedOwner"))
+                world.evaluate_owned_script_conditions(world.script_execution_for(engine), script, Some("NamedOwner"))
             })
             .unwrap()
     };
@@ -317,7 +317,7 @@ fn enemy_perimeter_condition_acquires_only_the_receiving_worlds_enemy() {
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
         world.with_owned_script_engine(|engine, world| {
-            world.evaluate_owned_script_conditions(engine, &mut script, Some("NamedOwner"))
+            world.evaluate_owned_script_conditions(world.script_execution_for(engine), &mut script, Some("NamedOwner"))
         }).unwrap()
     }
 
@@ -399,7 +399,7 @@ fn team_state_condition_compares_the_literal_authored_value() {
     ))));
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
-    assert!(world.evaluate_owned_script_conditions(&engine, &mut script, Some("NamedOwner")));
+    assert!(world.evaluate_owned_script_conditions(world.script_execution_for(&engine), &mut script, Some("NamedOwner")));
 }
 
 fn condition(

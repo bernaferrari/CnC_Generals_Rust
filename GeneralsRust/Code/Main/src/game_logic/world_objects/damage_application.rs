@@ -490,7 +490,7 @@ impl GameLogic {
         let mut receiving_effects = effects.reborrow();
         if let Some(interpreter) = context.topple_interpreter() {
             receiving_effects.script_events =
-                Some(crate::game_logic::ScriptEventRecipient::new(interpreter));
+                Some(interpreter);
         }
         let effects = &mut receiving_effects;
 

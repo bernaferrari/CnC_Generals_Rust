@@ -183,7 +183,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.apply_upgrade_to_object_with_interpreter_and_origin_checked(
@@ -199,7 +199,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.apply_upgrade_to_object_with_interpreter_and_origin_checked(
@@ -217,7 +217,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.apply_upgrade_to_object_with_interpreter_and_origin_checked(
@@ -233,7 +233,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         origin: UpgradeGrantOrigin,
     ) -> generals_sim::GameLogicResult<()> {

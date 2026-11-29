@@ -189,7 +189,7 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
     owner
         .with_owned_script_engine(|engine, world| {
             let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-            driver.with_script_program(engine, |runtime, _, program| {
+            driver.with_script_program(|runtime, _, program| {
                 for (frame, wait) in [(1, 2), (2, 1), (3, 0)] {
                     runtime.advance_sequences(frame, program)
                         .unwrap();

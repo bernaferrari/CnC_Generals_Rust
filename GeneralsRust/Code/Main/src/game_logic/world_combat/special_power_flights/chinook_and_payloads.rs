@@ -566,7 +566,7 @@ impl GameLogic {
         outpost_id: ObjectId,
         team: Team,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // Independent callers retain the existing nonfallible surface until their
@@ -587,7 +587,7 @@ impl GameLogic {
         outpost_id: ObjectId,
         team: Team,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_listening_outpost::{
@@ -729,7 +729,7 @@ impl GameLogic {
         crawler_id: ObjectId,
         team: Team,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // Independent callers retain the existing nonfallible surface until their
@@ -750,7 +750,7 @@ impl GameLogic {
         crawler_id: ObjectId,
         team: Team,
         position: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_troop_crawler::{

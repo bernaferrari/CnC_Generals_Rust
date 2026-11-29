@@ -79,8 +79,10 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn new(source: &'a (impl AiReadSource + ?Sized)) -> Self {
         source.ai_view()
     }
-    pub(super) fn script_engine(&self) -> Option<&'a gamelogic::scripting::engine::ScriptEngine> {
-        self.world.owned_script_engine.as_ref()
+    pub(super) fn script_interpreter(
+        &self,
+    ) -> Option<&'a generals_sim::scripting::interpreter::ScriptInterpreter> {
+        self.world.script_interpreter()
     }
     pub(super) fn player_is_skirmish_ai(&self, id: u32) -> bool {
         self.world

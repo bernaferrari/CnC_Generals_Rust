@@ -639,7 +639,7 @@ fn warehouse_condition_values_receiving_signed_boxes_and_current_price() {
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
         world.with_owned_script_engine(|engine, owner| {
-            owner.evaluate_owned_script_conditions(engine, &mut script, Some("Viewer"))
+            owner.evaluate_owned_script_conditions(owner.script_execution_for(engine), &mut script, Some("Viewer"))
         }).unwrap()
     };
     let (mut custom, warehouse) = make_world(125);

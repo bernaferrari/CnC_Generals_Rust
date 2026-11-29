@@ -174,7 +174,7 @@ mod tests {
                 world.install_owned_script_engine(interpreter);
                 world
                     .with_owned_script_engine(|engine, world| {
-                        world.execute_owned_ai_condition(engine, "BorrowedAxisSetup", None);
+                        world.execute_owned_ai_condition(world.script_execution_for(engine), "BorrowedAxisSetup", None);
                     })
                     .unwrap();
                 assert!(!world.camera_movement_finished());

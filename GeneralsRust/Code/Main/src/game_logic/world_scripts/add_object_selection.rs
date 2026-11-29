@@ -89,7 +89,7 @@ impl GameLogic {
     pub(crate) fn try_add_object_with_team_interpreter(
         &mut self,
         mut object: Object,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<ObjectId> {
         self.validate_external_object_template(&object)?;

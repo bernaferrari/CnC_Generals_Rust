@@ -38,7 +38,7 @@ mod mission_driver;
 
 pub(super) struct HostScriptExecutionDriver<'a> {
     world: &'a mut GameLogic,
-    interpreter: Option<&'a gamelogic::scripting::engine::ScriptEngine>,
+    interpreter: Option<ScriptExecution<'a>>,
     ui: crate::game_logic::ScriptPresentationEffects<'a>,
     #[cfg(test)]
     after_action_observer: Option<&'a mut dyn FnMut(&GameLogic)>,
@@ -55,28 +55,34 @@ impl<'a> HostScriptExecutionDriver<'a> {
         }
     }
 
-    pub(super) fn with_interpreter(
+    pub(super) fn with_execution(
         world: &'a mut GameLogic,
-        interpreter: &'a gamelogic::scripting::engine::ScriptEngine,
+        interpreter: ScriptExecution<'a>,
     ) -> Self {
         Self {
             world,
             interpreter: Some(interpreter),
             ui: crate::game_logic::ScriptPresentationEffects {
-                script_events: Some(crate::game_logic::ScriptEventRecipient::new(interpreter)),
+                script_events: Some(interpreter),
                 ..Default::default()
-},
+            },
             #[cfg(test)]
             after_action_observer: None,
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn with_interpreter(world: &'a mut GameLogic, engine: &'a ScriptEngine) -> Self {
+        let execution = world.script_execution_for(engine);
+        Self::with_execution(world, execution)
+    }
+
     pub(super) fn with_effects(
         world: &'a mut GameLogic,
-        interpreter: &'a gamelogic::scripting::engine::ScriptEngine,
+        interpreter: ScriptExecution<'a>,
         mut ui: crate::game_logic::ScriptPresentationEffects<'a>,
     ) -> Self {
-        ui.script_events = Some(crate::game_logic::ScriptEventRecipient::new(interpreter));
+        ui.script_events = Some(interpreter);
         world.deliver_pending_script_ui(&mut ui);
         Self {
             world,
@@ -88,35 +94,46 @@ impl<'a> HostScriptExecutionDriver<'a> {
     }
 
     pub(super) fn advance_frame(&mut self) -> generals_sim::GameLogicResult<()> {
-        let engine = self.interpreter.ok_or_else(|| {
-            generals_sim::GameLogicError::Configuration(
+        if self.interpreter.is_none() {
+            return Err(generals_sim::GameLogicError::Configuration(
                 "Script frame requires the session's interpreter".into(),
-            )
-        })?;
-        self.with_script_program(engine, |runtime, frame, program| {
+            ));
+        }
+        self.with_script_program(|runtime, frame, program| {
             runtime.advance_frame(frame, program).map(|_| ())
         })
     }
 
     pub(super) fn with_script_program<R>(
         &mut self,
-        engine: &ScriptEngine,
         execute: impl FnOnce(&ScriptInterpreter, u32, &mut ReceivingScriptProgram<'_>) -> R,
     ) -> R {
-        if self.uses_receiving_script_bindings() {
-            let runtime = engine.interpreter();
-            let frame = self.world.frame;
-            let mut program = ReceivingScriptProgram::new(runtime, self);
-            execute(runtime, frame, &mut program)
-        } else {
-            engine.with_script_program(self.world.script_context(), self, execute)
+        match self.interpreter.expect("script walk borrowed its interpreter") {
+            ScriptExecution::Receiving(runtime) => {
+                let frame = self.world.frame;
+                let mut program = ReceivingScriptProgram::new(runtime, self);
+                execute(runtime, frame, &mut program)
+            }
+            ScriptExecution::Legacy(engine) => {
+                engine.with_script_program(self.world.script_context(), self, execute)
+            }
         }
     }
 
-    // Explicit UI-only adapter for standalone callers; native roots lend both domains.
+    #[cfg(test)]
+    pub(super) fn with_test_effects(
+        world: &'a mut GameLogic,
+        engine: &'a ScriptEngine,
+        ui: crate::game_logic::ScriptPresentationEffects<'a>,
+    ) -> Self {
+        let execution = world.script_execution_for(engine);
+        Self::with_effects(world, execution, ui)
+    }
+
+    #[cfg(test)]
     pub(super) fn with_ui(
         world: &'a mut GameLogic,
-        interpreter: &'a gamelogic::scripting::engine::ScriptEngine,
+        interpreter: &'a ScriptEngine,
         mut ui: Option<&'a mut dyn crate::game_logic::ScriptUiEffects>,
     ) -> Self {
         let effects = crate::game_logic::ScriptPresentationEffects {
@@ -131,7 +148,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
             headless_particles: None,
             view: None,
         };
-        Self::with_effects(world, interpreter, effects)
+        Self::with_test_effects(world, interpreter, effects)
     }
 
     /// Callback delivery while the interpreter is already borrowed by a frame
@@ -158,7 +175,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
 
     fn choose_victim_uses_normal(&self) -> bool {
         self.interpreter
-            .map(ScriptEngine::interpreter)
+            .map(crate::game_logic::ScriptExecution::interpreter)
             .or_else(|| self.world.script_interpreter())
             .expect("script target selection must borrow its receiving interpreter")
             .frame()
@@ -1963,7 +1980,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
             player,
             science,
             grant,
-            self.interpreter.map(ScriptEngine::interpreter),
+            self.interpreter.map(crate::game_logic::ScriptExecution::interpreter),
             &mut |event| {
                 if is_local || event == ReceivingRankScienceUi::ScienceAdded {
                     if let Some(ui) = ui.as_deref_mut() {
@@ -2081,7 +2098,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
             id,
             action,
             general_name,
-            self.interpreter.map(ScriptEngine::interpreter),
+            self.interpreter.map(crate::game_logic::ScriptExecution::interpreter),
             &mut |event| {
                 if is_local || event == ReceivingRankScienceUi::ScienceAdded {
                     if let Some(ui) = ui.as_deref_mut() {
@@ -3529,7 +3546,8 @@ impl GameLogic {
         engine: &gamelogic::scripting::engine::ScriptEngine,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|world| {
-            HostScriptExecutionDriver::with_interpreter(world, engine).advance_frame()
+            let execution = world.script_execution_for(engine);
+            HostScriptExecutionDriver::with_execution(world, execution).advance_frame()
         })
     }
 
@@ -3540,7 +3558,8 @@ impl GameLogic {
         mut effects: crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|world| {
-            HostScriptExecutionDriver::with_effects(world, engine, effects.reborrow())
+            let execution = world.script_execution_for(engine);
+            HostScriptExecutionDriver::with_effects(world, execution, effects.reborrow())
                 .advance_frame()
         })
     }
@@ -3556,9 +3575,8 @@ impl GameLogic {
     }
     /// Observe only this session's interpreter at an input boundary.
     pub(crate) fn owned_script_game_ending(&self) -> bool {
-        self.owned_script_engine
-            .as_ref()
-            .is_some_and(|engine| engine.is_game_ending())
+        self.script_interpreter()
+            .is_some_and(|runtime| runtime.frame().mission_timers.end_game_active())
     }
 
     pub(crate) fn script_interpreter(
@@ -3614,18 +3632,20 @@ impl GameLogic {
         name: &str,
         object: ObjectId,
     ) {
-        self.run_object_script_with_effects(engine, name, object, &mut Default::default());
+        self.run_object_script_with_effects(
+            self.script_execution_for(engine), name, object, &mut Default::default(),
+        );
     }
 
     pub(crate) fn run_object_script_with_effects(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         name: &str,
         object: ObjectId,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let mut driver = HostScriptExecutionDriver::with_effects(self, engine, ui.reborrow());
-        let result = driver.with_script_program(engine, |runtime, frame, program| {
+        let result = driver.with_script_program(|runtime, frame, program| {
             runtime.run_object_subroutine(name, object.0, frame, program)
         });
         if let Err(error) = result {
@@ -3654,7 +3674,9 @@ impl GameLogic {
             headless_particles: None,
             view: None,
         };
-        self.run_object_script_with_effects(engine, name, object, &mut effects)
+        self.run_object_script_with_effects(
+            self.script_execution_for(engine), name, object, &mut effects,
+        )
     }
 
     pub(crate) fn run_owned_object_script(&mut self, name: &str, object: ObjectId) {
@@ -3674,7 +3696,7 @@ impl GameLogic {
             self.owned_script_engine.is_some(),
             "a borrowed interpreter must be supplied explicitly for attached callbacks"
         );
-        self.with_owned_script_engine(|engine, world| {
+        self.with_script_execution(|engine, world| {
             world.run_object_script_with_effects(engine, name, object, ui)
         });
     }
@@ -3687,12 +3709,12 @@ impl GameLogic {
 
     pub(crate) fn evaluate_owned_script_conditions(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: crate::game_logic::ScriptExecution<'_>,
         script: &mut generals_sim::scripting::program::Script,
         player_name: Option<&str>,
     ) -> bool {
-        let mut driver = HostScriptExecutionDriver::with_interpreter(self, engine);
-        driver.with_script_program(engine, |runtime, frame, program| {
+        let mut driver = HostScriptExecutionDriver::with_execution(self, engine);
+        driver.with_script_program(|runtime, frame, program| {
             runtime
                 .evaluate_call_conditions(script, None, player_name, frame, program)
                 .unwrap_or(false)
@@ -3706,10 +3728,10 @@ impl crate::game_logic::GameLogic {
         &mut self,
         action: &generals_sim::scripting::program::ScriptAction,
     ) {
-        self.with_owned_script_engine(|engine, world| {
-            let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
+        self.with_script_execution(|engine, world| {
+            let mut driver = HostScriptExecutionDriver::with_execution(world, engine);
             driver
-                .with_script_program(engine, |_, frame, program| {
+                .with_script_program(|_, frame, program| {
                     program.execute_team_actions(action, None, frame)
                 })
                 .unwrap();
@@ -3739,10 +3761,10 @@ impl GameLogic {
     /// Component fixtures enter the original initial cache phase explicitly;
     /// no timer/team progression or ambient publication is added to setup.
     pub(crate) fn initialize_receiving_named_cache_for_fixture(&mut self) {
-        self.with_owned_script_engine(|engine, world| {
-            let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
+        self.with_script_execution(|engine, world| {
+            let mut driver = HostScriptExecutionDriver::with_execution(world, engine);
             driver
-                .with_script_program(engine, |runtime, _, program| {
+                .with_script_program(|runtime, _, program| {
                     runtime.initialize_named_cache_on_first_update(program)
                 })
                 .expect("fixture supplies its named-object cache");

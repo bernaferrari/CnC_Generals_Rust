@@ -91,7 +91,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
     owner
         .with_owned_script_engine(|engine, world| {
             assert!(world.owned_script_engine.is_none());
-            world.execute_script_team_actions(engine, &action, None);
+            world.execute_script_team_actions(world.script_execution_for(engine), &action, None);
         })
         .unwrap();
     assert!(
@@ -122,7 +122,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
     );
     owner
         .with_owned_script_engine(|engine, world| {
-            world.execute_script_team_actions(engine, &toggle(true), None);
+            world.execute_script_team_actions(world.script_execution_for(engine), &toggle(true), None);
         })
         .unwrap();
     assert!(

@@ -46,7 +46,7 @@ fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_change
     script.condition = Some(Box::new(branch));
     let engine = ScriptEngine::new_with_services(&owner.world_services).unwrap();
     engine.interpreter().set_object_count_changed_frame(17);
-    assert!(owner.evaluate_owned_script_conditions(&engine, &mut script, None));
+    assert!(owner.evaluate_owned_script_conditions(owner.script_execution_for(&engine), &mut script, None));
     owner
         .host_object_mut(unit)
         .unwrap()
@@ -55,9 +55,9 @@ fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_change
     peer.script_interpreter()
         .unwrap()
         .set_object_count_changed_frame(18);
-    assert!(owner.evaluate_owned_script_conditions(&engine, &mut script, None));
+    assert!(owner.evaluate_owned_script_conditions(owner.script_execution_for(&engine), &mut script, None));
     engine.interpreter().set_object_count_changed_frame(19);
-    assert!(!owner.evaluate_owned_script_conditions(&engine, &mut script, None));
+    assert!(!owner.evaluate_owned_script_conditions(owner.script_execution_for(&engine), &mut script, None));
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn factory_birth_and_physical_retirement_refresh_only_the_receiving_script_censu
     let evaluate = |world: &mut GameLogic, script: &mut Script| {
         world
             .with_owned_script_engine(|interpreter, world| {
-                world.evaluate_owned_script_conditions(interpreter, script, None)
+                world.evaluate_owned_script_conditions(world.script_execution_for(interpreter), script, None)
             })
             .unwrap()
     };
@@ -234,7 +234,7 @@ fn built_by_player_requires_owned_literal_definition_before_type_list_expansion(
         assert_eq!(
             owner
                 .with_owned_script_engine(|engine, world| world.evaluate_owned_script_conditions(
-                    engine,
+                    world.script_execution_for(engine),
                     &mut script,
                     None
                 ))

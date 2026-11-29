@@ -76,7 +76,7 @@ impl GameLogic {
     pub(crate) fn notify_owned_ai_structure_produced_with_engine(
         &mut self,
         structure: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) {
         self.notify_owned_ai_structure_produced_with_effects(
             structure,
@@ -88,7 +88,7 @@ impl GameLogic {
     pub(crate) fn notify_owned_ai_structure_produced_with_effects(
         &mut self,
         structure: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let Some(object) = self.host_object(structure) else {

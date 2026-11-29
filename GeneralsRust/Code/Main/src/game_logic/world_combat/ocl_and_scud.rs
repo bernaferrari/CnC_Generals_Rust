@@ -131,7 +131,7 @@ impl GameLogic {
         source_orientation: f32,
         source_velocity: Vec3,
         origin: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
         let outcome = self.execute_parsed_weapon_ocl_with_births(
@@ -166,7 +166,7 @@ impl GameLogic {
         source_orientation: f32,
         source_velocity: Vec3,
         origin: Vec3,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         self.execute_parsed_weapon_ocl_with_secondary_and_births(
@@ -186,7 +186,7 @@ impl GameLogic {
         source_velocity: Vec3,
         origin: Vec3,
         secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         self.execute_parsed_weapon_ocl_with_lifetime_and_births(
@@ -210,7 +210,7 @@ impl GameLogic {
         &mut self,
         ocl_name: &str,
         id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         self.execute_object_ocl_with_pose(ocl_name, id, None, None, interpreter, effects)
@@ -222,7 +222,7 @@ impl GameLogic {
         ocl_name: &str,
         id: ObjectId,
         secondary: Option<ObjectId>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         let secondary = secondary
@@ -238,7 +238,7 @@ impl GameLogic {
         id: ObjectId,
         pre_physics_pose: Option<glam::Mat4>,
         secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         let Some(object) = self.objects.get(&id) else {
@@ -303,7 +303,7 @@ impl GameLogic {
         origin: Vec3,
         secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
         lifetime_frames: u32,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         let Some(id) = source_id else {
@@ -334,7 +334,7 @@ impl GameLogic {
         origin: Vec3,
         secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
         lifetime_frames: u32,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         use generals_sim::debris::DebrisDisposition;

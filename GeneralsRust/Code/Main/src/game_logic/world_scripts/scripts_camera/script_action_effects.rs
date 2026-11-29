@@ -50,7 +50,7 @@ impl GameLogic {
 
     pub(super) fn apply_script_action_requests_with_interpreter(
         &mut self,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) {
         if let Err(error) =
             self.apply_script_action_requests_with_effects(interpreter, Default::default())
@@ -59,14 +59,14 @@ impl GameLogic {
         }
     }
 
-    pub(super) fn apply_script_action_requests_with_effects(&mut self, interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>, mut ui: crate::game_logic::ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
+    pub(super) fn apply_script_action_requests_with_effects(&mut self, interpreter: Option<crate::game_logic::ScriptExecution<'_>>, mut ui: crate::game_logic::ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|this| this.apply_script_action_requests_with_effects_bound(interpreter, ui))
     }
 
-    fn apply_script_action_requests_with_effects_bound(&mut self, interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>, mut ui: crate::game_logic::ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
+    fn apply_script_action_requests_with_effects_bound(&mut self, interpreter: Option<crate::game_logic::ScriptExecution<'_>>, mut ui: crate::game_logic::ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
         let Some(interpreter) = interpreter else {
             return self
-                .with_owned_script_engine(|engine, world| {
+                .with_script_execution(|engine, world| {
                     world.apply_script_action_requests_with_effects(Some(engine), ui)
                 })
                 .expect("script action delivery owns its receiving interpreter");
@@ -75,7 +75,7 @@ impl GameLogic {
         // Preserve the exact supplied interpreter through every nested effect.
         let mut receiving_ui = ui.reborrow();
         receiving_ui.script_events =
-            Some(crate::game_logic::ScriptEventRecipient::new(interpreter));
+            Some(interpreter);
         let mut ui = receiving_ui;
         if let Some(native_ui) = ui.ui.as_deref_mut() {
             self.mission_scripts
@@ -626,7 +626,10 @@ impl GameLogic {
                             .chain(std::iter::once(&name))
                             .filter_map(|name| {
                                 interpreter
-                                    .get_counter(name)
+                                    .interpreter()
+                                    .frame()
+                                    .variables
+                                    .counter(name)
                                     .map(|counter| (name.clone(), counter.value))
                             })
                             .collect();
@@ -650,7 +653,10 @@ impl GameLogic {
                 .keys()
                 .filter_map(|name| {
                     interpreter
-                        .get_counter(name)
+                        .interpreter()
+                        .frame()
+                        .variables
+                        .counter(name)
                         .map(|counter| (name.clone(), counter.value))
                 })
                 .collect();

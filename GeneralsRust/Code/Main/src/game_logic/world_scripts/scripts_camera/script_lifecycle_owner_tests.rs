@@ -326,7 +326,7 @@ fn mission_end_timer_posts_clear_only_to_the_receiving_application() {
             &ScriptAction::new(ScriptActionType::Quickvictory),
             None,
             ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_effects(&mut owner, &engine, Default::default()),
+            &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &engine, Default::default()),
         )
         .unwrap();
     let saved = engine.interpreter().capture_continuation(Vec::new());
@@ -337,7 +337,7 @@ fn mission_end_timer_posts_clear_only_to_the_receiving_application() {
     let restored = ScriptEngine::new_with_services(&peer.world_services).unwrap();
     restored.interpreter().restore_archive_continuation(&saved);
     owner.frame = 1;
-    HostScriptExecutionDriver::with_effects(&mut owner, &restored, Default::default())
+    HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
         .unwrap();
     assert!(
@@ -348,7 +348,7 @@ fn mission_end_timer_posts_clear_only_to_the_receiving_application() {
     assert_eq!(restored.interpreter().frame().mission_timers.end_game, 0);
     application.message_stream.write().unwrap().clear_messages();
     owner.frame = 2;
-    HostScriptExecutionDriver::with_effects(&mut owner, &restored, Default::default())
+    HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
         .unwrap();
     assert!(!has_clear(&application));
@@ -453,7 +453,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
             &display,
             None,
             ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_effects(&mut owner, &interpreter, effects),
+            &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &interpreter, effects),
         )
         .unwrap();
     assert_eq!(

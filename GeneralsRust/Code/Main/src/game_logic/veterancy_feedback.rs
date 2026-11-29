@@ -266,7 +266,7 @@ impl super::GameLogic {
         id: super::ObjectId,
         previous: super::VeterancyLevel,
         level: super::VeterancyLevel,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(birth) = self

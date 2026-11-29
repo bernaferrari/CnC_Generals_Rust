@@ -359,7 +359,7 @@ impl GameLogic {
         team: Team,
         position: Vec3,
         producer: Option<ObjectId>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         self.place_mine_kind_with_interpreter_and_effects(
@@ -380,7 +380,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
         use crate::game_logic::host_mines::{
@@ -629,7 +629,7 @@ impl GameLogic {
         producer: Option<ObjectId>,
         attach_to: Option<ObjectId>,
         delay_frames: Option<u32>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         let tree_move_frame = self.frame;
@@ -990,7 +990,7 @@ impl GameLogic {
         position: Vec3,
         planter_id: Option<ObjectId>,
         target_id: Option<ObjectId>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_mines::{

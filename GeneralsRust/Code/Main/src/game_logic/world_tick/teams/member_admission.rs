@@ -35,7 +35,7 @@ impl GameLogic {
     pub(crate) fn admit_team_for_host_object_with_effects_checked(
         &mut self,
         id: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         activate: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
@@ -77,7 +77,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn prepare_external_host_object_team(
         &mut self,
         object: &Object,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<PreparedHostTeamAdmission>> {
         match self.prepare_host_team_admission(
@@ -96,7 +96,7 @@ impl GameLogic {
     fn prepare_host_team_admission(
         &mut self,
         target: TeamAdmissionTarget,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<HostTeamPreparation> {
         if let Some(error) = self.team_creation_error() {
@@ -342,7 +342,7 @@ impl GameLogic {
         &self,
         name: &str,
         creates_new: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         if let Some(error) = self.team_creation_error() {
             return Err(error);
@@ -380,7 +380,7 @@ impl GameLogic {
         &mut self,
         team: &std::sync::Arc<std::sync::RwLock<gamelogic::team::Team>>,
         actions: Vec<String>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|this| {
@@ -392,7 +392,7 @@ impl GameLogic {
         &mut self,
         team: &std::sync::Arc<std::sync::RwLock<gamelogic::team::Team>>,
         actions: Vec<String>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         {

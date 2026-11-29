@@ -409,7 +409,7 @@ fn research_completion_uses_supplied_interpreter_during_bounded_owner_operation(
         .with_owned_script_engine(|engine, world| {
             assert!(world.owned_script_engine.is_none());
             world.host_apply_upgrade_production_completions_with_interpreter(
-                engine,
+                world.script_execution_for(engine),
                 vec![(Team::USA, EVENT.into(), id)],
             );
             assert!(world.get_player(1).unwrap().has_unlocked_upgrade(EVENT));

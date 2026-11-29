@@ -97,7 +97,7 @@ impl GameLogic {
         structure: ObjectId,
         owner: u32,
         rebuilding: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.complete_owned_structure_player_with_effects(
             structure,
@@ -113,7 +113,7 @@ impl GameLogic {
         structure: ObjectId,
         owner: u32,
         rebuilding: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(object) = self.host_object(structure) else {
@@ -131,7 +131,7 @@ impl GameLogic {
         // footprint, scoring, power, AI and CreateModule observations.
         self.notify_script_object_count_changed(
             interpreter
-                .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                .map(crate::game_logic::ScriptExecution::interpreter)
                 .or_else(|| ui.script_interpreter()),
         )?;
         self.release_mobile_path_footprint(structure);
@@ -179,7 +179,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn apply_live_wall_footprint_removal(
         &mut self,
         structure: ObjectId,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::pathfinding::PathfindingSystem;
@@ -195,7 +195,7 @@ impl GameLogic {
         let epoch = self.visual_world_epoch;
         let mut effects = effects.reborrow();
         if let Some(interpreter) = interpreter {
-            effects.script_events = Some(crate::game_logic::ScriptEventRecipient::new(interpreter));
+            effects.script_events = Some(interpreter);
         }
         // C++ visits the linked object list. New births prepend and damage
         // can change a later victim's position or layer before it is visited.

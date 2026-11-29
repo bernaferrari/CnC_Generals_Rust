@@ -78,7 +78,7 @@ impl GameLogic {
         &mut self,
         player_id: u32,
         name: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if let Some(player) = self.get_player_mut(player_id) {

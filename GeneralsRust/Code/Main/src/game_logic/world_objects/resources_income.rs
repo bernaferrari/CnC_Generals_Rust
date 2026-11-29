@@ -923,7 +923,7 @@ impl GameLogic {
             // Keep the exact authored XP amount; pass this world's interpreter
             // when present so callbacks cannot fall through to another session.
             let xp_award = if self.owned_script_engine.is_some() {
-                self.with_owned_script_engine(|interpreter, world| {
+                self.with_script_execution(|interpreter, world| {
                     world.award_experience_with_effects_and_interpreter(
                         h.id,
                         h.metadata.xp_per_cash_update,

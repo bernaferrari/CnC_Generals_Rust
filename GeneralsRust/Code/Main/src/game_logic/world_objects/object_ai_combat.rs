@@ -338,7 +338,7 @@ impl GameLogic {
         team: Team,
         player_id: u32,
         upgrade_name: &str,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let source = self
@@ -380,7 +380,7 @@ impl GameLogic {
         player_id: u32,
         upgrade_name: &str,
         source: Option<ObjectId>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
         use crate::game_logic::host_upgrades::{HostUpgradeKind, upgrade_mux_target_ids};
@@ -498,7 +498,7 @@ impl GameLogic {
         id: ObjectId,
         upgrade_name: &str,
         object_scoped: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let Some(object) = self.objects.get(&id).filter(|object| {

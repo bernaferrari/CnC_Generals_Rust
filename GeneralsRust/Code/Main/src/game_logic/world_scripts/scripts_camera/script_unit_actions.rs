@@ -95,7 +95,7 @@ impl GameLogic {
         this_object: Option<ObjectId>,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: &gamelogic::scripting::engine::ScriptEngine,
+        interpreter: crate::game_logic::ScriptExecution<'_>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::command_executor::CommandExecutor;
@@ -355,7 +355,7 @@ impl GameLogic {
         id: ObjectId,
         amount: f32,
         kill: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         self.host_script_damage_with_interpreter_with_effects(
             id,
@@ -371,7 +371,7 @@ impl GameLogic {
         id: ObjectId,
         amount: f32,
         kill: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let context = if kill {

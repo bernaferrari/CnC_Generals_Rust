@@ -785,7 +785,7 @@ impl NativeTerrainEffects for game_client::terrain::terrain_visual::TerrainVisua
 #[derive(Default)]
 pub(crate) struct ScriptPresentationEffects<'a> {
     /// Exact synchronous interpreter event loan; no ambient recipient discovery.
-    pub(crate) script_events: Option<super::ScriptEventRecipient<'a>>,
+    pub(crate) script_events: Option<super::ScriptExecution<'a>>,
     pub(crate) ui: Option<&'a mut dyn super::ScriptUiEffects>,
     pub(crate) view: Option<&'a mut dyn NativeViewEffects>,
     /// CPU-only client effects use their own particle manager without an
@@ -810,7 +810,7 @@ impl<'session> ScriptPresentationEffects<'session> {
         &self,
     ) -> Option<&'session generals_sim::scripting::interpreter::ScriptInterpreter> {
         self.script_events
-            .map(super::ScriptEventRecipient::interpreter)
+            .map(super::ScriptExecution::interpreter)
     }
 
     #[cfg(feature = "game_client")]

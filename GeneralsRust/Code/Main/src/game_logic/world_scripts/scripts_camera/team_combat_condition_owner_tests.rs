@@ -122,7 +122,7 @@ fn team_attacks_use_recorded_type_and_receiving_live_attacker() {
         assert!(first.owned_script_condition_for_test(by_type));
         let engine = ScriptEngine::new_in_published_world().unwrap();
         let mut by_new_player = script(by_new_player);
-        assert!(!first.evaluate_owned_script_conditions(&engine, &mut by_new_player, None));
+        assert!(!first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut by_new_player, None));
         assert_eq!(
             mask(&by_new_player, 1),
             0,
@@ -176,7 +176,7 @@ fn team_discovery_and_status_use_live_ordered_membership() {
         );
         let engine = ScriptEngine::new_in_published_world().unwrap();
         let evaluate = |world: &mut GameLogic, condition| {
-            world.evaluate_owned_script_conditions(&engine, &mut script(condition), None)
+            world.evaluate_owned_script_conditions(world.script_execution_for(&engine), &mut script(condition), None)
         };
         assert!(
             first
@@ -247,7 +247,7 @@ fn team_and_player_combat_conditions_write_side_caches_in_cpp_order() {
             "MissingRoster",
             side("NamedVictim"),
         ));
-        assert!(!first.evaluate_owned_script_conditions(&engine, &mut owned, None));
+        assert!(!first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut owned, None));
         assert_eq!(
             mask(&owned, 1),
             1 << 2,
@@ -258,15 +258,15 @@ fn team_and_player_combat_conditions_write_side_caches_in_cpp_order() {
             "MissingRoster",
             side("NamedVictim"),
         ));
-        assert!(!first.evaluate_owned_script_conditions(&engine, &mut discovered, None));
+        assert!(!first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut discovered, None));
         assert_eq!(mask(&discovered, 1), 0);
         let mut owned = script(team_condition(
             ConditionType::TeamOwnedByPlayer,
             ROSTER,
             side("NamedVictim"),
         ));
-        assert!(first.evaluate_owned_script_conditions(&engine, &mut owned, None));
-        assert!(!peer.evaluate_owned_script_conditions(&engine, &mut owned, None));
+        assert!(first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut owned, None));
+        assert!(!peer.evaluate_owned_script_conditions(peer.script_execution_for(&engine), &mut owned, None));
 
         let frame = first.frame;
         first
@@ -284,7 +284,7 @@ fn team_and_player_combat_conditions_write_side_caches_in_cpp_order() {
             ConditionType::SkirmishPlayerHasBeenAttackedByPlayer,
             &[side("Missing"), side("NamedOwner")],
         ));
-        assert!(!first.evaluate_owned_script_conditions(&engine, &mut missing, None));
+        assert!(!first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut missing, None));
         assert_eq!(
             (mask(&missing, 0), mask(&missing, 1)),
             (MISSING_SIDE_MASK, 0)
@@ -298,7 +298,7 @@ fn team_and_player_combat_conditions_write_side_caches_in_cpp_order() {
                 side("NamedOwner"),
             ],
         ));
-        assert!(!first.evaluate_owned_script_conditions(&engine, &mut unfinished, None));
+        assert!(!first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut unfinished, None));
         assert_eq!(
             (mask(&unfinished, 0), mask(&unfinished, 2)),
             (MISSING_SIDE_MASK, 1 << 1)

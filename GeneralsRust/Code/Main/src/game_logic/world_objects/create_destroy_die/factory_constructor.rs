@@ -22,7 +22,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         receipt: &ConstructorLookupReceipt,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let outcome = self
@@ -50,7 +50,7 @@ impl GameLogic {
         birth: (u64, u64),
         team: Team,
         owner_player_id: Option<u32>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         // Object.cpp resolves the Team's attitude and attack priority before module callbacks.

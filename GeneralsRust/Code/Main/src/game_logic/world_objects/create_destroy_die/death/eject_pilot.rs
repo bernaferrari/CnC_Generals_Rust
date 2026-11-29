@@ -10,7 +10,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         damage_dealer: Option<ObjectId>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_usa_pilot::HostDeathType;
@@ -120,7 +120,7 @@ impl GameLogic {
         ground_creation_list: Option<&str>,
         air_creation_list: Option<&str>,
         damage_dealer: Option<ObjectId>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(actor) = self.objects.get(&id) else {
@@ -147,7 +147,7 @@ impl GameLogic {
         id: ObjectId,
         list: &str,
         damage_dealer: Option<ObjectId>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_usa_pilot::{PILOT_EJECT_AUDIO, PILOT_SOUND_EJECT_AUDIO};

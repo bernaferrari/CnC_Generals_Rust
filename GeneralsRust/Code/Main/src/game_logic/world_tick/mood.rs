@@ -3,21 +3,21 @@
 use super::super::*;
 impl GameLogic {
     pub fn sync_attack_priority_from_script_engine(&mut self) {
-        self.with_owned_script_engine(|engine, world| {
-            world.sync_attack_priority_from_receiving_interpreter(engine);
+        self.with_script_execution(|execution, world| {
+            world.sync_attack_priority_from_receiving_interpreter(execution.interpreter());
         })
         .expect("post-command priority import owns its receiving interpreter");
     }
 
     fn sync_attack_priority_from_receiving_interpreter(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        interpreter: &generals_sim::scripting::interpreter::ScriptInterpreter,
     ) {
         let mut names = std::collections::BTreeSet::new();
         let mut need_inherit = Vec::new();
         let ids: Vec<_> = self.objects.registered().map(|(&id, _)| id).collect();
         for id in ids {
-            let set_name = engine.get_object_attack_priority_set(id.0);
+            let set_name = interpreter.attack_priorities().assigned_set(id.0).map(str::to_owned);
             if let Some(name) = set_name.as_ref().filter(|name| !name.is_empty()) {
                 names.insert(name.clone());
             }
@@ -40,7 +40,7 @@ impl GameLogic {
             }
         }
         for name in names {
-            if let Some(info) = engine.shared_attack_info(&name) {
+            if let Some(info) = interpreter.attack_priorities().get(&name).cloned() {
                 self.publish_attack_priority(info);
             }
         }

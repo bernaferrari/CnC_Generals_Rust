@@ -1,6 +1,5 @@
 use super::*;
 use crate::game_logic::ScriptPresentationEffects;
-use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::GameLogicResult;
 use generals_sim::scripting::object_status_actions::{ObjectStatusAction, ObjectStatusTarget};
 
@@ -11,7 +10,7 @@ impl GameLogic {
         this_object: Option<ObjectId>,
         calling_team: Option<u32>,
         condition_team: Option<u32>,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         use ObjectStatusAction::*;

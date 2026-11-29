@@ -31,7 +31,7 @@ impl GameLogic {
         &mut self,
         team: &str,
         recruit_radius: Option<f32>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // C++ requires the prototype controller; neither a live team nor the
