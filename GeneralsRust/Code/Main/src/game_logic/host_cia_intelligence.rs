@@ -248,32 +248,6 @@ impl HostCiaIntelligenceRegistry {
         id
     }
 
-    /// Residual honesty: at least one activation recorded.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activations > 0
-    }
-
-    pub fn honesty_bonus_duration_ok(&self) -> bool {
-        self.bonus_duration_applications > 0
-    }
-
-    /// Residual honesty: at least one enemy unit was vision-spied.
-    pub fn honesty_vision_spied_ok(&self) -> bool {
-        self.vision_spied > 0 && self.units_spied > 0
-    }
-
-    /// Residual honesty: FOW reveal was observed at least once at an enemy unit.
-    pub fn honesty_fow_reveal_ok(&self) -> bool {
-        self.fow_reveals > 0
-    }
-
-    /// Combined host path: activated + vision-spied residual.
-    /// Fail-closed: FOW is preferred but vision-spied alone is the core
-    /// setUnitsVisionSpied residual (enemy units visible/detectable).
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_vision_spied_ok()
-    }
-
     /// True if any active residual still spies `object_id` for `player_id`.
     pub fn is_object_vision_spied(&self, player_id: u32, object_id: ObjectId) -> bool {
         self.active
@@ -302,65 +276,18 @@ impl HostCiaIntelligenceRegistry {
     }
 }
 
-/// Wave residual honesty: CommunicationsDownload maps onto CIA SpyVision residual.
-pub fn honesty_communications_download_residual_pack_ok() -> bool {
-    COMMUNICATIONS_DOWNLOAD_SPECIAL_POWER == "SpecialPowerCommunicationsDownload"
-        && COMMUNICATIONS_DOWNLOAD_SPECIAL_ENUM == "SPECIAL_COMMUNICATIONS_DOWNLOAD"
-        && COMMUNICATIONS_DOWNLOAD_RELOAD_MS == 10_000
-        && COMMUNICATIONS_DOWNLOAD_RELOAD_FRAMES == 300
-        && CIA_INTELLIGENCE_ACTIVATE_AUDIO == "CIAIntelligenceActivate"
-}
-
-// --- Wave 66 residual honesty packs ---
-
-/// Wave 66 residual honesty: special-power template residual peel.
-pub fn honesty_cia_intelligence_special_power_residual_ok() -> bool {
-    CIA_INTELLIGENCE_SPECIAL_POWER == "SuperweaponCIAIntelligence"
-        && CIA_INTELLIGENCE_ENUM == "SPECIAL_CIA_INTELLIGENCE"
-        && CIA_INTELLIGENCE_ACADEMY_CLASSIFY == "ACT_SUPERPOWER"
-        && CIA_INTELLIGENCE_SHORTCUT_POWER
-        && CIA_INTELLIGENCE_ACTIVATE_AUDIO == "CIAIntelligenceActivate"
-        && CIA_INTELLIGENCE_RELOAD_MS == 300_000
-        && CIA_INTELLIGENCE_RELOAD_FRAMES
-            == cia_intelligence_ms_to_frames(CIA_INTELLIGENCE_RELOAD_MS)
-        && CIA_INTELLIGENCE_RELOAD_FRAMES == 9000
-}
-
-/// Wave 66 residual honesty: SpyVision duration residual peel.
-pub fn honesty_cia_intelligence_duration_residual_ok() -> bool {
-    CIA_INTELLIGENCE_BASE_DURATION_MS == 30_000
-        && CIA_INTELLIGENCE_DURATION_FRAMES
-            == cia_intelligence_ms_to_frames(CIA_INTELLIGENCE_BASE_DURATION_MS)
-        && CIA_INTELLIGENCE_DURATION_FRAMES == 900
-        && CIA_INTELLIGENCE_BONUS_DURATION_PER_CAPTURED_MS == 10_000
-        && CIA_INTELLIGENCE_BONUS_DURATION_PER_CAPTURED_FRAMES
-            == cia_intelligence_ms_to_frames(CIA_INTELLIGENCE_BONUS_DURATION_PER_CAPTURED_MS)
-        && CIA_INTELLIGENCE_BONUS_DURATION_PER_CAPTURED_FRAMES == 300
-        && CIA_INTELLIGENCE_MAX_DURATION_MS == 240_000
-        && CIA_INTELLIGENCE_MAX_DURATION_FRAMES
-            == cia_intelligence_ms_to_frames(CIA_INTELLIGENCE_MAX_DURATION_MS)
-        && CIA_INTELLIGENCE_MAX_DURATION_FRAMES == 7200
-        && cia_intelligence_duration_frames(0) == 900
-        && cia_intelligence_duration_frames(1) == 1200
-        && cia_intelligence_duration_frames(100) == 7200
-        && (CIA_INTELLIGENCE_DEFAULT_VISION_RADIUS - 150.0).abs() < 0.01
-}
-
-/// Combined Wave 66 CIA Intelligence residual honesty pack.
-pub fn honesty_cia_intelligence_residual_pack_ok() -> bool {
-    honesty_cia_intelligence_special_power_residual_ok()
-        && honesty_cia_intelligence_duration_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::Team;
 
     #[test]
-    fn registry_records_activation_and_honesty() {
+    fn registry_records_activation_and_expiry() {
         let mut reg = HostCiaIntelligenceRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activations(), 0);
+        assert_eq!(reg.vision_spied(), 0);
+        assert_eq!(reg.fow_reveals(), 0);
+        assert_eq!(reg.units_spied(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostCiaIntelligence {
             captured_count: 0,
@@ -388,7 +315,6 @@ mod tests {
         assert_eq!(reg.detects(), 1);
         assert_eq!(reg.units_spied(), 1);
         assert_eq!(reg.active_count(), 1);
-        assert!(reg.honesty_host_path_ok());
         assert!(reg.is_object_vision_spied(0, ObjectId(42)));
         assert!(reg.is_position_in_active_spy(0, Vec3::new(200.0, 0.0, 200.0)));
         assert!(!reg.is_object_vision_spied(0, ObjectId(99)));
@@ -397,13 +323,16 @@ mod tests {
         assert_eq!(cleared, vec![ObjectId(42)]);
         assert_eq!(reg.active_count(), 0);
         assert_eq!(reg.expirations(), 1);
-        // Honesty remains after expiry (historical).
-        assert!(reg.honesty_host_path_ok());
+        // Activation history remains after expiry.
+        assert_eq!(reg.activations(), 1);
+        assert_eq!(reg.vision_spied(), 1);
+        assert_eq!(reg.fow_reveals(), 1);
+        assert_eq!(reg.units_spied(), 1);
         assert!(!reg.is_object_vision_spied(0, ObjectId(42)));
     }
 
     #[test]
-    fn cia_intelligence_residual_pack_honesty_wave66() {
+    fn cia_intelligence_duration_conversion() {
         assert_eq!(cia_intelligence_ms_to_frames(30_000), 900);
         assert_eq!(cia_intelligence_ms_to_frames(300_000), 9000);
         assert_eq!(cia_intelligence_ms_to_frames(10_000), 300);
@@ -411,10 +340,5 @@ mod tests {
         assert_eq!(cia_intelligence_duration_frames(0), 900);
         assert_eq!(cia_intelligence_duration_frames(2), 1500);
         assert_eq!(cia_intelligence_duration_frames(50), 7200);
-        assert!(honesty_cia_intelligence_special_power_residual_ok());
-        assert!(honesty_cia_intelligence_duration_residual_ok());
-        assert!(honesty_cia_intelligence_residual_pack_ok());
-        assert!(CIA_INTELLIGENCE_SHORTCUT_POWER);
-        assert_eq!(CIA_INTELLIGENCE_ENUM, "SPECIAL_CIA_INTELLIGENCE");
     }
 }

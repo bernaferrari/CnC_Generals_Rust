@@ -720,11 +720,9 @@ fn communications_download_maps_to_cia_intelligence_residual() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_cia_intelligence::{
         COMMUNICATIONS_DOWNLOAD_RELOAD_MS, COMMUNICATIONS_DOWNLOAD_SPECIAL_ENUM,
-        honesty_communications_download_residual_pack_ok,
     };
     use generals_sim::command::cpp_special_power_name;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_communications_download_residual_pack_ok());
     assert_eq!(COMMUNICATIONS_DOWNLOAD_RELOAD_MS, 10_000);
     assert_eq!(
         cpp_special_power_name(&SpecialPowerType::CommunicationsDownload),

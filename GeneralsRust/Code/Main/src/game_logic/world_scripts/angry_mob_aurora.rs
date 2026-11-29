@@ -66,26 +66,6 @@ impl GameLogic {
         self.cia_intelligence.restore(registry);
     }
 
-    /// Residual honesty: CIA Intelligence activated at least once.
-    pub fn honesty_cia_intelligence_activate_ok(&self) -> bool {
-        self.cia_intelligence.honesty_activate_ok()
-    }
-
-    /// Residual honesty: at least one enemy unit was vision-spied.
-    pub fn honesty_cia_intelligence_vision_spied_ok(&self) -> bool {
-        self.cia_intelligence.honesty_vision_spied_ok()
-    }
-
-    /// Residual honesty: FOW was cleared at least once at an enemy unit.
-    pub fn honesty_cia_intelligence_fow_ok(&self) -> bool {
-        self.cia_intelligence.honesty_fow_reveal_ok()
-    }
-
-    /// Combined host path honesty for CIA Intelligence residual.
-    pub fn honesty_cia_intelligence_ok(&self) -> bool {
-        self.cia_intelligence.honesty_host_path_ok()
-    }
-
     /// Activate CIA Intelligence residual: temporarily vision-spy all enemy units.
     ///
     /// Matches retail SuperweaponCIAIntelligence / SpyVisionSpecialPower BaseDuration
