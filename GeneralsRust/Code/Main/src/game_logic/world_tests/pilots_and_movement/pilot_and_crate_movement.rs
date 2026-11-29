@@ -136,9 +136,10 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
     });
     game_logic.process_commands();
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::WorkerShoes)
+            .pending_of_kind(HostUpgradeKind::WorkerShoes)
+            .is_empty()
     );
 
     // Retail Upgrade_GLAWorkerShoes BuildTime 10.0s (retail_build_time_secs)
@@ -150,9 +151,10 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
     }
 
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::WorkerShoes)
+            .completed_of_kind(HostUpgradeKind::WorkerShoes)
+            .is_empty()
     );
     assert!(
         game_logic

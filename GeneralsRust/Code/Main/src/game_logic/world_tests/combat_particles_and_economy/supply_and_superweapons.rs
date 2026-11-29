@@ -3726,10 +3726,11 @@ fn production_upgrade_researches_on_building_queue_residual() {
         "queue cleared after upgrade complete"
     );
     assert!(
-        logic
+        !logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::FlashBangGrenade),
-        "host honesty complete"
+            .completed_of_kind(HostUpgradeKind::FlashBangGrenade)
+            .is_empty(),
+        "host registry must record FlashBang completion"
     );
 }
 

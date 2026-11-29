@@ -262,9 +262,10 @@ fn sentry_drone_residual_detect_and_auto_fire() {
     });
     game_logic.process_commands();
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::SentryDroneGun),
+            .pending_of_kind(HostUpgradeKind::SentryDroneGun)
+            .is_empty(),
         "sentry gun upgrade must queue residual"
     );
     // The actual producer owns its parsed Upgrade.ini BuildTime. One logic
@@ -287,9 +288,10 @@ fn sentry_drone_residual_detect_and_auto_fire() {
         .and_then(|building| building.production_queue.first())
         .map(|item| (item.progress, item.total_time));
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::SentryDroneGun),
+            .completed_of_kind(HostUpgradeKind::SentryDroneGun)
+            .is_empty(),
         "sentry gun upgrade must complete residual (producer={producer_id:?} owner={:?} frame={} power={:?} queue_progress={queued_progress:?} host_entries={:?})",
         game_logic
             .host_object(producer_id)

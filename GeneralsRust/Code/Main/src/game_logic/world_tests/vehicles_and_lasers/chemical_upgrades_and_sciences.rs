@@ -88,9 +88,10 @@ fn camo_netting_upgrade_stealths_gla_structures() {
     });
     game_logic.process_commands();
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::CamoNetting)
+            .pending_of_kind(HostUpgradeKind::CamoNetting)
+            .is_empty()
     );
     // C++ ProductionUpdate.cpp:687-704 advances once per real logic frame.
     // Drive all 150 producer frames; a single 6s live delta runs one frame
@@ -102,23 +103,27 @@ fn camo_netting_upgrade_stealths_gla_structures() {
     }
     assert_eq!(game_logic.getFrame(), research_start + research_frames - 1);
     assert!(
-        !game_logic
+        game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::CamoNetting),
+            .completed_of_kind(HostUpgradeKind::CamoNetting)
+            .is_empty(),
         "CamoNetting must remain pending before the final authored research frame"
     );
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::CamoNetting),
-        "CamoNetting complete honesty"
+            .completed_of_kind(HostUpgradeKind::CamoNetting)
+            .is_empty(),
+        "CamoNetting completion must be recorded"
     );
     assert!(
         game_logic
             .host_upgrades()
-            .honesty_host_path_ok(HostUpgradeKind::CamoNetting),
-        "CamoNetting host path honesty"
+            .completed_of_kind(HostUpgradeKind::CamoNetting)
+            .iter()
+            .any(|entry| entry.units_affected > 0),
+        "CamoNetting completion must affect at least one structure"
     );
 
     let cc = game_logic.host_object(cc_id).expect("cc");
