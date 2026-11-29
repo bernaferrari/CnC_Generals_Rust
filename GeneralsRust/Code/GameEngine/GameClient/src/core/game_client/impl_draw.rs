@@ -77,6 +77,22 @@ impl GameClient {
             tracer_meshes: &tracer_meshes,
             rays: &live_rays,
         };
+        let terrain = self
+            .visual_world
+            .as_ref()
+            .map(|visual| std::sync::Arc::clone(visual.world_services().terrain()));
+        let particle_ground_height = terrain.as_ref().map(|terrain| {
+            let terrain = std::sync::Arc::clone(terrain);
+            move |x: f32, y: f32| {
+                terrain
+                    .read()
+                    .ok()
+                    .map(|terrain| terrain.get_ground_height(x, y, None))
+            }
+        });
+        let particle_ground_height = particle_ground_height
+            .as_ref()
+            .map(|ground| ground as &crate::effects::particle_renderer::ParticleGroundHeight<'_>);
         if let Some(display) = &self.subsystem_manager.display {
             display
                 .lock()
@@ -90,10 +106,12 @@ impl GameClient {
                     self.frame,
                     &mut self.drawable_manager,
                     &mut self.render_bridge,
-                    &self.drawables.fx,
-                    &self.drawables.projected_decals.manager,
+                    &self.drawables.state.fx,
+                    &self.drawables.state.projected_decals.manager,
                     &mut self.client_random,
                     Some(&tracer_ray_input),
+                    self.drawables.particles.as_mut(),
+                    particle_ground_height,
                 )?;
         }
         Ok(())

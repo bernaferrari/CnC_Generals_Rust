@@ -14,7 +14,6 @@ use crate::display::view::{
     LETTER_BOX_FADE_TIME_MS, ViewTrait, vertical_fov_from_horizontal, with_tactical_view,
     with_tactical_view_ref,
 };
-use crate::effects::particle_manager::get_particle_system_manager;
 use crate::effects::particle_renderer::{
     ParticleRenderer as GpuParticleRenderer, ParticleUniforms,
 };
@@ -776,6 +775,8 @@ impl Display {
             projected_decals,
             client_random,
             None,
+            None,
+            None,
         )
     }
 
@@ -795,6 +796,8 @@ impl Display {
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
         tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
+        particle_manager: Option<&mut crate::effects::particle_manager::ParticleSystemManager>,
+        particle_ground_height: Option<&crate::effects::particle_renderer::ParticleGroundHeight<'_>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.draw_with_snow_state(
             Some(snow),
@@ -809,6 +812,8 @@ impl Display {
             projected_decals,
             client_random,
             tracer_ray_input,
+            particle_manager,
+            particle_ground_height,
         )
     }
 
@@ -826,6 +831,8 @@ impl Display {
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
         tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
+        mut particle_manager: Option<&mut crate::effects::particle_manager::ParticleSystemManager>,
+        particle_ground_height: Option<&crate::effects::particle_renderer::ParticleGroundHeight<'_>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let empty_tracer_ray_input = crate::effects::particle_renderer::TracerRayFxRenderInput::empty();
         let tracer_ray_input = tracer_ray_input.unwrap_or(&empty_tracer_ray_input);
@@ -1043,74 +1050,68 @@ impl Display {
         });
 
         // C++ W3DParticleSys::doParticles — terrain visible-box cull.
-        if let Ok(mut guard) = crate::effects::particle_manager::get_particle_system_manager_mut() {
-            if let Some(mgr) = guard.as_mut() {
-                with_tactical_view_ref(|view| {
-                    let cam = view.get_3d_camera_position();
-                    let target = view.position();
-                    let aspect = (view.width() as f32 / view.height().max(1) as f32).max(0.01);
-                    let visible = shadow_pass::maximum_visible_box(
-                        [cam.x, cam.y, cam.z],
-                        [target.x, target.y, target.z],
-                        1.0,
-                        20000.0,
-                        vertical_fov_from_horizontal(view.field_of_view(), aspect),
-                        aspect,
-                        shadow_pass::terrain_min_height(),
-                    );
-                    mgr.cull_particles_to_visible_box(visible.center, visible.extent, 512);
-                });
-            }
+        if let Some(mgr) = particle_manager.as_deref_mut() {
+            with_tactical_view_ref(|view| {
+                let cam = view.get_3d_camera_position();
+                let target = view.position();
+                let aspect = (view.width() as f32 / view.height().max(1) as f32).max(0.01);
+                let visible = shadow_pass::maximum_visible_box(
+                    [cam.x, cam.y, cam.z],
+                    [target.x, target.y, target.z],
+                    1.0,
+                    20000.0,
+                    vertical_fov_from_horizontal(view.field_of_view(), aspect),
+                    aspect,
+                    shadow_pass::terrain_min_height(),
+                );
+                mgr.cull_particles_to_visible_box(visible.center, visible.extent, 512);
+            });
         }
 
         // Particle rendering via W3DParticleSystemBridge
         #[cfg(feature = "w3d_support")]
         if let Some(renderer) = self.particle_renderer.as_mut() {
-            if let Ok(manager_guard) = get_particle_system_manager() {
-                if let Some(manager) = manager_guard.as_ref() {
-                    let mut uniforms =
-                        Self::build_particle_uniforms(&self.graphics, self.start_time);
-                    let particle_count: usize = manager
-                        .all_particle_systems()
-                        .map(|s| s.particle_count())
-                        .sum();
-                    uniforms.particle_count = particle_count as u32;
-                    renderer.preload_authored_textures(manager.preloaded_texture_assets());
-                    self.particle_bridge.do_particles(
-                        manager,
-                        renderer,
-                        &mut encoder,
-                        scene_view,
-                        &self.depth_view,
-                        &uniforms,
-                        client_random,
-                        tracer_ray_input,
-                    );
-                }
+            if let Some(manager) = particle_manager.as_deref() {
+                let mut uniforms = Self::build_particle_uniforms(&self.graphics, self.start_time);
+                let particle_count: usize = manager
+                    .all_particle_systems()
+                    .map(|s| s.particle_count())
+                    .sum();
+                uniforms.particle_count = particle_count as u32;
+                renderer.preload_authored_textures(manager.preloaded_texture_assets());
+                self.particle_bridge.do_particles(
+                    manager,
+                    renderer,
+                    &mut encoder,
+                    scene_view,
+                    &self.depth_view,
+                    &uniforms,
+                    client_random,
+                    tracer_ray_input,
+                    particle_ground_height,
+                );
             }
         }
 
         #[cfg(not(feature = "w3d_support"))]
         if let Some(renderer) = self.particle_renderer.as_mut() {
-            if let Ok(manager_guard) = get_particle_system_manager() {
-                if let Some(manager) = manager_guard.as_ref() {
-                    let systems: Vec<_> = manager.all_particle_systems().collect();
-                    if !systems.is_empty() {
-                        let mut uniforms =
-                            Self::build_particle_uniforms(&self.graphics, self.start_time);
-                        let particle_count: usize =
-                            systems.iter().map(|system| system.particle_count()).sum();
-                        uniforms.particle_count = particle_count as u32;
-                        renderer.preload_authored_textures(manager.preloaded_texture_assets());
-                        renderer.render_particles(
-                            &mut encoder,
-                            scene_view,
-                            &self.depth_view,
-                            &systems,
-                            &uniforms,
-                            client_random,
-                        );
-                    }
+            if let Some(manager) = particle_manager.as_deref() {
+                let systems: Vec<_> = manager.all_particle_systems().collect();
+                if !systems.is_empty() {
+                    let mut uniforms =
+                        Self::build_particle_uniforms(&self.graphics, self.start_time);
+                    let particle_count: usize =
+                        systems.iter().map(|system| system.particle_count()).sum();
+                    uniforms.particle_count = particle_count as u32;
+                    renderer.preload_authored_textures(manager.preloaded_texture_assets());
+                    renderer.render_particles(
+                        &mut encoder,
+                        scene_view,
+                        &self.depth_view,
+                        &systems,
+                        &uniforms,
+                        client_random,
+                    );
                 }
             }
             let uniforms = Self::build_particle_uniforms(&self.graphics, self.start_time);
@@ -1130,12 +1131,13 @@ impl Display {
             if !decals.is_empty() {
                 let mut uniforms = Self::build_particle_uniforms(&self.graphics, self.start_time);
                 uniforms.particle_count = decals.len() as u32;
-                renderer.render_decals(
+                renderer.render_decals_with_ground_height(
                     &mut encoder,
                     scene_view,
                     &self.depth_view,
                     &decals,
                     &uniforms,
+                    particle_ground_height,
                 );
             }
         }
@@ -1180,9 +1182,9 @@ impl Display {
             }
             if self.debug_display_callback.is_some() {
                 let fps = fx.note_frame_for_fps();
-                let particles = get_particle_system_manager()
-                    .ok()
-                    .and_then(|g| g.as_ref().map(|m| m.particle_count() as u32))
+                let particles = particle_manager
+                    .as_deref()
+                    .map(|manager| manager.particle_count() as u32)
                     .unwrap_or(0);
                 display_fx::draw_debug_overlay(renderer, self.width, fps, 0, particles);
                 display_fx::draw_framerate_bar(renderer, self.width, fps, 30.0);
@@ -1255,6 +1257,8 @@ impl DisplayInterface for Display {
             None, fx, renderer, owner, ui, client_frame, None, None, client_fx, projected_decals,
             client_random,
             None,
+            None,
+            None,
         )
     }
 
@@ -1283,6 +1287,8 @@ impl DisplayInterface for Display {
             client_fx,
             projected_decals,
             client_random,
+            None,
+            None,
             None,
         )
     }

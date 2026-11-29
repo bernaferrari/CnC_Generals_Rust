@@ -197,14 +197,32 @@ fn decal_half_extents(decal: &DecalRenderItem) -> (f32, f32) {
     (hx.max(0.0), hy.max(0.0))
 }
 
-fn sample_decal_ground_z(x: f32, y: f32, fallback: f32) -> f32 {
+/// Terrain-height observation supplied by the receiving visual world for one
+/// CPU decal preparation pass. The fallback remains the legacy active-world
+/// compatibility lookup for ownerless harnesses only.
+pub type ParticleGroundHeight<'a> = dyn Fn(f32, f32) -> Option<f32> + 'a;
+
+fn sample_decal_ground_z(
+    x: f32,
+    y: f32,
+    fallback: f32,
+    ground_height: Option<&ParticleGroundHeight<'_>>,
+) -> f32 {
+    if let Some(ground_height) = ground_height {
+        return ground_height(x, y)
+            .filter(|height| height.is_finite())
+            .unwrap_or(fallback);
+    }
     gamelogic::helpers::TheTerrainLogic::get()
         .map(|terrain| terrain.get_ground_height(x, y, None))
         .filter(|height| height.is_finite())
         .unwrap_or(fallback)
 }
 
-fn build_decal_lattice(decal: &DecalRenderItem) -> Option<DecalLattice> {
+fn build_decal_lattice(
+    decal: &DecalRenderItem,
+    ground_height: Option<&ParticleGroundHeight<'_>>,
+) -> Option<DecalLattice> {
     let (half_x, half_y) = decal_half_extents(decal);
     if half_x <= 0.0 || half_y <= 0.0 {
         return None;
@@ -224,7 +242,7 @@ fn build_decal_lattice(decal: &DecalRenderItem) -> Option<DecalLattice> {
             let rot_y = lx * sin_r + ly * cos_r;
             let wx = base.x + rot_x;
             let wy = base.y + rot_y;
-            let wz = sample_decal_ground_z(wx, wy, base.z) + DECAL_HEIGHT_LIFT;
+            let wz = sample_decal_ground_z(wx, wy, base.z, ground_height) + DECAL_HEIGHT_LIFT;
             DecalVertex {
                 position: [wx, wy, wz],
                 color,
@@ -1700,11 +1718,24 @@ impl ParticleRenderer {
         decals: &[DecalRenderItem],
         uniforms: &ParticleUniforms,
     ) {
+        self.render_decals_with_ground_height(encoder, view, depth_view, decals, uniforms, None);
+    }
+
+    /// Draw `decals` using the receiving world's terrain observation.
+    pub fn render_decals_with_ground_height(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        depth_view: &wgpu::TextureView,
+        decals: &[DecalRenderItem],
+        uniforms: &ParticleUniforms,
+        ground_height: Option<&ParticleGroundHeight<'_>>,
+    ) {
         if decals.is_empty() {
             return;
         }
         let mut render_pass = begin_load_pass(encoder, "Decal Render Pass", view, depth_view);
-        self.record_decals(&mut render_pass, decals, uniforms);
+        self.record_decals_with_ground_height(&mut render_pass, decals, uniforms, ground_height);
     }
 
     /// Draw `decals` into an open scene pass (C++ `flushDecals`).
@@ -1713,6 +1744,17 @@ impl ParticleRenderer {
         render_pass: &mut wgpu::RenderPass<'_>,
         decals: &[DecalRenderItem],
         uniforms: &ParticleUniforms,
+    ) {
+        self.record_decals_with_ground_height(render_pass, decals, uniforms, None);
+    }
+
+    /// Draw `decals` into an open scene pass using an explicit terrain observation.
+    pub fn record_decals_with_ground_height(
+        &mut self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        decals: &[DecalRenderItem],
+        uniforms: &ParticleUniforms,
+        ground_height: Option<&ParticleGroundHeight<'_>>,
     ) {
         if decals.is_empty() {
             return;
@@ -1724,7 +1766,7 @@ impl ParticleRenderer {
         // C++ flushDecals batches by texture + ShadowType. Group the same way.
         let mut groups: Vec<(String, u32, Vec<DecalVertex>)> = Vec::new();
         for decal in decals {
-            let Some(lattice) = build_decal_lattice(decal) else {
+            let Some(lattice) = build_decal_lattice(decal, ground_height) else {
                 continue;
             };
             let texture_name = if decal.texture_name.is_empty()
@@ -2114,6 +2156,35 @@ mod tests {
                 ("A.tga", 1, vec![5.0]),
                 ("A.tga", 2, vec![6.0]),
             ]
+        );
+    }
+
+    #[test]
+    fn decal_lattice_uses_explicit_receiving_ground_height() {
+        let decal = DecalRenderItem {
+            position: Vec3::new(10.0, 20.0, 3.0),
+            size: 4.0,
+            size_x: 0.0,
+            size_y: 0.0,
+            rotation: 0.0,
+            color: [1.0; 4],
+            texture_name: String::new(),
+            shadow_type: 0,
+            uv_offset: [0.0; 2],
+        };
+        let calls = std::cell::Cell::new(0usize);
+        let ground_height = |_: f32, _: f32| {
+            calls.set(calls.get() + 1);
+            Some(7.0)
+        };
+        let lattice = build_decal_lattice(&decal, Some(&ground_height))
+            .expect("valid decal lattice");
+        assert_eq!(calls.get(), DECAL_DRAPE_POINTS * DECAL_DRAPE_POINTS);
+        assert!(
+            lattice.iter().flatten().all(|vertex| {
+                (vertex.position[2] - (7.0 + DECAL_HEIGHT_LIFT)).abs() < f32::EPSILON
+            }),
+            "every draped decal point must use the explicit receiving terrain height"
         );
     }
 
