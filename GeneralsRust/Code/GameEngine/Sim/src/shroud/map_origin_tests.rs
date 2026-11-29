@@ -22,12 +22,18 @@ fn map_origin_drives_reveal_cover_and_restored_expiry_without_wire_fields() {
         let saved = source.snapshot_state();
         let mut restored = ShroudManager::new();
         restored.init_shroud_grid_at_origin(origin, 200.0, 200.0);
-        restored.replace_state(&saved, 0).unwrap();
+        restored
+            .replace_state(&saved, 0, PLAYER_INDEX_INVALID, None)
+            .unwrap();
         assert_eq!(restored.grid_world_origin(), Some(origin));
         assert_eq!(restored.snapshot_state(), saved);
         let mut bad = saved.clone();
         bad.grid.as_mut().unwrap().cells.pop();
-        assert!(restored.replace_state(&bad, 0).is_err());
+        assert!(
+            restored
+                .replace_state(&bad, 0, PLAYER_INDEX_INVALID, None)
+                .is_err()
+        );
         assert_eq!(restored.grid_world_origin(), Some(origin));
         assert_eq!(restored.snapshot_state(), saved);
         for frame in [150, 151] {

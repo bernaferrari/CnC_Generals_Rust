@@ -20,6 +20,7 @@ pub mod player_rank;
 pub mod production;
 pub mod recurring;
 pub mod science;
+pub mod shroud;
 pub mod sides;
 pub mod scripting;
 pub mod special_power;

@@ -190,6 +190,7 @@ fn set_local_player_index_with_refresh(
         list.set_local_player_index(index);
     }
     ui.set_local_player_id(index);
+    use gamelogic::system::shroud_manager::ShroudManagerHostExt;
     if let Ok(mut shroud) = gamelogic::system::shroud_manager::get_shroud_manager().lock() {
         shroud.refresh_shroud_for_local_player();
     }
