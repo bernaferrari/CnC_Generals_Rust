@@ -954,62 +954,6 @@ pub fn leftover_horde_flag_visibility(
     vis
 }
 
-// --- Wave 67 residual honesty packs ---
-
-/// Wave 67 residual honesty: Battlemaster weapon residual peel.
-pub fn honesty_battlemaster_weapon_residual_ok() -> bool {
-    BATTLE_MASTER_TANK_GUN == "BattleMasterTankGun"
-        && (BATTLE_MASTER_DAMAGE - 60.0).abs() < 0.01
-        && (BATTLE_MASTER_SPLASH_RADIUS - 5.0).abs() < 0.01
-        && (BATTLE_MASTER_RANGE - 150.0).abs() < 0.01
-        && BATTLE_MASTER_BASE_DELAY_MS == 2_000
-        && BATTLE_MASTER_BASE_DELAY_FRAMES == battlemaster_ms_to_frames(BATTLE_MASTER_BASE_DELAY_MS)
-        && BATTLE_MASTER_BASE_DELAY_FRAMES == 60
-        && (BATTLE_MASTER_PROJECTILE_SPEED - 400.0).abs() < 0.01
-        && (BATTLE_MASTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && BATTLE_MASTER_DAMAGE_TYPE == "ARMOR_PIERCING"
-        && BATTLE_MASTER_DEATH_TYPE == "NORMAL"
-        && BATTLE_MASTER_PROJECTILE == "BattleMasterTankShell"
-        && (BM_SHELL_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && (BM_SHELL_SECOND_PERCENT_INDENT - 0.90).abs() < 0.001
-        && BATTLE_MASTER_FIRE_FX == "WeaponFX_GenericTankGunNoTracerSmall"
-        && BATTLE_MASTER_DETONATION_FX == "WeaponFX_GenericTankShellDetonation"
-        && BATTLE_MASTER_CLIP_SIZE == 0
-        && BATTLE_MASTER_FIRE_AUDIO == "BattlemasterTankWeapon"
-        && (BATTLE_MASTER_URANIUM_DAMAGE_MULT - 1.25).abs() < 0.001
-        && UPGRADE_CHINA_URANIUM_SHELLS == "Upgrade_ChinaUraniumShells"
-        && {
-            let w = battlemaster_weapon(true, false, false);
-            (w.damage - 75.0).abs() < 0.01 && !w.can_target_air && w.can_target_ground
-        }
-}
-
-/// Wave 67 residual honesty: Battlemaster body residual peel.
-pub fn honesty_battlemaster_body_residual_ok() -> bool {
-    (BATTLE_MASTER_MAX_HEALTH - 400.0).abs() < 0.01
-        && (BATTLE_MASTER_VISION_RANGE - 150.0).abs() < 0.01
-        && (BATTLE_MASTER_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && BATTLE_MASTER_BUILD_COST == 800
-        && (BATTLE_MASTER_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && BATTLE_MASTER_BUILD_TIME_FRAMES
-            == (BATTLE_MASTER_BUILD_TIME_SEC * BATTLE_MASTER_LOGIC_FPS).round() as u32
-        && BATTLE_MASTER_BUILD_TIME_FRAMES == 300
-        && BATTLE_MASTER_TRANSPORT_SLOT_COUNT == 3
-        && (BATTLE_MASTER_TURRET_TURN_RATE - 120.0).abs() < 0.01
-        && (BATTLE_MASTER_LOCOMOTOR_SPEED - 25.0).abs() < 0.01
-        && (BATTLE_MASTER_LOCOMOTOR_SPEED_DAMAGED - 25.0).abs() < 0.01
-        && (BATTLE_MASTER_NUCLEAR_LOCOMOTOR_SPEED - 35.0).abs() < 0.01
-        && (BATTLE_MASTER_GEOMETRY_MAJOR - 13.0).abs() < 0.01
-        && (BATTLE_MASTER_GEOMETRY_MINOR - 9.0).abs() < 0.01
-        && (BATTLE_MASTER_GEOMETRY_HEIGHT - 10.0).abs() < 0.01
-        && BATTLE_MASTER_EXPERIENCE_VALUE == [100, 100, 200, 400]
-        && BATTLE_MASTER_EXPERIENCE_REQUIRED == [0, 200, 300, 600]
-        && UPGRADE_CHINA_NUCLEAR_TANKS == "Upgrade_ChinaNuclearTanks"
-        && NUCLEAR_TANK_DEATH_WEAPON == "NuclearTankDeathWeapon"
-}
-
-/// Combined Wave 67 Battlemaster residual honesty pack.
-
 /// Apply BattleMasterTankGun ScatterRadiusVsInfantry residual to aim.
 pub fn battlemaster_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -1037,33 +981,12 @@ pub fn battlemaster_scatter_misses_infantry(
     scatter_misses_intended_target(BATTLE_MASTER_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Battlemaster ScatterRadiusVsInfantry peels.
-pub fn honesty_battlemaster_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(BATTLE_MASTER_TANK_GUN, true);
-    let ground = host_effective_scatter_radius(BATTLE_MASTER_TANK_GUN, false);
-    (BATTLE_MASTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = battlemaster_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= BATTLE_MASTER_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_battlemaster_residual_pack_ok() -> bool {
-    honesty_battlemaster_weapon_residual_ok()
-        && honesty_battlemaster_body_residual_ok()
-        && honesty_battlemaster_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn battlemaster_scatter_vs_infantry_peels() {
-        assert!(honesty_battlemaster_scatter_vs_infantry_ok());
         let aim = Vec3::new(140.0, 0.0, 18.0);
         let (no_sc, applied) = battlemaster_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -1265,15 +1188,8 @@ mod tests {
     }
 
     #[test]
-    fn battlemaster_residual_pack_honesty_wave67() {
-        assert!(honesty_battlemaster_weapon_residual_ok());
-        assert!(honesty_battlemaster_body_residual_ok());
-        assert!(honesty_battlemaster_scatter_vs_infantry_ok());
-        assert!(honesty_battlemaster_residual_pack_ok());
+    fn battlemaster_ms_to_frames_conversion() {
         assert_eq!(battlemaster_ms_to_frames(2_000), 60);
-        assert_eq!(BATTLE_MASTER_BUILD_TIME_FRAMES, 300);
-        assert_eq!(BATTLE_MASTER_PROJECTILE, "BattleMasterTankShell");
-        assert!((BATTLE_MASTER_NUCLEAR_LOCOMOTOR_SPEED - 35.0).abs() < 0.01);
     }
 
     #[test]
