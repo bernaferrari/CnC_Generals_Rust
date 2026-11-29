@@ -364,109 +364,6 @@ pub fn humvee_air_tow_damage_at(distance_from_impact: f32) -> f32 {
     }
 }
 
-// --- Wave 58 residual honesty packs ---
-
-/// Wave 58 residual honesty: primary gun residual.
-pub fn honesty_humvee_gun_residual_ok() -> bool {
-    HUMVEE_GUN_WEAPON == "HumveeGun"
-        && (HUMVEE_GUN_DAMAGE - 10.0).abs() < 0.01
-        && (HUMVEE_GUN_RANGE - 150.0).abs() < 0.01
-        && HUMVEE_GUN_DELAY_MS == 200
-        && HUMVEE_GUN_DELAY_FRAMES == humvee_ms_to_frames(HUMVEE_GUN_DELAY_MS)
-        && (HUMVEE_GUN_WEAPON_SPEED - 600.0).abs() < 0.01
-        && HUMVEE_GUN_FIRE_AUDIO == "HumveeWeapon"
-}
-
-/// Wave 58 residual honesty: ground TOW residual.
-pub fn honesty_humvee_ground_tow_residual_ok() -> bool {
-    HUMVEE_MISSILE_WEAPON == "HumveeMissileWeapon"
-        && (HUMVEE_GROUND_TOW_DAMAGE - 30.0).abs() < 0.01
-        && (HUMVEE_GROUND_TOW_RADIUS - 5.0).abs() < 0.01
-        && (HUMVEE_GROUND_TOW_RANGE - 150.0).abs() < 0.01
-        && HUMVEE_GROUND_TOW_DELAY_MS == 1_000
-        && HUMVEE_GROUND_TOW_DELAY_FRAMES == humvee_ms_to_frames(HUMVEE_GROUND_TOW_DELAY_MS)
-        && HUMVEE_GROUND_TOW_CLIP_RELOAD_MS == 2_000
-        && HUMVEE_GROUND_TOW_CLIP_RELOAD_FRAMES
-            == humvee_ms_to_frames(HUMVEE_GROUND_TOW_CLIP_RELOAD_MS)
-        && HUMVEE_GROUND_TOW_CYCLE_FRAMES
-            == HUMVEE_GROUND_TOW_DELAY_FRAMES + HUMVEE_GROUND_TOW_CLIP_RELOAD_FRAMES
-        && HUMVEE_GROUND_TOW_CLIP_SIZE == 1
-        && (HUMVEE_GROUND_TOW_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && HUMVEE_MISSILE_PROJECTILE == "HumveeMissile"
-        && HUMVEE_TOW_FIRE_AUDIO == "HumveeWeaponTOW"
-        && (humvee_ground_tow_damage_at(0.0) - 30.0).abs() < 0.01
-        && humvee_ground_tow_damage_at(6.0).abs() < 0.01
-}
-
-/// Wave 58 residual honesty: air TOW tertiary residual.
-pub fn honesty_humvee_air_tow_residual_ok() -> bool {
-    HUMVEE_MISSILE_WEAPON_AIR == "HumveeMissileWeaponAir"
-        && (HUMVEE_AIR_TOW_DAMAGE - 50.0).abs() < 0.01
-        && (HUMVEE_AIR_TOW_RADIUS - 5.0).abs() < 0.01
-        && (HUMVEE_AIR_TOW_RANGE - 320.0).abs() < 0.01
-        && HUMVEE_AIR_TOW_DELAY_MS == 1_000
-        && HUMVEE_AIR_TOW_DELAY_FRAMES == humvee_ms_to_frames(HUMVEE_AIR_TOW_DELAY_MS)
-        && HUMVEE_AIR_TOW_CLIP_RELOAD_MS == 2_000
-        && HUMVEE_AIR_TOW_CLIP_RELOAD_FRAMES == humvee_ms_to_frames(HUMVEE_AIR_TOW_CLIP_RELOAD_MS)
-        && HUMVEE_AIR_TOW_CYCLE_FRAMES
-            == HUMVEE_AIR_TOW_DELAY_FRAMES + HUMVEE_AIR_TOW_CLIP_RELOAD_FRAMES
-        && HUMVEE_AIR_TOW_PROJECTILE == "PatriotMissile"
-        && (HUMVEE_AIR_DUMMY_DAMAGE - 0.0001).abs() < 0.00001
-        && (HUMVEE_AIR_DUMMY_RANGE - 320.0).abs() < 0.01
-        && HUMVEE_MISSILE_WEAPON_AIR_DUMMY == "HumveeMissileWeaponAirDummy"
-        && humvee_prefer_air_tow(true, true, true)
-        && !humvee_prefer_air_tow(true, false, true)
-        && (humvee_air_tow_damage_at(5.0) - 50.0).abs() < 0.01
-}
-
-/// Wave 58 residual honesty: transport residual.
-pub fn honesty_humvee_transport_residual_ok() -> bool {
-    HUMVEE_TRANSPORT_SLOTS == 5
-        && HUMVEE_TRANSPORT_SLOT_COUNT == 3
-        && HUMVEE_PASSENGERS_ALLOWED_TO_FIRE
-        && HUMVEE_ALLOW_INSIDE_INFANTRY_ONLY
-        && (HUMVEE_DAMAGE_PERCENT_TO_UNITS - 100.0).abs() < 0.01
-        && HUMVEE_EXIT_DELAY_MS == 250
-        && HUMVEE_EXIT_DELAY_FRAMES == humvee_ms_to_frames(HUMVEE_EXIT_DELAY_MS)
-        && HUMVEE_NUMBER_OF_EXIT_PATHS == 3
-        && HUMVEE_GO_AGGRESSIVE_ON_EXIT
-}
-
-/// Wave 58 residual honesty: body / vision / TOW upgrade residual.
-pub fn honesty_humvee_body_tow_upgrade_residual_ok() -> bool {
-    (HUMVEE_MAX_HEALTH - 240.0).abs() < 0.01
-        && (HUMVEE_VISION_RANGE - 150.0).abs() < 0.01
-        && (HUMVEE_SHROUD_CLEARING_RANGE - 320.0).abs() < 0.01
-        && HUMVEE_BUILD_COST == 700
-        && (HUMVEE_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && (HUMVEE_TURRET_TURN_RATE - 180.0).abs() < 0.01
-        && HUMVEE_TURRET_RECENTER_MS == 5_000
-        && HUMVEE_TURRET_RECENTER_FRAMES == humvee_ms_to_frames(HUMVEE_TURRET_RECENTER_MS)
-        && (HUMVEE_LOCOMOTOR_SPEED - 60.0).abs() < 0.01
-        && HUMVEE_TOW_UPGRADE == "Upgrade_AmericaTOWMissile"
-        && is_humvee_tow_upgrade_name("Upgrade_AmericaTOWMissile")
-        && !is_humvee_tow_upgrade_name("Upgrade_AmericaBattleDrone")
-}
-
-/// Combined Wave 58 Humvee residual honesty pack.
-/// Wave residual honesty: HumveeMissile / PatriotMissile MissileAI peels.
-pub fn honesty_humvee_tow_missile_projectile_ok() -> bool {
-    HUMVEE_MISSILE_PROJECTILE == "HumveeMissile"
-        && HUMVEE_AIR_TOW_PROJECTILE == "PatriotMissile"
-        && (HUMVEE_GROUND_TOW_MISSILE_INITIAL_VELOCITY - 150.0).abs() < 0.01
-        && HUMVEE_GROUND_TOW_MISSILE_FUEL_MS == 1_000
-        && HUMVEE_GROUND_TOW_MISSILE_FUEL_FRAMES == 30
-        && (HUMVEE_GROUND_TOW_MISSILE_TURN_DISTANCE - 3.0).abs() < 0.01
-        && !HUMVEE_GROUND_TOW_MISSILE_SEEK
-        && (HUMVEE_AIR_TOW_MISSILE_INITIAL_VELOCITY - 50.0).abs() < 0.01
-        && HUMVEE_AIR_TOW_MISSILE_FUEL_MS == 10_000
-        && HUMVEE_AIR_TOW_MISSILE_FUEL_FRAMES == 300
-        && (HUMVEE_AIR_TOW_MISSILE_TURN_DISTANCE - 5.0).abs() < 0.01
-        && (HUMVEE_AIR_TOW_MISSILE_LOCK_DISTANCE - 100.0).abs() < 0.01
-        && HUMVEE_AIR_TOW_MISSILE_SEEK
-        && (HUMVEE_TOW_MISSILE_CRUISE_SPEED - 600.0).abs() < 0.01
-}
-
 /// Apply HumveeMissileWeapon (ground TOW) ScatterRadiusVsInfantry residual to aim.
 ///
 /// Air TOW (`HumveeMissileWeaponAir` / PatriotMissile) does not apply this residual
@@ -513,41 +410,13 @@ pub fn humvee_tow_scatter_misses_infantry(
     )
 }
 
-/// Wave residual honesty: Humvee ground TOW ScatterRadiusVsInfantry peels (**10**).
-pub fn honesty_humvee_tow_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(HUMVEE_MISSILE_WEAPON, true);
-    let ground = host_effective_scatter_radius(HUMVEE_MISSILE_WEAPON, false);
-    (HUMVEE_GROUND_TOW_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = humvee_tow_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, false, 3);
-            applied && sc.length() <= HUMVEE_GROUND_TOW_SCATTER_VS_INFANTRY + 0.01
-        }
-        && {
-            let (_, applied) = humvee_tow_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, true, 3);
-            !applied
-        }
-}
-
-pub fn honesty_humvee_residual_pack_ok() -> bool {
-    honesty_humvee_gun_residual_ok()
-        && honesty_humvee_ground_tow_residual_ok()
-        && honesty_humvee_air_tow_residual_ok()
-        && honesty_humvee_transport_residual_ok()
-        && honesty_humvee_body_tow_upgrade_residual_ok()
-        && honesty_humvee_tow_missile_projectile_ok()
-        && honesty_humvee_tow_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn humvee_tow_scatter_vs_infantry_peels() {
-        assert!(honesty_humvee_tow_scatter_vs_infantry_ok());
+        assert!((HUMVEE_GROUND_TOW_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
         let aim = Vec3::new(140.0, 0.0, 18.0);
         let (no_sc, applied) = humvee_tow_scatter_aim(aim, false, false, 31);
         assert!(!applied);
@@ -615,20 +484,116 @@ mod tests {
 
     #[test]
     fn tow_missile_projectile_peels() {
-        assert!(honesty_humvee_tow_missile_projectile_ok());
+        assert_eq!(HUMVEE_MISSILE_PROJECTILE, "HumveeMissile");
+        assert_eq!(HUMVEE_AIR_TOW_PROJECTILE, "PatriotMissile");
+        assert!((HUMVEE_GROUND_TOW_MISSILE_INITIAL_VELOCITY - 150.0).abs() < 0.01);
+        assert_eq!(HUMVEE_GROUND_TOW_MISSILE_FUEL_MS, 1_000);
+        assert_eq!(HUMVEE_GROUND_TOW_MISSILE_FUEL_FRAMES, 30);
+        assert!((HUMVEE_GROUND_TOW_MISSILE_TURN_DISTANCE - 3.0).abs() < 0.01);
+        assert!(!HUMVEE_GROUND_TOW_MISSILE_SEEK);
+        assert!((HUMVEE_AIR_TOW_MISSILE_INITIAL_VELOCITY - 50.0).abs() < 0.01);
+        assert_eq!(HUMVEE_AIR_TOW_MISSILE_FUEL_MS, 10_000);
+        assert_eq!(HUMVEE_AIR_TOW_MISSILE_FUEL_FRAMES, 300);
+        assert!((HUMVEE_AIR_TOW_MISSILE_TURN_DISTANCE - 5.0).abs() < 0.01);
+        assert!((HUMVEE_AIR_TOW_MISSILE_LOCK_DISTANCE - 100.0).abs() < 0.01);
+        assert!(HUMVEE_AIR_TOW_MISSILE_SEEK);
+        assert!((HUMVEE_TOW_MISSILE_CRUISE_SPEED - 600.0).abs() < 0.01);
         assert!(humvee_ground_tow_flight_frames(150.0) >= 1);
         assert!(humvee_air_tow_flight_frames(320.0) >= 1);
     }
 
     #[test]
-    fn humvee_residual_pack_honesty_wave58() {
-        assert!(honesty_humvee_tow_scatter_vs_infantry_ok());
-        assert!(honesty_humvee_residual_pack_ok());
+    fn humvee_weapon_constant_matrix() {
+        assert_eq!(HUMVEE_GUN_WEAPON, "HumveeGun");
+        assert!((HUMVEE_GUN_DAMAGE - 10.0).abs() < 0.01);
+        assert!((HUMVEE_GUN_RANGE - 150.0).abs() < 0.01);
+        assert_eq!(HUMVEE_GUN_DELAY_MS, 200);
+        assert_eq!(HUMVEE_GUN_DELAY_FRAMES, humvee_ms_to_frames(HUMVEE_GUN_DELAY_MS));
+        assert!((HUMVEE_GUN_WEAPON_SPEED - 600.0).abs() < 0.01);
+        assert_eq!(HUMVEE_GUN_FIRE_AUDIO, "HumveeWeapon");
+
+        assert_eq!(HUMVEE_MISSILE_WEAPON, "HumveeMissileWeapon");
+        assert!((HUMVEE_GROUND_TOW_DAMAGE - 30.0).abs() < 0.01);
+        assert!((HUMVEE_GROUND_TOW_RADIUS - 5.0).abs() < 0.01);
+        assert!((HUMVEE_GROUND_TOW_RANGE - 150.0).abs() < 0.01);
+        assert_eq!(HUMVEE_GROUND_TOW_DELAY_MS, 1_000);
+        assert_eq!(
+            HUMVEE_GROUND_TOW_DELAY_FRAMES,
+            humvee_ms_to_frames(HUMVEE_GROUND_TOW_DELAY_MS)
+        );
+        assert_eq!(HUMVEE_GROUND_TOW_CLIP_RELOAD_MS, 2_000);
+        assert_eq!(
+            HUMVEE_GROUND_TOW_CLIP_RELOAD_FRAMES,
+            humvee_ms_to_frames(HUMVEE_GROUND_TOW_CLIP_RELOAD_MS)
+        );
+        assert_eq!(
+            HUMVEE_GROUND_TOW_CYCLE_FRAMES,
+            HUMVEE_GROUND_TOW_DELAY_FRAMES + HUMVEE_GROUND_TOW_CLIP_RELOAD_FRAMES
+        );
+        assert_eq!(HUMVEE_GROUND_TOW_CLIP_SIZE, 1);
+        assert!((HUMVEE_GROUND_TOW_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
+        assert_eq!(HUMVEE_TOW_FIRE_AUDIO, "HumveeWeaponTOW");
+        assert!((humvee_ground_tow_damage_at(0.0) - 30.0).abs() < 0.01);
+        assert!(humvee_ground_tow_damage_at(6.0).abs() < 0.01);
+
+        assert_eq!(HUMVEE_MISSILE_WEAPON_AIR, "HumveeMissileWeaponAir");
+        assert!((HUMVEE_AIR_TOW_DAMAGE - 50.0).abs() < 0.01);
+        assert!((HUMVEE_AIR_TOW_RADIUS - 5.0).abs() < 0.01);
+        assert!((HUMVEE_AIR_TOW_RANGE - 320.0).abs() < 0.01);
+        assert_eq!(HUMVEE_AIR_TOW_DELAY_MS, 1_000);
+        assert_eq!(
+            HUMVEE_AIR_TOW_DELAY_FRAMES,
+            humvee_ms_to_frames(HUMVEE_AIR_TOW_DELAY_MS)
+        );
+        assert_eq!(HUMVEE_AIR_TOW_CLIP_RELOAD_MS, 2_000);
+        assert_eq!(
+            HUMVEE_AIR_TOW_CLIP_RELOAD_FRAMES,
+            humvee_ms_to_frames(HUMVEE_AIR_TOW_CLIP_RELOAD_MS)
+        );
+        assert_eq!(
+            HUMVEE_AIR_TOW_CYCLE_FRAMES,
+            HUMVEE_AIR_TOW_DELAY_FRAMES + HUMVEE_AIR_TOW_CLIP_RELOAD_FRAMES
+        );
+        assert!((HUMVEE_AIR_DUMMY_DAMAGE - 0.0001).abs() < 0.00001);
+        assert!((HUMVEE_AIR_DUMMY_RANGE - 320.0).abs() < 0.01);
+        assert_eq!(HUMVEE_MISSILE_WEAPON_AIR_DUMMY, "HumveeMissileWeaponAirDummy");
+        assert!(humvee_prefer_air_tow(true, true, true));
+        assert!(!humvee_prefer_air_tow(true, false, true));
+        assert!((humvee_air_tow_damage_at(5.0) - 50.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn humvee_transport_body_and_upgrade_constant_matrix() {
+        assert_eq!(HUMVEE_TRANSPORT_SLOTS, 5);
+        assert_eq!(HUMVEE_TRANSPORT_SLOT_COUNT, 3);
+        assert!(HUMVEE_PASSENGERS_ALLOWED_TO_FIRE);
+        assert!(HUMVEE_ALLOW_INSIDE_INFANTRY_ONLY);
+        assert!((HUMVEE_DAMAGE_PERCENT_TO_UNITS - 100.0).abs() < 0.01);
+        assert_eq!(HUMVEE_EXIT_DELAY_MS, 250);
+        assert_eq!(HUMVEE_EXIT_DELAY_FRAMES, humvee_ms_to_frames(HUMVEE_EXIT_DELAY_MS));
+        assert_eq!(HUMVEE_NUMBER_OF_EXIT_PATHS, 3);
+        assert!(HUMVEE_GO_AGGRESSIVE_ON_EXIT);
+
+        assert!((HUMVEE_MAX_HEALTH - 240.0).abs() < 0.01);
+        assert!((HUMVEE_VISION_RANGE - 150.0).abs() < 0.01);
+        assert!((HUMVEE_SHROUD_CLEARING_RANGE - 320.0).abs() < 0.01);
+        assert_eq!(HUMVEE_BUILD_COST, 700);
+        assert!((HUMVEE_BUILD_TIME_SEC - 10.0).abs() < 0.01);
+        assert!((HUMVEE_TURRET_TURN_RATE - 180.0).abs() < 0.01);
+        assert_eq!(HUMVEE_TURRET_RECENTER_MS, 5_000);
+        assert_eq!(
+            HUMVEE_TURRET_RECENTER_FRAMES,
+            humvee_ms_to_frames(HUMVEE_TURRET_RECENTER_MS)
+        );
+        assert!((HUMVEE_LOCOMOTOR_SPEED - 60.0).abs() < 0.01);
+        assert_eq!(HUMVEE_TOW_UPGRADE, "Upgrade_AmericaTOWMissile");
+        assert!(is_humvee_tow_upgrade_name("Upgrade_AmericaTOWMissile"));
+        assert!(!is_humvee_tow_upgrade_name("Upgrade_AmericaBattleDrone"));
+
         assert_eq!(humvee_ms_to_frames(200), 6);
         assert_eq!(humvee_ms_to_frames(1_000), 30);
         assert_eq!(humvee_ms_to_frames(2_000), 60);
         assert_eq!(humvee_ms_to_frames(250), 8);
         assert_eq!(humvee_ms_to_frames(5_000), 150);
-        assert!(is_humvee_tow_upgrade_name("Upgrade_AmericaTOWMissile"));
     }
 }
