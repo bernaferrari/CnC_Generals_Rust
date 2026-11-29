@@ -1,4 +1,5 @@
 use super::*;
+use gamelogic::scripting::engine::ScriptEngine;
 
 fn moving_world(debug: bool, script: bool) -> GameLogic {
     let mut world = GameLogic::new();
@@ -34,7 +35,7 @@ fn receiving_debug_gate_preserves_all_four_script_debug_combinations() {
             assert_eq!(world.session_view.camera.camera_zoom_target, Some(2.));
             assert_eq!(world.is_script_time_frozen(), script);
             assert_eq!(
-                world.simulation_frozen_with_script_engine(None).unwrap(),
+                world.simulation_frozen_with_interpreter(None).unwrap(),
                 debug || script
             );
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
@@ -59,15 +60,15 @@ fn receiving_debug_operation_uses_explicit_interpreter_loan_without_publishing()
                     .is_err()
             );
             assert_eq!(world.capture_camera_continuation().unwrap(), before);
-            assert!(world.script_debug_frozen(Some(engine)).unwrap());
+            assert!(world.script_debug_frozen(Some(engine.interpreter())).unwrap());
             world
-                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine))
+                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine.interpreter()))
                 .unwrap();
             assert_eq!(world.session_view.camera.camera_zoom_frame, 0);
-            world.force_script_debug_continue(Some(engine)).unwrap();
-            assert!(!world.script_debug_frozen(Some(engine)).unwrap());
+            world.force_script_debug_continue(Some(engine.interpreter())).unwrap();
+            assert!(!world.script_debug_frozen(Some(engine.interpreter())).unwrap());
             world
-                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine))
+                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine.interpreter()))
                 .unwrap();
             assert_eq!(world.session_view.camera.camera_zoom_frame, 1);
         })
@@ -130,10 +131,10 @@ fn simulation_camera_short_circuit_does_not_invent_a_missing_debug_owner() {
     let mut world = moving_world(false, true);
     let _receiving_engine = world.owned_script_engine.take().unwrap();
     world.session_view.scripted.script_camera_freeze_time = true;
-    assert!(world.simulation_frozen_with_script_engine(None).unwrap());
+    assert!(world.simulation_frozen_with_interpreter(None).unwrap());
     world.session_view.scripted.script_camera_freeze_time = false;
     // Script is later than debug in GameLogic.cpp3603, so it cannot hide absence.
-    assert!(world.simulation_frozen_with_script_engine(None).is_err());
+    assert!(world.simulation_frozen_with_interpreter(None).is_err());
 }
 
 #[test]

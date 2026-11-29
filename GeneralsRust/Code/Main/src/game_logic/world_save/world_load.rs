@@ -449,7 +449,6 @@ impl GameLogic {
         // failed selected-map attempt. C++ reset/newMap do not reset it.
         // Keep the reset receiving interpreter installed through decode errors.
         // Successful script-definition admission replaces it at its existing phase.
-        self.objects_receive_difficulty_bonus = true;
         self.set_script_input_enabled(true);
         self.script_source_path = None;
         self.script_broadcasts.clear();

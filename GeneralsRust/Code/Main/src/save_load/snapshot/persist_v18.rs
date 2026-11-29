@@ -511,7 +511,6 @@ fn capture_persist_v18_impl(
             )
             .collect();
         let mut tail = interpreter.capture_continuation(game_logic.named_script_cache.wire());
-        tail.objects_should_receive_difficulty_bonus = game_logic.objects_receive_difficulty_bonus;
         tail.game_difficulty = match game_logic.get_difficulty() {
             crate::ai::AIDifficulty::Easy => 0,
             crate::ai::AIDifficulty::Medium => 1,
@@ -846,8 +845,6 @@ pub(super) fn restore_persist_v18_with_scale_encoding(
         })
         .collect();
     game_logic.admit_session_difficulty(script_tail.map_or(1, |tail| tail.game_difficulty));
-    game_logic.objects_receive_difficulty_bonus =
-        script_tail.is_none_or(|tail| tail.objects_should_receive_difficulty_bonus);
     if let Some(interpreter) = game_logic.script_interpreter() {
         let _ = interpreter.frame_mut().variables.restore(&counters, &flags);
         interpreter.restore_sequence_heads(&sequential);
@@ -855,6 +852,7 @@ pub(super) fn restore_persist_v18_with_scale_encoding(
         if let Some(tail) = script_tail {
             interpreter.restore_archive_continuation(tail);
         } else {
+            interpreter.frame_mut().objects_should_receive_difficulty_bonus = true;
             interpreter.reset_names_for_legacy_load();
         }
     }

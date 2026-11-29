@@ -2,6 +2,7 @@
 use super::{GameLogic, ObjectId, ScriptPresentationEffects};
 use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::scripting::events::PlayerEventKind;
+use generals_sim::scripting::interpreter::ScriptInterpreter;
 
 /// A short loan with only event delivery and its immediate UI ending observation exposed; it owns no interpreter.
 /// The historical effects type already carries the simulation PartitionManager.
@@ -11,6 +12,9 @@ pub(crate) struct ScriptEventRecipient<'a>(&'a ScriptEngine);
 impl<'a> ScriptEventRecipient<'a> {
     pub(crate) fn new(engine: &'a ScriptEngine) -> Self {
         Self(engine)
+    }
+    pub(crate) fn interpreter(self) -> &'a ScriptInterpreter {
+        self.0.interpreter()
     }
     pub(crate) fn is_game_ending(self) -> bool {
         self.0.is_game_ending()
@@ -27,15 +31,6 @@ impl<'a> ScriptEventRecipient<'a> {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         world.run_owned_team_script_with_effects_checked(self.0, name, team_id, player_id, effects)
-    }
-    fn notify(self, player: usize, power: &str, source: u32, triggered: bool, completed: bool) {
-        let events = self.0.script_events();
-        if triggered {
-            events.record_player_event(PlayerEventKind::PowerTriggered, player, power, source);
-        }
-        if completed {
-            events.record_player_event(PlayerEventKind::PowerCompleted, player, power, source);
-        }
     }
 }
 
@@ -94,12 +89,18 @@ impl GameLogic {
     ) {
         // The already-supplied operation loan wins while the World field is out.
         // Ordinary/scriptless calls may use only this World's existing owner.
-        if let Some(recipient) = recipient.or_else(|| {
-            self.owned_script_engine
-                .as_ref()
-                .map(ScriptEventRecipient::new)
-        }) {
-            recipient.notify(player, power, source, triggered, completed);
+        let Some(interpreter) = recipient
+            .map(ScriptEventRecipient::interpreter)
+            .or_else(|| self.script_interpreter())
+        else {
+            return;
+        };
+        let events = interpreter.events();
+        if triggered {
+            events.record_player_event(PlayerEventKind::PowerTriggered, player, power, source);
+        }
+        if completed {
+            events.record_player_event(PlayerEventKind::PowerCompleted, player, power, source);
         }
     }
     /// Transfer completion responsibility before launch or placement.

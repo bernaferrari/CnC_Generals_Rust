@@ -157,7 +157,7 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                     );
                     assert!(world.peek_pending_camera_focus().is_none());
                     world
-                        .headless_camera_view_offer_with_script_engine(33, Some(&receiving_engine))
+                        .headless_camera_view_offer_with_interpreter(33, Some(receiving_engine.interpreter()))
                         .unwrap();
                     assert_eq!(world.session_view.target, Vec3::new(120., 0., 240.));
                     assert!(!world.session_view.scripted.motion.active);

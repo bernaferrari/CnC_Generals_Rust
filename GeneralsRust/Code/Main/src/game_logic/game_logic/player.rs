@@ -14,7 +14,9 @@ use super::host::*;
 use super::prelude::*;
 use super::script_camera::*;
 use super::*;
+use game_engine::common::message_stream::ReceivingRankScienceUi;
 use game_engine::common::system::upgrade::{UpgradeTemplate, UpgradeType};
+use generals_sim::scripting::interpreter::ScriptInterpreter;
 use generals_sim::science::normalize_science_name;
 
 /// Admission identity is independent of faction, display name and observer state.
@@ -388,15 +390,24 @@ impl PlayerTemplateIdentity {
 impl GameLogic {
     /// Apply a science to the native player and deliver its immediate
     /// special-power and script callbacks in the receiving world.
-    fn add_receiving_science(&mut self, id: u32, science: i32, name: &str, interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>, ui: &mut dyn FnMut(game_engine::common::message_stream::ReceivingRankScienceUi)) -> bool {
+    fn add_receiving_science(
+        &mut self,
+        id: u32,
+        science: i32,
+        name: &str,
+        interpreter: Option<&ScriptInterpreter>,
+        ui: &mut dyn FnMut(ReceivingRankScienceUi),
+    ) -> bool {
         if !self.players.get_mut(&id).is_some_and(|player| player.unlock_science(name)) {
             return false;
         }
         self.on_special_power_science_creation(id, name);
-        ui(game_engine::common::message_stream::ReceivingRankScienceUi::ScienceAdded);
-        interpreter.or(self.owned_script_engine.as_ref())
+        ui(ReceivingRankScienceUi::ScienceAdded);
+        interpreter
+            .or_else(|| self.script_interpreter())
             .expect("science callback requires the receiving script interpreter")
-            .script_events().record_science(id as usize, science);
+            .events()
+            .record_science(id as usize, science);
         true
     }
 
@@ -407,12 +418,10 @@ impl GameLogic {
         id: u32,
         action: game_engine::common::message_stream::ReceivingRankScienceAction,
         default_general_name: Option<String>,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
-        ui: &mut dyn FnMut(game_engine::common::message_stream::ReceivingRankScienceUi),
+        interpreter: Option<&ScriptInterpreter>,
+        ui: &mut dyn FnMut(ReceivingRankScienceUi),
     ) -> Result<(), String> {
-        use game_engine::common::message_stream::{
-            ReceivingRankScienceAction as Action, ReceivingRankScienceUi,
-        };
+        use game_engine::common::message_stream::ReceivingRankScienceAction as Action;
         if !self.players.contains_key(&id) {
             return Ok(());
         }
@@ -557,11 +566,11 @@ impl GameLogic {
                     self.add_receiving_science(id, science, name, interpreter, ui);
                 }
             }
-            let engine = interpreter
-                .or(self.owned_script_engine.as_ref())
+            let interpreter = interpreter
+                .or_else(|| self.script_interpreter())
                 .expect("science reset requires the receiving script interpreter");
             for science in reset_sciences {
-                engine.script_events().record_science(id as usize, science);
+                interpreter.events().record_science(id as usize, science);
             }
         }
         // Player::addSkillPoints calls setRankLevel once per crossed rank.
@@ -636,11 +645,9 @@ impl GameLogic {
         id: u32,
         name: &str,
         grant: bool,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
-        ui: &mut dyn FnMut(game_engine::common::message_stream::ReceivingRankScienceUi),
+        interpreter: Option<&ScriptInterpreter>,
+        ui: &mut dyn FnMut(ReceivingRankScienceUi),
     ) -> bool {
-        use game_engine::common::message_stream::ReceivingRankScienceUi;
-
         let Some(old_points) = self.players.get(&id).map(|p| p.science_purchase_points) else {
             return false;
         };
@@ -665,9 +672,9 @@ impl GameLogic {
         self.on_special_power_science_creation(id, name);
         ui(ReceivingRankScienceUi::ScienceAdded);
         if let (Some(science), Some(interpreter)) =
-            (science, interpreter.or(self.owned_script_engine.as_ref()))
+            (science, interpreter.or_else(|| self.script_interpreter()))
         {
-            interpreter.script_events().record_science(id as usize, science);
+            interpreter.events().record_science(id as usize, science);
         }
         true
     }

@@ -81,7 +81,7 @@ pub struct CommandExecutor<'a> {
     /// Current player executing commands
     current_player_id: u32,
     /// Readonly value for this synchronous borrowed script command only.
-    target_policy: Option<&'a gamelogic::scripting::engine::ScriptEngine>,
+    target_policy: Option<&'a generals_sim::scripting::interpreter::ScriptInterpreter>,
 
     /// Track command execution metrics
     commands_executed: usize,
@@ -146,7 +146,7 @@ impl<'a> CommandExecutor<'a> {
         interpreter: &'a gamelogic::scripting::engine::ScriptEngine,
     ) -> Self {
         let mut executor = Self::new(game_logic, player_id);
-        executor.target_policy = Some(interpreter);
+        executor.target_policy = Some(interpreter.interpreter());
         executor.ui.script_events = Some(crate::game_logic::ScriptEventRecipient::new(interpreter));
         executor
     }
@@ -158,7 +158,7 @@ impl<'a> CommandExecutor<'a> {
         ui: crate::game_logic::ScriptPresentationEffects<'a>,
     ) -> Self {
         let mut executor = Self::new_with_effects(game_logic, player_id, ui);
-        executor.target_policy = Some(interpreter);
+        executor.target_policy = Some(interpreter.interpreter());
         executor.ui.script_events = Some(crate::game_logic::ScriptEventRecipient::new(interpreter));
         executor
     }

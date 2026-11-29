@@ -678,9 +678,10 @@ impl GameLogic {
             // CPP ProductionUpdate.cpp879-925: edge precedes addUpgrade /
             // giveUpgrade, including an already-recorded completion.
             interpreter
-                .or(self.owned_script_engine.as_ref())
+                .map(gamelogic::scripting::engine::ScriptEngine::interpreter)
+                .or_else(|| self.script_interpreter())
                 .expect("research completion requires its driving interpreter")
-                .script_events()
+                .events()
                 .record_player_event(
                     generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted,
                     pid as usize,

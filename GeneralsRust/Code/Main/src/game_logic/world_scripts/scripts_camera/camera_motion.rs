@@ -288,13 +288,13 @@ impl GameLogic {
         &mut self,
         frame_ms: i32,
     ) -> generals_sim::GameLogicResult<bool> {
-        self.headless_camera_view_offer_with_script_engine(frame_ms, None)
+        self.headless_camera_view_offer_with_interpreter(frame_ms, None)
     }
 
-    pub(crate) fn headless_camera_view_offer_with_script_engine(
+    pub(crate) fn headless_camera_view_offer_with_interpreter(
         &mut self,
         frame_ms: i32,
-        interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+        interpreter: Option<&generals_sim::scripting::interpreter::ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<bool> {
         self.advance_receiving_camera_view(
             true,

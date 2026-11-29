@@ -39,7 +39,7 @@ fn failed_map_admission_keeps_receiving_interpreter_for_display_and_logic() {
             gamelogic::player::GameDifficulty::Hard
         );
         assert!(world.script_debug_frozen(None).unwrap());
-        assert!(world.simulation_frozen_with_script_engine(None).unwrap());
+        assert!(world.simulation_frozen_with_interpreter(None).unwrap());
         assert!(peer.script_debug_frozen(None).unwrap());
         assert_eq!(
             peer.owned_script_engine

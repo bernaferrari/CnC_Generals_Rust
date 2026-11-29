@@ -158,9 +158,11 @@ impl<'a> HostScriptExecutionDriver<'a> {
 
     fn choose_victim_uses_normal(&self) -> bool {
         self.interpreter
-            .or(self.world.owned_script_engine.as_ref())
+            .map(ScriptEngine::interpreter)
+            .or_else(|| self.world.script_interpreter())
             .expect("script target selection must borrow its receiving interpreter")
-            .get_choose_victim_always_uses_normal()
+            .frame()
+            .choose_victim_always_uses_normal
     }
 
     fn status(object: &crate::game_logic::object::Object) -> ScriptObjectStatus {
@@ -691,7 +693,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
 
     fn set_object_difficulty_bonus(&mut self, enable: bool) -> Option<()> {
         self.world
-            .set_owned_object_difficulty_bonus_with_effects(enable, &mut self.ui);
+            .apply_or_strip_difficulty_bonuses_for_all_objects(enable, &mut self.ui);
         Some(())
     }
 
@@ -1964,7 +1966,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
             player,
             science,
             grant,
-            self.interpreter,
+            self.interpreter.map(ScriptEngine::interpreter),
             &mut |event| {
                 if is_local || event == ReceivingRankScienceUi::ScienceAdded {
                     if let Some(ui) = ui.as_deref_mut() {
@@ -2082,7 +2084,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
             id,
             action,
             general_name,
-            self.interpreter,
+            self.interpreter.map(ScriptEngine::interpreter),
             &mut |event| {
                 if is_local || event == ReceivingRankScienceUi::ScienceAdded {
                     if let Some(ui) = ui.as_deref_mut() {
@@ -3552,8 +3554,6 @@ impl GameLogic {
         &mut self,
         engine: gamelogic::scripting::engine::ScriptEngine,
     ) {
-        self.objects_receive_difficulty_bonus =
-            engine.interpreter().frame().objects_should_receive_difficulty_bonus;
         self.named_script_cache.clear();
         self.owned_script_engine = Some(engine);
     }

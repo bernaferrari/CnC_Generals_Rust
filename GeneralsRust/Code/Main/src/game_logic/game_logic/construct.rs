@@ -741,7 +741,6 @@ impl GameLogic {
             host_beacons: Vec::new(),
             beacon_client: Default::default(),
             recent_beacons: Vec::new(),
-            objects_receive_difficulty_bonus: true,
             session_difficulty: None,
             owned_script_engine: Some(gamelogic::scripting::engine::ScriptEngine::new_with_services(&world_services).expect("built-in script templates")),
             script_input_enabled: true,
@@ -1030,7 +1029,6 @@ impl GameLogic {
             .set_map_extent(self.world_min, self.world_max);
         self.beacon_client.clear();
         self.named_script_cache.clear();
-        self.objects_receive_difficulty_bonus = true;
         self.session_difficulty = None;
         self.ambient_sound_retries.clear();
         // Projectile Objects, allocation, delayed damage, history, and pending

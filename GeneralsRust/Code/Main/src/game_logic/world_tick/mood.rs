@@ -49,10 +49,10 @@ impl GameLogic {
     /// Outside an interpreter loan, target evaluation reads the receiving
     /// interpreter. Script callbacks supply the live value explicitly instead.
     pub(crate) fn receiving_choose_victim_uses_normal(&self) -> bool {
-        self.owned_script_engine
-            .as_ref()
+        self.script_interpreter()
             .expect("target evaluation requires the receiving interpreter or an explicit callback policy")
-            .get_choose_victim_always_uses_normal()
+            .frame()
+            .choose_victim_always_uses_normal
     }
 
     pub(in crate::game_logic) fn publish_attack_priority(

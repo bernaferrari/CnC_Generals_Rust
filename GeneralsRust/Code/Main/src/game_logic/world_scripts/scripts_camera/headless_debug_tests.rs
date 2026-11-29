@@ -54,12 +54,12 @@ fn checked_headless_offer_requires_actual_owner_or_explicit_interpreter_loan() {
             assert!(world.headless_camera_view_offer(33).is_err());
             assert_eq!(world.capture_camera_continuation().unwrap(), before);
             world
-                .headless_camera_view_offer_with_script_engine(33, Some(engine))
+                .headless_camera_view_offer_with_interpreter(33, Some(engine.interpreter()))
                 .unwrap();
             assert_eq!(world.session_view.camera.camera_zoom_frame, 0);
-            world.force_script_debug_continue(Some(engine)).unwrap();
+            world.force_script_debug_continue(Some(engine.interpreter())).unwrap();
             world
-                .headless_camera_view_offer_with_script_engine(33, Some(engine))
+                .headless_camera_view_offer_with_interpreter(33, Some(engine.interpreter()))
                 .unwrap();
             assert_eq!(world.session_view.camera.camera_zoom_frame, 1);
         })

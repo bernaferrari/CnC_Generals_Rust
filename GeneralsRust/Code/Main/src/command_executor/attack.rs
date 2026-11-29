@@ -93,7 +93,7 @@ impl<'a> CommandExecutor<'a> {
         let tag = attack_team_persist_tag(enemy_team.get_name());
         let force_normal = self.target_policy.map_or_else(
             || self.game_logic.receiving_choose_victim_uses_normal(),
-            |engine| engine.get_choose_victim_always_uses_normal(),
+            |interpreter| interpreter.frame().choose_victim_always_uses_normal,
         );
         let mut any = false;
         for &unit_id in units {

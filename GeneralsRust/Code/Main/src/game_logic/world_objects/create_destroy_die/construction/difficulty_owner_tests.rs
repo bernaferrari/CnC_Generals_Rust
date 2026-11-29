@@ -94,7 +94,13 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
             world.execute_script_team_actions(engine, &action, None);
         })
         .unwrap();
-    assert!(!owner.objects_receive_difficulty_bonus);
+    assert!(
+        !owner
+            .script_interpreter()
+            .unwrap()
+            .frame()
+            .objects_should_receive_difficulty_bonus
+    );
     assert_eq!(owner.host_objects().registered_len(), 2);
     assert!(
         owner
@@ -102,7 +108,13 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
             .registered_values()
             .all(|object| !object.is_receiving_difficulty_bonus)
     );
-    assert!(peer.objects_receive_difficulty_bonus);
+    assert!(
+        peer
+            .script_interpreter()
+            .unwrap()
+            .frame()
+            .objects_should_receive_difficulty_bonus
+    );
     assert!(
         peer.host_object(peer_id)
             .unwrap()
@@ -140,7 +152,13 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert!(!restored.objects_receive_difficulty_bonus);
+    assert!(
+        !restored
+            .script_interpreter()
+            .unwrap()
+            .frame()
+            .objects_should_receive_difficulty_bonus
+    );
     let next = restored
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
@@ -151,11 +169,17 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
             .is_receiving_difficulty_bonus
     );
     restored.reset();
-    assert!(restored.objects_receive_difficulty_bonus);
+    assert!(
+        restored
+            .script_interpreter()
+            .unwrap()
+            .frame()
+            .objects_should_receive_difficulty_bonus
+    );
 }
 
 #[test]
-fn interpreter_admission_adopts_policy_once_without_tick_global_polling() {
+fn each_factory_admission_reads_the_current_interpreter_policy() {
     let mut world = world();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     engine.set_objects_should_receive_difficulty_bonus(false);
@@ -163,6 +187,17 @@ fn interpreter_admission_adopts_policy_once_without_tick_global_polling() {
     let id = world
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
+    assert!(!world.host_object(id).unwrap().is_receiving_difficulty_bonus);
+
+    world
+        .script_interpreter()
+        .unwrap()
+        .frame_mut()
+        .objects_should_receive_difficulty_bonus = true;
+    let next = world
+        .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
+        .unwrap();
+    assert!(world.host_object(next).unwrap().is_receiving_difficulty_bonus);
     assert!(!world.host_object(id).unwrap().is_receiving_difficulty_bonus);
 }
 

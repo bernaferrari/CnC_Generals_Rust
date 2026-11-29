@@ -2,6 +2,7 @@
 //! No camera is reconstructed and no visual/simulation clock advances here.
 use crate::game_logic::GameLogic;
 use game_client::core::game_client::NativeVisualTime;
+use generals_sim::scripting::interpreter::ScriptInterpreter;
 
 pub(super) fn simulation_frozen(logic: &GameLogic, paused: bool) -> bool {
     logic.is_time_frozen_for_simulation() || paused
@@ -10,7 +11,7 @@ pub(super) fn simulation_frozen(logic: &GameLogic, paused: bool) -> bool {
 pub(super) fn observe_receiving(
     logic: &GameLogic,
     paused: bool,
-    interpreter: Option<&gamelogic::scripting::engine::ScriptEngine>,
+    interpreter: Option<&ScriptInterpreter>,
 ) -> Result<NativeVisualTime, String> {
     try_observe(logic, paused, || {
         logic
@@ -48,6 +49,7 @@ fn observe(
 mod tests {
     use super::*;
     use game_client::display::view::{FilterMode, FilterType};
+    use game_engine::common::name_key_generator::NameKeyNamespace;
 
     // A detached load candidate lets this fixture choose a speed without a
     // global script registry or exposing another mutable production setter.
@@ -191,16 +193,16 @@ mod tests {
     fn late_native_visual_time_reads_receiving_debug_owner_and_preserves_short_circuit() {
         let mut owner = GameLogic::new();
         let peer = GameLogic::new();
-        let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
-        engine.set_time_frozen_debug(true);
-        owner.install_owned_script_engine(engine);
+        owner.script_interpreter().unwrap().frame_mut().freeze_by_debug = true;
         assert!(observe_receiving(&owner, false, None).unwrap().frozen);
         assert!(!observe_receiving(&peer, false, None).unwrap().frozen);
         owner
-            .with_owned_script_engine(|engine, owner| {
+            .with_owned_script_engine(|_, owner| {
+                let interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
+                interpreter.frame_mut().freeze_by_debug = true;
                 assert!(observe_receiving(owner, false, None).is_err());
                 assert!(
-                    observe_receiving(owner, false, Some(engine))
+                    observe_receiving(owner, false, Some(&interpreter))
                         .unwrap()
                         .frozen
                 );

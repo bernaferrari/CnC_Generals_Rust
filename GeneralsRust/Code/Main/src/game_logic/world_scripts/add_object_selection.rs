@@ -1847,10 +1847,6 @@ impl GameLogic {
                 return false;
             }
         }
-        // Retain the original install boundary's publication of the actual
-        // receiving interpreter policy before player/factory callbacks.
-        self.objects_receive_difficulty_bonus =
-            engine.interpreter().frame().objects_should_receive_difficulty_bonus;
         self.loaded_script_lists = lists;
         self.script_source_path = path;
         true
@@ -1861,7 +1857,6 @@ impl GameLogic {
             return false;
         };
         engine.new_map();
-        self.objects_receive_difficulty_bonus = true;
         self.scripts_loaded = true;
         true
     }

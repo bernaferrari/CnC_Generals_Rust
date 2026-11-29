@@ -430,7 +430,7 @@ impl CnCGameEngine {
         require(
             !self
                 .game_logic
-                .simulation_frozen_with_script_engine(None)
+                .simulation_frozen_with_interpreter(None)
                 .map_err(|error| error.to_string())?,
             "camera gate requires an unfrozen receiving script/camera owner",
         )?;

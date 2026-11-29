@@ -206,8 +206,7 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                 })
                 .unwrap();
             assert!(owner.script_debug_frozen(None).unwrap());
-            // Direct definition admission is after reset, not another reset. Publish
-            // the actual current policy exactly as the old install boundary did.
+            // Direct definition admission preserves the receiving interpreter policy.
             let directory = tempfile::tempdir().unwrap();
             let path = map(directory.path(), 0);
             owner
@@ -215,7 +214,6 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                 .as_ref()
                 .unwrap()
                 .set_objects_should_receive_difficulty_bonus(false);
-            owner.objects_receive_difficulty_bonus = true;
             assert!(owner.admit_map_script_definitions_with_difficulty(
                 path.to_str().unwrap(),
                 None,
@@ -228,7 +226,6 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                     .unwrap()
                     .get_objects_should_receive_difficulty_bonus()
             );
-            assert!(!owner.objects_receive_difficulty_bonus);
             assert!(owner.script_debug_frozen(None).unwrap());
         },
     );

@@ -1425,8 +1425,6 @@ pub struct GameLogic {
     /// Session-owned movable interpreter; execution passes a bounded borrowed
     /// interpreter explicitly to callbacks instead of publishing an active slot.
     pub(crate) owned_script_engine: Option<gamelogic::scripting::engine::ScriptEngine>,
-    /// Canonical birth policy; the Core interpreter tail is its save transport.
-    pub(crate) objects_receive_difficulty_bonus: bool,
     pub(crate) session_difficulty: Option<crate::ai::AIDifficulty>,
     /// Script input admission belongs to this session; presentation teardown
     /// is delivered separately to the driving interpreter's native service.

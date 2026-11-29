@@ -26,7 +26,7 @@ impl FrameWorld for LiveFrame<'_, '_> {
 
     fn time_is_frozen(&self) -> bool {
         self.logic
-            .simulation_frozen_with_script_engine(None)
+            .simulation_frozen_with_interpreter(None)
             .expect("the receiving ScriptEngine is restored after early scripting")
     }
 

@@ -2935,22 +2935,25 @@ impl GameLogic {
         object_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if self.objects_receive_difficulty_bonus {
+        let enabled = effects
+            .script_events
+            .map(crate::game_logic::ScriptEventRecipient::interpreter)
+            .or_else(|| self.script_interpreter())
+            .expect("object creation requires the receiving script interpreter")
+            .frame()
+            .objects_should_receive_difficulty_bonus;
+        if enabled {
             self.apply_or_strip_difficulty_bonuses_for_object(object_id, true, effects);
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn set_owned_object_difficulty_bonus(&mut self, enable: bool) {
-        self.set_owned_object_difficulty_bonus_with_effects(enable, &mut Default::default());
-    }
-
-    pub(crate) fn set_owned_object_difficulty_bonus_with_effects(
-        &mut self,
-        enable: bool,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        self.apply_or_strip_difficulty_bonuses_for_all_objects(enable, effects);
-        self.objects_receive_difficulty_bonus = enable;
+        self.apply_or_strip_difficulty_bonuses_for_all_objects(enable, &mut Default::default());
+        self.script_interpreter()
+            .expect("test world has an interpreter")
+            .frame_mut()
+            .objects_should_receive_difficulty_bonus = enable;
     }
 
     /// C++ `Object::setReceivingDifficultyBonus` + `friend_applyDifficultyBonusesForObject`.

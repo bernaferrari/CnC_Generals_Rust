@@ -1,35 +1,35 @@
-//! Debug control belongs to the receiving ScriptEngine. A borrowed interpreter
+//! Debug control belongs to the receiving script interpreter. A borrowed interpreter
 //! is an explicit operation capability while with_owned_script_engine lends it;
 //! no missing-owner default, mirrored bit, global lookup or active slot exists.
 use super::*;
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_sim::scripting::interpreter::ScriptInterpreter;
 impl GameLogic {
     pub(crate) fn script_debug_frozen(
         &self,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let engine = interpreter
-            .or(self.owned_script_engine.as_ref())
+        let interpreter = interpreter
+            .or_else(|| self.script_interpreter())
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
-                    "debug freeze requires the receiving ScriptEngine or its explicit loan".into(),
+                    "debug freeze requires the receiving script interpreter or its explicit loan".into(),
                 )
             })?;
-        Ok(engine.is_time_frozen_debug())
+        Ok(interpreter.frame().freeze_by_debug)
     }
     pub(crate) fn force_script_debug_continue(
         &self,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<()> {
-        let engine = interpreter
-            .or(self.owned_script_engine.as_ref())
+        let interpreter = interpreter
+            .or_else(|| self.script_interpreter())
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
-                    "debug continue requires the receiving ScriptEngine or its explicit loan"
+                    "debug continue requires the receiving script interpreter or its explicit loan"
                         .into(),
                 )
             })?;
-        engine.force_unfreeze_time();
+        interpreter.frame_mut().freeze_by_debug = false;
         Ok(())
     }
     /// One actual native/headless camera offer. A rejected offer performs no
@@ -41,7 +41,7 @@ impl GameLogic {
         paused: bool,
         disable_camera_movement: bool,
         frame_ms: i32,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<bool> {
         self.advance_receiving_camera_view_with_center_refresh(
             update_views,
@@ -63,7 +63,7 @@ impl GameLogic {
         paused: bool,
         disable_camera_movement: bool,
         frame_ms: i32,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<(bool, bool)> {
         if !update_views && !fast_camera_only {
             return Ok((false, false));
@@ -89,7 +89,7 @@ impl GameLogic {
         observed_id: Option<ObjectId>,
         facts: Option<crate::presentation_frame::follow::FollowTargetFacts>,
         paused: bool,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<crate::presentation_frame::follow::FollowAdmission> {
         let cell = self.camera_follow_partition_cell_size();
         self.admit_receiving_camera_follow(observed_id, facts, cell, paused, interpreter)
@@ -100,7 +100,7 @@ impl GameLogic {
         facts: Option<crate::presentation_frame::follow::FollowTargetFacts>,
         partition_cell_size: f32,
         paused: bool,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<crate::presentation_frame::follow::FollowAdmission> {
         let resolved = self
             .session_view
@@ -118,9 +118,9 @@ impl GameLogic {
     }
     /// GameLogic.cpp3603 observes camera, debug, script in that exact order.
     /// Do not require a debug capability on a short-circuited camera branch.
-    pub(crate) fn simulation_frozen_with_script_engine(
+    pub(crate) fn simulation_frozen_with_interpreter(
         &self,
-        interpreter: Option<&ScriptEngine>,
+        interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<bool> {
         Ok(self.is_script_camera_time_frozen()
             || self.script_debug_frozen(interpreter)?
