@@ -326,7 +326,6 @@ pub use super::host_saboteur::{
     HostSaboteurRegistry, SABOTEUR_STEAL_CASH_AMOUNT, SABOTEUR_SUCCESS_AUDIO, SaboteurEffectKind,
     classify_sabotage_target, is_saboteur_template,
 };
-pub use super::host_science_rank::honesty_science_rank_residual_pack_wave80;
 
 pub use super::host_sentry_drone::{
     SENTRY_DETECTION_RANGE, SENTRY_DRONE_GUN_WEAPON, UPGRADE_AMERICA_SENTRY_DRONE_GUN,

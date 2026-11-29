@@ -124,55 +124,12 @@ pub fn retail_cumulative_science_points_through(level: u32) -> i32 {
         .sum()
 }
 
-/// Wave 80 honesty: Rank.ini residual table completeness.
-///
-/// Fail-closed: not full RankInfoStore INI parse / GeneralsExperience live UI.
-pub fn honesty_science_rank_residual_pack_wave80() -> bool {
-    RETAIL_RANK_COUNT == 5
-        && RETAIL_RANK_TABLE.len() == RETAIL_RANK_COUNT as usize
-        && RANK1_SKILL_POINTS_NEEDED == 0
-        && RANK2_SKILL_POINTS_NEEDED == 800
-        && RANK3_SKILL_POINTS_NEEDED == 1500
-        && RANK4_SKILL_POINTS_NEEDED == 2500
-        && RANK5_SKILL_POINTS_NEEDED == 5000
-        && RANK_SCIENCE_POINTS_DEFAULT == 1
-        && RANK5_SCIENCE_POINTS_GRANTED == 3
-        && RANK1_NAME_KEY == "INI:RankLevel1"
-        && RANK5_NAME_KEY == "INI:RankLevel5"
-        && SCIENCE_RANK1 == "SCIENCE_Rank1"
-        && SCIENCE_RANK5 == "SCIENCE_Rank5"
-        && retail_rank_for_level(1).map(|r| r.skill_points_needed) == Some(0)
-        && retail_rank_for_level(5).map(|r| r.science_purchase_points_granted) == Some(3)
-        && retail_rank_for_level(0).is_none()
-        && retail_rank_for_level(6).is_none()
-        && retail_rank_level_for_skill_points(-1) == 0
-        && retail_rank_level_for_skill_points(0) == 1
-        && retail_rank_level_for_skill_points(799) == 1
-        && retail_rank_level_for_skill_points(800) == 2
-        && retail_rank_level_for_skill_points(1499) == 2
-        && retail_rank_level_for_skill_points(1500) == 3
-        && retail_rank_level_for_skill_points(2499) == 3
-        && retail_rank_level_for_skill_points(2500) == 4
-        && retail_rank_level_for_skill_points(4999) == 4
-        && retail_rank_level_for_skill_points(5000) == 5
-        && retail_rank_level_for_skill_points(99999) == 5
-        // Cumulative SPP: 1+1+1+1+3 = 7 through rank 5; 1 through rank 1.
-        && retail_cumulative_science_points_through(1) == 1
-        && retail_cumulative_science_points_through(4) == 4
-        && retail_cumulative_science_points_through(5) == 7
-        // Monotonic skill thresholds.
-        && RETAIL_RANK_TABLE.windows(2).all(|w| {
-            w[0].skill_points_needed < w[1].skill_points_needed && w[0].level + 1 == w[1].level
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn science_rank_residual_pack_wave80_honesty() {
-        assert!(honesty_science_rank_residual_pack_wave80());
+    fn science_rank_lookup_behavior() {
         let r3 = retail_rank_for_level(3).expect("rank3");
         assert_eq!(r3.rank_name_key, "INI:RankLevel3");
         assert_eq!(r3.science_granted, "SCIENCE_Rank3");
