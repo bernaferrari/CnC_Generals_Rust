@@ -233,6 +233,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .object_layers
         .clone()
         .expect("typed OLYR continuation must be captured");
+    let typed_geometry = snapshot
+        .lifecycle_records
+        .geometry_shapes
+        .clone()
+        .expect("typed GMSH continuation must be captured");
     assert!(matches!(
         typed.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(_)
@@ -244,6 +249,10 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     assert!(matches!(
         typed_layers.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::ObjectLayers(_)
+    ));
+    assert!(matches!(
+        typed_geometry.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::GeometryShapes(_)
     ));
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
@@ -263,13 +272,21 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         Some(&typed_layers),
         "typed OLYR state must survive compressed archive encoding"
     );
+    assert_eq!(
+        archive.snapshot.lifecycle_records.geometry_shapes.as_ref(),
+        Some(&typed_geometry),
+        "typed GMSH state must survive compressed archive encoding"
+    );
     assert!(
         !archive
             .snapshot
             .lifecycle_tail
             .windows(4)
-            .any(|window| window == b"BDKD" || window == b"OLST" || window == b"OLYR"),
-        "schema-70 lifecycle tail must not contain legacy BDKD, OLST or OLYR frames"
+            .any(|window| window == b"BDKD"
+                || window == b"OLST"
+                || window == b"OLYR"
+                || window == b"GMSH"),
+        "schema-70 lifecycle tail must not contain legacy BDKD, OLST, OLYR or GMSH frames"
     );
     assert_eq!(id.0, typed_object_id(&typed));
     assert_eq!(id, typed_order_id(&typed_order));

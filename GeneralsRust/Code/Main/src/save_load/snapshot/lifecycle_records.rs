@@ -4,12 +4,13 @@
 //! stores each field as an explicit module version plus typed payload-framing
 //! state instead of the former uniform opaque byte body. Schema 69 begins
 //! semantic payload promotion with BDKD Body-kind rows; schema 70 adds
-//! OLYR Object-layer rows. Tags, positional
+//! OLYR Object-layer and GMSH geometry rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
 
 use super::body_kind_persist::BodyKindRecordSnapshot;
+use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -27,7 +28,8 @@ use std::ops::Range;
 /// they are validated as the correct per-record representation before restore.
 /// Schema-69 `BodyKinds` is the first fully decoded payload family: object IDs
 /// and module classes are typed rows rather than bincode-opaque bytes.
-/// Schema-70 `ObjectLayers` decodes fixed current-pathing-layer rows.
+/// Schema-70 `ObjectLayers` decodes fixed current-pathing-layer rows, and
+/// `GeometryShapes` decodes mutable geometry rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -39,6 +41,9 @@ pub enum LifecycleRecordPayload {
     /// Schema-70 typed non-ground Object pathing layers. Positional fixed-row
     /// framing and byte order are not state.
     ObjectLayers(Vec<ObjectLayerRecordSnapshot>),
+    /// Schema-70 typed mutable Object geometry. Positional bincode framing and
+    /// byte order are not state; finite f32 values retain exact IEEE bits.
+    GeometryShapes(Vec<GeometryShapeRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -85,6 +90,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn geometry_shapes(version: u32, payload: Vec<GeometryShapeRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::GeometryShapes(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -93,7 +105,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
             LifecycleRecordPayload::BodyKinds(_)
             | LifecycleRecordPayload::ObjectOrder(_)
-            | LifecycleRecordPayload::ObjectLayers(_) => None,
+            | LifecycleRecordPayload::ObjectLayers(_)
+            | LifecycleRecordPayload::GeometryShapes(_) => None,
         }
     }
 
@@ -103,7 +116,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
             LifecycleRecordPayload::BodyKinds(_)
             | LifecycleRecordPayload::ObjectOrder(_)
-            | LifecycleRecordPayload::ObjectLayers(_) => None,
+            | LifecycleRecordPayload::ObjectLayers(_)
+            | LifecycleRecordPayload::GeometryShapes(_) => None,
         }
     }
 
@@ -151,6 +165,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::ObjectLayers(records) => {
                 let payload = super::object_layer_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::GeometryShapes(records) => {
+                let payload = super::geometry_shape_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -542,6 +566,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::object_layer_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"GMSH" {
+                    LifecycleRecordSnapshot::geometry_shapes(
+                        record.version(),
+                        super::geometry_shape_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -835,6 +864,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
         LifecycleRecordPayload::BodyKinds(_)
             | LifecycleRecordPayload::ObjectOrder(_)
             | LifecycleRecordPayload::ObjectLayers(_)
+            | LifecycleRecordPayload::GeometryShapes(_)
     )
 }
 
@@ -875,6 +905,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::object_layer_persist::validate_typed_payload,
         );
     }
+    if &tag == b"GMSH" {
+        return validate_promoted(
+            tag,
+            record,
+            "geometry",
+            |payload| match payload {
+                LifecycleRecordPayload::GeometryShapes(records) => Some(records),
+                _ => None,
+            },
+            super::geometry_shape_persist::validate_typed_payload,
+        );
+    }
     if is_semantic_payload(&record.payload) {
         return Err(corrupted(tag, "semantic payload on the wrong record"));
     }
@@ -907,7 +949,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         (
             LifecycleRecordPayload::BodyKinds(_)
             | LifecycleRecordPayload::ObjectOrder(_)
-            | LifecycleRecordPayload::ObjectLayers(_),
+            | LifecycleRecordPayload::ObjectLayers(_)
+            | LifecycleRecordPayload::GeometryShapes(_),
             _,
         ) => {
             unreachable!("handled above")
