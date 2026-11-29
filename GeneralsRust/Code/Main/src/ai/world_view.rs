@@ -48,6 +48,42 @@ pub(super) struct AiWorldView<'a> {
     world: &'a GameLogic,
 }
 
+/// Instance-bound script/player services for simulation-owned team production
+/// conditions. This preserves the existing legacy ScriptEngine behavior while
+/// making the owning Main world explicit at the sim boundary.
+pub(super) struct MainTeamProductionConditionHost<'a> {
+    world: &'a GameLogic,
+}
+
+impl generals_sim::team::TeamProductionConditionHost for MainTeamProductionConditionHost<'_> {
+    fn find_script_clone_by_name(&mut self, name: &str) -> Option<generals_sim::scripting::program::Script> {
+        let engine_handle = self.world.world_services.scripts().engine();
+        let Ok(mut guard) = engine_handle.write() else { return None; };
+        guard.as_mut().and_then(|engine| engine.find_script_clone_by_name(name))
+    }
+
+    fn evaluate_conditions(&mut self, script: &mut generals_sim::scripting::program::Script, player_name: Option<&str>, current_frame: u32) -> bool {
+        let engine_handle = self.world.world_services.scripts().engine();
+        let Ok(mut guard) = engine_handle.write() else { return false; };
+        let Some(engine) = guard.as_mut() else { return false; };
+        engine.evaluate_conditions(script, None, player_name, current_frame)
+    }
+
+    fn controlling_player_difficulty(&mut self, player_name: Option<&str>) -> generals_sim::player_init::Difficulty {
+        use generals_sim::player_init::Difficulty;
+        let Some(owner) = player_name else { return Difficulty::Normal; };
+        let difficulty = self.world.world_services.players().read().ok()
+            .and_then(|players| players.find_player_by_name(owner))
+            .and_then(|player| player.read().ok().map(|player| player.get_player_difficulty()));
+        match difficulty.unwrap_or(gamelogic::player::GameDifficulty::Normal) {
+            gamelogic::player::GameDifficulty::Easy => Difficulty::Easy,
+            gamelogic::player::GameDifficulty::Normal => Difficulty::Normal,
+            gamelogic::player::GameDifficulty::Hard => Difficulty::Hard,
+            gamelogic::player::GameDifficulty::Brutal => Difficulty::Brutal,
+        }
+    }
+}
+
 /// Allows recursive decisions to reuse a view and execution adapters to borrow a world.
 /// There is no operation that recovers a mutable world from this interface.
 pub(super) trait AiReadSource {
@@ -78,6 +114,9 @@ impl AiReadSource for AiWorldView<'_> {
 impl<'a> AiWorldView<'a> {
     pub(super) fn new(source: &'a (impl AiReadSource + ?Sized)) -> Self {
         source.ai_view()
+    }
+    pub(super) fn team_production_condition_host(&self) -> MainTeamProductionConditionHost<'a> {
+        MainTeamProductionConditionHost { world: self.world }
     }
     pub(super) fn script_interpreter(
         &self,

@@ -479,12 +479,8 @@ mod detached_definition_tests {
             let factory = &mut handle.inner.inner.lock().unwrap().factory;
             let mut definition = TeamPrototype::new("OwnedDefinition".into());
             definition.set_id(37);
-            definition.owner_name = "actual_owner".into();
-            definition
-                .production_condition_runtime
-                .lock()
-                .unwrap()
-                .always_false = true;
+            definition.set_owner_name("actual_owner".into());
+            definition.set_production_condition_always_false(true);
             factory
                 .prototypes
                 .insert("OwnedDefinition".into(), Arc::new(definition));
@@ -513,29 +509,9 @@ mod detached_definition_tests {
         let after = detached.prototypes.get("OwnedDefinition").unwrap();
         assert_eq!(after.get_id(), before.get_id());
         assert_eq!(after.get_owner_name(), before.get_owner_name());
-        assert!(!Arc::ptr_eq(
-            &before.production_condition_runtime,
-            &after.production_condition_runtime
-        ));
-        assert!(!Arc::ptr_eq(
-            &before.generic_script_runtime,
-            &after.generic_script_runtime
-        ));
-        after
-            .production_condition_runtime
-            .lock()
-            .unwrap()
-            .always_false = false;
-        after
-            .generic_script_runtime
-            .lock()
-            .unwrap()
-            .push(GenericScriptRuntimeSlot::Empty);
         assert!(before.production_condition_always_false());
-        assert_eq!(
-            before.generic_script_runtime.lock().unwrap().len(),
-            MAX_GENERIC_SCRIPTS
-        );
+        after.set_production_condition_always_false(false);
+        assert!(before.production_condition_always_false());
         assert!(!after.production_condition_always_false());
     }
 

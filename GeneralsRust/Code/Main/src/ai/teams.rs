@@ -1706,7 +1706,14 @@ impl AIPlayer {
             .ok()
             .and_then(|factory| factory.find_team_prototype(team_name))
             .is_some_and(|prototype| {
-                prototype.evaluate_production_condition_at_frame(game_logic.logic_frame())
+                {
+                    let view = game_logic.ai_view();
+                    let mut host = view.team_production_condition_host();
+                    prototype.evaluate_production_condition_at_frame_with_host(
+                        game_logic.logic_frame(),
+                        &mut host,
+                    )
+                }
             })
     }
 

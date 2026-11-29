@@ -1,7 +1,120 @@
-// TeamPrototype and production-condition runtime
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
+//! Team prototype state and production-condition evaluation.
+//!
+//! Simulation-owned core of C++ `TeamPrototype` / `TeamTemplateInfo` runtime
+//! state (GeneralsMD `Common/RTS/Team.cpp`). Hosts supply the script/player
+//! services explicitly; this module never selects an ambient game instance.
+
+use crate::player_init::Difficulty;
+use crate::scripting::program::Script;
+use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
+use generals_game_domain::primitives::{Bool, Coord3D, Int, Real, UnsignedInt};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/// Team identifier type (matching C++ TeamID).
+pub type TeamID = UnsignedInt;
+pub const TEAM_ID_INVALID: TeamID = 0;
+
+/// Team prototype identifier (matching C++ TeamPrototypeID).
+pub type TeamPrototypeID = UnsignedInt;
+pub const TEAM_PROTOTYPE_ID_INVALID: TeamPrototypeID = 0;
+
+/// Attitude type for AI teams (matching C++ AttitudeType).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttitudeType {
+    Sleep = -2,
+    Passive = -1,
+    Normal = 0,
+    Alert = 1,
+    Aggressive = 2,
+    Invalid = 3,
+}
+
+impl AttitudeType {
+    pub fn from_ini(value: Int) -> Self {
+        match value {
+            -2 => Self::Sleep,
+            -1 => Self::Passive,
+            1 => Self::Alert,
+            2 => Self::Aggressive,
+            3 => Self::Invalid,
+            _ => Self::Normal,
+        }
+    }
+}
+
+/// Team behavior types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeamBehavior {
+    Normal = 0,
+    IgnoreDistractions = 1,
+    DealAggressively = 2,
+}
+
+/// Maximum number of unit types in a team template.
+pub const MAX_UNIT_TYPES: usize = 7;
+
+/// Maximum generic scripts.
+pub const MAX_GENERIC_SCRIPTS: usize = 16;
+
+/// Unit creation info (matching C++ TCreateUnitsInfo).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreateUnitsInfo {
+    pub min_units: Int,
+    pub max_units: Int,
+    /// Authored unit template name owned by this team prototype.
+    pub unit_thing_name: String,
+}
+
+impl CreateUnitsInfo {
+    pub const fn new() -> Self {
+        Self {
+            min_units: 0,
+            max_units: 0,
+            unit_thing_name: String::new(),
+        }
+    }
+}
+
+impl Default for CreateUnitsInfo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Team relation map type (matching C++ TeamRelationMapType).
+pub type TeamRelationMapType = HashMap<TeamID, game_engine::common::game_common::Relationship>;
+
+/// Team relation map (matching C++ TeamRelationMap).
+#[derive(Debug, Clone)]
+pub struct TeamRelationMap {
+    pub map: TeamRelationMapType,
+}
+
+impl TeamRelationMap {
+    pub fn new() -> Self {
+        Self {
+            map: HashMap::new(),
+        }
+    }
+}
+
+/// Explicit script/player services needed by C++ production-condition evaluation.
+///
+/// Implementations are thin host adapters. Passing the owning host explicitly keeps
+/// script lookup, condition evaluation, frame selection, and player difficulty on the
+/// same game instance instead of resolving `TheScriptEngine` / `ThePlayerList` ambiently.
+pub trait TeamProductionConditionHost {
+    fn find_script_clone_by_name(&mut self, name: &str) -> Option<Script>;
+    fn evaluate_conditions(
+        &mut self,
+        script: &mut Script,
+        player_name: Option<&str>,
+        current_frame: u32,
+    ) -> bool;
+    fn controlling_player_difficulty(&mut self, player_name: Option<&str>) -> Difficulty;
+}
 
 /// Team prototype (matching C++ TeamPrototype functionality)
 /// Runtime state for C++ `TeamPrototype::evaluateProductionCondition`.
@@ -15,7 +128,7 @@ struct ProductionConditionRuntime {
 /// state lives in the same slot as the runtime so a nested evaluation cannot
 /// clone or replace mutable condition/action state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GenericScriptRuntimeBusy {
+pub enum GenericScriptRuntimeBusy {
     InFlight,
 }
 
@@ -28,7 +141,7 @@ pub(crate) enum GenericScriptRuntimeSlot {
 
 /// Exclusive mutable borrow of one generic script cache entry. Drop restores
 /// the runtime even when a synchronous action unwinds.
-pub(crate) struct GenericScriptRuntimeLease {
+pub struct GenericScriptRuntimeLease {
     runtime: Arc<Mutex<Vec<GenericScriptRuntimeSlot>>>,
     index: usize,
     script: Option<Script>,
@@ -166,6 +279,31 @@ impl TeamPrototype {
             home_location: Coord3D::new(0.0, 0.0, 0.0),
             has_home_location: false,
         }
+    }
+
+    /// Clone one immutable prototype definition for a detached candidate factory.
+    ///
+    /// Runtime script caches deliberately receive fresh owners. C++ factory copies
+    /// duplicate authored template state, not an in-flight production/generic script
+    /// execution; preserving the latched always-false bit alone matches the existing
+    /// save-admission boundary.
+    pub fn try_detached_clone(&self) -> Result<Self, &'static str> {
+        let always_false = self
+            .production_condition_runtime
+            .lock()
+            .map_err(|_| "team production-condition cache poisoned")?
+            .always_false;
+        let mut detached = self.clone();
+        detached.production_condition_runtime = Arc::new(Mutex::new(ProductionConditionRuntime {
+            always_false,
+            script: None,
+        }));
+        detached.generic_script_runtime = Arc::new(Mutex::new(
+            (0..MAX_GENERIC_SCRIPTS)
+                .map(|_| GenericScriptRuntimeSlot::Empty)
+                .collect(),
+        ));
+        Ok(detached)
     }
 
     /// C++ TeamTemplateInfo::m_hasHomeLocation
@@ -404,24 +542,16 @@ impl TeamPrototype {
         }
     }
 
-    /// C++ `TeamPrototype::evaluateProductionCondition` (Team.cpp).
+    /// C++ `TeamPrototype::evaluateProductionCondition` (Team.cpp:1104).
     ///
     /// Loads/caches the productionCondition script, gates on player difficulty flags,
     /// honors delay-eval frame, and evaluates conditions for the controlling player.
-    pub fn evaluate_production_condition(&self) -> Bool {
-        // Standalone/Core compatibility adapter. Instance-owned callers should
-        // supply their observed frame to `evaluate_production_condition_at_frame`.
-        self.evaluate_production_condition_at_frame_impl(None)
-    }
-
-    /// Evaluate production conditions against the caller's observed GameLogic
-    /// frame. Main's receiving-world AI path must use this entry so nested
-    /// script conditions do not reacquire the process-selected clock.
-    pub fn evaluate_production_condition_at_frame(&self, current_frame: u32) -> Bool {
-        self.evaluate_production_condition_at_frame_impl(Some(current_frame))
-    }
-
-    fn evaluate_production_condition_at_frame_impl(&self, driving_frame: Option<u32>) -> Bool {
+    /// The caller supplies both the observed logic frame and the owning host adapter.
+    pub fn evaluate_production_condition_at_frame_with_host(
+        &self,
+        current_frame: u32,
+        host: &mut dyn TeamProductionConditionHost,
+    ) -> Bool {
         let Ok(mut rt) = self.production_condition_runtime.lock() else {
             return false;
         };
@@ -431,8 +561,6 @@ impl TeamPrototype {
 
         // Already have a local script copy — periodic / immediate eval.
         if rt.script.is_some() {
-            let current_frame =
-                driving_frame.unwrap_or_else(crate::helpers::TheGameLogic::get_frame);
             if let Some(script) = rt.script.as_mut() {
                 if current_frame < script.frame_to_evaluate_at {
                     return false;
@@ -445,20 +573,8 @@ impl TeamPrototype {
                 }
             }
             let player_name = self.controlling_player_name();
-            let script_engine = get_script_engine();
-            let Ok(mut eng) = script_engine.write() else {
-                return false;
-            };
-            let Some(engine) = eng.as_mut() else {
-                return false;
-            };
             if let Some(script) = rt.script.as_mut() {
-                return engine.evaluate_conditions(
-                    script,
-                    None,
-                    player_name.as_deref(),
-                    current_frame,
-                );
+                return host.evaluate_conditions(script, player_name.as_deref(), current_frame);
             }
             return false;
         }
@@ -470,36 +586,26 @@ impl TeamPrototype {
             return false;
         }
 
-        let script_engine = get_script_engine();
-        let Ok(mut eng) = script_engine.write() else {
-            return false;
-        };
-        let Some(engine) = eng.as_mut() else {
-            return false;
-        };
-        let Some(mut script) = engine.find_script_clone_by_name(&cond_name) else {
+        let Some(script) = host.find_script_clone_by_name(&cond_name) else {
             rt.always_false = true;
             return false;
         };
 
         // Difficulty gate (C++ isEasy/isNormal/isHard on script).
-        let difficulty = self.controlling_player_difficulty();
+        let player_name = self.controlling_player_name();
+        let difficulty = host.controlling_player_difficulty(player_name.as_deref());
         let ok_for_diff = match difficulty {
-            crate::player::GameDifficulty::Easy => script.easy,
-            crate::player::GameDifficulty::Normal => script.normal,
-            crate::player::GameDifficulty::Hard | crate::player::GameDifficulty::Brutal => {
-                script.hard
-            }
+            Difficulty::Easy => script.easy,
+            Difficulty::Normal => script.normal,
+            Difficulty::Hard | Difficulty::Brutal => script.hard,
         };
         if !ok_for_diff {
             rt.always_false = true;
             return false;
         }
 
-        let player_name = self.controlling_player_name();
-        let current_frame = driving_frame.unwrap_or_else(crate::helpers::TheGameLogic::get_frame);
-        let result =
-            engine.evaluate_conditions(&mut script, None, player_name.as_deref(), current_frame);
+        let mut script = script;
+        let result = host.evaluate_conditions(&mut script, player_name.as_deref(), current_frame);
         rt.script = Some(script);
         result
     }
@@ -510,19 +616,6 @@ impl TeamPrototype {
             return None;
         }
         Some(owner)
-    }
-
-    fn controlling_player_difficulty(&self) -> crate::player::GameDifficulty {
-        let owner = self.owner_name.to_string();
-        if owner.is_empty() {
-            return crate::player::GameDifficulty::Normal;
-        }
-        player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.find_player_by_name(&owner))
-            .and_then(|p| p.read().ok().map(|g| g.get_player_difficulty()))
-            .unwrap_or(crate::player::GameDifficulty::Normal)
     }
 
     pub fn get_execute_actions_on_create(&self) -> Bool {
@@ -543,7 +636,7 @@ impl TeamPrototype {
         }
     }
 
-    fn take_generic_script_runtime_with_loader(
+    pub fn take_generic_script_runtime_with_loader(
         &self,
         index: usize,
         load: impl FnOnce() -> Option<Script>,
@@ -578,36 +671,6 @@ impl TeamPrototype {
             index,
             script: Some(script),
         }))
-    }
-
-    pub(crate) fn take_or_load_generic_script_runtime(
-        &self,
-        index: usize,
-        script_engine: &crate::scripting::engine::ScriptEngineHandle,
-    ) -> Option<GenericScriptRuntimeLease> {
-        self.take_or_load_generic_script_runtime_checked(index, script_engine)
-            .ok()
-            .flatten()
-    }
-
-    pub(crate) fn take_or_load_generic_script_runtime_checked(
-        &self,
-        index: usize,
-        script_engine: &crate::scripting::engine::ScriptEngineHandle,
-    ) -> Result<Option<GenericScriptRuntimeLease>, GenericScriptRuntimeBusy> {
-        let Some(script_name) = self.get_generic_script(index).map(ToString::to_string) else {
-            return Ok(None);
-        };
-        if script_name.is_empty() {
-            return Ok(None);
-        }
-        self.take_generic_script_runtime_with_loader(index, || {
-            script_engine.read().ok().and_then(|engine_guard| {
-                engine_guard
-                    .as_ref()
-                    .and_then(|engine| engine.find_script_duplicate_by_name(&script_name))
-            })
-        })
     }
 
     pub fn set_units_info(&mut self, index: usize, info: CreateUnitsInfo) {
@@ -680,42 +743,42 @@ impl TeamPrototype {
             rt.always_false = always_false;
         }
     }
+}
 
-    /// Resolve the controlling player index for `TeamPrototype::xfer`.
-    pub fn owning_player_index(&self) -> Int {
-        let owner_name = self.owner_name.as_str();
-        player_list()
-            .read()
-            .ok()
-            .and_then(|list| {
-                if owner_name.is_empty() {
-                    list.get_neutral_player()
-                } else {
-                    list.find_player_by_name(owner_name)
-                        .or_else(|| list.get_neutral_player())
-                }
-            })
-            .and_then(|player| player.read().ok().map(|p| p.get_player_index()))
-            .unwrap_or(-1)
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    /// C++ load sets `m_owningPlayer = ThePlayerList->getNthPlayer(index)`.
-    pub fn set_owning_player_index(&mut self, index: Int) {
-        if index < 0 {
-            self.owner_name = String::new().into();
-            return;
-        }
-        let __player_list_arc = player_list();
-            let owner_name = __player_list_arc.read()
-            .ok()
-            .and_then(|list| list.get_player(index).cloned())
-            .and_then(|player| {
-                player
-                    .read()
-                    .ok()
-                    .and_then(|p| NameKeyGenerator::key_to_name(p.get_player_name_key()))
-            })
-            .unwrap_or_default();
-        self.owner_name = owner_name.into();
+    #[test]
+    fn detached_clone_uses_independent_runtime_caches() {
+        let mut definition = TeamPrototype::new("OwnedDefinition".into());
+        definition.set_id(37);
+        definition.set_owner_name("actual_owner".into());
+        definition.set_production_condition_always_false(true);
+
+        let detached = definition.try_detached_clone().unwrap();
+        assert_eq!(detached.get_id(), definition.get_id());
+        assert_eq!(detached.get_owner_name(), definition.get_owner_name());
+        assert!(!Arc::ptr_eq(
+            &definition.production_condition_runtime,
+            &detached.production_condition_runtime
+        ));
+        assert!(!Arc::ptr_eq(
+            &definition.generic_script_runtime,
+            &detached.generic_script_runtime
+        ));
+        assert!(detached.production_condition_always_false());
+
+        detached.set_production_condition_always_false(false);
+        assert!(definition.production_condition_always_false());
+        assert!(!detached.production_condition_always_false());
+        assert_eq!(
+            definition.generic_script_runtime.lock().unwrap().len(),
+            MAX_GENERIC_SCRIPTS
+        );
+        assert_eq!(
+            detached.generic_script_runtime.lock().unwrap().len(),
+            MAX_GENERIC_SCRIPTS
+        );
     }
 }
