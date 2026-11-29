@@ -122,8 +122,14 @@ impl W3DModelDraw {
                 *runtime,
             );
         } else {
+            let visual_hooks = self.visual_hook_port();
+            let mut lookup = |model: &str, scale: Real, frame: i32, bone: &str| {
+                visual_hooks
+                    .as_ref()
+                    .and_then(|hooks| hooks.lookup_pristine_bone(model, scale, frame, bone))
+            };
             self.model_data_mut().condition_states[state_index]
-                .validate_runtime_caches_scaled(&extra_public_bones, scale);
+                .validate_runtime_caches_scaled_with_lookup(&extra_public_bones, scale, &mut lookup);
         }
 
         let mut new_state_ref = ActiveModelState::Condition(state_index);
@@ -172,7 +178,13 @@ impl W3DModelDraw {
         if let Some(runtime) = receiver.as_mut() {
             self.validate_state_with_receiver(new_state_ref, &extra_public_bones, scale, *runtime);
         } else if let Some(mut state) = self.resolve_state_mut(new_state_ref) {
-            state.validate_runtime_caches_scaled(&extra_public_bones, scale);
+            let visual_hooks = self.visual_hook_port();
+            let mut lookup = |model: &str, scale: Real, frame: i32, bone: &str| {
+                visual_hooks
+                    .as_ref()
+                    .and_then(|hooks| hooks.lookup_pristine_bone(model, scale, frame, bone))
+            };
+            state.validate_runtime_caches_scaled_with_lookup(&extra_public_bones, scale, &mut lookup);
         }
 
         let prev_state = self.cur_state;

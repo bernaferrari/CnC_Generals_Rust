@@ -16,8 +16,8 @@ impl Module for W3DModelDraw {
         self.unbind_terrain_track();
         self.release_template_shadow();
         if let Some(owner_id) = self.owner_id {
-            if let Some(client) = terrain_decal_client() {
-                client.release(owner_id);
+            if let Some(visual_hooks) = self.visual_hook_port() {
+                visual_hooks.release_terrain_decal(owner_id);
             }
         }
     }
@@ -31,7 +31,9 @@ impl Module for W3DModelDraw {
             .map(|state| state.model_name.clone())
             .collect();
         for model in models {
-            preload_draw_asset(model.as_str());
+            if let Some(visual_hooks) = self.visual_hook_port() {
+                visual_hooks.preload_draw_asset(model.as_str());
+            }
         }
     }
 
@@ -182,8 +184,8 @@ impl DrawModule for W3DModelDraw {
             return;
         }
         if let Some(owner_id) = self.owner_id {
-            if let Some(client) = terrain_decal_client() {
-                client.set_size(owner_id, x, y);
+            if let Some(visual_hooks) = self.visual_hook_port() {
+                visual_hooks.set_terrain_decal_size(owner_id, x, y);
             }
         }
     }
@@ -193,8 +195,8 @@ impl DrawModule for W3DModelDraw {
             return;
         }
         if let Some(owner_id) = self.owner_id {
-            if let Some(client) = terrain_decal_client() {
-                client.set_opacity(owner_id, opacity);
+            if let Some(visual_hooks) = self.visual_hook_port() {
+                visual_hooks.set_terrain_decal_opacity(owner_id, opacity);
             }
         }
     }
@@ -219,8 +221,8 @@ impl DrawModule for W3DModelDraw {
             self.fully_obscured_by_shroud = fully_obscured;
             self.do_start_or_stop_particle_sys();
             if let Some(owner_id) = self.owner_id {
-                if let Some(client) = terrain_decal_client() {
-                    client.set_shrouded(owner_id, fully_obscured);
+                if let Some(visual_hooks) = self.visual_hook_port() {
+                    visual_hooks.set_terrain_decal_shrouded(owner_id, fully_obscured);
                 }
             }
         }
@@ -332,9 +334,14 @@ impl ObjectDrawInterface for W3DModelDraw {
         let adjusted = self.adjust_transform_mtx(&source);
         *pos = Coord3D::new(adjusted.w_axis.x, adjusted.w_axis.y, adjusted.w_axis.z);
         let model = self.current_state().map(|state| state.model_name.as_str().to_owned());
+        let visual_hooks = self.visual_hook_port();
         *bounding_sphere_radius = model
             .as_deref()
-            .and_then(lookup_model_obj_bounds)
+            .and_then(|model| {
+                visual_hooks
+                    .as_ref()
+                    .and_then(|hooks| hooks.lookup_model_obj_bounds(model))
+            })
             .map(|(_, extent)| {
                 (extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2]).sqrt()
             })
@@ -354,7 +361,10 @@ impl ObjectDrawInterface for W3DModelDraw {
         }) else {
             return false;
         };
-        let Some((center, extent)) = lookup_model_obj_bounds(&model) else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
+            return false;
+        };
+        let Some((center, extent)) = visual_hooks.lookup_model_obj_bounds(&model) else {
             return false;
         };
         let Some(world_transform) = self.with_owner_drawable(|drawable| {

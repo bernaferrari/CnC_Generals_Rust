@@ -326,6 +326,14 @@ impl ModelConditionInfo {
 
     /// C++ `ModelConditionInfo::validateCachedBones` (`W3DModelDraw.cpp:566-689`).
     fn validate_cached_bones(&mut self, scale: Real) {
+        self.validate_cached_bones_with_lookup(scale, &mut lookup_pristine_bone);
+    }
+
+    fn validate_cached_bones_with_lookup(
+        &mut self,
+        scale: Real,
+        lookup: &mut dyn FnMut(&str, Real, i32, &str) -> Option<(i32, Matrix3D)>,
+    ) {
         if (self.valid_stuff & MODEL_CONDITION_PRISTINE_BONES_VALID) != 0 {
             return;
         }
@@ -336,7 +344,7 @@ impl ModelConditionInfo {
         let standard = game_engine::common::global_data::read()
             .standard_public_bones
             .clone();
-        self.validate_cached_bones_with(scale, &standard, &mut lookup_pristine_bone);
+        self.validate_cached_bones_with(scale, &standard, lookup);
     }
 
     fn validate_cached_bones_with(
@@ -590,8 +598,21 @@ impl ModelConditionInfo {
     }
 
     fn validate_runtime_caches_scaled(&mut self, extra_public_bones: &[AsciiString], scale: Real) {
+        self.validate_runtime_caches_scaled_with_lookup(
+            extra_public_bones,
+            scale,
+            &mut lookup_pristine_bone,
+        );
+    }
+
+    fn validate_runtime_caches_scaled_with_lookup(
+        &mut self,
+        extra_public_bones: &[AsciiString],
+        scale: Real,
+        lookup: &mut dyn FnMut(&str, Real, i32, &str) -> Option<(i32, Matrix3D)>,
+    ) {
         self.validate_public_bones(extra_public_bones);
-        self.validate_cached_bones(scale);
+        self.validate_cached_bones_with_lookup(scale, lookup);
         self.validate_turret_info();
         self.validate_weapon_barrel_info();
     }
@@ -631,22 +652,36 @@ pub type PristineBoneLookupHook =
 
 /// Register a W3D backend that can pose a state model and return a bone.
 /// `frame == -1` means last clip frame. `None` unregisters.
-pub fn register_pristine_bone_lookup_hook(hook: Option<PristineBoneLookupHook>) {
-    let services = crate::system::engine_stores::active_services();
+pub fn register_pristine_bone_lookup_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hook: Option<PristineBoneLookupHook>,
+) {
     if let Ok(mut guard) = services.pristine_bone_lookup_hook().write() {
         *guard = hook;
     }
+}
+
+pub fn register_pristine_bone_lookup_hook(hook: Option<PristineBoneLookupHook>) {
+    let services = crate::system::engine_stores::active_services();
+    register_pristine_bone_lookup_hook_in(&services, hook);
 }
 
 pub type SubObjectNameHook = std::sync::Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 
 /// Register a W3D backend that lists HLOD child mesh names for a model.
 /// `None` unregisters. Headlight hiding uses this; it is not a save field.
-pub fn register_sub_object_name_hook(hook: Option<SubObjectNameHook>) {
-    let services = crate::system::engine_stores::active_services();
+pub fn register_sub_object_name_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hook: Option<SubObjectNameHook>,
+) {
     if let Ok(mut guard) = services.sub_object_name_hook().write() {
         *guard = hook;
     }
+}
+
+pub fn register_sub_object_name_hook(hook: Option<SubObjectNameHook>) {
+    let services = crate::system::engine_stores::active_services();
+    register_sub_object_name_hook_in(&services, hook);
 }
 
 pub(crate) fn lookup_sub_object_names(model: &str) -> Vec<String> {
@@ -665,11 +700,18 @@ pub(crate) fn lookup_sub_object_names(model: &str) -> Vec<String> {
 pub type ModelBoundsHook =
     std::sync::Arc<dyn Fn(&str) -> Option<([f32; 3], [f32; 3])> + Send + Sync>;
 
-pub fn register_model_bounds_hook(hook: Option<ModelBoundsHook>) {
-    let services = crate::system::engine_stores::active_services();
+pub fn register_model_bounds_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hook: Option<ModelBoundsHook>,
+) {
     if let Ok(mut guard) = services.model_obj_bounds_hook().write() {
         *guard = hook;
     }
+}
+
+pub fn register_model_bounds_hook(hook: Option<ModelBoundsHook>) {
+    let services = crate::system::engine_stores::active_services();
+    register_model_bounds_hook_in(&services, hook);
 }
 
 pub(crate) fn lookup_model_obj_bounds(model: &str) -> Option<([f32; 3], [f32; 3])> {

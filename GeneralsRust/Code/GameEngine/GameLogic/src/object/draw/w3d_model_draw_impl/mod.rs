@@ -28,8 +28,9 @@
 use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::{
-    BoneOverrideState, MeshUvOverrideState, ModelDrawState, ModelDrawWeaponBoneBindings,
-    SubObjectVisibilityState, TheGameClient, TheGameLogic, TheGlobalData, TheParticleSystemManager,
+    BoneOverrideState, DrawableVisualOwner, MeshUvOverrideState, ModelDrawState,
+    ModelDrawWeaponBoneBindings, SubObjectVisibilityState, TheGameClient, TheGameLogic,
+    TheGlobalData, TheParticleSystemManager,
     };
 use crate::object::draw::client_visual::{
     TerrainDecalDesc, leftover_default_shadow_texture, object_should_animate, preload_draw_asset,

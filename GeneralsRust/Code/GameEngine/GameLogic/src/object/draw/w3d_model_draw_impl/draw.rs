@@ -159,6 +159,10 @@ pub struct W3DModelDraw {
     attach_offset_cache: std::sync::Mutex<Option<Coord3D>>,
     /// Owning object ID (used for turret aiming).
     owner_id: Option<ObjectID>,
+    /// The driving Drawable's admitted visual world. This replaces the
+    /// C++ module's indirect `m_drawable` client-system reach with a narrower
+    /// weak presentation-owner link; constructors leave it empty and inert.
+    visual_owner: Option<DrawableVisualOwner>,
 }
 
 impl W3DModelDraw {
@@ -207,6 +211,7 @@ impl W3DModelDraw {
             last_model_conditions: ModelConditionFlags::empty(),
             attach_offset_cache: std::sync::Mutex::new(None),
             owner_id: None,
+            visual_owner: None,
         }
     }
 
@@ -261,6 +266,7 @@ impl W3DModelDraw {
         drawable: &ModelDrawContext,
     ) {
         self.owner_id = Some(binding.owner_id);
+        self.visual_owner = binding.visual_owner.clone();
         self.hex_color = packed_indicator_hex(binding.indicator_color);
         self.apply_receives_dynamic_lights();
         // Preserve the existing bind-owner then bound-callback sequencing.
@@ -308,7 +314,9 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        crate::object::draw::client_visual::set_receives_dynamic_lights(owner_id, false);
+        if let Some(visual_hooks) = self.visual_hook_port() {
+            visual_hooks.set_receives_dynamic_lights(owner_id, false);
+        }
     }
 
     /// C++ `W3DModelDraw::replaceIndicatorColor`.
@@ -393,6 +401,17 @@ impl W3DModelDraw {
     /// C++ `isAnimationComplete` / `W3DModelDraw` cur-anim finished.
     pub fn current_animation_complete(&self) -> bool {
         self.current_anim_complete
+    }
+
+    /// Visual hooks for this module's owning Drawable world. Only legacy
+    /// ownerless harness modules may use the documented active-service
+    /// compatibility fallback; a bound-but-expired owner never does.
+    fn visual_hook_port(&self) -> Option<crate::helpers::ClientVisualHookPort> {
+        if let Some(owner) = self.visual_owner.as_ref() {
+            return owner.visual_hook_port();
+        }
+        crate::system::engine_stores::try_active_services()
+            .map(|services| crate::helpers::ClientVisualHandle::new(services).visual_hook_port())
     }
 
     fn with_owner_drawable<R>(
@@ -640,12 +659,16 @@ impl W3DModelDraw {
             return None;
         }
         let bind = if !model.is_empty() {
-            lookup_pristine_bone(model, scale, frame, bone_name)
+            let visual_hooks = self.visual_hook_port();
+            let lookup = |bone: &str| {
+                visual_hooks
+                    .as_ref()
+                    .and_then(|hooks| hooks.lookup_pristine_bone(model, scale, frame, bone))
+            };
+            lookup(bone_name)
                 .or_else(|| {
                     let lower = bone_name.to_ascii_lowercase();
-                    (lower != bone_name)
-                        .then(|| lookup_pristine_bone(model, scale, frame, &lower))
-                        .flatten()
+                    (lower != bone_name).then(|| lookup(&lower)).flatten()
                 })
                 .map(|(_, mtx)| mtx)
         } else {
@@ -924,7 +947,12 @@ impl W3DModelDraw {
     }
 
     fn hide_all_headlights(&mut self) {
-        self.hide_all_headlights_with(&mut lookup_sub_object_names);
+        if let Some(visual_hooks) = self.visual_hook_port() {
+            let mut names = |model: &str| visual_hooks.lookup_sub_object_names(model);
+            self.hide_all_headlights_with(&mut names);
+        } else {
+            self.hide_all_headlights_with(&mut |_| Vec::new());
+        }
     }
 
     fn hide_all_headlights_with(&mut self, names: &mut dyn FnMut(&str) -> Vec<String>) {
@@ -1003,10 +1031,14 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(client) = terrain_track_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
-        let handle = client.bind_track(owner_id, MAP_XY_FACTOR, self.model_data().track_file.as_str());
+        let handle = visual_hooks.bind_terrain_track(
+            owner_id,
+            MAP_XY_FACTOR,
+            self.model_data().track_file.as_str(),
+        );
         self.track_handle = handle.map(ModelTerrainTrack::Standalone);
     }
 
@@ -1014,7 +1046,7 @@ impl W3DModelDraw {
         let Some(ModelTerrainTrack::Standalone(handle)) = self.track_handle else {
             return;
         };
-        let Some(client) = terrain_track_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
         let Some(owner_id) = self.owner_id else {
@@ -1031,12 +1063,12 @@ impl W3DModelDraw {
             .unwrap_or_else(|| *obj.get_position());
         let now = TheGameLogic::get_frame();
         if self.fully_obscured_by_shroud || obj.test_status(ObjectStatusTypes::Stealthed) {
-            client.add_cap(handle, pos.x, pos.y, now);
+            visual_hooks.add_terrain_track_cap(handle, pos.x, pos.y, now);
         } else {
             if obj.is_significantly_above_terrain() {
-                client.set_airborne(handle);
+                visual_hooks.set_terrain_track_airborne(handle);
             }
-            client.add_edge(handle, pos.x, pos.y, now);
+            visual_hooks.add_terrain_track_edge(handle, pos.x, pos.y, now);
         }
     }
 
@@ -1044,7 +1076,7 @@ impl W3DModelDraw {
         let Some(ModelTerrainTrack::Standalone(handle)) = self.track_handle else {
             return;
         };
-        let Some(client) = terrain_track_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
         let pos = if let Some(pos) = self.with_owner_drawable(|drawable| drawable.get_position()) {
@@ -1060,13 +1092,13 @@ impl W3DModelDraw {
         } else {
             return;
         };
-        client.add_cap(handle, pos.x, pos.y, TheGameLogic::get_frame());
+        visual_hooks.add_terrain_track_cap(handle, pos.x, pos.y, TheGameLogic::get_frame());
     }
 
     fn unbind_terrain_track(&mut self) {
         if let Some(handle) = self.take_terrain_track_for_deletion() {
-            if let Some(client) = terrain_track_client() {
-                client.unbind_track(handle);
+            if let Some(visual_hooks) = self.visual_hook_port() {
+                visual_hooks.unbind_terrain_track(handle);
             }
         }
     }
@@ -1167,11 +1199,11 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(client) = terrain_decal_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
         if decal_type == TerrainDecalType::None {
-            client.release(owner_id);
+            visual_hooks.release_terrain_decal(owner_id);
             return;
         }
 
@@ -1209,7 +1241,7 @@ impl W3DModelDraw {
             offset = (tmpl.get_shadow_offset_x(), tmpl.get_shadow_offset_y());
         });
 
-        client.set_decal(&TerrainDecalDesc {
+        visual_hooks.set_terrain_decal(&TerrainDecalDesc {
             object_id: owner_id,
             texture_name: texture,
             size_x: size.0,
@@ -1234,7 +1266,7 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(client) = terrain_decal_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
         let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
@@ -1248,10 +1280,10 @@ impl W3DModelDraw {
         {
             let adjusted = self.adjust_transform_mtx(&drawable_mtx);
             let position = Coord3D::new(adjusted.w_axis.x, adjusted.w_axis.y, adjusted.w_axis.z);
-            client.set_pose(owner_id, position, Self::matrix_z_rotation(&adjusted));
+            visual_hooks.set_terrain_decal_pose(owner_id, position, Self::matrix_z_rotation(&adjusted));
             return;
         }
-        client.set_pose(owner_id, *obj.get_position(), obj.get_orientation());
+        visual_hooks.set_terrain_decal_pose(owner_id, *obj.get_position(), obj.get_orientation());
     }
 
     /// C++ hidden render objects use the logic pose; visible objects use the

@@ -36,8 +36,10 @@ pub mod w3d_truck_draw;
 pub use client_visual::{
     TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient, leftover_hidden_status_deselects,
     object_should_animate, object_should_animate_flags, preload_draw_asset,
-    register_preload_asset_hook, register_terrain_decal_client, register_terrain_track_client,
-    register_texture_aspect_hook, terrain_decal_client, terrain_decal_texture_name,
+    register_preload_asset_hook, register_preload_asset_hook_in, register_terrain_decal_client,
+    register_terrain_decal_client_in, register_terrain_track_client, register_terrain_track_client_in,
+    register_texture_aspect_hook, register_texture_aspect_hook_in, terrain_decal_client,
+    terrain_decal_texture_name, terrain_visual_clients_registered_in,
     terrain_track_client, texture_aspect_ratio,
 };
 pub use draw_module::{
@@ -51,8 +53,9 @@ pub use w3d_laser_draw::{W3DLaserDraw, W3DLaserDrawModuleData};
 pub use w3d_model_draw::{
     W3DModelDraw, W3DModelDrawModuleData, lookup_current_client_bone_pose,
     lookup_pristine_bone_pose, lookup_pristine_bone_translation,
-    register_pristine_bone_lookup_hook, register_sub_object_name_hook,
-    register_model_bounds_hook,
+    register_pristine_bone_lookup_hook, register_pristine_bone_lookup_hook_in,
+    register_sub_object_name_hook, register_sub_object_name_hook_in, register_model_bounds_hook,
+    register_model_bounds_hook_in,
 };
 pub use w3d_overlord_aircraft_draw::{W3DOverlordAircraftDraw, W3DOverlordAircraftDrawModuleData};
 pub use w3d_overlord_tank_draw::{W3DOverlordTankDraw, W3DOverlordTankDrawModuleData};

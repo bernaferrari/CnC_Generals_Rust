@@ -50,12 +50,29 @@ pub fn leftover_default_shadow_texture(
     }
 }
 
+pub fn register_terrain_decal_client_in(
+    services: &crate::system::engine_stores::WorldServices,
+    client: Arc<dyn TerrainDecalClient>,
+) {
+    *services
+        .terrain_decal_client()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(client);
+}
+
 pub fn register_terrain_decal_client(client: Arc<dyn TerrainDecalClient>) {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return;
     };
+    register_terrain_decal_client_in(&services, client);
+}
+
+pub fn register_terrain_track_client_in(
+    services: &crate::system::engine_stores::WorldServices,
+    client: Arc<dyn TerrainTrackClient>,
+) {
     *services
-        .terrain_decal_client()
+        .terrain_track_client()
         .lock()
         .unwrap_or_else(|p| p.into_inner()) = Some(client);
 }
@@ -64,14 +81,30 @@ pub fn register_terrain_track_client(client: Arc<dyn TerrainTrackClient>) {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return;
     };
-    *services
-        .terrain_track_client()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(client);
+    register_terrain_track_client_in(&services, client);
 }
 
-pub fn register_texture_aspect_hook(hook: fn(&str) -> Option<Real>) {
-    let services = crate::system::engine_stores::active_services();
+/// Whether the two terrain visual client adapters are already installed on
+/// this exact world. Registration checks must never probe the active world.
+pub fn terrain_visual_clients_registered_in(
+    services: &crate::system::engine_stores::WorldServices,
+) -> bool {
+    services
+        .terrain_track_client()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .is_some()
+        && services
+            .terrain_decal_client()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some()
+}
+
+pub fn register_texture_aspect_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hook: fn(&str) -> Option<Real>,
+) {
     *services
         .client_visuals()
         .texture_aspect_hook
@@ -79,21 +112,41 @@ pub fn register_texture_aspect_hook(hook: fn(&str) -> Option<Real>) {
         .unwrap_or_else(|e| e.into_inner()) = Some(hook);
 }
 
-pub fn register_preload_asset_hook(hook: fn(&str)) {
+pub fn register_texture_aspect_hook(hook: fn(&str) -> Option<Real>) {
     let services = crate::system::engine_stores::active_services();
+    register_texture_aspect_hook_in(&services, hook);
+}
+
+pub fn register_preload_asset_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hook: fn(&str),
+) {
     *services
         .client_visuals()
         .preload_asset_hook
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = Some(hook);
 }
-pub fn register_receives_dynamic_lights_hook(hook: fn(ObjectID, bool)) {
+
+pub fn register_preload_asset_hook(hook: fn(&str)) {
     let services = crate::system::engine_stores::active_services();
+    register_preload_asset_hook_in(&services, hook);
+}
+
+pub fn register_receives_dynamic_lights_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hook: fn(ObjectID, bool),
+) {
     *services
         .client_visuals()
         .receives_dynamic_lights_hook
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+}
+
+pub fn register_receives_dynamic_lights_hook(hook: fn(ObjectID, bool)) {
+    let services = crate::system::engine_stores::active_services();
+    register_receives_dynamic_lights_hook_in(&services, hook);
 }
 
 /// C++ `Drawable::setReceivesDynamicLights`.
