@@ -337,7 +337,11 @@ End
         let save_filename = format!("{}_continuation.sav", tag);
         with_active_stores(&peer, || {
             let mut players = PlayerListSnapshotBridge(owner.services().players().clone());
-            let mut teams = TeamFactorySnapshotBridge(owner.services().team_factory().clone());
+            let mut teams = TeamFactorySnapshotBridge::new(
+                owner.services().team_factory().clone(),
+                Arc::clone(owner.services().players()),
+                Arc::clone(owner.services().common()),
+            );
             let mut campaign = Default::default();
             let mut logic = CampaignGameLogicSnapshot {
                 logic: &mut a,
@@ -384,7 +388,11 @@ End
         with_active_stores(&peer, || {
             let mut players = PlayerListSnapshotBridge(receiving.players().clone());
             let receiving_teams = receiving.team_factory().clone();
-            let mut team_snapshot = TeamFactorySnapshotBridge(receiving_teams);
+            let mut team_snapshot = TeamFactorySnapshotBridge::new(
+                receiving_teams,
+                Arc::clone(receiving.players()),
+                Arc::clone(receiving.common()),
+            );
             let mut campaign = game_engine::System::CampaignManagerXferState::default();
             let mut owner = CampaignGameLogicSnapshot {
                 logic: &mut b,
@@ -495,7 +503,11 @@ End
         run: impl FnOnce(&mut [BorrowedSnapshotBlock<'_>]) -> R,
     ) -> R {
         let world = logic.owning_world_services().unwrap();
-        let mut teams = TeamFactorySnapshotBridge(world.team_factory().clone());
+        let mut teams = TeamFactorySnapshotBridge::new(
+            world.team_factory().clone(),
+            Arc::clone(world.players()),
+            Arc::clone(world.common()),
+        );
         let mut players = PlayerListSnapshotBridge(world.players().clone());
         let mut sides = SidesListSnapshotBridge(world.sides().clone());
         let mut campaign = Default::default();

@@ -234,7 +234,25 @@ impl XferSnapshotTrait for PlayerListSnapshotBridge {
     }
 }
 
-struct TeamFactorySnapshotBridge(crate::team::TeamFactoryHandle);
+struct TeamFactorySnapshotBridge {
+    factory: crate::team::TeamFactoryHandle,
+    players: Arc<RwLock<crate::player::PlayerList>>,
+    common: Arc<game_engine::common::common_services::CommonServices>,
+}
+
+impl TeamFactorySnapshotBridge {
+    fn new(
+        factory: crate::team::TeamFactoryHandle,
+        players: Arc<RwLock<crate::player::PlayerList>>,
+        common: Arc<game_engine::common::common_services::CommonServices>,
+    ) -> Self {
+        Self {
+            factory,
+            players,
+            common,
+        }
+    }
+}
 
 impl XferSnapshotTrait for TeamFactorySnapshotBridge {
     fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
@@ -242,12 +260,16 @@ impl XferSnapshotTrait for TeamFactorySnapshotBridge {
     }
 
     fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        let mut factory = self.0.lock().map_err(|_| XferStatus::InvalidData)?;
-        xfer_team_factory_runtime_state(&mut factory, xfer)
+        let mut factory = self.factory.lock().map_err(|_| XferStatus::InvalidData)?;
+        let mut owner_host = crate::team::TeamXferPlayerListHost::new(
+            Arc::clone(&self.players),
+            Arc::clone(&self.common),
+        );
+        xfer_team_factory_runtime_state(&mut factory, xfer, &mut owner_host)
     }
 
     fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        let mut factory = self.0.lock().map_err(|_| XferStatus::InvalidData)?;
+        let mut factory = self.factory.lock().map_err(|_| XferStatus::InvalidData)?;
         factory.restore_unique_ids_after_load();
         Ok(())
     }
@@ -326,12 +348,20 @@ fn register_game_logic_snapshot_block() {
     );
     state.add_snapshot_block(
         "CHUNK_TeamFactory".to_string(),
-        Box::new(TeamFactorySnapshotBridge(world.team_factory().clone())),
+        Box::new(TeamFactorySnapshotBridge::new(
+            world.team_factory().clone(),
+            Arc::clone(world.players()),
+            Arc::clone(world.common()),
+        )),
         game_engine::System::SnapshotType::SaveLoad,
     );
     state.add_snapshot_block(
         "CHUNK_TeamFactory".to_string(),
-        Box::new(TeamFactorySnapshotBridge(world.team_factory().clone())),
+        Box::new(TeamFactorySnapshotBridge::new(
+            world.team_factory().clone(),
+            Arc::clone(world.players()),
+            Arc::clone(world.common()),
+        )),
         game_engine::System::SnapshotType::DeepCrcLogicOnly,
     );
     state.add_snapshot_block(

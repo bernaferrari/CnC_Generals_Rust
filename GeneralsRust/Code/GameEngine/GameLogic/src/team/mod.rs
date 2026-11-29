@@ -65,6 +65,7 @@ include!("team_actions.rs");
 include!("snapshot.rs");
 include!("production_eval.rs");
 include!("catalog_host.rs");
+include!("xfer_owner_host.rs");
 include!("factory.rs");
 include!("factory_access.rs");
 mod roster_restore;
