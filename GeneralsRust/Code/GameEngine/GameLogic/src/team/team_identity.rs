@@ -10,7 +10,7 @@ impl Team {
             id,
             name,
             members: Vec::new(),
-            saved_member_ids: Vec::new(),
+            saved_member_ids: TeamRosterXfer::default(),
             controlling_player_id: None,
             state: String::new().into(),
             script_state: TeamScriptState::default(),

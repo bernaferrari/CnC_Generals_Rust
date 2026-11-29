@@ -267,18 +267,29 @@ impl GameLogic {
             .with_read_without_flushing(crate::team::TeamFactory::get_all_teams)
             .map_err(|_| XferStatus::InvalidData)?;
         for team in teams {
-            let mut roster = team.try_write().map_err(|_| XferStatus::InvalidData)?;
-            roster
-                .validate_restored_members(|id| {
+            struct RestoredTeamHost<'a> {
+                objects: &'a HashMap<ObjectID, Arc<RwLock<Object>>>,
+                team: &'a Arc<RwLock<Team>>,
+            }
+
+            impl generals_sim::team_instance::TeamRosterValidationHost for RestoredTeamHost<'_> {
+                fn object_is_admitted_to_restored_team(&self, object_id: ObjectID) -> bool {
                     self.objects
-                        .get(&id)
+                        .get(&object_id)
                         .and_then(|object| object.try_read().ok())
-                        .is_some_and(|object| object.is_admitted_to_team(&team))
-                })
-                .map_err(|error| {
-                    warn!("Core team snapshot: {error}");
-                    XferStatus::InvalidData
-                })?;
+                        .is_some_and(|object| object.is_admitted_to_team(self.team))
+                }
+            }
+
+            let mut roster = team.try_write().map_err(|_| XferStatus::InvalidData)?;
+            let host = RestoredTeamHost {
+                objects: &self.objects,
+                team: &team,
+            };
+            roster.validate_restored_members(&host).map_err(|error| {
+                warn!("Core team snapshot: {error}");
+                XferStatus::InvalidData
+            })?;
         }
         Ok(())
     }
