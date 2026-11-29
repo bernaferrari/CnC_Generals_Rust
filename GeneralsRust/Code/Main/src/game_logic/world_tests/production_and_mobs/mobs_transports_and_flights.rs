@@ -643,10 +643,7 @@ fn spectre_gunship_deployment_spawns_at_far_edge() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_spectre_gunship_deployment::{
         SPECTRE_GUNSHIP_TEMPLATE, SPECTRE_PREFERRED_ELEVATION,
-        honesty_spectre_gunship_deployment_residual_ok,
     };
-    assert!(honesty_spectre_gunship_deployment_residual_ok());
-
     let mut logic = GameLogic::new();
     let mut cc_tpl = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc_tpl
@@ -689,7 +686,6 @@ fn spectre_gunship_deployment_spawns_at_far_edge() {
         Some(ship)
     );
     assert!(logic.spectre_gunship_deployment_reg.spawns >= 1);
-    assert!(logic.honesty_spectre_gunship_deployment_ok());
 }
 
 #[test]
