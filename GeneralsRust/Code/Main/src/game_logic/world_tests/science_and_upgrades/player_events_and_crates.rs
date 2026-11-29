@@ -583,8 +583,8 @@ fn capture_building_queues_eva_being_stolen_and_stolen() {
     assert!(logic.is_object_locally_controlled(id));
     logic.try_eva_building_being_stolen(id);
     logic.try_eva_building_stolen(id);
-    assert!(logic.hero_abilities.honesty_eva_building_being_stolen_ok());
-    assert!(logic.hero_abilities.honesty_eva_building_stolen_ok());
+    assert_eq!(logic.hero_abilities.eva_building_being_stolen, 1);
+    assert_eq!(logic.hero_abilities.eva_building_stolen, 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BuildingBeingStolen),

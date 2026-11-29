@@ -1494,7 +1494,7 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
 
     // Not planted while out of range.
     assert_eq!(game_logic.mine_residual_places(), 0);
-    assert!(!game_logic.honesty_plant_timed_demo_charge_ok());
+    assert_eq!(game_logic.hero_abilities().timed_charges_planted, 0);
 
     {
         let ai_entry_frame = game_logic.frame;
@@ -1532,8 +1532,8 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
         "timed charge must be placed on contact"
     );
     assert!(
-        game_logic.honesty_plant_timed_demo_charge_ok(),
-        "plant timed charge residual honesty"
+        game_logic.hero_abilities().timed_charges_planted >= 1,
+        "timed charge plant counter must increment"
     );
 
     let charge_count = game_logic
@@ -1701,7 +1701,7 @@ fn plant_and_detonate_remote_demo_charge_residual() {
     game_logic.process_commands();
 
     assert_eq!(game_logic.mine_residual_places(), 0);
-    assert!(!game_logic.honesty_plant_remote_demo_charge_ok());
+    assert_eq!(game_logic.hero_abilities().remote_charges_planted, 0);
 
     {
         let ai_entry_frame = game_logic.frame;
@@ -1739,8 +1739,8 @@ fn plant_and_detonate_remote_demo_charge_residual() {
         "remote charge must be placed on contact"
     );
     assert!(
-        game_logic.honesty_plant_remote_demo_charge_ok(),
-        "plant remote charge residual honesty"
+        game_logic.hero_abilities().remote_charges_planted >= 1,
+        "remote charge plant counter must increment"
     );
 
     let charge_id = game_logic
@@ -1847,8 +1847,9 @@ fn plant_and_detonate_remote_demo_charge_residual() {
     game_logic.process_commands();
 
     assert!(
-        game_logic.honesty_remote_demo_charge_detonate_ok(),
-        "remote detonate residual honesty"
+        game_logic.hero_abilities().remote_charges_planted >= 1
+            && game_logic.hero_abilities().remote_charges_detonated >= 1,
+        "remote charge plant/detonate counters must increment"
     );
     assert!(
         game_logic.mine_residual_manual_detonations() >= 1,
@@ -2085,7 +2086,7 @@ fn black_market_residual_deposits_cash_on_interval() {
     // First schedule is current_frame + interval on first observe.
     game_logic.frame = 0;
     game_logic.update_black_market_deposits();
-    assert!(!game_logic.honesty_black_market_deposit_ok());
+    assert_eq!(game_logic.black_markets().deposits, 0);
     let mid = game_logic
         .get_player_mut_by_team(Team::GLA)
         .map(|p| p.resources.supplies)
@@ -2104,10 +2105,6 @@ fn black_market_residual_deposits_cash_on_interval() {
         cash_before.saturating_add(BLACK_MARKET_DEPOSIT_AMOUNT),
         "black market must deposit residual ${BLACK_MARKET_DEPOSIT_AMOUNT}"
     );
-    assert!(
-        game_logic.honesty_black_market_deposit_ok(),
-        "black market deposit residual honesty"
-    );
     assert_eq!(game_logic.black_markets().deposits, 1);
     assert_eq!(
         game_logic.black_markets().cash_total,
@@ -2115,7 +2112,7 @@ fn black_market_residual_deposits_cash_on_interval() {
     );
     // AutoDeposit floating cash text residual (GUI:AddCash @ +Z10).
     assert!(
-        game_logic.honesty_black_market_floating_text_ok(),
+        game_logic.black_markets().floating_texts_total >= 1,
         "black market deposit must spawn floating cash text residual"
     );
     let bm_ft = game_logic

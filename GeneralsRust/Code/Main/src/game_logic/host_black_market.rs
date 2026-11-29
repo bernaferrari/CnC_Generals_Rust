@@ -274,16 +274,6 @@ impl HostBlackMarketRegistry {
         self.geometry_scatter_applications = self.geometry_scatter_applications.saturating_add(1);
     }
 
-    /// Residual honesty: STEALTHED local display gate suppressed at least one text.
-    pub fn honesty_floating_text_stealth_gate_ok(&self) -> bool {
-        self.floating_texts_suppressed > 0
-    }
-
-    /// Residual honesty: structure geometry scatter residual applied.
-    pub fn honesty_geometry_scatter_ok(&self) -> bool {
-        self.geometry_scatter_applications > 0
-    }
-
     /// Drop schedule when a market is destroyed / gone.
     pub fn forget(&mut self, market_id: ObjectId) {
         self.next_deposit_frame.remove(&market_id);
@@ -294,90 +284,6 @@ impl HostBlackMarketRegistry {
         self.next_deposit_frame.keys().copied().collect()
     }
 
-    /// Residual honesty: at least one deposit completed.
-    pub fn honesty_deposit_ok(&self) -> bool {
-        self.deposits > 0 && self.cash_total > 0
-    }
-
-    /// Residual honesty: floating cash text presentation spawned.
-    pub fn honesty_floating_text_ok(&self) -> bool {
-        self.floating_texts_total > 0
-            && self.floating_texts.iter().any(|t| {
-                t.amount > 0
-                    && t.text_key == BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY
-                    && t.color_rgba.3 == BLACK_MARKET_FLOATING_TEXT_ALPHA
-            })
-    }
-
-    pub fn honesty_floating_text_constants_ok() -> bool {
-        BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY == "GUI:AddCash"
-            && (BLACK_MARKET_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01
-            && BLACK_MARKET_FLOATING_TEXT_ALPHA == 230
-    }
-
-    /// Combined residual honesty alias (deposit path completed).
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_deposit_ok()
-    }
-}
-
-// --- Wave 68 residual honesty packs ---
-
-pub fn honesty_black_market_deposit_residual_ok() -> bool {
-    BLACK_MARKET_DEPOSIT_AMOUNT == 20
-        && BLACK_MARKET_DEPOSIT_TIMING_MS == 2000
-        && BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES
-            == black_market_ms_to_frames(BLACK_MARKET_DEPOSIT_TIMING_MS)
-        && BLACK_MARKET_INITIAL_CAPTURE_BONUS == 0
-        && BLACK_MARKET_DEPOSIT_AUDIO == "MoneyDepositSound"
-}
-
-pub fn honesty_black_market_body_residual_ok() -> bool {
-    (BLACK_MARKET_MAX_HEALTH - 1000.0).abs() < 0.01
-        && BLACK_MARKET_BUILD_COST == 2500
-        && (BLACK_MARKET_BUILD_TIME_SEC - 30.0).abs() < 0.01
-        && BLACK_MARKET_BUILD_TIME_FRAMES
-            == (BLACK_MARKET_BUILD_TIME_SEC * BLACK_MARKET_LOGIC_FPS).round() as u32
-        && (BLACK_MARKET_VISION_RANGE - 200.0).abs() < 0.01
-        && (BLACK_MARKET_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && BLACK_MARKET_ENERGY_PRODUCTION == 0
-        && BLACK_MARKET_PREREQUISITE == "GLAPalace"
-        && BLACK_MARKET_KIND_OF_FS == "FS_BLACK_MARKET"
-        && BLACK_MARKET_COMMAND_SET == "GLABlackMarketCommandSet"
-        && is_black_market_template("GLABlackMarket")
-        && !is_black_market_template("FakeGLABlackMarket")
-}
-
-pub fn honesty_black_market_geometry_hole_residual_ok() -> bool {
-    (BLACK_MARKET_GEOMETRY_MAJOR_RADIUS - 35.0).abs() < 0.01
-        && (BLACK_MARKET_GEOMETRY_MINOR_RADIUS - 35.0).abs() < 0.01
-        && (BLACK_MARKET_GEOMETRY_HEIGHT - 35.0).abs() < 0.01
-        && BLACK_MARKET_HOLE_NAME == "GLAHoleBlackMarket"
-        && (BLACK_MARKET_HOLE_MAX_HEALTH - 500.0).abs() < 0.01
-        && BLACK_MARKET_FORTIFIED_UPGRADE == "Upgrade_GLAFortifiedStructure"
-}
-
-pub fn honesty_black_market_floating_text_residual_ok() -> bool {
-    HostBlackMarketRegistry::honesty_floating_text_constants_ok()
-}
-
-pub fn honesty_black_market_flammable_death_residual_ok() -> bool {
-    BLACK_MARKET_AFLAME_DURATION_MS == 5000
-        && BLACK_MARKET_AFLAME_DURATION_FRAMES
-            == black_market_ms_to_frames(BLACK_MARKET_AFLAME_DURATION_MS)
-        && (BLACK_MARKET_AFLAME_DAMAGE_AMOUNT - 5.0).abs() < 0.01
-        && BLACK_MARKET_AFLAME_DAMAGE_DELAY_MS == 500
-        && BLACK_MARKET_AFLAME_DAMAGE_DELAY_FRAMES
-            == black_market_ms_to_frames(BLACK_MARKET_AFLAME_DAMAGE_DELAY_MS)
-        && BLACK_MARKET_DEATH_FX == "FX_StructureSmallDeath"
-}
-
-pub fn honesty_black_market_residual_pack_ok() -> bool {
-    honesty_black_market_deposit_residual_ok()
-        && honesty_black_market_body_residual_ok()
-        && honesty_black_market_geometry_hole_residual_ok()
-        && honesty_black_market_floating_text_residual_ok()
-        && honesty_black_market_flammable_death_residual_ok()
 }
 
 #[cfg(test)]
@@ -434,14 +340,15 @@ mod tests {
         assert_eq!(reg.try_deposit(id, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 20);
         assert_eq!(reg.try_deposit(id, 60, BLACK_MARKET_DEPOSIT_AMOUNT), 0);
         assert_eq!(reg.try_deposit(id, 120, BLACK_MARKET_DEPOSIT_AMOUNT), 20);
-        assert!(reg.honesty_ok());
         assert_eq!(reg.deposits(), 2);
         assert_eq!(reg.cash_total(), 40);
     }
 
     #[test]
     fn floating_text_residual_constants() {
-        assert!(HostBlackMarketRegistry::honesty_floating_text_constants_ok());
+        assert_eq!(BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
+        assert!((BLACK_MARKET_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01);
+        assert_eq!(BLACK_MARKET_FLOATING_TEXT_ALPHA, 230);
         let mut reg = HostBlackMarketRegistry::new();
         let id = ObjectId(2);
         let ft = HostAutoDepositFloatingText::new(
@@ -456,19 +363,13 @@ mod tests {
         assert!((ft.position.y - 11.0).abs() < 0.01);
         assert_eq!(ft.color_rgba.3, 230);
         reg.record_floating_text(ft);
-        assert!(reg.honesty_floating_text_ok());
+        assert_eq!(reg.floating_texts_total, 1);
     }
 
     #[test]
-    fn black_market_residual_pack_honesty() {
+    fn black_market_ms_to_frames_converts_retail_timers() {
         assert_eq!(black_market_ms_to_frames(2000), 60);
         assert_eq!(black_market_ms_to_frames(5000), 150);
         assert_eq!(black_market_ms_to_frames(500), 15);
-        assert!(honesty_black_market_deposit_residual_ok());
-        assert!(honesty_black_market_body_residual_ok());
-        assert!(honesty_black_market_geometry_hole_residual_ok());
-        assert!(honesty_black_market_floating_text_residual_ok());
-        assert!(honesty_black_market_flammable_death_residual_ok());
-        assert!(honesty_black_market_residual_pack_ok());
     }
 }

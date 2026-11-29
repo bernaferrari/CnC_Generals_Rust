@@ -2012,8 +2012,8 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         .health
         .current;
 
-    assert!(!game_logic.honesty_leaflet_drop_ok());
     assert_eq!(game_logic.host_leaflet_drops().activation_count(), 0);
+    assert_eq!(game_logic.host_leaflet_drops().disable_count(), 0);
 
     let impact = Vec3::new(0.0, 0.0, 0.0);
     // Special-power admission reads the driving session's shroud.
@@ -2037,15 +2037,12 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     });
     game_logic.process_commands();
 
-    assert!(
-        game_logic.honesty_leaflet_drop_activate_ok(),
-        "LeafletDrop residual must record activation honesty"
+    assert_eq!(
+        game_logic.host_leaflet_drops().activation_count(),
+        1,
+        "LeafletDrop residual must record activation"
     );
-    assert!(
-        game_logic.host_leaflet_drops().honesty_activate_ok(),
-        "LeafletDrop registry activation honesty"
-    );
-    assert!(!game_logic.honesty_leaflet_drop_disable_ok());
+    assert_eq!(game_logic.host_leaflet_drops().disable_count(), 0);
     assert_eq!(
         game_logic.host_leaflet_drops().pending_count(),
         1,
@@ -2086,13 +2083,10 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     game_logic.update_leaflet_drops();
 
     assert!(
-        game_logic.honesty_leaflet_drop_disable_ok(),
-        "LeafletDrop residual must record disable honesty"
+        game_logic.host_leaflet_drops().disable_count() >= 2,
+        "LeafletDrop residual must record applied disables"
     );
-    assert!(
-        game_logic.honesty_leaflet_drop_ok(),
-        "LeafletDrop host residual path honesty"
-    );
+    assert_eq!(game_logic.host_leaflet_drops().activation_count(), 1);
     let completed = game_logic
         .host_leaflet_drops()
         .completed_of_kind(HostLeafletDropKind::UsaLeafletDrop);

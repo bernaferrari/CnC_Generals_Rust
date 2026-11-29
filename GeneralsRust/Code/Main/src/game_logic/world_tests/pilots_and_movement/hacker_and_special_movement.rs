@@ -741,7 +741,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
     // turn rate, so drive the channel to its trigger with bounded per-frame
     // ticks instead of a fixed big-dt budget.
     for _ in 0..1200 {
-        if game_logic.honesty_steal_cash_ok() {
+        if game_logic.hero_abilities().cash_steals > 0 {
             break;
         }
         // Whole logic frames: facing/turning is integrated by movement, not by AI alone.
@@ -749,8 +749,8 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
     }
 
     assert!(
-        game_logic.honesty_steal_cash_ok(),
-        "steal cash residual honesty"
+        game_logic.hero_abilities().cash_steals >= 1,
+        "steal cash counter must increment"
     );
     assert_eq!(
         game_logic.hero_abilities().cash_stolen_total,
@@ -855,7 +855,7 @@ fn steal_cash_hack_awards_lotus_award_xp_for_triggering() {
         "StealCashHack must grant AwardXPForTriggering=20"
     );
     assert!(
-        game_logic.hero_abilities().cash_stolen_total > 0 || game_logic.honesty_steal_cash_ok(),
+        game_logic.hero_abilities().cash_stolen_total > 0,
         "steal trigger that awards XP must also steal cash"
     );
 }
@@ -928,7 +928,7 @@ fn steal_cash_hack_rejects_non_lotus_and_non_cash_targets() {
             "steal cash rejects non-cash-generator structure"
         );
     }
-    assert!(!game_logic.honesty_steal_cash_ok());
+    assert_eq!(game_logic.hero_abilities().cash_steals, 0);
 }
 
 #[test]
@@ -1941,7 +1941,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
             .is_hacked_disabled(),
         "disable hack must not apply immediately on command issue"
     );
-    assert!(!game_logic.honesty_disable_vehicle_hack_ok());
+    assert_eq!(game_logic.hero_abilities().vehicle_disables, 0);
 
     // Beyond StartAbilityRange 150 — stays pending.
     game_logic
@@ -2008,10 +2008,6 @@ fn disable_vehicle_hack_command_disables_after_reach() {
         "vehicle must be DISABLED_HACKED"
     );
     assert!(!target_after.can_move(), "hacked vehicle cannot move");
-    assert!(
-        game_logic.honesty_disable_vehicle_hack_ok(),
-        "disable vehicle residual honesty"
-    );
     assert_eq!(game_logic.hero_abilities().vehicle_disables, 1);
 
     // GameLogic.cpp:3783-3792 checks disabled status at end of frame;
@@ -2109,7 +2105,7 @@ fn black_lotus_capture_building_without_upgrade() {
         );
         assert_eq!(lotus.target, Some(building_id));
     }
-    assert!(!game_logic.honesty_black_lotus_capture_ok());
+    assert_eq!(game_logic.hero_abilities().building_captures, 0);
 
     // Beyond StartAbilityRange 150 — still walking.
     game_logic
@@ -2158,7 +2154,7 @@ fn black_lotus_capture_building_without_upgrade() {
             .host_object(lotus_id)
             .map(|lotus| lotus.ai_state() != AIState::Capturing)
             .unwrap_or(true);
-        if game_logic.honesty_black_lotus_capture_ok() && captor_done {
+        if game_logic.hero_abilities().building_captures > 0 && captor_done {
             break;
         }
     }
@@ -2167,10 +2163,6 @@ fn black_lotus_capture_building_without_upgrade() {
         game_logic.host_object(building_id).expect("building").team,
         Team::China,
         "Black Lotus residual capture must transfer ownership"
-    );
-    assert!(
-        game_logic.honesty_black_lotus_capture_ok(),
-        "capture residual honesty"
     );
     assert_eq!(game_logic.hero_abilities().building_captures, 1);
     {
@@ -2211,7 +2203,7 @@ fn disable_vehicle_hack_rejects_non_lotus() {
         AIState::SpecialAbility,
         "non-lotus must not DisableVehicleHack"
     );
-    assert!(!game_logic.honesty_disable_vehicle_hack_ok());
+    assert_eq!(game_logic.hero_abilities().vehicle_disables, 0);
 }
 
 #[test]

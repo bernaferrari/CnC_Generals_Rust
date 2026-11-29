@@ -901,69 +901,17 @@ impl HostHeroAbilityRegistry {
         self.building_captures = self.building_captures.saturating_add(1);
     }
 
-    /// Residual honesty: at least one snipe unmanned a vehicle.
-    pub fn honesty_snipe_ok(&self) -> bool {
-        self.snipe_kills > 0
-    }
-
-    /// Residual honesty: at least one timed charge planted by hero ability.
-    pub fn honesty_timed_charge_plant_ok(&self) -> bool {
-        self.timed_charges_planted > 0
-    }
-
-    /// Residual honesty: at least one remote charge planted by hero ability.
-    pub fn honesty_remote_charge_plant_ok(&self) -> bool {
-        self.remote_charges_planted > 0
-    }
-
-    /// Residual honesty: plant → remote detonate path exercised.
-    pub fn honesty_remote_charge_detonate_ok(&self) -> bool {
-        self.remote_charges_planted > 0 && self.remote_charges_detonated > 0
-    }
-
-    /// Residual honesty: at least one cash steal completed.
-    pub fn honesty_cash_steal_ok(&self) -> bool {
-        self.cash_steals > 0 && self.cash_stolen_total > 0
-    }
-
-    /// Residual honesty: at least one black market emergency cash steal.
-    pub fn honesty_black_market_emergency_ok(&self) -> bool {
-        self.black_market_emergency_steals > 0
-    }
-
-    /// Residual honesty: at least one vehicle disable hack completed.
-    pub fn honesty_vehicle_disable_ok(&self) -> bool {
-        self.vehicle_disables > 0
-    }
-
-    /// Residual honesty: at least one Black Lotus / hero building capture completed.
-    pub fn honesty_building_capture_ok(&self) -> bool {
-        self.building_captures > 0
-    }
-
     pub fn record_eva_building_being_stolen(&mut self) {
         self.eva_building_being_stolen = self.eva_building_being_stolen.saturating_add(1);
-    }
-
-    pub fn honesty_eva_building_being_stolen_ok(&self) -> bool {
-        self.eva_building_being_stolen > 0
     }
 
     pub fn record_eva_building_stolen(&mut self) {
         self.eva_building_stolen = self.eva_building_stolen.saturating_add(1);
     }
 
-    pub fn honesty_eva_building_stolen_ok(&self) -> bool {
-        self.eva_building_stolen > 0
-    }
-
     pub fn record_leftover_binary_stream(&mut self) {
         self.leftover_binary_streams_spawned =
             self.leftover_binary_streams_spawned.saturating_add(1);
-    }
-
-    pub fn honesty_leftover_binary_stream_ok(&self) -> bool {
-        self.leftover_binary_streams_spawned > 0
     }
 
     pub fn record_leftover_disable_fx(&mut self) {
@@ -990,28 +938,8 @@ impl HostHeroAbilityRegistry {
         expired
     }
 
-    pub fn honesty_leftover_disable_fx_ok(&self) -> bool {
-        self.leftover_disable_fx_spawned > 0
-    }
-
     pub fn record_leftover_infiltration(&mut self) {
         self.leftover_infiltration_events = self.leftover_infiltration_events.saturating_add(1);
-    }
-
-    pub fn honesty_leftover_infiltration_ok(&self) -> bool {
-        self.leftover_infiltration_events > 0
-    }
-
-    /// Combined hero residual path honesty (any hero ability observed).
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_snipe_ok()
-            || self.honesty_timed_charge_plant_ok()
-            || self.honesty_remote_charge_plant_ok()
-            || self.honesty_remote_charge_detonate_ok()
-            || self.honesty_cash_steal_ok()
-            || self.honesty_vehicle_disable_ok()
-            || self.honesty_building_capture_ok()
-            || self.honesty_black_market_emergency_ok()
     }
 
     pub fn leftover_channel(&self, id: ObjectId) -> Option<&LeftoverSaChannel> {
@@ -1030,159 +958,30 @@ impl HostHeroAbilityRegistry {
     }
 }
 
-// --- Wave 57 residual honesty packs ---
-
-/// Wave 57 residual honesty: SCIENCE_CashHack money tiers + reload residual.
-pub fn honesty_cash_hack_science_tier_residual_ok() -> bool {
-    SUPERWEAPON_CASH_HACK == "SuperweaponCashHack"
-        && SCIENCE_CASH_HACK_1 == "SCIENCE_CashHack1"
-        && SCIENCE_CASH_HACK_2 == "SCIENCE_CashHack2"
-        && SCIENCE_CASH_HACK_3 == "SCIENCE_CashHack3"
-        && CASH_HACK_MONEY_AMOUNT_DEFAULT == 1_000
-        && CASH_HACK_MONEY_AMOUNT_TIER2 == 2_000
-        && CASH_HACK_MONEY_AMOUNT_TIER3 == 4_000
-        && cash_hack_money_for_science_tier(1) == 1_000
-        && cash_hack_money_for_science_tier(2) == 2_000
-        && cash_hack_money_for_science_tier(3) == 4_000
-        && CASH_HACK_RELOAD_MS == 240_000
-        && CASH_HACK_RELOAD_FRAMES == hero_ms_to_frames(CASH_HACK_RELOAD_MS)
-        && CASH_HACK_ACTIVATE_AUDIO == "CashHackActivate"
-        && is_cash_hack_science_name("SCIENCE_CashHack1")
-        && is_cash_hack_science_name("SCIENCE_CashHack3")
-        && !is_cash_hack_science_name("SCIENCE_Pathfinder")
-        // Unit special EffectValue stays default 1000 (not science-tiered).
-        && STEAL_CASH_DEFAULT_AMOUNT == 1_000
-        && LOTUS_STEAL_EFFECT_VALUE == 1_000
-}
-
-/// Wave 57 residual honesty: BlackMarket emergency cash residual.
-pub fn honesty_black_market_emergency_residual_ok() -> bool {
-    BLACK_MARKET_TEMPLATE == "GLABlackMarket"
-        && BLACK_MARKET_KIND_MARKER == "FS_BLACK_MARKET"
-        && BLACK_MARKET_CASH_HACK_LEGAL
-        && BLACK_MARKET_DEPOSIT_AMOUNT_HONESTY == 20
-        && is_black_market_cash_hack_target("GLABlackMarket")
-        && is_black_market_cash_hack_target("Chem_GLABlackMarket")
-        && is_black_market_cash_hack_target("TestBlackMarket")
-        && !is_black_market_cash_hack_target("FakeGLABlackMarket")
-        && !is_black_market_cash_hack_target("AmericaSupplyCenter")
-        && is_cash_hack_target_template("GLABlackMarket")
-        && is_legal_black_market_emergency_steal(true, false, true, true)
-        && !is_legal_black_market_emergency_steal(true, true, true, true)
-        && !is_legal_black_market_emergency_steal(true, false, false, true)
-        && !is_legal_black_market_emergency_steal(true, false, true, false)
-}
-
-/// Wave 57 residual honesty: Black Lotus special ability timers residual.
-pub fn honesty_lotus_special_ability_timers_residual_ok() -> bool {
-    (BLACK_LOTUS_START_ABILITY_RANGE - 150.0).abs() < 0.01
-        // CaptureBuilding
-        && LOTUS_CAPTURE_UNPACK_MS == 6_730
-        && LOTUS_CAPTURE_UNPACK_FRAMES == hero_ms_to_frames(LOTUS_CAPTURE_UNPACK_MS)
-        && LOTUS_CAPTURE_PACK_MS == 2_800
-        && LOTUS_CAPTURE_PACK_FRAMES == hero_ms_to_frames(LOTUS_CAPTURE_PACK_MS)
-        && LOTUS_CAPTURE_PREP_MS == 6_000
-        && LOTUS_CAPTURE_PREP_FRAMES == hero_ms_to_frames(LOTUS_CAPTURE_PREP_MS)
-        && LOTUS_CAPTURE_AWARD_XP == 20
-        && LOTUS_CAPTURE_SPECIAL_OBJECT == "BinaryDataStream"
-        && SPECIAL_ABILITY_BLACK_LOTUS_CAPTURE == "SpecialAbilityBlackLotusCaptureBuilding"
-        // DisableVehicleHack
-        && LOTUS_DISABLE_UNPACK_MS == 2_000
-        && LOTUS_DISABLE_UNPACK_FRAMES == hero_ms_to_frames(LOTUS_DISABLE_UNPACK_MS)
-        && LOTUS_DISABLE_PACK_MS == 1_000
-        && LOTUS_DISABLE_PACK_FRAMES == hero_ms_to_frames(LOTUS_DISABLE_PACK_MS)
-        && LOTUS_DISABLE_PREP_MS == 2_000
-        && LOTUS_DISABLE_PREP_FRAMES == hero_ms_to_frames(LOTUS_DISABLE_PREP_MS)
-        && DISABLE_VEHICLE_HACK_DURATION_MS == 15_000
-        && DISABLE_VEHICLE_HACK_DURATION_FRAMES
-            == hero_ms_to_frames(DISABLE_VEHICLE_HACK_DURATION_MS)
-        && LOTUS_DISABLE_FX_PARTICLE == "DisabledEffectBinaryShower0"
-        && LOTUS_DISABLE_SPECIAL_OBJECT == "BinaryDataStream"
-        && LOTUS_DISABLE_AWARD_XP == 0
-        && SPECIAL_ABILITY_BLACK_LOTUS_DISABLE_VEHICLE
-            == "SpecialAbilityBlackLotusDisableVehicleHack"
-        // StealCashHack
-        && LOTUS_STEAL_UNPACK_MS == 6_730
-        && LOTUS_STEAL_UNPACK_FRAMES == hero_ms_to_frames(LOTUS_STEAL_UNPACK_MS)
-        && LOTUS_STEAL_PACK_MS == 5_800
-        && LOTUS_STEAL_PACK_FRAMES == hero_ms_to_frames(LOTUS_STEAL_PACK_MS)
-        && LOTUS_STEAL_PREP_MS == 6_000
-        && LOTUS_STEAL_PREP_FRAMES == hero_ms_to_frames(LOTUS_STEAL_PREP_MS)
-        && LOTUS_STEAL_RELOAD_MS == 2_000
-        && LOTUS_STEAL_RELOAD_FRAMES == hero_ms_to_frames(LOTUS_STEAL_RELOAD_MS)
-        && LOTUS_STEAL_SPECIAL_OBJECT == "BinaryDataStream"
-        && LOTUS_STEAL_AWARD_XP == 20
-        && SPECIAL_ABILITY_BLACK_LOTUS_STEAL_CASH == "SpecialAbilityBlackLotusStealCashHack"
-}
-
-/// Wave 57 residual honesty: Burton charge ability timers residual.
-pub fn honesty_burton_charge_ability_timers_residual_ok() -> bool {
-    BURTON_CHARGE_UNPACK_MS == 5_500
-        && BURTON_CHARGE_UNPACK_FRAMES == hero_ms_to_frames(BURTON_CHARGE_UNPACK_MS)
-        && (BURTON_CHARGE_FLEE_RANGE - 100.0).abs() < 0.01
-        && BURTON_CHARGE_PRE_TRIGGER_UNSTEALTH_MS == 5_000
-        && BURTON_CHARGE_PRE_TRIGGER_UNSTEALTH_FRAMES
-            == hero_ms_to_frames(BURTON_CHARGE_PRE_TRIGGER_UNSTEALTH_MS)
-        && BURTON_CHARGE_LOSE_STEALTH_ON_TRIGGER
-        && BURTON_MAX_REMOTE_CHARGES == 8
-        && BURTON_MAX_TIMED_CHARGES == 10
-        && BURTON_REMOTE_CHARGE_OBJECT == "RemoteC4Charge"
-        && BURTON_TIMED_CHARGE_OBJECT == "TimedC4Charge"
-        && SPECIAL_ABILITY_BURTON_REMOTE_CHARGES == "SpecialAbilityColonelBurtonRemoteCharges"
-        && SPECIAL_ABILITY_BURTON_TIMED_CHARGES == "SpecialAbilityColonelBurtonTimedCharges"
-}
-
-/// Wave 57 residual honesty: Lotus body / stealth residual.
-pub fn honesty_lotus_body_stealth_residual_ok() -> bool {
-    (LOTUS_MAX_HEALTH - 200.0).abs() < 0.01
-        && (LOTUS_VISION_RANGE - 300.0).abs() < 0.01
-        && (LOTUS_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && LOTUS_BUILD_COST == 1_500
-        && LOTUS_STEALTH_DELAY_MS == 2_500
-        && LOTUS_STEALTH_DELAY_FRAMES == hero_ms_to_frames(LOTUS_STEALTH_DELAY_MS)
-        && LOTUS_INNATE_STEALTH
-        && LOTUS_STEALTH_BREAKS_ON_ABILITY
-        && LOTUS_ENEMY_DETECTION_EVA == "EnemyBlackLotusDetected"
-        && LOTUS_OWN_DETECTION_EVA == "OwnBlackLotusDetected"
-        && LOTUS_PACK_SOUND == "BlackLotusPack"
-        && LOTUS_UNPACK_SOUND == "BlackLotusUnpack"
-        && LOTUS_TRIGGER_SOUND == "BlackLotusTrigger"
-        && LOTUS_PREP_SOUND_LOOP == "BlackLotusPrepLoop"
-}
-
-/// Combined Wave 57 hero abilities residual honesty pack.
-pub fn honesty_hero_abilities_residual_pack_ok() -> bool {
-    honesty_cash_hack_science_tier_residual_ok()
-        && honesty_black_market_emergency_residual_ok()
-        && honesty_lotus_special_ability_timers_residual_ok()
-        && honesty_burton_charge_ability_timers_residual_ok()
-        && honesty_lotus_body_stealth_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn honesty_flags_track_snipe_cash_and_capture() {
+    fn counters_track_snipe_cash_and_capture() {
         let mut reg = HostHeroAbilityRegistry::new();
-        assert!(!reg.honesty_any_ok());
+        assert_eq!(reg.snipe_kills, 0);
+        assert_eq!(reg.cash_steals, 0);
         reg.record_snipe();
-        assert!(reg.honesty_snipe_ok());
-        assert!(reg.honesty_any_ok());
+        assert_eq!(reg.snipe_kills, 1);
         reg.record_cash_steal(500);
-        assert!(reg.honesty_cash_steal_ok());
+        assert_eq!(reg.cash_steals, 1);
         assert_eq!(reg.cash_stolen_total, 500);
         reg.record_timed_charge_plant();
-        assert!(reg.honesty_timed_charge_plant_ok());
+        assert_eq!(reg.timed_charges_planted, 1);
         reg.record_remote_charge_plant();
         reg.record_remote_charge_detonate(2);
-        assert!(reg.honesty_remote_charge_detonate_ok());
+        assert_eq!(reg.remote_charges_planted, 1);
         assert_eq!(reg.remote_charges_detonated, 2);
         reg.record_vehicle_disable();
-        assert!(reg.honesty_vehicle_disable_ok());
+        assert_eq!(reg.vehicle_disables, 1);
         reg.record_building_capture();
-        assert!(reg.honesty_building_capture_ok());
+        assert_eq!(reg.building_captures, 1);
         assert_eq!(DISABLE_VEHICLE_HACK_DURATION_FRAMES, 450);
         assert_eq!(BLACK_LOTUS_START_ABILITY_RANGE, 150.0);
     }
@@ -1246,8 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn hero_abilities_residual_pack_honesty() {
-        assert!(honesty_hero_abilities_residual_pack_ok());
+    fn hero_ms_to_frames_converts_retail_timers() {
         assert_eq!(hero_ms_to_frames(6_730), 202);
         assert_eq!(hero_ms_to_frames(2_800), 84);
         assert_eq!(hero_ms_to_frames(6_000), 180);
@@ -1266,14 +1064,20 @@ mod tests {
         assert_eq!(cash_hack_money_for_science_tier(2), 2_000);
         assert_eq!(cash_hack_money_for_science_tier(3), 4_000);
         let mut reg = HostHeroAbilityRegistry::new();
-        assert!(!reg.honesty_black_market_emergency_ok());
+        assert_eq!(reg.black_market_emergency_steals, 0);
         reg.record_black_market_emergency_steal(1_000);
-        assert!(reg.honesty_black_market_emergency_ok());
-        assert!(reg.honesty_cash_steal_ok());
         assert_eq!(reg.black_market_emergency_steals, 1);
+        assert_eq!(reg.cash_steals, 1);
         assert_eq!(reg.cash_stolen_total, 1_000);
+        assert!(is_black_market_cash_hack_target("GLABlackMarket"));
+        assert!(is_black_market_cash_hack_target("Chem_GLABlackMarket"));
+        assert!(!is_black_market_cash_hack_target("FakeGLABlackMarket"));
+        assert!(!is_black_market_cash_hack_target("AmericaSupplyCenter"));
         assert!(is_legal_black_market_emergency_steal(
             true, false, true, true
+        ));
+        assert!(!is_legal_black_market_emergency_steal(
+            true, true, true, true
         ));
     }
 

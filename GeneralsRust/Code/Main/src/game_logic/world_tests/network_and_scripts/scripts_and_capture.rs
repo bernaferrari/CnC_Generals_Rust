@@ -2526,8 +2526,8 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
         "unmanned vehicle cannot move"
     );
     assert!(
-        game_logic.honesty_snipe_vehicle_ok(),
-        "snipe residual honesty"
+        game_logic.hero_abilities().snipe_kills >= 1,
+        "snipe counter must increment"
     );
 }
 

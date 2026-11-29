@@ -213,46 +213,11 @@ impl GameLogic {
         &self.host_leaflet_drops
     }
 
-    /// Residual honesty: LeafletDrop activated at least once.
-    pub fn honesty_leaflet_drop_activate_ok(&self) -> bool {
-        self.host_leaflet_drops.honesty_activate_ok()
-    }
-
-    /// Residual honesty: LeafletDrop applied DISABLED_EMP at least once.
-    pub fn honesty_leaflet_drop_disable_ok(&self) -> bool {
-        self.host_leaflet_drops.honesty_disable_ok()
-    }
-
-    /// Combined host path honesty for LeafletDrop residual.
-    pub fn honesty_leaflet_drop_ok(&self) -> bool {
-        self.host_leaflet_drops.honesty_host_path_ok()
-    }
-
     /// Host GLA Sneak Attack mission registry (queue + tunnel spawn residual).
     pub fn host_sneak_attacks(
         &self,
     ) -> &crate::game_logic::host_sneak_attack::HostSneakAttackRegistry {
         &self.host_sneak_attacks
-    }
-
-    /// Residual honesty: SneakAttack activated at least once.
-    pub fn honesty_sneak_attack_activate_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_activate_ok()
-    }
-
-    /// Residual honesty: SneakAttack spawned a tunnel at least once.
-    pub fn honesty_sneak_attack_tunnel_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_tunnel_spawn_ok()
-    }
-
-    /// Residual honesty: SneakAttack shockwave hit at least once.
-    pub fn honesty_sneak_attack_shockwave_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_shockwave_ok()
-    }
-
-    /// Combined host path honesty for SneakAttack residual (activate + tunnel).
-    pub fn honesty_sneak_attack_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_host_path_ok()
     }
 
     /// Host upgrade research registry (queue + complete residual).
@@ -277,17 +242,6 @@ impl GameLogic {
     /// Total residual cash credited from Supply Lines drop-off boost (observability).
     pub fn supply_lines_bonus_cash_total(&self) -> u32 {
         self.supply_lines_bonus_cash_total
-    }
-
-    /// Residual GLA Black Market honesty: at least one AutoDeposit cash credit.
-    /// Fail-closed: not full Fake ActualMoney=No / capture-bonus / InGameUI GPU draw.
-    pub fn honesty_black_market_ok(&self) -> bool {
-        self.black_markets.honesty_ok()
-    }
-
-    /// Residual Black Market floating cash text honesty.
-    pub fn honesty_black_market_floating_text_ok(&self) -> bool {
-        self.black_markets.honesty_floating_text_ok()
     }
 
     /// Residual Black Market deposit count (observability).

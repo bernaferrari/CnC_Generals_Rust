@@ -626,7 +626,7 @@ fn black_market_residual_cash_increases_over_frames() {
         BLACK_MARKET_DEPOSIT_AMOUNT, BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES,
     };
 
-    fn run_with_market(with_market: bool) -> (u32, u32, u32, bool) {
+    fn run_with_market(with_market: bool) -> (u32, u32, u32) {
         let mut game_logic = GameLogic::new();
         let mut player = Player::new(0, Team::GLA, "GLA", true);
         player.resources.supplies = 1000;
@@ -668,21 +668,15 @@ fn black_market_residual_cash_increases_over_frames() {
         let gained = cash_after.saturating_sub(cash_before);
         let residual_cash = game_logic.black_market_residual_cash_total();
         let residual_deposits = game_logic.black_market_residual_deposits();
-        let honesty = game_logic.honesty_black_market_ok();
-        (gained, residual_cash, residual_deposits, honesty)
+        (gained, residual_cash, residual_deposits)
     }
 
-    let (without_gained, without_residual, without_deposits, without_honesty) =
-        run_with_market(false);
-    let (with_gained, with_residual, with_deposits, with_honesty) = run_with_market(true);
+    let (without_gained, without_residual, without_deposits) = run_with_market(false);
+    let (with_gained, with_residual, with_deposits) = run_with_market(true);
 
     // Fail-closed: no market → no residual Black Market credits.
     assert_eq!(without_residual, 0);
     assert_eq!(without_deposits, 0);
-    assert!(
-        !without_honesty,
-        "black market honesty must fail-closed without a market"
-    );
 
     // With market: at least two residual deposits over ~2 intervals.
     assert!(
@@ -693,10 +687,6 @@ fn black_market_residual_cash_increases_over_frames() {
         with_residual,
         with_deposits.saturating_mul(BLACK_MARKET_DEPOSIT_AMOUNT),
         "residual cash must equal deposits × deposit amount"
-    );
-    assert!(
-        with_honesty,
-        "black market residual honesty after AutoDeposit credits"
     );
     assert!(
         with_gained > without_gained,
@@ -753,7 +743,7 @@ fn black_market_residual_skips_under_construction() {
         0,
         "under-construction market must not residual-deposit"
     );
-    assert!(!game_logic.honesty_black_market_ok());
+    assert_eq!(game_logic.black_market_residual_deposits(), 0);
 }
 
 #[test]
@@ -787,7 +777,7 @@ fn black_market_residual_skips_fake_market() {
         0,
         "Fake market ActualMoney=No must not residual-deposit cash"
     );
-    assert!(!game_logic.honesty_black_market_ok());
+    assert_eq!(game_logic.black_market_residual_deposits(), 0);
 }
 
 #[test]
