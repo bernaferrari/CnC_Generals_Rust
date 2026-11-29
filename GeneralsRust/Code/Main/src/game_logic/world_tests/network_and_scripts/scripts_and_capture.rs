@@ -770,7 +770,8 @@ fn propaganda_tower_residual_recovers_hp_and_sets_enthusiastic() {
 
     assert_eq!(game_logic.propaganda_residual_heals(), 0);
     assert_eq!(game_logic.propaganda_residual_buffs(), 0);
-    assert!(!game_logic.honesty_propaganda_ok());
+    assert!(game_logic.propaganda_residual_heals() == 0
+        && game_logic.propaganda_residual_buffs() == 0);
 
     // Several logic frames of residual pulse (no command — continuous AoE).
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
@@ -802,9 +803,10 @@ fn propaganda_tower_residual_recovers_hp_and_sets_enthusiastic() {
         game_logic.propaganda_residual_buffs() > 0,
         "must record propaganda buff honesty ticks"
     );
-    assert!(game_logic.honesty_propaganda_heal_ok());
-    assert!(game_logic.honesty_propaganda_buff_ok());
-    assert!(game_logic.honesty_propaganda_ok());
+    assert!(game_logic.propaganda_residual_heals() > 0);
+    assert!(game_logic.propaganda_residual_buffs() > 0);
+    assert!(game_logic.propaganda_residual_heals() > 0
+        || game_logic.propaganda_residual_buffs() > 0);
 
     assert!(
         game_logic
@@ -929,7 +931,8 @@ fn propaganda_tower_residual_out_of_range_then_in_range() {
         );
         assert!(!unit.weapon_bonus_enthusiastic);
     }
-    assert!(!game_logic.honesty_propaganda_ok());
+    assert!(game_logic.propaganda_residual_heals() == 0
+        && game_logic.propaganda_residual_buffs() == 0);
 
     // Move into radius — membership waits for the next 2s scan.
     {
@@ -966,7 +969,8 @@ fn propaganda_tower_residual_out_of_range_then_in_range() {
         );
         assert!(unit.weapon_bonus_enthusiastic);
     }
-    assert!(game_logic.honesty_propaganda_ok());
+    assert!(game_logic.propaganda_residual_heals() > 0
+        || game_logic.propaganda_residual_buffs() > 0);
 
     // Leave radius: buff sticks until the next scan.
     {
@@ -1046,7 +1050,8 @@ fn propaganda_tower_residual_skips_enemy_units() {
         "enemy unit must not be healed by China speaker tower residual"
     );
     assert!(!enemy.weapon_bonus_enthusiastic);
-    assert!(!game_logic.honesty_propaganda_ok());
+    assert!(game_logic.propaganda_residual_heals() == 0
+        && game_logic.propaganda_residual_buffs() == 0);
 }
 
 #[test]
@@ -1128,7 +1133,8 @@ fn propaganda_tower_residual_subliminal_upgrade_buff_and_faster_heal() {
         "upgraded heal rate residual should exceed base (before={before}, after={})",
         unit.health.current
     );
-    assert!(game_logic.honesty_propaganda_ok());
+    assert!(game_logic.propaganda_residual_heals() > 0
+        || game_logic.propaganda_residual_buffs() > 0);
 }
 
 #[test]
@@ -1188,7 +1194,8 @@ fn propaganda_tower_name_residual_helix_propaganda_heals() {
     let unit = game_logic.host_object(unit_id).expect("unit");
     assert!(unit.health.current > before);
     assert!(unit.weapon_bonus_enthusiastic);
-    assert!(game_logic.honesty_propaganda_ok());
+    assert!(game_logic.propaganda_residual_heals() > 0
+        || game_logic.propaganda_residual_buffs() > 0);
 }
 
 #[test]

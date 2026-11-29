@@ -149,21 +149,6 @@ impl GameLogic {
         self.propaganda_residual_buffs = self.propaganda_residual_buffs.saturating_add(1);
     }
 
-    /// Residual honesty: speaker/propaganda tower healed at least one unit.
-    pub fn honesty_propaganda_heal_ok(&self) -> bool {
-        self.propaganda_residual_heals > 0
-    }
-
-    /// Residual honesty: speaker/propaganda tower granted ENTHUSIASTIC/SUBLIMINAL buff.
-    pub fn honesty_propaganda_buff_ok(&self) -> bool {
-        self.propaganda_residual_buffs > 0
-    }
-
-    /// Combined host propaganda tower residual honesty (heal or buff).
-    pub fn honesty_propaganda_ok(&self) -> bool {
-        self.honesty_propaganda_heal_ok() || self.honesty_propaganda_buff_ok()
-    }
-
     /// Host ECM tank residual jam honesty ticks (DISABLED_SUBDUED grants).
     pub fn ecm_residual_jams(&self) -> u32 {
         self.ecm_residual_jams
