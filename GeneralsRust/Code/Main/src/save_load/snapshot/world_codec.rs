@@ -418,12 +418,13 @@ mod tests {
             crate::game_logic::ThingTemplate::new("TransportExit"),
         );
         let id = source
-            .create_object("TransportExit", crate::game_logic::Team::USA, glam::Vec3::ZERO)
+            .create_object(
+                "TransportExit",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
             .unwrap();
-        source
-            .host_object_mut(id)
-            .unwrap()
-            .frame_exit_not_busy = 88;
+        source.host_object_mut(id).unwrap().frame_exit_not_busy = 88;
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
@@ -454,12 +455,13 @@ mod tests {
             crate::game_logic::ThingTemplate::new("TransportExit"),
         );
         let id = source
-            .create_object("TransportExit", crate::game_logic::Team::USA, glam::Vec3::ZERO)
+            .create_object(
+                "TransportExit",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
             .unwrap();
-        source
-            .host_object_mut(id)
-            .unwrap()
-            .frame_exit_not_busy = 88;
+        source.host_object_mut(id).unwrap().frame_exit_not_busy = 88;
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
@@ -483,7 +485,11 @@ mod tests {
             crate::game_logic::ThingTemplate::new("WeaponLeech"),
         );
         let id = source
-            .create_object("WeaponLeech", crate::game_logic::Team::USA, glam::Vec3::ZERO)
+            .create_object(
+                "WeaponLeech",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
             .unwrap();
         source
             .host_object_mut(id)
@@ -519,12 +525,77 @@ mod tests {
             crate::game_logic::ThingTemplate::new("WeaponLeech"),
         );
         let id = source
-            .create_object("WeaponLeech", crate::game_logic::Team::USA, glam::Vec3::ZERO)
+            .create_object(
+                "WeaponLeech",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
             .unwrap();
         source
             .host_object_mut(id)
             .unwrap()
             .leech_range_active_primary = true;
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn detached_legacy_warehouse_crippling_record_lifts_once_and_drains_exactly() {
+        let warehouse = crate::game_logic::ObjectId(7);
+        let mut source = crate::game_logic::GameLogic::new();
+        source.restore_warehouse_crippling_states(vec![(
+            warehouse,
+            crate::game_logic::host_supply_gather::WarehouseCripplingState {
+                last_health: 200.0,
+                healing_suppressed_until_frame: 100,
+                next_healing_frame: 130,
+            },
+        )]);
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        let typed = snapshot
+            .lifecycle_records
+            .warehouse_crippling
+            .clone()
+            .expect("typed WHCR record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.warehouse_crippling.as_ref(),
+            Some(&typed),
+            "legacy WHCR bytes must lift into schema-72 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_warehouse_crippling_record_is_rejected_before_migration() {
+        let warehouse = crate::game_logic::ObjectId(7);
+        let mut source = crate::game_logic::GameLogic::new();
+        source.restore_warehouse_crippling_states(vec![(
+            warehouse,
+            crate::game_logic::host_supply_gather::WarehouseCripplingState {
+                last_health: 200.0,
+                healing_suppressed_until_frame: 100,
+                next_healing_frame: 130,
+            },
+        )]);
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();

@@ -221,10 +221,7 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .host_object_mut(id)
         .unwrap()
         .restore_repair_dock_state(2.5, Some(crate::game_logic::ObjectId(900)), 0.25);
-    source
-        .host_object_mut(id)
-        .unwrap()
-        .frame_exit_not_busy = 88;
+    source.host_object_mut(id).unwrap().frame_exit_not_busy = 88;
     source
         .host_object_mut(id)
         .unwrap()
@@ -404,6 +401,70 @@ fn typed_weapon_leech_id(
         panic!("typed WLCH payload expected");
     };
     rows[0].object_id
+}
+
+#[test]
+fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
+    let warehouse = ObjectId(7);
+    let mut source = GameLogic::new();
+    source.restore_warehouse_crippling_states(vec![(
+        warehouse,
+        crate::game_logic::host_supply_gather::WarehouseCripplingState {
+            last_health: 200.0,
+            healing_suppressed_until_frame: 100,
+            next_healing_frame: 130,
+        },
+    )]);
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .warehouse_crippling
+        .clone()
+        .expect("typed WHCR continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::WarehouseCrippling(rows) =
+        &typed.payload
+    else {
+        panic!("typed WHCR payload expected");
+    };
+    assert_eq!(rows[0].object_id, warehouse);
+    assert_eq!(rows[0].last_health_bits, 200.0f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive
+            .snapshot
+            .lifecycle_records
+            .warehouse_crippling
+            .as_ref(),
+        Some(&typed),
+        "typed WHCR state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"WHCR"),
+        "schema-72 lifecycle tail must not contain a legacy WHCR frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed WHCR decode"
+    );
+
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let states = restored.snapshot_warehouse_crippling_states();
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0].0, warehouse);
+    assert_eq!(states[0].1.last_health.to_bits(), 200.0f32.to_bits());
+    assert_eq!(states[0].1.healing_suppressed_until_frame, 100);
+    assert_eq!(states[0].1.next_healing_frame, 130);
 }
 
 #[test]
