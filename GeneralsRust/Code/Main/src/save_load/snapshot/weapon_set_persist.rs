@@ -62,6 +62,14 @@ pub(super) fn validate_lifecycle_tail(bytes: &[u8]) -> SaveLoadResult<()> {
     Ok(())
 }
 
+/// Validate the schema-61 typed WSFL field before any receiving-world mutation.
+pub(crate) fn validate_typed_records(
+    records: &super::lifecycle_records::LifecycleRecordSnapshots,
+) -> SaveLoadResult<()> {
+    let _ = prepare(&LifecycleRecords::from_typed(records)?)?;
+    Ok(())
+}
+
 pub(super) fn apply(
     payload: Option<WeaponSetPersistPayload>,
     game_logic: &mut GameLogic,
@@ -201,7 +209,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::parse(&snapshot.lifecycle_tail)
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
                 .expect("WSFL framing")
                 .get(WSFL_MAGIC)
                 .is_some(),

@@ -25,9 +25,15 @@ fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoa
     let mut carriers = std::collections::HashSet::new();
     let mut occupants = std::collections::HashSet::new();
     for deck in &snapshot.airfield_parking.flight_decks {
-        if !carriers.insert(deck.carrier_id) || deck.designated_command > 6
-            || deck.designated_position_bits.iter().any(|v| !f32::from_bits(*v).is_finite())
-        { return Err(invalid()); }
+        if !carriers.insert(deck.carrier_id)
+            || deck.designated_command > 6
+            || deck
+                .designated_position_bits
+                .iter()
+                .any(|v| !f32::from_bits(*v).is_finite())
+        {
+            return Err(invalid());
+        }
         let object = snapshot.objects.get(&deck.carrier_id).ok_or_else(invalid)?;
         let template = super::super::receiving_template::resolve(world, &object.template_name)?
             .ok_or_else(invalid)?;
@@ -35,23 +41,36 @@ fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoa
         let cols = metadata.num_cols as usize;
         let capacity = metadata.capacity().ok_or_else(invalid)?;
         if deck.got_info {
-            if deck.spaces.len() != capacity || deck.runways.len() != cols { return Err(invalid()); }
+            if deck.spaces.len() != capacity || deck.runways.len() != cols {
+                return Err(invalid());
+            }
         } else if !deck.spaces.is_empty() || !deck.runways.is_empty() {
             return Err(invalid());
         }
         for (index, space) in deck.spaces.iter().enumerate() {
-            if cols == 0 || space.runway as usize != index % cols { return Err(invalid()); }
+            if cols == 0 || space.runway as usize != index % cols {
+                return Err(invalid());
+            }
             if let Some(id) = space.object_id {
-                if !snapshot.objects.contains_key(&id) || !occupants.insert(id) { return Err(invalid()); }
+                if !snapshot.objects.contains_key(&id) || !occupants.insert(id) {
+                    return Err(invalid());
+                }
             }
         }
         for runway in &deck.runways {
-            for id in [runway.in_use_takeoff, runway.in_use_landing].into_iter().flatten() {
-                if !snapshot.objects.contains_key(&id) { return Err(invalid()); }
+            for id in [runway.in_use_takeoff, runway.in_use_landing]
+                .into_iter()
+                .flatten()
+            {
+                if !snapshot.objects.contains_key(&id) {
+                    return Err(invalid());
+                }
             }
         }
         for (id, _) in &deck.healing {
-            if !snapshot.objects.contains_key(id) { return Err(invalid()); }
+            if !snapshot.objects.contains_key(id) {
+                return Err(invalid());
+            }
         }
     }
     Ok(())
@@ -71,7 +90,10 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         validate_direct_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
-        snapshot.pending_combat.validate_launch_transforms().map_err(SaveLoadError::Corrupted)?;
+        snapshot
+            .pending_combat
+            .validate_launch_transforms()
+            .map_err(SaveLoadError::Corrupted)?;
         snapshot.audio_policy.validate()?;
         validate_cave_tracker(snapshot)?;
         validate_flight_decks(snapshot, candidate)?;
@@ -84,9 +106,11 @@ impl SnapshotBuilder {
         // WSFL framing and contents are validated before any receiving-world
         // mutation, just like the other detached lifecycle candidates.
         super::super::player_team_chunks::validate_lifecycle_capsule(&snapshot.lifecycle_tail)?;
-        super::super::weapon_set_persist::validate_lifecycle_tail(&snapshot.lifecycle_tail)?;
-        // Native input owns squads; validate its detached wire before world mutation.
-        let _ = super::super::hotkey_squad_persist::read_control_groups(&snapshot.lifecycle_tail)?;
+        super::super::weapon_set_persist::validate_typed_records(&snapshot.lifecycle_records)?;
+        // Native input owns squads; validate its typed wire before world mutation.
+        let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
+            &snapshot.lifecycle_records,
+        )?;
         if candidate.object_lifecycle_callback_depth != 0
             || candidate.host_objects().registered_values().any(|object| {
                 object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
@@ -154,7 +178,9 @@ impl SnapshotBuilder {
         if game_logic.script_interpreter().is_some() {
             game_logic
                 .named_script_cache
-                .validate_for_save(|target| game_logic.resolve_named_script_target(target).is_some())
+                .validate_for_save(|target| {
+                    game_logic.resolve_named_script_target(target).is_some()
+                })
                 .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
         }
 
@@ -166,6 +192,109 @@ impl SnapshotBuilder {
         // Snapshot all players
         let mut players = self.snapshot_all_players(game_logic)?;
         super::super::player_upgrade_persist::stamp_completed_upgrades(&mut players, game_logic);
+
+        // Capture the legacy module payloads once, then lift their tagged prefix
+        // records into typed serde fields. Footer-owned bytes remain in
+        // lifecycle_tail; this conversion preserves exact capsule presence,
+        // ordering-independent identity, versions, and validation failures.
+        let (lifecycle_records, lifecycle_tail) = {
+            let mut bytes = Vec::new();
+            super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
+            super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
+            super::super::geometry_shape_persist::append(&mut bytes, game_logic)?;
+            super::super::body_kind_persist::append(&mut bytes, game_logic)?;
+            super::super::native_lifecycle_persist::append(&mut bytes, game_logic)?;
+            super::super::original_disabled_persist::append(&mut bytes, game_logic)?;
+            super::super::repair_dock_persist::append(&mut bytes, game_logic)?;
+            super::super::object_order_persist::append(&mut bytes, game_logic)?;
+            super::super::object_layer_persist::append(&mut bytes, game_logic)?;
+            super::super::native_die_persist::append(&mut bytes, game_logic)?;
+            super::super::special_power_cooldown_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+            super::super::special_power_cooldown_persist::append_player_general_names(
+                &mut bytes, game_logic,
+            );
+            super::super::battle_plan_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::subdual_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::booby_trap_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::carpet_bomb_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::production_door_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::rebuild_hole_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::weapon_set_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::ability_hijack_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+
+            super::super::ai_team_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::dock_queue_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::module_runtime_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::deliver_payload_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::auto_deposit_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::supply_drop_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::jet_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::chinook_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::hacker_income_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::warehouse_crippling_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+            super::super::helix_napalm_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::money_crate_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::gps_scrambler_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::dynamic_shroud_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::angry_mob_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::power_plant_rods_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+            super::super::cleanup_hazard_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::point_defense_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::projectile_stream_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+            super::super::transport_exit_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::bridge_behavior_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::object_xfer_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
+            super::super::inferno_fire_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::firewall_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::neutron_slow_death_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+            super::super::turret_aim_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::stealth_grant_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::weapon_leech_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::score_keeper_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::garrison_firepoint_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+            super::super::stealth_detector_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+
+            super::super::object_module_xfer_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            )?;
+            super::super::ai_player_queue_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+
+            // A10 registry and immutable Body rules are framed before the APRO
+            // / particle / CPAD footer chain; actor payload schemas stay unchanged.
+            super::super::a10_flight_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
+            super::super::body_rules_persist::append(&mut bytes, game_logic);
+            super::super::garrison_team_identity_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            )?;
+            // Academy begins the terminal footer chain; preserve the
+            // exact ordering consumed by CPAT and CPAD.
+            super::super::player_academy_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
+            super::super::combat_particle_attachment_persist::append(&mut bytes, game_logic)?;
+            super::super::construction_completion_persist::append_to_lifecycle_tail(
+                &mut bytes, game_logic,
+            );
+            super::super::script_lists_persist::append(&mut bytes, game_logic)?;
+            let (records, prefix_len) =
+                super::super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(
+                    &bytes,
+                )?;
+            bytes.drain(..prefix_len);
+            (records, bytes)
+        };
 
         // Create the world snapshot with actual game state
         let mut snapshot = WorldSnapshot {
@@ -206,137 +335,7 @@ impl SnapshotBuilder {
             shroud: self.snapshot_shroud_state(game_logic)?,
             lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
-            lifecycle_tail: {
-                let mut bytes = Vec::new();
-                super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
-                super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
-                super::super::geometry_shape_persist::append(&mut bytes, game_logic)?;
-                super::super::body_kind_persist::append(&mut bytes, game_logic)?;
-                super::super::native_lifecycle_persist::append(&mut bytes, game_logic)?;
-                super::super::original_disabled_persist::append(&mut bytes, game_logic)?;
-                super::super::repair_dock_persist::append(&mut bytes, game_logic)?;
-                super::super::object_order_persist::append(&mut bytes, game_logic)?;
-                super::super::object_layer_persist::append(&mut bytes, game_logic)?;
-                super::super::native_die_persist::append(&mut bytes, game_logic)?;
-                super::super::special_power_cooldown_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::special_power_cooldown_persist::append_player_general_names(&mut bytes, game_logic);
-                super::super::battle_plan_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::subdual_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::booby_trap_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::carpet_bomb_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::production_door_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::rebuild_hole_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::weapon_set_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::ability_hijack_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-
-                super::super::ai_team_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::dock_queue_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::module_runtime_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::deliver_payload_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::auto_deposit_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::supply_drop_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::jet_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::chinook_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::hacker_income_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::warehouse_crippling_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::helix_napalm_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::money_crate_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::gps_scrambler_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::dynamic_shroud_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::angry_mob_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::power_plant_rods_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::cleanup_hazard_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::point_defense_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::projectile_stream_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::transport_exit_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::bridge_behavior_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::object_xfer_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
-                super::super::inferno_fire_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::firewall_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::neutron_slow_death_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::turret_aim_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-                super::super::stealth_grant_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::weapon_leech_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::score_keeper_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::garrison_firepoint_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::stealth_detector_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-
-                super::super::object_module_xfer_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                )?;
-                super::super::ai_player_queue_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-
-                // A10 registry and immutable Body rules are framed before the APRO
-                // / particle / CPAD footer chain; actor payload schemas stay unchanged.
-                super::super::a10_flight_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
-                super::super::body_rules_persist::append(&mut bytes, game_logic);
-                super::super::garrison_team_identity_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                )?;
-                // Academy begins the terminal footer chain; preserve the
-                // exact ordering consumed by CPAT and CPAD.
-                super::super::player_academy_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::combat_particle_attachment_persist::append(&mut bytes, game_logic)?;
-                super::super::construction_completion_persist::append_to_lifecycle_tail(
-                    &mut bytes, game_logic,
-                );
-                super::super::script_lists_persist::append(&mut bytes, game_logic)?;
-                bytes
-            },
+            lifecycle_tail,
             player_ranks: self.snapshot_player_ranks(game_logic)?,
             object_instance_guards: self.snapshot_object_instance_guards(game_logic),
             overcharge_active: self.snapshot_overcharge_active(game_logic),
@@ -385,8 +384,12 @@ impl SnapshotBuilder {
                 policy: game_logic.queued_audio_events.policy().clone(),
             },
             dynamic_debris_generations: game_logic.current_dynamic_debris_generations(),
+            lifecycle_records,
         };
-        snapshot.pending_combat.validate_launch_transforms().map_err(SaveLoadError::Corrupted)?;
+        snapshot
+            .pending_combat
+            .validate_launch_transforms()
+            .map_err(SaveLoadError::Corrupted)?;
 
         let chunks = super::super::player_team_chunks::stamp_from_live(game_logic)?;
         super::super::player_team_chunks::validate_roster(&snapshot, &chunks)?;
@@ -432,7 +435,10 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         validate_direct_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
-        snapshot.pending_combat.validate_launch_transforms().map_err(SaveLoadError::Corrupted)?;
+        snapshot
+            .pending_combat
+            .validate_launch_transforms()
+            .map_err(SaveLoadError::Corrupted)?;
         // Older snapshots contain only the frame-derived timer and no host
         // partial step. Validate before retiring the receiving world's objects.
         let timers = &snapshot.global_ai_state.global_timers;
@@ -463,8 +469,9 @@ impl SnapshotBuilder {
                 &object.template_name,
             )?;
         }
-        let records =
-            super::super::lifecycle_records::LifecycleRecords::parse(&snapshot.lifecycle_tail)?;
+        let records = super::super::lifecycle_records::LifecycleRecords::from_typed(
+            &snapshot.lifecycle_records,
+        )?;
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(&records, snapshot, game_logic)?;
         let hotkey_groups =
@@ -487,16 +494,21 @@ impl SnapshotBuilder {
             encoded_script_tail.as_ref(),
         )?;
         let script_tail = direct_script_tail.or(encoded_script_tail.as_ref());
-        let side_scripts = super::super::script_lists_persist::prepare(
-            &snapshot.lifecycle_tail, game_logic,
-        )?;
+        let side_scripts =
+            super::super::script_lists_persist::prepare(&snapshot.lifecycle_tail, game_logic)?;
         let legacy_names =
             super::super::named_unit_history_persist::read_projection(&snapshot.lifecycle_tail)?;
         match script_tail {
             Some(tail) if !tail.first_update && !legacy_names.is_empty() => {
-                let names: std::collections::HashSet<_> =
-                    tail.named_objects.iter().map(|(name, _)| name.as_str()).collect();
-                if legacy_names.iter().any(|name| !names.contains(name.as_str())) {
+                let names: std::collections::HashSet<_> = tail
+                    .named_objects
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect();
+                if legacy_names
+                    .iter()
+                    .any(|name| !names.contains(name.as_str()))
+                {
                     return Err(SaveLoadError::Corrupted("unsupported old Rust named history: name-only projection has no exact ordered cache row".into()));
                 }
             }
@@ -515,8 +527,11 @@ impl SnapshotBuilder {
             if tail.named_objects.len() > u16::MAX as usize
                 || tail.named_objects.iter().any(|(name, id)| {
                     name.contains('\0')
-                        || (*id != 0 && !snapshot.objects.get(&ObjectId(*id))
-                            .is_some_and(|object| object.id.0 == *id))
+                        || (*id != 0
+                            && !snapshot
+                                .objects
+                                .get(&ObjectId(*id))
+                                .is_some_and(|object| object.id.0 == *id))
                 })
             {
                 return Err(SaveLoadError::Corrupted(
@@ -583,7 +598,8 @@ impl SnapshotBuilder {
             for id in &network.contained {
                 if !snapshot.objects.contains_key(id) {
                     return Err(SaveLoadError::Corrupted(format!(
-                        "cave tracker postload object {} missing", id.0
+                        "cave tracker postload object {} missing",
+                        id.0
                     )));
                 }
             }
@@ -632,10 +648,8 @@ impl SnapshotBuilder {
         }
         let particle_attachments =
             super::super::combat_particle_attachment_persist::decode_and_validate(snapshot)?;
-        let projectile_continuation = super::super::combat_projectile_persist::decode(
-            &records,
-            snapshot.version >= 28,
-        )?;
+        let projectile_continuation =
+            super::super::combat_projectile_persist::decode(&records, snapshot.version >= 28)?;
         projectile_continuation.validate_world_objects(&snapshot.objects)?;
         let partition_continuation =
             super::super::partition_continuation_persist::decode(&records)?;
@@ -738,20 +752,26 @@ impl SnapshotBuilder {
         let mut physics_owner_count = 0;
         for envelope in &decoded_lifecycle.envelopes {
             let owner = ObjectId(envelope.entity_id);
-            let has_physics = envelope.module_states.iter().any(|module| module.tag == "PhysicsBehavior");
-            if !snapshot.objects.contains_key(&owner) && has_physics
-            {
+            let has_physics = envelope
+                .module_states
+                .iter()
+                .any(|module| module.tag == "PhysicsBehavior");
+            if !snapshot.objects.contains_key(&owner) && has_physics {
                 return Err(SaveLoadError::Corrupted(format!(
-                    "physics lifecycle references absent object {}", owner.0
+                    "physics lifecycle references absent object {}",
+                    owner.0
                 )));
             }
             if has_physics {
                 physics_owner_count += 1;
             }
             crate::game_logic::object::validate_physics_owner(owner, &envelope.module_states)
-                .map_err(|error| SaveLoadError::Corrupted(format!(
-                    "physics lifecycle object {}: {error}", owner.0
-                )))?;
+                .map_err(|error| {
+                    SaveLoadError::Corrupted(format!(
+                        "physics lifecycle object {}: {error}",
+                        owner.0
+                    ))
+                })?;
         }
         if physics_owner_count != snapshot.objects.len() {
             return Err(SaveLoadError::Corrupted(
@@ -1060,10 +1080,8 @@ impl SnapshotBuilder {
                 .objects
                 .get(id)
                 .expect("A10 preflight validated every live transport object record");
-            assert!(
-                restored_a10_registry
-                    .restore_transport_lifetime(*id, &actor.visual_draw_identity_token,)
-            );
+            assert!(restored_a10_registry
+                .restore_transport_lifetime(*id, &actor.visual_draw_identity_token,));
         }
         game_logic.a10_strike_flight_reg = restored_a10_registry;
         game_logic
@@ -1211,7 +1229,9 @@ impl SnapshotBuilder {
             };
             owner.apply_after_admission(object)?;
             if let Some(ModuleSnapshot::FollowPath(index)) = saved.modules.get("FollowPath") {
-                object.unit_ai_runtime.restore_follow_path_index(*index)
+                object
+                    .unit_ai_runtime
+                    .restore_follow_path_index(*index)
                     .map_err(SaveLoadError::Corrupted)?;
             }
             for module in saved.modules.values() {
@@ -1280,7 +1300,9 @@ impl SnapshotBuilder {
         }
         // Ghosts link to the exact receiving PartitionData modules, including
         // the orphan COIs rebuilt on this grid. TunnelTracker runs next.
-        game_logic.restore_host_fog_ghost_links().map_err(SaveLoadError::Corrupted)?;
+        game_logic
+            .restore_host_fog_ghost_links()
+            .map_err(SaveLoadError::Corrupted)?;
         // C++ Pathfinder cells are transient; AI loadPostProcess registers
         // goals again after the receiving actors and their state exist.
         game_logic.pathfinding_system.map_ready = pathfinder_ready;

@@ -13,10 +13,9 @@ fn validate_fixture(
     snapshot: &WorldSnapshot,
     receiving: &GameLogic,
 ) -> SaveLoadResult<Validated> {
-    let continuations =
-        super::super::object_xfer_persist::decode_lifecycle_tail(&snapshot.lifecycle_tail)?;
     let records =
-        super::super::lifecycle_records::LifecycleRecords::parse(&snapshot.lifecycle_tail)?;
+        super::super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
+    let continuations = super::super::object_xfer_persist::prepare(&records)?;
     let modules = super::super::object_module_xfer_persist::prepare(&records)?;
     let death_states =
         super::super::object_module_xfer_persist::saved_death_states(modules.as_ref())?;
@@ -296,44 +295,12 @@ fn native_die_capsule_completed_live_slot_rejects_capture_and_detached_restore()
         runtime: runtime.clone(),
         score_completed: false,
     };
-    let mut offset =
-        super::super::combat_projectile_persist::prefix_len(&snapshot.lifecycle_tail).unwrap();
-    while &snapshot.lifecycle_tail[offset..offset + 4] != TAG {
-        assert!(
-            [
-                b"CPRJ", b"PCOI", b"GMSH", b"BDKD", b"NLFC", b"ODIS", b"RDCK", b"OLST", b"OLYR"
-            ]
-            .contains(
-                &snapshot.lifecycle_tail[offset..offset + 4]
-                    .try_into()
-                    .unwrap()
-            )
-        );
-        let size = u32::from_le_bytes(
-            snapshot.lifecycle_tail[offset + 8..offset + 12]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        offset += 12 + size;
-    }
-    let old_size = u32::from_le_bytes(
-        snapshot.lifecycle_tail[offset + 8..offset + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
     let payload = bincode_legacy::serialize(&PayloadV2 {
         records: vec![record],
         removals: Vec::new(),
     })
     .unwrap();
-    let mut replacement = Vec::new();
-    replacement.extend_from_slice(TAG);
-    replacement.extend_from_slice(&2u32.to_le_bytes());
-    replacement.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    replacement.extend_from_slice(&payload);
-    snapshot
-        .lifecycle_tail
-        .splice(offset..offset + 12 + old_size, replacement);
+    replace_ndie(&mut snapshot, 2, payload);
     let (mut receiving, _) = owner("KeepA");
     receiving.set_current_frame(555);
     let error = SnapshotBuilder::new()
@@ -550,34 +517,13 @@ fn replace_ndie(
     version: u32,
     payload: Vec<u8>,
 ) {
-    let mut offset =
-        super::super::combat_projectile_persist::prefix_len(&snapshot.lifecycle_tail).unwrap();
-    loop {
-        let tag = &snapshot.lifecycle_tail[offset..offset + 4];
-        let length = u32::from_le_bytes(
-            snapshot.lifecycle_tail[offset + 8..offset + 12]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        if tag == TAG {
-            let mut replacement = Vec::new();
-            replacement.extend_from_slice(TAG);
-            replacement.extend_from_slice(&version.to_le_bytes());
-            replacement.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-            replacement.extend_from_slice(&payload);
-            snapshot
-                .lifecycle_tail
-                .splice(offset..offset + 12 + length, replacement);
-            return;
-        }
-        assert!(
-            [
-                b"CPRJ", b"PCOI", b"GMSH", b"BDKD", b"NLFC", b"ODIS", b"RDCK", b"OLST", b"OLYR"
-            ]
-            .contains(&tag.try_into().unwrap())
-        );
-        offset += 12 + length;
-    }
+    let mut body = Vec::with_capacity(payload.len() + 8);
+    body.extend_from_slice(&version.to_le_bytes());
+    body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    body.extend_from_slice(&payload);
+    snapshot.lifecycle_records.native_die = Some(
+        crate::save_load::snapshot::LifecycleRecordSnapshot { body },
+    );
 }
 fn v1(snapshot: &mut crate::save_load::snapshot::WorldSnapshot, source: &GameLogic) {
     let records: Vec<_> = source

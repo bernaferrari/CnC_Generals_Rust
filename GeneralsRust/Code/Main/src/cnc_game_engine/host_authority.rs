@@ -2838,10 +2838,12 @@ impl CnCGameEngine {
             crate::save_load::snapshot::validate_game_client_archive(archive)
                 .map_err(|err| format!("{err}"))?;
         }
-        // Validate historical HSQD bytes before staging. The generic Player
-        // restore imports them once only when CHUNK_Players predates v9.
-        let _ = crate::save_load::snapshot::read_control_groups(&snapshot.lifecycle_tail)
-            .map_err(|err| format!("{err}"))?;
+        // Validate schema-61 HSQD before staging. The generic Player restore
+        // imports it once only when CHUNK_Players predates v9.
+        let _ = crate::save_load::snapshot::read_typed_control_groups(
+            &snapshot.lifecycle_records,
+        )
+        .map_err(|err| format!("{err}"))?;
         let saved_map = save_info.map_name.trim();
         if saved_map.is_empty() || saved_map == "-" || saved_map.eq_ignore_ascii_case("unknown") {
             return Err(format!(

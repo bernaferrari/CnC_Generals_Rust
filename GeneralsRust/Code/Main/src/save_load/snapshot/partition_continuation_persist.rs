@@ -138,17 +138,12 @@ mod tests {
                 let token = owner.objects[&id].visual_draw_identity_token.clone();
                 let builder = SnapshotBuilder::new();
                 let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
-                let projectile_boundary =
-                    super::super::combat_projectile_persist::prefix_len(&snapshot.lifecycle_tail)
-                        .unwrap();
-                let length = u32::from_le_bytes(
-                    snapshot.lifecycle_tail[projectile_boundary + 8..projectile_boundary + 12]
-                        .try_into()
-                        .unwrap(),
-                ) as usize;
-                let boundary = projectile_boundary + 12 + length;
-                assert_eq!(&snapshot.lifecycle_tail[boundary..boundary + 4], TAG);
-                snapshot.lifecycle_tail[boundary + 4..boundary + 8]
+                snapshot
+                    .lifecycle_records
+                    .partition_continuation
+                    .as_mut()
+                    .unwrap()
+                    .body[0..4]
                     .copy_from_slice(&u32::MAX.to_le_bytes());
                 assert!(
                     builder
@@ -196,27 +191,20 @@ mod tests {
                 let builder = SnapshotBuilder::new();
                 for kind in 0..4 {
                     let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
-                    let prefix = super::super::combat_projectile_persist::prefix_len(
-                        &snapshot.lifecycle_tail,
-                    )
-                    .unwrap();
-                    assert_eq!(&snapshot.lifecycle_tail[prefix..prefix + 4], b"CPRJ");
-                    let projectile_len = u32::from_le_bytes(
-                        snapshot.lifecycle_tail[prefix + 8..prefix + 12]
-                            .try_into()
-                            .unwrap(),
-                    ) as usize;
-                    let start = prefix + 12 + projectile_len;
-                    assert_eq!(&snapshot.lifecycle_tail[start..start + 4], TAG);
-                    let length = u32::from_le_bytes(
-                        snapshot.lifecycle_tail[start + 8..start + 12]
-                            .try_into()
-                            .unwrap(),
-                    ) as usize;
-                    let state: PartitionContinuation = bincode_legacy::deserialize(
-                        &snapshot.lifecycle_tail[start + 12..start + 12 + length],
-                    )
-                    .unwrap();
+                    let body = &snapshot
+                        .lifecycle_records
+                        .partition_continuation
+                        .as_ref()
+                        .unwrap()
+                        .body;
+                    assert_eq!(
+                        u32::from_le_bytes(body[0..4].try_into().unwrap()),
+                        VERSION
+                    );
+                    let length = u32::from_le_bytes(body[4..8].try_into().unwrap()) as usize;
+                    assert_eq!(length + 8, body.len());
+                    let state: PartitionContinuation =
+                        bincode_legacy::deserialize(&body[8..]).unwrap();
                     let mut json = serde_json::to_value(state).unwrap();
                     match kind {
                         0 => json["scalar_cells"]["width"] = serde_json::json!(1),
@@ -232,13 +220,15 @@ mod tests {
                     }
                     let state: PartitionContinuation = serde_json::from_value(json).unwrap();
                     let payload = bincode_legacy::serialize(&state).unwrap();
-                    let mut frame = TAG.to_vec();
-                    frame.extend_from_slice(&VERSION.to_le_bytes());
+                    let mut frame = VERSION.to_le_bytes().to_vec();
                     frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
                     frame.extend_from_slice(&payload);
                     snapshot
-                        .lifecycle_tail
-                        .splice(start..start + 12 + length, frame);
+                        .lifecycle_records
+                        .partition_continuation
+                        .as_mut()
+                        .unwrap()
+                        .body = frame;
                     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
                     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
                     assert!(builder.restore_from_snapshot(&decoded, &mut owner).is_err());

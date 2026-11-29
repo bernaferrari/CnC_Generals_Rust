@@ -136,7 +136,7 @@ mod tests {
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
             prepare(
-                &LifecycleRecords::parse(&snapshot.lifecycle_tail).unwrap(),
+                &LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap(),
                 &snapshot.objects
             )
             .unwrap()
@@ -246,12 +246,17 @@ mod tests {
         let second = world.create_object("Worker", Team::GLA, Vec3::X).unwrap();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-        let records = LifecycleRecords::parse(&snapshot.lifecycle_tail).unwrap();
-        let range = records.get(STLG_MAGIC).unwrap().range();
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         let mut payload = prepare(&records, &snapshot.objects).unwrap().unwrap();
         payload.objects[1].object_id = payload.objects[0].object_id;
         let bytes = bincode_legacy::serialize(&payload).unwrap();
-        snapshot.lifecycle_tail[range.start + 12..range.end].copy_from_slice(&bytes);
+        snapshot
+            .lifecycle_records
+            .stealth_grant
+            .as_mut()
+            .unwrap()
+            .body[8..]
+            .copy_from_slice(&bytes);
 
         world.host_object_mut(first).unwrap().stealth_frames_granted = 900;
         world

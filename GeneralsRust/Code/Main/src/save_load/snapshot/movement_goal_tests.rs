@@ -40,7 +40,11 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     // Decode the actual append envelope, rather than merely cloning Object.
-    let suffix = find_tmai_suffix(&snapshot.lifecycle_tail).unwrap();
+    let suffix = LifecycleRecords::from_typed(&snapshot.lifecycle_records)
+        .unwrap()
+        .get(TMAI_MAGIC)
+        .unwrap()
+        .body();
     assert_eq!(u32::from_le_bytes(suffix[..4].try_into().unwrap()), TMAI_VERSION);
     let mut restored = ranger_logic();
     builder

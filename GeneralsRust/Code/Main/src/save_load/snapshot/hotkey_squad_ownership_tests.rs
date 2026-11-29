@@ -73,26 +73,20 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
     let mut snapshot = super::super::SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    assert!(
-        read_control_groups(&snapshot.lifecycle_tail)
-            .unwrap()
-            .is_none()
-    );
-    let prefix = super::super::lifecycle_records::LifecycleFooters::parse(
-        &snapshot.lifecycle_tail,
-    )
-    .unwrap()
-    .start_at_or_after(b"PTSC");
-    let terminal = snapshot.lifecycle_tail[prefix..].to_vec();
-    write_control_groups(&mut snapshot.lifecycle_tail, &owned(&[42, 9001, 42])).unwrap();
-    assert!(snapshot.lifecycle_tail.ends_with(&terminal));
+    assert!(read_typed_control_groups(&snapshot.lifecycle_records).unwrap().is_none());
+    assert!(find_hsqd_suffix(&snapshot.lifecycle_tail).is_none());
+    let terminal = snapshot.lifecycle_tail.clone();
+    snapshot.lifecycle_records.hotkey_squads =
+        Some(typed_control_groups_record_for_test(&owned(&[42, 9001, 42])));
+    assert_eq!(snapshot.lifecycle_tail, terminal);
     assert_eq!(
-        read_control_groups(&snapshot.lifecycle_tail)
+        read_typed_control_groups(&snapshot.lifecycle_records)
             .unwrap()
             .unwrap()[&0][&3],
         [42, 9001, 42]
     );
-    write_control_groups(&mut snapshot.lifecycle_tail, &owned(&[99])).unwrap();
+    snapshot.lifecycle_records.hotkey_squads =
+        Some(typed_control_groups_record_for_test(&owned(&[99])));
     let encoded = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = GameLogic::new();
@@ -101,7 +95,7 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
         .unwrap();
     assert_eq!(restored.named_script_cache, source.named_script_cache);
     assert_eq!(
-        read_control_groups(&decoded.lifecycle_tail)
+        read_typed_control_groups(&decoded.lifecycle_records)
             .unwrap()
             .unwrap()[&0][&3],
         [99]

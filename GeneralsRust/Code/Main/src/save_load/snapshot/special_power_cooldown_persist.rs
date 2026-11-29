@@ -823,10 +823,11 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            find_spcd_suffix(&snapshot.lifecycle_tail)
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
                 .unwrap()
+                .get(SPCD_MAGIC)
                 .is_some(),
-            "SPCD suffix must be appended to lifecycle tail"
+            "SPCD typed record must be present"
         );
 
         let mut restored = GameLogic::new();

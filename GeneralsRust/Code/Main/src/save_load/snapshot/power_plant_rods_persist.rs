@@ -133,7 +133,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::parse(&snapshot.lifecycle_tail)
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
                 .unwrap()
                 .get(PPRD_MAGIC)
                 .is_some(),
@@ -246,42 +246,55 @@ mod tests {
         assert!(source.begin_power_plant_rods_extend(plant));
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let records = LifecycleRecords::parse(&snapshot.lifecycle_tail).unwrap();
-        let range = records.get(PPRD_MAGIC).unwrap().range();
-        let mut duplicate_record = builder.create_world_snapshot(&source).unwrap();
-        duplicate_record.lifecycle_tail.splice(
-            range.end..range.end,
-            snapshot.lifecycle_tail[range.clone()].iter().copied(),
+
+        // Positional duplicate records are a legacy-container malformation. Keep
+        // that malformed-input coverage at the explicit v60 conversion boundary;
+        // schema 61's named field cannot represent a duplicate tag.
+        let legacy = snapshot.lifecycle_records.to_legacy_bytes();
+        let legacy_records = LifecycleRecords::parse(&legacy).unwrap();
+        let range = legacy_records.get(PPRD_MAGIC).unwrap().range();
+        let mut duplicate_legacy = legacy.clone();
+        duplicate_legacy.splice(range.end..range.end, legacy[range].iter().copied());
+        assert!(
+            crate::save_load::snapshot::LifecycleRecordSnapshots::from_legacy_bytes(
+                &duplicate_legacy,
+            )
+            .is_err()
         );
 
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         let mut payload = prepare(&records, &snapshot.objects).unwrap();
         payload.plants.push(payload.plants[0].clone());
         let encoded = bincode_legacy::serialize(&payload).unwrap();
         let mut duplicate_object = snapshot;
-        let bytes = &mut duplicate_object.lifecycle_tail;
-        bytes[range.start + 8..range.start + 12]
-            .copy_from_slice(&(encoded.len() as u32).to_le_bytes());
-        bytes.splice(range.start + 12..range.end, encoded);
+        let mut body = Vec::with_capacity(encoded.len() + 8);
+        body.extend_from_slice(&PPRD_VERSION.to_le_bytes());
+        body.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
+        body.extend_from_slice(&encoded);
+        duplicate_object
+            .lifecycle_records
+            .power_plant_rods
+            .as_mut()
+            .unwrap()
+            .body = body;
 
         let (mut restored, _) = world_with_plant();
         restored.frame = 60;
         assert!(restored.begin_power_plant_rods_extend(plant));
-        for candidate in [duplicate_record, duplicate_object] {
-            let error = builder
-                .restore_from_snapshot(&candidate, &mut restored)
-                .unwrap_err();
-            assert!(
-                matches!(error, SaveLoadError::Corrupted(message) if message.contains("PPRD") && message.contains("duplicate"))
-            );
-            assert_eq!(restored.frame, 60);
-            assert_eq!(
-                restored
-                    .host_object(plant)
-                    .unwrap()
-                    .power_plant_rods_done_frame,
-                90
-            );
-        }
+        let error = builder
+            .restore_from_snapshot(&duplicate_object, &mut restored)
+            .unwrap_err();
+        assert!(
+            matches!(error, SaveLoadError::Corrupted(message) if message.contains("PPRD") && message.contains("duplicate"))
+        );
+        assert_eq!(restored.frame, 60);
+        assert_eq!(
+            restored
+                .host_object(plant)
+                .unwrap()
+                .power_plant_rods_done_frame,
+            90
+        );
     }
 
     #[test]

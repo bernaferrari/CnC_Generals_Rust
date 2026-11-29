@@ -1,6 +1,7 @@
 //! Core snapshot trait, world snapshot, and shared utility types.
 
 use super::camera_continuation::CameraContinuationSnapshot;
+use super::lifecycle_records::LifecycleRecordSnapshots;
 use super::lifecycle_tail::LifecycleTail;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
@@ -61,10 +62,11 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version57 preserves the active player-upgrade armor flag in WSFL.
 /// Version58 persists ordered drawable sub-object overrides.
 /// Version59 made the structural lifecycle prefix a typed serde field
-/// (`lifecycle`); Version60 lifts the CAMC camera continuation to a typed
-/// field, so `lifecycle_tail` shrinks to [records][footers].
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 60;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 60;
+/// (`lifecycle`); Version60 lifted the CAMC camera continuation to a typed
+/// field. Version61 promotes the 53 independent prefix records to typed
+/// serde fields, so `lifecycle_tail` shrinks to footer-owned capsules.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 61;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 61;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -110,22 +112,33 @@ pub(crate) fn validate_path_links(path: &PathRoute) -> SaveLoadResult<()> {
 
 pub(crate) fn validate_movement_path(movement: &Movement) -> SaveLoadResult<()> {
     if !movement.velocity.is_finite()
-        || movement.target_position.is_some_and(|position| !position.is_finite())
+        || movement
+            .target_position
+            .is_some_and(|position| !position.is_finite())
         || ![
-            movement.max_speed, movement.max_speed_damaged,
-            movement.acceleration, movement.acceleration_damaged,
-            movement.turn_rate, movement.turn_rate_damaged,
-        ].into_iter().all(f32::is_finite)
+            movement.max_speed,
+            movement.max_speed_damaged,
+            movement.acceleration,
+            movement.acceleration_damaged,
+            movement.turn_rate,
+            movement.turn_rate_damaged,
+        ]
+        .into_iter()
+        .all(f32::is_finite)
     {
         return Err(crate::save_load::SaveLoadError::Corrupted(
             "non-finite movement state".into(),
         ));
     }
     validate_path_links(&movement.path)?;
-    if movement.path.cursor_from_raw(
-        movement.path_cursor.previous(),
-        movement.path_cursor.current(),
-    ).is_none() {
+    if movement
+        .path
+        .cursor_from_raw(
+            movement.path_cursor.previous(),
+            movement.path_cursor.current(),
+        )
+        .is_none()
+    {
         return Err(crate::save_load::SaveLoadError::Corrupted(
             "invalid movement path cursor".into(),
         ));
@@ -253,9 +266,9 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
-    /// Lifecycle capsule minus the typed prefix: `[tagged records]
-    /// [footer onion]` — see `lifecycle_records` for record indexing and each
-    /// `*_persist` module for record/footer ownership.
+    /// Footer-owned lifecycle capsules. Schema 61 removes every independent
+    /// prefix record into `lifecycle_records`; this byte field now starts at
+    /// the AIQF/AITQ footer-owned continuation (or later footer bytes).
     #[serde(default)]
     pub lifecycle_tail: Vec<u8>,
 
@@ -382,6 +395,12 @@ pub struct WorldSnapshot {
     /// Per-session dynamic debris generation continuation (C++ GameLOD parity).
     #[serde(default)]
     pub dynamic_debris_generations: u32,
+
+    /// Schema-61 typed lifecycle prefix records. Appending this field is a
+    /// deliberate archive/world wire break documented in `save_format.md`;
+    /// older positional bodies are rejected by their archive/world versions.
+    #[serde(default)]
+    pub lifecycle_records: LifecycleRecordSnapshots,
 
     /// Exact original Garrison Team instance. The bincode world body predates
     /// this state; it is carried in the existing lifecycle-tail capsule and
@@ -649,6 +668,13 @@ impl XferData for SerializableVec3 {
 // Default implementations for snapshot types
 impl Default for WorldSnapshot {
     fn default() -> Self {
+        let mut lifecycle_tail = super::combat_projectile_persist::empty_lifecycle_tail();
+        super::object_module_xfer_persist::append_empty_completion_capsule(&mut lifecycle_tail)
+            .expect("empty Object-upgrade continuation is serializable");
+        let (lifecycle_records, prefix_len) =
+            super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(&lifecycle_tail)
+                .expect("default lifecycle records are valid");
+        lifecycle_tail.drain(..prefix_len);
         let mut world = Self {
             version: WORLD_SNAPSHOT_BINCODE_VERSION,
             timestamp: SystemTime::now(),
@@ -674,14 +700,8 @@ impl Default for WorldSnapshot {
             shroud: ShroudSnapshot::default(),
             lifecycle: LifecycleTail::default(),
             camera_continuation: None,
-            // Metadata suffixes follow the lifecycle record, including when
-            // that record contains no objects or links.
-            lifecycle_tail: {
-                let mut bytes = super::combat_projectile_persist::empty_lifecycle_tail();
-                super::object_module_xfer_persist::append_empty_completion_capsule(&mut bytes)
-                    .expect("empty Object-upgrade continuation is serializable");
-                bytes
-            },
+            // Metadata footers follow the typed lifecycle records.
+            lifecycle_tail,
             player_ranks: Vec::new(),
             object_instance_guards: Vec::new(),
             overcharge_active: Vec::new(),
@@ -708,6 +728,7 @@ impl Default for WorldSnapshot {
             pending_combat: Default::default(),
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
+            lifecycle_records,
             garrison_original_team_instances: Vec::new(),
             w3d_ghost_archive: None,
             particle_system_archive: None,

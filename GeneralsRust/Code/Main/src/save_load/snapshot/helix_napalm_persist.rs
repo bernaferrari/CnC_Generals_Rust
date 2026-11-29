@@ -99,7 +99,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::parse(&snapshot.lifecycle_tail)
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
                 .unwrap()
                 .get(FSGM_MAGIC)
                 .is_some(),
