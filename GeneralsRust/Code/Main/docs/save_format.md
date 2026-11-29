@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 71 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 72 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -46,8 +46,10 @@ Rules:
   admission order, schema 70 stores OLYR as typed ObjectId/current-layer rows
   plus GMSH/RDCK as typed ObjectId/geometry and ObjectId/repair-cache rows
   (exact f32 bits), and schema 71 stores TXEB as typed ObjectId/exit-busy-frame
-  rows and WLCH as typed ObjectId/primary/secondary leech-latch rows, instead
-  of their opaque byte vectors. SLSR/PTSC/SINI store their
+  rows and WLCH as typed ObjectId/primary/secondary leech-latch rows, and
+  schema 72 stores WHCR as typed ObjectId/heal-clock rows (exact last-health
+  bits) and CLHA as typed cleanup-order rows (exact position/range bits),
+  instead of their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -140,16 +142,18 @@ class) and the OLST payload from raw bytes into typed `ObjectId` order; schema 7
 changes the OLYR payload from raw fixed rows into typed (`ObjectId`, layer)
 rows; GMSH stores typed geometry class plus exact extent bits; RDCK stores
 typed owner/history ids plus exact duration/rate bits; schema 71 stores TXEB
-as typed owner/frame rows and WLCH as typed owner/slot-latch rows. Each is
+as typed owner/frame rows and WLCH as typed owner/slot-latch rows; schema 72
+stores WHCR as typed owner/heal-clock rows with exact last-health bits and CLHA
+as typed cleanup-order rows with exact position/range bits. Each is
 a deliberate break:
-`validate_direct_world_snapshot_version` accepts exactly world schema 71 and
-rejects v70 and older with `VersionMismatch` before body decode. The archive
+`validate_direct_world_snapshot_version` accepts exactly world schema 72 and
+rejects v71 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
 recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
 index once, strips each redundant length prefix while lifting records into
-schema-71 `lifecycle_records`, and drains exactly the parsed prefix,
+schema-72 `lifecycle_records`, and drains exactly the parsed prefix,
 preserving footer bytes. It also recognizes a legacy AIQF footer, validates
 its embedded AITQ length, strips the redundant AIQF/AITQ tags, lifts the
 frame version plus AITQ record body into `lifecycle_footers.ai_player_queue`,
@@ -168,7 +172,7 @@ Each migration rejects duplicate legacy plus typed state. These are migration
 aids, not dual wire compatibility: current writers never emit tagged prefix
 records or any lifecycle footer frame in `lifecycle_tail`.
 
-A schema-70 writer leaves `lifecycle_tail` empty. The historical positional
+A schema-72 writer leaves `lifecycle_tail` empty. The historical positional
 layout, retained only as a migration aid for detached/in-memory values, was:
 
 ```text
@@ -187,10 +191,10 @@ validation lifts each recognized frame exactly once into the corresponding
 `lifecycle_footers` field, validates the typed body, drains exactly that byte
 range, preserves the order of any remaining bytes, and rejects duplicate
 legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
-is not part of typed schema-70 state. Restore still prepares/applies module
+is not part of typed schema-72 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, OLST, OLYR, GMSH and RDCK, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR and CLHA, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

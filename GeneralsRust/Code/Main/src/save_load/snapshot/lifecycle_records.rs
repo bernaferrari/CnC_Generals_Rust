@@ -5,16 +5,19 @@
 //! state instead of the former uniform opaque byte body. Schema 69 begins
 //! semantic payload promotion with BDKD Body-kind rows; schema 70 adds
 //! OLYR Object-layer, GMSH geometry and RDCK repair-cache rows; schema 71 adds
-//! TXEB transport-exit and WLCH weapon-leech rows. Tags, positional
+//! TXEB transport-exit and WLCH weapon-leech rows; schema 72 adds WHCR
+//! warehouse-crippling and CLHA cleanup-hazard rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
 
 use super::body_kind_persist::BodyKindRecordSnapshot;
+use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
 use super::transport_exit_persist::TransportExitRecordSnapshot;
+use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -36,6 +39,8 @@ use std::ops::Range;
 /// `GeometryShapes` decodes mutable geometry rows, and `RepairDocks` decodes
 /// repair continuation cache rows. Schema-71 `TransportExits` decodes
 /// transport exit-busy rows, and `WeaponLeeches` decodes weapon range-latch rows.
+/// Schema-72 `WarehouseCrippling` decodes warehouse heal-clock rows, and
+/// `CleanupHazards` decodes cleanup-area order rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -59,6 +64,12 @@ pub enum LifecycleRecordPayload {
     /// Schema-71 typed weapon leech-range latch rows. Positional bincode framing
     /// is not state.
     WeaponLeeches(Vec<WeaponLeechRecordSnapshot>),
+    /// Schema-72 typed warehouse-crippling heal-clock rows. Positional bincode
+    /// framing is not state; last-health values retain exact IEEE bits.
+    WarehouseCrippling(Vec<WarehouseCripplingRecordSnapshot>),
+    /// Schema-72 typed CleanupHazard area-order rows. Positional bincode framing
+    /// is not state; location/move-range values retain exact IEEE bits.
+    CleanupHazards(Vec<CleanupHazardRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -133,6 +144,23 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn warehouse_crippling(
+        version: u32,
+        payload: Vec<WarehouseCripplingRecordSnapshot>,
+    ) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::WarehouseCrippling(payload),
+        }
+    }
+
+    pub fn cleanup_hazards(version: u32, payload: Vec<CleanupHazardRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::CleanupHazards(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -145,7 +173,9 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::GeometryShapes(_)
             | LifecycleRecordPayload::RepairDocks(_)
             | LifecycleRecordPayload::TransportExits(_)
-            | LifecycleRecordPayload::WeaponLeeches(_) => None,
+            | LifecycleRecordPayload::WeaponLeeches(_)
+            | LifecycleRecordPayload::WarehouseCrippling(_)
+            | LifecycleRecordPayload::CleanupHazards(_) => None,
         }
     }
 
@@ -159,7 +189,9 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::GeometryShapes(_)
             | LifecycleRecordPayload::RepairDocks(_)
             | LifecycleRecordPayload::TransportExits(_)
-            | LifecycleRecordPayload::WeaponLeeches(_) => None,
+            | LifecycleRecordPayload::WeaponLeeches(_)
+            | LifecycleRecordPayload::WarehouseCrippling(_)
+            | LifecycleRecordPayload::CleanupHazards(_) => None,
         }
     }
 
@@ -247,6 +279,26 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::WeaponLeeches(records) => {
                 let payload = super::weapon_leech_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::WarehouseCrippling(records) => {
+                let payload = super::warehouse_crippling_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::CleanupHazards(records) => {
+                let payload = super::cleanup_hazard_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -658,6 +710,18 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::weapon_leech_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"WHCR" {
+                    LifecycleRecordSnapshot::warehouse_crippling(
+                        record.version(),
+                        super::warehouse_crippling_persist::decode_legacy_payload(
+                            record.payload(),
+                        )?,
+                    )
+                } else if **tag == *b"CLHA" {
+                    LifecycleRecordSnapshot::cleanup_hazards(
+                        record.version(),
+                        super::cleanup_hazard_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -955,6 +1019,8 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::RepairDocks(_)
             | LifecycleRecordPayload::TransportExits(_)
             | LifecycleRecordPayload::WeaponLeeches(_)
+            | LifecycleRecordPayload::WarehouseCrippling(_)
+            | LifecycleRecordPayload::CleanupHazards(_)
     )
 }
 
@@ -1043,6 +1109,30 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::weapon_leech_persist::validate_typed_payload,
         );
     }
+    if &tag == b"WHCR" {
+        return validate_promoted(
+            tag,
+            record,
+            "warehouse-crippling",
+            |payload| match payload {
+                LifecycleRecordPayload::WarehouseCrippling(records) => Some(records),
+                _ => None,
+            },
+            super::warehouse_crippling_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"CLHA" {
+        return validate_promoted(
+            tag,
+            record,
+            "cleanup-hazard",
+            |payload| match payload {
+                LifecycleRecordPayload::CleanupHazards(records) => Some(records),
+                _ => None,
+            },
+            super::cleanup_hazard_persist::validate_typed_payload,
+        );
+    }
     if is_semantic_payload(&record.payload) {
         return Err(corrupted(tag, "semantic payload on the wrong record"));
     }
@@ -1079,7 +1169,9 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::GeometryShapes(_)
             | LifecycleRecordPayload::RepairDocks(_)
             | LifecycleRecordPayload::TransportExits(_)
-            | LifecycleRecordPayload::WeaponLeeches(_),
+            | LifecycleRecordPayload::WeaponLeeches(_)
+            | LifecycleRecordPayload::WarehouseCrippling(_)
+            | LifecycleRecordPayload::CleanupHazards(_),
             _,
         ) => {
             unreachable!("handled above")

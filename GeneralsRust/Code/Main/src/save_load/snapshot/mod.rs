@@ -158,6 +158,7 @@ mod lifecycle_save_file;
 mod tests;
 pub use ai::*;
 pub use body_kind_persist::{BodyKindRecordSnapshot, BodyKindSnapshot};
+pub use cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 pub use builder::*;
 pub use client_drawable::*;
 #[cfg(feature = "game_client")]
@@ -194,8 +195,6 @@ pub use lifecycle_tail::{
 };
 pub use object::*;
 pub use object_layer_persist::ObjectLayerRecordSnapshot;
-pub use transport_exit_persist::TransportExitRecordSnapshot;
-pub use weapon_leech_persist::WeaponLeechRecordSnapshot;
 pub use particle_system_save::{
     CHUNK_PARTICLE_SYSTEM, ParticleSystemManagerArchive, capture_particle_system_archive,
     restore_particle_system_from_archive,
@@ -223,11 +222,14 @@ pub use terrain_visual_save::{
     admit_receiving_terrain_visual, capture_receiving_terrain_visual_archive,
     prepare_receiving_terrain_visual,
 };
+pub use transport_exit_persist::TransportExitRecordSnapshot;
 pub use types::*;
 pub use w3d_ghost_save::{
     CHUNK_GHOST_OBJECT, W3DGhostObjectArchive, W3DGhostObjectManagerArchive,
     W3DRenderObjectSnapshotArchive, capture_w3d_ghost_archive, decode_w3d_ghost_archive,
 };
+pub use warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
+pub use weapon_leech_persist::WeaponLeechRecordSnapshot;
 pub(crate) use world_codec::{decode_bincode_world_snapshot, validate_decoded_world_snapshot};
 
 mod hunt_state_persist;
