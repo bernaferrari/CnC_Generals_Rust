@@ -17,8 +17,11 @@ fn owner(frames: f32) -> (GameLogic, ObjectId) {
         .unwrap();
     (world, id)
 }
-fn replace_records(snapshot: &mut super::super::WorldSnapshot, records: &[Record]) {
-    let payload = bincode_legacy::serialize(records).unwrap();
+fn replace_records(
+    snapshot: &mut super::super::WorldSnapshot,
+    records: &[RepairDockRecordSnapshot],
+) {
+    let payload = encode_typed_payload(records).unwrap();
     snapshot.lifecycle_records.repair_dock = Some(
         crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(VERSION, payload),
     );
@@ -104,18 +107,18 @@ fn repair_cache_rejects_duplicates_unknown_owners_nonfinite_config_before_mutati
     let (source, id) = owner(3.0);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let record = Record {
-        object_id: id.0,
-        frames: 3.0,
-        last_repair: 999,
-        health_per_frame: 0.5,
+    let record = RepairDockRecordSnapshot {
+        object_id: id,
+        frames_bits: 3.0f32.to_bits(),
+        last_repair: ObjectId(999),
+        health_per_frame_bits: 0.5f32.to_bits(),
     };
     let mut invalid_records = vec![vec![record.clone(), record.clone()], vec![]];
     let mut unknown = record.clone();
-    unknown.object_id = 999;
+    unknown.object_id = ObjectId(999);
     invalid_records.push(vec![unknown]);
     let mut invalid = record;
-    invalid.frames = f32::NAN;
+    invalid.frames_bits = f32::NAN.to_bits();
     invalid_records.push(vec![invalid]);
     for records in invalid_records {
         let mut corrupt = super::super::decode_bincode_world_snapshot(
@@ -409,17 +412,17 @@ fn repair_cache_rejects_inconsistent_saved_template_without_receiving_catalog() 
     replace_records(
         &mut snapshot,
         &[
-            Record {
-                object_id: first.0,
-                frames: 3.0,
-                last_repair: 0,
-                health_per_frame: 0.0,
+            RepairDockRecordSnapshot {
+                object_id: first,
+                frames_bits: 3.0f32.to_bits(),
+                last_repair: ObjectId(0),
+                health_per_frame_bits: 0.0f32.to_bits(),
             },
-            Record {
-                object_id: second.0,
-                frames: 4.0,
-                last_repair: 0,
-                health_per_frame: 0.0,
+            RepairDockRecordSnapshot {
+                object_id: second,
+                frames_bits: 4.0f32.to_bits(),
+                last_repair: ObjectId(0),
+                health_per_frame_bits: 0.0f32.to_bits(),
             },
         ],
     );
@@ -433,4 +436,68 @@ fn repair_cache_rejects_inconsistent_saved_template_without_receiving_catalog() 
     assert_eq!(receiver.frame, 81);
     assert!(receiver.objects.registered_is_empty());
     assert!(receiver.templates.is_empty());
+}
+
+#[test]
+fn typed_repair_dock_payload_round_trips_exact_legacy_bits() {
+    let rows = vec![RepairDockRecordSnapshot {
+        object_id: ObjectId(0x1020_3040),
+        frames_bits: (-2.5f32).to_bits(),
+        last_repair: ObjectId(u32::MAX),
+        health_per_frame_bits: f32::INFINITY.to_bits(),
+    }];
+    let mut expected = 1u64.to_le_bytes().to_vec();
+    expected.extend_from_slice(&0x1020_3040u32.to_le_bytes());
+    expected.extend_from_slice(&(-2.5f32).to_le_bytes());
+    expected.extend_from_slice(&u32::MAX.to_le_bytes());
+    expected.extend_from_slice(&f32::INFINITY.to_le_bytes());
+
+    assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
+    assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
+    let mut trailing = expected.clone();
+    trailing.push(0);
+    assert!(decode_legacy_payload(&trailing).is_err());
+
+    let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::repair_docks(VERSION, rows);
+    let mut legacy_body = VERSION.to_le_bytes().to_vec();
+    legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
+    legacy_body.extend_from_slice(&expected);
+    assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
+}
+
+#[test]
+fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
+    let (source, _) = owner(3.0);
+    let builder = SnapshotBuilder::new();
+    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let record = snapshot
+        .lifecycle_records
+        .repair_dock
+        .as_mut()
+        .expect("typed RDCK record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::RepairDocks(rows) = &mut record.payload
+    else {
+        panic!("schema-70 RDCK payload must be typed rows");
+    };
+    rows[0].frames_bits = f32::NAN.to_bits();
+
+    let (mut receiver, same_id) = owner(3.0);
+    receiver
+        .objects
+        .get_mut(&same_id)
+        .unwrap()
+        .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
+    receiver.frame = 77;
+    let error = builder
+        .restore_from_snapshot(&snapshot, &mut receiver)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("nonfinite authored duration"),
+        "{error}"
+    );
+    assert_eq!(receiver.frame, 77);
+    assert_eq!(
+        receiver.objects[&same_id].repair_dock_last_id,
+        Some(ObjectId(42))
+    );
 }

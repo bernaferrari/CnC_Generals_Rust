@@ -285,6 +285,132 @@ mod tests {
     }
 
     #[test]
+    fn detached_legacy_object_layer_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        let typed = snapshot
+            .lifecycle_records
+            .object_layers
+            .clone()
+            .expect("typed OLYR record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+
+        assert_eq!(
+            snapshot.lifecycle_records.object_layers.as_ref(),
+            Some(&typed),
+            "legacy OLYR bytes must lift into schema-70 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_object_layer_record_is_rejected_before_migration() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn detached_legacy_geometry_shape_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        let typed = snapshot
+            .lifecycle_records
+            .geometry_shapes
+            .clone()
+            .expect("typed GMSH record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.geometry_shapes.as_ref(),
+            Some(&typed),
+            "legacy GMSH bytes must lift into schema-70 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_geometry_shape_record_is_rejected_before_migration() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn detached_legacy_repair_dock_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        let typed = snapshot
+            .lifecycle_records
+            .repair_dock
+            .clone()
+            .expect("typed RDCK record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.repair_dock.as_ref(),
+            Some(&typed),
+            "legacy RDCK bytes must lift into schema-70 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_repair_dock_record_is_rejected_before_migration() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn duplicate_legacy_and_typed_prefix_records_are_rejected() {
         let mut snapshot = WorldSnapshot::default();
         let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
