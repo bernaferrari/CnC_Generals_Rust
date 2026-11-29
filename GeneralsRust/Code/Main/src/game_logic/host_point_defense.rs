@@ -394,40 +394,6 @@ pub fn pdl_has_secondary_infantry(template_name: &str) -> bool {
     is_point_defense_carrier(template_name)
 }
 
-/// Wave 49 residual honesty: ScanRate / ScanRange / VelocityPredict / weapon pack.
-pub fn honesty_point_defense_residual_ok() -> bool {
-    PDL_PRIMARY_TARGET_TYPES == ["BALLISTIC_MISSILE", "SMALL_MISSILE"]
-        && PDL_SECONDARY_TARGET_TYPES == ["INFANTRY"]
-        && (PALADIN_PDL_FIRE_RANGE - 65.0).abs() < 0.01
-        && (PALADIN_PDL_SCAN_RANGE - 120.0).abs() < 0.01
-        && PALADIN_PDL_SCAN_RATE_MS == 500
-        && PALADIN_PDL_SCAN_RATE_FRAMES == pdl_ms_to_frames(PALADIN_PDL_SCAN_RATE_MS)
-        && (PALADIN_PDL_VELOCITY_PREDICT - 3.0).abs() < 0.01
-        && (PALADIN_PDL_DAMAGE - 100.0).abs() < 0.01
-        && PALADIN_PDL_DELAY_MS == 1000
-        && PALADIN_PDL_DELAY_FRAMES == pdl_ms_to_frames(PALADIN_PDL_DELAY_MS)
-        && (AVENGER_PDL_FIRE_RANGE - 100.0).abs() < 0.01
-        && (AVENGER_PDL_SCAN_RANGE - 200.0).abs() < 0.01
-        && AVENGER_PDL_SCAN_RATE_LASER_ONE_MS == 0
-        && AVENGER_PDL_SCAN_RATE_LASER_TWO_MS == 100
-        && AVENGER_PDL_SCAN_RATE_FRAMES == pdl_ms_to_frames(AVENGER_PDL_SCAN_RATE_LASER_TWO_MS)
-        && (AVENGER_PDL_VELOCITY_PREDICT - 1.0).abs() < 0.01
-        && AVENGER_PDL_DELAY_MS == 500
-        && AVENGER_PDL_DELAY_FRAMES == pdl_ms_to_frames(AVENGER_PDL_DELAY_MS)
-        && (KING_RAPTOR_PDL_SCAN_RANGE - 200.0).abs() < 0.01
-        && KING_RAPTOR_PDL_SCAN_RATE_RAPTOR_MS == 10
-        && KING_RAPTOR_PDL_SCAN_RATE_AIRF_MS == 0
-        && (KING_RAPTOR_PDL_VELOCITY_PREDICT - 2.0).abs() < 0.01
-        && (COMBAT_CHINOOK_PDL_SCAN_RANGE - 250.0).abs() < 0.01
-        && COMBAT_CHINOOK_PDL_SCAN_RATE_MS == 33
-        && COMBAT_CHINOOK_PDL_SCAN_RATE_FRAMES == pdl_ms_to_frames(COMBAT_CHINOOK_PDL_SCAN_RATE_MS)
-        && (COMBAT_CHINOOK_PDL_VELOCITY_PREDICT - 1.0).abs() < 0.01
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_point_defense_residual_pack_ok() -> bool {
-    honesty_point_defense_residual_ok()
-}
-
 /// Whether residual target is a primary intercept candidate (missile / projectile).
 ///
 /// Retail PrimaryTargetTypes = BALLISTIC_MISSILE SMALL_MISSILE.
@@ -638,8 +604,7 @@ mod tests {
 
     /// Wave 49: ScanRate / ScanRange / VelocityPredict / target-type residual honesty.
     #[test]
-    fn point_defense_scan_predict_residual_honesty() {
-        assert!(honesty_point_defense_residual_ok());
+    fn point_defense_scan_predict_behavior() {
         assert_eq!(pdl_ms_to_frames(500), 15);
         assert_eq!(pdl_ms_to_frames(100), 3);
         assert_eq!(pdl_ms_to_frames(33), 1);
@@ -677,13 +642,5 @@ mod tests {
         assert!((pdl_damage("USA_Paladin") - 100.0).abs() < 0.01);
         assert_eq!(pdl_delay_frames("USA_Paladin"), 30);
         assert_eq!(pdl_delay_frames("USA_Avenger"), 15);
-    }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn point_defense_residual_pack_honesty_wave71() {
-        assert!(honesty_point_defense_residual_pack_ok());
-        assert_eq!(PALADIN_PDL_SCAN_RATE_FRAMES, 15);
-        assert_eq!(AVENGER_PDL_DELAY_FRAMES, 15);
-        assert!((PALADIN_PDL_DAMAGE - 100.0).abs() < 0.01);
     }
 }

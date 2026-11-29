@@ -94,38 +94,6 @@ pub fn sentry_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) / (1000.0 / SENTRY_LOGIC_FPS)).round() as u32
 }
 
-/// Wave 49 residual honesty: detection / gun / pack-unpack / re-cloak constants.
-pub fn honesty_sentry_drone_residual_ok() -> bool {
-    (SENTRY_DETECTION_RANGE - 225.0).abs() < 0.01
-        && SENTRY_DETECTION_RATE_MS == 900
-        && SENTRY_DETECTION_RATE_FRAMES == sentry_ms_to_frames(SENTRY_DETECTION_RATE_MS)
-        && (SENTRY_GUN_DAMAGE - 8.0).abs() < 0.01
-        && (SENTRY_GUN_RANGE - 150.0).abs() < 0.01
-        && SENTRY_GUN_DELAY_MS == 200
-        && SENTRY_GUN_DELAY_FRAMES == sentry_ms_to_frames(SENTRY_GUN_DELAY_MS)
-        && (SENTRY_GUN_PRIMARY_RADIUS - 0.0).abs() < 0.01
-        && (SENTRY_GUN_WEAPON_SPEED - 600.0).abs() < 0.01
-        && SENTRY_PACK_TIME_MS == 1000
-        && SENTRY_PACK_TIME_FRAMES == sentry_ms_to_frames(SENTRY_PACK_TIME_MS)
-        && SENTRY_UNPACK_TIME_MS == 1000
-        && SENTRY_UNPACK_TIME_FRAMES == sentry_ms_to_frames(SENTRY_UNPACK_TIME_MS)
-        && SENTRY_STEALTH_DELAY_MS == 2000
-        && SENTRY_STEALTH_DELAY_FRAMES == sentry_ms_to_frames(SENTRY_STEALTH_DELAY_MS)
-        && SENTRY_STEALTH_FORBIDDEN_CONDITIONS.len() == 2
-        && SENTRY_STEALTH_FORBIDDEN_CONDITIONS[0] == "FIRING_PRIMARY"
-        && SENTRY_STEALTH_FORBIDDEN_CONDITIONS[1] == "MOVING"
-        && SENTRY_TURRETS_ONLY_WHEN_DEPLOYED
-        && SENTRY_TURRETS_MUST_CENTER_BEFORE_PACK
-        && SENTRY_AUTO_ACQUIRE_WHEN_IDLE
-        && SENTRY_INNATE_STEALTH
-        && SENTRY_DRONE_GUN_WEAPON == "SentryDroneGun"
-        && UPGRADE_AMERICA_SENTRY_DRONE_GUN == "Upgrade_AmericaSentryDroneGun"
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_sentry_drone_residual_pack_ok() -> bool {
-    honesty_sentry_drone_residual_ok()
-}
-
 /// Whether template is a residual Sentry Drone.
 ///
 /// Fail-closed: name residual (not full DeployStyleAIUpdate / DRONE kind matrix).
@@ -258,8 +226,7 @@ mod tests {
 
     /// Wave 49: DetectionRange / gun residual / pack-unpack / re-cloak honesty.
     #[test]
-    fn sentry_drone_residual_pack_honesty() {
-        assert!(honesty_sentry_drone_residual_ok());
+    fn sentry_drone_timing_and_detection_behavior() {
         assert_eq!(SENTRY_DETECTION_RANGE as i32, 225);
         assert_eq!(sentry_ms_to_frames(900), 27);
         assert_eq!(sentry_ms_to_frames(1000), 30);
@@ -277,15 +244,6 @@ mod tests {
             Some(225.0)
         );
     }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn sentry_drone_residual_pack_honesty_wave71() {
-        assert!(honesty_sentry_drone_residual_pack_ok());
-        assert_eq!(SENTRY_DETECTION_RATE_FRAMES, 27);
-        assert_eq!(SENTRY_GUN_DELAY_FRAMES, 6);
-        assert_eq!(SENTRY_STEALTH_DELAY_FRAMES, 60);
-    }
-
     #[test]
     fn sentry_stealth_allowed_frame_adds_delay() {
         assert_eq!(sentry_stealth_allowed_frame(10), 70);

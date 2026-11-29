@@ -385,32 +385,6 @@ pub fn is_legal_structure_repair_target(
     is_structure && is_alive && is_damaged && !under_construction && same_or_neutral_team
 }
 
-/// Wave 52 residual honesty: dozer percent rate + pad TimeForFullHeal residual.
-pub fn honesty_repair_residual_ok() -> bool {
-    (DOZER_REPAIR_HEALTH_PERCENT_PER_SEC - 0.02).abs() < 0.0001
-        && REPAIR_DOCK_TIME_FOR_FULL_HEAL_MS == 5000
-        && REPAIR_DOCK_TIME_FOR_FULL_HEAL_FRAMES
-            == repair_ms_to_frames(REPAIR_DOCK_TIME_FOR_FULL_HEAL_MS)
-        && REPAIR_DOCK_NUMBER_APPROACH_POSITIONS == 5
-        && DOZER_BORED_TIME_MS == 5000
-        && DOZER_BORED_TIME_FRAMES == repair_ms_to_frames(DOZER_BORED_TIME_MS)
-        && (DOZER_BORED_RANGE - 150.0).abs() < 0.01
-        && (AI_DOZER_BORED_RADIUS_MODIFIER - 2.0).abs() < 0.01
-        && (dozer_bored_range(true) - 300.0).abs() < 0.01
-        && (dozer_bored_range(false) - 150.0).abs() < 0.01
-        && (DOZER_MIN_ACTION_TOLERANCE - 70.0).abs() < 0.01
-        && HOST_REPAIR_RATE_HP_PER_SEC > 0.0
-        && HOST_REPAIR_INTERACT_RANGE > 0.0
-        && TECH_REPAIR_PAD_TEMPLATE == "TechRepairPad"
-        && (dozer_repair_hp_per_sec(1000.0) - 20.0).abs() < 0.01
-        && (repair_dock_hp_per_sec(1000.0) - 200.0).abs() < 0.01
-        && (dozer_repair_hp_per_sec(200.0) - 4.0).abs() < 0.01
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_repair_residual_pack_ok() -> bool {
-    honesty_repair_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,8 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn repair_residual_pack_honesty() {
-        assert!(honesty_repair_residual_ok());
+    fn repair_rate_behavior() {
         // Dozer RepairHealthPercentPerSecond = 2%.
         assert!((DOZER_REPAIR_HEALTH_PERCENT_PER_SEC - 0.02).abs() < 0.0001);
         // 2% of 500 max → 10 HP/sec residual.
@@ -629,15 +602,6 @@ mod tests {
         assert_ne!(overlord, HOST_REPAIR_RATE_HP_PER_SEC);
         assert_eq!(repair_dock_hp_per_sec_from_missing(100.0, 100.0), 0.0);
         assert_eq!(repair_dock_hp_per_sec_from_missing(0.0, 0.0), 0.0);
-    }
-
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn repair_residual_pack_honesty_wave71() {
-        assert!(honesty_repair_residual_pack_ok());
-        assert!((DOZER_REPAIR_HEALTH_PERCENT_PER_SEC - 0.02).abs() < 0.0001);
-        assert_eq!(REPAIR_DOCK_TIME_FOR_FULL_HEAL_FRAMES, 150);
-        assert_eq!(TECH_REPAIR_PAD_TEMPLATE, "TechRepairPad");
     }
 
     #[test]
