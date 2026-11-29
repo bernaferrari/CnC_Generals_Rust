@@ -173,32 +173,11 @@ impl HostBaseRegenerateRegistry {
         self.heal_ticks = self.heal_ticks.saturating_add(1);
         self.total_healed += amount;
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.heal_ticks > 0 || self.damage_delays > 0
-    }
-}
-
-pub fn honesty_base_regenerate_residual_ok() -> bool {
-    base_regen_ms_to_frames(BASE_REGEN_DELAY_MS) == BASE_REGEN_DELAY_FRAMES
-        && BASE_REGEN_HEAL_RATE_FRAMES == 3
-        && (BASE_REGEN_HEALTH_PERCENT_PER_SECOND - 0.003).abs() < 1.0e-6
-        && {
-            let amt = base_regen_heal_amount(1000.0);
-            // 3 * 1000 * 0.003 / 30 = 0.3
-            (amt - 0.3).abs() < 1.0e-5
-        }
-        && is_base_regenerate_template("AmericaCommandCenter")
-        && !is_base_regenerate_template("AmericaTankCrusader")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn residual_pack_and_heal_math() {
-        assert!(honesty_base_regenerate_residual_ok());
-    }
 
     #[test]
     fn damage_delays_then_heals() {

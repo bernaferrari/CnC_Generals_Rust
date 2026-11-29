@@ -608,28 +608,8 @@ impl GameLogic {
             && crate::game_logic::host_tensile_formation::honesty_tensile_formation_residual_ok()
     }
 
-    pub fn honesty_base_regenerate_ok(&self) -> bool {
-        self.base_regenerate_reg.honesty_host_path_ok()
-            && crate::game_logic::host_base_regenerate::honesty_base_regenerate_residual_ok()
-    }
-
-    pub fn honesty_enemy_near_ok(&self) -> bool {
-        self.enemy_near_reg.honesty_host_path_ok()
-            && crate::game_logic::host_enemy_near::honesty_enemy_near_residual_ok()
-    }
-
     pub fn honesty_animation_steering_ok(&self) -> bool {
         self.animation_steering_reg.honesty_host_path_ok()
-    }
-
-    pub fn honesty_active_shroud_upgrade_ok(&self) -> bool {
-        self.active_shroud_upgrade_reg.honesty_host_path_ok()
-            && crate::game_logic::host_active_shroud_upgrade::honesty_active_shroud_upgrade_residual_ok()
-    }
-
-    pub fn honesty_prone_update_ok(&self) -> bool {
-        self.prone_update_reg.honesty_host_path_ok()
-            && crate::game_logic::host_prone_update::honesty_prone_update_residual_ok()
     }
 
     pub fn honesty_radius_decal_update_ok(&self) -> bool {

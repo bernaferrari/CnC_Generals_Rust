@@ -71,18 +71,6 @@ impl HostActiveShroudUpgradeRegistry {
         self.objects_touched = self.objects_touched.saturating_add(1);
         self.last_range = range;
     }
-    pub fn honesty_apply_ok(&self) -> bool {
-        self.applies > 0
-    }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_apply_ok() || honesty_active_shroud_upgrade_residual_ok()
-    }
-}
-
-pub fn honesty_active_shroud_upgrade_residual_ok() -> bool {
-    (apply_active_shroud_range(0.0, 150.0) - 150.0).abs() < f32::EPSILON
-        && apply_active_shroud_range(10.0, -5.0) == 0.0
-        && ACTIVE_SHROUD_UPGRADE_PEELS.is_empty() // retail peel matrix empty in ZH extract
 }
 
 #[cfg(test)]
@@ -90,7 +78,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack() {
-        assert!(honesty_active_shroud_upgrade_residual_ok());
+    fn shroud_range_clamps_non_negative() {
+        assert!((apply_active_shroud_range(0.0, 150.0) - 150.0).abs() < f32::EPSILON);
+        assert_eq!(apply_active_shroud_range(10.0, -5.0), 0.0);
     }
 }

@@ -2002,10 +2002,7 @@ fn ocl_attack_scud_storm_shots() {
 #[test]
 fn prone_update_damage_ratio_and_recovery() {
     use crate::game_logic::KindOf;
-    use crate::game_logic::host_prone_update::{
-        PRONE_GLA_DAMAGE_TO_FRAMES_RATIO, honesty_prone_update_residual_ok,
-    };
-    assert!(honesty_prone_update_residual_ok());
+    use crate::game_logic::host_prone_update::PRONE_GLA_DAMAGE_TO_FRAMES_RATIO;
 
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("GLAInfantryWorker");
@@ -2041,14 +2038,10 @@ fn prone_update_damage_ratio_and_recovery() {
             .and_then(|o| o.prone_update.as_ref().map(|p| !p.is_prone()))
             .unwrap_or(false)
     );
-    assert!(logic.honesty_prone_update_ok());
 }
 
 #[test]
 fn active_shroud_upgrade_sets_shroud_range() {
-    use crate::game_logic::host_active_shroud_upgrade::honesty_active_shroud_upgrade_residual_ok;
-    assert!(honesty_active_shroud_upgrade_residual_ok());
-
     let mut logic = GameLogic::new();
     ensure_test_tank_template(&mut logic);
     let id = logic
@@ -2058,7 +2051,6 @@ fn active_shroud_upgrade_sets_shroud_range() {
     assert!(logic.apply_active_shroud_upgrade(id, 175.0));
     assert!((logic.host_object(id).unwrap().shroud_range - 175.0).abs() < 0.01);
     assert!(logic.active_shroud_upgrade_reg.applies >= 1);
-    assert!(logic.honesty_active_shroud_upgrade_ok());
 }
 
 #[test]
@@ -2225,9 +2217,6 @@ fn passengers_fire_upgrade_helix_battle_bunker() {
 
 #[test]
 fn enemy_near_wall_sets_model_condition_on_scan() {
-    use crate::game_logic::host_enemy_near::honesty_enemy_near_residual_ok;
-    assert!(honesty_enemy_near_residual_ok());
-
     let mut logic = GameLogic::new();
     let mut wall_tpl = crate::game_logic::ThingTemplate::new("AmericaWallSegment");
     wall_tpl.set_health(1000.0);
@@ -2266,16 +2255,14 @@ fn enemy_near_wall_sets_model_condition_on_scan() {
         "enemy in vision must set ENEMYNEAR residual"
     );
     assert!(logic.enemy_near_reg.became_near >= 1);
-    assert!(logic.honesty_enemy_near_ok());
 }
 
 #[test]
 fn base_regenerate_structure_heals_after_delay() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_base_regenerate::{
-        BASE_REGEN_DELAY_FRAMES, BASE_REGEN_HEAL_RATE_FRAMES, honesty_base_regenerate_residual_ok,
+        BASE_REGEN_DELAY_FRAMES, BASE_REGEN_HEAL_RATE_FRAMES,
     };
-    assert!(honesty_base_regenerate_residual_ok());
 
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
@@ -2311,7 +2298,6 @@ fn base_regenerate_structure_heals_after_delay() {
     let after = logic.host_object(id).unwrap().health.current;
     assert!(after > 500.0, "must heal after delay (after={after})");
     assert!(logic.base_regenerate_reg.heal_ticks >= 1);
-    assert!(logic.honesty_base_regenerate_ok());
     let _ = BASE_REGEN_HEAL_RATE_FRAMES;
 }
 

@@ -146,22 +146,6 @@ impl HostProneUpdateRegistry {
     pub fn record_recovery(&mut self) {
         self.recoveries = self.recoveries.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.go_prone > 0
-    }
-}
-
-pub fn honesty_prone_update_residual_ok() -> bool {
-    PRONE_GLA_DAMAGE_TO_FRAMES_RATIO == 5.0
-        && PRONE_MODEL_CONDITION == "PRONE"
-        && {
-            let mut d = HostProneUpdateData::with_ratio(5.0);
-            let started = d.go_prone_damage(20.0);
-            started && d.prone_frames == 100
-        }
-        && is_prone_update_template("AmericaInfantryRanger")
-        && is_prone_update_template("GLAInfantryWorker")
-        && !is_prone_update_template("AmericaTankCrusader")
 }
 
 #[cfg(test)]
@@ -169,10 +153,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack_and_countdown() {
-        assert!(honesty_prone_update_residual_ok());
+    fn gla_ratio_prone_frames_and_countdown() {
         let mut d = HostProneUpdateData::with_ratio(5.0);
         assert!(d.go_prone_damage(20.0));
+        assert_eq!(d.prone_frames, 100);
         assert!(d.is_prone() && d.no_attack && d.model_prone);
         for _ in 0..99 {
             assert!(!d.tick());

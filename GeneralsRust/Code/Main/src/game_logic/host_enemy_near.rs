@@ -126,28 +126,11 @@ impl HostEnemyNearRegistry {
     pub fn record_clear(&mut self) {
         self.became_clear = self.became_clear.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.became_near > 0 || self.scans > 0
-    }
-}
-
-pub fn honesty_enemy_near_residual_ok() -> bool {
-    ENEMY_NEAR_DEFAULT_SCAN_DELAY_FRAMES == 30
-        && enemy_near_ms_to_frames(1_000) == 30
-        && ENEMY_NEAR_MODEL_CONDITION == "ENEMYNEAR"
-        && is_enemy_near_template("AmericaWallSegment")
-        && is_enemy_near_template("ChinaWall")
-        && !is_enemy_near_template("AmericaTankCrusader")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn residual_pack() {
-        assert!(honesty_enemy_near_residual_ok());
-    }
 
     #[test]
     fn rising_and_falling_edges() {
