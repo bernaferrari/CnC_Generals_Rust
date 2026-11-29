@@ -25,44 +25,18 @@ fn inactive() -> (GameLogic, ObjectId, ThingTemplate) {
     (source, id, template)
 }
 fn replace_receipt(snapshot: &mut WorldSnapshot, record: Option<Record>) {
-    let mut offset =
-        super::super::super::combat_projectile_persist::prefix_len(&snapshot.lifecycle_tail)
-            .unwrap();
-    loop {
-        let tag: &[u8; 4] = snapshot.lifecycle_tail[offset..offset + 4]
-            .try_into()
-            .unwrap();
-        let size = u32::from_le_bytes(
-            snapshot.lifecycle_tail[offset + 8..offset + 12]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        if tag == TAG {
-            let mut bytes = Vec::new();
-            if let Some(record) = record {
-                let payload = bincode_legacy::serialize(&PayloadV2 {
-                    records: vec![record],
-                    removals: Vec::new(),
-                })
-                .unwrap();
-                bytes.extend_from_slice(TAG);
-                bytes.extend_from_slice(&2u32.to_le_bytes());
-                bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-                bytes.extend_from_slice(&payload);
-            }
-            snapshot
-                .lifecycle_tail
-                .splice(offset..offset + 12 + size, bytes);
-            return;
-        }
-        assert!(
-            [
-                b"CPRJ", b"PCOI", b"GMSH", b"BDKD", b"NLFC", b"ODIS", b"RDCK", b"OLST", b"OLYR"
-            ]
-            .contains(&tag)
-        );
-        offset += 12 + size;
-    }
+    snapshot.lifecycle_records.native_die = record.map(|record| {
+        let payload = bincode_legacy::serialize(&PayloadV2 {
+            records: vec![record],
+            removals: Vec::new(),
+        })
+        .unwrap();
+        let mut body = Vec::with_capacity(payload.len() + 8);
+        body.extend_from_slice(&2u32.to_le_bytes());
+        body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        body.extend_from_slice(&payload);
+        crate::save_load::snapshot::LifecycleRecordSnapshot { body }
+    });
 }
 #[test]
 fn native_die_saved_inactive_unset_receiving_body_restores_present_and_absent_receipts() {

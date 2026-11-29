@@ -17,6 +17,23 @@ fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> SaveLoadResult<
 }
 
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> SaveLoadResult<()> {
+    // Version-60 in-memory/tooling values can still carry the legacy tagged
+    // prefix in lifecycle_tail. Lift it once into schema-61 typed fields and
+    // retain only footer-owned bytes. A v61 tail starts with AIQF or a later
+    // footer and therefore never takes this branch.
+    if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
+        if snapshot.lifecycle_records != Default::default() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed lifecycle records".to_string(),
+            ));
+        }
+        let (records, prefix_len) =
+            super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(
+                &snapshot.lifecycle_tail,
+            )?;
+        snapshot.lifecycle_tail.drain(..prefix_len);
+        snapshot.lifecycle_records = records;
+    }
     snapshot
         .pending_combat
         .validate_launch_transforms()

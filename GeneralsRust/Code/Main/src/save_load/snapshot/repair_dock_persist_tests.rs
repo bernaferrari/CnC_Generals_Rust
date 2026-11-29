@@ -17,31 +17,15 @@ fn owner(frames: f32) -> (GameLogic, ObjectId) {
         .unwrap();
     (world, id)
 }
-fn capsule_offset(bytes: &[u8]) -> usize {
-    let mut offset = super::super::combat_projectile_persist::prefix_len(bytes).unwrap();
-    loop {
-        let tag: &[u8; 4] = bytes[offset..offset + 4].try_into().unwrap();
-        if tag == TAG {
-            break;
-        }
-        assert!([b"CPRJ", b"PCOI", b"GMSH", b"BDKD", b"NLFC", b"ODIS"].contains(&tag));
-        let len = u32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap()) as usize;
-        offset += 12 + len;
-    }
-    offset
-}
 fn replace_records(snapshot: &mut super::super::WorldSnapshot, records: &[Record]) {
-    let bytes = &snapshot.lifecycle_tail;
-    let offset = capsule_offset(bytes);
-    let old_len = u32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap()) as usize;
     let payload = bincode_legacy::serialize(records).unwrap();
-    let mut replaced = bytes[..offset].to_vec();
-    replaced.extend_from_slice(TAG);
-    replaced.extend_from_slice(&VERSION.to_le_bytes());
-    replaced.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    replaced.extend_from_slice(&payload);
-    replaced.extend_from_slice(&bytes[offset + 12 + old_len..]);
-    snapshot.lifecycle_tail = replaced;
+    let mut body = Vec::with_capacity(payload.len() + 8);
+    body.extend_from_slice(&VERSION.to_le_bytes());
+    body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    body.extend_from_slice(&payload);
+    snapshot.lifecycle_records.repair_dock = Some(
+        crate::save_load::snapshot::LifecycleRecordSnapshot { body },
+    );
 }
 
 #[test]
@@ -393,13 +377,7 @@ fn repair_cache_older_snapshot_retains_receiving_definition_with_default_cache()
     let (source, _) = owner(3.5);
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let offset = capsule_offset(&snapshot.lifecycle_tail);
-    let length = u32::from_le_bytes(
-        snapshot.lifecycle_tail[offset + 8..offset + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    snapshot.lifecycle_tail.drain(offset..offset + 12 + length);
+    snapshot.lifecycle_records.repair_dock = None;
     let (mut receiving, id) = owner(7.0);
     receiving
         .objects

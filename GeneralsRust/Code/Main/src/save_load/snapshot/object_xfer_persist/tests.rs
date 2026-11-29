@@ -219,10 +219,15 @@ fn snapshot_round_trips_object_xfer_clocks() {
     let builder = super::super::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     assert!(
-        decode_lifecycle_tail(&snapshot.lifecycle_tail)
-            .unwrap()
-            .is_some(),
-        "OXOB suffix must be appended to lifecycle tail"
+        prepare(
+            &super::super::lifecycle_records::LifecycleRecords::from_typed(
+                &snapshot.lifecycle_records,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .is_some(),
+        "OXOB typed record must be present"
     );
 
     // The loading game owns the same authored INI before the save is applied.
@@ -350,18 +355,18 @@ fn v27_snapshot_recreates_selectability_from_the_receiving_template() {
         .unwrap();
     let builder = super::super::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let range = super::super::lifecycle_records::LifecycleRecords::parse(&snapshot.lifecycle_tail)
-        .unwrap()
-        .get(OXOB_MAGIC)
-        .unwrap()
-        .range();
     let old_payload =
         bincode_legacy::serialize(&(capture(&source), vec![(id.0, true, false)])).unwrap();
-    let mut old_record = OXOB_MAGIC.to_vec();
-    append_u32(&mut old_record, OXOB_VERSION_WITHOUT_SELECTABILITY);
-    append_u32(&mut old_record, old_payload.len() as u32);
-    old_record.extend(old_payload);
-    snapshot.lifecycle_tail.splice(range, old_record);
+    let mut old_body = Vec::new();
+    append_u32(&mut old_body, OXOB_VERSION_WITHOUT_SELECTABILITY);
+    append_u32(&mut old_body, old_payload.len() as u32);
+    old_body.extend(old_payload);
+    snapshot
+        .lifecycle_records
+        .object_xfer
+        .as_mut()
+        .unwrap()
+        .body = old_body;
 
     let mut restored = GameLogic::new();
     admit_clock_owner(&mut restored);

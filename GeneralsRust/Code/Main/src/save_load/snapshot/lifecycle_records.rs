@@ -1,35 +1,523 @@
-//! Index the tagged records between the structural lifecycle prefix and footer owners.
+//! Typed lifecycle record fields plus the legacy tagged-record byte index.
+//!
+//! Schema 61 stores every prefix record as a named serde field. Each field
+//! owns the same module capsule body that followed its legacy tag (`u32`
+//! version plus the module-owned framed payload). Tags, positional ordering,
+//! duplicate scanning, and the OXFR end locator are representation details of
+//! the legacy byte container and are not part of the typed wire value.
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
+
+/// One module-owned lifecycle record body. The leading four bytes remain the
+/// module capsule version. Regular records keep their legacy `u32` payload
+/// length after that version; SPCD keeps its counted tables because that is
+/// the owning module's capsule schema.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LifecycleRecordSnapshot {
+    pub body: Vec<u8>,
+}
+
+/// Typed lifecycle prefix records in canonical legacy write order. Every
+/// field is optional because presence is observable for several modules: an
+/// absent record is not always equivalent to a present empty one. Serde
+/// struct order is fixed, so the archive encoding remains deterministic.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LifecycleRecordSnapshots {
+    /// `CPRJ` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub combat_projectile: Option<LifecycleRecordSnapshot>,
+    /// `PCOI` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub partition_continuation: Option<LifecycleRecordSnapshot>,
+    /// `GMSH` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub geometry_shapes: Option<LifecycleRecordSnapshot>,
+    /// `BDKD` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub body_kinds: Option<LifecycleRecordSnapshot>,
+    /// `NLFC` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub native_lifecycle: Option<LifecycleRecordSnapshot>,
+    /// `ODIS` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub original_disabled: Option<LifecycleRecordSnapshot>,
+    /// `RDCK` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub repair_dock: Option<LifecycleRecordSnapshot>,
+    /// `OLST` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub object_order: Option<LifecycleRecordSnapshot>,
+    /// `OLYR` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub object_layers: Option<LifecycleRecordSnapshot>,
+    /// `NDIE` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub native_die: Option<LifecycleRecordSnapshot>,
+    /// `SPCD` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub special_power_cooldowns: Option<LifecycleRecordSnapshot>,
+    /// `PGNM` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub player_general_names: Option<LifecycleRecordSnapshot>,
+    /// `BPPL` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub battle_plans: Option<LifecycleRecordSnapshot>,
+    /// `SUBD` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub subdual: Option<LifecycleRecordSnapshot>,
+    /// `HSQD` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub hotkey_squads: Option<LifecycleRecordSnapshot>,
+    /// `BTRY` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub booby_traps: Option<LifecycleRecordSnapshot>,
+    /// `CBPD` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub carpet_bomb: Option<LifecycleRecordSnapshot>,
+    /// `PDRP` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub production_doors: Option<LifecycleRecordSnapshot>,
+    /// `RHBH` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub rebuild_holes: Option<LifecycleRecordSnapshot>,
+    /// `WSFL` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub weapon_sets: Option<LifecycleRecordSnapshot>,
+    /// `SABL` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub ability_hijack: Option<LifecycleRecordSnapshot>,
+    /// `TMAI` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub ai_teams: Option<LifecycleRecordSnapshot>,
+    /// `DCKQ` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub dock_queues: Option<LifecycleRecordSnapshot>,
+    /// `MSRT` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub module_runtimes: Option<LifecycleRecordSnapshot>,
+    /// `DPLS` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub deliver_payloads: Option<LifecycleRecordSnapshot>,
+    /// `OXFR` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub object_module_xfer: Option<LifecycleRecordSnapshot>,
+    /// `ADPS` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub auto_deposits: Option<LifecycleRecordSnapshot>,
+    /// `OCLT` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub supply_drops: Option<LifecycleRecordSnapshot>,
+    /// `JTAI` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub jet_ai: Option<LifecycleRecordSnapshot>,
+    /// `CHNK` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub chinook_ai: Option<LifecycleRecordSnapshot>,
+    /// `HKIN` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub hacker_income: Option<LifecycleRecordSnapshot>,
+    /// `WHCR` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub warehouse_crippling: Option<LifecycleRecordSnapshot>,
+    /// `FSGM` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub helix_napalm: Option<LifecycleRecordSnapshot>,
+    /// `MCRT` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub money_crates: Option<LifecycleRecordSnapshot>,
+    /// `GPSG` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub gps_scrambler: Option<LifecycleRecordSnapshot>,
+    /// `DSCR` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub dynamic_shroud: Option<LifecycleRecordSnapshot>,
+    /// `AMOB` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub angry_mob: Option<LifecycleRecordSnapshot>,
+    /// `PPRD` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub power_plant_rods: Option<LifecycleRecordSnapshot>,
+    /// `CLHA` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub cleanup_hazard: Option<LifecycleRecordSnapshot>,
+    /// `PDLS` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub point_defense: Option<LifecycleRecordSnapshot>,
+    /// `PJST` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub projectile_streams: Option<LifecycleRecordSnapshot>,
+    /// `TXEB` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub transport_exit: Option<LifecycleRecordSnapshot>,
+    /// `BRBH` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub bridge_behavior: Option<LifecycleRecordSnapshot>,
+    /// `OXOB` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub object_xfer: Option<LifecycleRecordSnapshot>,
+    /// `INFR` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub inferno_fire: Option<LifecycleRecordSnapshot>,
+    /// `FWAL` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub firewall: Option<LifecycleRecordSnapshot>,
+    /// `NMSD` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub neutron_slow_death: Option<LifecycleRecordSnapshot>,
+    /// `TRAI` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub turret_aim: Option<LifecycleRecordSnapshot>,
+    /// `STLG` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub stealth_grant: Option<LifecycleRecordSnapshot>,
+    /// `WLCH` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub weapon_leech: Option<LifecycleRecordSnapshot>,
+    /// `SCKP` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub score_keeper: Option<LifecycleRecordSnapshot>,
+    /// `GFPT` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub garrison_firepoint: Option<LifecycleRecordSnapshot>,
+    /// `SDEN` record body (tag and positional ordering removed).
+    #[serde(default)]
+    pub stealth_detector: Option<LifecycleRecordSnapshot>,
+}
+
+impl LifecycleRecordSnapshots {
+    fn get_typed(&self, tag: &[u8; 4]) -> Option<&LifecycleRecordSnapshot> {
+        match tag {
+            b"CPRJ" => self.combat_projectile.as_ref(),
+            b"PCOI" => self.partition_continuation.as_ref(),
+            b"GMSH" => self.geometry_shapes.as_ref(),
+            b"BDKD" => self.body_kinds.as_ref(),
+            b"NLFC" => self.native_lifecycle.as_ref(),
+            b"ODIS" => self.original_disabled.as_ref(),
+            b"RDCK" => self.repair_dock.as_ref(),
+            b"OLST" => self.object_order.as_ref(),
+            b"OLYR" => self.object_layers.as_ref(),
+            b"NDIE" => self.native_die.as_ref(),
+            b"SPCD" => self.special_power_cooldowns.as_ref(),
+            b"PGNM" => self.player_general_names.as_ref(),
+            b"BPPL" => self.battle_plans.as_ref(),
+            b"SUBD" => self.subdual.as_ref(),
+            b"HSQD" => self.hotkey_squads.as_ref(),
+            b"BTRY" => self.booby_traps.as_ref(),
+            b"CBPD" => self.carpet_bomb.as_ref(),
+            b"PDRP" => self.production_doors.as_ref(),
+            b"RHBH" => self.rebuild_holes.as_ref(),
+            b"WSFL" => self.weapon_sets.as_ref(),
+            b"SABL" => self.ability_hijack.as_ref(),
+            b"TMAI" => self.ai_teams.as_ref(),
+            b"DCKQ" => self.dock_queues.as_ref(),
+            b"MSRT" => self.module_runtimes.as_ref(),
+            b"DPLS" => self.deliver_payloads.as_ref(),
+            b"OXFR" => self.object_module_xfer.as_ref(),
+            b"ADPS" => self.auto_deposits.as_ref(),
+            b"OCLT" => self.supply_drops.as_ref(),
+            b"JTAI" => self.jet_ai.as_ref(),
+            b"CHNK" => self.chinook_ai.as_ref(),
+            b"HKIN" => self.hacker_income.as_ref(),
+            b"WHCR" => self.warehouse_crippling.as_ref(),
+            b"FSGM" => self.helix_napalm.as_ref(),
+            b"MCRT" => self.money_crates.as_ref(),
+            b"GPSG" => self.gps_scrambler.as_ref(),
+            b"DSCR" => self.dynamic_shroud.as_ref(),
+            b"AMOB" => self.angry_mob.as_ref(),
+            b"PPRD" => self.power_plant_rods.as_ref(),
+            b"CLHA" => self.cleanup_hazard.as_ref(),
+            b"PDLS" => self.point_defense.as_ref(),
+            b"PJST" => self.projectile_streams.as_ref(),
+            b"TXEB" => self.transport_exit.as_ref(),
+            b"BRBH" => self.bridge_behavior.as_ref(),
+            b"OXOB" => self.object_xfer.as_ref(),
+            b"INFR" => self.inferno_fire.as_ref(),
+            b"FWAL" => self.firewall.as_ref(),
+            b"NMSD" => self.neutron_slow_death.as_ref(),
+            b"TRAI" => self.turret_aim.as_ref(),
+            b"STLG" => self.stealth_grant.as_ref(),
+            b"WLCH" => self.weapon_leech.as_ref(),
+            b"SCKP" => self.score_keeper.as_ref(),
+            b"GFPT" => self.garrison_firepoint.as_ref(),
+            b"SDEN" => self.stealth_detector.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn field_mut(&mut self, tag: &[u8; 4]) -> Option<&mut Option<LifecycleRecordSnapshot>> {
+        Some(match tag {
+            b"CPRJ" => &mut self.combat_projectile,
+            b"PCOI" => &mut self.partition_continuation,
+            b"GMSH" => &mut self.geometry_shapes,
+            b"BDKD" => &mut self.body_kinds,
+            b"NLFC" => &mut self.native_lifecycle,
+            b"ODIS" => &mut self.original_disabled,
+            b"RDCK" => &mut self.repair_dock,
+            b"OLST" => &mut self.object_order,
+            b"OLYR" => &mut self.object_layers,
+            b"NDIE" => &mut self.native_die,
+            b"SPCD" => &mut self.special_power_cooldowns,
+            b"PGNM" => &mut self.player_general_names,
+            b"BPPL" => &mut self.battle_plans,
+            b"SUBD" => &mut self.subdual,
+            b"HSQD" => &mut self.hotkey_squads,
+            b"BTRY" => &mut self.booby_traps,
+            b"CBPD" => &mut self.carpet_bomb,
+            b"PDRP" => &mut self.production_doors,
+            b"RHBH" => &mut self.rebuild_holes,
+            b"WSFL" => &mut self.weapon_sets,
+            b"SABL" => &mut self.ability_hijack,
+            b"TMAI" => &mut self.ai_teams,
+            b"DCKQ" => &mut self.dock_queues,
+            b"MSRT" => &mut self.module_runtimes,
+            b"DPLS" => &mut self.deliver_payloads,
+            b"OXFR" => &mut self.object_module_xfer,
+            b"ADPS" => &mut self.auto_deposits,
+            b"OCLT" => &mut self.supply_drops,
+            b"JTAI" => &mut self.jet_ai,
+            b"CHNK" => &mut self.chinook_ai,
+            b"HKIN" => &mut self.hacker_income,
+            b"WHCR" => &mut self.warehouse_crippling,
+            b"FSGM" => &mut self.helix_napalm,
+            b"MCRT" => &mut self.money_crates,
+            b"GPSG" => &mut self.gps_scrambler,
+            b"DSCR" => &mut self.dynamic_shroud,
+            b"AMOB" => &mut self.angry_mob,
+            b"PPRD" => &mut self.power_plant_rods,
+            b"CLHA" => &mut self.cleanup_hazard,
+            b"PDLS" => &mut self.point_defense,
+            b"PJST" => &mut self.projectile_streams,
+            b"TXEB" => &mut self.transport_exit,
+            b"BRBH" => &mut self.bridge_behavior,
+            b"OXOB" => &mut self.object_xfer,
+            b"INFR" => &mut self.inferno_fire,
+            b"FWAL" => &mut self.firewall,
+            b"NMSD" => &mut self.neutron_slow_death,
+            b"TRAI" => &mut self.turret_aim,
+            b"STLG" => &mut self.stealth_grant,
+            b"WLCH" => &mut self.weapon_leech,
+            b"SCKP" => &mut self.score_keeper,
+            b"GFPT" => &mut self.garrison_firepoint,
+            b"SDEN" => &mut self.stealth_detector,
+            _ => return None,
+        })
+    }
+
+    fn typed_entries(&self) -> Vec<([u8; 4], Option<&LifecycleRecordSnapshot>)> {
+        vec![
+            (*b"CPRJ", self.combat_projectile.as_ref()),
+            (*b"PCOI", self.partition_continuation.as_ref()),
+            (*b"GMSH", self.geometry_shapes.as_ref()),
+            (*b"BDKD", self.body_kinds.as_ref()),
+            (*b"NLFC", self.native_lifecycle.as_ref()),
+            (*b"ODIS", self.original_disabled.as_ref()),
+            (*b"RDCK", self.repair_dock.as_ref()),
+            (*b"OLST", self.object_order.as_ref()),
+            (*b"OLYR", self.object_layers.as_ref()),
+            (*b"NDIE", self.native_die.as_ref()),
+            (*b"SPCD", self.special_power_cooldowns.as_ref()),
+            (*b"PGNM", self.player_general_names.as_ref()),
+            (*b"BPPL", self.battle_plans.as_ref()),
+            (*b"SUBD", self.subdual.as_ref()),
+            (*b"HSQD", self.hotkey_squads.as_ref()),
+            (*b"BTRY", self.booby_traps.as_ref()),
+            (*b"CBPD", self.carpet_bomb.as_ref()),
+            (*b"PDRP", self.production_doors.as_ref()),
+            (*b"RHBH", self.rebuild_holes.as_ref()),
+            (*b"WSFL", self.weapon_sets.as_ref()),
+            (*b"SABL", self.ability_hijack.as_ref()),
+            (*b"TMAI", self.ai_teams.as_ref()),
+            (*b"DCKQ", self.dock_queues.as_ref()),
+            (*b"MSRT", self.module_runtimes.as_ref()),
+            (*b"DPLS", self.deliver_payloads.as_ref()),
+            (*b"OXFR", self.object_module_xfer.as_ref()),
+            (*b"ADPS", self.auto_deposits.as_ref()),
+            (*b"OCLT", self.supply_drops.as_ref()),
+            (*b"JTAI", self.jet_ai.as_ref()),
+            (*b"CHNK", self.chinook_ai.as_ref()),
+            (*b"HKIN", self.hacker_income.as_ref()),
+            (*b"WHCR", self.warehouse_crippling.as_ref()),
+            (*b"FSGM", self.helix_napalm.as_ref()),
+            (*b"MCRT", self.money_crates.as_ref()),
+            (*b"GPSG", self.gps_scrambler.as_ref()),
+            (*b"DSCR", self.dynamic_shroud.as_ref()),
+            (*b"AMOB", self.angry_mob.as_ref()),
+            (*b"PPRD", self.power_plant_rods.as_ref()),
+            (*b"CLHA", self.cleanup_hazard.as_ref()),
+            (*b"PDLS", self.point_defense.as_ref()),
+            (*b"PJST", self.projectile_streams.as_ref()),
+            (*b"TXEB", self.transport_exit.as_ref()),
+            (*b"BRBH", self.bridge_behavior.as_ref()),
+            (*b"OXOB", self.object_xfer.as_ref()),
+            (*b"INFR", self.inferno_fire.as_ref()),
+            (*b"FWAL", self.firewall.as_ref()),
+            (*b"NMSD", self.neutron_slow_death.as_ref()),
+            (*b"TRAI", self.turret_aim.as_ref()),
+            (*b"STLG", self.stealth_grant.as_ref()),
+            (*b"WLCH", self.weapon_leech.as_ref()),
+            (*b"SCKP", self.score_keeper.as_ref()),
+            (*b"GFPT", self.garrison_firepoint.as_ref()),
+            (*b"SDEN", self.stealth_detector.as_ref()),
+        ]
+    }
+
+    /// Convert the contiguous legacy prefix into typed fields. The returned
+    /// length is the byte prefix to remove from the legacy blob; footer-owned
+    /// bytes (including the AIQF-embedded AITQ record) are untouched.
+    pub(super) fn from_legacy_bytes(bytes: &[u8]) -> SaveLoadResult<(Self, usize)> {
+        let records = LifecycleRecords::parse(bytes)?;
+        let mut typed = Self::default();
+        for tag in TYPED_RECORD_TAGS {
+            if let Some(record) = records.get(tag) {
+                *typed.field_mut(tag).expect("every typed tag has a field") =
+                    Some(LifecycleRecordSnapshot {
+                        body: record.body().to_vec(),
+                    });
+            }
+        }
+        Ok((typed, records.records_end()))
+    }
+
+    /// Reconstruct canonical legacy bytes for focused migration/framing tests.
+    /// Production restore reads the typed fields directly; this is not part of
+    /// the schema-61 wire representation.
+    pub(super) fn to_legacy_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for (tag, field) in [
+            (b"CPRJ", &self.combat_projectile),
+            (b"PCOI", &self.partition_continuation),
+            (b"GMSH", &self.geometry_shapes),
+            (b"BDKD", &self.body_kinds),
+            (b"NLFC", &self.native_lifecycle),
+            (b"ODIS", &self.original_disabled),
+            (b"RDCK", &self.repair_dock),
+            (b"OLST", &self.object_order),
+            (b"OLYR", &self.object_layers),
+            (b"NDIE", &self.native_die),
+            (b"SPCD", &self.special_power_cooldowns),
+            (b"PGNM", &self.player_general_names),
+            (b"BPPL", &self.battle_plans),
+            (b"SUBD", &self.subdual),
+            (b"HSQD", &self.hotkey_squads),
+            (b"BTRY", &self.booby_traps),
+            (b"CBPD", &self.carpet_bomb),
+            (b"PDRP", &self.production_doors),
+            (b"RHBH", &self.rebuild_holes),
+            (b"WSFL", &self.weapon_sets),
+            (b"SABL", &self.ability_hijack),
+            (b"TMAI", &self.ai_teams),
+            (b"DCKQ", &self.dock_queues),
+            (b"MSRT", &self.module_runtimes),
+            (b"DPLS", &self.deliver_payloads),
+            (b"OXFR", &self.object_module_xfer),
+            (b"ADPS", &self.auto_deposits),
+            (b"OCLT", &self.supply_drops),
+            (b"JTAI", &self.jet_ai),
+            (b"CHNK", &self.chinook_ai),
+            (b"HKIN", &self.hacker_income),
+            (b"WHCR", &self.warehouse_crippling),
+            (b"FSGM", &self.helix_napalm),
+            (b"MCRT", &self.money_crates),
+            (b"GPSG", &self.gps_scrambler),
+            (b"DSCR", &self.dynamic_shroud),
+            (b"AMOB", &self.angry_mob),
+            (b"PPRD", &self.power_plant_rods),
+            (b"CLHA", &self.cleanup_hazard),
+            (b"PDLS", &self.point_defense),
+            (b"PJST", &self.projectile_streams),
+            (b"TXEB", &self.transport_exit),
+            (b"BRBH", &self.bridge_behavior),
+            (b"OXOB", &self.object_xfer),
+            (b"INFR", &self.inferno_fire),
+            (b"FWAL", &self.firewall),
+            (b"NMSD", &self.neutron_slow_death),
+            (b"TRAI", &self.turret_aim),
+            (b"STLG", &self.stealth_grant),
+            (b"WLCH", &self.weapon_leech),
+            (b"SCKP", &self.score_keeper),
+            (b"GFPT", &self.garrison_firepoint),
+            (b"SDEN", &self.stealth_detector),
+        ] {
+            if let Some(record) = field {
+                bytes.extend_from_slice(tag);
+                bytes.extend_from_slice(&record.body);
+                if tag == b"OXFR" && u32::from_le_bytes(record.body[..4].try_into().unwrap()) >= 9 {
+                    bytes.extend_from_slice(&record.body[4..8]);
+                    bytes.extend_from_slice(b"OXFE");
+                }
+            }
+        }
+        bytes
+    }
+}
+
+/// Canonical typed-record tags in legacy write order. AITQ is deliberately
+/// absent: on the real wire it is the payload of the AIQF footer, not an
+/// independent prefix record. DZRP is absent because no writer ever emitted it.
+const TYPED_RECORD_TAGS: &[&[u8; 4]] = &[
+    b"CPRJ", b"PCOI", b"GMSH", b"BDKD", b"NLFC", b"ODIS", b"RDCK", b"OLST", b"OLYR", b"NDIE",
+    b"SPCD", b"PGNM", b"BPPL", b"SUBD", b"HSQD", b"BTRY", b"CBPD", b"PDRP", b"RHBH", b"WSFL",
+    b"SABL", b"TMAI", b"DCKQ", b"MSRT", b"DPLS", b"OXFR", b"ADPS", b"OCLT", b"JTAI", b"CHNK",
+    b"HKIN", b"WHCR", b"FSGM", b"MCRT", b"GPSG", b"DSCR", b"AMOB", b"PPRD", b"CLHA", b"PDLS",
+    b"PJST", b"TXEB", b"BRBH", b"OXOB", b"INFR", b"FWAL", b"NMSD", b"TRAI", b"STLG", b"WLCH",
+    b"SCKP", b"GFPT", b"SDEN",
+];
 
 #[derive(Clone, Copy)]
 pub(super) struct LifecycleRecord<'a> {
     tag: [u8; 4],
-    offset: usize,
-    bytes: &'a [u8],
-    footer_len: usize,
+    body: &'a [u8],
+    positional_start: usize,
+    positional_end: usize,
+    has_position: bool,
 }
 
 impl<'a> LifecycleRecord<'a> {
-    pub(super) fn range(self) -> Range<usize> {
-        self.offset..self.offset + self.bytes.len() + self.footer_len
+    fn legacy(tag: [u8; 4], offset: usize, bytes: &'a [u8], footer_len: usize) -> Self {
+        Self {
+            tag,
+            body: &bytes[4..],
+            positional_start: offset,
+            positional_end: offset + bytes.len() + footer_len,
+            has_position: true,
+        }
     }
 
-    /// The bytes following the tag, including the record's version and header.
+    fn typed(tag: [u8; 4], body: &'a [u8]) -> Self {
+        Self {
+            tag,
+            body,
+            positional_start: 0,
+            positional_end: 0,
+            has_position: false,
+        }
+    }
+
+    pub(super) fn range(self) -> Range<usize> {
+        assert!(
+            self.has_position,
+            "typed lifecycle fields do not have legacy byte positions"
+        );
+        self.positional_start..self.positional_end
+    }
+
+    /// The bytes following the legacy tag: version plus the module-owned
+    /// framed payload. Typed fields store exactly these bytes.
     pub(super) fn body(self) -> &'a [u8] {
-        &self.bytes[4..]
+        self.body
     }
 
     pub(super) fn version(self) -> u32 {
-        u32::from_le_bytes(self.bytes[4..8].try_into().unwrap())
+        u32::from_le_bytes(self.body[..4].try_into().unwrap())
     }
 
     /// Payload of a regular length-prefixed record.
     pub(super) fn payload(self) -> &'a [u8] {
-        &self.bytes[12..]
+        &self.body[8..]
     }
 
     pub(super) fn decode<T: DeserializeOwned>(self, version: u32) -> SaveLoadResult<T> {
@@ -51,49 +539,112 @@ impl<'a> LifecycleRecord<'a> {
     }
 }
 
-#[derive(Default)]
-pub(super) struct LifecycleRecords<'a> {
-    by_tag: HashMap<[u8; 4], LifecycleRecord<'a>>,
+pub(super) enum LifecycleRecords<'a> {
+    Legacy {
+        by_tag: HashMap<[u8; 4], LifecycleRecord<'a>>,
+        records_end: usize,
+    },
+    Typed {
+        records: &'a LifecycleRecordSnapshots,
+    },
+}
+
+impl Default for LifecycleRecords<'_> {
+    fn default() -> Self {
+        Self::Legacy {
+            by_tag: HashMap::new(),
+            records_end: 0,
+        }
+    }
 }
 
 impl<'a> LifecycleRecords<'a> {
+    /// Index a legacy positional byte blob. This constructor remains for v60
+    /// migration tests and byte-level editing helpers; schema-61 production
+    /// restore uses [`LifecycleRecords::from_typed`].
     pub(super) fn parse(bytes: &'a [u8]) -> SaveLoadResult<Self> {
-        let (mut start, end) = if bytes.get(..4).is_some_and(is_tagged_record) {
-            // Detached module encoders can start directly with a tagged record.
-            (0, bytes.len())
-        } else {
-            (
-                super::combat_projectile_persist::prefix_len(bytes)?,
-                footer_region_start(bytes)?,
-            )
-        };
+        // v59/v60 removed the untyped structural prefix, so real tails and
+        // detached records both start with a tag. The end-anchored footer peel
+        // is the only reliable way to keep the AIQF-embedded AITQ from looking
+        // like an independent prefix record; when no footer exists this is
+        // simply bytes.len(), preserving detached-record behavior.
+        let (mut start, end) = (
+            super::combat_projectile_persist::prefix_len(bytes)?,
+            footer_region_start(bytes)?,
+        );
         let through_records = bytes.get(start..end).ok_or_else(|| {
             SaveLoadError::Corrupted("lifecycle record boundaries overlap".into())
         })?;
         let mut rest = through_records;
-        let mut records = Self::default();
+        let mut by_tag = HashMap::new();
         while let Some(tag) = rest.get(..4).filter(|tag| is_tagged_record(tag)) {
             let tag: [u8; 4] = tag.try_into().unwrap();
             let (len, footer_len) = record_lengths(tag, rest)?;
             let (record, next) = rest.split_at(len + footer_len);
-            let entry = LifecycleRecord {
-                tag,
-                offset: start,
-                bytes: &record[..len],
-                footer_len,
-            };
-            if records.by_tag.insert(tag, entry).is_some() {
+            let entry = LifecycleRecord::legacy(tag, start, &record[..len], footer_len);
+            if by_tag.insert(tag, entry).is_some() {
                 return Err(corrupted(tag, "duplicate lifecycle record"));
             }
             start += record.len();
             rest = next;
         }
-        Ok(records)
+        Ok(Self::Legacy {
+            by_tag,
+            records_end: start,
+        })
+    }
+
+    /// Index the typed schema-61 fields without materializing positional
+    /// bytes. The capsule bodies are validated here so restore cannot panic
+    /// on a handcrafted truncated field.
+    pub(super) fn from_typed(records: &'a LifecycleRecordSnapshots) -> SaveLoadResult<Self> {
+        for (tag, field) in records.typed_entries() {
+            if let Some(record) = field {
+                validate_typed_body(tag, &record.body)?;
+            }
+        }
+        Ok(Self::Typed { records })
     }
 
     pub(super) fn get(&self, tag: &[u8; 4]) -> Option<LifecycleRecord<'a>> {
-        self.by_tag.get(tag).copied()
+        match self {
+            Self::Legacy { by_tag, .. } => by_tag.get(tag).copied(),
+            Self::Typed { records } => records
+                .get_typed(tag)
+                .map(|record| LifecycleRecord::typed(*tag, &record.body)),
+        }
     }
+
+    fn records_end(&self) -> usize {
+        match self {
+            Self::Legacy { records_end, .. } => *records_end,
+            Self::Typed { .. } => 0,
+        }
+    }
+}
+
+fn validate_typed_body(tag: [u8; 4], body: &[u8]) -> SaveLoadResult<()> {
+    if body.len() < 4 {
+        return Err(corrupted(tag, "truncated version"));
+    }
+    if &tag == b"SPCD" {
+        let mut framed = Vec::with_capacity(body.len() + 4);
+        framed.extend_from_slice(&tag);
+        framed.extend_from_slice(body);
+        let len = super::special_power_cooldown_persist::record_len(&framed)?;
+        if len != framed.len() {
+            return Err(corrupted(tag, "trailing counted-table bytes"));
+        }
+        return Ok(());
+    }
+    let header = body
+        .get(4..8)
+        .ok_or_else(|| corrupted(tag, "truncated length"))?;
+    let payload_len = u32::from_le_bytes(header.try_into().unwrap()) as usize;
+    if payload_len.checked_add(8) != Some(body.len()) {
+        return Err(corrupted(tag, "payload length mismatch"));
+    }
+    Ok(())
 }
 
 fn record_lengths(tag: [u8; 4], rest: &[u8]) -> SaveLoadResult<(usize, usize)> {
@@ -121,7 +672,8 @@ fn record_lengths(tag: [u8; 4], rest: &[u8]) -> SaveLoadResult<(usize, usize)> {
         return Ok((len, 0));
     }
 
-    // The OXFR locator belongs to the record and must be skipped by every reader.
+    // The OXFR locator belongs to the positional record and is not preserved
+    // in typed fields: named serde identity makes it unnecessary.
     let footer = rest[len..]
         .get(..8)
         .ok_or_else(|| corrupted(tag, "truncated locator"))?;
@@ -235,30 +787,26 @@ impl<'a> LifecycleFooters<'a> {
                 .get(pos - 4..pos)
                 .filter(|_| pos - 4 >= end)
                 .map(|tag| tag.try_into().unwrap())
-                .ok_or_else(|| {
-                    SaveLoadError::Corrupted("lifecycle footer truncated tag".into())
-                })?;
+                .ok_or_else(|| SaveLoadError::Corrupted("lifecycle footer truncated tag".into()))?;
             if !is_footer_tag(&tag) {
                 return Err(footer_corrupted(tag, "unknown lifecycle footer"));
             }
             // SINI/PTSC trailers are `u32 len + tag`; the rest carry a version.
-            let trailer = if matches!(&tag, b"SINI" | b"PTSC") { 8 } else { 12 };
+            let trailer = if matches!(&tag, b"SINI" | b"PTSC") {
+                8
+            } else {
+                12
+            };
             let trailer_start = pos
                 .checked_sub(trailer)
                 .filter(|start| *start >= end)
                 .ok_or_else(|| footer_corrupted(tag, "truncated footer trailer"))?;
             let version = if trailer == 12 {
-                u32::from_le_bytes(
-                    bytes[trailer_start..trailer_start + 4]
-                        .try_into()
-                        .unwrap(),
-                )
+                u32::from_le_bytes(bytes[trailer_start..trailer_start + 4].try_into().unwrap())
             } else {
                 0
             };
-            let length = u32::from_le_bytes(
-                bytes[pos - 8..pos - 4].try_into().unwrap(),
-            ) as usize;
+            let length = u32::from_le_bytes(bytes[pos - 8..pos - 4].try_into().unwrap()) as usize;
             let payload_start = trailer_start
                 .checked_sub(length)
                 .filter(|start| *start >= end)
@@ -341,8 +889,8 @@ fn footer_corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadEr
 /// Every layer is optional; the peel walks back-to-front so each tag is
 /// checked exactly where the retired `suffix_start` chain checked it.
 const FOOTER_ORDER: &[&[u8; 4]] = &[
-    b"NMLF", b"AIQF", b"A10F", b"BDRF", b"GOTS", b"APRO", b"CPAT", b"CPAD",
-    b"SLSR", b"PTSC", b"SINI",
+    b"NMLF", b"AIQF", b"A10F", b"BDRF", b"GOTS", b"APRO", b"CPAT", b"CPAD", b"SLSR", b"PTSC",
+    b"SINI",
 ];
 
 /// Locate the footer region start by peeling each canonical tag in reverse
@@ -369,9 +917,7 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
             let footer = pos
                 .checked_sub(8)
                 .ok_or_else(|| corrupted("truncated initial Skirmish admission footer"))?;
-            let size = u32::from_le_bytes(
-                prefix[footer..footer + 4].try_into().unwrap(),
-            ) as usize;
+            let size = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap()) as usize;
             if size > 1024 * 1024 * 2 || size % 2 != 0 {
                 return Err(corrupted("invalid initial Skirmish admission length"));
             }
@@ -385,12 +931,11 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
             if pos < 8 {
                 return Err(corrupted("Players/teams footer truncated"));
             }
-            let size = u32::from_le_bytes(
-                prefix[pos - 8..pos - 4].try_into().unwrap(),
-            ) as usize;
-            pos.checked_sub(size.checked_add(8).ok_or_else(|| {
-                corrupted("Players/teams footer length overflow")
-            })?)
+            let size = u32::from_le_bytes(prefix[pos - 8..pos - 4].try_into().unwrap()) as usize;
+            pos.checked_sub(
+                size.checked_add(8)
+                    .ok_or_else(|| corrupted("Players/teams footer length overflow"))?,
+            )
             .ok_or_else(|| corrupted("Players/teams payload truncated"))
         }
         // 12-byte trailer: `u32 version + u32 len + tag`.
@@ -465,8 +1010,8 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
                 .checked_sub(12)
                 .ok_or_else(|| corrupted("Body rules footer truncated"))?;
             let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let len = u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap())
-                as usize;
+            let len =
+                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
             if version != 1 || len != 9 {
                 return Err(corrupted("invalid Body rules version/length"));
             }
@@ -491,8 +1036,8 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
                     "unsupported A10 capsule version {version}"
                 )));
             }
-            let len = u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap())
-                as usize;
+            let len =
+                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
             if len > 16 * 1024 * 1024 {
                 return Err(corrupted_a10("A10 capsule exceeds size limit"));
             }
@@ -566,4 +1111,48 @@ mod tests {
         bytes[score_offset - 1] = b'!';
         assert!(LifecycleRecords::parse(&bytes).is_err());
     }
+    #[test]
+    fn typed_records_round_trip_and_tail_has_no_independent_prefix_record() {
+        let snapshot = crate::save_load::snapshot::WorldSnapshot::default();
+        assert!(snapshot.lifecycle_records.combat_projectile.is_some());
+        assert!(snapshot.lifecycle_records.object_module_xfer.is_some());
+        assert!(
+            !TYPED_RECORD_TAGS
+                .iter()
+                .any(|tag| snapshot.lifecycle_tail.starts_with(*tag)),
+            "schema-61 tail must start with footer-owned bytes"
+        );
+        let legacy_tail = LifecycleRecords::parse(&snapshot.lifecycle_tail).unwrap();
+        assert!(
+            TYPED_RECORD_TAGS
+                .iter()
+                .all(|tag| legacy_tail.get(tag).is_none()),
+            "embedded footer payload bytes are not independent typed records"
+        );
+
+        let encoded = bincode_legacy::serialize(&snapshot.lifecycle_records).unwrap();
+        let decoded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&encoded).unwrap();
+        assert_eq!(decoded, snapshot.lifecycle_records);
+    }
+
+    #[test]
+    fn malformed_typed_body_rejects_before_restore_mutates_receiver() {
+        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
+        snapshot
+            .lifecycle_records
+            .combat_projectile
+            .as_mut()
+            .expect("default typed combat projectile")
+            .body
+            .truncate(5);
+        let mut receiving = crate::game_logic::GameLogic::new();
+        receiving.frame = 913;
+        let error = crate::save_load::snapshot::SnapshotBuilder::new()
+            .restore_from_snapshot(&snapshot, &mut receiving)
+            .unwrap_err();
+        assert!(error.to_string().contains("CPRJ"), "{error}");
+        assert_eq!(receiving.frame, 913);
+        assert!(receiving.objects.registered_is_empty());
+    }
+
 }

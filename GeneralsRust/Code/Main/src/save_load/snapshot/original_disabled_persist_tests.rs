@@ -225,19 +225,17 @@ fn malformed_complete_roster_leaves_direct_receiver_unchanged() {
     let (source, _) = owner();
     let builder = super::super::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    snapshot.lifecycle_tail = Vec::new();
-    super::super::combat_projectile_persist::append(&mut snapshot.lifecycle_tail, &source).unwrap();
-    super::super::body_kind_persist::append(&mut snapshot.lifecycle_tail, &source).unwrap();
-    super::super::native_lifecycle_persist::append(&mut snapshot.lifecycle_tail, &source).unwrap();
     let payload = bincode_legacy::serialize(&Vec::<Record>::new()).unwrap();
-    snapshot.lifecycle_tail.extend_from_slice(TAG);
+    let mut body = Vec::with_capacity(payload.len() + 8);
+    body.extend_from_slice(&VERSION_WITH_SCRIPT_STATUS.to_le_bytes());
+    body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    body.extend_from_slice(&payload);
     snapshot
-        .lifecycle_tail
-        .extend_from_slice(&VERSION_WITH_SCRIPT_STATUS.to_le_bytes());
-    snapshot
-        .lifecycle_tail
-        .extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    snapshot.lifecycle_tail.extend_from_slice(&payload);
+        .lifecycle_records
+        .original_disabled
+        .as_mut()
+        .unwrap()
+        .body = body;
     let (mut receiver, id) = owner();
     receiver.frame = 99;
     receiver

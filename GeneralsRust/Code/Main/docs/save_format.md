@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 60 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 61 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -29,11 +29,12 @@ Rules:
   `WORLD_SNAPSHOT_DIRECT_XFER_VERSION` when `WorldSnapshot` fields change in a
   way older readers cannot interpret. `validate_direct_world_snapshot_version`
   gates decode.
-- **Module capsules**: inside `WorldSnapshot.lifecycle_tail`, every record is
-  `[tag4][u32 version][u32 len][bincode payload]` (prefix zone) or
-  `[payload][u32 version][u32 len][tag4]` (footer zone). Each capsule's
-  version is owned by its module; readers reject unknown versions before
-  touching the payload.
+- **Module capsules**: schema-61 typed prefix fields store each module's
+  legacy body (`u32 version` plus its framed payload; SPCD keeps counted
+  tables) in `WorldSnapshot.lifecycle_records`. Footer capsules in
+  `WorldSnapshot.lifecycle_tail` remain `[payload][u32 version][u32 len][tag4]`.
+  Each capsule's version is owned by its module; readers reject unknown
+  versions before touching the payload.
 
 ## Determinism contract
 
@@ -82,18 +83,37 @@ bincode must consume the payload exactly.
 ## lifecycle_tail migration
 
 `WorldSnapshot.lifecycle_tail` is the last positional capsule container.
-Two former regions are already promoted to typed `WorldSnapshot` fields:
+Three former regions are already promoted to typed `WorldSnapshot` fields:
 
 - `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
   entity envelopes, contain/producer links, spawn rosters.
 - `WorldSnapshot.camera_continuation: Option<CameraContinuationSnapshot>`
   (v60) — the CAMC hex-framed camera record (`logic` + `native` byte
   payloads owned by their respective continuation codecs).
+- `WorldSnapshot.lifecycle_records: LifecycleRecordSnapshots` (v61) — the 53
+  independently emitted tagged prefix records. Each named optional field owns
+  the module capsule body that followed its v60 tag; the tag itself,
+  positional ordering, duplicate scanning, and the v9 OXFR positional locator
+  are no longer wire state. `AITQ` is not one of these fields because it is
+  the payload of the footer-owned `AIQF` continuation. `DZRP` is not one
+  either: the v60 indexer tolerated that tag, but no writer ever emitted it.
+
+**v61 compatibility boundary:** appending `lifecycle_records` changes the
+positional `WorldSnapshot` body length, so v60 (and older) world bodies are
+not silently reinterpreted. `validate_direct_world_snapshot_version` accepts
+exactly world schema 61 and rejects v60 with `VersionMismatch` before body
+decode. The archive schema remains 6 because `SaveArchive`'s own field set is
+unchanged; archive decode validates the direct world version before using the
+body. For in-memory/tooling values that bypass archive framing, decode
+validation recognizes a `lifecycle_tail` beginning with `CPRJ`, lifts the
+legacy tag index once into `lifecycle_records`, and drains exactly the parsed
+prefix, preserving footer bytes. This is a migration aid, not dual wire
+compatibility: v61 writers never emit tagged prefix records in
+`lifecycle_tail`.
 
 The remaining blob layout, in write order:
 
 ```text
-[prefix records: tag4 + u32 ver + u32 len + bincode payload]   (~50 tags)
 [NMLF?]  (legacy/test only)
 [AIQF wrapping AITQ][A10F][BDRL][GOTS][ACAD][CPAT][CPAD][SLSR]  (footers)
 [PTSC]   (players/team chunks, hex-encoded)
@@ -106,10 +126,11 @@ versionless `u32 len + MAGIC` trailer). They are indexed once by
 EOF applying each owner's validation rules, then walks the region
 back-to-front labeling every frame by tag; every footer reader looks its tag up in that
 index (the `suffix_start` delegation onion is gone — no module re-peels to
-position another). Prefix records are likewise indexed once by
-`LifecycleRecords::parse` (the former positional `legacy_tail` peel chain is
-gone — decoders no longer splice records out to position one another).
+position another). Schema-61 prefix records are indexed once by
+`LifecycleRecords::from_typed` without materializing positional bytes. The
+legacy byte indexer remains only for v60 migration tests and byte-level
+compatibility helpers. Restore still prepares/applies module state in the
+same order as before; only record identity and storage are typed.
 Migration target:
-promote each region to typed serde fields (or tag-keyed record maps) module
-by module where behavior is proven, until `lifecycle_tail` is empty and the
-field is deleted.
+promote each footer region to typed serde fields module by module where
+behavior is proven, until `lifecycle_tail` is empty and the field is deleted.

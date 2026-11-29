@@ -35,12 +35,25 @@ impl Snapshot for WorldSnapshot {
             validate_direct_world_snapshot_version(self.version)?;
             validate_world_path_links(self)?;
             self.pending_combat.validate_launch_transforms().map_err(SaveLoadError::Corrupted)?;
+            // The legacy completion editor is byte-positional. Materialize the
+            // typed records once at this legacy direct-Xfer boundary, run the
+            // same validation/migration, then immediately repartition the
+            // bytes so schema 61 stores only typed records plus footer bytes.
+            let mut lifecycle_bytes = self.lifecycle_records.to_legacy_bytes();
+            lifecycle_bytes.extend_from_slice(&self.lifecycle_tail);
             super::object_module_xfer_persist::upgrade_completion_capsule_for_save(
-                &mut self.lifecycle_tail,
+                &mut lifecycle_bytes,
                 self.version,
                 &self.objects,
                 &self.special_power_strikes,
             )?;
+            let (records, prefix_len) =
+                super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(
+                    &lifecycle_bytes,
+                )?;
+            lifecycle_bytes.drain(..prefix_len);
+            self.lifecycle_records = records;
+            self.lifecycle_tail = lifecycle_bytes;
             if self.version < WORLD_SNAPSHOT_GARRISON_TEAM_VERSION {
                 super::garrison_team_identity_persist::ensure_empty_capsule(
                     &mut self.lifecycle_tail,
@@ -383,6 +396,9 @@ impl Snapshot for WorldSnapshot {
 
         xfer.xfer_marker_label("DynamicDebrisGenerations")?;
         xfer.xfer_u32(&mut self.dynamic_debris_generations)?;
+
+        xfer.xfer_marker_label("LifecycleRecords")?;
+        xfer_serde_blob(xfer, &mut self.lifecycle_records)?;
 
         if self.version >= 36 {
             xfer.xfer_marker_label("GarrisonOriginalTeamInstances")?;

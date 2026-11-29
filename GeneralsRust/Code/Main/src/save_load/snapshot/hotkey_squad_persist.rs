@@ -121,6 +121,14 @@ pub fn read_control_groups(
     read_indexed_control_groups(&LifecycleRecords::parse(bytes)?)
 }
 
+/// Validate/decode the schema-61 typed HSQD field without materializing its
+/// legacy positional byte representation.
+pub fn read_typed_control_groups(
+    records: &super::lifecycle_records::LifecycleRecordSnapshots,
+) -> SaveLoadResult<Option<HashMap<i32, HashMap<u8, Vec<u32>>>>> {
+    read_indexed_control_groups(&LifecycleRecords::from_typed(records)?)
+}
+
 pub(super) fn read_indexed_control_groups(
     records: &LifecycleRecords<'_>,
 ) -> SaveLoadResult<Option<HashMap<i32, HashMap<u8, Vec<u32>>>>> {
@@ -209,6 +217,18 @@ fn find_hsqd_suffix(bytes: &[u8]) -> Option<&[u8]> {
         .ok()
         .flatten()
         .map(|range| &bytes[range.start + 4..range.end])
+}
+
+#[cfg(test)]
+fn typed_control_groups_record_for_test(
+    owned: &ControlGroupSave,
+) -> super::LifecycleRecordSnapshot {
+    let mut legacy = Vec::new();
+    write_control_groups(&mut legacy, owned).unwrap();
+    let (typed, prefix_len) =
+        super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(&legacy).unwrap();
+    assert_eq!(prefix_len, legacy.len());
+    typed.hotkey_squads.unwrap()
 }
 
 fn append_u32(out: &mut Vec<u8>, value: u32) {
@@ -340,37 +360,42 @@ mod tests {
                 let source = GameLogic::new();
                 let builder = super::super::SnapshotBuilder::new();
                 let mut snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-                write_control_groups(
-                    &mut snapshot.lifecycle_tail,
-                    &ControlGroupSave {
-                        players: BTreeMap::from([(
-                            0,
-                            BTreeMap::from([(
-                                2,
-                                player
-                                    .get_hotkey_squad_const(2)
-                                    .unwrap()
-                                    .get_object_ids()
-                                    .clone(),
-                            )]),
+                let groups = ControlGroupSave {
+                    players: BTreeMap::from([(
+                        0,
+                        BTreeMap::from([(
+                            2,
+                            player
+                                .get_hotkey_squad_const(2)
+                                .unwrap()
+                                .get_object_ids()
+                                .clone(),
                         )]),
-                    },
-                )
-                .unwrap();
+                    )]),
+                };
+                // Build the v60 compatibility record once, then keep only its
+                // typed schema-61 body. The snapshot tail must not regain an
+                // independent positional HSQD record.
+                snapshot.lifecycle_records.hotkey_squads =
+                    Some(typed_control_groups_record_for_test(&groups));
                 let encoded = bincode_legacy::serialize(&snapshot).unwrap();
                 let snapshot = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
                 assert!(
-                    find_hsqd_suffix(&snapshot.lifecycle_tail).is_some(),
-                    "HSQD suffix must be appended to lifecycle tail"
+                    snapshot.lifecycle_records.hotkey_squads.is_some(),
+                    "HSQD typed record must survive the snapshot wire"
+                );
+                assert!(
+                    find_hsqd_suffix(&snapshot.lifecycle_tail).is_none(),
+                    "schema-61 tail must not contain an independent HSQD record"
                 );
 
-                let mut dest = GameLogic::new();
-                builder
-                    .restore_from_snapshot(&snapshot, &mut dest)
-                    .expect("restore");
-                let loaded = restore_fixture_player(&snapshot.lifecycle_tail, 0);
-                let squad = loaded.get_hotkey_squad_const(2).expect("squad 2");
-                assert_eq!(squad.get_object_ids(), &vec![42, 43]);
+                let groups = read_typed_control_groups(&snapshot.lifecycle_records)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    groups.get(&0).and_then(|groups| groups.get(&2)).map(Vec::as_slice),
+                    Some(&[42, 43][..])
+                );
             },
         );
     }

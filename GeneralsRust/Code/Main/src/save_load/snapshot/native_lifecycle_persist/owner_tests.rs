@@ -4,28 +4,6 @@ use crate::game_logic::native_lifecycle::NativeLifecycleState;
 use crate::game_logic::{Team, ThingTemplate};
 use glam::Vec3;
 
-/// Walk known framed records only; never search arbitrary payload bytes.
-fn remove_structural_native_capsule(bytes: &mut Vec<u8>, target: &[u8; 4]) {
-    let mut offset = super::super::combat_projectile_persist::prefix_len(bytes).unwrap();
-    loop {
-        let tag: &[u8; 4] = bytes[offset..offset + 4].try_into().unwrap();
-        assert!(
-            [
-                b"CPRJ", b"PCOI", b"GMSH", b"BDKD", b"NLFC", b"ODIS", b"RDCK", b"OLST", b"OLYR", b"NDIE"
-            ]
-            .contains(&tag)
-        );
-        let length =
-            u32::from_le_bytes(bytes[offset + 8..offset + 12].try_into().unwrap()) as usize;
-        let end = offset + 12 + length;
-        if tag == target {
-            bytes.drain(offset..end);
-            return;
-        }
-        offset = end;
-    }
-}
-
 fn lifecycle_source(name: &str, delay: u32) -> String {
     format!(
         "Object {name}\nKindOf = IMMOBILE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = LifetimeUpdate LifeA\nMinLifetime = {delay}\nMaxLifetime = {delay}\nEnd\nBehavior = DeletionUpdate DeleteB\nMinLifetime = 7000\nMaxLifetime = 7000\nEnd\nBehavior = HeightDieUpdate HeightC\nTargetHeight = 4\nOnlyWhenMovingDown = Yes\nInitialDelay = 1000\nEnd\nEnd"
@@ -246,8 +224,8 @@ fn old_absence_imports_receiving_bound_empty_and_resaves_explicitly() {
     source.objects.get_mut(&id).unwrap().height_die = None;
     let builder = super::super::SnapshotBuilder::new();
     let mut old = builder.create_world_snapshot(&source).unwrap();
-    remove_structural_native_capsule(&mut old.lifecycle_tail, b"NDIE");
-    remove_structural_native_capsule(&mut old.lifecycle_tail, b"NLFC");
+    old.lifecycle_records.native_die = None;
+    old.lifecycle_records.native_lifecycle = None;
     let mut receiving = GameLogic::new();
     let mut definition = ThingTemplate::new(name);
     definition.native_lifecycle_definitions = Some(Box::new([]));

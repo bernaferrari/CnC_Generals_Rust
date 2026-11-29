@@ -200,17 +200,21 @@ pub(crate) fn mutate_saved_bridge_bindings_for_test(
     snapshot: &mut super::WorldSnapshot,
     mutate: impl FnOnce(&mut Vec<(i32, Option<usize>, u32)>),
 ) {
-    let records = LifecycleRecords::parse(&snapshot.lifecycle_tail).unwrap();
+    let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
     let record = records.get(BRBH_MAGIC).unwrap();
-    let range = record.range();
     let mut payload: BridgeBehaviorPersistPayload = record.decode(BRBH_VERSION).unwrap();
     mutate(&mut payload.map_bridges);
     let encoded = bincode_legacy::serialize(&payload).unwrap();
-    let mut replacement = BRBH_MAGIC.to_vec();
-    append_u32(&mut replacement, BRBH_VERSION);
-    append_u32(&mut replacement, encoded.len() as u32);
-    replacement.extend(encoded);
-    snapshot.lifecycle_tail.splice(range, replacement);
+    let mut body = Vec::with_capacity(encoded.len() + 8);
+    append_u32(&mut body, BRBH_VERSION);
+    append_u32(&mut body, encoded.len() as u32);
+    body.extend(encoded);
+    snapshot
+        .lifecycle_records
+        .bridge_behavior
+        .as_mut()
+        .unwrap()
+        .body = body;
 }
 
 #[cfg(test)]
@@ -259,7 +263,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::parse(&snapshot.lifecycle_tail)
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
                 .unwrap()
                 .get(BRBH_MAGIC)
                 .is_some(),

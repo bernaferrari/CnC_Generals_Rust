@@ -1432,8 +1432,11 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            find_tmai_suffix(&snapshot.lifecycle_tail).is_some(),
-            "TMAI suffix must capture leftover AIUpdate path residuals"
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
+                .unwrap()
+                .get(TMAI_MAGIC)
+                .is_some(),
+            "TMAI typed record must capture leftover AIUpdate path residuals"
         );
 
         let mut restored = ranger_logic();

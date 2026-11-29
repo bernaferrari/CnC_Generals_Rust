@@ -188,17 +188,23 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
     let snapshot_bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let mut malformed =
         crate::save_load::snapshot::decode_bincode_world_snapshot(&snapshot_bytes).unwrap();
-    let suffix = find_tmai_suffix(&malformed.lifecycle_tail).unwrap();
-    // The checked owner scanner gives the exact record, including opaque-data collisions.
-    let start = suffix.as_ptr() as usize - malformed.lifecycle_tail.as_ptr() as usize - 4;
-    let end = start + 4 + suffix.len();
+    let suffix = LifecycleRecords::from_typed(&malformed.lifecycle_records)
+        .unwrap()
+        .get(TMAI_MAGIC)
+        .unwrap()
+        .body();
     let mut rest = suffix;
     assert_eq!(take_u32(&mut rest).unwrap(), TMAI_VERSION);
     let size = take_u32(&mut rest).unwrap() as usize;
     let mut payload: AiTeamPersistPayloadV19 = bincode_legacy::deserialize(&rest[..size]).unwrap();
     corrupt(payload.orders_mut());
     let owner = encode_tmai_owner(&payload);
-    malformed.lifecycle_tail.splice(start..end, owner);
+    malformed
+        .lifecycle_records
+        .ai_teams
+        .as_mut()
+        .unwrap()
+        .body = owner[TMAI_MAGIC.len()..].to_vec();
     let bytes = bincode_legacy::serialize(&malformed).unwrap();
     let malformed = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut receiving, old_id) = world();

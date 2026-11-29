@@ -452,27 +452,41 @@ fn omitted_object_status_bits_default_inactive() {
 
 #[test]
 fn snapshot_v5_restores_exact_human_and_ai_skirmish_template_bindings() {
-    game_engine::common::ini::ensure_player_templates_loaded();
-    let (laser_index, tank_index) = {
-        let store = game_engine::common::rts::player_template::get_player_template_store();
-        (
-            store
-                .find_template_index("FactionAmericaLaserGeneral")
-                .expect("retail Laser General") as i32,
-            store
-                .find_template_index("FactionChinaTankGeneral")
-                .expect("retail Tank General") as i32,
+    // Use the checked-in unchanged retail blocks. Loading from installed game
+    // assets here made this save-format regression depend on the host machine.
+    const AUTHORED_PLAYER_TEMPLATES: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../GameEngine/Common/tests/fixtures/hq_gleoa_player_templates.ini"
+    ));
+    let mut store = game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
+    store
+        .apply_source(
+            AUTHORED_PLAYER_TEMPLATES,
+            game_engine::common::ini::INILoadType::Overwrite,
         )
-    };
+        .expect("retail PlayerTemplate fixture");
+    let laser_index = store
+        .find_template_index("FactionAmericaLaserGeneral")
+        .expect("retail Laser General") as i32;
+    let tank_index = store
+        .find_template_index("FactionChinaTankGeneral")
+        .expect("retail Tank General") as i32;
 
-    let laser =
-        PlayerTemplateIdentity::from_exact_indexed_name("FactionAmericaLaserGeneral", laser_index)
-            .expect("exact human selection");
-    let tank =
-        PlayerTemplateIdentity::from_exact_indexed_name("FactionChinaTankGeneral", tank_index)
-            .expect("exact AI selection");
+    let laser = PlayerTemplateIdentity::from_exact_indexed_name_in(
+        "FactionAmericaLaserGeneral",
+        laser_index,
+        &store,
+    )
+    .expect("exact human selection");
+    let tank = PlayerTemplateIdentity::from_exact_indexed_name_in(
+        "FactionChinaTankGeneral",
+        tank_index,
+        &store,
+    )
+    .expect("exact AI selection");
 
     let mut source = GameLogic::new();
+    source.player_template_definitions = Some(store.clone());
     source.add_player(Player::new(0, Team::USA, "Human", true));
     source.add_player(Player::new(1, Team::China, "Computer", false));
     assert!(source.bind_player_template_identity(0, laser.clone()));
@@ -495,6 +509,7 @@ fn snapshot_v5_restores_exact_human_and_ai_skirmish_template_bindings() {
     );
 
     let mut restored = GameLogic::new();
+    restored.player_template_definitions = Some(store);
     restored.add_player(Player::new(0, Team::USA, "Human", true));
     restored.add_player(Player::new(1, Team::China, "Computer", false));
     builder

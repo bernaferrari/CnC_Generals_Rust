@@ -335,10 +335,10 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            decode_from_lifecycle_tail(&snapshot.lifecycle_tail)
+            decode(&LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap())
                 .unwrap()
                 .is_some(),
-            "SUBD suffix must be appended to lifecycle tail"
+            "SUBD typed record must be present"
         );
 
         let mut restored = GameLogic::new();

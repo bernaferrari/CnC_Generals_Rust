@@ -170,8 +170,10 @@ pub use gamelogic::system::shroud_manager::{
 };
 pub(crate) use hotkey_squad_persist::apply_control_groups_to_logic;
 pub use hotkey_squad_persist::{
-    ClientSaveState, ControlGroupSave, read_control_groups, write_control_groups,
+    ClientSaveState, ControlGroupSave, read_control_groups, read_typed_control_groups,
+    write_control_groups,
 };
+pub use lifecycle_records::{LifecycleRecordSnapshot, LifecycleRecordSnapshots};
 pub use lifecycle_tail::{
     ContainLink, LifecycleTail, ProducerLink, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
 };

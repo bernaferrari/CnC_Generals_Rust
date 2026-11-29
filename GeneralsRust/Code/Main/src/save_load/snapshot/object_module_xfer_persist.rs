@@ -1942,8 +1942,11 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            find_oxfr_suffix(&snapshot.lifecycle_tail).is_some(),
-            "OXFR suffix must be appended to lifecycle tail"
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
+                .unwrap()
+                .get(OXFR_MAGIC)
+                .is_some(),
+            "OXFR typed record must be present"
         );
 
         let mut loaded = GameLogic::new();
