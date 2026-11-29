@@ -1,10 +1,11 @@
 //! Typed lifecycle record fields plus the legacy tagged-record byte index.
 //!
-//! Schema 61 stores every prefix record as a named serde field. Each field
-//! owns the same module capsule body that followed its legacy tag (`u32`
-//! version plus the module-owned framed payload). Tags, positional ordering,
-//! duplicate scanning, and the OXFR end locator are representation details of
-//! the legacy byte container and are not part of the typed wire value.
+//! Schema 61 stores every prefix record as a named serde field. Schema 68
+//! stores each field as an explicit module version plus typed payload-framing
+//! state instead of the former uniform opaque byte body. Tags, positional
+//! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
+//! locator are representation details of the legacy byte container and are not
+//! part of the typed wire value.
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::de::DeserializeOwned;
@@ -12,13 +13,85 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// One module-owned lifecycle record body. The leading four bytes remain the
-/// module capsule version. Regular records keep their legacy `u32` payload
-/// length after that version; SPCD keeps its counted tables because that is
-/// the owning module's capsule schema.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Module-owned lifecycle record payload storage. Schema 68 removes the
+/// uniform opaque `version + length + payload` byte body: the capsule version
+/// and framing kind are typed serde state, while the payload itself is stored
+/// without its redundant positional length prefix. `LengthPrefixed` is the
+/// regular legacy capsule shape; `CountedTables` is the SPCD owner's counted
+/// table shape. Both remain opaque pending per-module semantic promotion, but
+/// they are validated as the correct per-record representation before restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LifecycleRecordPayload {
+    LengthPrefixed(Vec<u8>),
+    CountedTables(Vec<u8>),
+}
+
+/// One module-owned lifecycle record. The tag and positional ordering remain
+/// named serde identity; the version and payload framing are explicit state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LifecycleRecordSnapshot {
-    pub body: Vec<u8>,
+    pub version: u32,
+    pub payload: LifecycleRecordPayload,
+}
+
+impl LifecycleRecordSnapshot {
+    pub fn length_prefixed(version: u32, payload: Vec<u8>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::LengthPrefixed(payload),
+        }
+    }
+
+    pub fn counted_tables(version: u32, payload: Vec<u8>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::CountedTables(payload),
+        }
+    }
+
+    pub(super) fn payload_bytes(&self) -> &[u8] {
+        match &self.payload {
+            LifecycleRecordPayload::LengthPrefixed(payload)
+            | LifecycleRecordPayload::CountedTables(payload) => payload,
+        }
+    }
+
+    pub(super) fn payload_bytes_mut(&mut self) -> &mut Vec<u8> {
+        match &mut self.payload {
+            LifecycleRecordPayload::LengthPrefixed(payload)
+            | LifecycleRecordPayload::CountedTables(payload) => payload,
+        }
+    }
+
+    pub(super) fn is_counted_tables(&self) -> bool {
+        matches!(self.payload, LifecycleRecordPayload::CountedTables(_))
+    }
+
+    /// Reconstruct the legacy body (`version + length + payload`, or SPCD's
+    /// counted tables) for explicit positional compatibility boundaries.
+    pub(super) fn legacy_body(&self) -> SaveLoadResult<Vec<u8>> {
+        let mut body = Vec::new();
+        body.extend_from_slice(&self.version.to_le_bytes());
+        match &self.payload {
+            LifecycleRecordPayload::LengthPrefixed(payload) => {
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted("lifecycle record payload exceeds legacy u32 framing".into())
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(payload);
+            }
+            LifecycleRecordPayload::CountedTables(payload) => {
+                body.extend_from_slice(payload);
+            }
+        }
+        Ok(body)
+    }
+}
+
+impl Default for LifecycleRecordSnapshot {
+    fn default() -> Self {
+        Self::length_prefixed(0, Vec::new())
+    }
 }
 
 /// Typed lifecycle prefix records in canonical legacy write order. Every
@@ -373,19 +446,27 @@ impl LifecycleRecordSnapshots {
         let mut typed = Self::default();
         for tag in TYPED_RECORD_TAGS {
             if let Some(record) = records.get(tag) {
-                *typed.field_mut(tag).expect("every typed tag has a field") =
-                    Some(LifecycleRecordSnapshot {
-                        body: record.body().to_vec(),
-                    });
+                let snapshot = if **tag == *b"SPCD" {
+                    LifecycleRecordSnapshot::counted_tables(
+                        record.version(),
+                        record.payload().to_vec(),
+                    )
+                } else {
+                    LifecycleRecordSnapshot::length_prefixed(
+                        record.version(),
+                        record.payload().to_vec(),
+                    )
+                };
+                *typed.field_mut(tag).expect("every typed tag has a field") = Some(snapshot);
             }
         }
         Ok((typed, records.records_end()))
     }
 
-    /// Reconstruct canonical legacy bytes for focused migration/framing tests.
-    /// Production restore reads the typed fields directly; this is not part of
-    /// the schema-61 wire representation.
-    pub(super) fn to_legacy_bytes(&self) -> Vec<u8> {
+    /// Reconstruct canonical legacy bytes for focused migration/framing tests
+    /// and the direct-Xfer compatibility mirror. Production restore reads the
+    /// typed fields directly; this is not part of the schema-68 wire representation.
+    pub(super) fn to_legacy_bytes(&self) -> SaveLoadResult<Vec<u8>> {
         let mut bytes = Vec::new();
         for (tag, field) in [
             (b"CPRJ", &self.combat_projectile),
@@ -443,15 +524,19 @@ impl LifecycleRecordSnapshots {
             (b"SDEN", &self.stealth_detector),
         ] {
             if let Some(record) = field {
+                validate_typed_snapshot(*tag, record)?;
                 bytes.extend_from_slice(tag);
-                bytes.extend_from_slice(&record.body);
-                if tag == b"OXFR" && u32::from_le_bytes(record.body[..4].try_into().unwrap()) >= 9 {
-                    bytes.extend_from_slice(&record.body[4..8]);
+                bytes.extend_from_slice(&record.legacy_body()?);
+                if tag == b"OXFR" && record.version >= 9 {
+                    let len = u32::try_from(record.payload_bytes().len()).map_err(|_| {
+                        corrupted(*tag, "payload exceeds legacy u32 framing")
+                    })?;
+                    bytes.extend_from_slice(&len.to_le_bytes());
                     bytes.extend_from_slice(b"OXFE");
                 }
             }
         }
-        bytes
+        Ok(bytes)
     }
 }
 
@@ -470,7 +555,8 @@ const TYPED_RECORD_TAGS: &[&[u8; 4]] = &[
 #[derive(Clone, Copy)]
 pub(super) struct LifecycleRecord<'a> {
     tag: [u8; 4],
-    body: &'a [u8],
+    version: u32,
+    payload: &'a [u8],
     positional_start: usize,
     positional_end: usize,
     has_position: bool,
@@ -478,19 +564,25 @@ pub(super) struct LifecycleRecord<'a> {
 
 impl<'a> LifecycleRecord<'a> {
     fn legacy(tag: [u8; 4], offset: usize, bytes: &'a [u8], footer_len: usize) -> Self {
+        // `bytes` includes the four-byte tag. record_lengths has already
+        // validated the corresponding header before this constructor is used.
+        let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        let payload_offset = if &tag == b"SPCD" { 8 } else { 12 };
         Self {
             tag,
-            body: &bytes[4..],
+            version,
+            payload: &bytes[payload_offset..],
             positional_start: offset,
             positional_end: offset + bytes.len() + footer_len,
             has_position: true,
         }
     }
 
-    fn typed(tag: [u8; 4], body: &'a [u8]) -> Self {
+    fn typed(tag: [u8; 4], snapshot: &'a LifecycleRecordSnapshot) -> Self {
         Self {
             tag,
-            body,
+            version: snapshot.version,
+            payload: snapshot.payload_bytes(),
             positional_start: 0,
             positional_end: 0,
             has_position: false,
@@ -505,19 +597,15 @@ impl<'a> LifecycleRecord<'a> {
         self.positional_start..self.positional_end
     }
 
-    /// The bytes following the legacy tag: version plus the module-owned
-    /// framed payload. Typed fields store exactly these bytes.
-    pub(super) fn body(self) -> &'a [u8] {
-        self.body
-    }
-
     pub(super) fn version(self) -> u32 {
-        u32::from_le_bytes(self.body[..4].try_into().unwrap())
+        self.version
     }
 
-    /// Payload of a regular length-prefixed record.
+    /// Module-owned payload bytes after the typed framing. For regular
+    /// records this is the length-prefixed payload with its redundant legacy
+    /// length removed; for SPCD it is the counted-table byte stream.
     pub(super) fn payload(self) -> &'a [u8] {
-        &self.body[8..]
+        self.payload
     }
 
     pub(super) fn decode<T: DeserializeOwned>(self, version: u32) -> SaveLoadResult<T> {
@@ -600,7 +688,7 @@ impl<'a> LifecycleRecords<'a> {
     pub(super) fn from_typed(records: &'a LifecycleRecordSnapshots) -> SaveLoadResult<Self> {
         for (tag, field) in records.typed_entries() {
             if let Some(record) = field {
-                validate_typed_body(tag, &record.body)?;
+                validate_typed_snapshot(tag, record)?;
             }
         }
         Ok(Self::Typed { records })
@@ -611,7 +699,7 @@ impl<'a> LifecycleRecords<'a> {
             Self::Legacy { by_tag, .. } => by_tag.get(tag).copied(),
             Self::Typed { records } => records
                 .get_typed(tag)
-                .map(|record| LifecycleRecord::typed(*tag, &record.body)),
+                .map(|record| LifecycleRecord::typed(*tag, record)),
         }
     }
 
@@ -623,28 +711,32 @@ impl<'a> LifecycleRecords<'a> {
     }
 }
 
-fn validate_typed_body(tag: [u8; 4], body: &[u8]) -> SaveLoadResult<()> {
-    if body.len() < 4 {
-        return Err(corrupted(tag, "truncated version"));
-    }
-    if &tag == b"SPCD" {
-        let mut framed = Vec::with_capacity(body.len() + 4);
-        framed.extend_from_slice(&tag);
-        framed.extend_from_slice(body);
-        let len = super::special_power_cooldown_persist::record_len(&framed)?;
-        if len != framed.len() {
-            return Err(corrupted(tag, "trailing counted-table bytes"));
+fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> SaveLoadResult<()> {
+    match (&record.payload, &tag == b"SPCD") {
+        (LifecycleRecordPayload::CountedTables(payload), true) => {
+            let mut framed = Vec::with_capacity(payload.len() + 8);
+            framed.extend_from_slice(&tag);
+            framed.extend_from_slice(&record.version.to_le_bytes());
+            framed.extend_from_slice(payload);
+            let len = super::special_power_cooldown_persist::record_len(&framed)?;
+            if len != framed.len() {
+                return Err(corrupted(tag, "trailing counted-table bytes"));
+            }
+            Ok(())
         }
-        return Ok(());
+        (LifecycleRecordPayload::CountedTables(_), false) => {
+            Err(corrupted(tag, "counted-table payload on a length-prefixed record"))
+        }
+        (LifecycleRecordPayload::LengthPrefixed(payload), false) => {
+            if u32::try_from(payload.len()).is_err() {
+                return Err(corrupted(tag, "payload exceeds legacy u32 framing"));
+            }
+            Ok(())
+        }
+        (LifecycleRecordPayload::LengthPrefixed(_), true) => {
+            Err(corrupted(tag, "length-prefixed payload on the counted-table record"))
+        }
     }
-    let header = body
-        .get(4..8)
-        .ok_or_else(|| corrupted(tag, "truncated length"))?;
-    let payload_len = u32::from_le_bytes(header.try_into().unwrap()) as usize;
-    if payload_len.checked_add(8) != Some(body.len()) {
-        return Err(corrupted(tag, "payload length mismatch"));
-    }
-    Ok(())
 }
 
 fn record_lengths(tag: [u8; 4], rest: &[u8]) -> SaveLoadResult<(usize, usize)> {
@@ -1135,6 +1227,25 @@ mod tests {
         assert_eq!(decoded, snapshot.lifecycle_records);
     }
 
+
+    #[test]
+    fn schema68_legacy_lift_removes_redundant_lengths_and_reconstructs_exactly() {
+        let mut bytes = Vec::new();
+        append(&mut bytes, b"CPRJ", 7, b"payload");
+        append(&mut bytes, b"BDKD", 1, b"body-kinds");
+        let (typed, drained) = LifecycleRecordSnapshots::from_legacy_bytes(&bytes).unwrap();
+        assert_eq!(drained, bytes.len());
+        let cprj = typed.combat_projectile.as_ref().unwrap();
+        assert_eq!(cprj.version, 7);
+        assert!(matches!(
+            cprj.payload,
+            LifecycleRecordPayload::LengthPrefixed(_)
+        ));
+        assert_eq!(cprj.payload_bytes(), b"payload");
+        assert_eq!(typed.body_kinds.as_ref().unwrap().payload_bytes(), b"body-kinds");
+        assert_eq!(typed.to_legacy_bytes().unwrap(), bytes);
+    }
+
     #[test]
     fn malformed_typed_body_rejects_before_restore_mutates_receiver() {
         let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
@@ -1143,8 +1254,7 @@ mod tests {
             .combat_projectile
             .as_mut()
             .expect("default typed combat projectile")
-            .body
-            .truncate(5);
+            .payload = LifecycleRecordPayload::CountedTables(Vec::new());
         let mut receiving = crate::game_logic::GameLogic::new();
         receiving.frame = 913;
         let error = crate::save_load::snapshot::SnapshotBuilder::new()

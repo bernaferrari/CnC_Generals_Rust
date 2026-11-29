@@ -40,7 +40,7 @@ impl Snapshot for WorldSnapshot {
             // same validation/migration, then immediately repartition the
             // bytes so schema 65 stores typed records/footers plus remaining
             // footer bytes.
-            let mut lifecycle_bytes = self.lifecycle_records.to_legacy_bytes();
+            let mut lifecycle_bytes = self.lifecycle_records.to_legacy_bytes()?;
             lifecycle_bytes.extend_from_slice(&self.lifecycle_tail);
             super::object_module_xfer_persist::upgrade_completion_capsule_for_save(
                 &mut lifecycle_bytes,

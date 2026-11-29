@@ -205,16 +205,14 @@ pub(crate) fn mutate_saved_bridge_bindings_for_test(
     let mut payload: BridgeBehaviorPersistPayload = record.decode(BRBH_VERSION).unwrap();
     mutate(&mut payload.map_bridges);
     let encoded = bincode_legacy::serialize(&payload).unwrap();
-    let mut body = Vec::with_capacity(encoded.len() + 8);
-    append_u32(&mut body, BRBH_VERSION);
-    append_u32(&mut body, encoded.len() as u32);
-    body.extend(encoded);
-    snapshot
+    *snapshot
         .lifecycle_records
         .bridge_behavior
         .as_mut()
-        .unwrap()
-        .body = body;
+        .unwrap() = super::lifecycle_records::LifecycleRecordSnapshot::length_prefixed(
+        BRBH_VERSION,
+        encoded,
+    );
 }
 
 #[cfg(test)]

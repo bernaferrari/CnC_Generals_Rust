@@ -19,7 +19,7 @@ fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> SaveLoadResult<
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> SaveLoadResult<()> {
     // Version-60 in-memory/tooling values can still carry the legacy tagged
     // prefix in lifecycle_tail. Lift it once into schema-61 typed fields and
-    // retain only footer-owned bytes. Schema-67 footer migrations leave a current
+    // retain only footer-owned bytes. Schema-68 footer migrations leave a current
     // tail empty unless a detached positional compatibility sidecar was inserted.
     if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
         if snapshot.lifecycle_records != Default::default() {
@@ -164,6 +164,38 @@ mod tests {
     use crate::game_logic::combat::PendingCombatSnapshot;
     use crate::save_load::{XferLoad, XferSave};
     use std::io::Cursor;
+
+    #[test]
+    fn detached_legacy_prefix_lifts_once_and_drains_exactly() {
+        let mut snapshot = WorldSnapshot::default();
+        let typed = snapshot.lifecycle_records.clone();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = typed.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+
+        assert_eq!(snapshot.lifecycle_records, typed);
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_prefix_records_are_rejected() {
+        let mut snapshot = WorldSnapshot::default();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&snapshot.lifecycle_tail.clone());
+        snapshot.lifecycle_tail = detached;
+
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn typed_pending_combat_frame_rejects_bad_lengths_and_trailing_payload() {

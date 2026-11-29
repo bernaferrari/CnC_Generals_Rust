@@ -31,11 +31,7 @@ fn replace_receipt(snapshot: &mut WorldSnapshot, record: Option<Record>) {
             removals: Vec::new(),
         })
         .unwrap();
-        let mut body = Vec::with_capacity(payload.len() + 8);
-        body.extend_from_slice(&2u32.to_le_bytes());
-        body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        body.extend_from_slice(&payload);
-        crate::save_load::snapshot::LifecycleRecordSnapshot { body }
+        crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(2, payload)
     });
 }
 #[test]

@@ -19,12 +19,8 @@ fn owner(frames: f32) -> (GameLogic, ObjectId) {
 }
 fn replace_records(snapshot: &mut super::super::WorldSnapshot, records: &[Record]) {
     let payload = bincode_legacy::serialize(records).unwrap();
-    let mut body = Vec::with_capacity(payload.len() + 8);
-    body.extend_from_slice(&VERSION.to_le_bytes());
-    body.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    body.extend_from_slice(&payload);
     snapshot.lifecycle_records.repair_dock = Some(
-        crate::save_load::snapshot::LifecycleRecordSnapshot { body },
+        crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(VERSION, payload),
     );
 }
 

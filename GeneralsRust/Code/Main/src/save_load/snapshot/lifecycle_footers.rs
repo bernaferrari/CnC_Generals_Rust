@@ -4,13 +4,14 @@
 //! 63 adds the A10 flight registry continuation, schema 64 adds the Body
 //! rules continuation, and schema 65 adds the original Garrison Team identity
 //! continuation; schema 66 completes the remaining footer migration. Schema 67
-//! decodes the BDRF capsule body into typed threshold state. Typed values keep
+//! decodes the BDRF capsule body into typed threshold state, and schema 68
+//! types the embedded AITQ record framing. Typed values keep
 //! owner capsule versions and semantic payload state, while footer tags,
 //! trailer lengths, byte positions, and positional escaping cease to be wire
 //! state. The embedded AITQ tag is redundant in typed storage too: `aitq` is
-//! the record body (`u32 AITQ version + u32 payload length + payload`).
+//! the typed AITQ record (`u32 AITQ version + length-prefixed payload`).
 
-use super::lifecycle_records::LifecycleRecordSnapshot;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
@@ -251,9 +252,10 @@ impl LifecycleFooterSnapshots {
         }
         typed.ai_player_queue = Some(AiPlayerQueueFooterSnapshot {
             frame_version: frame.version,
-            aitq: LifecycleRecordSnapshot {
-                body: payload[4..].to_vec(),
-            },
+            aitq: LifecycleRecordSnapshot::length_prefixed(
+                u32::from_le_bytes(payload[4..8].try_into().unwrap()),
+                payload[12..].to_vec(),
+            ),
         });
         validate_ai_player_queue(typed.ai_player_queue.as_ref().expect("just stored"))?;
         lifecycle_tail.drain(frame.start..frame.end);
@@ -497,15 +499,14 @@ pub(super) fn validate_ai_player_queue(
     if ai.frame_version != 1 {
         return Err(SaveLoadError::Corrupted("invalid AIQF footer".into()));
     }
-    if ai.aitq.body.len() < 8 {
+    if ai.aitq.is_counted_tables() {
         return Err(SaveLoadError::Corrupted(
-            "AITQ lifecycle footer: truncated header".into(),
+            "AITQ lifecycle footer: invalid counted-table representation".into(),
         ));
     }
-    let payload_len = u32::from_le_bytes(ai.aitq.body[4..8].try_into().unwrap()) as usize;
-    if payload_len.checked_add(8) != Some(ai.aitq.body.len()) {
+    if u32::try_from(ai.aitq.payload_bytes().len()).is_err() {
         return Err(SaveLoadError::Corrupted(
-            "AITQ lifecycle footer: payload length mismatch".into(),
+            "AITQ lifecycle footer: payload exceeds legacy u32 framing".into(),
         ));
     }
     Ok(())
@@ -634,11 +635,8 @@ mod tests {
         assert!(bytes.is_empty());
         let ai = typed.ai_player_queue.expect("typed AI queue footer");
         assert_eq!(ai.frame_version, 1);
-        assert_eq!(ai.aitq.body.len() + 16, original_len);
-        assert_eq!(
-            u32::from_le_bytes(ai.aitq.body[4..8].try_into().unwrap()) as usize + 8,
-            ai.aitq.body.len()
-        );
+        assert_eq!(ai.aitq.payload_bytes().len() + 24, original_len);
+        assert!(!ai.aitq.payload_bytes().is_empty());
     }
 
     #[test]
@@ -667,8 +665,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .aitq
-            .body
-            .push(0);
+            .payload = LifecycleRecordPayload::CountedTables(Vec::new());
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
 

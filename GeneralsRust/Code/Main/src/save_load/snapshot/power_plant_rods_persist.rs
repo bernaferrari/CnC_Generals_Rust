@@ -250,7 +250,7 @@ mod tests {
         // Positional duplicate records are a legacy-container malformation. Keep
         // that malformed-input coverage at the explicit v60 conversion boundary;
         // schema 61's named field cannot represent a duplicate tag.
-        let legacy = snapshot.lifecycle_records.to_legacy_bytes();
+        let legacy = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
         let legacy_records = LifecycleRecords::parse(&legacy).unwrap();
         let range = legacy_records.get(PPRD_MAGIC).unwrap().range();
         let mut duplicate_legacy = legacy.clone();
@@ -267,16 +267,14 @@ mod tests {
         payload.plants.push(payload.plants[0].clone());
         let encoded = bincode_legacy::serialize(&payload).unwrap();
         let mut duplicate_object = snapshot;
-        let mut body = Vec::with_capacity(encoded.len() + 8);
-        body.extend_from_slice(&PPRD_VERSION.to_le_bytes());
-        body.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
-        body.extend_from_slice(&encoded);
-        duplicate_object
+        *duplicate_object
             .lifecycle_records
             .power_plant_rods
             .as_mut()
-            .unwrap()
-            .body = body;
+            .unwrap() = super::super::lifecycle_records::LifecycleRecordSnapshot::length_prefixed(
+            PPRD_VERSION,
+            encoded,
+        );
 
         let (mut restored, _) = world_with_plant();
         restored.frame = 60;

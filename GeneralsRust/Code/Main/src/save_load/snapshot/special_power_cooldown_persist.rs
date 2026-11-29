@@ -100,8 +100,8 @@ pub(super) fn apply(
     let Some(record) = records.get(SPCD_MAGIC) else {
         return Ok(());
     };
-    let mut rest = record.body();
-    let version = take_u32(&mut rest)?;
+    let mut rest = record.payload();
+    let version = record.version();
     if version == 0 || version > SPCD_VERSION {
         return Err(SaveLoadError::Corrupted(format!(
             "unknown SPCD suffix version {version}"
@@ -469,10 +469,14 @@ fn special_power_from_persist_name(name: &str) -> Option<SpecialPowerType> {
 }
 
 #[cfg(test)]
-fn find_spcd_suffix(bytes: &[u8]) -> SaveLoadResult<Option<&[u8]>> {
+fn find_spcd_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Vec<u8>>> {
     Ok(LifecycleRecords::parse(bytes)?
         .get(SPCD_MAGIC)
-        .map(|record| record.body()))
+        .map(|record| {
+            let mut body = record.version().to_le_bytes().to_vec();
+            body.extend_from_slice(record.payload());
+            body
+        }))
 }
 
 #[cfg(test)]
@@ -670,7 +674,7 @@ mod tests {
         encode_table(&mut bytes, &[]);
         encode_table(&mut bytes, &[]);
         let record = find_spcd_suffix(&bytes).unwrap().unwrap();
-        let mut rest = record;
+        let mut rest = record.as_slice();
         assert_eq!(take_u32(&mut rest).unwrap(), 2);
         assert_eq!(decode_table(&mut rest).unwrap()[0].1[0].1, 17.0);
     }
@@ -700,7 +704,7 @@ mod tests {
         }
 
         let suffix = find_spcd_suffix(&bytes).expect("framing").expect("magic");
-        let mut rest = suffix;
+        let mut rest = suffix.as_slice();
         assert_eq!(take_u32(&mut rest).unwrap(), SPCD_VERSION);
         let players = decode_table(&mut rest).unwrap();
         let objects = decode_table(&mut rest).unwrap();

@@ -557,7 +557,7 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> Sa
     let Some(suffix) = find_aitq_suffix(bytes)? else {
         return Ok(());
     };
-    apply_aitq_body(suffix, game_logic)
+    apply_aitq_body(&suffix, game_logic)
 }
 
 /// Apply the schema-62 typed continuation when present. Legacy byte input is
@@ -579,12 +579,13 @@ pub fn apply_from_snapshot(
             ));
         }
         super::lifecycle_footers::validate_ai_player_queue(typed)?;
-        return apply_aitq_body(&typed.aitq.body, game_logic);
+        let body = typed.aitq.legacy_body()?;
+        return apply_aitq_body(&body, game_logic);
     }
     let Some(suffix) = legacy else {
         return Ok(());
     };
-    apply_aitq_body(suffix, game_logic)
+    apply_aitq_body(&suffix, game_logic)
 }
 
 fn apply_aitq_body(suffix: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
@@ -814,7 +815,7 @@ fn capture(game_logic: &GameLogic) -> AIPlayerQueuePersistPayload {
     }
 }
 
-fn find_aitq_suffix(bytes: &[u8]) -> SaveLoadResult<Option<&[u8]>> {
+fn find_aitq_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Vec<u8>>> {
     let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
     if let Some(footer_frame) = footers.get(FRAME_MAGIC) {
         let payload = footer_frame.payload;
@@ -827,14 +828,19 @@ fn find_aitq_suffix(bytes: &[u8]) -> SaveLoadResult<Option<&[u8]>> {
                 "invalid AI queue frame length".into(),
             ));
         }
-        return Ok(Some(&payload[4..]));
+        return Ok(Some(payload[4..].to_vec()));
     }
     // Detached and historical continuations can also use the ordinary
     // tagged record sequence without an AIQF footer.
     let records = super::lifecycle_records::LifecycleRecords::parse(
         &bytes[..footers.region_start()],
     )?;
-    Ok(records.get(AITQ_MAGIC).map(|record| record.body()))
+    Ok(records.get(AITQ_MAGIC).map(|record| {
+        let mut body = record.version().to_le_bytes().to_vec();
+        body.extend_from_slice(&(record.payload().len() as u32).to_le_bytes());
+        body.extend_from_slice(record.payload());
+        body
+    }))
 }
 
 fn append_u32(out: &mut Vec<u8>, value: u32) {
@@ -1346,7 +1352,7 @@ mod tests {
                 .lifecycle_footers
                 .ai_player_queue
                 .as_ref()
-                .is_some_and(|footer| !footer.aitq.body.is_empty()),
+                .is_some_and(|footer| !footer.aitq.payload_bytes().is_empty()),
             "typed AITQ continuation must be captured when AI queues are live"
         );
         assert!(

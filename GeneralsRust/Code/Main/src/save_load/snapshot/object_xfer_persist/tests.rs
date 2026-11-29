@@ -357,16 +357,14 @@ fn v27_snapshot_recreates_selectability_from_the_receiving_template() {
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let old_payload =
         bincode_legacy::serialize(&(capture(&source), vec![(id.0, true, false)])).unwrap();
-    let mut old_body = Vec::new();
-    append_u32(&mut old_body, OXOB_VERSION_WITHOUT_SELECTABILITY);
-    append_u32(&mut old_body, old_payload.len() as u32);
-    old_body.extend(old_payload);
-    snapshot
+    *snapshot
         .lifecycle_records
         .object_xfer
         .as_mut()
-        .unwrap()
-        .body = old_body;
+        .unwrap() = crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(
+        OXOB_VERSION_WITHOUT_SELECTABILITY,
+        old_payload,
+    );
 
     let mut restored = GameLogic::new();
     admit_clock_owner(&mut restored);
