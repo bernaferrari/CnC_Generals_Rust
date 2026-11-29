@@ -2556,18 +2556,6 @@ impl GameLogic {
         &self.gps_scramblers
     }
 
-    /// Residual honesty: GPS Scrambler activated at least once.
-    pub fn honesty_gps_scrambler_activate_ok(&self) -> bool {
-        self.gps_scramblers.honesty_activate_ok()
-    }
 
-    /// Residual honesty: GPS Scrambler granted stealth at least once.
-    pub fn honesty_gps_scrambler_grant_ok(&self) -> bool {
-        self.gps_scramblers.honesty_grant_ok()
-    }
 
-    /// Combined host path honesty for GPS Scrambler residual.
-    pub fn honesty_gps_scrambler_ok(&self) -> bool {
-        self.gps_scramblers.honesty_host_path_ok()
-    }
 }
