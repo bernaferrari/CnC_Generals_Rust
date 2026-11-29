@@ -401,7 +401,7 @@ fn unit_training_science_veterancy_grant_residual() {
 
     // Unlock Red Guard training → VETERAN on spawn.
     assert!(game_logic.unlock_team_science(Team::China, SCIENCE_RED_GUARD_TRAINING));
-    assert!(game_logic.honesty_unit_training_unlock_ok());
+    assert_eq!(game_logic.unit_training().science_unlocks, 1);
     let vet_id = game_logic
         .create_object(
             "ChinaInfantryRedguard",
@@ -423,7 +423,7 @@ fn unit_training_science_veterancy_grant_residual() {
             u.health.maximum
         );
     }
-    assert!(game_logic.honesty_unit_training_grant_ok());
+    assert_eq!(game_logic.unit_training().grants, 1);
 
     // Battlemaster training → ELITE.
     assert!(game_logic.unlock_team_science(Team::China, SCIENCE_BATTLEMASTER_TRAINING));
@@ -447,10 +447,8 @@ fn unit_training_science_veterancy_grant_residual() {
             u.health.maximum
         );
     }
-    assert!(
-        game_logic.honesty_unit_training_ok(),
-        "combined unit-training honesty"
-    );
+    assert_eq!(game_logic.unit_training().science_unlocks, 2);
+    assert_eq!(game_logic.unit_training().grants, 2);
     assert!(game_logic.unit_training().battlemaster_grants >= 1);
     assert!(game_logic.unit_training().red_guard_grants >= 1);
 }

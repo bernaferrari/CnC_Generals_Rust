@@ -30,18 +30,6 @@ impl GameLogic {
         &self.unit_training
     }
 
-    pub fn honesty_unit_training_unlock_ok(&self) -> bool {
-        self.unit_training.honesty_unlock_ok()
-    }
-
-    pub fn honesty_unit_training_grant_ok(&self) -> bool {
-        self.unit_training.honesty_grant_ok()
-    }
-
-    pub fn honesty_unit_training_ok(&self) -> bool {
-        self.unit_training.honesty_ok()
-    }
-
     /// `Command_DemoTertiarySuicide` (FIRE_WEAPON TERTIARY). The authored
     /// TERTIARY weapon (`TerroristSuicideNotARealWeapon`) carries
     /// `WEAPON_KILLS_SELF`: Weapon.cpp:1296-1306 damages the shooter for
