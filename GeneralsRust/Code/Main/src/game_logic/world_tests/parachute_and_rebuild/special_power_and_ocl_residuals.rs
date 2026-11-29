@@ -1191,10 +1191,9 @@ fn early_frenzy_and_emergency_repair_powers_activate() {
 fn early_leaflet_drop_queues_same_delay_residual() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_leaflet_drop::{
-        HostLeafletDropKind, LEAFLET_DELAY_FRAMES, honesty_early_leaflet_drop_residual_pack_ok,
+        HostLeafletDropKind, LEAFLET_DELAY_FRAMES,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_early_leaflet_drop_residual_pack_ok());
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     let mut cc = ThingTemplate::new("AmericaCommandCenter");

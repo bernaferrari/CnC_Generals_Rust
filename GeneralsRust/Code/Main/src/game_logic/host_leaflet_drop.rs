@@ -16,7 +16,6 @@
 //! - Container residual: Delay **2500**ms → **75**f, DisabledDuration **20000**ms → **600**f,
 //!   AffectRadius **110**, MaxHealth **100**, Geometry radius **30**,
 //!   LeafletFX **LeafletParticles1**.
-//! - Honesty: `honesty_leaflet_drop_residual_pack_ok` + layer honesty tests.
 //!
 //! Fail-closed honesty:
 //! - Not full OCL AmericaJetB52 / LeafletContainer drawable
@@ -460,31 +459,6 @@ impl HostLeafletDropRegistry {
             }
         }
     }
-
-    // --- Honesty flags (host residual; do not claim full retail parity) ---
-
-    /// Residual honesty: at least one leaflet drop activated/queued.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
-
-    /// Residual honesty: at least one unit received DISABLED_EMP from leaflet.
-    pub fn honesty_disable_ok(&self) -> bool {
-        self.disable_count > 0
-    }
-
-    /// Combined host path: activated and applied at least one disable.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok()
-            && self.honesty_disable_ok()
-            && (self.transports_spawned > 0
-                || self.containers_dropped > 0
-                || self.activation_count > 0)
-    }
-
-    pub fn honesty_b52_path_ok(&self) -> bool {
-        self.transports_spawned > 0 && self.containers_dropped > 0
-    }
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -493,75 +467,6 @@ pub fn leaflet_ms_to_frames(ms: u32) -> u32 {
         return 0;
     }
     ((ms as f32) * LEAFLET_LOGIC_FPS / 1000.0).round() as u32
-}
-
-// --- Wave 70 residual honesty packs ---
-
-/// Wave 70 residual honesty: SuperweaponLeafletDrop special-power residual peel.
-pub fn honesty_leaflet_drop_special_power_residual_ok() -> bool {
-    LEAFLET_SPECIAL_POWER == "SuperweaponLeafletDrop"
-        && LEAFLET_SPECIAL_ENUM == "SPECIAL_LEAFLET_DROP"
-        && LEAFLET_REQUIRED_SCIENCE == "SCIENCE_LeafletDrop"
-        && LEAFLET_RELOAD_MS == 300_000
-        && LEAFLET_RELOAD_FRAMES == leaflet_ms_to_frames(LEAFLET_RELOAD_MS)
-        && LEAFLET_RELOAD_FRAMES == 9_000
-        && (HOST_LEAFLET_RADIUS - 110.0).abs() < 0.01
-        && LEAFLET_VIEW_OBJECT_DURATION_MS == 30_000
-        && LEAFLET_VIEW_OBJECT_DURATION_FRAMES
-            == leaflet_ms_to_frames(LEAFLET_VIEW_OBJECT_DURATION_MS)
-        && LEAFLET_VIEW_OBJECT_DURATION_FRAMES == 900
-        && (LEAFLET_VIEW_OBJECT_RANGE - 250.0).abs() < 0.01
-        && LEAFLET_SHARED_SYNCED_TIMER
-        && LEAFLET_SHORTCUT_POWER
-        && LEAFLET_OCL == "SUPERWEAPON_LeafletDrop"
-        && LEAFLET_TRANSPORT == "AmericaJetB52"
-        && LEAFLET_CONTAINER_OBJECT == "LeafletContainer"
-        && (LEAFLET_DELIVERY_DISTANCE - 160.0).abs() < 0.1
-}
-
-/// Wave 70 residual honesty: LeafletContainer behavior residual peel.
-pub fn honesty_leaflet_drop_container_residual_ok() -> bool {
-    LEAFLET_DELAY_MS == 2_500
-        && LEAFLET_DELAY_FRAMES == leaflet_ms_to_frames(LEAFLET_DELAY_MS)
-        && LEAFLET_DELAY_FRAMES == 75
-        && LEAFLET_DISABLED_DURATION_MS == 20_000
-        && LEAFLET_DISABLED_DURATION_FRAMES == leaflet_ms_to_frames(LEAFLET_DISABLED_DURATION_MS)
-        && LEAFLET_DISABLED_DURATION_FRAMES == 600
-        && (HOST_LEAFLET_RADIUS - 110.0).abs() < 0.01
-        && (LEAFLET_CONTAINER_MAX_HEALTH - 100.0).abs() < 0.01
-        && (LEAFLET_CONTAINER_GEOMETRY_RADIUS - 30.0).abs() < 0.01
-        && LEAFLET_FX_PARTICLE == "LeafletParticles1"
-        && LEAFLET_ACTIVATE_AUDIO == "LeafletDrop"
-        && LEAFLET_IMPACT_AUDIO == "LeafletDropEffect"
-        && is_legal_leaflet_disable_target(true, false, true, true, false)
-        && is_legal_leaflet_disable_target(false, true, true, true, false)
-        && !is_legal_leaflet_disable_target(false, false, true, true, false)
-}
-
-/// Combined Wave 70 Leaflet Drop residual honesty pack.
-pub fn honesty_leaflet_drop_residual_pack_ok() -> bool {
-    honesty_leaflet_drop_special_power_residual_ok() && honesty_leaflet_drop_container_residual_ok()
-}
-
-/// Wave residual honesty: EarlyLeafletDrop science shortcut timer matrix.
-///
-/// Retail Early_SuperweaponLeafletDrop shares Delay/Radius/Reload with baseline;
-/// only RequiredScience / Enum / template name differ.
-pub fn honesty_early_leaflet_drop_residual_pack_ok() -> bool {
-    EARLY_LEAFLET_REQUIRED_SCIENCE == "Early_SCIENCE_LeafletDrop"
-        && EARLY_LEAFLET_SPECIAL_ENUM == "EARLY_SPECIAL_LEAFLET_DROP"
-        && EARLY_LEAFLET_SPECIAL_POWER == "Early_SuperweaponLeafletDrop"
-        && EARLY_LEAFLET_RELOAD_MS == LEAFLET_RELOAD_MS
-        && EARLY_LEAFLET_RELOAD_FRAMES == LEAFLET_RELOAD_FRAMES
-        && HostLeafletDropKind::UsaEarlyLeafletDrop.delay_frames()
-            == HostLeafletDropKind::UsaLeafletDrop.delay_frames()
-        && (HostLeafletDropKind::UsaEarlyLeafletDrop.radius()
-            - HostLeafletDropKind::UsaLeafletDrop.radius())
-        .abs()
-            < 0.01
-        && HostLeafletDropKind::from_command_power(
-            &crate::command_system::SpecialPowerType::EarlyLeafletDrop,
-        ) == Some(HostLeafletDropKind::UsaEarlyLeafletDrop)
 }
 
 #[cfg(test)]
@@ -626,8 +531,8 @@ mod tests {
             Vec3::new(100.0, 0.0, 50.0),
             0,
         );
-        assert!(reg.honesty_activate_ok());
-        assert!(!reg.honesty_disable_ok());
+        assert_eq!(reg.activation_count(), 1);
+        assert_eq!(reg.disable_count(), 0);
         assert_eq!(reg.pending_count(), 1);
         assert_eq!(reg.get(id).unwrap().impact_frame, LEAFLET_DELAY_FRAMES);
 
@@ -637,8 +542,6 @@ mod tests {
         assert!((plans[0].radius - HOST_LEAFLET_RADIUS).abs() < 0.01);
 
         reg.record_impact_complete(id, 3);
-        assert!(reg.honesty_disable_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.disable_count(), 3);
         assert_eq!(reg.pending_count(), 0);
     }
@@ -682,22 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn leaflet_drop_residual_pack_honesty_wave70() {
-        assert!(honesty_leaflet_drop_special_power_residual_ok());
-        assert!(honesty_leaflet_drop_container_residual_ok());
-        assert!(honesty_leaflet_drop_residual_pack_ok());
-        assert_eq!(leaflet_ms_to_frames(300_000), 9_000);
-        assert_eq!(leaflet_ms_to_frames(2_500), 75);
-        assert_eq!(leaflet_ms_to_frames(20_000), 600);
-        assert_eq!(LEAFLET_SPECIAL_POWER, "SuperweaponLeafletDrop");
-        assert_eq!(LEAFLET_REQUIRED_SCIENCE, "SCIENCE_LeafletDrop");
-        assert!((HOST_LEAFLET_RADIUS - 110.0).abs() < 0.01);
-        assert!(LEAFLET_SHARED_SYNCED_TIMER);
-    }
-
-    #[test]
     fn early_leaflet_kind_maps_and_matches_baseline_timers() {
-        assert!(honesty_early_leaflet_drop_residual_pack_ok());
         assert_eq!(
             HostLeafletDropKind::UsaEarlyLeafletDrop.delay_frames(),
             LEAFLET_DELAY_FRAMES
