@@ -1844,6 +1844,14 @@ impl AssetManager {
             .overlay_object_create_overrides(name, reskin_from, properties);
     }
 
+    #[cfg(test)]
+    pub(crate) fn admit_test_object_definition(
+        &mut self,
+        definition: crate::assets::ObjectDefinition,
+    ) {
+        self.ww3d_manager.admit_test_object_definition(definition);
+    }
+
     /// Get all texture filenames from WW3D Asset Manager for preloading
     pub fn get_all_texture_filenames(&self) -> Vec<String> {
         self.ww3d_manager.get_all_texture_filenames()
