@@ -225,10 +225,6 @@ impl GameLogic {
         self.technical_cannon_shells_spawned > 0
     }
 
-    pub fn honesty_dragon_flame_projectile_ok(&self) -> bool {
-        self.dragon_flame_missiles_spawned > 0
-    }
-
     pub fn humvee_tow_residual_fires(&self) -> u32 {
         self.humvee_tow_residual_fires
     }
