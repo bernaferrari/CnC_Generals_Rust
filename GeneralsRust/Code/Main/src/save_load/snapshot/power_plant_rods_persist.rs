@@ -15,17 +15,26 @@
 //! `begin_power_plant_rods_extend` or `enable_overcharge`.
 
 use super::ObjectSnapshot;
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 const PPRD_MAGIC: &[u8; 4] = b"PPRD";
 const PPRD_VERSION: u32 = 1;
 
+/// Schema-73 typed PowerPlant rod row. Positional bincode framing and byte
+/// order are not typed state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerPlantRodsRecordSnapshot {
+    pub object_id: ObjectId,
+    pub rods_extended: bool,
+    pub done_frame: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(super) struct PowerPlantRodsPersistPayload {
+struct PowerPlantRodsPersistPayload {
     plants: Vec<PowerPlantRodsPersist>,
 }
 
@@ -37,11 +46,11 @@ struct PowerPlantRodsPersist {
 }
 
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let payload = capture(game_logic);
-    if payload.plants.is_empty() {
+    let plants = capture(game_logic);
+    if plants.is_empty() {
         return;
     }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
+    let Ok(encoded) = encode_typed_payload(&plants) else {
         return;
     };
     bytes.extend_from_slice(PPRD_MAGIC);
@@ -53,46 +62,112 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
 pub(super) fn prepare(
     records: &LifecycleRecords<'_>,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
-) -> SaveLoadResult<PowerPlantRodsPersistPayload> {
+) -> SaveLoadResult<Vec<PowerPlantRodsRecordSnapshot>> {
     let Some(record) = records.get(PPRD_MAGIC) else {
-        return Ok(PowerPlantRodsPersistPayload::default());
+        return Ok(Vec::new());
     };
-    let payload: PowerPlantRodsPersistPayload = record.decode(PPRD_VERSION)?;
-    let mut seen = HashSet::with_capacity(payload.plants.len());
-    if payload.plants.iter().any(|plant| {
-        let id = ObjectId(plant.object_id);
+    if record.version() != PPRD_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown PPRD suffix version {}",
+            record.version()
+        )));
+    }
+    let plants = match record.typed_payload() {
+        Some(LifecycleRecordPayload::PowerPlantRods(rows)) => rows.clone(),
+        Some(_) => {
+            return Err(corrupted("invalid typed power-plant-rods representation"));
+        }
+        None => decode_legacy_payload(record.payload())?,
+    };
+    let mut seen = HashSet::with_capacity(plants.len());
+    if plants.iter().any(|plant| {
+        let id = plant.object_id;
         !objects.contains_key(&id) || !seen.insert(id)
     }) {
         return Err(SaveLoadError::Corrupted(
             "PPRD contains an unknown or duplicate object".into(),
         ));
     }
-    Ok(payload)
+    Ok(plants)
 }
 
-fn capture(game_logic: &GameLogic) -> PowerPlantRodsPersistPayload {
+fn capture(game_logic: &GameLogic) -> Vec<PowerPlantRodsRecordSnapshot> {
     let mut plants = Vec::new();
     for (id, object) in game_logic.host_objects().registered() {
         if !object.power_plant_rods_extended && object.power_plant_rods_done_frame == 0 {
             continue;
         }
-        plants.push(PowerPlantRodsPersist {
-            object_id: id.0,
+        plants.push(PowerPlantRodsRecordSnapshot {
+            object_id: *id,
             rods_extended: object.power_plant_rods_extended,
             done_frame: object.power_plant_rods_done_frame,
         });
     }
-    plants.sort_unstable_by_key(|entry| entry.object_id);
-    PowerPlantRodsPersistPayload { plants }
+    plants.sort_unstable_by_key(|entry| entry.object_id.0);
+    plants
 }
 
-pub(super) fn apply(payload: PowerPlantRodsPersistPayload, game_logic: &mut GameLogic) {
+/// Re-encode typed rows in the exact legacy bincode body used by the
+/// positional migration boundary and the direct-Xfer mirror.
+pub(super) fn encode_typed_payload(
+    plants: &[PowerPlantRodsRecordSnapshot],
+) -> SaveLoadResult<Vec<u8>> {
+    let legacy = PowerPlantRodsPersistPayload {
+        plants: plants
+            .iter()
+            .map(|plant| PowerPlantRodsPersist {
+                object_id: plant.object_id.0,
+                rods_extended: plant.rods_extended,
+                done_frame: plant.done_frame,
+            })
+            .collect(),
+    };
+    bincode_legacy::serialize(&legacy).map_err(corrupted)
+}
+
+/// Decode exact legacy bytes; trailing bytes cannot belong to the one counted
+/// plant vector.
+pub(super) fn decode_legacy_payload(
+    payload: &[u8],
+) -> SaveLoadResult<Vec<PowerPlantRodsRecordSnapshot>> {
+    let (decoded, used): (PowerPlantRodsPersistPayload, usize) =
+        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
+    if used != payload.len() {
+        return Err(corrupted("trailing payload or duplicate frame"));
+    }
+    Ok(decoded
+        .plants
+        .into_iter()
+        .map(|plant| PowerPlantRodsRecordSnapshot {
+            object_id: ObjectId(plant.object_id),
+            rods_extended: plant.rods_extended,
+            done_frame: plant.done_frame,
+        })
+        .collect())
+}
+
+/// Validate object-independent typed shape before any receiving world is
+/// mutated. Snapshot object existence remains the stricter `prepare` check.
+pub(super) fn validate_typed_payload(
+    plants: &[PowerPlantRodsRecordSnapshot],
+) -> SaveLoadResult<()> {
+    let mut seen = HashSet::with_capacity(plants.len());
+    if plants
+        .iter()
+        .any(|plant| plant.object_id.0 == 0 || !seen.insert(plant.object_id))
+    {
+        return Err(corrupted("PPRD invalid or duplicate power-plant Object"));
+    }
+    Ok(())
+}
+
+pub(super) fn apply(plants: Vec<PowerPlantRodsRecordSnapshot>, game_logic: &mut GameLogic) {
     for object in game_logic.host_objects_mut().registered_values_mut() {
         object.power_plant_rods_extended = false;
         object.power_plant_rods_done_frame = 0;
     }
-    for entry in payload.plants {
-        let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
+    for entry in plants {
+        let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
         // C++ loadPostProcess does not re-run extendRods. Live overcharge
@@ -100,6 +175,10 @@ pub(super) fn apply(payload: PowerPlantRodsPersistPayload, game_logic: &mut Game
         object.power_plant_rods_extended = entry.rods_extended;
         object.power_plant_rods_done_frame = entry.done_frame;
     }
+}
+
+fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
+    SaveLoadError::Corrupted(format!("power-plant-rods continuation: {error}"))
 }
 
 fn append_u32(out: &mut Vec<u8>, value: u32) {
@@ -263,18 +342,15 @@ mod tests {
         );
 
         let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        let mut payload = prepare(&records, &snapshot.objects).unwrap();
-        payload.plants.push(payload.plants[0].clone());
-        let encoded = bincode_legacy::serialize(&payload).unwrap();
+        let mut rows = prepare(&records, &snapshot.objects).unwrap();
+        rows.push(rows[0]);
         let mut duplicate_object = snapshot;
-        *duplicate_object
+        duplicate_object
             .lifecycle_records
             .power_plant_rods
             .as_mut()
-            .unwrap() = super::super::lifecycle_records::LifecycleRecordSnapshot::length_prefixed(
-            PPRD_VERSION,
-            encoded,
-        );
+            .unwrap()
+            .payload = LifecycleRecordPayload::PowerPlantRods(rows);
 
         let (mut restored, _) = world_with_plant();
         restored.frame = 60;
@@ -296,6 +372,107 @@ mod tests {
     }
 
     #[test]
+    fn typed_power_plant_rods_payload_round_trips_exact_legacy_bits() {
+        let rows = vec![PowerPlantRodsRecordSnapshot {
+            object_id: ObjectId(7),
+            rods_extended: true,
+            done_frame: 120,
+        }];
+        let mut expected = 1u64.to_le_bytes().to_vec();
+        expected.extend_from_slice(&7u32.to_le_bytes());
+        expected.push(1);
+        expected.extend_from_slice(&120u32.to_le_bytes());
+        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
+        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
+        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
+        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::power_plant_rods(
+            PPRD_VERSION,
+            rows,
+        );
+        let mut legacy_body = PPRD_VERSION.to_le_bytes().to_vec();
+        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
+        legacy_body.extend_from_slice(&expected);
+        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
+    }
+
+    #[test]
+    fn legacy_power_plant_rods_payload_rejects_trailing_bytes() {
+        let valid = encode_typed_payload(&[PowerPlantRodsRecordSnapshot {
+            object_id: ObjectId(1),
+            rods_extended: false,
+            done_frame: 4,
+        }])
+        .unwrap();
+        let mut trailing = valid;
+        trailing.push(0);
+        assert!(decode_legacy_payload(&trailing).is_err());
+    }
+
+    #[test]
+    fn malformed_typed_power_plant_rods_rejects_before_receiver_mutation() {
+        let (mut source, plant) = world_with_plant();
+        assert!(source.begin_power_plant_rods_extend(plant));
+        let builder = super::super::SnapshotBuilder::new();
+        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        let record = snapshot
+            .lifecycle_records
+            .power_plant_rods
+            .as_mut()
+            .unwrap();
+        let LifecycleRecordPayload::PowerPlantRods(rows) = &mut record.payload else {
+            panic!("schema-73 PPRD payload must be typed rows");
+        };
+        rows[0].object_id = ObjectId(0);
+        let (mut receiving, receiving_plant) = world_with_plant();
+        receiving.frame = 60;
+        assert!(receiving.begin_power_plant_rods_extend(receiving_plant));
+        let error = builder
+            .restore_from_snapshot(&snapshot, &mut receiving)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("invalid or duplicate power-plant Object"),
+            "{error}"
+        );
+        assert_eq!(receiving.frame, 60);
+        assert_eq!(
+            receiving
+                .host_object(receiving_plant)
+                .unwrap()
+                .power_plant_rods_done_frame,
+            90
+        );
+    }
+
+    #[test]
+    fn power_plant_rods_payload_on_wrong_record_is_rejected() {
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot
+            .lifecycle_records
+            .combat_projectile
+            .as_mut()
+            .unwrap()
+            .payload = LifecycleRecordPayload::PowerPlantRods(vec![
+            PowerPlantRodsRecordSnapshot {
+                object_id: ObjectId(7),
+                rods_extended: true,
+                done_frame: 120,
+            },
+        ]);
+        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+            Ok(_) => panic!("semantic PPRD payload on CPRJ must be rejected"),
+            Err(error) => error,
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("semantic payload on the wrong record"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn absent_suffix_clears_stale_rods() {
         let mut logic = GameLogic::new();
         logic.templates.insert(
@@ -311,7 +488,7 @@ mod tests {
             object.power_plant_rods_extended = true;
             object.power_plant_rods_done_frame = 44;
         }
-        apply(PowerPlantRodsPersistPayload::default(), &mut logic);
+        apply(Vec::new(), &mut logic);
         let object = logic.host_object(plant).expect("plant");
         assert!(!object.power_plant_rods_extended);
         assert_eq!(object.power_plant_rods_done_frame, 0);

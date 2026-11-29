@@ -6,7 +6,8 @@
 //! semantic payload promotion with BDKD Body-kind rows; schema 70 adds
 //! OLYR Object-layer, GMSH geometry and RDCK repair-cache rows; schema 71 adds
 //! TXEB transport-exit and WLCH weapon-leech rows; schema 72 adds WHCR
-//! warehouse-crippling and CLHA cleanup-hazard rows. Tags, positional
+//! warehouse-crippling and CLHA cleanup-hazard rows; schema 73 adds PPRD
+//! power-plant rod rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -15,6 +16,7 @@ use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
+use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
 use super::transport_exit_persist::TransportExitRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
@@ -40,7 +42,8 @@ use std::ops::Range;
 /// repair continuation cache rows. Schema-71 `TransportExits` decodes
 /// transport exit-busy rows, and `WeaponLeeches` decodes weapon range-latch rows.
 /// Schema-72 `WarehouseCrippling` decodes warehouse heal-clock rows, and
-/// `CleanupHazards` decodes cleanup-area order rows.
+/// `CleanupHazards` decodes cleanup-area order rows. Schema-73
+/// `PowerPlantRods` decodes power-plant rod rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -70,6 +73,9 @@ pub enum LifecycleRecordPayload {
     /// Schema-72 typed CleanupHazard area-order rows. Positional bincode framing
     /// is not state; location/move-range values retain exact IEEE bits.
     CleanupHazards(Vec<CleanupHazardRecordSnapshot>),
+    /// Schema-73 typed PowerPlant rod rows. Positional bincode framing and
+    /// byte order are not state.
+    PowerPlantRods(Vec<PowerPlantRodsRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -161,6 +167,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn power_plant_rods(version: u32, payload: Vec<PowerPlantRodsRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::PowerPlantRods(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -175,7 +188,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::TransportExits(_)
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
-            | LifecycleRecordPayload::CleanupHazards(_) => None,
+            | LifecycleRecordPayload::CleanupHazards(_)
+            | LifecycleRecordPayload::PowerPlantRods(_) => None,
         }
     }
 
@@ -191,7 +205,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::TransportExits(_)
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
-            | LifecycleRecordPayload::CleanupHazards(_) => None,
+            | LifecycleRecordPayload::CleanupHazards(_)
+            | LifecycleRecordPayload::PowerPlantRods(_) => None,
         }
     }
 
@@ -299,6 +314,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::CleanupHazards(records) => {
                 let payload = super::cleanup_hazard_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::PowerPlantRods(records) => {
+                let payload = super::power_plant_rods_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -722,6 +747,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::cleanup_hazard_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"PPRD" {
+                    LifecycleRecordSnapshot::power_plant_rods(
+                        record.version(),
+                        super::power_plant_rods_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -1021,6 +1051,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
             | LifecycleRecordPayload::CleanupHazards(_)
+            | LifecycleRecordPayload::PowerPlantRods(_)
     )
 }
 
@@ -1133,6 +1164,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::cleanup_hazard_persist::validate_typed_payload,
         );
     }
+    if &tag == b"PPRD" {
+        return validate_promoted(
+            tag,
+            record,
+            "power-plant-rods",
+            |payload| match payload {
+                LifecycleRecordPayload::PowerPlantRods(records) => Some(records),
+                _ => None,
+            },
+            super::power_plant_rods_persist::validate_typed_payload,
+        );
+    }
     if is_semantic_payload(&record.payload) {
         return Err(corrupted(tag, "semantic payload on the wrong record"));
     }
@@ -1171,7 +1214,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::TransportExits(_)
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
-            | LifecycleRecordPayload::CleanupHazards(_),
+            | LifecycleRecordPayload::CleanupHazards(_)
+            | LifecycleRecordPayload::PowerPlantRods(_),
             _,
         ) => {
             unreachable!("handled above")
