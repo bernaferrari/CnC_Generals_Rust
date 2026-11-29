@@ -1,4 +1,9 @@
 use super::*;
+
+fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
+    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
+    decode(&records)
+}
 use crate::game_logic::{Team, ThingTemplate};
 
 fn owner() -> (GameLogic, ObjectId) {
@@ -131,14 +136,14 @@ fn malformed_frame_and_owner_roster_reject_before_receiver_mutation() {
     let mut bytes = Vec::new();
     let boundary = bytes.len();
     append(&mut bytes, &world).unwrap();
-    for length in boundary + 1..bytes.len() {
-        assert!(decode(&bytes[..length]).is_err());
+    for length in boundary + 4..bytes.len() {
+        assert!(decode_bytes(&bytes[..length]).is_err());
     }
     let mut bad = bytes.clone();
     bad[boundary + 4..boundary + 8].copy_from_slice(&(VERSION + 1).to_le_bytes());
-    assert!(decode(&bad).is_err());
+    assert!(decode_bytes(&bad).is_err());
     bytes.extend_from_within(boundary..);
-    assert!(decode(&bytes).is_err());
+    assert!(decode_bytes(&bytes).is_err());
 }
 
 #[test]

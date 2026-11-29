@@ -1,10 +1,10 @@
 //! Exact native partition history. PCOI is a native extension, not original wire parity.
+use super::lifecycle_records::LifecycleRecords;
 use super::ObjectSnapshot;
 use crate::game_logic::partition_manager::PartitionContinuation;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 const TAG: &[u8; 4] = b"PCOI";
 const VERSION: u32 = 3;
@@ -30,9 +30,8 @@ struct NativeV2 {
         bool,
     )>,
 }
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub state: Option<PartitionContinuation>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
     let state = world.capture_partition_continuation().map_err(corrupted)?;
@@ -47,35 +46,18 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     bytes.extend_from_slice(&payload);
     Ok(())
 }
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.is_empty() && suffix.len() < 4 && TAG.starts_with(suffix) {
-        return Err(corrupted("truncated tag"));
-    }
-    if !suffix.starts_with(TAG) {
-        return Ok(Decoded {
-            state: None,
-            legacy_tail: Cow::Borrowed(bytes),
-        });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
+pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records.get(TAG) else {
+        return Ok(Decoded { state: None });
+    };
+    let version = record.version();
     if version != 1 && version != 2 && version != VERSION {
         return Err(corrupted("unknown version"));
     }
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
-    if length > MAX_PAYLOAD_BYTES {
+    let payload = record.payload();
+    if payload.len() > MAX_PAYLOAD_BYTES {
         return Err(corrupted("payload exceeds save size limit"));
     }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated payload"))?;
     let (state, used): (PartitionContinuation, usize) = if version == 1 {
         let (legacy, used): (NativeV1, usize) = bincode::serde::decode_from_slice(
             payload,
@@ -109,15 +91,10 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
         )
         .map_err(corrupted)?
     };
-    if used != payload.len() || suffix[end..].starts_with(TAG) {
+    if used != payload.len() {
         return Err(corrupted("trailing payload or duplicate frame"));
     }
-    let mut legacy = bytes[..boundary].to_vec();
-    legacy.extend_from_slice(&suffix[end..]);
-    Ok(Decoded {
-        state: Some(state),
-        legacy_tail: Cow::Owned(legacy),
-    })
+    Ok(Decoded { state: Some(state) })
 }
 pub(super) fn validate(
     state: Option<&PartitionContinuation>,

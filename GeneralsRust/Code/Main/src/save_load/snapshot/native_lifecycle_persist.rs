@@ -1,12 +1,12 @@
 //! Native authored module identity and continuation, at a structural tail boundary.
 //! None is legacy/unbound; Some(empty) is an explicitly empty native roster.
+use super::lifecycle_records::LifecycleRecords;
 use super::ObjectSnapshot;
 use crate::game_logic::native_lifecycle::{EmpUpdateState, NativeLifecycleRuntime, NativeLifecycleState};
 use crate::game_logic::native_lifecycle_definition::{NativeLifecycleDefinition, NativeLifecycleKind};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const TAG: &[u8; 4] = b"NLFC";
@@ -35,11 +35,10 @@ struct Payload {
     hulk_max_lifetime_override: i32,
     records: Vec<Record>,
 }
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub records: Option<Vec<Record>>,
     pub hulk_max_lifetime_override: Option<i32>,
     pub predates_emp: bool,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
@@ -66,35 +65,20 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     Ok(())
 }
 
-/// BDKD and CPRJ have already been removed. Never scan arbitrary payload bytes.
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.is_empty() && suffix.len() < TAG.len() && TAG.starts_with(suffix) {
-        return Err(corrupted("truncated tag"));
-    }
-    if !suffix.starts_with(TAG) {
+/// The tagged-record index owns framing. Never scan arbitrary payload bytes.
+pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records.get(TAG) else {
         return Ok(Decoded {
             records: None,
             hulk_max_lifetime_override: None,
             predates_emp: true,
-            legacy_tail: Cow::Borrowed(bytes),
         });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
+    };
+    let version = record.version();
     if !matches!(version, 1 | 2 | VERSION) {
         return Err(corrupted("unknown version"));
     }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated records"))?;
+    let payload = record.payload();
     let payload_length = payload.len();
     let (payload, consumed): (Payload, usize) = if version == 1 {
         let (old, consumed): (PayloadV1, usize) =
@@ -118,16 +102,13 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
     } else {
         bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?
     };
-    if consumed != payload_length || suffix[end..].starts_with(TAG) {
+    if consumed != payload_length {
         return Err(corrupted("trailing or duplicate records"));
     }
-    let mut tail = bytes[..boundary].to_vec();
-    tail.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         records: Some(payload.records),
         hulk_max_lifetime_override: Some(payload.hulk_max_lifetime_override),
         predates_emp: version < VERSION,
-        legacy_tail: Cow::Owned(tail),
     })
 }
 
@@ -382,22 +363,29 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 }
 
 #[cfg(test)]
+fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
+    let records = LifecycleRecords::parse(bytes)?;
+    decode(&records)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn frame_rejects_truncation_unknown_version_and_duplicate() {
         let mut bytes = Vec::new();
         let boundary = bytes.len();
         append(&mut bytes, &GameLogic::new()).unwrap();
-        assert!(decode(&bytes).unwrap().records.unwrap().is_empty());
-        for length in boundary + 1..bytes.len() {
-            assert!(decode(&bytes[..length]).is_err());
+        assert!(decode_bytes(&bytes).unwrap().records.unwrap().is_empty());
+        for length in boundary + 4..bytes.len() {
+            assert!(decode_bytes(&bytes[..length]).is_err());
         }
         let mut unknown = bytes.clone();
         unknown[boundary + 4..boundary + 8].copy_from_slice(&(VERSION + 1).to_le_bytes());
-        assert!(decode(&unknown).is_err());
+        assert!(decode_bytes(&unknown).is_err());
         bytes.extend_from_within(boundary..);
-        assert!(decode(&bytes).is_err());
+        assert!(decode_bytes(&bytes).is_err());
     }
     #[test]
     fn bound_empty_roster_survives_and_rejects_legacy_conflicts_before_mutation() {
@@ -506,7 +494,7 @@ mod tests {
         version_two.extend_from_slice(&2u32.to_le_bytes());
         version_two.extend_from_slice(&(payload.len() as u32).to_le_bytes());
         version_two.extend_from_slice(&payload);
-        let old = decode(&version_two).unwrap();
+        let old = decode_bytes(&version_two).unwrap();
         assert!(old.predates_emp);
         for roster in [old.records.as_deref(), None] {
             let imported = validate(roster, &original.objects, &world, &tail, true).unwrap();
@@ -552,7 +540,7 @@ mod transport_payload_continuation_tests {
                     let mut bytes =
                         Vec::new();
                     append(&mut bytes, &world).unwrap();
-                    let decoded = decode(&bytes).unwrap();
+                    let decoded = decode_bytes(&bytes).unwrap();
                     let records = decoded.records.as_deref().unwrap();
                     assert_eq!(records.len(), 1);
                     assert_eq!(records[0].initial_transport_payload_created, completed);
@@ -588,7 +576,7 @@ mod transport_payload_continuation_tests {
         bytes.extend_from_slice(&1u32.to_le_bytes());
         bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
         bytes.extend_from_slice(&payload);
-        let decoded = decode(&bytes).unwrap();
+        let decoded = decode_bytes(&bytes).unwrap();
         assert_eq!(decoded.hulk_max_lifetime_override, Some(17));
         let record = &decoded.records.unwrap()[0];
         assert_eq!(record.object_id, 7);

@@ -1,11 +1,11 @@
 //! RepairDockUpdate::xfer v1 cache, separate from positional host records.
 //! Authored duration reconstructs immutable module identity. The cached rate
 //! preserves IEEE values, including division by authored zero duration.
+use super::lifecycle_records::LifecycleRecords;
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const TAG: &[u8; 4] = b"RDCK";
@@ -17,9 +17,8 @@ pub(super) struct Record {
     last_repair: u32,
     health_per_frame: f32,
 }
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub records: Option<Vec<Record>>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
@@ -49,43 +48,22 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     Ok(())
 }
 
-/// Called after preceding native capsules were removed, at the exact boundary.
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.is_empty() && suffix.len() < TAG.len() && TAG.starts_with(suffix) {
-        return Err(corrupted("truncated tag"));
-    }
-    if !suffix.starts_with(TAG) {
-        return Ok(Decoded {
-            records: None,
-            legacy_tail: Cow::Borrowed(bytes),
-        });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
-    if version != VERSION {
+/// The tagged-record index owns framing; the module payload is bincode-exact.
+pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records.get(TAG) else {
+        return Ok(Decoded { records: None });
+    };
+    if record.version() != VERSION {
         return Err(corrupted("unknown version"));
     }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated records"))?;
+    let payload = record.payload();
     let (records, consumed): (Vec<Record>, usize) =
         bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if consumed != payload.len() || suffix[end..].starts_with(TAG) {
+    if consumed != payload.len() {
         return Err(corrupted("trailing or duplicate records"));
     }
-    let mut tail = bytes[..boundary].to_vec();
-    tail.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         records: Some(records),
-        legacy_tail: Cow::Owned(tail),
     })
 }
 

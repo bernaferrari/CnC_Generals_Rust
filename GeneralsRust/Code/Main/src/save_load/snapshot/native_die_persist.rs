@@ -1,5 +1,6 @@
 //! NDIE v5: Die receipts and authored SlowDeath flight continuations.
 //! Historical positional Object/World records remain unchanged.
+use super::lifecycle_records::LifecycleRecords;
 use super::{ObjectSnapshot, WorldSnapshot};
 use crate::game_logic::native_die_definition::{
     NativeDieDeclaration, NativeDieKind, NativeDieRuntime, NativeSlowDeath, NativeSlowFamily, SlowDeathFlight,
@@ -7,7 +8,6 @@ use crate::game_logic::native_die_definition::{
 use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 const TAG: &[u8; 4] = b"NDIE";
@@ -63,11 +63,10 @@ pub(super) struct Validated {
     runtimes: BTreeMap<ObjectId, (NativeDieRuntime, bool)>,
     removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
 }
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     records: Option<Vec<Record>>,
     version: Option<u32>,
     removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 fn identity(template: &crate::game_logic::ThingTemplate) -> Option<Vec<String>> {
     template
@@ -245,38 +244,23 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     bytes.extend_from_slice(&payload);
     Ok(())
 }
-/// Called only after preceding structural capsules have been peeled.
-pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
-    let boundary = super::combat_projectile_persist::prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.is_empty() && suffix.len() < 4 && TAG.starts_with(suffix) {
-        return Err(corrupted("truncated tag"));
-    }
-    if !suffix.starts_with(TAG) {
+/// The tagged-record index owns framing and duplicate rejection.
+pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded> {
+    let Some(record) = records_index.get(TAG) else {
         return Ok(Decoded {
             records: None,
             version: None,
             removals: Vec::new(),
-            legacy_tail: Cow::Borrowed(bytes),
         });
-    }
-    if suffix.len() < 12 {
-        return Err(corrupted("truncated header"));
-    }
-    let version = u32::from_le_bytes(suffix[4..8].try_into().unwrap());
-    let length = u32::from_le_bytes(suffix[8..12].try_into().unwrap()) as usize;
+    };
+    let version = record.version();
     if !(1..=VERSION).contains(&version) {
         return Err(corrupted("unknown version"));
     }
-    if length > MAX_BYTES {
+    let payload = record.payload();
+    if payload.len() > MAX_BYTES {
         return Err(corrupted("payload exceeds size limit"));
     }
-    let end = 12usize
-        .checked_add(length)
-        .ok_or_else(|| corrupted("length overflow"))?;
-    let payload = suffix
-        .get(12..end)
-        .ok_or_else(|| corrupted("truncated records"))?;
     let (records, removals, consumed) = if version == 1 {
         let (old, consumed): (Vec<RecordV1>, usize) = bincode::serde::decode_from_slice(
             payload,
@@ -348,20 +332,17 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
         }
         (records, deaths.removals, consumed)
     };
-    if consumed != payload.len() || suffix[end..].starts_with(TAG) {
+    if consumed != payload.len() {
         return Err(corrupted("trailing or duplicate records"));
     }
-    let mut tail = bytes[..boundary].to_vec();
-    tail.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         records: Some(records),
         version: Some(version),
         removals,
-        legacy_tail: Cow::Owned(tail),
     })
 }
 pub(super) fn validate(
-    decoded: &Decoded<'_>,
+    decoded: &Decoded,
     snapshot: &WorldSnapshot,
     world: &GameLogic,
     body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,

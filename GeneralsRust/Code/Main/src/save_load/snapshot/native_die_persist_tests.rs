@@ -1,10 +1,15 @@
 use super::*;
+
+fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
+    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
+    decode(&records)
+}
 use crate::assets::ini_parser::BehaviorModuleDefinition;
 use crate::game_logic::{Team, ThingTemplate};
 use crate::save_load::snapshot::SnapshotBuilder;
 
 fn validate_fixture(
-    decoded: &Decoded<'_>,
+    decoded: &Decoded,
     snapshot: &WorldSnapshot,
     receiving: &GameLogic,
 ) -> SaveLoadResult<Validated> {
@@ -165,7 +170,6 @@ fn native_die_legacy_zero_health_live_is_allowed_but_saved_started_is_rejected()
         records: None,
         version: None,
         removals: Vec::new(),
-        legacy_tail: Cow::Borrowed(&[]),
     };
     assert!(
         validate_fixture(&absent, &snapshot, &source).is_ok(),
@@ -238,9 +242,9 @@ fn native_die_capsule_rejects_unknown_version_and_truncated_payload() {
     append(&mut bytes, &source).unwrap();
     let mut wrong = bytes.clone();
     wrong[boundary + 4..boundary + 8].copy_from_slice(&9u32.to_le_bytes());
-    assert!(decode(&wrong).is_err());
+    assert!(decode_bytes(&wrong).is_err());
     bytes.pop();
-    assert!(decode(&bytes).is_err());
+    assert!(decode_bytes(&bytes).is_err());
 }
 
 #[test]
@@ -265,8 +269,7 @@ fn native_die_capsule_forged_completed_or_ai_receipt_rejects_detached_candidate(
                 runtime,
                 score_completed: false,
             }]),
-            legacy_tail: Cow::Borrowed(&[]),
-        };
+            };
         assert!(
             validate_fixture(&decoded, &snapshot, &receiving)
                 .unwrap_err()
@@ -461,7 +464,6 @@ fn native_die_capsule_ai_receipt_requires_world_latch_despite_receiving_interfac
             runtime: runtime.clone(),
             score_completed: false,
         }]),
-        legacy_tail: Cow::Borrowed(&[]),
     };
     assert!(
         validate_fixture(&forged, &snapshot, &source)

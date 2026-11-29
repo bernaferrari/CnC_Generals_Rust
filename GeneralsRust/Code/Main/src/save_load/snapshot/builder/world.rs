@@ -633,34 +633,29 @@ impl SnapshotBuilder {
         let particle_attachments =
             super::super::combat_particle_attachment_persist::decode_and_validate(snapshot)?;
         let projectile_continuation = super::super::combat_projectile_persist::decode(
-            &snapshot.lifecycle_tail,
+            &records,
             snapshot.version >= 28,
         )?;
         projectile_continuation.validate_world_objects(&snapshot.objects)?;
-        let partition_continuation = super::super::partition_continuation_persist::decode(
-            projectile_continuation.legacy_tail.as_ref(),
-        )?;
+        let partition_continuation =
+            super::super::partition_continuation_persist::decode(&records)?;
         super::super::partition_continuation_persist::validate(
             partition_continuation.state.as_ref(),
             &snapshot.objects,
             &snapshot.shroud,
         )?;
-        let geometry_shapes = super::super::geometry_shape_persist::decode(
-            partition_continuation.legacy_tail.as_ref(),
-        )?;
+        let geometry_shapes = super::super::geometry_shape_persist::decode(&records)?;
         super::super::geometry_shape_persist::validate(
             geometry_shapes.records.as_deref(),
             &snapshot.objects,
         )?;
-        let body_definitions =
-            super::super::body_kind_persist::decode(geometry_shapes.legacy_tail.as_ref())?;
+        let body_definitions = super::super::body_kind_persist::decode(&records)?;
         let body_kinds = super::super::body_kind_persist::validate(
             body_definitions.records.as_deref(),
             &snapshot.objects,
             game_logic,
         )?;
-        let native_lifecycle =
-            super::super::native_lifecycle_persist::decode(body_definitions.legacy_tail.as_ref())?;
+        let native_lifecycle = super::super::native_lifecycle_persist::decode(&records)?;
         let native_lifecycle_runtimes = super::super::native_lifecycle_persist::validate(
             native_lifecycle.records.as_deref(),
             &snapshot.objects,
@@ -668,8 +663,7 @@ impl SnapshotBuilder {
             &snapshot.lifecycle,
             native_lifecycle.predates_emp,
         )?;
-        let original_disabled =
-            super::super::original_disabled_persist::decode(native_lifecycle.legacy_tail.as_ref())?;
+        let original_disabled = super::super::original_disabled_persist::decode(&records)?;
         super::super::original_disabled_persist::validate(
             original_disabled.records.as_deref(),
             &original_disabled.held_deadlines,
@@ -683,28 +677,26 @@ impl SnapshotBuilder {
             &original_disabled.script_disables,
             &snapshot.objects,
         )?;
-        let repair_dock =
-            super::super::repair_dock_persist::decode(original_disabled.legacy_tail.as_ref())?;
+        let repair_dock = super::super::repair_dock_persist::decode(&records)?;
         super::super::repair_dock_persist::validate(
             repair_dock.records.as_deref(),
             &snapshot.objects,
             game_logic,
         )?;
-        let object_order =
-            super::super::object_order_persist::decode(repair_dock.legacy_tail.as_ref())?;
+        let object_order = super::super::object_order_persist::decode(&records)?;
         super::super::object_order_persist::validate(
             object_order.saved_order.as_deref(),
             &snapshot.objects,
         )?;
-        let object_layers =
-            super::super::object_layer_persist::decode(object_order.legacy_tail.as_ref())?;
+        let object_layers = super::super::object_layer_persist::decode(&records)?;
         let current_layers = super::super::object_layer_persist::validate(
             object_layers.records.as_deref(),
             &snapshot.objects,
         )?;
-        let native_die =
-            super::super::native_die_persist::decode(object_layers.legacy_tail.as_ref())?;
-        let lifecycle_tail = native_die.legacy_tail.as_ref();
+        let native_die = super::super::native_die_persist::decode(&records)?;
+        // Footer readers peel only the blob tail; the full capsule serves as
+        // their input identically to the old post-record remainder.
+        let lifecycle_tail = snapshot.lifecycle_tail.as_slice();
         let stealth_grants =
             super::super::stealth_grant_persist::prepare(&records, &snapshot.objects)?;
         let power_plant_rods =

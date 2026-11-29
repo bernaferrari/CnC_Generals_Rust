@@ -6,7 +6,6 @@ use crate::game_logic::combat::{
 };
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 
 const TAG: &[u8; 4] = b"CPRJ";
 // Version 10 records the parent MoveTo arrival state of live missiles.
@@ -49,10 +48,9 @@ struct ArenaWithActorIdentity {
     actor_templates: Vec<(crate::game_logic::ObjectId, String)>,
 }
 
-pub(super) struct Decoded<'a> {
+pub(super) struct Decoded {
     pub arena: ValidatedLiveProjectileArena,
     projectile_objects: Vec<(crate::game_logic::ObjectId, String)>,
-    pub legacy_tail: Cow<'a, [u8]>,
 }
 
 pub(super) fn empty_lifecycle_tail() -> Vec<u8> {
@@ -149,7 +147,7 @@ fn append_record_with_identities(
     Ok(())
 }
 
-impl Decoded<'_> {
+impl Decoded {
     pub(super) fn validate_world_objects(
         &self,
         objects: &std::collections::BTreeMap<crate::game_logic::ObjectId, super::ObjectSnapshot>,
@@ -165,12 +163,11 @@ impl Decoded<'_> {
     }
 }
 
-pub(super) fn decode(bytes: &[u8], required_new: bool) -> SaveLoadResult<Decoded<'_>> {
-    // The structural lifecycle prefix is the typed `lifecycle` field; this
-    // blob begins at CAMC-or-records, so the record boundary is CAMC-end.
-    let boundary = prefix_len(bytes)?;
-    let suffix = &bytes[boundary..];
-    if !suffix.starts_with(TAG) {
+pub(super) fn decode(
+    records: &super::lifecycle_records::LifecycleRecords,
+    required_new: bool,
+) -> SaveLoadResult<Decoded> {
+    let Some(record) = records.get(TAG) else {
         if required_new {
             return Err(corrupted(
                 "required projectile arena frame missing or corrupt",
@@ -181,21 +178,13 @@ pub(super) fn decode(bytes: &[u8], required_new: bool) -> SaveLoadResult<Decoded
                 .validate()
                 .map_err(|error| corrupted(error.to_string()))?,
             projectile_objects: Vec::new(),
-            legacy_tail: Cow::Borrowed(bytes),
         });
-    }
-    let mut offset = 4;
-    let version = word(suffix, &mut offset)?;
-    let length = word(suffix, &mut offset)? as usize;
+    };
+    let version = record.version();
     if !matches!(version, 4 | 5 | 6 | 7 | VERSION) {
         return Err(corrupted("invalid projectile arena version or length"));
     }
-    let end = offset
-        .checked_add(length)
-        .ok_or_else(|| corrupted("projectile arena overflow"))?;
-    let payload = suffix
-        .get(offset..end)
-        .ok_or_else(|| corrupted("projectile arena truncated"))?;
+    let payload = record.payload();
     let (record, actor_templates): (LiveProjectileArenaSnapshot, Vec<_>) = match version {
         4 | 5 | 6 | 7 | VERSION => {
             let (framed, geometries, motions, actor_templates) = match version {
@@ -265,9 +254,6 @@ pub(super) fn decode(bytes: &[u8], required_new: bool) -> SaveLoadResult<Decoded
         }
         _ => unreachable!("version checked above"),
     };
-    if suffix[end..].starts_with(TAG) {
-        return Err(corrupted("duplicate projectile arena frame"));
-    }
     let mut identities = std::collections::HashMap::new();
     for (id, template) in actor_templates {
         if template.is_empty() || identities.insert(id, template).is_some() {
@@ -287,13 +273,9 @@ pub(super) fn decode(bytes: &[u8], required_new: bool) -> SaveLoadResult<Decoded
         return Err(corrupted("projectile Object identity references unknown flight"));
     }
     let arena = record.validate().map_err(|error| corrupted(error.to_string()))?;
-    let mut legacy = Vec::with_capacity(bytes.len() - (end));
-    legacy.extend_from_slice(&bytes[..boundary]);
-    legacy.extend_from_slice(&suffix[end..]);
     Ok(Decoded {
         arena,
         projectile_objects,
-        legacy_tail: Cow::Owned(legacy),
     })
 }
 
@@ -360,16 +342,6 @@ pub(super) fn prefix_len(_bytes: &[u8]) -> SaveLoadResult<usize> {
     Ok(0)
 }
 
-fn word(bytes: &[u8], offset: &mut usize) -> SaveLoadResult<u32> {
-    let end = offset
-        .checked_add(4)
-        .ok_or_else(|| corrupted("lifecycle word overflow"))?;
-    let value = bytes
-        .get(*offset..end)
-        .ok_or_else(|| corrupted("lifecycle word truncated"))?;
-    *offset = end;
-    Ok(u32::from_le_bytes(value.try_into().unwrap()))
-}
 fn corrupted(message: impl Into<String>) -> SaveLoadError {
     SaveLoadError::Corrupted(message.into())
 }
@@ -384,6 +356,11 @@ mod tests {
         bytes
     }
 
+    fn decode_bytes(bytes: &[u8], required_new: bool) -> SaveLoadResult<Decoded> {
+        let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
+        decode(&records, required_new)
+    }
+
     #[test]
     fn empty_arena_cursor_is_framed_and_removed_from_legacy_readers() {
         let record = LiveProjectileArenaSnapshot {
@@ -391,9 +368,12 @@ mod tests {
             projectiles: Vec::new(),
         };
         let mut bytes = frame(&record);
-        // An opaque old owner frame must remain byte-identical after removal.
-        bytes.extend_from_slice(b"SPCD\x02\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
-        let decoded = decode(&bytes, true).unwrap();
+        // A following record owner must remain readable beside the arena.
+        let world = GameLogic::new();
+        super::super::object_layer_persist::append(&mut bytes, &world).unwrap();
+        let records = super::super::lifecycle_records::LifecycleRecords::parse(&bytes).unwrap();
+        let decoded = decode(&records, true).unwrap();
+        assert!(records.get(b"OLYR").is_some());
         let mut world = GameLogic::new();
         world
             .combat_system
@@ -406,24 +386,21 @@ mod tests {
                 .0,
             100123
         );
-        let mut expected = Vec::new();
-        expected.extend_from_slice(b"SPCD\x02\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
-        assert_eq!(decoded.legacy_tail.as_ref(), expected);
     }
 
     #[test]
     fn malformed_present_frame_never_becomes_an_empty_arena() {
         let bytes = frame(&Default::default());
-        assert!(decode(&bytes[..bytes.len() - 1], true).is_err());
+        assert!(decode_bytes(&bytes[..bytes.len() - 1], true).is_err());
         let mut bad_tag = bytes.clone();
         bad_tag[0] = b'X';
-        assert!(decode(&bad_tag, true).is_err());
+        assert!(decode_bytes(&bad_tag, true).is_err());
         let mut version = bytes.clone();
         version[4..8].copy_from_slice(&99_u32.to_le_bytes());
-        assert!(decode(&version, true).is_err());
+        assert!(decode_bytes(&version, true).is_err());
         let mut duplicate = bytes.clone();
         duplicate.extend_from_slice(&bytes);
-        assert!(decode(&duplicate, true).is_err());
+        assert!(decode_bytes(&duplicate, true).is_err());
     }
 
     fn one_bound_flight() -> LiveProjectileArenaSnapshot {
@@ -460,7 +437,7 @@ mod tests {
     fn current_frame_preserves_projectile_geometry_team_and_binding() {
         let record = one_bound_flight();
         let current = frame(&record);
-        let decoded = decode(&current, true).unwrap();
+        let decoded = decode_bytes(&current, true).unwrap();
         let mut world = GameLogic::new();
         world
             .combat_system
@@ -500,7 +477,7 @@ mod tests {
         bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
         bytes.extend_from_slice(&payload);
         let mut world = GameLogic::new();
-        world.combat_system.restore_live_projectile_arena(decode(&bytes, true).unwrap().arena);
+        world.combat_system.restore_live_projectile_arena(decode_bytes(&bytes, true).unwrap().arena);
         let restored = world.combat_system.projectiles_snapshot();
         assert_eq!(restored[0].collision_geometry, None);
         assert_eq!(restored[0].source_projectile_team_id, Some(42));
@@ -524,7 +501,7 @@ mod tests {
         bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
         bytes.extend_from_slice(&payload);
         let mut world = GameLogic::new();
-        world.combat_system.restore_live_projectile_arena(decode(&bytes, true).unwrap().arena);
+        world.combat_system.restore_live_projectile_arena(decode_bytes(&bytes, true).unwrap().arena);
         let restored = world.combat_system.projectiles_snapshot();
         assert_eq!(restored[0].collision_geometry, projectile.collision_geometry);
         assert_eq!(restored[0].source_projectile_team_id, Some(42));
@@ -559,7 +536,7 @@ mod tests {
             bytes.extend_from_slice(&VERSION.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
             bytes.extend_from_slice(&payload);
-            assert!(decode(&bytes, true).is_err());
+            assert!(decode_bytes(&bytes, true).is_err());
         }
     }
 
@@ -588,7 +565,7 @@ mod tests {
             bytes.extend_from_slice(&VERSION.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
             bytes.extend_from_slice(&payload);
-            assert!(decode(&bytes, true).is_err());
+            assert!(decode_bytes(&bytes, true).is_err());
         }
     }
 
@@ -611,7 +588,7 @@ mod tests {
                 bytes.extend_from_slice(&version.to_le_bytes());
                 bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
                 bytes.extend_from_slice(&payload);
-                assert_eq!(decode(&bytes, true).is_ok(), accepted);
+                assert_eq!(decode_bytes(&bytes, true).is_ok(), accepted);
             }
         }
     }
@@ -644,16 +621,27 @@ mod tests {
             bytes.extend_from_slice(&4_u32.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
             bytes.extend_from_slice(&payload);
-            assert!(decode(&bytes, true).is_err());
+            assert!(decode_bytes(&bytes, true).is_err());
         }
     }
 
     #[test]
     fn historical_envelope_only_tail_remains_readable() {
-        assert!(decode(&[0, 0, 0, 0], true).is_err());
-        assert!(decode(&empty_lifecycle_tail(), true).is_ok());
-        let decoded = decode(&[0, 0, 0, 0], false).unwrap();
-        assert_eq!(decoded.legacy_tail.as_ref(), &[0, 0, 0, 0]);
+        assert!(decode_bytes(&[0, 0, 0, 0], true).is_err());
+        assert!(decode_bytes(&empty_lifecycle_tail(), true).is_ok());
+        let decoded = decode_bytes(&[0, 0, 0, 0], false).unwrap();
+        assert!(decoded.projectile_objects.is_empty());
+        let mut world = GameLogic::new();
+        world
+            .combat_system
+            .restore_live_projectile_arena(decoded.arena);
+        assert_eq!(
+            world
+                .combat_system
+                .live_projectile_arena_snapshot()
+                .next_projectile_id,
+            LiveProjectileArenaSnapshot::default().next_projectile_id
+        );
     }
 
     #[test]
