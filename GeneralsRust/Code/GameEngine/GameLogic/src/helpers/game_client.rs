@@ -515,6 +515,24 @@ impl ClientPlayerStatusPort {
             .map(|player| player.is_player_observer())
     }
 
+    /// C++ `ThePlayerList->getLocalPlayer()->getPlayerIndex()` input for UI
+    /// visibility checks. The raw roster index is returned, including the
+    /// legacy invalid sentinel, so callers preserve the original comparison.
+    pub fn local_player_index(&self) -> Option<crate::player::PlayerIndex> {
+        self.players
+            .read()
+            .ok()
+            .map(|list| list.get_local_player_index())
+    }
+
+    /// Player indicator color for an explicit roster index in this world.
+    pub fn player_color(&self, index: crate::player::PlayerIndex) -> Option<Color> {
+        self.player(index)?
+            .read()
+            .ok()
+            .map(|player| player.get_player_color())
+    }
+
     /// Local player indicator color, selecting the night color exactly where
     /// the legacy caller did.
     pub fn local_indicator_color(&self, night: bool) -> Option<Color> {

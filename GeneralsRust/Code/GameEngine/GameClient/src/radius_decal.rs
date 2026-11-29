@@ -12,7 +12,7 @@ use generals_game_domain::primitives::{Bool, LOGICFRAMES_PER_SECOND, Real, Unsig
 use game_engine::common::thing::radius_decal_data::{
     SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL, SHADOW_NAMES,
 };
-use gamelogic::helpers::TheGameLogic;
+use gamelogic::helpers::{ClientPlayerStatusPort, TheGameLogic};
 use gamelogic::player::{Player, ThePlayerList};
 use glam::Vec3;
 use parking_lot::Mutex;
@@ -27,10 +27,19 @@ fn game_make_color(color: generals_game_domain::primitives::Color) -> u32 {
     ((color.a as u32) << 24) | ((color.r as u32) << 16) | ((color.g as u32) << 8) | (color.b as u32)
 }
 
-fn player_color_argb(player: &Player) -> u32 {
+fn player_color_argb_with_port(
+    player: &Player,
+    player_port: Option<&ClientPlayerStatusPort>,
+) -> u32 {
     let color = player.get_player_color();
     if color.r != 0 || color.g != 0 || color.b != 0 || color.a != 0 {
         return game_make_color(color);
+    }
+    if let Some(port) = player_port {
+        return port
+            .player_color(player.get_player_index())
+            .map(game_make_color)
+            .unwrap_or(0);
     }
     ThePlayerList()
         .read()
@@ -572,6 +581,20 @@ impl RadiusDecalTemplate {
         owning_player: Option<Arc<StdRwLock<Player>>>,
         result: &mut RadiusDecal,
     ) {
+        self.create_radius_decal_with_port(pos, radius, owning_player, None, result);
+    }
+
+    /// Create the decal with roster facts pinned to one admitted logic world.
+    /// The port supplies only plain player index/color values; ownerless
+    /// callers pass `None` and keep the documented active-roster fallback.
+    pub fn create_radius_decal_with_port(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+        owning_player: Option<Arc<StdRwLock<Player>>>,
+        player_port: Option<&ClientPlayerStatusPort>,
+        result: &mut RadiusDecal,
+    ) {
         result.clear();
 
         let Some(owner) = owning_player else {
@@ -586,10 +609,14 @@ impl RadiusDecalTemplate {
         result.empty = false;
 
         let owner_index = owner.read().ok().map(|player| player.get_player_index());
-        let local_index = ThePlayerList()
-            .read()
-            .ok()
-            .map(|list| list.get_local_player_index());
+        let local_index = if let Some(port) = player_port {
+            port.local_player_index()
+        } else {
+            ThePlayerList()
+                .read()
+                .ok()
+                .map(|list| list.get_local_player_index())
+        };
 
         let allow_decal = if self.only_visible_to_owning_player {
             matches!((local_index, owner_index), (Some(local), Some(owner)) if local == owner)
@@ -620,7 +647,7 @@ impl RadiusDecalTemplate {
                     owner
                         .read()
                         .ok()
-                        .map(|player| player_color_argb(&player))
+                        .map(|player| player_color_argb_with_port(&player, player_port))
                         .unwrap_or(0)
                 } else {
                     self.color
@@ -912,6 +939,78 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         assert_eq!(real_to_int(127.9), 127);
         assert_eq!(real_to_int(-127.9), -127);
+    }
+
+    #[test]
+    fn radius_decal_player_facts_use_the_bound_world_with_a_foreign_world_active() {
+        crate::test_support::ensure_ambient_host();
+        use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+
+        let owner_world = new_world_services();
+        let foreign_world = new_world_services();
+        let owner_color = generals_game_domain::primitives::Color::new(0x12, 0x34, 0x56, 0xFF);
+        let foreign_color = generals_game_domain::primitives::Color::new(0xFE, 0xDC, 0xBA, 0xFF);
+
+        for (world, color, local_index) in [
+            (&owner_world, owner_color, 1),
+            (&foreign_world, foreign_color, 2),
+        ] {
+            let mut roster_player = gamelogic::player::Player::new_for_world(1, world);
+            roster_player.set_colors(color, color);
+            let mut roster = world.players().write().unwrap();
+            roster.add_player(Arc::new(StdRwLock::new(roster_player)));
+            roster.set_local_player_index(local_index);
+        }
+
+        let detached_controller = Arc::new(StdRwLock::new(
+            gamelogic::player::Player::new_for_world(1, &owner_world),
+        ));
+        let port = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner_world))
+            .player_status_port();
+        let template = RadiusDecalTemplate::with_texture("EXOwnerPlayerColor");
+        let mut result = RadiusDecal::default();
+
+        with_world_services(&foreign_world, || {
+            template.create_radius_decal_with_port(
+                &Coord3D::new(1.0, 2.0, 3.0),
+                10.0,
+                Some(detached_controller),
+                Some(&port),
+                &mut result,
+            );
+        });
+
+        let decal = result
+            .decal
+            .as_ref()
+            .expect("owner-world local index must admit the decal while foreign world is active");
+        assert_eq!(decal.0.lock().color, 0xFF12_3456);
+        decal.release();
+
+        foreign_world
+            .players()
+            .write()
+            .unwrap()
+            .set_local_player_index(1);
+        let detached_controller = Arc::new(StdRwLock::new(
+            gamelogic::player::Player::new_for_world(1, &owner_world),
+        ));
+        let mut result = RadiusDecal::default();
+        with_world_services(&foreign_world, || {
+            template.create_radius_decal_with_port(
+                &Coord3D::new(1.0, 2.0, 3.0),
+                10.0,
+                Some(detached_controller),
+                Some(&port),
+                &mut result,
+            );
+        });
+        let decal = result
+            .decal
+            .as_ref()
+            .expect("matching local indices must admit the decal");
+        assert_eq!(decal.0.lock().color, 0xFF12_3456);
+        decal.release();
     }
 
     #[test]
