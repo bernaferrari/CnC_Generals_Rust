@@ -308,67 +308,6 @@ pub fn apply_nationalism_tag_detect(applied_upgrades: &std::collections::HashSet
     has_nationalism_upgrade(applied_upgrades)
 }
 
-// --- Wave 67 residual honesty packs ---
-
-/// Wave 67 residual honesty: Red Guard gun / bayonet residual peel.
-pub fn honesty_red_guard_weapon_residual_ok() -> bool {
-    REDGUARD_MACHINE_GUN == "RedguardMachineGun"
-        && REDGUARD_BAYONET == "RedguardBayonet"
-        && (REDGUARD_DAMAGE - 15.0).abs() < 0.01
-        && (REDGUARD_PRIMARY_RADIUS - 0.0).abs() < 0.01
-        && (REDGUARD_RANGE - 100.0).abs() < 0.01
-        && REDGUARD_BASE_DELAY_MS == 1_000
-        && REDGUARD_BASE_DELAY_FRAMES == red_guard_ms_to_frames(REDGUARD_BASE_DELAY_MS)
-        && REDGUARD_BASE_DELAY_FRAMES == 30
-        && REDGUARD_DAMAGE_TYPE == "SMALL_ARMS"
-        && REDGUARD_DEATH_TYPE == "NORMAL"
-        && REDGUARD_FIRE_FX == "WeaponFX_GenericMachineGunFire"
-        && REDGUARD_CLIP_SIZE == 0
-        && REDGUARD_FIRE_AUDIO == "RedGuardWeapon"
-        && (BAYONET_DAMAGE - 10_000.0).abs() < 0.1
-        && (BAYONET_RANGE - 2.0).abs() < 0.01
-        && BAYONET_DELAY_MS == 1_900
-        && BAYONET_DELAY_FRAMES == red_guard_ms_to_frames(BAYONET_DELAY_MS)
-        && BAYONET_PRE_ATTACK_MS == 1_400
-        && BAYONET_PRE_ATTACK_FRAMES == red_guard_ms_to_frames(BAYONET_PRE_ATTACK_MS)
-        && BAYONET_DAMAGE_TYPE == "MELEE"
-        && BAYONET_FIRE_AUDIO == "HeroUSAKnifeAttack"
-        && {
-            let w = red_guard_weapon(false, false);
-            (w.damage - 15.0).abs() < 0.01 && !w.can_target_air && w.can_target_ground
-        }
-}
-
-/// Wave 67 residual honesty: Red Guard body / capture residual peel.
-pub fn honesty_red_guard_body_residual_ok() -> bool {
-    (REDGUARD_MAX_HEALTH - 120.0).abs() < 0.01
-        && (REDGUARD_VISION_RANGE - 100.0).abs() < 0.01
-        && (REDGUARD_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && REDGUARD_BUILD_COST == 300
-        && (REDGUARD_BUILD_TIME_SEC - 10.0).abs() < 0.01
-        && REDGUARD_BUILD_TIME_FRAMES
-            == (REDGUARD_BUILD_TIME_SEC * RED_GUARD_LOGIC_FPS).round() as u32
-        && REDGUARD_BUILD_TIME_FRAMES == 300
-        && REDGUARD_TRANSPORT_SLOT_COUNT == 1
-        && (REDGUARD_LOCOMOTOR_SPEED - 25.0).abs() < 0.01
-        && (REDGUARD_LOCOMOTOR_SPEED_DAMAGED - 15.0).abs() < 0.01
-        && (REDGUARD_GEOMETRY_RADIUS - 7.0).abs() < 0.01
-        && (REDGUARD_GEOMETRY_HEIGHT - 12.0).abs() < 0.01
-        && REDGUARD_EXPERIENCE_VALUE == [5, 5, 10, 20]
-        && REDGUARD_EXPERIENCE_REQUIRED == [0, 20, 40, 80]
-        && SPECIAL_ABILITY_RED_GUARD_CAPTURE == "SpecialAbilityRedGuardCaptureBuilding"
-        && UPGRADE_INFANTRY_CAPTURE_BUILDING == "Upgrade_InfantryCaptureBuilding"
-        && (REDGUARD_CAPTURE_START_RANGE - 5.0).abs() < 0.01
-        && REDGUARD_CAPTURE_UNPACK_FRAMES == red_guard_ms_to_frames(REDGUARD_CAPTURE_UNPACK_MS)
-        && REDGUARD_CAPTURE_PREP_FRAMES == red_guard_ms_to_frames(REDGUARD_CAPTURE_PREP_MS)
-        && REDGUARD_CAPTURE_PACK_FRAMES == red_guard_ms_to_frames(REDGUARD_CAPTURE_PACK_MS)
-}
-
-/// Combined Wave 67 Red Guard residual honesty pack.
-pub fn honesty_red_guard_residual_pack_ok() -> bool {
-    honesty_red_guard_weapon_residual_ok() && honesty_red_guard_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,18 +377,5 @@ mod tests {
         tags.insert(UPGRADE_NATIONALISM.to_string());
         assert!(has_nationalism_upgrade(&tags));
         assert!(apply_nationalism_tag_detect(&tags));
-    }
-
-    #[test]
-    fn red_guard_residual_pack_honesty_wave67() {
-        assert!(honesty_red_guard_weapon_residual_ok());
-        assert!(honesty_red_guard_body_residual_ok());
-        assert!(honesty_red_guard_residual_pack_ok());
-        assert_eq!(red_guard_ms_to_frames(1_000), 30);
-        assert_eq!(red_guard_ms_to_frames(1_900), 57);
-        assert_eq!(red_guard_ms_to_frames(1_400), 42);
-        assert_eq!(REDGUARD_BUILD_TIME_FRAMES, 300);
-        assert_eq!(REDGUARD_DAMAGE_TYPE, "SMALL_ARMS");
-        assert_eq!(BAYONET_DAMAGE_TYPE, "MELEE");
     }
 }

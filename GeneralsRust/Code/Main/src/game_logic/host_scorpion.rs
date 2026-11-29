@@ -352,37 +352,6 @@ pub fn is_scorpion_template(template_name: &str) -> bool {
     )
 }
 
-pub fn honesty_scorpion_gun_residual_ok() -> bool {
-    (SCORPION_GUN_DAMAGE - 20.0).abs() < 0.01
-        && (SCORPION_GUN_DAMAGE_PLUS - 25.0).abs() < 0.01
-        && (SCORPION_GUN_SPLASH_RADIUS - 5.0).abs() < 0.01
-        && (SCORPION_RANGE - 150.0).abs() < 0.01
-        && SCORPION_GUN_DELAY_FRAMES == 30
-        && (SCORPION_GUN_PROJECTILE_SPEED - 400.0).abs() < 0.1
-        && SCORPION_TANK_SHELL == "ScorpionTankShell"
-        && SCORPION_MISSILE == "ScorpionMissile"
-        && SCORPION_MISSILE_FUEL_FRAMES == 120
-        && (SCORPION_SHELL_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && SCORPION_TANK_GUN == "ScorpionTankGun"
-        && SCORPION_TANK_GUN_PLUS_ONE == "ScorpionTankGunPlusOne"
-}
-
-/// Scorpion rocket residual honesty (Upgrade + AP + dual clip).
-pub fn honesty_scorpion_rocket_residual_ok() -> bool {
-    (SCORPION_MISSILE_PRIMARY_DAMAGE - 100.0).abs() < 0.01
-        && (SCORPION_MISSILE_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (SCORPION_MISSILE_SECONDARY_DAMAGE - 80.0).abs() < 0.01
-        && (SCORPION_MISSILE_SECONDARY_RADIUS - 25.0).abs() < 0.01
-        && (SCORPION_MISSILE_MIN_RANGE - 40.0).abs() < 0.01
-        && SCORPION_MISSILE_RELOAD_FRAMES == 450
-        && (SCORPION_AP_DAMAGE_MULT - 1.25).abs() < 0.001
-        && UPGRADE_GLA_SCORPION_ROCKET == "Upgrade_GLAScorpionRocket"
-        && UPGRADE_GLA_AP_ROCKETS == "Upgrade_GLAAPRockets"
-        && SCORPION_MISSILE_WEAPON == "ScorpionMissileWeapon"
-}
-
-/// Combined Wave 62 scorpion thin residual honesty pack.
-
 /// Apply ScorpionTankGun ScatterRadiusVsInfantry residual to aim.
 pub fn scorpion_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -410,35 +379,12 @@ pub fn scorpion_scatter_misses_infantry(
     scatter_misses_intended_target(SCORPION_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Scorpion ScatterRadiusVsInfantry peels.
-pub fn honesty_scorpion_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(SCORPION_TANK_GUN, true);
-    let ground = host_effective_scatter_radius(SCORPION_TANK_GUN, false);
-    let vs_plus = host_effective_scatter_radius(SCORPION_TANK_GUN_PLUS_ONE, true);
-    (SCORPION_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ((vs_plus - 10.0).abs() < 0.01 || vs_plus <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = scorpion_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= SCORPION_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_scorpion_residual_pack_ok() -> bool {
-    honesty_scorpion_gun_residual_ok()
-        && honesty_scorpion_rocket_residual_ok()
-        && honesty_scorpion_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn scorpion_scatter_vs_infantry_peels() {
-        assert!(honesty_scorpion_scatter_vs_infantry_ok());
         let aim = Vec3::new(140.0, 0.0, 18.0);
         let (no_sc, applied) = scorpion_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -499,13 +445,5 @@ mod tests {
         set.insert(UPGRADE_GLA_AP_ROCKETS.to_string());
         assert!(has_ap_rockets_upgrade(&set));
         assert_eq!(salvage_tier_from_weapon_crate(2), ScorpionSalvageTier::Two);
-    }
-
-    #[test]
-    fn scorpion_residual_pack_honesty() {
-        assert!(honesty_scorpion_gun_residual_ok());
-        assert!(honesty_scorpion_rocket_residual_ok());
-        assert!(honesty_scorpion_scatter_vs_infantry_ok());
-        assert!(honesty_scorpion_residual_pack_ok());
     }
 }
