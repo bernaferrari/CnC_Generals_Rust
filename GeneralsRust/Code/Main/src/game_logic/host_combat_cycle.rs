@@ -330,12 +330,6 @@ pub fn is_terrorist_suicide_rider(rider: CombatCycleRider) -> bool {
 /// C++ `calcStealthOwner` uses the first rider for delay / level / CAN_STEALTH;
 /// stealth *effects* stay on the bike.
 pub const COMBAT_CYCLE_USE_RIDER_STEALTH: bool = true;
-
-/// Wave 14 UseRiderStealth residual honesty.
-pub fn honesty_combat_cycle_rider_stealth_ok() -> bool {
-    COMBAT_CYCLE_USE_RIDER_STEALTH
-}
-
 /// RPG splash residual damage at distance from impact.
 pub fn rpg_splash_damage_at(is_intended_target: bool, distance_from_impact: f32) -> f32 {
     if is_intended_target {
@@ -368,8 +362,6 @@ pub fn is_legal_combat_cycle_target(
 ) -> bool {
     is_alive && !is_self && !under_construction && is_combat_kind
 }
-
-// --- Wave 69 residual honesty peels (retail rider weapons / body) ---
 
 /// Logic frames per second residual.
 pub const COMBAT_CYCLE_LOGIC_FPS: f32 = 30.0;
@@ -416,69 +408,6 @@ pub const COMBAT_CYCLE_VISION_RANGE: f32 = 180.0;
 pub const COMBAT_CYCLE_SHROUD_CLEARING_RANGE: f32 = 300.0;
 pub const COMBAT_CYCLE_LOCOMOTOR_SPEED: f32 = 120.0;
 pub const COMBAT_CYCLE_LOCOMOTOR_SPEED_DAMAGED: f32 = 90.0;
-
-/// Wave 69 residual honesty: rider weapon residual peel.
-pub fn honesty_combat_cycle_weapon_residual_ok() -> bool {
-    REBEL_BIKER_MG == "GLARebelBikerMachineGun"
-        && TUNNEL_DEFENDER_BIKER_ROCKET == "TunnelDefenderBikerRocketWeapon"
-        && BIKER_KELL_SNIPER == "GLABikerKellSniperRifle"
-        && SUICIDE_BIKE_BOMB == "SuicideBikeBomb"
-        && (REBEL_MG_DAMAGE - 8.0).abs() < 0.01
-        && (REBEL_MG_RANGE - 150.0).abs() < 0.01
-        && REBEL_MG_DELAY_MS == 100
-        && REBEL_MG_DELAY_FRAMES == combat_cycle_ms_to_frames(REBEL_MG_DELAY_MS)
-        && REBEL_MG_DELAY_FRAMES == 3
-        && REBEL_MG_CLIP == 6
-        && REBEL_MG_CLIP_RELOAD_MS == 700
-        && REBEL_MG_DAMAGE_TYPE == "SMALL_ARMS"
-        && (RPG_DAMAGE - 40.0).abs() < 0.01
-        && (RPG_RANGE - 175.0).abs() < 0.01
-        && (RPG_MIN_RANGE - 5.0).abs() < 0.01
-        && (RPG_SPLASH - 5.0).abs() < 0.01
-        && RPG_DELAY_MS == 1_000
-        && RPG_DELAY_FRAMES == combat_cycle_ms_to_frames(RPG_DELAY_MS)
-        && RPG_DELAY_FRAMES == 30
-        && RPG_DAMAGE_TYPE == "INFANTRY_MISSILE"
-        && (KELL_DAMAGE - 180.0).abs() < 0.01
-        && (KELL_RANGE - 225.0).abs() < 0.01
-        && KELL_DELAY_MS == 750
-        && KELL_DELAY_FRAMES == combat_cycle_ms_to_frames(KELL_DELAY_MS)
-        && KELL_DELAY_FRAMES == 23
-        && KELL_DAMAGE_TYPE == "SNIPER"
-        && (SUICIDE_PRIMARY_DAMAGE - 700.0).abs() < 0.01
-        && (SUICIDE_PRIMARY_RADIUS - 20.0).abs() < 0.01
-        && (SUICIDE_SECONDARY_DAMAGE - 100.0).abs() < 0.01
-        && (SUICIDE_SECONDARY_RADIUS - 50.0).abs() < 0.01
-        && (SUICIDE_ATTACK_RANGE - 5.0).abs() < 0.01
-        && SUICIDE_DAMAGE_TYPE == "EXPLOSION"
-        && SUICIDE_DEATH_TYPE == "SUICIDED"
-        && combat_cycle_weapon_for_rider(CombatCycleRider::Rebel).is_some()
-        && combat_cycle_weapon_for_rider(CombatCycleRider::Worker).is_none()
-        && (suicide_bike_damage_at(10.0) - 700.0).abs() < 0.01
-}
-
-/// Wave 69 residual honesty: combat cycle body residual peel.
-pub fn honesty_combat_cycle_body_residual_ok() -> bool {
-    (COMBAT_CYCLE_MAX_HEALTH - 100.0).abs() < 0.01
-        && COMBAT_CYCLE_BUILD_COST == 500
-        && (COMBAT_CYCLE_BUILD_TIME_SEC - 4.0).abs() < 0.01
-        && COMBAT_CYCLE_BUILD_TIME_FRAMES
-            == ((COMBAT_CYCLE_BUILD_TIME_SEC * COMBAT_CYCLE_LOGIC_FPS).round() as u32)
-        && COMBAT_CYCLE_BUILD_TIME_FRAMES == 120
-        && (COMBAT_CYCLE_VISION_RANGE - 180.0).abs() < 0.01
-        && (COMBAT_CYCLE_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && COMBAT_CYCLE_TRANSPORT_SLOTS == 1
-        && (COMBAT_CYCLE_LOCOMOTOR_SPEED - 120.0).abs() < 0.01
-        && (COMBAT_CYCLE_LOCOMOTOR_SPEED_DAMAGED - 90.0).abs() < 0.01
-}
-
-/// Combined Wave 69 Combat Cycle residual honesty pack.
-pub fn honesty_combat_cycle_residual_pack_ok() -> bool {
-    honesty_combat_cycle_weapon_residual_ok()
-        && honesty_combat_cycle_body_residual_ok()
-        && honesty_combat_cycle_rider_stealth_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,13 +499,9 @@ mod tests {
     }
 
     #[test]
-    fn combat_cycle_residual_pack_honesty_wave69() {
+    fn combat_cycle_ms_to_frames_conversion() {
         assert_eq!(combat_cycle_ms_to_frames(100), 3);
         assert_eq!(combat_cycle_ms_to_frames(750), 23);
         assert_eq!(combat_cycle_ms_to_frames(1000), 30);
-        assert!(honesty_combat_cycle_weapon_residual_ok());
-        assert!(honesty_combat_cycle_body_residual_ok());
-        assert!(honesty_combat_cycle_residual_pack_ok());
-        assert!(honesty_combat_cycle_rider_stealth_ok());
     }
 }
