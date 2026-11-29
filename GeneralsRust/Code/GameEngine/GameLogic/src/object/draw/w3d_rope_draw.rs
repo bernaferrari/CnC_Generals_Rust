@@ -7,8 +7,9 @@
 
 use super::draw_module::*;
 use crate::common::*;
-use crate::helpers::{remove_scene_line, submit_scene_line, update_scene_line};
-use game_engine::common::system::{SceneLineDesc, SceneLineId, Snapshotable, Xfer, XferVersion};
+use game_engine::common::system::{
+    SceneLineDesc, SceneLineId, SceneSubmission, Snapshotable, Xfer, XferVersion,
+};
 use game_engine::common::thing::module::{Module, ModuleData};
 use std::any::Any;
 
@@ -95,14 +96,19 @@ pub struct W3DRopeDraw {
     cur_wobble_phase: Real,
     cur_z_offset: Real,
     segment_line_ids: Vec<Option<SceneLineId>>,
+    scene_line_submission: Option<std::sync::Weak<dyn SceneSubmission>>,
 }
 
 impl W3DRopeDraw {
     pub fn new(data: W3DRopeDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(data))
+        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(
+            data,
+        ))
     }
 
-    pub fn new_with_module_data(data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
+    pub fn new_with_module_data(
+        data: game_engine::common::thing::module::ModuleDataHandle,
+    ) -> Self {
         Self {
             _data: data,
             segments: Vec::new(),
@@ -119,16 +125,22 @@ impl W3DRopeDraw {
             cur_wobble_phase: 0.0,
             cur_z_offset: 0.0,
             segment_line_ids: Vec::new(),
+            scene_line_submission: None,
         }
     }
 
     fn toss_segments(&mut self) {
         self.segments.clear();
+        let submission = self
+            .scene_line_submission
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade);
         for id in self.segment_line_ids.drain(..) {
-            if let Some(line_id) = id {
-                remove_scene_line(line_id);
+            if let (Some(line_id), Some(submission)) = (id, submission.as_ref()) {
+                submission.remove_line(line_id);
             }
         }
+        self.scene_line_submission = None;
     }
 
     fn build_segments(&mut self) {
@@ -142,7 +154,8 @@ impl W3DRopeDraw {
         let each_len = self.max_len / num_segs as Real;
         let mut z = 0.0;
         for _ in 0..num_segs {
-            let axis = crate::system::engine_stores::active_services().client_random_value_real(0.0, 2.0 * std::f32::consts::PI);
+            let axis = crate::system::engine_stores::active_services()
+                .client_random_value_real(0.0, 2.0 * std::f32::consts::PI);
             let seg = RopeSegment {
                 start: Coord3D::new(0.0, 0.0, z),
                 end: Coord3D::new(0.0, 0.0, z + each_len),
@@ -186,88 +199,129 @@ impl Module for W3DRopeDraw {
     }
 }
 
-impl DrawModule for W3DRopeDraw {
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        if self.segments.is_empty() {
-            self.build_segments();
+fn draw_rope_with_scene_submission(
+    draw: &mut W3DRopeDraw,
+    transform_mtx: &Matrix3D,
+    submission: Option<std::sync::Arc<dyn SceneSubmission>>,
+) {
+    if draw.segments.is_empty() {
+        draw.build_segments();
+    }
+
+    if !draw.segments.is_empty() {
+        let (_, _, translation) = transform_mtx.to_scale_rotation_translation();
+        let deflection = draw.cur_wobble_phase.sin() * draw.wobble_amp;
+        let mut start = Coord3D::new(
+            translation.x,
+            translation.y,
+            translation.z + draw.cur_z_offset,
+        );
+        let each_len = draw.cur_len / draw.segments.len() as Real;
+        for seg in &mut draw.segments {
+            let end = Coord3D::new(
+                translation.x + deflection * seg.wobble_axis_x,
+                translation.y + deflection * seg.wobble_axis_y,
+                start.z - each_len,
+            );
+            seg.start = start;
+            seg.end = end;
+            start = end;
         }
 
-        if !self.segments.is_empty() {
-            let (_, _, translation) = transform_mtx.to_scale_rotation_translation();
-            let deflection = self.cur_wobble_phase.sin() * self.wobble_amp;
-            let mut start = Coord3D::new(
-                translation.x,
-                translation.y,
-                translation.z + self.cur_z_offset,
+        while draw.segment_line_ids.len() < draw.segments.len() * 2 {
+            draw.segment_line_ids.push(None);
+        }
+
+        for (i, seg) in draw.segments.iter().enumerate() {
+            let start = game_engine::common::system::geometry::Coord3D::new(
+                seg.start.x,
+                seg.start.y,
+                seg.start.z,
             );
-            let each_len = self.cur_len / self.segments.len() as Real;
-            for seg in &mut self.segments {
-                let end = Coord3D::new(
-                    translation.x + deflection * seg.wobble_axis_x,
-                    translation.y + deflection * seg.wobble_axis_y,
-                    start.z - each_len,
-                );
-                seg.start = start;
-                seg.end = end;
-                start = end;
-            }
-
-            while self.segment_line_ids.len() < self.segments.len() * 2 {
-                self.segment_line_ids.push(None);
-            }
-
-            for (i, seg) in self.segments.iter().enumerate() {
-                let start = game_engine::common::system::geometry::Coord3D::new(
-                    seg.start.x,
-                    seg.start.y,
-                    seg.start.z,
-                );
-                let end = game_engine::common::system::geometry::Coord3D::new(
-                    seg.end.x, seg.end.y, seg.end.z,
-                );
-                let lines = [(self.width * 0.5, 1.0, i * 2), (self.width, 0.5, i * 2 + 1)];
-                for (width, opacity, slot) in lines {
-                    let desc = SceneLineDesc {
-                        start,
-                        end,
-                        width,
-                        color_r: self.color.r as f32 / 255.0,
-                        color_g: self.color.g as f32 / 255.0,
-                        color_b: self.color.b as f32 / 255.0,
-                        opacity,
-                        texture_name: None,
-                        tile_factor: 0.0,
-                        scroll_rate: 0.0,
-                        visible: true,
-                    };
-                    match self.segment_line_ids[slot] {
-                        None => {
-                            self.segment_line_ids[slot] = submit_scene_line(0, &desc);
+            let end = game_engine::common::system::geometry::Coord3D::new(
+                seg.end.x, seg.end.y, seg.end.z,
+            );
+            let lines = [(draw.width * 0.5, 1.0, i * 2), (draw.width, 0.5, i * 2 + 1)];
+            for (width, opacity, slot) in lines {
+                let desc = SceneLineDesc {
+                    start,
+                    end,
+                    width,
+                    color_r: draw.color.r as f32 / 255.0,
+                    color_g: draw.color.g as f32 / 255.0,
+                    color_b: draw.color.b as f32 / 255.0,
+                    opacity,
+                    texture_name: None,
+                    tile_factor: 0.0,
+                    scroll_rate: 0.0,
+                    visible: true,
+                };
+                match draw.segment_line_ids[slot] {
+                    None => {
+                        if let Some(s) = submission.as_ref() {
+                            draw.segment_line_ids[slot] = s.submit_line(0, &desc);
+                            if draw.segment_line_ids[slot].is_some() {
+                                draw.scene_line_submission = Some(std::sync::Arc::downgrade(s));
+                            }
                         }
-                        Some(id) => {
-                            update_scene_line(id, &desc);
+                    }
+                    Some(id) => {
+                        let line_submission = draw
+                            .scene_line_submission
+                            .as_ref()
+                            .and_then(std::sync::Weak::upgrade)
+                            .or_else(|| submission.clone());
+                        if let Some(s) = line_submission {
+                            s.update_line(id, &desc);
                         }
                     }
                 }
             }
         }
+    }
 
-        self.cur_wobble_phase += self.wobble_rate;
-        if self.cur_wobble_phase > 2.0 * std::f32::consts::PI {
-            self.cur_wobble_phase -= 2.0 * std::f32::consts::PI;
-        }
+    draw.cur_wobble_phase += draw.wobble_rate;
+    if draw.cur_wobble_phase > 2.0 * std::f32::consts::PI {
+        draw.cur_wobble_phase -= 2.0 * std::f32::consts::PI;
+    }
 
-        self.cur_z_offset += self.cur_speed;
-        self.cur_speed += self.accel;
-        if self.cur_speed > self.max_speed {
-            self.cur_speed = self.max_speed;
-        } else if self.cur_speed < -self.max_speed {
-            self.cur_speed = -self.max_speed;
-        }
+    draw.cur_z_offset += draw.cur_speed;
+    draw.cur_speed += draw.accel;
+    if draw.cur_speed > draw.max_speed {
+        draw.cur_speed = draw.max_speed;
+    } else if draw.cur_speed < -draw.max_speed {
+        draw.cur_speed = -draw.max_speed;
+    }
+}
+
+impl DrawModule for W3DRopeDraw {
+    fn do_draw_module(
+        &mut self,
+        transform_mtx: &Matrix3D,
+        _time: &crate::helpers::DrawTimeObservation,
+    ) {
+        draw_rope_with_scene_submission(
+            self,
+            transform_mtx,
+            crate::helpers::active_scene_submission(),
+        );
+    }
+
+    fn do_draw_module_for_owner(
+        &mut self,
+        transform_mtx: &Matrix3D,
+        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
+        _time: &crate::helpers::DrawTimeObservation,
+    ) {
+        let submission = match driver.and_then(|driver| driver.visual_world_services()) {
+            Some(services) => services
+                .scene_submission()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            None => crate::helpers::active_scene_submission(),
+        };
+        draw_rope_with_scene_submission(self, transform_mtx, submission);
     }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
@@ -448,5 +502,98 @@ mod tests {
             draw.get_module_name_key(),
             NameKeyGenerator::name_to_key("W3DRopeDraw")
         );
+    }
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::*;
+    use crate::object::drawable::{Drawable, DrawableType};
+    use game_engine::common::thing::module::{ModuleDataHandle, ModuleInterfaceType};
+    use std::sync::Arc;
+
+    struct CaptureSceneLines {
+        submissions: std::sync::Mutex<Vec<SceneLineDesc>>,
+    }
+
+    impl SceneSubmission for CaptureSceneLines {
+        fn submit_line(&self, _drawable_id: u32, desc: &SceneLineDesc) -> Option<SceneLineId> {
+            self.submissions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(desc.clone());
+            Some(1)
+        }
+        fn update_line(&self, _id: SceneLineId, _desc: &SceneLineDesc) {}
+        fn remove_line(&self, _id: SceneLineId) {}
+        fn submit_model(
+            &self,
+            _desc: game_engine::common::system::scene_submission::SceneModelDesc,
+        ) {
+        }
+        fn submit_projectile_stream(
+            &self,
+            _desc: game_engine::common::system::scene_submission::SceneProjectileStreamDesc,
+        ) {
+        }
+        fn begin_logic_frame(&self) {}
+        fn end_logic_frame(&self) {}
+    }
+
+    #[test]
+    fn owner_aware_rope_draw_submits_lines_to_bound_visual_world_not_active_world() {
+        let _serial = crate::test_sync::lock();
+        let foreign_engine = crate::system::engine_stores::new_for_world();
+        let foreign_scene = Arc::new(CaptureSceneLines {
+            submissions: std::sync::Mutex::new(Vec::new()),
+        });
+        *foreign_engine
+            .services()
+            .scene_submission()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
+        crate::system::engine_stores::install_active(foreign_engine);
+
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let owner_scene = Arc::new(CaptureSceneLines {
+            submissions: std::sync::Mutex::new(Vec::new()),
+        });
+        *owner_world
+            .scene_submission()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
+
+        let mut owner = Drawable::new(93_800, INVALID_ID, "Rope".into(), DrawableType::Static);
+        owner.bind_visual_owner(
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world))
+                .downgrade(),
+        );
+        let data = ModuleDataHandle::new(W3DRopeDrawModuleData::new());
+        let mut rope = W3DRopeDraw::new_with_module_data(data.clone());
+        rope.init_rope_parms(10.0, 1.0, &RGBColor::new(255, 255, 255), 2.0, 0.0, 0.0);
+        owner.add_module(
+            ModuleInterfaceType::DRAW,
+            "W3DRopeDraw".into(),
+            "Rope".into(),
+            data,
+            Box::new(rope),
+        );
+        crate::drawable::Drawable::draw(
+            &mut owner,
+            None,
+            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
+        );
+
+        assert!(!owner_scene
+            .submissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_empty());
+        assert!(foreign_scene
+            .submissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_empty());
+        owner.clear_modules();
     }
 }

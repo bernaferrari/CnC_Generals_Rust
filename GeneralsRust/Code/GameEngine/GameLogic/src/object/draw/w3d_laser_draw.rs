@@ -8,9 +8,10 @@
 
 use super::draw_module::*;
 use crate::common::*;
-use crate::helpers::{remove_scene_line, submit_scene_line, update_scene_line};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{SceneLineDesc, SceneLineId, Snapshotable, Xfer, XferVersion};
+use game_engine::common::ini::{FieldParse, INIError, INI};
+use game_engine::common::system::{
+    SceneLineDesc, SceneLineId, SceneSubmission, Snapshotable, Xfer, XferVersion,
+};
 use game_engine::common::thing::module::{Module, ModuleData};
 pub use generals_presentation::draw::LaserDrawInput;
 use std::any::Any;
@@ -426,14 +427,19 @@ pub struct W3DLaserDraw {
     has_texture: bool,
     texture_aspect_ratio: Real,
     scene_line_ids: Vec<Option<SceneLineId>>,
+    scene_line_submission: Option<std::sync::Weak<dyn SceneSubmission>>,
 }
 
 impl W3DLaserDraw {
     pub fn new(data: W3DLaserDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(data))
+        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(
+            data,
+        ))
     }
 
-    pub fn new_with_module_data(data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
+    pub fn new_with_module_data(
+        data: game_engine::common::thing::module::ModuleDataHandle,
+    ) -> Self {
         Self {
             data,
             self_dirty: true,
@@ -445,6 +451,7 @@ impl W3DLaserDraw {
             has_texture: false,
             texture_aspect_ratio: 1.0,
             scene_line_ids: Vec::new(),
+            scene_line_submission: None,
         }
     }
 
@@ -455,8 +462,13 @@ impl W3DLaserDraw {
 
     /// Get the laser template width (outer beam width)
     pub fn get_laser_template_width(&self) -> Real {
-        self.data.read().as_any().downcast_ref::<W3DLaserDrawModuleData>()
-            .expect("W3DLaserDraw module data").outer_beam_width * 0.5
+        self.data
+            .read()
+            .as_any()
+            .downcast_ref::<W3DLaserDrawModuleData>()
+            .expect("W3DLaserDraw module data")
+            .outer_beam_width
+            * 0.5
     }
 
     pub fn is_self_dirty(&self) -> bool {
@@ -465,7 +477,9 @@ impl W3DLaserDraw {
 
     fn ensure_lines_with_aspect(&mut self, aspect: Real) {
         let guard = self.data.read();
-        let data = guard.as_any().downcast_ref::<W3DLaserDrawModuleData>()
+        let data = guard
+            .as_any()
+            .downcast_ref::<W3DLaserDrawModuleData>()
             .expect("W3DLaserDraw module data");
         let total = (data.num_beams.max(1) * data.segments.max(1)) as usize;
         drop(guard);
@@ -476,7 +490,9 @@ impl W3DLaserDraw {
     }
     fn init_lines_with_aspect(&mut self, aspect: Real) {
         let guard = self.data.read();
-        let data = guard.as_any().downcast_ref::<W3DLaserDrawModuleData>()
+        let data = guard
+            .as_any()
+            .downcast_ref::<W3DLaserDrawModuleData>()
             .expect("W3DLaserDraw module data");
         self.has_texture = !data.texture_name.is_empty();
         self.texture_aspect_ratio = aspect;
@@ -523,11 +539,16 @@ impl W3DLaserDraw {
     }
 
     fn release_scene_lines(&mut self) {
+        let submission = self
+            .scene_line_submission
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade);
         for id in self.scene_line_ids.drain(..) {
-            if let Some(line_id) = id {
-                remove_scene_line(line_id);
+            if let (Some(line_id), Some(submission)) = (id, submission.as_ref()) {
+                submission.remove_line(line_id);
             }
         }
+        self.scene_line_submission = None;
     }
 
     fn sync_scene_line_count(&mut self, required: usize) {
@@ -578,7 +599,9 @@ impl W3DLaserDraw {
         self.ensure_lines_with_aspect(texture_aspect);
         let mut output = Vec::new();
         let guard = self.data.read();
-        let data = guard.as_any().downcast_ref::<W3DLaserDrawModuleData>()
+        let data = guard
+            .as_any()
+            .downcast_ref::<W3DLaserDrawModuleData>()
             .expect("W3DLaserDraw module data");
 
         let beams = data.num_beams.max(1);
@@ -702,7 +725,9 @@ impl W3DLaserDraw {
     /// Immutable presentation output from the canonical draw module cache.
     pub fn current_geometry(&self) -> Vec<SceneLineDesc> {
         let guard = self.data.read();
-        let data = guard.as_any().downcast_ref::<W3DLaserDrawModuleData>()
+        let data = guard
+            .as_any()
+            .downcast_ref::<W3DLaserDrawModuleData>()
             .expect("W3DLaserDraw module data");
         let beams = self.line_beams;
         (0..self.lines.len())
@@ -714,14 +739,31 @@ impl W3DLaserDraw {
     }
     pub fn texture_name(&self) -> parking_lot::MappedRwLockReadGuard<'_, str> {
         game_engine::common::thing::module::ModuleDataGuard::map(self.data.read(), |data| {
-            data.as_any().downcast_ref::<W3DLaserDrawModuleData>()
-                .expect("W3DLaserDraw module data").texture_name.as_str()
+            data.as_any()
+                .downcast_ref::<W3DLaserDrawModuleData>()
+                .expect("W3DLaserDraw module data")
+                .texture_name
+                .as_str()
         })
     }
     /// Compatibility scene submission shares the receiving geometry kernel.
-    pub(crate) fn draw_from_update(&mut self, input: LaserDrawInput) {
-        let aspect = crate::object::draw::texture_aspect_ratio(&self.texture_name())
-            .unwrap_or(1.0);
+    /// The owner-aware form binds line lifetime to the driving Drawable's
+    /// visual world; ownerless harnesses keep the active-service fallback.
+    pub(crate) fn draw_from_update(
+        &mut self,
+        input: LaserDrawInput,
+        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
+    ) {
+        let visual_world = driver.and_then(|driver| driver.visual_world_services());
+        let submission = match visual_world.as_ref() {
+            Some(services) => services
+                .scene_submission()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            None => crate::helpers::active_scene_submission(),
+        };
+        let aspect = crate::object::draw::texture_aspect_ratio(&self.texture_name()).unwrap_or(1.0);
         let mut terrain = |x, y| {
             crate::helpers::TheTerrainLogic::get()
                 .map(|terrain| terrain.get_ground_height(x, y, None))
@@ -733,9 +775,23 @@ impl W3DLaserDraw {
         for (ordinal, desc) in geometry.iter().enumerate() {
             let index = ordinal / beams * beams + beams - 1 - ordinal % beams;
             match self.scene_line_ids[index] {
-                None => self.scene_line_ids[index] = submit_scene_line(0, desc),
+                None => {
+                    if let Some(s) = submission.as_ref() {
+                        self.scene_line_ids[index] = s.submit_line(0, desc);
+                        if self.scene_line_ids[index].is_some() {
+                            self.scene_line_submission = Some(std::sync::Arc::downgrade(s));
+                        }
+                    }
+                }
                 Some(id) => {
-                    update_scene_line(id, desc);
+                    let line_submission = self
+                        .scene_line_submission
+                        .as_ref()
+                        .and_then(std::sync::Weak::upgrade)
+                        .or_else(|| submission.clone());
+                    if let Some(s) = line_submission {
+                        s.update_line(id, desc);
+                    }
                 }
             }
         }
@@ -884,7 +940,9 @@ mod tests {
             let mut data = handle.write();
             data.set_module_tag_name_key(42);
             let any: &mut dyn Any = &mut *data;
-            any.downcast_mut::<W3DLaserDrawModuleData>().unwrap().outer_beam_width = 8.0;
+            any.downcast_mut::<W3DLaserDrawModuleData>()
+                .unwrap()
+                .outer_beam_width = 8.0;
         }
 
         assert_eq!(draw.get_module_tag_name_key(), 42);

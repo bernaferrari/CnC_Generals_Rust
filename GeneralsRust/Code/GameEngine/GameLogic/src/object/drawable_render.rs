@@ -79,7 +79,10 @@ impl crate::drawable::Drawable for Drawable {
                 with_draw_module_kind(module, |draw| match draw {
                     DrawModuleKindMut::Laser(laser) => {
                         if let Some(input) = self.laser_draw_input(entry, laser.is_self_dirty()) {
-                            laser.draw_from_update(input);
+                            laser.draw_from_update(
+                                input,
+                                Some(&DrawableRenderOwner::new(self, entry)),
+                            );
                         }
                     }
                     draw => draw.into_draw_module().do_draw_module_for_owner(
