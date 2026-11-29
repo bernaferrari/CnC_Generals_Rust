@@ -213,36 +213,6 @@ pub fn in_emergency_repair_radius_2d(center: (f32, f32), target: (f32, f32), rad
     dx * dx + dz * dz <= radius * radius
 }
 
-/// Wave 52 residual honesty: science tier / amount / radius / marker lifetime pack.
-pub fn honesty_emergency_repair_residual_ok() -> bool {
-    (HOST_EMERGENCY_REPAIR_RADIUS - 100.0).abs() < 0.01
-        && (HostEmergencyRepairLevel::One.heal_amount() - 100.0).abs() < 0.01
-        && (HostEmergencyRepairLevel::Two.heal_amount() - 200.0).abs() < 0.01
-        && (HostEmergencyRepairLevel::Three.heal_amount() - 300.0).abs() < 0.01
-        && HostEmergencyRepairLevel::One.science_name() == SCIENCE_EMERGENCY_REPAIR1
-        && HostEmergencyRepairLevel::Two.science_name() == SCIENCE_EMERGENCY_REPAIR2
-        && HostEmergencyRepairLevel::Three.science_name() == SCIENCE_EMERGENCY_REPAIR3
-        && HostEmergencyRepairLevel::One.marker_template() == EMERGENCY_REPAIR_MARKER_LEVEL1
-        && HostEmergencyRepairLevel::Two.marker_template() == EMERGENCY_REPAIR_MARKER_LEVEL2
-        && HostEmergencyRepairLevel::Three.marker_template() == EMERGENCY_REPAIR_MARKER_LEVEL3
-        && EMERGENCY_REPAIR_RELOAD_TIME_MS == 240_000
-        && EMERGENCY_REPAIR_RELOAD_TIME_FRAMES
-            == emergency_repair_ms_to_frames(EMERGENCY_REPAIR_RELOAD_TIME_MS)
-        && EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_MS == 0
-        && EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_FRAMES == 0
-        && EMERGENCY_REPAIR_AFFECT_KINDOF == "VEHICLE"
-        && EMERGENCY_REPAIR_SINGLE_BURST
-        && EMERGENCY_REPAIR_STARTS_ACTIVE
-        && EMERGENCY_REPAIR_HEALING_DELAY_MS == 1
-        && EMERGENCY_REPAIR_CLOUD_PARTICLE == "RepairCloud"
-        && SUPERWEAPON_EMERGENCY_REPAIR == "SuperweaponEmergencyRepair"
-        && !EMERGENCY_REPAIR_ACTIVATE_AUDIO.is_empty()
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_emergency_repair_residual_pack_ok() -> bool {
-    honesty_emergency_repair_residual_ok()
-}
-
 /// One active residual Emergency Repair activation bookkeeping entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostEmergencyRepair {
@@ -292,9 +262,6 @@ impl HostEmergencyRepairRegistry {
         self.markers_spawned = self.markers_spawned.saturating_add(1);
     }
 
-    pub fn honesty_marker_ok(&self) -> bool {
-        self.markers_spawned > 0
-    }
 
     pub fn heal_count(&self) -> u32 {
         self.heal_count
@@ -327,20 +294,6 @@ impl HostEmergencyRepairRegistry {
         }
     }
 
-    /// Residual honesty: at least one Emergency Repair activated.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
-
-    /// Residual honesty: at least one vehicle received heal.
-    pub fn honesty_heal_ok(&self) -> bool {
-        self.heal_count > 0
-    }
-
-    /// Combined host path: activated and healed at least one vehicle.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_heal_ok()
-    }
 }
 
 #[cfg(test)]
@@ -357,8 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn emergency_repair_residual_pack_honesty() {
-        assert!(honesty_emergency_repair_residual_ok());
+    fn emergency_repair_science_marker_lookup_matches_retail() {
         // Science tier gate residual.
         assert_eq!(SCIENCE_EMERGENCY_REPAIR1, "SCIENCE_EmergencyRepair1");
         assert_eq!(SCIENCE_EMERGENCY_REPAIR2, "SCIENCE_EmergencyRepair2");
@@ -469,9 +421,10 @@ mod tests {
     }
 
     #[test]
-    fn honesty_registry_records_heals() {
+    fn registry_records_heals() {
         let mut reg = HostEmergencyRepairRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 0);
+        assert_eq!(reg.heal_count(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostEmergencyRepair {
             id,
@@ -484,19 +437,8 @@ mod tests {
             heals: 2,
             heal_amount_total: 200.0,
         });
-        assert!(reg.honesty_activate_ok());
-        assert!(reg.honesty_heal_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.activation_count(), 1);
         assert_eq!(reg.heal_count(), 2);
         assert!((reg.heal_amount_total() - 200.0).abs() < 0.01);
-    }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn emergency_repair_residual_pack_honesty_wave71() {
-        assert!(honesty_emergency_repair_residual_pack_ok());
-        assert_eq!(EMERGENCY_REPAIR_LEVEL1_HEAL, 100.0);
-        assert_eq!(EMERGENCY_REPAIR_LEVEL3_HEAL, 300.0);
-        assert_eq!(EMERGENCY_REPAIR_RELOAD_TIME_FRAMES, 7200);
     }
 }

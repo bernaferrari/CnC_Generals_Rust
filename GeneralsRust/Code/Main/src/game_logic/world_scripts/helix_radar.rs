@@ -1743,21 +1743,6 @@ impl GameLogic {
         &self.radar_scans
     }
 
-    /// Residual honesty: RadarScan activated at least once.
-    pub fn honesty_radar_scan_activate_ok(&self) -> bool {
-        self.radar_scans.honesty_activate_ok()
-    }
-
-    /// Residual honesty: RadarScan cleared FOW at scan center at least once.
-    pub fn honesty_radar_scan_fow_ok(&self) -> bool {
-        self.radar_scans.honesty_fow_reveal_ok()
-    }
-
-    /// Combined host path honesty for RadarScan residual.
-    pub fn honesty_radar_scan_ok(&self) -> bool {
-        self.radar_scans.honesty_host_path_ok()
-    }
-
     /// Activate RadarScan residual: temporary FOW reveal at `location`.
     ///
     /// Matches retail SpecialPowerRadarVanScan / RadarVanPing radius (150) and

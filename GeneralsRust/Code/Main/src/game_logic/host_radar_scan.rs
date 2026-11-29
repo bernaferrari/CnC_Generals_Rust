@@ -271,42 +271,8 @@ impl HostRadarScanRegistry {
         id
     }
 
-    /// Residual honesty: at least one scan activated.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activations > 0
-    }
-
     pub fn record_ping_spawn(&mut self) {
         self.pings_spawned = self.pings_spawned.saturating_add(1);
-    }
-
-    pub fn honesty_ping_ok(&self) -> bool {
-        self.pings_spawned > 0
-    }
-
-    /// Residual honesty: FOW reveal was observed at least once.
-    pub fn honesty_fow_reveal_ok(&self) -> bool {
-        self.fow_reveals > 0
-    }
-
-    pub fn honesty_dynamic_shroud_ok(&self) -> bool {
-        self.dynamic_shroud_applications > 0
-    }
-
-    pub fn honesty_stealth_detector_ok(&self) -> bool {
-        self.stealth_detector_applications > 0
-    }
-
-    /// Combined host path: activated and FOW-visible residual.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_fow_reveal_ok()
-    }
-
-    /// Wave 48 residual path: activate + FOW + DynamicShroud + StealthDetector.
-    pub fn honesty_dynamic_shroud_host_path_ok(&self) -> bool {
-        self.honesty_host_path_ok()
-            && self.honesty_dynamic_shroud_ok()
-            && self.honesty_stealth_detector_ok()
     }
 
     /// True if any active residual scan covers `pos` for `player_id`.
@@ -317,41 +283,15 @@ impl HostRadarScanRegistry {
     }
 }
 
-/// Residual honesty pack for RadarVanPing DynamicShroud + StealthDetector constants.
-pub fn honesty_radar_scan_dynamic_shroud_constants_ok() -> bool {
-    RADAR_VAN_PING_TEMPLATE == "RadarVanPing"
-        && (RADAR_SCAN_VISION_RANGE - 150.0).abs() < 0.001
-        && (RADAR_SCAN_FINAL_VISION - 0.0).abs() < 0.001
-        && RADAR_SCAN_GROW_TIME_MS == 0
-        && RADAR_SCAN_SHRINK_DELAY_MS == 7500
-        && RADAR_SCAN_SHRINK_TIME_MS == 2500
-        && RADAR_SCAN_CHANGE_INTERVAL_MS == 50
-        && RADAR_SCAN_DURATION_MS == 10000
-        && RADAR_SCAN_DURATION_FRAMES == 300
-        && radar_scan_duration_ms_to_frames(RADAR_SCAN_SHRINK_DELAY_MS)
-            == RADAR_SCAN_SHRINK_DELAY_FRAMES
-        && radar_scan_duration_ms_to_frames(RADAR_SCAN_SHRINK_TIME_MS)
-            == RADAR_SCAN_SHRINK_TIME_FRAMES
-        && radar_scan_duration_ms_to_frames(RADAR_SCAN_CHANGE_INTERVAL_MS)
-            == RADAR_SCAN_CHANGE_INTERVAL_FRAMES
-        && RADAR_SCAN_STEALTH_DETECTION_RATE_MS == 500
-        && radar_scan_duration_ms_to_frames(RADAR_SCAN_STEALTH_DETECTION_RATE_MS)
-            == RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES
-        && (RADAR_SCAN_STEALTH_DETECTION_RANGE - 150.0).abs() < 0.001
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_radar_scan_residual_pack_ok() -> bool {
-    honesty_radar_scan_dynamic_shroud_constants_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn registry_records_activation_and_honesty() {
+    fn registry_records_activation_and_expiry() {
         let mut reg = HostRadarScanRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activations(), 0);
+        assert_eq!(reg.fow_reveals(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostRadarScan {
             id,
@@ -370,23 +310,20 @@ mod tests {
         assert_eq!(reg.activations(), 1);
         assert_eq!(reg.fow_reveals(), 1);
         assert_eq!(reg.active_count(), 1);
-        assert!(reg.honesty_host_path_ok());
-        assert!(reg.honesty_dynamic_shroud_ok());
-        assert!(reg.honesty_stealth_detector_ok());
-        assert!(reg.honesty_dynamic_shroud_host_path_ok());
+        assert_eq!(reg.dynamic_shroud_applications(), 1);
+        assert_eq!(reg.stealth_detector_applications(), 1);
         assert!(reg.is_position_in_active_scan(0, Vec3::new(100.0, 0.0, 100.0)));
         assert!(!reg.is_position_in_active_scan(0, Vec3::new(500.0, 0.0, 500.0)));
 
         reg.prune_expired(RADAR_SCAN_DURATION_FRAMES);
         assert_eq!(reg.active_count(), 0);
         assert_eq!(reg.expirations(), 1);
-        // Honesty remains after expiry (historical).
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.activations(), 1);
+        assert_eq!(reg.fow_reveals(), 1);
     }
 
     #[test]
-    fn radar_scan_dynamic_shroud_constants_residual_honesty() {
-        assert!(honesty_radar_scan_dynamic_shroud_constants_ok());
+    fn radar_scan_dynamic_shroud_constants_match_retail() {
         assert_eq!(RADAR_VAN_PING_TEMPLATE, "RadarVanPing");
         assert_eq!(RADAR_SCAN_VISION_RANGE, 150.0);
         assert_eq!(RADAR_SCAN_SHRINK_DELAY_FRAMES, 225);
@@ -422,13 +359,5 @@ mod tests {
 
         // Deletion lifetime aligns with end of shrink window.
         assert_eq!(RADAR_SCAN_DURATION_FRAMES, 300);
-    }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn radar_scan_residual_pack_honesty_wave71() {
-        assert!(honesty_radar_scan_residual_pack_ok());
-        assert_eq!(RADAR_SCAN_DURATION_FRAMES, 300);
-        assert_eq!(RADAR_SCAN_SHRINK_DELAY_FRAMES, 225);
-        assert_eq!(RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES, 15);
     }
 }

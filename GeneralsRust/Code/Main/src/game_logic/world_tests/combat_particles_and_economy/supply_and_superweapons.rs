@@ -2208,9 +2208,10 @@ fn radar_scan_does_not_queue_superweapon_strike() {
             .unwrap()
             .special_power_ready
     );
-    assert!(
-        game_logic.honesty_radar_scan_activate_ok(),
-        "RadarScan residual must record activation honesty"
+    assert_eq!(
+        game_logic.radar_scans().activations(),
+        1,
+        "RadarScan residual must record activation"
     );
 }
 
@@ -2282,10 +2283,6 @@ fn radar_scan_special_power_reveals_fow() {
     });
     game_logic.process_commands();
 
-    assert!(
-        game_logic.honesty_radar_scan_ok(),
-        "RadarScan host residual path honesty (activate + FOW)"
-    );
     assert_eq!(game_logic.radar_scans().activations(), 1);
     assert_eq!(game_logic.radar_scans().active_count(), 1);
     assert!(
