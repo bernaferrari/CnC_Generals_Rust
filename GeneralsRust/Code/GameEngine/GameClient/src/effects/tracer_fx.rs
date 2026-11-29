@@ -276,25 +276,73 @@ impl TracerFxState {
     pub fn live_drawables(&self) -> Vec<LiveTracerDrawable> {
         self.drawables.drawables.clone()
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_tracer(
+        &mut self,
+        tracer_name: &str,
+        primary: [f32; 3],
+        secondary: [f32; 3],
+        speed: f32,
+        length: f32,
+        width: f32,
+        color: [f32; 3],
+        decay_at: f32,
+        current_frame: u32,
+    ) -> Option<TracerFxInstance> {
+        create_tracer_fx_in_store(
+            &mut self.tracers,
+            tracer_name,
+            primary,
+            secondary,
+            speed,
+            length,
+            width,
+            color,
+            decay_at,
+            current_frame,
+        )
+    }
+
+    pub fn update(&mut self, current_frame: u32) {
+        update_tracer_store(&mut self.tracers, current_frame);
+    }
+
+    pub fn gpu_meshes(&self) -> Vec<TracerGpuMesh> {
+        self.tracers
+            .tracers
+            .iter()
+            .map(|tracer| bake_tracer_gpu_mesh(tracer, 0))
+            .collect()
+    }
+}
+
+pub(crate) fn tracer_ray_effect_stores_in(
+    world: &std::sync::Arc<WorldServices>,
+) -> Option<std::sync::Arc<crate::effects::TracerRayEffectStores>> {
+    gamelogic::helpers::legacy_tracer_ray_owner_in(world)?
+        .downcast::<crate::effects::TracerRayEffectStores>()
+        .ok()
 }
 
 #[cfg(test)]
 std::thread_local! {
-    static TEST_TRACER_STORE: std::cell::RefCell<TracerStore> =
-        std::cell::RefCell::new(TracerStore::new());
-    static TEST_TRACER_DRAWABLES: std::cell::RefCell<TracerDrawableStore> =
-        std::cell::RefCell::new(TracerDrawableStore::new());
+    static TEST_TRACER_FX_STATE: std::cell::RefCell<TracerFxState> =
+        std::cell::RefCell::new(TracerFxState::default());
 }
 
 fn with_tracers<R>(f: impl FnOnce(&mut TracerStore) -> R) -> R {
     let mut f = Some(f);
     #[cfg(test)]
     {
-        return TEST_TRACER_STORE.with(|slot| f.take().expect("tracer callback")(&mut slot.borrow_mut()));
+        return TEST_TRACER_FX_STATE.with(|slot| {
+            f.take().expect("tracer callback")(&mut slot.borrow_mut().tracers)
+        });
     }
     #[cfg(not(test))]
     {
-        f.take().expect("tracer callback")(&mut TracerStore::new())
+        let mut state = TracerFxState::default();
+        f.take().expect("tracer callback")(&mut state.tracers)
     }
 }
 
@@ -302,16 +350,24 @@ fn with_tracer_drawables<R>(f: impl FnOnce(&mut TracerDrawableStore) -> R) -> R 
     let mut f = Some(f);
     #[cfg(test)]
     {
-        return TEST_TRACER_DRAWABLES.with(|slot| {
-            f.take().expect("tracer drawable callback")(&mut slot.borrow_mut())
+        return TEST_TRACER_FX_STATE.with(|slot| {
+            f.take().expect("tracer drawable callback")(&mut slot.borrow_mut().drawables)
         });
     }
     #[cfg(not(test))]
     {
-        f.take().expect("tracer drawable callback")(&mut TracerDrawableStore::new())
+        let mut state = TracerFxState::default();
+        f.take().expect("tracer drawable callback")(&mut state.drawables)
     }
 }
 
+
+fn with_tracer_drawables_in<R>(
+    state: &mut TracerFxState,
+    f: impl FnOnce(&mut TracerDrawableStore) -> R,
+) -> R {
+    f(&mut state.drawables)
+}
 
 pub fn live_tracer_drawables() -> Vec<LiveTracerDrawable> {
     with_tracer_drawables(|store| store.drawables.clone())
@@ -345,10 +401,13 @@ pub fn spawn_tracer_drawable_like_cpp_in_world(
     decay_at: f32,
     current_frame: u32,
 ) -> Option<TracerDrawableSpawn> {
+    let effect_stores = tracer_ray_effect_stores_in(stores)?;
+    let mut tracer_state = effect_stores.lock_tracers();
     let _ = game_engine::common::thing::thing_factory::ensure_system_ini_drawable_only_templates_in(
         stores.common(),
     );
-    let fx = create_tracer_fx(
+    let fx = create_tracer_fx_in_store(
+        &mut tracer_state.tracers,
         tracer_name,
         primary,
         secondary,
@@ -399,7 +458,7 @@ pub fn spawn_tracer_drawable_like_cpp_in_world(
         tracer_parms_applied = true;
         let start = draw.line_start();
         let end = draw.line_end();
-        let pushed_id = with_tracer_drawables(|store| {
+        let pushed_id = with_tracer_drawables_in(&mut tracer_state, |store| {
             let id = store.next_id;
             store.next_id = store.next_id.wrapping_add(1).max(1);
             store.drawables.push(LiveTracerDrawable {
@@ -416,7 +475,7 @@ pub fn spawn_tracer_drawable_like_cpp_in_world(
         });
         drawable_id = Some(pushed_id);
     } else if used_thing_factory {
-        with_tracer_drawables(|store| {
+        with_tracer_drawables_in(&mut tracer_state, |store| {
             store.drawables.push(LiveTracerDrawable {
                 id: drawable_id.unwrap_or(0),
                 tracer_name: tracer_name.to_string(),
@@ -448,7 +507,8 @@ pub fn spawn_tracer_drawable_like_cpp_in_world(
 /// wgpu `create_tracer_fx` stays the Line3D GPU mesh stand-in (presentation/tests).
 /// When ThingFactory has the template (GenericTracer → W3DTracerDraw), the real
 /// drawable path runs. Otherwise a local W3DTracerDraw is the GenericTracer module.
-pub fn spawn_tracer_drawable_like_cpp(
+pub fn spawn_tracer_drawable_like_cpp_in_state(
+    tracer_state: &mut TracerFxState,
     tracer_name: &str,
     primary: [f32; 3],
     secondary: [f32; 3],
@@ -459,8 +519,8 @@ pub fn spawn_tracer_drawable_like_cpp(
     decay_at: f32,
     current_frame: u32,
 ) -> Option<TracerDrawableSpawn> {
-    let _ = gamelogic::helpers::TheThingFactory::ensure_system_ini_drawable_only_templates();
-    let fx = create_tracer_fx(
+    let fx = create_tracer_fx_in_store(
+        &mut tracer_state.tracers,
         tracer_name,
         primary,
         secondary,
@@ -480,36 +540,19 @@ pub fn spawn_tracer_drawable_like_cpp(
     let mut tracer_parms_applied = false;
     let mut drawable_id = None;
 
-    if let Some(template) = gamelogic::helpers::TheThingFactory::find_template(tracer_name) {
-        let id = gamelogic::helpers::TheGameClient.create_drawable(template.as_ref());
-        if id != 0 {
-            used_thing_factory = true;
-            drawable_id = Some(id);
-            if let Some(arc) = gamelogic::helpers::TheGameClient.get_drawable_arc(id) {
-                if let Ok(mut drawable) = arc.write() {
-                    drawable.set_transform(xform);
-                    let applied = drawable.apply_tracer_input(&tracer_input);
-                    tracer_parms_applied = applied > 0;
-                }
-            }
-            gamelogic::helpers::TheGameClient.set_drawable_expiration_date(id, expire);
-        }
-    }
-
     if !tracer_parms_applied {
         // C++ GenericTracer INI: `Draw = W3DTracerDraw` only.
         let mut draw = gamelogic::object::draw::W3DTracerDraw::new(
             gamelogic::object::draw::W3DTracerDrawModuleData::new(),
         );
         draw.set_tracer_input(&tracer_input);
-        draw.do_draw_module(
-            &xform,
-            &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),
-        );
+        // No receiving world exists for this explicit-state harness, so do
+        // not let the module consult the ambient GameLogic frame or scene.
+        // Its initial C++ geometry is the transformed local Line3D segment.
         tracer_parms_applied = true;
-        let start = draw.line_start();
-        let end = draw.line_end();
-        let pushed_id = with_tracer_drawables(|store| {
+        let start = xform.transform_point3(Vec3::ZERO);
+        let end = xform.transform_point3(Vec3::new(length, 0.0, 0.0));
+        let pushed_id = with_tracer_drawables_in(tracer_state, |store| {
             let id = store.next_id;
             store.next_id = store.next_id.wrapping_add(1).max(1);
             store.drawables.push(LiveTracerDrawable {
@@ -527,7 +570,7 @@ pub fn spawn_tracer_drawable_like_cpp(
         drawable_id = Some(pushed_id);
     } else if used_thing_factory {
         // Template path already owns the drawable; record spawn for tests (no second Line3D).
-        with_tracer_drawables(|store| {
+        with_tracer_drawables_in(tracer_state, |store| {
             store.drawables.push(LiveTracerDrawable {
                 id: drawable_id.unwrap_or(0),
                 tracer_name: tracer_name.to_string(),
@@ -553,8 +596,58 @@ pub fn spawn_tracer_drawable_like_cpp(
     })
 }
 
-/// C++ TracerFXNugget::doFXPos GPU Line3D stand-in (probability already passed).
-pub fn create_tracer_fx(
+/// Ownerless compatibility wrapper. Production has no persistent owner for
+/// this entrypoint; callers that need live tracer state must pass an explicit
+/// receiving-client [`TracerFxState`] or use the world-bound variant.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_tracer_drawable_like_cpp(
+    tracer_name: &str,
+    primary: [f32; 3],
+    secondary: [f32; 3],
+    speed: f32,
+    length: f32,
+    width: f32,
+    color: [f32; 3],
+    decay_at: f32,
+    current_frame: u32,
+) -> Option<TracerDrawableSpawn> {
+    #[cfg(test)]
+    {
+        return TEST_TRACER_FX_STATE.with(|slot| {
+            spawn_tracer_drawable_like_cpp_in_state(
+                &mut slot.borrow_mut(),
+                tracer_name,
+                primary,
+                secondary,
+                speed,
+                length,
+                width,
+                color,
+                decay_at,
+                current_frame,
+            )
+        });
+    }
+    #[cfg(not(test))]
+    {
+        let mut state = TracerFxState::default();
+        spawn_tracer_drawable_like_cpp_in_state(
+            &mut state,
+            tracer_name,
+            primary,
+            secondary,
+            speed,
+            length,
+            width,
+            color,
+            decay_at,
+            current_frame,
+        )
+    }
+}
+
+fn create_tracer_fx_in_store(
+    store: &mut TracerStore,
     tracer_name: &str,
     primary: [f32; 3],
     secondary: [f32; 3],
@@ -578,26 +671,54 @@ pub fn create_tracer_fx(
     }
     let dist = tracer_distance(primary, secondary);
     let frames = tracer_expiration_frames(dist - length, speed, decay_at);
-    let instance = with_tracers(|store| {
-        let id = store.next_id;
-        store.next_id = store.next_id.wrapping_add(1).max(1);
-        let inst = TracerFxInstance {
-            id,
-            tracer_name: tracer_name.to_string(),
-            pos: primary,
-            dir: [dir.x, dir.y, dir.z],
+    let id = store.next_id;
+    store.next_id = store.next_id.wrapping_add(1).max(1);
+    let inst = TracerFxInstance {
+        id,
+        tracer_name: tracer_name.to_string(),
+        pos: primary,
+        dir: [dir.x, dir.y, dir.z],
+        speed,
+        length,
+        width,
+        color,
+        opacity: 1.0,
+        spawn_frame: current_frame,
+        expire_frame: current_frame.wrapping_add(frames),
+    };
+    store.tracers.push(inst.clone());
+    Some(inst)
+}
+
+/// C++ TracerFXNugget::doFXPos GPU Line3D stand-in (probability already passed).
+///
+/// Ownerless compatibility form. It has no persistent production owner; the
+/// receiving-world entrypoint is [`spawn_tracer_drawable_like_cpp_in_world`].
+pub fn create_tracer_fx(
+    tracer_name: &str,
+    primary: [f32; 3],
+    secondary: [f32; 3],
+    speed: f32,
+    length: f32,
+    width: f32,
+    color: [f32; 3],
+    decay_at: f32,
+    current_frame: u32,
+) -> Option<TracerFxInstance> {
+    with_tracers(|store| {
+        create_tracer_fx_in_store(
+            store,
+            tracer_name,
+            primary,
+            secondary,
             speed,
             length,
             width,
             color,
-            opacity: 1.0,
-            spawn_frame: current_frame,
-            expire_frame: current_frame.wrapping_add(frames),
-        };
-        store.tracers.push(inst.clone());
-        inst
-    });
-    Some(instance)
+            decay_at,
+            current_frame,
+        )
+    })
 }
 
 pub fn live_tracer_fx() -> Vec<TracerFxInstance> {
@@ -611,26 +732,28 @@ pub fn clear_tracer_fx() {
 
 /// C++ `W3DTracerDraw::doDrawModule` opacity decay + local-X translate, then
 /// expire when `current_frame >= expirationDate`.
-pub fn update_tracer_fx(current_frame: u32) {
-    with_tracers(|store| {
-        store
-            .tracers
-            .retain(|t| t.expire_frame == 0 || current_frame < t.expire_frame);
-        for tracer in &mut store.tracers {
-            if tracer.expire_frame != 0 {
-                let remaining = (tracer.expire_frame - current_frame) as f32;
-                if remaining > 0.0 {
-                    let decay = tracer.opacity / remaining;
-                    tracer.opacity -= decay;
-                }
-            }
-            if tracer.speed != 0.0 {
-                tracer.pos[0] += tracer.dir[0] * tracer.speed;
-                tracer.pos[1] += tracer.dir[1] * tracer.speed;
-                tracer.pos[2] += tracer.dir[2] * tracer.speed;
+fn update_tracer_store(store: &mut TracerStore, current_frame: u32) {
+    store
+        .tracers
+        .retain(|t| t.expire_frame == 0 || current_frame < t.expire_frame);
+    for tracer in &mut store.tracers {
+        if tracer.expire_frame != 0 {
+            let remaining = (tracer.expire_frame - current_frame) as f32;
+            if remaining > 0.0 {
+                let decay = tracer.opacity / remaining;
+                tracer.opacity -= decay;
             }
         }
-    });
+        if tracer.speed != 0.0 {
+            tracer.pos[0] += tracer.dir[0] * tracer.speed;
+            tracer.pos[1] += tracer.dir[1] * tracer.speed;
+            tracer.pos[2] += tracer.dir[2] * tracer.speed;
+        }
+    }
+}
+
+pub fn update_tracer_fx(current_frame: u32) {
+    with_tracers(|store| update_tracer_store(store, current_frame));
 }
 
 pub fn bake_all_tracer_gpu_meshes() -> Vec<TracerGpuMesh> {
@@ -724,21 +847,17 @@ mod tests {
     #[test]
     fn tracer_expiration_frame_wraps_like_cpp_unsigned_addition() {
         crate::test_support::ensure_ambient_host();
-        let _guard = lock_tracer_fx_tests();
-        clear_tracer_fx();
-        let tracer = create_tracer_fx(
+        let effect_stores = crate::effects::TracerRayEffectStores::default();
+        let tracer = effect_stores.lock_tracers().create_tracer(
             "Tracer", [0.0; 3], [40.0, 0.0, 0.0], 10.0, 10.0, 1.0,
             [1.0; 3], 1.0, u32::MAX - 2,
         ).unwrap();
         assert_eq!(tracer.expire_frame, 1);
-        clear_tracer_fx();
     }
 
     #[test]
     fn fxlist_tracer_nugget_create_tracer_fx_gpu_mesh_after_n_frames_matches_cpp() {
         crate::test_support::ensure_ambient_host();
-        let _guard = lock_tracer_fx_tests();
-        clear_tracer_fx();
 
         let primary = [12.0_f32, -4.0, 8.0];
         let secondary = [60.0_f32, 20.0, 20.0];
@@ -758,6 +877,7 @@ mod tests {
         nugget.decay_at = decay_at;
         nugget.probability = 1.0;
 
+        let effect_stores = crate::effects::TracerRayEffectStores::default();
         let mut manager = ParticleSystemManager::new();
         let mut ctx = FXContext {
             particle_manager: &mut manager,
@@ -767,6 +887,7 @@ mod tests {
             current_frame: spawn_frame,
             local_player_index: 0,
             shroud_visibility: None,
+            tracer_ray_stores: Some(&effect_stores),
             client_random: &mut Default::default(),
         };
         FXNugget::do_fx_pos(
@@ -779,13 +900,13 @@ mod tests {
             &mut ctx,
         );
 
-        let spawned = live_tracer_fx();
+        let spawned = effect_stores.lock_tracers().live_tracers();
         assert_eq!(
             spawned.len(),
             1,
             "FXList TracerFXNugget must call create_tracer_fx"
         );
-        let drawables = live_tracer_drawables();
+        let drawables = effect_stores.lock_tracers().live_drawables();
         assert_eq!(
             drawables.len(),
             1,
@@ -845,9 +966,9 @@ mod tests {
         }
 
         for i in 0..n_frames {
-            update_tracer_fx(spawn_frame + i);
+            effect_stores.lock_tracers().update(spawn_frame + i);
         }
-        let after = live_tracer_fx();
+        let after = effect_stores.lock_tracers().live_tracers();
         assert_eq!(after.len(), 1);
         assert!((after[0].opacity - exp_alpha).abs() < 1.0e-5);
         for i in 0..3 {
@@ -865,25 +986,23 @@ mod tests {
             assert!((v.color[3] - exp_alpha).abs() < 1.0e-5);
         }
 
-        update_tracer_fx(exp_expire);
+        effect_stores.lock_tracers().update(exp_expire);
         assert!(
-            live_tracer_fx().is_empty(),
+            effect_stores.lock_tracers().live_tracers().is_empty(),
             "C++ drawable expires at spawn+REAL_TO_INT_CEIL(frames*decayAt)"
         );
-        clear_tracer_fx();
     }
 
     #[test]
     fn tracer_fx_zero_nugget_speed_uses_primary_speed_like_cpp() {
         crate::test_support::ensure_ambient_host();
-        let _guard = lock_tracer_fx_tests();
-        clear_tracer_fx();
         let mut nugget = TracerFXNugget::new("GenericTracer".to_string());
         nugget.speed = 0.0;
         nugget.probability = 1.0;
         nugget.length = 4.0;
         nugget.decay_at = 1.0;
 
+        let effect_stores = crate::effects::TracerRayEffectStores::default();
         let mut manager = ParticleSystemManager::new();
         let mut ctx = FXContext {
             particle_manager: &mut manager,
@@ -893,6 +1012,7 @@ mod tests {
             current_frame: 7,
             local_player_index: 0,
             shroud_visibility: None,
+            tracer_ray_stores: Some(&effect_stores),
             client_random: &mut Default::default(),
         };
         FXNugget::do_fx_pos(
@@ -904,14 +1024,13 @@ mod tests {
             0.0,
             &mut ctx,
         );
-        let tracers = live_tracer_fx();
+        let tracers = effect_stores.lock_tracers().live_tracers();
         assert_eq!(tracers.len(), 1);
         assert_eq!(
             tracers[0].speed, 12.0,
             "C++ TracerFXNugget uses primarySpeed when m_speed == 0"
         );
-        assert_eq!(live_tracer_drawables().len(), 1);
-        clear_tracer_fx();
+        assert_eq!(effect_stores.lock_tracers().live_drawables().len(), 1);
     }
 
     #[test]
@@ -922,6 +1041,11 @@ mod tests {
         );
         let peer = std::sync::Arc::new(
             WorldServices::new_for_world(),
+        );
+        let effect_stores = std::sync::Arc::new(crate::effects::TracerRayEffectStores::default());
+        gamelogic::helpers::install_legacy_tracer_ray_owner_in(
+            &receiving,
+            effect_stores,
         );
         let spawned = spawn_tracer_drawable_like_cpp_in_world(
             &receiving,
@@ -951,11 +1075,11 @@ mod tests {
     #[test]
     fn spawn_tracer_drawable_like_cpp_applies_w3d_tracer_draw_local_x() {
         crate::test_support::ensure_ambient_host();
-        let _guard = lock_tracer_fx_tests();
-        clear_tracer_fx();
+        let effect_stores = crate::effects::TracerRayEffectStores::default();
         let primary = [10.0_f32, 20.0, 30.0];
         let secondary = [110.0_f32, 20.0, 30.0];
-        let spawned = spawn_tracer_drawable_like_cpp(
+        let spawned = spawn_tracer_drawable_like_cpp_in_state(
+            &mut effect_stores.lock_tracers(),
             "GenericTracer",
             primary,
             secondary,
@@ -969,17 +1093,12 @@ mod tests {
         .expect("spawn");
         assert!(spawned.drawable_id.is_some());
         assert!(
-            spawned.used_thing_factory,
-            "System.ini GenericTracer must register so ThingFactory::findTemplate hits"
+            !spawned.used_thing_factory,
+            "explicit-state spawn has no receiving world and must not select an ambient template owner"
         );
-        assert!(
-            gamelogic::helpers::TheThingFactory::generic_tracer_matches_system_ini(),
-            "GenericTracer KindOf=DRAWABLE_ONLY Draw=W3DTracerDraw ModuleTag_01"
-        );
-        let draws = live_tracer_drawables();
+        let draws = effect_stores.lock_tracers().live_drawables();
         assert_eq!(draws.len(), 1);
         assert_eq!(draws[0].speed, 5.0);
         assert_eq!(draws[0].length, 10.0);
-        clear_tracer_fx();
     }
 }

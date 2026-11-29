@@ -67,6 +67,10 @@ pub struct FXContext<'a> {
     pub local_player_index: i32,
     /// Visibility port of the world driving this FX execution.
     pub shroud_visibility: Option<generals_sim::shroud::ShroudVisibility>,
+    /// Explicit receiving-client legacy tracer/ray bookkeeping. `None` means
+    /// this compatibility harness has no client owner, so tracer/ray nuggets
+    /// fail closed instead of selecting an ambient process owner.
+    pub tracer_ray_stores: Option<&'a crate::effects::TracerRayEffectStores>,
     /// Receiving client's presentation random stream (C++ `GameClientRandomValue`).
     pub client_random: &'a mut game_engine::common::random_value::RandomState,
 }
@@ -213,17 +217,21 @@ impl FXNugget for TracerFXNugget {
             };
             // Receiving FXContext owns the client/logic frame for this emit
             // (C++ TracerFXNugget reads TheGameClient frame during doFXPos).
-            let _ = crate::effects::tracer_fx::spawn_tracer_drawable_like_cpp(
-                &self.tracer_name,
-                [primary.x, primary.y, primary.z],
-                [sec_pos.x, sec_pos.y, sec_pos.z],
-                speed,
-                self.length,
-                self.width,
-                self.color,
-                self.decay_at,
-                context.current_frame,
-            );
+            if let Some(stores) = context.tracer_ray_stores {
+                let mut tracer_state = stores.lock_tracers();
+                let _ = crate::effects::tracer_fx::spawn_tracer_drawable_like_cpp_in_state(
+                    &mut tracer_state,
+                    &self.tracer_name,
+                    [primary.x, primary.y, primary.z],
+                    [sec_pos.x, sec_pos.y, sec_pos.z],
+                    speed,
+                    self.length,
+                    self.width,
+                    self.color,
+                    self.decay_at,
+                    context.current_frame,
+                );
+            }
         }
     }
 }
@@ -267,11 +275,15 @@ impl FXNugget for RayEffectFXNugget {
         if let Some(sec_pos) = secondary {
             let source_pos = primary + self.primary_offset;
             let target_pos = sec_pos + self.secondary_offset;
-            let _ = crate::effects::ray_effect_system::create_ray_effect_by_template(
-                [source_pos.x, source_pos.y, source_pos.z],
-                [target_pos.x, target_pos.y, target_pos.z],
-                &self.template_name,
-            );
+            if let Some(stores) = context.tracer_ray_stores {
+                let mut ray_state = stores.lock_rays();
+                let _ = crate::effects::ray_effect_system::create_ray_effect_by_template_in_state(
+                    &mut ray_state,
+                    [source_pos.x, source_pos.y, source_pos.z],
+                    [target_pos.x, target_pos.y, target_pos.z],
+                    &self.template_name,
+                );
+            }
             if let Some(ray_mgr) = context.ray_effect_manager.as_mut() {
                 let config = RayEffectConfig::default().between(source_pos, target_pos);
                 ray_mgr.spawn(config);
@@ -1152,6 +1164,7 @@ mod tests {
             current_frame: 0,
             local_player_index: 0,
             shroud_visibility: None,
+            tracer_ray_stores: None,
             client_random,
         }
     }

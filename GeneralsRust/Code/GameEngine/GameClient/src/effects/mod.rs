@@ -63,6 +63,43 @@ pub mod shadow_system;
 pub mod tracer_fx;
 pub mod weather_complete;
 
+
+/// Receiving-client ownership for legacy tracer/ray effect bookkeeping.
+///
+/// C++ has one GameClient per running game and owns both its tracer drawables
+/// and `TheRayEffects` subsystem for the life of that client.  Rust FX callbacks
+/// can cross the logic/presentation boundary, so the two state bags are shared
+/// behind locks while the `Arc` itself remains owned by exactly one GameClient.
+/// No process-wide compatibility store is involved.
+pub struct TracerRayEffectStores {
+    tracers: parking_lot::Mutex<tracer_fx::TracerFxState>,
+    rays: parking_lot::Mutex<ray_effect_system::RayFxState>,
+}
+
+impl Default for TracerRayEffectStores {
+    fn default() -> Self {
+        Self {
+            tracers: parking_lot::Mutex::new(tracer_fx::TracerFxState::default()),
+            rays: parking_lot::Mutex::new(ray_effect_system::RayFxState::default()),
+        }
+    }
+}
+
+impl TracerRayEffectStores {
+    pub fn lock_tracers(&self) -> parking_lot::MutexGuard<'_, tracer_fx::TracerFxState> {
+        self.tracers.lock()
+    }
+
+    pub fn lock_rays(&self) -> parking_lot::MutexGuard<'_, ray_effect_system::RayFxState> {
+        self.rays.lock()
+    }
+
+    pub fn clear(&self) {
+        self.lock_tracers().clear();
+        self.lock_rays().init();
+    }
+}
+
 /// Clear transient effect streams after the owning client's drawables.
 /// Light state belongs to the receiving client; its ray effects are reset by
 /// the caller through its own `drawables.ray_effects`.
@@ -118,15 +155,16 @@ pub use particle_system::{Particle, ParticleInfo, ParticleSystem};
 pub use ray_effect_system::{
     LiveRayEffect, MAX_RAY_EFFECTS, RayEffectGpuMesh, add_ray_effect,
     bake_ray_effect_gpu_endpoints, bake_ray_effect_gpu_mesh, RayFxState, create_ray_effect_by_template,
-    delete_ray_effect, get_ray_effect_data, live_ray_effects, ray_effect_midpoint,
-    reset_ray_effects, update_ray_effects,
+    create_ray_effect_by_template_in_state, delete_ray_effect, get_ray_effect_data,
+    live_ray_effects, live_ray_effects_in_state, ray_effect_midpoint,
+    reset_ray_effects, reset_ray_effects_in_state, update_ray_effects, update_ray_effects_in_state,
 };
 pub use ray_effects::{RayEffect, RayEffectConfig, RayEffectId, RayEffectManager, RayType};
 pub use tracer_fx::{
     LiveTracerDrawable, TracerDrawableSpawn, TracerFxInstance, TracerFxState, TracerGpuMesh,
     TracerGpuVertex, bake_all_tracer_gpu_meshes, bake_tracer_gpu_mesh, build_tracer_transform,
     clear_tracer_fx, create_tracer_fx, live_tracer_drawables, live_tracer_fx,
-    spawn_tracer_drawable_like_cpp, tracer_distance, tracer_expiration_frames,
+    spawn_tracer_drawable_like_cpp, spawn_tracer_drawable_like_cpp_in_state, tracer_distance, tracer_expiration_frames,
     tracer_line3d_local_endpoints, tracer_opacity_after_frames, tracer_world_endpoints,
     update_tracer_fx,
 };

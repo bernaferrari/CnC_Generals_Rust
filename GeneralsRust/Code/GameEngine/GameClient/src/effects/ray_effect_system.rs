@@ -90,7 +90,7 @@ impl RayEffectStore {
         }
     }
 
-    fn init(&mut self) {
+    pub(crate) fn init(&mut self) {
         self.slots = std::array::from_fn(|_| None);
         self.next_id = 1;
         self.frame = 0;
@@ -99,9 +99,21 @@ impl RayEffectStore {
     fn free_index(&self) -> Option<usize> {
         self.slots.iter().position(|slot| slot.is_none())
     }
+
+    pub fn live_effects(&self) -> Vec<LiveRayEffect> {
+        self.slots.iter().filter_map(|slot| slot.clone()).collect()
+    }
 }
 
 pub type RayFxState = RayEffectStore;
+
+pub(crate) fn tracer_ray_effect_stores_in(
+    world: &std::sync::Arc<WorldServices>,
+) -> Option<std::sync::Arc<crate::effects::TracerRayEffectStores>> {
+    gamelogic::helpers::legacy_tracer_ray_owner_in(world)?
+        .downcast::<crate::effects::TracerRayEffectStores>()
+        .ok()
+}
 
 #[cfg(test)]
 thread_local! {
@@ -123,7 +135,8 @@ fn with_ray_store<R>(f: impl FnOnce(&mut RayEffectStore) -> R) -> R {
 
 /// C++ `W3DGameClient::createRayEffectByTemplate`.
 /// Empty template name matches `findTemplate` miss (no drawable).
-pub fn create_ray_effect_by_template(
+pub fn create_ray_effect_by_template_in_state(
+    ray_state: &mut RayFxState,
     start: [f32; 3],
     end: [f32; 3],
     template_name: &str,
@@ -132,15 +145,13 @@ pub fn create_ray_effect_by_template(
         return None;
     }
     let midpoint = ray_effect_midpoint(start, end);
-    let start_c = generals_game_domain::primitives::Coord3D::new(start[0], start[1], start[2]);
-    let end_c = generals_game_domain::primitives::Coord3D::new(end[0], end[1], end[2]);
-    let visuals = gamelogic::helpers::TheGameClient::ray_effect_template_visuals(template_name);
-    let template_drawable_id = gamelogic::helpers::TheGameClient.create_ray_effect_drawable(
-        template_name,
-        &start_c,
-        &end_c,
-    );
-    with_ray_store(|store| {
+    // Without a receiving world there is no legitimate template/drawable owner.
+    // Keep the explicit-state compatibility entrypoint as pure bookkeeping with
+    // default visuals instead of selecting an ambient active world.
+    let visuals: Option<RayEffectTemplateVisuals> = None;
+    let template_drawable_id: Option<u32> = None;
+    {
+    let store = &mut *ray_state;
     let Some(idx) = store.free_index() else {
         if let Some(id) = template_drawable_id {
             gamelogic::helpers::TheGameClient.destroy_drawable(id);
@@ -187,7 +198,33 @@ pub fn create_ray_effect_by_template(
     };
     store.slots[idx] = Some(entry.clone());
     Some(entry)
-    })
+    }
+}
+
+/// Ownerless compatibility wrapper. Production callers must use the
+/// receiving-world or explicit-state form; this wrapper has no persistent
+/// production owner.
+pub fn create_ray_effect_by_template(
+    start: [f32; 3],
+    end: [f32; 3],
+    template_name: &str,
+) -> Option<LiveRayEffect> {
+    #[cfg(test)]
+    {
+        return TEST_RAYS.with(|slot| {
+            create_ray_effect_by_template_in_state(
+                &mut slot.borrow_mut(),
+                start,
+                end,
+                template_name,
+            )
+        });
+    }
+    #[cfg(not(test))]
+    {
+        let mut state = RayEffectStore::new();
+        create_ray_effect_by_template_in_state(&mut state, start, end, template_name)
+    }
 }
 
 /// Receiving-world form of [`create_ray_effect_by_template`]. Template
@@ -201,6 +238,8 @@ pub fn create_ray_effect_by_template_in_world(
     if template_name.is_empty() {
         return None;
     }
+    let effect_stores = tracer_ray_effect_stores_in(stores)?;
+    let mut ray_state = effect_stores.lock_rays();
     let midpoint = ray_effect_midpoint(start, end);
     let start_c = generals_game_domain::primitives::Coord3D::new(start[0], start[1], start[2]);
     let end_c = generals_game_domain::primitives::Coord3D::new(end[0], end[1], end[2]);
@@ -214,7 +253,8 @@ pub fn create_ray_effect_by_template_in_world(
         &start_c,
         &end_c,
     );
-    with_ray_store(|store| {
+    {
+        let store = &mut *ray_state;
         let Some(idx) = store.free_index() else {
             if let Some(id) = template_drawable_id {
                 gamelogic::helpers::TheGameClient::destroy_drawable_in(stores, id);
@@ -261,6 +301,63 @@ pub fn create_ray_effect_by_template_in_world(
         };
         store.slots[idx] = Some(entry.clone());
         Some(entry)
+    }
+}
+
+/// Explicit-state form of C++ `RayEffectSystem::addRayEffect`.
+pub fn add_ray_effect_in_state(
+    ray_state: &mut RayFxState,
+    drawable_id: u32,
+    start: [f32; 3],
+    end: [f32; 3],
+) -> bool {
+    let Some(idx) = ray_state.free_index() else {
+        // C++ RayEffectSystem::addRayEffect never replaces a live drawable.
+        return false;
+    };
+    let now = ray_state.frame;
+    ray_state.slots[idx] = Some(LiveRayEffect {
+        drawable_id,
+        template_name: String::new(),
+        start,
+        end,
+        midpoint: ray_effect_midpoint(start, end),
+        width_scalar: 1.0,
+        created_frame: now,
+        fade_start_frame: 0,
+        expire_frame: 0,
+        outer_beam_width: DEFAULT_RAY_WIDTH,
+        color: DEFAULT_RAY_COLOR,
+        texture_name: String::new(),
+        from_template_drawable: false,
+    });
+    true
+}
+
+/// Explicit-state form of the legacy delete compatibility path.
+pub fn delete_ray_effect_in_state(ray_state: &mut RayFxState, drawable_id: u32) -> bool {
+    for slot in &mut ray_state.slots {
+        if slot.as_ref().is_some_and(|e| e.drawable_id == drawable_id) {
+            let from_template = slot.as_ref().is_some_and(|e| e.from_template_drawable);
+            *slot = None;
+            if from_template {
+                gamelogic::helpers::TheGameClient.destroy_drawable(drawable_id);
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Explicit-state form of C++ `RayEffectSystem::getRayEffectData`.
+pub fn get_ray_effect_data_in_state(
+    ray_state: &RayFxState,
+    drawable_id: u32,
+) -> Option<LiveRayEffect> {
+    ray_state.slots.iter().find_map(|slot| {
+        slot.as_ref()
+            .filter(|e| e.drawable_id == drawable_id)
+            .cloned()
     })
 }
 
@@ -369,6 +466,75 @@ pub fn get_ray_effect_data(drawable_id: u32) -> Option<LiveRayEffect> {
     })
 }
 
+pub fn live_ray_effects_in_state(ray_state: &RayFxState) -> Vec<LiveRayEffect> {
+    ray_state.live_effects()
+}
+
+/// Explicit-state form of the legacy update loop. Template destruction still
+/// uses the legacy ambient compatibility client here; production callers use
+/// [`update_ray_effects_in_world`].
+pub fn update_ray_effects_in_state(ray_state: &mut RayFxState, current_frame: u32) {
+    if ray_state.frame == 0 && current_frame > 0 {
+        for slot in &mut ray_state.slots {
+            if let Some(ray) = slot.as_mut() {
+                if ray.created_frame == 0 && ray.expire_frame != 0 {
+                    let life = ray.expire_frame;
+                    let fade = ray.expire_frame.saturating_sub(ray.fade_start_frame);
+                    let max_i = life.saturating_sub(fade);
+                    ray.created_frame = current_frame;
+                    ray.fade_start_frame = current_frame.saturating_add(max_i);
+                    ray.expire_frame = ray.fade_start_frame.saturating_add(fade.max(1));
+                }
+            }
+        }
+    }
+    ray_state.frame = current_frame;
+    for slot in &mut ray_state.slots {
+        let Some(ray) = slot.as_mut() else {
+            continue;
+        };
+        if ray.expire_frame == 0 {
+            ray.width_scalar = 1.0;
+            continue;
+        }
+        if current_frame >= ray.expire_frame {
+            let id = ray.drawable_id;
+            let from_template = ray.from_template_drawable;
+            *slot = None;
+            if from_template {
+                gamelogic::helpers::TheGameClient.destroy_drawable(id);
+                return update_ray_effects_in_state(ray_state, current_frame);
+            }
+            continue;
+        }
+        if current_frame < ray.fade_start_frame {
+            ray.width_scalar = 1.0;
+        } else {
+            let fade_len = ray.expire_frame.saturating_sub(ray.fade_start_frame).max(1);
+            let elapsed = current_frame.saturating_sub(ray.fade_start_frame);
+            ray.width_scalar = (1.0 - elapsed as f32 / fade_len as f32).clamp(0.0, 1.0);
+        }
+    }
+}
+
+/// Explicit-state reset preserving the legacy order: collect template IDs,
+/// clear bookkeeping, then destroy those drawables.
+pub fn reset_ray_effects_in_state(ray_state: &mut RayFxState) {
+    let ids: Vec<u32> = ray_state
+        .slots
+        .iter()
+        .filter_map(|s| {
+            s.as_ref()
+                .filter(|e| e.from_template_drawable)
+                .map(|e| e.drawable_id)
+        })
+        .collect();
+    ray_state.init();
+    for id in ids {
+        gamelogic::helpers::TheGameClient.destroy_drawable(id);
+    }
+}
+
 pub fn live_ray_effects() -> Vec<LiveRayEffect> {
     with_ray_store(|store| {
     store.slots.iter().filter_map(|s| s.clone()).collect()
@@ -393,6 +559,114 @@ pub fn reset_ray_effects() {
         gamelogic::helpers::TheGameClient.destroy_drawable(id);
     }
     })
+}
+
+fn update_ray_store_in_world(
+    store: &mut RayEffectStore,
+    world: &std::sync::Arc<WorldServices>,
+    current_frame: u32,
+) {
+    if store.frame == 0 && current_frame > 0 {
+        for slot in &mut store.slots {
+            if let Some(ray) = slot.as_mut() {
+                if ray.created_frame == 0 && ray.expire_frame != 0 {
+                    let life = ray.expire_frame;
+                    let fade = ray.expire_frame.saturating_sub(ray.fade_start_frame);
+                    let max_i = life.saturating_sub(fade);
+                    ray.created_frame = current_frame;
+                    ray.fade_start_frame = current_frame.saturating_add(max_i);
+                    ray.expire_frame = ray.fade_start_frame.saturating_add(fade.max(1));
+                }
+            }
+        }
+    }
+    store.frame = current_frame;
+    for slot in &mut store.slots {
+        let Some(ray) = slot.as_mut() else {
+            continue;
+        };
+        if ray.expire_frame == 0 {
+            ray.width_scalar = 1.0;
+            continue;
+        }
+        if current_frame >= ray.expire_frame {
+            let id = ray.drawable_id;
+            let from_template = ray.from_template_drawable;
+            *slot = None;
+            if from_template {
+                gamelogic::helpers::TheGameClient::destroy_drawable_in(world, id);
+                return update_ray_store_in_world(store, world, current_frame);
+            }
+            continue;
+        }
+        if current_frame < ray.fade_start_frame {
+            ray.width_scalar = 1.0;
+        } else {
+            let fade_len = ray.expire_frame.saturating_sub(ray.fade_start_frame).max(1);
+            let elapsed = current_frame.saturating_sub(ray.fade_start_frame);
+            ray.width_scalar = (1.0 - elapsed as f32 / fade_len as f32).clamp(0.0, 1.0);
+        }
+    }
+}
+
+/// Receiving-world form of [`update_ray_effects`]. Expiration destruction uses
+/// the same world that created the template drawable.
+pub fn update_ray_effects_in_world(
+    world: &std::sync::Arc<WorldServices>,
+    current_frame: u32,
+) {
+    let Some(effect_stores) = tracer_ray_effect_stores_in(world) else {
+        return;
+    };
+    let mut ray_state = effect_stores.lock_rays();
+    update_ray_store_in_world(&mut ray_state, world, current_frame);
+}
+
+/// Receiving-world form of [`delete_ray_effect`].
+pub fn delete_ray_effect_in_world(
+    world: &std::sync::Arc<WorldServices>,
+    drawable_id: u32,
+) -> bool {
+    let Some(effect_stores) = tracer_ray_effect_stores_in(world) else {
+        return false;
+    };
+    let mut store = effect_stores.lock_rays();
+    for slot in &mut store.slots {
+        if slot.as_ref().is_some_and(|e| e.drawable_id == drawable_id) {
+            let from_template = slot.as_ref().is_some_and(|e| e.from_template_drawable);
+            *slot = None;
+            if from_template {
+                gamelogic::helpers::TheGameClient::destroy_drawable_in(world, drawable_id);
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Receiving-world form of [`reset_ray_effects`]: bookkeeping clears before
+/// template drawable destruction, preserving the legacy compatibility order.
+pub fn reset_ray_effects_in_world(world: &std::sync::Arc<WorldServices>) {
+    let Some(effect_stores) = tracer_ray_effect_stores_in(world) else {
+        return;
+    };
+    let ids: Vec<u32> = {
+        let mut store = effect_stores.lock_rays();
+        let ids = store
+            .slots
+            .iter()
+            .filter_map(|s| {
+                s.as_ref()
+                    .filter(|e| e.from_template_drawable)
+                    .map(|e| e.drawable_id)
+            })
+            .collect();
+        store.init();
+        ids
+    };
+    for id in ids {
+        gamelogic::helpers::TheGameClient::destroy_drawable_in(world, id);
+    }
 }
 
 /// C++ `GameClient::reset` / destructor has already destroyed every Drawable
@@ -461,30 +735,29 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         // RayEffect.cpp:93-130: first free slot, otherwise no state change.
         // Exercise the production insertion API, including delete/reuse.
-        reset_ray_effects();
+        let mut rays = RayEffectStore::default();
         for id in 1..=MAX_RAY_EFFECTS as u32 {
-            assert!(add_ray_effect(id, [id as f32, 0.0, 0.0], [0.0, 1.0, 0.0]));
+            assert!(add_ray_effect_in_state(&mut rays, id, [id as f32, 0.0, 0.0], [0.0, 1.0, 0.0]));
         }
-        let before = live_ray_effects();
-        assert!(!add_ray_effect(129, [129.0, 0.0, 0.0], [0.0, 2.0, 0.0]));
-        assert_eq!(live_ray_effects(), before);
-        assert!(get_ray_effect_data(1).is_some());
-        assert!(get_ray_effect_data(129).is_none());
+        let before = live_ray_effects_in_state(&rays);
+        assert!(!add_ray_effect_in_state(&mut rays, 129, [129.0, 0.0, 0.0], [0.0, 2.0, 0.0]));
+        assert_eq!(live_ray_effects_in_state(&rays), before);
+        assert!(get_ray_effect_data_in_state(&rays, 1).is_some());
+        assert!(get_ray_effect_data_in_state(&rays, 129).is_none());
 
-        assert!(delete_ray_effect(64));
-        assert!(add_ray_effect(129, [129.0, 0.0, 0.0], [0.0, 2.0, 0.0]));
-        let reused = live_ray_effects();
+        assert!(delete_ray_effect_in_state(&mut rays, 64));
+        assert!(add_ray_effect_in_state(&mut rays, 129, [129.0, 0.0, 0.0], [0.0, 2.0, 0.0]));
+        let reused = live_ray_effects_in_state(&rays);
         assert_eq!(reused.len(), MAX_RAY_EFFECTS);
         assert_eq!(reused[63].drawable_id, 129);
-        assert!(get_ray_effect_data(1).is_some());
-        assert!(get_ray_effect_data(64).is_none());
-        reset_ray_effects();
+        assert!(get_ray_effect_data_in_state(&rays, 1).is_some());
+        assert!(get_ray_effect_data_in_state(&rays, 64).is_none());
     }
 
     #[test]
     fn fxlist_ray_effect_nugget_gpu_mesh_matches_cpp_midpoint_and_offsets() {
         crate::test_support::ensure_ambient_host();
-        reset_ray_effects();
+        let effect_stores = crate::effects::TracerRayEffectStores::default();
 
         let primary = [10.0_f32, 20.0, 30.0];
         let secondary = [50.0_f32, 60.0, 70.0];
@@ -508,6 +781,7 @@ mod tests {
             current_frame: 0,
             local_player_index: 0,
             shroud_visibility: None,
+            tracer_ray_stores: Some(&effect_stores),
             client_random: &mut Default::default(),
         };
         FXNugget::do_fx_pos(
@@ -520,7 +794,7 @@ mod tests {
             &mut ctx,
         );
 
-        let rays = live_ray_effects();
+        let rays = effect_stores.lock_rays().live_effects();
         assert_eq!(
             rays.len(),
             1,
@@ -552,31 +826,30 @@ mod tests {
         assert_eq!(mesh.indices, vec![0, 1]);
         assert_eq!(mesh.midpoint, exp_mid);
 
-        assert!(get_ray_effect_data(rays[0].drawable_id).is_some());
-        assert!(delete_ray_effect(rays[0].drawable_id));
-        assert!(get_ray_effect_data(rays[0].drawable_id).is_none());
-        reset_ray_effects();
+        assert!(get_ray_effect_data_in_state(&effect_stores.lock_rays(), rays[0].drawable_id).is_some());
+        assert!(delete_ray_effect_in_state(&mut effect_stores.lock_rays(), rays[0].drawable_id));
+        assert!(get_ray_effect_data_in_state(&effect_stores.lock_rays(), rays[0].drawable_id).is_none());
     }
 
     #[test]
     fn fxlist_ray_effect_expires_after_max_intensity_plus_fade() {
         crate::test_support::ensure_ambient_host();
-        reset_ray_effects();
-        update_ray_effects(10);
-        let ray = create_ray_effect_by_template([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], "GenericLaser")
+        let mut rays = RayEffectStore::default();
+        update_ray_effects_in_state(&mut rays, 10);
+        let ray = create_ray_effect_by_template_in_state(&mut rays, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], "GenericLaser")
             .expect("template present");
-        assert_eq!(live_ray_effects().len(), 1);
+        assert_eq!(live_ray_effects_in_state(&rays).len(), 1);
         assert!((ray.width_scalar - 1.0).abs() < 1e-5);
         assert!(ray.expire_frame > ray.created_frame);
 
-        update_ray_effects(ray.fade_start_frame);
-        let mid = live_ray_effects();
+        update_ray_effects_in_state(&mut rays, ray.fade_start_frame);
+        let mid = live_ray_effects_in_state(&rays);
         assert_eq!(mid.len(), 1);
         assert!(mid[0].width_scalar <= 1.0);
 
-        update_ray_effects(ray.expire_frame);
+        update_ray_effects_in_state(&mut rays, ray.expire_frame);
         assert!(
-            live_ray_effects().is_empty(),
+            live_ray_effects_in_state(&rays).is_empty(),
             "FXList RayEffect must expire after MaxIntensityLifetime+FadeLifetime"
         );
         reset_ray_effects();

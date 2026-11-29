@@ -50,9 +50,8 @@ impl std::ops::DerefMut for DrawableWorld {
 /// manager without taking either owner out of its lifetime.
 pub struct DrawableState {
     pub(super) fx: crate::fx_list::FxClientState,
-    pub(super) tracers: crate::effects::tracer_fx::TracerFxState,
+    pub(super) tracer_ray: std::sync::Arc<crate::effects::TracerRayEffectStores>,
     pub(super) beacons: crate::system::beacon_display::BeaconDisplayState,
-    pub(super) rays: crate::effects::ray_effect_system::RayFxState,
     pub(super) next_drawable_id: DrawableId,
     pub(super) ray_effects: crate::effects::ray_effect_registry::RayEffectSystem,
     /// C++ GameClient.cpp480 prepends each newly constructed Drawable.
@@ -77,9 +76,8 @@ impl DrawableState {
     pub fn new() -> Self {
         Self {
             fx: Default::default(),
-            tracers: Default::default(),
+            tracer_ray: Default::default(),
             beacons: Default::default(),
-            rays: Default::default(),
             next_drawable_id: DrawableId(1),
             ray_effects: Default::default(),
             native_drawable_order: Vec::new(),
@@ -324,12 +322,10 @@ impl GameClient {
         &mut self.script_runtime
     }
 
-    pub fn tracers(&self) -> &crate::effects::tracer_fx::TracerFxState {
-        &self.drawables.tracers
-    }
-
-    pub fn tracers_mut(&mut self) -> &mut crate::effects::tracer_fx::TracerFxState {
-        &mut self.drawables.tracers
+    pub fn tracer_ray_effect_stores(
+        &self,
+    ) -> std::sync::Arc<crate::effects::TracerRayEffectStores> {
+        std::sync::Arc::clone(&self.drawables.tracer_ray)
     }
 
     pub fn beacons(&self) -> &crate::system::beacon_display::BeaconDisplayState {
@@ -344,10 +340,6 @@ impl GameClient {
         &mut self,
     ) -> &mut crate::display::client_draw_schedule::ClientDrawScheduleState {
         &mut self.draw_schedule
-    }
-
-    pub fn rays_mut(&mut self) -> &mut crate::effects::ray_effect_system::RayFxState {
-        &mut self.drawables.rays
     }
 
     pub fn ensure_mapped_image_collection(

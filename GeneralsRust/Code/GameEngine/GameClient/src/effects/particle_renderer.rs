@@ -530,6 +530,22 @@ fn particle_streak_segment(
 }
 
 /// GPU particle renderer
+/// Explicit receiving-client tracer/ray inputs for the legacy compatibility
+/// beam pass. Empty slices are the correct ownerless/no-client input.
+pub struct TracerRayFxRenderInput<'a> {
+    pub tracer_meshes: &'a [crate::effects::tracer_fx::TracerGpuMesh],
+    pub rays: &'a [crate::effects::ray_effect_system::LiveRayEffect],
+}
+
+impl TracerRayFxRenderInput<'_> {
+    pub fn empty() -> Self {
+        Self {
+            tracer_meshes: &[],
+            rays: &[],
+        }
+    }
+}
+
 pub struct ParticleRenderer {
     /// Per-frame geometry for weather/tracers/heat haze/decals (R6).
     geometry_ring: FrameGeometryRing,
@@ -1529,9 +1545,10 @@ impl ParticleRenderer {
         view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         uniforms: &ParticleUniforms,
+        input: &TracerRayFxRenderInput<'_>,
     ) {
         let mut vertices = Vec::new();
-        for mesh in crate::effects::tracer_fx::bake_all_tracer_gpu_meshes() {
+        for mesh in input.tracer_meshes {
             if mesh.vertices.len() < 4 {
                 continue;
             }
@@ -1566,7 +1583,7 @@ impl ParticleRenderer {
                 billboard: 1.0,
             });
         }
-        for ray in crate::effects::ray_effect_system::live_ray_effects() {
+        for ray in input.rays {
             let dx = ray.end[0] - ray.start[0];
             let dy = ray.end[1] - ray.start[1];
             let dz = ray.end[2] - ray.start[2];

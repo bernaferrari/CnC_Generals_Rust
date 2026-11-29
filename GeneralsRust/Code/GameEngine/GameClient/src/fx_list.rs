@@ -46,8 +46,8 @@ use crate::display::view::{
 use crate::effects::decals::DecalManager;
 use crate::effects::fxlist_integration::ParticleSystemFXNugget;
 use crate::effects::particle_manager::{GameClientRandomVariable, get_particle_system_manager_mut};
-use crate::effects::ray_effect_system::{create_ray_effect_by_template, create_ray_effect_by_template_in_world};
-use crate::effects::tracer_fx::{spawn_tracer_drawable_like_cpp, spawn_tracer_drawable_like_cpp_in_world};
+use crate::effects::ray_effect_system::create_ray_effect_by_template_in_world;
+use crate::effects::tracer_fx::spawn_tracer_drawable_like_cpp_in_world;
 use crate::message_stream::game_message::Coord3D as MessageCoord3D;
 use crate::terrain::scorch_mesh::{add_terrain_scorch, resolve_scorch_type};
 
@@ -1548,46 +1548,36 @@ impl TracerFXNugget {
         } else {
             self.speed
         };
-        let current_frame = world.map_or_else(
-            gamelogic::helpers::TheGameLogic::get_frame,
-            |world| world.logic_frame(),
+        let args = |current_frame: u32| {
+            (
+                [primary.x, primary.y, primary.z],
+                [secondary.x, secondary.y, secondary.z],
+                speed,
+                self.length,
+                self.width,
+                [self.color.x, self.color.y, self.color.z],
+                self.decay_at,
+                current_frame,
+            )
+        };
+        let Some(world) = world else {
+            // No receiving client means no persistent tracer owner. Production
+            // fails closed here rather than selecting an ambient world.
+            return;
+        };
+        let args = args(world.logic_frame());
+        let _ = spawn_tracer_drawable_like_cpp_in_world(
+            world,
+            &self.tracer_name,
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            args.4,
+            args.5,
+            args.6,
+            args.7,
         );
-        let args = (
-            [primary.x, primary.y, primary.z],
-            [secondary.x, secondary.y, secondary.z],
-            speed,
-            self.length,
-            self.width,
-            [self.color.x, self.color.y, self.color.z],
-            self.decay_at,
-            current_frame,
-        );
-        if let Some(world) = world {
-            let _ = spawn_tracer_drawable_like_cpp_in_world(
-                world,
-                &self.tracer_name,
-                args.0,
-                args.1,
-                args.2,
-                args.3,
-                args.4,
-                args.5,
-                args.6,
-                args.7,
-            );
-        } else {
-            let _ = spawn_tracer_drawable_like_cpp(
-                &self.tracer_name,
-                args.0,
-                args.1,
-                args.2,
-                args.3,
-                args.4,
-                args.5,
-                args.6,
-                args.7,
-            );
-        }
     }
 
     fn world_position_input(
@@ -1632,16 +1622,17 @@ impl RayEffectFXNugget {
         let target = *secondary + self.secondary_offset;
         let start = [source.x, source.y, source.z];
         let end = [target.x, target.y, target.z];
-        if let Some(world) = world {
-            let _ = create_ray_effect_by_template_in_world(
-                world,
-                start,
-                end,
-                &self.template_name,
-            );
-        } else {
-            let _ = create_ray_effect_by_template(start, end, &self.template_name);
-        }
+        let Some(world) = world else {
+            // No receiving client means no persistent ray owner. Production
+            // fails closed here rather than selecting an ambient world.
+            return;
+        };
+        let _ = create_ray_effect_by_template_in_world(
+            world,
+            start,
+            end,
+            &self.template_name,
+        );
     }
 }
 
@@ -2614,26 +2605,32 @@ if let Ok(mut players) = __arc_bind.write() {
     #[test]
     fn ray_nugget_spawns_one_cpp_template_ray() {
         crate::test_support::ensure_ambient_host();
-        use crate::effects::ray_effect_system::{live_ray_effects, reset_ray_effects};
-
-        reset_ray_effects();
+        let world = Arc::new(WorldServices::new_for_world());
+        let effect_stores = Arc::new(crate::effects::TracerRayEffectStores::default());
+        gamelogic::helpers::install_legacy_tracer_ray_owner_in(
+            &world,
+            effect_stores.clone(),
+        );
         let nugget = RayEffectFXNugget {
             template_name: "GenericLaser".to_string(),
             primary_offset: Vec3::new(1.0, 0.0, 0.0),
             secondary_offset: Vec3::new(0.0, 2.0, 0.0),
         };
-        nugget.do_fx_pos(
-            Some(&Coord3D::new(0.0, 0.0, 0.0)),
-            None,
-            0.0,
-            Some(&Coord3D::new(10.0, 0.0, 0.0)),
-            0.0,
-        );
-        let rays = live_ray_effects();
+        with_tactical_fx_view_services(|view| {
+            nugget.do_fx_pos_with_view_in_world(
+                Some(&Coord3D::new(0.0, 0.0, 0.0)),
+                None,
+                0.0,
+                Some(&Coord3D::new(10.0, 0.0, 0.0)),
+                0.0,
+                view,
+                Some(&world),
+            );
+        });
+        let rays = effect_stores.lock_rays().live_effects();
         assert_eq!(rays.len(), 1);
         assert_eq!(rays[0].start, [1.0, 0.0, 0.0]);
         assert_eq!(rays[0].end, [10.0, 2.0, 0.0]);
-        reset_ray_effects();
     }
 
     #[test]
@@ -2827,13 +2824,14 @@ if let Ok(mut players) = __arc_bind.write() {
     #[test]
     fn tracer_fx_nugget_do_fx_pos_calls_create_tracer_fx() {
         crate::test_support::ensure_ambient_host();
-        use crate::effects::tracer_fx::{
-            bake_tracer_gpu_mesh, clear_tracer_fx, live_tracer_fx, lock_tracer_fx_tests,
-            update_tracer_fx,
-        };
+        use crate::effects::tracer_fx::bake_tracer_gpu_mesh;
 
-        let _guard = lock_tracer_fx_tests();
-        clear_tracer_fx();
+        let world = Arc::new(WorldServices::new_for_world());
+        let effect_stores = Arc::new(crate::effects::TracerRayEffectStores::default());
+        gamelogic::helpers::install_legacy_tracer_ray_owner_in(
+            &world,
+            effect_stores.clone(),
+        );
         let nugget = TracerFXNugget {
             tracer_name: "GenericTracer".to_string(),
             bone_name: String::new(),
@@ -2857,18 +2855,28 @@ if let Ok(mut players) = __arc_bind.write() {
             false,
         );
         assert!(
-            live_tracer_fx().is_empty(),
+            effect_stores.lock_tracers().live_tracers().is_empty(),
             "FXList::doFXPos must skip Tracer nuggets when the cell is not CELLSHROUD_CLEAR"
         );
-        nugget.do_fx_pos(Some(&primary), None, 0.0, Some(&secondary), 0.0);
+        with_tactical_fx_view_services(|view| {
+            nugget.do_fx_pos_with_view_in_world(
+                Some(&primary),
+                None,
+                0.0,
+                Some(&secondary),
+                0.0,
+                view,
+                Some(&world),
+            );
+        });
 
-        let tracers = live_tracer_fx();
+        let tracers = effect_stores.lock_tracers().live_tracers();
         assert_eq!(
             tracers.len(),
             1,
             "shipped FXList TracerFXNugget must call create_tracer_fx"
         );
-        let drawables = crate::effects::tracer_fx::live_tracer_drawables();
+        let drawables = effect_stores.lock_tracers().live_drawables();
         assert_eq!(
             drawables.len(),
             1,
@@ -2897,8 +2905,8 @@ if let Ok(mut players) = __arc_bind.write() {
         assert_eq!(tracers[0].expire_frame, spawn + expire_span);
 
         let n = 1_u32;
-        update_tracer_fx(spawn);
-        let after = live_tracer_fx();
+        effect_stores.lock_tracers().update(spawn);
+        let after = effect_stores.lock_tracers().live_tracers();
         assert_eq!(after.len(), 1);
         let mut opacity = 1.0_f32;
         let remaining = expire_span as f32;
@@ -2912,7 +2920,6 @@ if let Ok(mut players) = __arc_bind.write() {
             assert!((v.color[0] - 0.9).abs() < 1.0e-5);
             assert!((v.color[3] - opacity).abs() < 1.0e-5);
         }
-        clear_tracer_fx();
     }
 
     #[test]
