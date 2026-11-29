@@ -174,7 +174,7 @@ pub use super::host_heal::{
     HOST_AMBULANCE_HEAL_RADIUS, HOST_AMBULANCE_INFANTRY_HEAL_HP_PER_SEC,
     HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC, HostAmbulanceHealExclusivity, HostDefaultAutoHealData,
     ambulance_embarked_heal_hp_per_sec, ambulance_heal_is_ally, ambulance_pulse_ready,
-    honesty_ambulance_auto_heal_constants_ok, is_ambulance_healer,
+    is_ambulance_healer,
     is_legal_ambulance_infantry_heal_target, is_legal_ambulance_vehicle_heal_target,
 };
 pub use super::host_satellite_hack::{

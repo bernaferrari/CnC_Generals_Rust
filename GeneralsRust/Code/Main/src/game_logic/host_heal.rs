@@ -364,36 +364,6 @@ impl HostAmbulanceHealExclusivity {
         self.beneficiaries.get(&target).copied()
     }
 
-    pub fn honesty_exclusivity_ok(&self) -> bool {
-        self.claims_granted > 0
-    }
-
-    pub fn honesty_reject_ok(&self) -> bool {
-        self.claims_rejected > 0
-    }
-}
-
-/// Residual honesty pack for ambulance AutoHeal ModuleTag_22 + ModuleTag_23 + TransportContain.
-pub fn honesty_ambulance_auto_heal_constants_ok() -> bool {
-    (AMBULANCE_INFANTRY_HEAL_AMOUNT - 4.0).abs() < 0.001
-        && (AMBULANCE_VEHICLE_HEAL_AMOUNT - 5.0).abs() < 0.001
-        && (HOST_AMBULANCE_HEAL_RADIUS - 100.0).abs() < 0.001
-        && AMBULANCE_HEAL_DELAY_MS == 1000
-        && (HOST_AMBULANCE_INFANTRY_HEAL_HP_PER_SEC - 4.0).abs() < 0.001
-        && (HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC - 5.0).abs() < 0.001
-        && AMBULANCE_VEHICLE_SKIP_SELF_FOR_HEALING
-        && AMBULANCE_TRANSPORT_SLOTS == 3
-        && (AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC - 25.0).abs() < 0.001
-        && (AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS - 0.10).abs() < 0.001
-}
-/// Combined residual honesty pack (Wave 71 + DefaultAutoHeal).
-pub fn honesty_heal_residual_pack_ok() -> bool {
-    honesty_ambulance_auto_heal_constants_ok()
-        && (DEFAULT_AUTO_HEAL_AMOUNT - 2.0).abs() < 0.001
-        && DEFAULT_AUTO_HEAL_DELAY_MS == 1000
-        && DEFAULT_AUTO_HEAL_DELAY_FRAMES == 30
-        && DEFAULT_AUTO_HEAL_START_DELAY_MS == 5000
-        && DEFAULT_AUTO_HEAL_START_DELAY_FRAMES == 150
 }
 
 impl GameLogic {
@@ -635,17 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn ambulance_vehicle_auto_heal_constants_residual_honesty() {
-        assert!(honesty_ambulance_auto_heal_constants_ok());
-        assert_eq!(AMBULANCE_VEHICLE_HEAL_AMOUNT, 5.0);
-        assert_eq!(AMBULANCE_INFANTRY_HEAL_AMOUNT, 4.0);
-        assert_eq!(HOST_AMBULANCE_HEAL_RADIUS, 100.0);
-        assert_eq!(AMBULANCE_HEAL_DELAY_MS, 1000);
-        assert!(AMBULANCE_VEHICLE_SKIP_SELF_FOR_HEALING);
-    }
-
-    #[test]
-    fn ambulance_transport_health_regen_residual_honesty() {
+    fn ambulance_transport_health_regen_behavior() {
         assert_eq!(AMBULANCE_TRANSPORT_SLOTS, 3);
         assert_eq!(AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC, 25.0);
         // 25% of 100 max HP / sec → 25 HP/sec residual.
@@ -680,18 +640,15 @@ mod tests {
     }
 
     #[test]
-    fn sole_benefactor_first_healer_wins_residual_honesty() {
+    fn sole_benefactor_first_healer_wins() {
         let mut excl = HostAmbulanceHealExclusivity::new();
-        assert!(!excl.honesty_exclusivity_ok());
         let target = ObjectId(10);
         let healer_a = ObjectId(1);
         let healer_b = ObjectId(2);
         assert!(excl.try_claim(target, healer_a));
-        assert!(excl.honesty_exclusivity_ok());
         assert_eq!(excl.claimed_healer(target), Some(healer_a));
         // Second ambulance rejected for same target.
         assert!(!excl.try_claim(target, healer_b));
-        assert!(excl.honesty_reject_ok());
         // Same healer re-claims ok.
         assert!(excl.try_claim(target, healer_a));
         assert_eq!(excl.claims_granted, 1);
@@ -700,16 +657,6 @@ mod tests {
         assert!(excl.try_claim(target, healer_b));
         assert_eq!(excl.claimed_healer(target), Some(healer_b));
     }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn heal_residual_pack_honesty_wave71() {
-        assert!(honesty_heal_residual_pack_ok());
-        assert_eq!(AMBULANCE_INFANTRY_HEAL_AMOUNT, 4.0);
-        assert_eq!(AMBULANCE_VEHICLE_HEAL_AMOUNT, 5.0);
-        assert_eq!(HOST_AMBULANCE_HEAL_RADIUS, 100.0);
-        assert_eq!(AMBULANCE_TRANSPORT_SLOTS, 3);
-    }
-
     #[test]
     fn default_auto_heal_on_damage_then_pulse() {
         let mut d = HostDefaultAutoHealData::new();

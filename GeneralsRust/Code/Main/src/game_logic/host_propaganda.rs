@@ -281,13 +281,6 @@ impl HostPropagandaHealExclusivity {
         self.beneficiaries.get(&target).copied()
     }
 
-    pub fn honesty_exclusivity_ok(&self) -> bool {
-        self.claims_granted > 0
-    }
-
-    pub fn honesty_reject_ok(&self) -> bool {
-        self.claims_rejected > 0
-    }
 }
 
 /// Per-tower `m_lastScanFrame` + `m_insideList` (C++ PropagandaTowerBehavior).
@@ -339,29 +332,6 @@ impl HostPropagandaScanState {
     pub fn covered_targets(&self) -> impl Iterator<Item = ObjectId> + '_ {
         self.inside.values().flatten().copied()
     }
-}
-
-/// Wave 52 residual honesty: radius / delay / heal% / flags / upgrade residual.
-pub fn honesty_propaganda_residual_ok() -> bool {
-    (HOST_PROPAGANDA_TOWER_RADIUS - 150.0).abs() < 0.01
-        && HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_MS == 2000
-        && HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES
-            == propaganda_ms_to_frames(HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_MS)
-        && (HOST_PROPAGANDA_HEAL_PERCENT_PER_SEC - 0.02).abs() < 0.0001
-        && (HOST_PROPAGANDA_UPGRADED_HEAL_PERCENT_PER_SEC - 0.04).abs() < 0.0001
-        && UPGRADE_CHINA_SUBLIMINAL_MESSAGING == "Upgrade_ChinaSubliminalMessaging"
-        && (ENTHUSIASTIC_RATE_OF_FIRE_MULT - 1.25).abs() < 0.001
-        && (SUBLIMINAL_RATE_OF_FIRE_MULT - 1.25).abs() < 0.001
-        && WEAPON_BONUS_ENTHUSIASTIC == 8
-        && WEAPON_BONUS_SUBLIMINAL == 15
-        && ENTHUSIASTIC_CONDITION_NAME == "ENTHUSIASTIC"
-        && SUBLIMINAL_CONDITION_NAME == "SUBLIMINAL"
-        && PROPAGANDA_PULSE_FX == "FX_PropagandaTowerPropagandaPulse"
-        && PROPAGANDA_UPGRADED_PULSE_FX == "FX_PropagandaTowerSubliminalPulse"
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_propaganda_residual_pack_ok() -> bool {
-    honesty_propaganda_residual_ok()
 }
 
 #[cfg(test)]
@@ -424,8 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn propaganda_residual_pack_honesty() {
-        assert!(honesty_propaganda_residual_ok());
+    fn propaganda_pulse_and_bonus_behavior() {
         // Radius=150, DelayBetweenUpdates=2000ms→60f, HealPercent 2%/4%.
         assert_eq!(HOST_PROPAGANDA_TOWER_RADIUS, 150.0);
         assert_eq!(HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_MS, 2000);
@@ -453,18 +422,15 @@ mod tests {
     }
 
     #[test]
-    fn sole_benefactor_first_tower_wins_residual_honesty() {
+    fn sole_benefactor_first_tower_wins() {
         let mut excl = HostPropagandaHealExclusivity::new();
-        assert!(!excl.honesty_exclusivity_ok());
         let target = ObjectId(10);
         let tower_a = ObjectId(1);
         let tower_b = ObjectId(2);
         assert!(excl.try_claim(target, tower_a));
-        assert!(excl.honesty_exclusivity_ok());
         assert_eq!(excl.claimed_tower(target), Some(tower_a));
         // Second tower rejected for same target (multi-tower reject residual).
         assert!(!excl.try_claim(target, tower_b));
-        assert!(excl.honesty_reject_ok());
         // Same tower re-claims ok.
         assert!(excl.try_claim(target, tower_a));
         assert_eq!(excl.claims_granted, 1);
@@ -473,15 +439,6 @@ mod tests {
         assert!(excl.try_claim(target, tower_b));
         assert_eq!(excl.claimed_tower(target), Some(tower_b));
     }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn propaganda_residual_pack_honesty_wave71() {
-        assert!(honesty_propaganda_residual_pack_ok());
-        assert_eq!(HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES, 60);
-        assert!((HOST_PROPAGANDA_HEAL_PERCENT_PER_SEC - 0.02).abs() < 0.0001);
-        assert_eq!(WEAPON_BONUS_ENTHUSIASTIC, 8);
-    }
-
     #[test]
     fn listening_outpost_is_not_a_propaganda_source() {
         assert!(!is_propaganda_tower("ChinaVehicleListeningOutpost"));
