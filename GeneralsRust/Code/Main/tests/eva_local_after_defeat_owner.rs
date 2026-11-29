@@ -22,15 +22,15 @@ fn defeated_local_player_remains_the_receiving_eva_identity() {
     // Player::isLocalPlayer compares against that stable selected slot and
     // does not change when the player becomes inactive.
     defeated.try_eva_beacon_detected(7);
-    assert!(defeated.honesty_eva_beacon_detected_ok());
+    assert!(defeated.eva_beacon_detected_count() > 0);
     assert!(
-        !living_peer.honesty_eva_beacon_detected_ok(),
+        living_peer.eva_beacon_detected_count() == 0,
         "an event in one session must not mutate the same-ID peer"
     );
 
     living_peer.try_eva_beacon_detected(7);
-    assert!(living_peer.honesty_eva_beacon_detected_ok());
-    assert!(defeated.honesty_eva_beacon_detected_ok());
+    assert!(living_peer.eva_beacon_detected_count() > 0);
+    assert!(defeated.eva_beacon_detected_count() > 0);
 }
 
 #[test]

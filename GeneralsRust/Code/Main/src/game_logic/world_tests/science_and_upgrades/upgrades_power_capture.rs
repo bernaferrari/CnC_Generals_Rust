@@ -2763,7 +2763,7 @@ fn eva_beacon_detected_for_ally_placer_only() {
 
     // Ally place → EVA
     logic.try_eva_beacon_detected(1);
-    assert!(logic.honesty_eva_beacon_detected_ok());
+    assert!(logic.eva_beacon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BeaconDetected),
@@ -2804,7 +2804,7 @@ fn eva_hero_detected_own_and_enemy_lotus() {
         )
         .expect("enemy lotus");
     logic.try_eva_hero_detected(enemy);
-    assert!(logic.honesty_eva_hero_detected_ok());
+    assert!(logic.eva_hero_detected > 0);
     let events = logic.eva_announcements.take_delivery().operations;
     assert_eq!(events, vec![EvaOperation::RequestNamed("EnemyBlackLotusDetected".into())]);
     // Own lotus residual

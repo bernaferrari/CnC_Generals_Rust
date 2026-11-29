@@ -461,8 +461,8 @@ impl GameLogic {
         self.eva_beacon_detected = self.eva_beacon_detected.saturating_add(1);
     }
 
-    pub fn honesty_eva_beacon_detected_ok(&self) -> bool {
-        self.eva_beacon_detected > 0
+    pub fn eva_beacon_detected_count(&self) -> u32 {
+        self.eva_beacon_detected
     }
 
     /// C++ stealth detector hero EVA residual (own vs enemy).
@@ -525,10 +525,6 @@ impl GameLogic {
         // The event comes from this object's admitted StealthUpdate, not its name.
         self.eva_announcements.request_named(event);
         self.eva_hero_detected = self.eva_hero_detected.saturating_add(1);
-    }
-
-    pub fn honesty_eva_hero_detected_ok(&self) -> bool {
-        self.eva_hero_detected > 0
     }
 
     pub fn try_eva_superweapon_launched(
@@ -1540,7 +1536,7 @@ mod tests {
         logic.add_player(local);
         logic.add_player(ally);
         logic.try_eva_beacon_detected(1);
-        assert!(logic.honesty_eva_beacon_detected_ok());
+        assert!(logic.eva_beacon_detected > 0);
         let events = logic.take_eva_requests();
         assert!(
             events.iter().any(|e| *e == EvaEvent::BeaconDetected),
@@ -1569,7 +1565,7 @@ mod tests {
             .create_object_for_player("ChinaInfantryBlackLotus", 1, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("ally lotus");
         logic.try_eva_hero_detected(id);
-        assert!(!logic.honesty_eva_hero_detected_ok());
+        assert!(logic.eva_hero_detected == 0);
     }
 
     #[test]
@@ -1598,7 +1594,7 @@ mod tests {
             .expect("ai detector");
         logic.fire_stealth_discover_feedback(hero, &[det]);
         assert!(
-            !logic.honesty_eva_hero_detected_ok(),
+            logic.eva_hero_detected == 0,
             "AI detector revealing an enemy hero must not announce to local"
         );
     }
@@ -1637,7 +1633,7 @@ mod tests {
             .create_object_for_player("AmericaVehicleHumvee", 0, glam::Vec3::new(5.0, 0.0, 0.0))
             .expect("local detector");
         logic.fire_stealth_discover_feedback(hero_a, &[det]);
-        assert!(logic.honesty_eva_hero_detected_ok());
+        assert!(logic.eva_hero_detected > 0);
         // The admitted StealthUpdate EnemyDetectionEvaEvent is an authored name,
         // so it is delivered as a named operation, not a typed EvaEvent request.
         let events = logic.eva_announcements.take_delivery().operations;
