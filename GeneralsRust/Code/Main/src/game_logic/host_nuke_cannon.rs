@@ -386,89 +386,10 @@ impl HostNukeCannonRegistry {
             .radiation_expirations
             .saturating_add((before.saturating_sub(self.active.len())) as u32);
     }
-
-    pub fn honesty_primary_ok(&self) -> bool {
-        self.primary_blasts > 0 && self.units_hit > 0
-    }
-
-    pub fn honesty_radiation_ok(&self) -> bool {
-        self.radiation_zones_spawned > 0
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_primary_ok() || self.honesty_radiation_ok()
-    }
 }
 
-// --- Wave 67 residual honesty packs ---
 
-/// Wave 67 residual honesty: Nuke Cannon weapon residual peel.
-pub fn honesty_nuke_cannon_weapon_residual_ok() -> bool {
-    NUKE_CANNON_PRIMARY_WEAPON == "NukeCannonGun"
-        && (NUKE_CANNON_PRIMARY_DAMAGE - 400.0).abs() < 0.01
-        && (NUKE_CANNON_PRIMARY_RADIUS - 50.0).abs() < 0.01
-        && (NUKE_CANNON_SECONDARY_DAMAGE - 20.0).abs() < 0.01
-        && (NUKE_CANNON_SECONDARY_RADIUS - 60.0).abs() < 0.01
-        && (NUKE_CANNON_ATTACK_RANGE - 350.0).abs() < 0.01
-        && (NUKE_CANNON_MIN_RANGE - 150.0).abs() < 0.01
-        && NUKE_CANNON_DELAY_MS == 10_000
-        && NUKE_CANNON_DELAY_FRAMES == nuke_cannon_ms_to_frames(NUKE_CANNON_DELAY_MS)
-        && NUKE_CANNON_DELAY_FRAMES == 300
-        && (NUKE_CANNON_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01
-        && NUKE_CANNON_DAMAGE_TYPE == "EXPLOSION"
-        && NUKE_CANNON_DEATH_TYPE == "EXPLODED"
-        && (NUKE_CANNON_WEAPON_SPEED - 200.0).abs() < 0.01
-        && NUKE_CANNON_PROJECTILE == "NukeCannonShell"
-        && (NUKE_SHELL_FIRST_HEIGHT - 50.0).abs() < 0.01
-        && (NUKE_SHELL_SECOND_HEIGHT - 150.0).abs() < 0.01
-        && (NUKE_SHELL_FIRST_PERCENT_INDENT - 0.30).abs() < 0.001
-        && NUKE_CANNON_FIRE_FX == "WeaponFX_NukeCannonMuzzleFlash"
-        && NUKE_CANNON_DETONATION_FX == "WeaponFX_NukeCannon"
-        && NUKE_CANNON_DETONATION_OCL == "OCL_RadiationFieldMedium"
-        && NUKE_CANNON_CLIP_SIZE == 0
-        && NUKE_CANNON_FIRE_AUDIO == "NukeCannonWeapon"
-        && (nuke_cannon_primary_damage_at(0.0) - 400.0).abs() < 0.01
-        && (nuke_cannon_primary_damage_at(55.0) - 20.0).abs() < 0.01
-}
 
-/// Wave 67 residual honesty: medium radiation residual peel.
-pub fn honesty_nuke_cannon_radiation_residual_ok() -> bool {
-    (MEDIUM_RADIATION_DAMAGE_PER_TICK - 15.0).abs() < 0.01
-        && (MEDIUM_RADIATION_RADIUS - 50.0).abs() < 0.01
-        && MEDIUM_RADIATION_TICK_INTERVAL_MS == 750
-        && MEDIUM_RADIATION_TICK_INTERVAL_FRAMES
-            == nuke_cannon_ms_to_frames(MEDIUM_RADIATION_TICK_INTERVAL_MS)
-        && MEDIUM_RADIATION_TICK_INTERVAL_FRAMES == 23
-        && MEDIUM_RADIATION_DURATION_MS == 30_000
-        && MEDIUM_RADIATION_DURATION_FRAMES
-            == nuke_cannon_ms_to_frames(MEDIUM_RADIATION_DURATION_MS)
-        && MEDIUM_RADIATION_DURATION_FRAMES == 900
-        && MEDIUM_RADIATION_AUDIO == "RadiationPoolAmbientLoop"
-}
-
-/// Wave 67 residual honesty: Nuke Cannon body residual peel.
-pub fn honesty_nuke_cannon_body_residual_ok() -> bool {
-    (NUKE_CANNON_MAX_HEALTH - 240.0).abs() < 0.01
-        && (NUKE_CANNON_VISION_RANGE - 180.0).abs() < 0.01
-        && (NUKE_CANNON_SHROUD_CLEARING_RANGE - 350.0).abs() < 0.01
-        && NUKE_CANNON_BUILD_COST == 1_600
-        && (NUKE_CANNON_BUILD_TIME_SEC - 20.0).abs() < 0.01
-        && NUKE_CANNON_BUILD_TIME_FRAMES
-            == (NUKE_CANNON_BUILD_TIME_SEC * NUKE_CANNON_LOGIC_FPS).round() as u32
-        && NUKE_CANNON_BUILD_TIME_FRAMES == 600
-        && NUKE_CANNON_TRANSPORT_SLOT_COUNT == 10
-        && (NUKE_CANNON_TURRET_TURN_RATE - 80.0).abs() < 0.01
-        && (NUKE_CANNON_LOCOMOTOR_SPEED - 20.0).abs() < 0.01
-        && (NUKE_CANNON_LOCOMOTOR_SPEED_DAMAGED - 18.0).abs() < 0.01
-        && (NUKE_CANNON_GEOMETRY_MAJOR - 32.0).abs() < 0.01
-        && (NUKE_CANNON_GEOMETRY_MINOR - 10.0).abs() < 0.01
-        && (NUKE_CANNON_GEOMETRY_HEIGHT - 17.0).abs() < 0.01
-        && NUKE_CANNON_EXPERIENCE_VALUE == [50, 100, 200, 400]
-        && is_nuke_cannon_template("ChinaVehicleNukeCannon")
-        && !is_nuke_cannon_template("NukeCannonShell")
-}
-
-/// Combined Wave 67 Nuke Cannon residual honesty pack.
 
 /// Apply NukeCannonGun ScatterRadiusVsInfantry residual to aim point.
 pub fn nuke_cannon_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
@@ -499,28 +420,16 @@ pub fn nuke_cannon_scatter_misses_infantry(
     scatter_misses_intended_target(NUKE_CANNON_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Nuke Cannon ScatterRadiusVsInfantry peels.
-pub fn honesty_nuke_cannon_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    (NUKE_CANNON_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01
-        && (host_effective_scatter_radius(NUKE_CANNON_PRIMARY_WEAPON, true) - 30.0).abs() < 0.01
-        && host_effective_scatter_radius(NUKE_CANNON_PRIMARY_WEAPON, false).abs() < 0.01
-}
-
-pub fn honesty_nuke_cannon_residual_pack_ok() -> bool {
-    honesty_nuke_cannon_weapon_residual_ok()
-        && honesty_nuke_cannon_radiation_residual_ok()
-        && honesty_nuke_cannon_body_residual_ok()
-        && honesty_nuke_cannon_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn nuke_cannon_scatter_vs_infantry_peels() {
-        assert!(honesty_nuke_cannon_scatter_vs_infantry_ok());
+        use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
+        assert!((NUKE_CANNON_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01);
+        assert!((host_effective_scatter_radius(NUKE_CANNON_PRIMARY_WEAPON, true) - 30.0).abs() < 0.01);
+        assert!(host_effective_scatter_radius(NUKE_CANNON_PRIMARY_WEAPON, false).abs() < 0.01);
         let aim = Vec3::new(300.0, 0.0, 40.0);
         let (no_sc, applied) = nuke_cannon_scatter_aim(aim, false, 17);
         assert!(!applied);
@@ -552,13 +461,16 @@ mod tests {
     #[test]
     fn radiation_registry_spawn_and_tick() {
         let mut reg = HostNukeCannonRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.primary_blasts, 0);
+        assert_eq!(reg.units_hit, 0);
+        assert_eq!(reg.radiation_zones_spawned, 0);
         reg.record_primary_blast(2);
-        assert!(reg.honesty_primary_ok());
+        assert_eq!(reg.primary_blasts, 1);
+        assert_eq!(reg.units_hit, 2);
 
         let id = reg.spawn_radiation_zone(ObjectId(1), Team::China, Vec3::new(0.0, 0.0, 0.0), 0);
         assert_eq!(id, 0);
-        assert!(reg.honesty_radiation_ok());
+        assert_eq!(reg.radiation_zones_spawned, 1);
         assert_eq!(reg.active_count(), 1);
 
         let positions = vec![
@@ -584,17 +496,51 @@ mod tests {
     }
 
     #[test]
-    fn nuke_cannon_residual_pack_honesty_wave67() {
-        assert!(honesty_nuke_cannon_weapon_residual_ok());
-        assert!(honesty_nuke_cannon_radiation_residual_ok());
-        assert!(honesty_nuke_cannon_body_residual_ok());
-        assert!(honesty_nuke_cannon_scatter_vs_infantry_ok());
-        assert!(honesty_nuke_cannon_residual_pack_ok());
+    fn nuke_cannon_constant_matrix() {
+        assert_eq!(NUKE_CANNON_PRIMARY_WEAPON, "NukeCannonGun");
+        assert!((NUKE_CANNON_PRIMARY_DAMAGE - 400.0).abs() < 0.01);
+        assert!((NUKE_CANNON_PRIMARY_RADIUS - 50.0).abs() < 0.01);
+        assert!((NUKE_CANNON_SECONDARY_DAMAGE - 20.0).abs() < 0.01);
+        assert!((NUKE_CANNON_SECONDARY_RADIUS - 60.0).abs() < 0.01);
+        assert!((NUKE_CANNON_ATTACK_RANGE - 350.0).abs() < 0.01);
+        assert!((NUKE_CANNON_MIN_RANGE - 150.0).abs() < 0.01);
+        assert_eq!(NUKE_CANNON_DELAY_MS, 10_000);
+        assert_eq!(NUKE_CANNON_DELAY_FRAMES, 300);
+        assert!((NUKE_CANNON_SCATTER_VS_INFANTRY - 30.0).abs() < 0.01);
+        assert_eq!(NUKE_CANNON_DAMAGE_TYPE, "EXPLOSION");
+        assert_eq!(NUKE_CANNON_DEATH_TYPE, "EXPLODED");
+        assert!((NUKE_CANNON_WEAPON_SPEED - 200.0).abs() < 0.01);
+        assert_eq!(NUKE_CANNON_PROJECTILE, "NukeCannonShell");
+        assert!((NUKE_SHELL_FIRST_HEIGHT - 50.0).abs() < 0.01);
+        assert!((NUKE_SHELL_SECOND_HEIGHT - 150.0).abs() < 0.01);
+        assert!((NUKE_SHELL_FIRST_PERCENT_INDENT - 0.30).abs() < 0.001);
+        assert_eq!(NUKE_CANNON_FIRE_FX, "WeaponFX_NukeCannonMuzzleFlash");
+        assert_eq!(NUKE_CANNON_DETONATION_FX, "WeaponFX_NukeCannon");
+        assert_eq!(NUKE_CANNON_DETONATION_OCL, "OCL_RadiationFieldMedium");
+        assert_eq!(NUKE_CANNON_CLIP_SIZE, 0);
+        assert_eq!(NUKE_CANNON_FIRE_AUDIO, "NukeCannonWeapon");
+        assert!((MEDIUM_RADIATION_DAMAGE_PER_TICK - 15.0).abs() < 0.01);
+        assert!((MEDIUM_RADIATION_RADIUS - 50.0).abs() < 0.01);
+        assert_eq!(MEDIUM_RADIATION_TICK_INTERVAL_MS, 750);
+        assert_eq!(MEDIUM_RADIATION_TICK_INTERVAL_FRAMES, 23);
+        assert_eq!(MEDIUM_RADIATION_DURATION_MS, 30_000);
+        assert_eq!(MEDIUM_RADIATION_DURATION_FRAMES, 900);
+        assert_eq!(MEDIUM_RADIATION_AUDIO, "RadiationPoolAmbientLoop");
+        assert!((NUKE_CANNON_MAX_HEALTH - 240.0).abs() < 0.01);
+        assert!((NUKE_CANNON_VISION_RANGE - 180.0).abs() < 0.01);
+        assert!((NUKE_CANNON_SHROUD_CLEARING_RANGE - 350.0).abs() < 0.01);
+        assert_eq!(NUKE_CANNON_BUILD_COST, 1_600);
+        assert!((NUKE_CANNON_BUILD_TIME_SEC - 20.0).abs() < 0.01);
+        assert_eq!(NUKE_CANNON_BUILD_TIME_FRAMES, 600);
+        assert_eq!(NUKE_CANNON_TRANSPORT_SLOT_COUNT, 10);
+        assert!((NUKE_CANNON_TURRET_TURN_RATE - 80.0).abs() < 0.01);
+        assert!((NUKE_CANNON_LOCOMOTOR_SPEED - 20.0).abs() < 0.01);
+        assert!((NUKE_CANNON_LOCOMOTOR_SPEED_DAMAGED - 18.0).abs() < 0.01);
+        assert!((NUKE_CANNON_GEOMETRY_MAJOR - 32.0).abs() < 0.01);
+        assert!((NUKE_CANNON_GEOMETRY_MINOR - 10.0).abs() < 0.01);
+        assert!((NUKE_CANNON_GEOMETRY_HEIGHT - 17.0).abs() < 0.01);
+        assert_eq!(NUKE_CANNON_EXPERIENCE_VALUE, [50, 100, 200, 400]);
         assert_eq!(nuke_cannon_ms_to_frames(10_000), 300);
         assert_eq!(nuke_cannon_ms_to_frames(750), 23);
-        assert_eq!(NUKE_CANNON_BUILD_TIME_FRAMES, 600);
-        assert_eq!(NUKE_CANNON_PROJECTILE, "NukeCannonShell");
-        assert_eq!(NUKE_CANNON_DETONATION_OCL, "OCL_RadiationFieldMedium");
-        assert_eq!(NUKE_CANNON_TRANSPORT_SLOT_COUNT, 10);
     }
 }

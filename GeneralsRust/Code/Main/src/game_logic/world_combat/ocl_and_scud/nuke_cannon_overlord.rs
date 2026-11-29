@@ -140,19 +140,6 @@ impl GameLogic {
         &self.overlord_addons
     }
 
-    /// Residual honesty: Nuke Cannon primary area + radiation residual.
-    pub fn honesty_nuke_cannon_primary_ok(&self) -> bool {
-        self.nuke_cannon_residual.honesty_primary_ok()
-    }
-
-    pub fn honesty_nuke_cannon_radiation_ok(&self) -> bool {
-        self.nuke_cannon_residual.honesty_radiation_ok()
-    }
-
-    pub fn honesty_nuke_cannon_ok(&self) -> bool {
-        self.nuke_cannon_residual.honesty_host_path_ok()
-    }
-
     pub fn nuke_cannon_residual(
         &self,
     ) -> &crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry {
