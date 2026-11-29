@@ -39,7 +39,7 @@ use game_engine::common::skirmish_battle_honors::{
 use game_network::{GameInfo, GameSlot, MAX_SLOTS as NETWORK_MAX_SLOTS, SlotState};
 use gamelogic::helpers::{TheGameLogic, TheScriptEngine, TheVictoryConditions};
 use gamelogic::player::{Player, PlayerType, ThePlayerList};
-use gamelogic::system::game_logic::{GAME_INTERNET, GAME_LAN, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
+use generals_game_domain::primitives::{GAME_INTERNET, GAME_LAN, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
 use std::cell::RefCell;
 use std::rc::Rc;
 

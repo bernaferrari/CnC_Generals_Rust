@@ -21,7 +21,7 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::random_value::init_random_with_seed;
 use game_engine::common::rts::player_template::{PlayerTemplate, get_player_template_store};
 use gamelogic::helpers::{TheGameLogic, TheScriptEngine};
-use gamelogic::system::game_logic::GAME_SINGLE_PLAYER;
+use generals_game_domain::primitives::GAME_SINGLE_PLAYER;
 use std::cell::RefCell;
 use std::rc::Rc;
 

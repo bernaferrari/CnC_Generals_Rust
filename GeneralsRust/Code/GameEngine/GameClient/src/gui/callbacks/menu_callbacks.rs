@@ -41,7 +41,7 @@ use game_engine::common::random_value::init_random_with_seed;
 use game_engine::common::user_preferences::UserPreferences;
 use gamelogic::common::audio::AudioEventRts;
 use gamelogic::helpers::{TheAudio, TheGameLogic, TheScriptEngine};
-use gamelogic::system::game_logic::{GAME_SHELL, GAME_SINGLE_PLAYER};
+use generals_game_domain::primitives::{GAME_SHELL, GAME_SINGLE_PLAYER};
 use log::{debug, error, info, warn};
 use std::cell::RefCell;
 use std::rc::Rc;

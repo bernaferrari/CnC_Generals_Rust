@@ -1660,8 +1660,8 @@ impl ControlBar {
         let game_mode = gamelogic::helpers::TheGameLogic::get_game_mode();
         leftover_hide_window(
             "ControlBar.wnd:ButtonPlaceBeacon",
-            game_mode != gamelogic::system::game_logic::GAME_LAN
-                && game_mode != gamelogic::system::game_logic::GAME_INTERNET,
+            game_mode != generals_game_domain::primitives::GAME_LAN
+                && game_mode != generals_game_domain::primitives::GAME_INTERNET,
             receiving_manager,
         );
     }

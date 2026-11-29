@@ -49,7 +49,8 @@ use gamelogic::helpers::{
 };
 use gamelogic::object::drawable::Drawable;
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use gamelogic::player::{PLAYER_INDEX_INVALID, PlayerType, ThePlayerList};
+use generals_game_domain::primitives::PLAYER_INDEX_INVALID;
+use gamelogic::player::{PlayerType, ThePlayerList};
 use gamelogic::scripting::engine::get_script_engine;
 
 // Live `meta_event` module via `#[path = "meta_event_impl/mod.rs"]`.

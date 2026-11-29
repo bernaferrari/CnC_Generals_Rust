@@ -209,13 +209,10 @@ pub fn set_fp_mode() {}
 // bookkeeping only. Do not throttle due modules here.
 
 /// Game mode constants (matching C++ enum values)
-pub const GAME_SINGLE_PLAYER: Int = 0;
-pub const GAME_LAN: Int = 1;
-pub const GAME_SKIRMISH: Int = 2;
-pub const GAME_REPLAY: Int = 3;
-pub const GAME_SHELL: Int = 4;
-pub const GAME_INTERNET: Int = 5;
-pub const GAME_NONE: Int = 6;
+pub use generals_game_domain::primitives::{
+    GAME_INTERNET, GAME_LAN, GAME_NONE, GAME_REPLAY, GAME_SHELL, GAME_SINGLE_PLAYER,
+    GAME_SKIRMISH,
+};
 
 /// Error types for GameLogic operations
 #[derive(Debug, Clone)]

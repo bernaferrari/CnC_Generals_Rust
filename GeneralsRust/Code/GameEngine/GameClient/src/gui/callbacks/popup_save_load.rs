@@ -21,7 +21,7 @@ use game_engine::{
     AvailableGameInfo, SaveCode, SaveFileType, SaveLoadLayoutType, SnapshotType, get_game_state,
 };
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::system::game_logic::GAME_SINGLE_PLAYER;
+use generals_game_domain::primitives::GAME_SINGLE_PLAYER;
 use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;

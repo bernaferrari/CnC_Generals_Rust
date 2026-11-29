@@ -1149,7 +1149,7 @@ impl<'effects> WindowEventEffects<'effects> {
         if enabled {
             host.request(MenuHostRequest::SeedLogic(0));
             let mut message = GameMessage::new(GameMessageType::NewGame);
-            message.append_integer_argument(gamelogic::system::game_logic::GAME_SHELL);
+            message.append_integer_argument(generals_game_domain::primitives::GAME_SHELL);
             message.set_shell_map_launch(
                 game_engine::common::message_stream::ClientShellMapLaunch { map, seed: 0 },
             );

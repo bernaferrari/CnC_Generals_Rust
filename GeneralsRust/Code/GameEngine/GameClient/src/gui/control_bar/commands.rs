@@ -3,7 +3,8 @@
 
 use super::CommandButton;
 
-use gamelogic::player::{PLAYER_INDEX_INVALID, player_list as logic_player_list};
+use generals_game_domain::primitives::PLAYER_INDEX_INVALID;
+use gamelogic::player::player_list as logic_player_list;
 use generals_game_domain::primitives::PlayerIndex;
 
 fn local_player_index() -> Option<PlayerIndex> {

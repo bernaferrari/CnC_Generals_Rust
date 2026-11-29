@@ -539,3 +539,60 @@ impl Default for EmissionVolumeType {
         EmissionVolumeType::None
     }
 }
+
+// ---------------------------------------------------------------------------
+// Game mode / player index / object status bits (from `system::game_logic`,
+// `player`, `object`) — pure constants and enums consumed by the client world.
+// ---------------------------------------------------------------------------
+
+/// Game mode constants (matching C++ enum values)
+pub const GAME_SINGLE_PLAYER: Int = 0;
+pub const GAME_LAN: Int = 1;
+pub const GAME_SKIRMISH: Int = 2;
+pub const GAME_REPLAY: Int = 3;
+pub const GAME_SHELL: Int = 4;
+pub const GAME_INTERNET: Int = 5;
+pub const GAME_NONE: Int = 6;
+
+pub const PLAYER_INDEX_INVALID: PlayerIndex = -1;
+
+// Enumerations
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrushSquishTestType {
+    TestCrushOnly,
+    TestSquishOnly,
+    TestCrushOrSquish,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectScriptStatusBit {
+    /// This object is disabled via script.
+    ScriptDisabled = 0x01,
+    /// This object is unpowered via script.
+    ScriptUnderpowered = 0x02,
+    /// Prevents selling (used by scripts/cinematics and AI capture edge cases).
+    Unsellable = 0x04,
+    /// Marks an object as forcibly unstealthed by script.
+    ScriptUnstealthed = 0x08,
+    /// Allows scripts to target the object even if normal targeting would not.
+    ScriptTargetable = 0x10,
+}
+
+// Object creation flags
+bitflags::bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct ObjectCreationFlags: u32 {
+        const NONE = 0;
+        const FROM_TEMPLATE = 1 << 0;      // Create from thing template
+        const FROM_SAVE_DATA = 1 << 1;     // Loading from save game
+        const EDITOR_OBJECT = 1 << 2;      // Editor-created object
+        const SCRIPTED = 1 << 3;           // Created by script
+        const NO_DRAWABLE = 1 << 4;        // Don't create drawable
+        const NO_AI = 1 << 5;             // Don't create AI modules
+        const TEMPORARY = 1 << 6;          // Temporary object
+        const NO_PHYSICS = 1 << 7;         // Don't apply physics
+        const NO_COLLISION = 1 << 8;       // Don't check collisions
+        const IGNORE_PREREQUISITES = 1 << 9; // Ignore build prerequisites
+        const DEFER_CONSTRUCTION_FOOTPRINT = 1 << 10; // Classify after placement.
+    }
+}

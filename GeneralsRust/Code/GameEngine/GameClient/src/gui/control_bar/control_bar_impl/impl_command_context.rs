@@ -356,9 +356,9 @@ impl ControlBar {
             }
             return Ok(CommandAvailability::Hidden);
         };
-        if obj.test_script_status_bit(gamelogic::object::ObjectScriptStatusBit::ScriptDisabled)
+        if obj.test_script_status_bit(generals_game_domain::primitives::ObjectScriptStatusBit::ScriptDisabled)
             || obj.test_script_status_bit(
-                gamelogic::object::ObjectScriptStatusBit::ScriptUnderpowered,
+                generals_game_domain::primitives::ObjectScriptStatusBit::ScriptUnderpowered,
             )
         {
             return Ok(CommandAvailability::Hidden);

@@ -16,7 +16,7 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_network::matchmaking::slots::PlayerColor;
 use game_network::{Money, PLAYERTEMPLATE_OBSERVER, PLAYERTEMPLATE_RANDOM, SlotState};
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::system::game_logic::GAME_LAN;
+use generals_game_domain::primitives::GAME_LAN;
 use std::cell::RefCell;
 use std::rc::Rc;
 

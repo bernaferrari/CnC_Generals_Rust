@@ -855,7 +855,7 @@ impl ControlBar {
                     .read()
                     .ok()
                     .map(|list| list.get_local_player_index())
-                    .unwrap_or(gamelogic::player::PLAYER_INDEX_INVALID);
+                    .unwrap_or(generals_game_domain::primitives::PLAYER_INDEX_INVALID);
                 let obj_player_id =
                     obj.get_controlling_player_id().unwrap_or(0xFFFF) as PlayerIndex;
                 let local_arc = player_list

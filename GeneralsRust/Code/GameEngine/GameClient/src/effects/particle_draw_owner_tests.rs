@@ -167,7 +167,7 @@ fn factory_admitted_microwave_draw_creates_real_attached_particle_rows() {
             "AmericaTankMicrowave",
             glam::Vec3::ZERO,
             None,
-            gamelogic::object::object_factory::ObjectCreationFlags::NO_DRAWABLE,
+            generals_game_domain::primitives::ObjectCreationFlags::NO_DRAWABLE,
         )
         .expect("create preceding retail object without a Drawable");
     let object_id = object_factory
@@ -175,7 +175,7 @@ fn factory_admitted_microwave_draw_creates_real_attached_particle_rows() {
             "AmericaTankMicrowave",
             glam::Vec3::ZERO,
             None,
-            gamelogic::object::object_factory::ObjectCreationFlags::empty(),
+            generals_game_domain::primitives::ObjectCreationFlags::empty(),
         )
         .expect("create actual retail drawable object");
     let target = object_factory
@@ -341,7 +341,7 @@ fn admit_microwave(
             "AmericaTankMicrowave",
             glam::Vec3::ZERO,
             None,
-            gamelogic::object::object_factory::ObjectCreationFlags::empty(),
+            generals_game_domain::primitives::ObjectCreationFlags::empty(),
         )
         .unwrap();
     let object = factory
@@ -437,7 +437,8 @@ fn particle_owner_controls(
     drawable_a: &LogicDrawableHandle,
 ) {
     use game_engine::common::model_condition::ModelConditionFlags;
-    use gamelogic::object::object_factory::{ObjectCreationFlags, ObjectFactory};
+    use generals_game_domain::primitives::ObjectCreationFlags;
+    use gamelogic::object::object_factory::ObjectFactory;
     // The authored damaged/rubble condition has the same two particle rows.
     const DAMAGED_STATE: ModelConditionFlags =
         ModelConditionFlags::REALLYDAMAGED.union(ModelConditionFlags::RUBBLE);

@@ -243,7 +243,7 @@ impl<'a> GameClientLoadScreenHooks<'a> {
     }
 
     fn reveal_shell_main_menu_after_start(&mut self, game_mode: i32) {
-        if game_mode != gamelogic::system::game_logic::GAME_SHELL {
+        if game_mode != generals_game_domain::primitives::GAME_SHELL {
             return;
         }
         self.client.with_receiving_shell_and_menu_audio(
@@ -459,7 +459,7 @@ mod load_screen_hook_tests {
         let mut hooks = GameClientLoadScreenHooks::new(&mut client, &mut audio).unwrap();
         hooks.active_load_screen = Some(ActiveLoadScreen {
             kind: LoadScreenKind::ShellGame,
-            game_mode: gamelogic::system::game_logic::GAME_SHELL,
+            game_mode: generals_game_domain::primitives::GAME_SHELL,
         });
         set_mouse_cursor_visibility(hooks.client.input_mouse_mut().unwrap(), false);
         assert!(!is_mouse_cursor_visible(
@@ -478,7 +478,7 @@ mod load_screen_hook_tests {
         let mut hooks = GameClientLoadScreenHooks::new(&mut client, &mut audio).unwrap();
         hooks.active_load_screen = Some(ActiveLoadScreen {
             kind: LoadScreenKind::ShellGame,
-            game_mode: gamelogic::system::game_logic::GAME_NONE,
+            game_mode: generals_game_domain::primitives::GAME_NONE,
         });
         hooks.end_load_screen();
         assert!(is_mouse_cursor_visible(hooks.client.input_mouse().unwrap()));
@@ -502,13 +502,13 @@ mod load_screen_hook_tests {
 
 fn load_screen_game_mode_from_logic(game_mode: i32) -> LoadScreenGameMode {
     match game_mode {
-        gamelogic::system::game_logic::GAME_SINGLE_PLAYER => LoadScreenGameMode::SinglePlayer,
-        gamelogic::system::game_logic::GAME_SKIRMISH => LoadScreenGameMode::Skirmish,
-        gamelogic::system::game_logic::GAME_LAN => LoadScreenGameMode::Lan,
-        gamelogic::system::game_logic::GAME_INTERNET => LoadScreenGameMode::Internet,
-        gamelogic::system::game_logic::GAME_REPLAY => LoadScreenGameMode::Replay,
-        gamelogic::system::game_logic::GAME_SHELL => LoadScreenGameMode::Shell,
-        gamelogic::system::game_logic::GAME_NONE => LoadScreenGameMode::None,
+        generals_game_domain::primitives::GAME_SINGLE_PLAYER => LoadScreenGameMode::SinglePlayer,
+        generals_game_domain::primitives::GAME_SKIRMISH => LoadScreenGameMode::Skirmish,
+        generals_game_domain::primitives::GAME_LAN => LoadScreenGameMode::Lan,
+        generals_game_domain::primitives::GAME_INTERNET => LoadScreenGameMode::Internet,
+        generals_game_domain::primitives::GAME_REPLAY => LoadScreenGameMode::Replay,
+        generals_game_domain::primitives::GAME_SHELL => LoadScreenGameMode::Shell,
+        generals_game_domain::primitives::GAME_NONE => LoadScreenGameMode::None,
         _ => LoadScreenGameMode::None,
     }
 }

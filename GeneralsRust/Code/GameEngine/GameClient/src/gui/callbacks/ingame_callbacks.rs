@@ -1220,7 +1220,7 @@ pub fn idle_worker_system_receiving(
                     .read()
                     .ok()
                     .map(|list| list.get_local_player_index())
-                    .unwrap_or(gamelogic::player::PLAYER_INDEX_INVALID);
+                    .unwrap_or(generals_game_domain::primitives::PLAYER_INDEX_INVALID);
                 let count = effects.with_ingame_ui(|owner| {
                     owner
                         .idle_worker

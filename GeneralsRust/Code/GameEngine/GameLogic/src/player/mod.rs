@@ -51,8 +51,7 @@ pub(in crate::player) use std::collections::HashMap;
 pub(in crate::player) use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 /// Player index type (matching C++ PlayerIndex)
-pub type PlayerIndex = Int;
-pub const PLAYER_INDEX_INVALID: PlayerIndex = -1;
+pub use generals_game_domain::primitives::{PlayerIndex, PLAYER_INDEX_INVALID};
 
 /// Money interface (matching C++ MoneyInterface usage).
 pub trait MoneyInterface: Send + Sync {

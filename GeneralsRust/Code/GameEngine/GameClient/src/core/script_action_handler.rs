@@ -414,7 +414,7 @@ fn apply_cinematic_input_lock(
     let __arc_bind = player_list();
 if let Ok(list) = __arc_bind.read() {
         let local_index = list.get_local_player_index();
-        if local_index != gamelogic::player::PLAYER_INDEX_INVALID {
+        if local_index != generals_game_domain::primitives::PLAYER_INDEX_INVALID {
             let selection_manager = get_selection_manager();
             if let Ok(mut manager) = selection_manager.write() {
                 if let Some(selection) = manager.get_player_selection(local_index) {

@@ -2837,13 +2837,13 @@ impl GameClient {
                 if let Ok(logic) = gamelogic::system::game_logic::get_game_logic().lock() {
                     let mode = logic.get_game_mode();
                     (
-                        mode != gamelogic::system::game_logic::GAME_NONE,
-                        mode == gamelogic::system::game_logic::GAME_SHELL,
+                        mode != generals_game_domain::primitives::GAME_NONE,
+                        mode == generals_game_domain::primitives::GAME_SHELL,
                         mode,
                         logic.get_frame(),
                     )
                 } else {
-                    (false, false, gamelogic::system::game_logic::GAME_NONE, 0)
+                    (false, false, generals_game_domain::primitives::GAME_NONE, 0)
                 };
             crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
                 script_engine_available: false,

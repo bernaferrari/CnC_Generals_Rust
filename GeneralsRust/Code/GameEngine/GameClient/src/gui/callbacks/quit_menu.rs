@@ -18,7 +18,7 @@ use game_engine::common::recorder::{with_recorder, with_recorder_mut};
 use game_engine::get_game_state;
 use gamelogic::helpers::{TheGameLogic, TheScriptEngine, TheVictoryConditions};
 use gamelogic::player::ThePlayerList;
-use gamelogic::system::game_logic::{GAME_INTERNET, GAME_LAN};
+use generals_game_domain::primitives::{GAME_INTERNET, GAME_LAN};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;

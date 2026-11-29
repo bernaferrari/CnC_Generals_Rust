@@ -68,9 +68,9 @@ pub fn can_make_unit_for_place(
     template: &dyn gamelogic::common::ThingTemplate,
     special_power_pending: Option<&PendingSpecialPower>,
 ) -> BuildCanMakeType {
-    if builder.test_script_status_bit(gamelogic::object::ObjectScriptStatusBit::ScriptDisabled)
+    if builder.test_script_status_bit(generals_game_domain::primitives::ObjectScriptStatusBit::ScriptDisabled)
         || builder
-            .test_script_status_bit(gamelogic::object::ObjectScriptStatusBit::ScriptUnderpowered)
+            .test_script_status_bit(generals_game_domain::primitives::ObjectScriptStatusBit::ScriptUnderpowered)
     {
         return BuildCanMakeType::FactoryIsDisabled;
     }

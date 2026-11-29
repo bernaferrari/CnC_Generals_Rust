@@ -36,7 +36,7 @@ use game_network::{
     parse_ascii_string_to_game_info,
 };
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::system::game_logic::{GAME_SHELL, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
+use generals_game_domain::primitives::{GAME_SHELL, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
 use std::cell::RefCell;
 use std::rc::Rc;
 
