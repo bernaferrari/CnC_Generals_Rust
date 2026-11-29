@@ -52,8 +52,9 @@ Rules:
   schema 73 stores PPRD as typed ObjectId/power-plant rod rows and RHBH as
   typed rebuild-hole rows, schema 74 stores PDRP as typed
   ObjectId/production-door rows and SDEN as typed ObjectId/detector rows, and
-  schema 75 stores TRAI as typed ObjectId/turret-aim rows (exact angle bits),
-  instead of their opaque byte vectors. SLSR/PTSC/SINI store their
+  schema 75 stores TRAI as typed ObjectId/turret-aim rows (exact angle bits)
+  and STLG as typed ObjectId/stealth-grant rows (exact pulse bits), instead of
+  their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -151,8 +152,8 @@ stores WHCR as typed owner/heal-clock rows with exact last-health bits and CLHA
 as typed cleanup-order rows with exact position/range bits; schema 73 stores
 PPRD as typed owner/rod rows and RHBH as typed rebuild-hole rows; schema 74
 stores PDRP as typed owner/production-door rows and SDEN as typed
-owner/detector rows; schema 75 stores TRAI as typed owner/turret-aim rows with
-exact angle bits. Each is
+owner/detector rows; schema 75 stores TRAI as typed owner/turret-aim rows and STLG as typed
+owner/stealth-grant rows with exact IEEE bits. Each is
 a deliberate break:
 `validate_direct_world_snapshot_version` accepts exactly world schema 75 and
 rejects v74 and older with `VersionMismatch` before body decode. The archive
@@ -203,6 +204,6 @@ is not part of typed schema-75 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN and TRAI, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN, TRAI and STLG, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

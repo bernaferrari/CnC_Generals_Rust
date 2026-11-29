@@ -848,6 +848,76 @@ fn versioned_archive_roundtrip_preserves_typed_turret_aim_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "GrantArchive".to_string(),
+        ThingTemplate::new("GrantArchive"),
+    );
+    source.add_player(Player::new(0, Team::GLA, "GLA", true));
+    let grant = source
+        .create_object("GrantArchive", Team::GLA, Vec3::ZERO)
+        .unwrap();
+    {
+        let object = source.host_object_mut(grant).unwrap();
+        object.innate_stealth = true;
+        object.stealth_update_enabled = true;
+        object.stealth_update_awake = true;
+        object.stealth_frames_granted = 42;
+        object.camo_opacity_pulse_phase_rate = 0.2;
+        object.camo_opacity_pulse_phase = 1.25;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .stealth_grant
+        .clone()
+        .expect("typed STLG continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::StealthGrants(rows) = &typed.payload
+    else {
+        panic!("typed STLG payload expected");
+    };
+    assert_eq!(rows[0].object_id, grant);
+    assert_eq!(rows[0].pulse_phase_bits, 1.25f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.stealth_grant.as_ref(),
+        Some(&typed),
+        "typed STLG state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"STLG"),
+        "schema-75 lifecycle tail must not contain a legacy STLG frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed STLG decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    restored.add_player(Player::new(0, Team::GLA, "GLA", true));
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    let object = restored.host_object(grant).unwrap();
+    assert!(object.innate_stealth);
+    assert!(object.stealth_update_enabled);
+    assert!(object.stealth_update_awake);
+    assert_eq!(object.stealth_frames_granted, 42);
+    assert_eq!(object.camo_opacity_pulse_phase_rate, 0.2);
+    assert_eq!(object.camo_opacity_pulse_phase, 1.25);
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
