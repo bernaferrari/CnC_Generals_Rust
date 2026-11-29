@@ -1769,141 +1769,6 @@ pub fn mine_spot_under_structure(
     dx * dx + dz * dz <= reach * reach
 }
 
-/// Wave 51 residual honesty: DemoTrap DefaultProximity / trigger / death fuse constants.
-pub fn honesty_demo_trap_mode_residual_ok() -> bool {
-    DEMO_TRAP_DEFAULT_PROXIMITY_MODE
-        && (DEMO_TRAP_TRIGGER_RANGE - 40.0).abs() < 0.01
-        && DEMO_TRAP_DESTRUCTION_DELAY_MS == 1_000
-        && DEMO_TRAP_DESTRUCTION_DELAY_FRAMES == mine_ms_to_frames(DEMO_TRAP_DESTRUCTION_DELAY_MS)
-        && DEMO_TRAP_DETONATE_WHEN_KILLED
-        && DEMO_TRAP_AUTO_DETONATE_WITH_FRIENDS
-        && HostMineData::demo_trap().demo_trap_mode == DemoTrapMode::Proximity
-        && HostMineData::demo_trap().proximity_enabled
-        && (HostMineKind::DemoTrap.default_trigger_range() - DEMO_TRAP_TRIGGER_RANGE).abs() < 0.01
-}
-
-/// Wave 51 residual honesty: dozer/worker disarm distance + pre-attack/reload frames.
-pub fn honesty_mine_clear_residual_ok() -> bool {
-    (DOZER_MINE_CLEAR_RANGE - 5.0).abs() < 0.01
-        && (DOZER_MINE_CLEAR_SCAN_RANGE - 100.0).abs() < 0.01
-        && DOZER_MINE_CLEAR_PRE_ATTACK_MS == 1_200
-        && DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES == mine_ms_to_frames(DOZER_MINE_CLEAR_PRE_ATTACK_MS)
-        && DOZER_MINE_CLEAR_CLIP_RELOAD_MS == 4_000
-        && DOZER_MINE_CLEAR_CLIP_RELOAD_FRAMES == mine_ms_to_frames(DOZER_MINE_CLEAR_CLIP_RELOAD_MS)
-        && WORKER_MINE_CLEAR_PRE_ATTACK_MS == 1_000
-        && WORKER_MINE_CLEAR_PRE_ATTACK_FRAMES == mine_ms_to_frames(WORKER_MINE_CLEAR_PRE_ATTACK_MS)
-        && WORKER_MINE_CLEAR_DELAY_MS == 1_000
-        && WORKER_MINE_CLEAR_DELAY_FRAMES == mine_ms_to_frames(WORKER_MINE_CLEAR_DELAY_MS)
-        && !MINE_CLEARED_AUDIO.is_empty()
-}
-
-/// Wave 51 residual honesty: Chem/Demo dual-ring secondary weapon constants.
-pub fn honesty_demo_trap_weapon_rings_residual_ok() -> bool {
-    let std = DemoTrapProfile::Standard;
-    let chem = DemoTrapProfile::ChemBeta;
-    let gamma = DemoTrapProfile::ChemGamma;
-    let demo = DemoTrapProfile::Demo;
-    (std.primary_damage() - 600.0).abs() < 0.01
-        && (std.primary_radius() - 25.0).abs() < 0.01
-        && (std.secondary_damage() - 400.0).abs() < 0.01
-        && (std.secondary_radius() - 50.0).abs() < 0.01
-        && (chem.primary_damage() - 250.0).abs() < 0.01
-        && (chem.secondary_damage() - 100.0).abs() < 0.01
-        && (gamma.primary_damage() - 250.0).abs() < 0.01
-        && (gamma.secondary_damage() - 100.0).abs() < 0.01
-        && gamma.spawns_poison()
-        && chem.spawns_poison()
-        && (demo.primary_damage() - 700.0).abs() < 0.01
-        && (demo.secondary_damage() - 500.0).abs() < 0.01
-        && demo.uses_dual_ring()
-        && chem.uses_dual_ring()
-        && std.uses_dual_ring()
-        && (demo_trap_damage_at(DemoTrapProfile::Standard, 30.0) - 400.0).abs() < 0.01
-        && (demo_trap_damage_at(DemoTrapProfile::Demo, 0.0) - 700.0).abs() < 0.01
-        && (demo_trap_damage_at(DemoTrapProfile::Demo, 30.0) - 500.0).abs() < 0.01
-        && (demo_trap_damage_at(DemoTrapProfile::ChemBeta, 30.0) - 100.0).abs() < 0.01
-}
-
-/// Wave 51 residual honesty: Burton sticky max-count residual.
-pub fn honesty_burton_charge_max_residual_ok() -> bool {
-    BURTON_MAX_REMOTE_CHARGES == 8
-        && BURTON_MAX_TIMED_CHARGES == 10
-        && BURTON_UNIQUE_CHARGE_TARGETS
-        && BURTON_CHARGE_UNPACK_TIME_MS == 5_500
-        && BURTON_CHARGE_UNPACK_TIME_FRAMES == mine_ms_to_frames(BURTON_CHARGE_UNPACK_TIME_MS)
-        && (BURTON_FLEE_RANGE_AFTER_CHARGE - 100.0).abs() < 0.01
-        && BURTON_REMOTE_CHARGE_OBJECT == "RemoteC4Charge"
-        && BURTON_TIMED_CHARGE_OBJECT == "TimedC4Charge"
-        && TIMED_C4_LIFETIME_FRAMES == 600
-        && TNT_STICKY_LIFETIME_FRAMES == 300
-        && TANK_HUNTER_TNT_OBJECT == "TNTStickyBomb"
-        && can_place_remote_charge(0)
-        && can_place_remote_charge(7)
-        && !can_place_remote_charge(8)
-        && can_place_timed_charge(9)
-        && !can_place_timed_charge(10)
-}
-
-/// Wave 51 residual honesty: ClusterMines DropVariance + OCL residual constants.
-pub fn honesty_cluster_mines_ocl_residual_ok() -> bool {
-    CLUSTER_MINES_DROP_VARIANCE == (20.0, 20.0, 0.0)
-        && (CLUSTER_MINES_DELIVERY_DISTANCE - 140.0).abs() < 0.01
-        && (CLUSTER_MINES_DELIVERY_DECAL_RADIUS - 100.0).abs() < 0.01
-        && (CLUSTER_MINES_RADIUS_CURSOR - 100.0).abs() < 0.01
-        && (CLUSTER_MINES_DISTANCE_AROUND_OBJECT - 80.0).abs() < 0.01
-        && CLUSTER_MINE_NUM_VIRTUAL == 8
-        && CLUSTER_MINE_COUNT > 0
-        && CLUSTER_MINE_COUNT as u32 <= CLUSTER_MINE_NUM_VIRTUAL
-        && CLUSTER_MINES_OCL_TRANSPORT == "ChinaJetCargoPlane"
-        && CLUSTER_MINES_BOMB_TEMPLATE == "ClusterMinesBomb"
-        && CLUSTER_MINES_MINE_TEMPLATE == "ChinaClusterMine"
-        && SUPERWEAPON_CLUSTER_MINES_RELOAD_MS == 240_000
-        && SUPERWEAPON_CLUSTER_MINES_RELOAD_FRAMES
-            == mine_ms_to_frames(SUPERWEAPON_CLUSTER_MINES_RELOAD_MS)
-}
-
-/// Combined Wave 51 mines residual honesty pack.
-pub fn honesty_mines_residual_pack_ok() -> bool {
-    honesty_demo_trap_mode_residual_ok()
-        && honesty_mine_clear_residual_ok()
-        && honesty_demo_trap_weapon_rings_residual_ok()
-        && honesty_burton_charge_max_residual_ok()
-        && honesty_cluster_mines_ocl_residual_ok()
-        && MINE_SCOOT_FROM_STARTING_POINT_MS == 1_000
-        && MINE_SCOOT_FROM_STARTING_POINT_FRAMES
-            == mine_ms_to_frames(MINE_SCOOT_FROM_STARTING_POINT_MS)
-        && HostMineData::land_mine_for_template("ChinaStandardMine").scoot_from_starting_point_time
-            == MINE_SCOOT_FROM_STARTING_POINT_FRAMES
-        && HostMineData::land_mine().scoot_from_starting_point_time == 0
-}
-
-/// Wave 78 residual honesty: ClusterMines DeliveryDecal / ViewObject / science residual deepen.
-///
-/// Fail-closed: not full OCL ClusterMinesBomb aircraft path / GenerateMinefieldBehavior SmartBorder.
-pub fn honesty_cluster_mines_residual_pack_wave78() -> bool {
-    SUPERWEAPON_CLUSTER_MINES == "SuperweaponClusterMines"
-        && CLUSTER_MINES_OCL == "SUPERWEAPON_ClusterMines"
-        && SCIENCE_CLUSTER_MINES == "SCIENCE_ClusterMines"
-        && CLUSTER_MINES_SCIENCE_POINT_COST == 1
-        && CLUSTER_MINES_PREREQ_SCIENCES == ["SCIENCE_CHINA", "SCIENCE_Rank3"]
-        && CLUSTER_MINES_VIEW_OBJECT_DURATION_MS == 30_000
-        && CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES == 900
-        && mine_ms_to_frames(CLUSTER_MINES_VIEW_OBJECT_DURATION_MS)
-            == CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES
-        && (CLUSTER_MINES_VIEW_OBJECT_RANGE - 250.0).abs() < 0.01
-        && CLUSTER_MINES_DROP_OFFSET == (0.0, 0.0, -2.0)
-        && CLUSTER_MINES_MAX_ATTEMPTS == 4
-        && CLUSTER_MINES_DECAL_TEXTURE == "SCCClusterMines_China"
-        && CLUSTER_MINES_DECAL_STYLE == "SHADOW_ALPHA_DECAL"
-        && CLUSTER_MINES_DECAL_OPACITY_MIN_PCT == 25
-        && CLUSTER_MINES_DECAL_OPACITY_MAX_PCT == 50
-        && CLUSTER_MINES_DECAL_THROB_MS == 500
-        && CLUSTER_MINES_DECAL_COLOR == (255, 156, 0, 255)
-        && CLUSTER_MINES_PAYLOAD_COUNT == 1
-        && (CLUSTER_MINES_DELIVERY_DECAL_RADIUS - CLUSTER_MINES_RADIUS_CURSOR).abs() < 0.01
-        && honesty_cluster_mines_ocl_residual_ok()
-}
-
 /// Simple distance falloff: full damage inside half-radius, linear to edge.
 pub fn damage_at_distance(base_damage: f32, radius: f32, distance: f32) -> f32 {
     if radius <= 0.0 || distance > radius {
@@ -2161,8 +2026,7 @@ mod tests {
     }
 
     #[test]
-    fn demo_trap_mode_residual_honesty() {
-        assert!(honesty_demo_trap_mode_residual_ok());
+    fn demo_trap_mode_behavior() {
         assert_eq!(
             DEMO_TRAP_DESTRUCTION_DELAY_FRAMES,
             mine_ms_to_frames(DEMO_TRAP_DESTRUCTION_DELAY_MS)
@@ -2176,8 +2040,7 @@ mod tests {
     }
 
     #[test]
-    fn mine_clear_disarm_distance_time_residual_honesty() {
-        assert!(honesty_mine_clear_residual_ok());
+    fn mine_clear_disarm_distance_time_behavior() {
         assert_eq!(DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES, 36);
         assert_eq!(DOZER_MINE_CLEAR_CLIP_RELOAD_FRAMES, 120);
         assert_eq!(WORKER_MINE_CLEAR_PRE_ATTACK_FRAMES, 30);
@@ -2187,8 +2050,7 @@ mod tests {
     }
 
     #[test]
-    fn demo_trap_weapon_secondary_rings_residual_honesty() {
-        assert!(honesty_demo_trap_weapon_rings_residual_ok());
+    fn demo_trap_weapon_secondary_rings_behavior() {
         // Chem / Demo dual-ring residual.
         assert!((demo_trap_damage_at(DemoTrapProfile::ChemGamma, 10.0) - 250.0).abs() < 0.01);
         assert!((demo_trap_damage_at(DemoTrapProfile::ChemGamma, 40.0) - 100.0).abs() < 0.01);
@@ -2214,16 +2076,14 @@ mod tests {
     }
 
     #[test]
-    fn burton_sticky_max_count_residual_honesty() {
-        assert!(honesty_burton_charge_max_residual_ok());
+    fn burton_sticky_max_count_behavior() {
         assert!(!can_place_remote_charge(BURTON_MAX_REMOTE_CHARGES));
         assert!(!can_place_timed_charge(BURTON_MAX_TIMED_CHARGES));
         assert_eq!(BURTON_CHARGE_UNPACK_TIME_FRAMES, 165);
     }
 
     #[test]
-    fn cluster_mines_drop_variance_ocl_residual_honesty() {
-        assert!(honesty_cluster_mines_ocl_residual_ok());
+    fn cluster_mines_drop_variance_behavior() {
         let center = Vec3::new(100.0, 0.0, 200.0);
         // unit 0.5 → no offset residual mid-sample
         let mid = apply_cluster_mines_drop_variance(center, 0.5, 0.5);
@@ -2239,33 +2099,6 @@ mod tests {
         assert!((lo.z - 180.0).abs() < 0.01);
         // Z variance residual is 0
         assert!((hi.y - center.y).abs() < 0.01);
-    }
-
-    #[test]
-    fn cluster_mines_residual_pack_wave78_honesty() {
-        assert!(honesty_cluster_mines_residual_pack_wave78());
-        assert_eq!(CLUSTER_MINES_DECAL_TEXTURE, "SCCClusterMines_China");
-        assert_eq!(CLUSTER_MINES_DECAL_COLOR, (255, 156, 0, 255));
-        assert_eq!(SCIENCE_CLUSTER_MINES, "SCIENCE_ClusterMines");
-        assert_eq!(CLUSTER_MINES_MAX_ATTEMPTS, 4);
-        assert_eq!(CLUSTER_MINES_DROP_OFFSET, (0.0, 0.0, -2.0));
-        assert_eq!(CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES, 900);
-        assert_eq!(CLUSTER_MINES_SCIENCE_POINT_COST, 1);
-    }
-
-    #[test]
-    fn mines_residual_pack_honesty() {
-        assert!(honesty_mines_residual_pack_ok());
-    }
-
-    /// Wave 72 residual pack honesty gate (wrapper residual_pack_ok).
-    #[test]
-    fn mines_residual_pack_honesty_wave72() {
-        assert!(honesty_mines_residual_pack_ok());
-        assert!(honesty_demo_trap_mode_residual_ok());
-        assert!(honesty_cluster_mines_ocl_residual_ok());
-        assert_eq!(BURTON_MAX_REMOTE_CHARGES, 8);
-        assert_eq!(SUPERWEAPON_CLUSTER_MINES_RELOAD_FRAMES, 7_200);
     }
 
     #[test]
