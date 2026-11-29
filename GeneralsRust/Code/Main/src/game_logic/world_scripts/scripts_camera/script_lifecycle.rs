@@ -47,7 +47,8 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
             beacon: self
                 .beacon
                 .as_ref()
-                .is_some_and(|name| object.template_name == *name),
+                .and_then(|name| self.world.templates.get(name))
+                .is_some_and(|template| object.get_template().is_equivalent_to(template)),
             tech_building: object.is_kind_of(KindOf::TechBuilding),
             same_team: object.team_instance_id == Some(self.team_id),
         })
