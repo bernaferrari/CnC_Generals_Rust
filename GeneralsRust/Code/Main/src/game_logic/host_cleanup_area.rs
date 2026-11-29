@@ -282,69 +282,6 @@ impl HostCleanupAreaRegistry {
         &self.orders
     }
 
-    /// Residual honesty: at least one CleanupArea activated.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
-
-    /// Residual honesty: at least one hazard field or mine cleared.
-    pub fn honesty_clear_ok(&self) -> bool {
-        self.radiation_cleared_total > 0
-            || self.toxin_cleared_total > 0
-            || self.mines_cleared_total > 0
-    }
-
-    /// Combined host path: activated and cleared at least one residual hazard/mine.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_clear_ok()
-    }
-}
-
-/// Wave 55 CleanupHazardUpdate scan residual honesty.
-pub fn honesty_cleanup_hazard_scan_residual_ok() -> bool {
-    HOST_CLEANUP_SCAN_RATE_MS == 1_000
-        && HOST_CLEANUP_SCAN_RATE_FRAMES == cleanup_ms_to_frames(HOST_CLEANUP_SCAN_RATE_MS)
-        && HOST_CLEANUP_SCAN_RATE_FRAMES == 30
-        && (HOST_CLEANUP_SCAN_RANGE - 100.0).abs() < 0.01
-        && HOST_CLEANUP_WEAPON_SLOT == "PRIMARY"
-        && (HOST_CLEANUP_WEAPON_DAMAGE - 100.0).abs() < 0.01
-        && (HOST_CLEANUP_AREA_RADIUS - 50.0).abs() < 0.01
-        && (HOST_CLEANUP_WEAPON_ATTACK_RANGE - 100.0).abs() < 0.01
-        && HOST_CLEANUP_WEAPON_DELAY_MS == 40
-        && HOST_CLEANUP_WEAPON_DELAY_FRAMES
-            == cleanup_ms_to_frames(HOST_CLEANUP_WEAPON_DELAY_MS)
-        && HOST_CLEANUP_WEAPON_CLIP_SIZE == 30
-        && HOST_CLEANUP_WEAPON_CLIP_RELOAD_MS == 40
-        && HOST_CLEANUP_WEAPON_CLIP_RELOAD_FRAMES
-            == cleanup_ms_to_frames(HOST_CLEANUP_WEAPON_CLIP_RELOAD_MS)
-        && (HOST_CLEANUP_WEAPON_SPEED - 600.0).abs() < 0.01
-        && HOST_CLEANUP_DAMAGE_TYPE == "HAZARD_CLEANUP"
-        && HOST_CLEANUP_WEAPON_NAME == "AmbulanceCleanHazardWeapon"
-        && HOST_CLEANUP_PROJECTILE == "CleanupStreamProjectile"
-        && HOST_CLEANUP_PROJECTILE_STREAM == "CleanupHazardProjectileStream"
-        && HOST_CLEANUP_FIRE_FX == "WeaponFX_CleanupFireWeapon"
-        && HOST_CLEANUP_DETONATION_FX == "WeaponFX_CleanupToxinDetonation"
-        && (HOST_CLEANUP_MAX_MOVE_DISTANCE - 300.0).abs() < 0.01
-        // Retail ambulance ScanRange == AttackRange → no forced move residual.
-        && !cleanup_scan_requires_move(HOST_CLEANUP_SCAN_RANGE, HOST_CLEANUP_WEAPON_ATTACK_RANGE)
-}
-
-/// Combined Wave 55 cleanup residual honesty pack.
-/// Wave residual honesty: CleanupStreamProjectile MissileAI peels.
-pub fn honesty_cleanup_stream_projectile_ok() -> bool {
-    HOST_CLEANUP_PROJECTILE == "CleanupStreamProjectile"
-        && HOST_CLEANUP_PROJECTILE_STREAM == "CleanupHazardProjectileStream"
-        && (CLEANUP_STREAM_MISSILE_INITIAL_VELOCITY - 120.0).abs() < 0.01
-        && CLEANUP_STREAM_MISSILE_FUEL_MS == 600
-        && CLEANUP_STREAM_MISSILE_FUEL_FRAMES
-            == cleanup_ms_to_frames(CLEANUP_STREAM_MISSILE_FUEL_MS)
-        && (CLEANUP_STREAM_MISSILE_TURN_DISTANCE - 2.0).abs() < 0.01
-        && !CLEANUP_STREAM_MISSILE_SEEK
-        && (HOST_CLEANUP_WEAPON_SPEED - 600.0).abs() < 0.01
-}
-
-pub fn honesty_cleanup_area_residual_pack_ok() -> bool {
-    honesty_cleanup_hazard_scan_residual_ok() && honesty_cleanup_stream_projectile_ok()
 }
 
 #[cfg(test)]
@@ -352,8 +289,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stream_projectile_peels() {
-        assert!(honesty_cleanup_stream_projectile_ok());
+    fn stream_projectile_constants_and_peels() {
+        assert_eq!(HOST_CLEANUP_PROJECTILE, "CleanupStreamProjectile");
+        assert_eq!(
+            HOST_CLEANUP_PROJECTILE_STREAM,
+            "CleanupHazardProjectileStream"
+        );
+        assert!((CLEANUP_STREAM_MISSILE_INITIAL_VELOCITY - 120.0).abs() < 0.01);
+        assert_eq!(CLEANUP_STREAM_MISSILE_FUEL_MS, 600);
+        assert_eq!(CLEANUP_STREAM_MISSILE_FUEL_FRAMES, 18);
+        assert!((CLEANUP_STREAM_MISSILE_TURN_DISTANCE - 2.0).abs() < 0.01);
+        assert!(!CLEANUP_STREAM_MISSILE_SEEK);
         assert_eq!(cleanup_ms_to_frames(600), 18);
         assert!(cleanup_stream_flight_frames(100.0) >= 1);
     }
@@ -367,9 +313,37 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_hazard_scan_residual_pack_honesty() {
-        assert!(honesty_cleanup_hazard_scan_residual_ok());
-        assert!(honesty_cleanup_area_residual_pack_ok());
+    fn cleanup_hazard_scan_constant_matrix() {
+        assert_eq!(HOST_CLEANUP_SCAN_RATE_MS, 1_000);
+        assert_eq!(HOST_CLEANUP_SCAN_RATE_FRAMES, 30);
+        assert!((HOST_CLEANUP_SCAN_RANGE - 100.0).abs() < 0.01);
+        assert_eq!(HOST_CLEANUP_WEAPON_SLOT, "PRIMARY");
+        assert!((HOST_CLEANUP_WEAPON_DAMAGE - 100.0).abs() < 0.01);
+        assert!((HOST_CLEANUP_AREA_RADIUS - 50.0).abs() < 0.01);
+        assert!((HOST_CLEANUP_WEAPON_ATTACK_RANGE - 100.0).abs() < 0.01);
+        assert_eq!(HOST_CLEANUP_WEAPON_DELAY_MS, 40);
+        assert_eq!(HOST_CLEANUP_WEAPON_DELAY_FRAMES, 2);
+        assert_eq!(HOST_CLEANUP_WEAPON_CLIP_SIZE, 30);
+        assert_eq!(HOST_CLEANUP_WEAPON_CLIP_RELOAD_MS, 40);
+        assert_eq!(HOST_CLEANUP_WEAPON_CLIP_RELOAD_FRAMES, 2);
+        assert!((HOST_CLEANUP_WEAPON_SPEED - 600.0).abs() < 0.01);
+        assert_eq!(HOST_CLEANUP_DAMAGE_TYPE, "HAZARD_CLEANUP");
+        assert_eq!(HOST_CLEANUP_WEAPON_NAME, "AmbulanceCleanHazardWeapon");
+        assert_eq!(HOST_CLEANUP_PROJECTILE, "CleanupStreamProjectile");
+        assert_eq!(
+            HOST_CLEANUP_PROJECTILE_STREAM,
+            "CleanupHazardProjectileStream"
+        );
+        assert_eq!(HOST_CLEANUP_FIRE_FX, "WeaponFX_CleanupFireWeapon");
+        assert_eq!(
+            HOST_CLEANUP_DETONATION_FX,
+            "WeaponFX_CleanupToxinDetonation"
+        );
+        assert!((HOST_CLEANUP_MAX_MOVE_DISTANCE - 300.0).abs() < 0.01);
+        assert!(!cleanup_scan_requires_move(
+            HOST_CLEANUP_SCAN_RANGE,
+            HOST_CLEANUP_WEAPON_ATTACK_RANGE
+        ));
         assert_eq!(cleanup_ms_to_frames(1000), 30);
         assert_eq!(cleanup_ms_to_frames(40), 2);
     }
@@ -387,11 +361,12 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_area_registry_honesty() {
+    fn cleanup_area_registry_counters() {
         let mut reg = HostCleanupAreaRegistry::new();
-        assert!(!reg.honesty_activate_ok());
-        assert!(!reg.honesty_clear_ok());
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 0);
+        assert_eq!(reg.radiation_cleared_total(), 0);
+        assert_eq!(reg.toxin_cleared_total(), 0);
+        assert_eq!(reg.mines_cleared_total(), 0);
 
         let id = reg.alloc_id();
         reg.record_activation(HostCleanupArea {
@@ -405,9 +380,9 @@ mod tests {
             toxin_cleared: 0,
             mines_cleared: 1,
         });
-        assert!(reg.honesty_activate_ok());
-        assert!(reg.honesty_clear_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 1);
+        assert_eq!(reg.activations().len(), 1);
+        assert_eq!(reg.activations()[0].total_cleared(), 2);
         assert_eq!(reg.radiation_cleared_total(), 1);
         assert_eq!(reg.mines_cleared_total(), 1);
     }
