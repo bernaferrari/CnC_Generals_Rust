@@ -2391,8 +2391,9 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     game_logic.frame = 0;
     game_logic.update_supply_drop_zone_drops();
     game_logic.update_deliver_payloads();
-    assert!(!game_logic.honesty_supply_drop_zone_ok());
-    assert!(!game_logic.honesty_supply_drop_zone_flight_ok());
+    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 0);
+    assert_eq!(game_logic.supply_drop_zone_residual_cash_total(), 0);
+    assert_eq!(game_logic.supply_drop_zone_residual_flights(), 0);
     let mid = game_logic
         .get_player_mut_by_team(Team::USA)
         .map(|p| p.resources.supplies)
@@ -2404,7 +2405,7 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     game_logic.frame = activate;
     game_logic.update_supply_drop_zone_drops();
     assert!(
-        game_logic.honesty_supply_drop_zone_flight_ok(),
+        game_logic.supply_drop_zone_residual_flights() > 0,
         "OCL must start cargo flight residual"
     );
     assert_eq!(game_logic.supply_drop_zone_residual_flights(), 1);
@@ -2434,7 +2435,8 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     assert!((flight0.current_pos.y - CARGO_PLANE_PREFERRED_HEIGHT).abs() < 0.01);
     assert_eq!(flight0.transport_template, "AmericaJetCargoPlane");
     assert_eq!(flight0.model_name, "AVCargoPln");
-    assert!(!game_logic.honesty_supply_drop_zone_ok());
+    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 0);
+    assert_eq!(game_logic.supply_drop_zone_residual_cash_total(), 0);
     assert_eq!(
         game_logic.host_objects().registered_len(),
         objects_before,
@@ -2511,10 +2513,10 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
         "supply drop zone must credit residual ${SUPPLY_DROP_ZONE_DROP_CASH} on final item"
     );
     assert!(
-        game_logic.honesty_supply_drop_zone_ok(),
-        "supply drop zone residual honesty"
+        game_logic.supply_drop_zone_residual_drops() > 0
+            && game_logic.supply_drop_zone_residual_cash_total() > 0,
+        "supply drop zone residual cash path"
     );
-    assert!(game_logic.honesty_supply_drop_zone_drop_ok());
     assert_eq!(
         game_logic.host_deliver_payloads().payload_spawned_total,
         SUPPLY_DROP_PAYLOAD_COUNT,
@@ -2762,10 +2764,14 @@ fn money_crate_collide_unit_pickup_residual() {
         cash_before.saturating_add(SUPPLY_DROP_CRATE_MONEY_PROVIDED),
         "unit MoneyCrateCollide must credit MoneyProvided"
     );
-    assert!(game_logic.honesty_money_crate_unit_pickup_ok());
-    assert!(game_logic.honesty_money_crate_collide_ok());
+    assert!(game_logic.host_money_crates().unit_pickups > 0);
+    assert!(game_logic.host_money_crates().pickups > 0);
+    assert!(game_logic.host_money_crates().cash_total > 0);
     assert!(
-        game_logic.honesty_money_pickup_anim_ok(),
+        game_logic
+            .host_money_crates()
+            .money_pickup_animation_history_total
+            > 0,
         "MoneyPickUp ExecuteAnimation residual must record"
     );
     assert!(
@@ -2831,7 +2837,8 @@ fn money_crate_collide_unit_pickup_residual() {
     assert!(
         game_logic
             .host_money_crates()
-            .honesty_supply_lines_boost_ok()
+            .supply_lines_boost_cash_total
+            > 0
     );
 }
 
@@ -2898,8 +2905,8 @@ fn money_crate_above_terrain_and_forbidden_kindof_residual() {
         "unit must not pick up airborne crate residual"
     );
     assert!(
-        game_logic.honesty_money_crate_above_terrain_reject_ok(),
-        "above-terrain unit reject residual honesty"
+        game_logic.host_money_crates().above_terrain_unit_rejects > 0,
+        "above-terrain unit reject residual"
     );
     assert!(game_logic.host_money_crates().contains(crate_id));
 
@@ -2932,7 +2939,12 @@ fn money_crate_above_terrain_and_forbidden_kindof_residual() {
         .map(|p| test_observed_supplies(p))
         .unwrap_or(0);
     assert!(cash_land > cash_before, "landed crate unit pickup residual");
-    assert!(game_logic.honesty_money_pickup_anim_ok());
+    assert!(
+        game_logic
+            .host_money_crates()
+            .money_pickup_animation_history_total
+            > 0
+    );
     assert!(
         game_logic
             .host_money_crates()
@@ -2969,10 +2981,7 @@ fn money_crate_above_terrain_and_forbidden_kindof_residual() {
         "PROJECTILE ForbiddenKindOf residual must not pick up crate"
     );
     assert!(game_logic.host_money_crates().contains(crate2));
-    assert!(
-        game_logic.host_money_crates().forbidden_kindof_rejects > 0
-            || game_logic.host_money_crates().honesty_forbidden_kindof_ok()
-    );
+    assert!(game_logic.host_money_crates().forbidden_kindof_rejects > 0);
 }
 
 #[test]
@@ -3152,7 +3161,8 @@ fn supply_drop_zone_residual_skips_under_construction_and_neutral() {
         cash_after, cash_before,
         "under-construction / neutral supply drop zone must not credit cash"
     );
-    assert!(!game_logic.honesty_supply_drop_zone_ok());
+    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 0);
+    assert_eq!(game_logic.supply_drop_zone_residual_cash_total(), 0);
 }
 
 #[test]

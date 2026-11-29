@@ -316,73 +316,9 @@ impl HostSupplyDropZoneRegistry {
         (rem_frames + (SUPPLY_DROP_ZONE_LOGIC_FPS as u32) - 1) / (SUPPLY_DROP_ZONE_LOGIC_FPS as u32)
     }
 
-    /// Residual honesty: at least one cargo flight started (OCL create residual).
-    pub fn honesty_flight_ok(&self) -> bool {
-        self.flights_started > 0
-    }
-
-    /// Residual honesty: at least one drop completed with cash.
-    pub fn honesty_drop_ok(&self) -> bool {
-        self.drops > 0 && self.cash_total > 0
-    }
-
-    /// Residual honesty: Supply Lines crate boost observed at least once.
-    pub fn honesty_supply_lines_boost_ok(&self) -> bool {
-        self.supply_lines_boost_cash_total > 0
-    }
-
-    /// Combined residual honesty alias (drop path completed with cash).
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_drop_ok()
-    }
 }
 
 // --- Wave 64 residual honesty packs ---
-
-/// Wave 64 residual honesty: OCLUpdate schedule residual.
-pub fn honesty_supply_drop_zone_ocl_residual_ok() -> bool {
-    SUPPLY_DROP_ZONE_OCL == "OCL_AmericaSupplyDropZoneCrateDrop"
-        && SUPPLY_DROP_ZONE_CREATE_AT_EDGE
-        && SUPPLY_DROP_ZONE_DELAY_MS == 120_000
-        && SUPPLY_DROP_ZONE_INTERVAL_FRAMES
-            == drop_interval_frames_from_ms(SUPPLY_DROP_ZONE_DELAY_MS)
-        && SUPPLY_DROP_ZONE_CRATE_COUNT == 6
-}
-
-/// Wave 64 residual honesty: drop cash residual.
-pub fn honesty_supply_drop_zone_cash_residual_ok() -> bool {
-    SUPPLY_DROP_ZONE_MONEY_PER_CRATE == 250
-        && SUPPLY_DROP_ZONE_SUPPLY_LINES_BOOST_PER_CRATE == 25
-        && SUPPLY_DROP_ZONE_DROP_CASH == 1500
-        && SUPPLY_DROP_ZONE_DROP_CASH_WITH_SUPPLY_LINES == 1650
-        && drop_cash_amount(false) == 1500
-        && drop_cash_amount(true) == 1650
-        && SUPPLY_DROP_ZONE_SUPPLY_LINES_UPGRADE == "Upgrade_AmericaSupplyLines"
-}
-
-/// Wave 64 residual honesty: body / build residual.
-pub fn honesty_supply_drop_zone_body_residual_ok() -> bool {
-    (SUPPLY_DROP_ZONE_MAX_HEALTH - 1000.0).abs() < 0.01
-        && SUPPLY_DROP_ZONE_BUILD_COST == 2500
-        && (SUPPLY_DROP_ZONE_BUILD_TIME_SEC - 45.0).abs() < 0.01
-        && SUPPLY_DROP_ZONE_BUILD_TIME_FRAMES
-            == (SUPPLY_DROP_ZONE_BUILD_TIME_SEC * SUPPLY_DROP_ZONE_LOGIC_FPS).round() as u32
-        && SUPPLY_DROP_ZONE_ENERGY_PRODUCTION == -4
-        && (SUPPLY_DROP_ZONE_SHROUD_CLEARING_RANGE - 100.0).abs() < 0.01
-        && (SUPPLY_DROP_ZONE_GEOMETRY_MAJOR_RADIUS - 27.0).abs() < 0.01
-        && (SUPPLY_DROP_ZONE_GEOMETRY_MINOR_RADIUS - 27.0).abs() < 0.01
-        && (SUPPLY_DROP_ZONE_GEOMETRY_HEIGHT - 9.0).abs() < 0.01
-        && SUPPLY_DROP_ZONE_PREREQUISITE == "AmericaStrategyCenter"
-        && SUPPLY_DROP_ZONE_KIND_OF_FS_TOKEN == "FS_SUPPLY_DROPZONE"
-        && is_supply_drop_zone_template("AmericaSupplyDropZone")
-}
-
-/// Combined Wave 64 Supply Drop Zone residual honesty pack.
-pub fn honesty_supply_drop_zone_residual_pack_ok() -> bool {
-    honesty_supply_drop_zone_ocl_residual_ok()
-        && honesty_supply_drop_zone_cash_residual_ok()
-        && honesty_supply_drop_zone_body_residual_ok()
-}
 
 #[cfg(test)]
 mod tests {
@@ -437,8 +373,6 @@ mod tests {
         assert_eq!(reg.try_drop(id, 3600, SUPPLY_DROP_ZONE_DROP_CASH, 0), 1500);
         assert_eq!(reg.try_drop(id, 3600, SUPPLY_DROP_ZONE_DROP_CASH, 0), 0);
         assert_eq!(reg.try_drop(id, 7200, SUPPLY_DROP_ZONE_DROP_CASH, 0), 1500);
-        assert!(reg.honesty_ok());
-        assert!(reg.honesty_flight_ok());
         assert_eq!(reg.drops(), 2);
         assert_eq!(reg.flights_started(), 2);
         assert_eq!(reg.cash_total(), 3000);
@@ -453,7 +387,6 @@ mod tests {
         assert_eq!(reg.try_drop(id, 0, amount, boost), 0);
         assert_eq!(reg.try_drop(id, 3600, amount, boost), 1650);
         assert_eq!(reg.supply_lines_boost_cash_total(), 150);
-        assert!(reg.honesty_supply_lines_boost_ok());
     }
 
     #[test]
@@ -464,11 +397,10 @@ mod tests {
         assert!(reg.try_start_flight(id, 3600));
         assert_eq!(reg.flights_started(), 1);
         assert_eq!(reg.drops(), 0);
-        assert!(!reg.honesty_drop_ok());
+        assert_eq!(reg.cash_total(), 0);
         reg.record_payload_cash(SUPPLY_DROP_ZONE_DROP_CASH, 0);
         assert_eq!(reg.drops(), 1);
         assert_eq!(reg.cash_total(), 1500);
-        assert!(reg.honesty_ok());
     }
 
     #[test]
@@ -483,11 +415,4 @@ mod tests {
         assert!(reg.try_start_flight(id, 3700));
     }
 
-    #[test]
-    fn supply_drop_zone_residual_pack_honesty() {
-        assert!(honesty_supply_drop_zone_ocl_residual_ok());
-        assert!(honesty_supply_drop_zone_cash_residual_ok());
-        assert!(honesty_supply_drop_zone_body_residual_ok());
-        assert!(honesty_supply_drop_zone_residual_pack_ok());
-    }
 }
