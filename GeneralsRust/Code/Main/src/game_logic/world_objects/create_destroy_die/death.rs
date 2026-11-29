@@ -5,6 +5,8 @@ use super::*;
 mod authored;
 #[path = "death/radar_decal.rs"]
 mod radar_decal;
+#[path = "death/spawn_notification.rs"]
+mod spawn_notification;
 mod eject_pilot;
 #[path = "death/slow_death.rs"]
 mod slow_death;
@@ -439,50 +441,20 @@ impl GameLogic {
                     .map(|_| ());
             }
         }
-        if result.is_ok()
-            && dying_generation.is_some_and(|birth| {
-                self.spawn_identity_matches(id, birth, dying_epoch)
-                    && self.objects.get(&id).is_some_and(|object| object.status.on_die_started)
-            })
-        {
-            // C++ Object::kill calls SpawnBehavior::onSpawnDeath after the
-            // dying object's module callbacks, before Team death notification
-            // and before physical retirement. Remove this exact child birth;
-            // an ID-reused replacement is a distinct roster member.
-            let mut empty_aggregate = None;
-            if let Some(child_birth) = dying_generation
-                && self.spawn_identity_matches(id, child_birth, dying_epoch)
-            {
-                let producer_id = self.objects.get(&id).and_then(|child| child.producer_id);
-                if let Some(producer_id) = producer_id
-                    && let Some(producer) = self.objects.get_mut(&producer_id)
-                    && producer.contains_spawn_behavior_child(id, &child_birth)
-                {
-                    // onSpawnDeath appends one deadline for every authored
-                    // SpawnBehavior, not only SPAWNS_ARE_THE_WEAPONS.
-                    let spec = Self::resolve_host_spawn_behavior_spec(producer);
-                    if let Some(spec) = &spec {
-                        producer.enqueue_spawn_behavior_replacement(
-                            self.frame.wrapping_add(spec.replacement_delay),
-                        );
-                    }
-                    let _ = producer.forget_spawn_behavior_child(id, &child_birth);
-                    if spec.is_some_and(|spec| spec.aggregate_health)
-                        && producer.spawn_behavior_children.is_empty()
-                    {
-                        empty_aggregate = Some((producer_id, producer.visual_object_generation));
-                    }
-                }
-            }
-            if let Some((producer_id, birth)) = empty_aggregate {
-                if let Some(source) = input.and_then(|damage| damage.source) {
-                    self.record_owned_score_the_kill(source, producer_id);
-                }
-                if self.spawn_identity_matches(producer_id, birth, dying_epoch) {
-                    if let Err(error) = self.destroy_object_with_effects(producer_id, presentation_effects) {
-                        result = Err(error);
-                    }
-                }
+        if result.is_ok() {
+            if let Some(birth) = dying_generation {
+                // C++ Object::onDie next notifies the producer's SpawnBehavior.
+                // Sim owns producer/roster admission, replacement deadline
+                // selection, the AggregateHealth branch, and effect ordering.
+                result = self
+                    .execute_owned_object_death_spawn_notification(
+                        id,
+                        birth,
+                        dying_epoch,
+                        input.and_then(|damage| damage.source),
+                        presentation_effects,
+                    )
+                    .map(|_| ());
             }
         }
         if result.is_ok() && dying_generation.is_some() {
