@@ -9,11 +9,9 @@ pub use schedule_state::ClientDrawScheduleState;
 #[cfg(test)]
 use std::sync::Mutex;
 
-use gamelogic::helpers::TheGameLogic;
-use gamelogic::object::registry::OBJECT_REGISTRY;
+use gamelogic::helpers::{ClientObjectDrawPort, ClientVisualHandle, TheScriptEngine};
 
 use crate::effects::particle_manager::get_particle_system_manager_mut;
-use gamelogic::helpers::TheScriptEngine;
 
 const W3D_FRAME_LENGTH_MS: u32 = 33;
 const DRAWABLE_OVERSCAN: f32 = 75.0;
@@ -113,8 +111,24 @@ pub fn run_dual_world_cpu_phases(
     view: &crate::display::view::View,
     client_frame: u32,
     logic_frame: u32,
+    bound_object_draws: Option<&ClientObjectDrawPort>,
 ) {
-    if OBJECT_REGISTRY.is_empty() {
+    // Ownerless harness compatibility: legacy callers that never admitted a
+    // visual world still sample the published compatibility world once at this
+    // boundary. Production clients pass the port of their bound visual world
+    // and never select whichever world happens to be active.
+    let ownerless_port;
+    let object_draws = if let Some(port) = bound_object_draws {
+        port
+    } else {
+        ownerless_port = gamelogic::system::engine_stores::try_active_services()
+            .map(|services| ClientVisualHandle::new(services).object_draw_port());
+        let Some(port) = ownerless_port.as_ref() else {
+            return;
+        };
+        port
+    };
+    if !object_draws.has_objects() {
         return;
     }
     let last_cpu_phase_frame = schedule.last_cpu_phase_frame;
@@ -126,7 +140,7 @@ pub fn run_dual_world_cpu_phases(
     let extra_freeze = camera_frozen
         || TheScriptEngine::is_time_frozen_debug()
         || TheScriptEngine::is_time_frozen_script()
-        || TheGameLogic::is_game_paused();
+        || object_draws.is_game_paused();
     let freeze = compute_w3d_display_freeze(schedule, extra_freeze, client_frame);
     let frame_time = advance_visual_sync(schedule, freeze);
     #[cfg(test)]
@@ -157,6 +171,7 @@ pub fn run_dual_world_cpu_phases(
         draw_logic_drawables_in_region(
             region,
             &time,
+            object_draws,
             #[cfg(test)]
             &mut drawn,
         );
@@ -191,14 +206,12 @@ fn update_particles_after_transforms(logic_frame: u32) {
 fn draw_logic_drawables_in_region(
     region: ViewAabb,
     time: &generals_presentation::draw::DrawTimeObservation,
+    object_draws: &ClientObjectDrawPort,
     #[cfg(test)] drawn: &mut Vec<u32>,
 ) {
     use gamelogic::drawable::Drawable as LogicDrawable;
 
-    for object in OBJECT_REGISTRY.get_all_objects() {
-        let Some(drawable) = object.read().ok().and_then(|obj| obj.get_drawable()) else {
-            continue;
-        };
+    for drawable in object_draws.drawable_candidates_in_object_order() {
         let Ok(mut guard) = drawable.write() else {
             continue;
         };
@@ -258,6 +271,7 @@ pub fn take_draw_id_log() -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn draw_advance_skipped_when_visual_time_frozen() {
@@ -342,4 +356,124 @@ mod tests {
         assert_eq!(draws, ["parent", "rider"]);
         assert_eq!(phases[1], ClientDrawPhase::UpdateViews);
     }
+
+    fn register_schedule_object(
+        world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+        object_id: u32,
+        drawable_id: u32,
+        position: gamelogic::common::Coord3D,
+    ) {
+        use gamelogic::object::drawable::{Drawable as LogicObjectDrawable, DrawableExt, DrawableType};
+        use std::sync::RwLock;
+
+        let template = Arc::new(gamelogic::common::DefaultThingTemplate::new(format!(
+            "ClientDrawSchedule{object_id}"
+        )));
+        let object = Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
+            template,
+            object_id,
+            gamelogic::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        let mut logic_drawable = LogicObjectDrawable::new(
+            drawable_id,
+            object_id,
+            format!("ClientDrawSchedule{object_id}"),
+            DrawableType::Animated,
+        );
+        logic_drawable.set_transform(gamelogic::common::Matrix3D::from_translation(position));
+        logic_drawable.friend_bind_to_object(&object);
+        let logic_drawable = Arc::new(RwLock::new(logic_drawable));
+        object
+            .write()
+            .unwrap()
+            .set_drawable(Some(logic_drawable));
+        gamelogic::system::engine_stores::with_world_services(world, || {
+            gamelogic::system::game_logic::get_game_logic()
+                .lock()
+                .unwrap()
+                .register_object(object)
+                .unwrap();
+        });
+    }
+
+    #[test]
+    fn bound_world_supplies_object_order_and_pause_for_draw_schedule() {
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let mut client = crate::core::game_client::GameClient::new().unwrap();
+        client.set_frame(41);
+        client.tactical_view.init();
+        client
+            .tactical_view
+            .look_at(&crate::display::view::Point3::new(0.0, 0.0, 0.0));
+        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner)));
+
+        let region = view_aabb_from_tactical(&client.tactical_view);
+        let position = gamelogic::common::Coord3D::new(
+            (region.lo[0] + region.hi[0]) * 0.5,
+            (region.lo[1] + region.hi[1]) * 0.5,
+            0.0,
+        );
+        // Insertion is deliberately reverse-sorted: the legacy registry
+        // enumeration consumed by the schedule is ObjectID order, not admission order.
+        register_schedule_object(&owner, 942_012, 952_012, position);
+        register_schedule_object(&owner, 942_011, 952_011, position);
+        // A same-coordinate foreign object with a lower ID is the ambient decoy.
+        register_schedule_object(&foreign, 1, 953_001, position);
+
+        let owner_port = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner)).object_draw_port();
+        assert!(owner_port.has_objects());
+        assert_eq!(owner_port.drawable_candidates_in_object_order().len(), 2);
+
+        assert!(
+            region.contains([position.x, position.y, position.z]),
+            "fixture position must be inside the tactical view region: {region:?}"
+        );
+        assert!(!client.tactical_view.is_time_frozen());
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            assert!(!TheScriptEngine::is_time_frozen_debug());
+            assert!(!TheScriptEngine::is_time_frozen_script());
+            client.run_dual_world_cpu_phases();
+        });
+        assert_eq!(take_draw_id_log(), vec![952_011, 952_012]);
+
+        owner
+            .session_flags()
+            .game_paused
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        foreign
+            .session_flags()
+            .game_paused
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        client.set_frame(42);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.run_dual_world_cpu_phases();
+        });
+        assert_eq!(
+            take_draw_id_log(),
+            Vec::<u32>::new(),
+            "pause in the bound world must freeze the client drawable update"
+        );
+
+        owner
+            .session_flags()
+            .game_paused
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        foreign
+            .session_flags()
+            .game_paused
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        client.set_frame(43);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.run_dual_world_cpu_phases();
+        });
+        assert_eq!(
+            take_draw_id_log(),
+            vec![952_011, 952_012],
+            "foreign pause state must not freeze the receiving client's bound world"
+        );
+    }
+
 }
