@@ -19,8 +19,8 @@ fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> SaveLoadResult<
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> SaveLoadResult<()> {
     // Version-60 in-memory/tooling values can still carry the legacy tagged
     // prefix in lifecycle_tail. Lift it once into schema-61 typed fields and
-    // retain only footer-owned bytes. A current tail starts with A10F or a
-    // later footer once the schema-62 AIQF migration below has run.
+    // retain only footer-owned bytes. A current tail starts with BDRF or a
+    // later footer once the schema-63 footer migrations below have run.
     if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
         if snapshot.lifecycle_records != Default::default() {
             return Err(SaveLoadError::Serialization(
@@ -34,7 +34,7 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> S
         snapshot.lifecycle_tail.drain(..prefix_len);
         snapshot.lifecycle_records = records;
     }
-    super::lifecycle_footers::LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(
+    super::lifecycle_footers::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
         &mut snapshot.lifecycle_tail,
         &mut snapshot.lifecycle_footers,
     )?;

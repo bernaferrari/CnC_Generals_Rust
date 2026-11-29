@@ -56,7 +56,7 @@ fn malformed_lighting_capsule_rejects_before_objects_audio_or_lighting_change() 
         .unwrap();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    rewrite_capsule(&mut snapshot.lifecycle_tail, |payload| {
+    rewrite_capsule(&mut snapshot, |payload| {
         payload.lighting.version = u32::MAX;
     });
 

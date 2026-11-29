@@ -229,14 +229,16 @@ pub(super) fn append_to_lifecycle_tail(
 }
 
 /// Decode and cross-check before restore retires any receiving objects.
+/// Schema-63 typed state is authoritative; a legacy A10F frame remains readable
+/// only when no typed counterpart exists.
 pub(super) fn decode_and_validate(
-    bytes: &[u8],
-    objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
-    strikes: &[HostSpecialPowerStrike],
+    snapshot: &super::WorldSnapshot,
     lifecycle: &super::lifecycle_tail::LifecycleTail,
     receiving_world: &GameLogic,
 ) -> SaveLoadResult<Decoded> {
-    let payload = decode_suffix(bytes)?;
+    let payload = decode_snapshot_capsule(snapshot)?;
+    let objects = &snapshot.objects;
+    let strikes = &snapshot.special_power_strikes.strikes;
     let active_saved: Vec<_> = strikes
         .iter()
         .filter(|strike| {
@@ -302,14 +304,47 @@ pub(super) fn decode_and_validate(
 /// Eager capsule validation shared by the footer boundary peel and the
 /// payload reader; rejects malformed payloads before their owner runs.
 pub(super) fn validate_capsule_payload(payload: &[u8]) -> SaveLoadResult<()> {
-    let (decoded, consumed): (Payload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy())
+    let _ = decode_payload_bytes(payload)?;
+    Ok(())
+}
+
+/// Validate the versioned typed representation before restore. This is the
+/// same owner capsule validation as the positional peel, without depending on
+/// byte positions that typed serde state intentionally does not have.
+pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
+    if frame_version != VERSION {
+        return Err(corrupted(format!(
+            "unsupported A10 capsule version {frame_version}"
+        )));
+    }
+    if payload.len() > MAX_PAYLOAD_BYTES {
+        return Err(corrupted("A10 capsule exceeds size limit"));
+    }
+    validate_capsule_payload(payload)
+}
+
+fn decode_snapshot_capsule(snapshot: &super::WorldSnapshot) -> SaveLoadResult<Option<Payload>> {
+    let legacy = decode_suffix(&snapshot.lifecycle_tail)?;
+    if let Some(typed) = snapshot.lifecycle_footers.a10_flight.as_ref() {
+        if legacy.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed A10 flight footer".to_string(),
+            ));
+        }
+        super::lifecycle_footers::validate_a10_flight(typed)?;
+        return decode_payload_bytes(&typed.payload).map(Some);
+    }
+    Ok(legacy)
+}
+
+fn decode_payload_bytes(bytes: &[u8]) -> SaveLoadResult<Payload> {
+    let (payload, consumed): (Payload, usize) =
+        bincode::serde::decode_from_slice(bytes, bincode::config::legacy())
             .map_err(|error| corrupted(format!("A10 capsule decode: {error}")))?;
-    let _ = decoded;
-    if consumed != payload.len() {
+    if consumed != bytes.len() {
         return Err(corrupted("A10 capsule payload has trailing bytes"));
     }
-    Ok(())
+    Ok(payload)
 }
 
 fn decode_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Payload>> {
@@ -319,16 +354,7 @@ fn decode_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Payload>> {
     let Some(footer_frame) = footers.get(MAGIC) else {
         return Ok(None);
     };
-    let len = footer_frame.payload.len();
-    let (payload, consumed): (Payload, usize) = bincode::serde::decode_from_slice(
-        footer_frame.payload,
-        bincode::config::legacy(),
-    )
-    .map_err(|error| corrupted(format!("A10 capsule decode: {error}")))?;
-    if consumed != len {
-        return Err(corrupted("A10 capsule payload has trailing bytes"));
-    }
-    Ok(Some(payload))
+    decode_payload_bytes(footer_frame.payload).map(Some)
 }
 
 fn validate_registry(
@@ -607,21 +633,18 @@ mod tests {
         world
     }
 
-    pub(super) fn rewrite_capsule(tail: &mut Vec<u8>, edit: impl FnOnce(&mut Payload)) {
-        let footers = super::super::lifecycle_records::LifecycleFooters::parse(tail).unwrap();
-        let footer = footers.get(MAGIC).expect("A10F footer");
-        let start = footer.start;
-        let end = footer.end;
-        let mut payload: Payload = bincode_legacy::deserialize(footer.payload).unwrap();
+    pub(super) fn rewrite_capsule(
+        snapshot: &mut super::super::WorldSnapshot,
+        edit: impl FnOnce(&mut Payload),
+    ) {
+        let typed = snapshot
+            .lifecycle_footers
+            .a10_flight
+            .as_mut()
+            .expect("typed A10F footer");
+        let mut payload: Payload = bincode_legacy::deserialize(&typed.payload).unwrap();
         edit(&mut payload);
-        let encoded = bincode_legacy::serialize(&payload).unwrap();
-        let mut replacement = tail[..start].to_vec();
-        replacement.extend_from_slice(&encoded);
-        replacement.extend_from_slice(&VERSION.to_le_bytes());
-        replacement.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
-        replacement.extend_from_slice(MAGIC);
-        replacement.extend_from_slice(&tail[end..]);
-        *tail = replacement;
+        typed.payload = bincode_legacy::serialize(&payload).unwrap();
     }
 
     #[test]
@@ -644,10 +667,10 @@ mod tests {
         super::super::construction_completion_persist::append_to_lifecycle_tail(
             &mut bytes, &source,
         );
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_tail = bytes;
         let decoded = decode_and_validate(
-            &bytes,
-            &BTreeMap::new(),
-            &[],
+            &snapshot,
             &super::super::lifecycle_tail::LifecycleTail::default(),
             &source,
         )
@@ -719,6 +742,21 @@ mod tests {
 
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
+        assert!(
+            snapshot
+                .lifecycle_footers
+                .a10_flight
+                .as_ref()
+                .is_some_and(|footer| footer.frame_version == 2 && !footer.payload.is_empty()),
+            "typed A10F continuation must be captured"
+        );
+        assert!(
+            super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
+                .unwrap()
+                .get(MAGIC)
+                .is_none(),
+            "schema-63 lifecycle tail must not contain a legacy A10F frame"
+        );
         let encoded = bincode_legacy::serialize(&snapshot).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = owned_a10_world();
@@ -778,14 +816,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&receiver).unwrap();
 
-        let range = {
-            let footers =
-                super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
-                    .unwrap();
-            let footer = footers.get(MAGIC).expect("A10F footer");
-            footer.start..footer.end
-        };
-        snapshot.lifecycle_tail.drain(range);
+        snapshot.lifecycle_footers.a10_flight = None;
 
         assert!(
             builder
@@ -829,7 +860,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         for corruption in 0..3 {
             let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            rewrite_capsule(&mut snapshot.lifecycle_tail, |payload| {
+            rewrite_capsule(&mut snapshot, |payload| {
                 if corruption == 1 {
                     payload.registry.deliveries[0].1.strike_id = Some(u32::MAX);
                 } else if corruption == 2 {
