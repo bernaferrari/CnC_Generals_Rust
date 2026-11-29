@@ -44,6 +44,7 @@ pub mod stealth_upgrade;
 pub mod stealth_validation;
 pub mod step;
 pub mod target_acquisition;
+pub mod team;
 pub mod terrain;
 mod terrain_boundaries;
 mod terrain_bridge;

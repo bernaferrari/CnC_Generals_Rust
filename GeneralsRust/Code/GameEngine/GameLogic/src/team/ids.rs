@@ -3,52 +3,6 @@
 // Split from `team.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-/// Team identifier type (matching C++ TeamID)
-pub type TeamID = UnsignedInt;
-pub const TEAM_ID_INVALID: TeamID = 0;
-
-/// Team prototype identifier (matching C++ TeamPrototypeID)
-pub type TeamPrototypeID = UnsignedInt;
-pub const TEAM_PROTOTYPE_ID_INVALID: TeamPrototypeID = 0;
-
-/// Attitude type for AI teams (matching C++ AttitudeType)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AttitudeType {
-    Sleep = -2,
-    Passive = -1,
-    Normal = 0,
-    Alert = 1,
-    Aggressive = 2,
-    Invalid = 3,
-}
-
-impl AttitudeType {
-    fn from_ini(value: Int) -> Self {
-        match value {
-            -2 => Self::Sleep,
-            -1 => Self::Passive,
-            1 => Self::Alert,
-            2 => Self::Aggressive,
-            3 => Self::Invalid,
-            _ => Self::Normal,
-        }
-    }
-}
-
-/// Team behavior types
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TeamBehavior {
-    Normal = 0,
-    IgnoreDistractions = 1,
-    DealAggressively = 2,
-}
-
-/// Maximum number of unit types in a team template
-pub const MAX_UNIT_TYPES: usize = 7;
-
-/// Maximum generic scripts
-pub const MAX_GENERIC_SCRIPTS: usize = 16;
-
 #[derive(Debug, Clone)]
 pub(crate) struct PendingTeamScriptEvent {
     team_id: TeamID,
@@ -126,48 +80,6 @@ pub(crate) fn dispatch_pending_team_script_events(
             engine.run_standalone_team_script_at_frame(&event.script_name, Some(event.team_id), frame);
         }
     });
-}
-
-/// Unit creation info (matching C++ TCreateUnitsInfo)
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreateUnitsInfo {
-    pub min_units: Int,
-    pub max_units: Int,
-    /// Authored unit template name owned by this team prototype.
-    pub unit_thing_name: String,
-}
-
-impl CreateUnitsInfo {
-    pub const fn new() -> Self {
-        Self {
-            min_units: 0,
-            max_units: 0,
-            unit_thing_name: String::new(),
-        }
-    }
-}
-
-impl Default for CreateUnitsInfo {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Team relation map type (matching C++ TeamRelationMapType)
-pub type TeamRelationMapType = HashMap<TeamID, Relationship>;
-
-/// Team relation map (matching C++ TeamRelationMap)
-#[derive(Debug, Clone)]
-pub struct TeamRelationMap {
-    pub map: TeamRelationMapType,
-}
-
-impl TeamRelationMap {
-    pub fn new() -> Self {
-        Self {
-            map: HashMap::new(),
-        }
-    }
 }
 
 /// Wave 256: host-only path has no dual-world factory objects.

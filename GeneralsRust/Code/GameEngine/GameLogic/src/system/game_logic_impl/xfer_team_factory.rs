@@ -73,7 +73,7 @@ fn xfer_team_prototype_snapshot(
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
 
-    let mut owning_player_index = prototype.owning_player_index();
+    let mut owning_player_index = crate::team::team_prototype_owning_player_index(prototype);
     xfer.xfer_int(&mut owning_player_index)?;
 
     let mut attack_priority_name = prototype.get_attack_priority_name().to_string();
@@ -93,7 +93,7 @@ fn xfer_team_prototype_snapshot(
         xfer.xfer_int(&mut production_priority)?;
         if xfer.get_xfer_mode() == XferMode::Load {
             let mut updated = prototype.clone();
-            updated.set_owning_player_index(owning_player_index);
+            crate::team::bind_team_prototype_owner_index(&mut updated, owning_player_index);
             updated.set_attack_priority_name(attack_priority_name.clone().into());
             updated.set_production_priority(production_priority);
             updated.set_production_condition_always_false(always_false);

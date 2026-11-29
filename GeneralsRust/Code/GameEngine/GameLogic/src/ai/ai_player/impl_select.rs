@@ -4,6 +4,7 @@
 #![allow(unused_imports)]
 
 use super::*;
+use crate::team::TeamPrototypeProductionEvalExt;
 
 impl AIPlayer {
     /// C++ `AIPlayer::isPossibleToBuildTeam` (AIPlayer.cpp).
