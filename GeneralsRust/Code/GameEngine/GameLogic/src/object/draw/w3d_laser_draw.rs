@@ -763,8 +763,30 @@ impl W3DLaserDraw {
                 .clone(),
             None => crate::helpers::active_scene_submission(),
         };
-        let aspect = crate::object::draw::texture_aspect_ratio(&self.texture_name()).unwrap_or(1.0);
+        let aspect = {
+            let texture_name = self.texture_name();
+            match visual_world.as_ref() {
+                Some(services) => {
+                    let hook = *services
+                        .client_visuals()
+                        .texture_aspect_hook
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    hook.and_then(|hook| hook(&*texture_name)).unwrap_or(1.0)
+                }
+                None => crate::object::draw::texture_aspect_ratio(&*texture_name).unwrap_or(1.0),
+            }
+        };
+        let terrain_world = visual_world
+            .as_ref()
+            .map(|services| std::sync::Arc::clone(services.terrain()));
         let mut terrain = |x, y| {
+            if let Some(terrain) = terrain_world.as_ref() {
+                return Some(match terrain.try_read() {
+                    Ok(terrain) => terrain.get_ground_height(x, y, None),
+                    Err(_) => 0.0,
+                });
+            }
             crate::helpers::TheTerrainLogic::get()
                 .map(|terrain| terrain.get_ground_height(x, y, None))
         };

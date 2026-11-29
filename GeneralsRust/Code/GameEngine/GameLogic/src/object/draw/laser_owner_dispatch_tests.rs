@@ -32,9 +32,18 @@ fn add_update(
 }
 
 fn add_draw(drawable: &mut Drawable, tag: &str) -> DrawableModuleHandle {
+    add_draw_configured(drawable, tag, |_| {})
+}
+
+fn add_draw_configured(
+    drawable: &mut Drawable,
+    tag: &str,
+    configure: impl FnOnce(&mut W3DLaserDrawModuleData),
+) -> DrawableModuleHandle {
     let mut data = W3DLaserDrawModuleData::new();
     data.module_tag_name_key = NameKeyGenerator::name_to_key(tag);
     data.inner_beam_width = 4.0;
+    configure(&mut data);
     let data = ModuleDataHandle::new(data);
     let module = W3DLaserDraw::new_with_module_data(data.clone());
     drawable.add_module(
@@ -497,6 +506,126 @@ fn owner_aware_laser_draw_submits_line_to_bound_visual_world_not_active_world() 
             .len(),
         1
     );
+    assert!(foreign_scene
+        .submissions
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_empty());
+    owner.clear_modules();
+}
+
+fn owner_texture_aspect(_: &str) -> Option<Real> {
+    Some(2.0)
+}
+
+fn foreign_texture_aspect(_: &str) -> Option<Real> {
+    Some(4.0)
+}
+
+fn install_flat_terrain(
+    world: &Arc<crate::system::engine_stores::WorldServices>,
+    sample: u8,
+) {
+    let mut map = crate::system::map_loader::MapData::new();
+    map.width = 4;
+    map.height = 4;
+    map.heightmap = vec![sample; 16];
+    world
+        .terrain()
+        .write()
+        .unwrap()
+        .try_load_map_geometry(map)
+        .unwrap();
+}
+
+#[test]
+fn owner_aware_laser_draw_uses_bound_world_texture_aspect_and_terrain_height() {
+    let _serial = crate::test_sync::lock();
+    let foreign_engine = crate::system::engine_stores::new_for_world();
+    let foreign_scene = Arc::new(CaptureSceneLines {
+        submissions: std::sync::Mutex::new(Vec::new()),
+    });
+    *foreign_engine
+        .services()
+        .scene_submission()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
+    *foreign_engine
+        .services()
+        .client_visuals()
+        .texture_aspect_hook
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_texture_aspect);
+    install_flat_terrain(foreign_engine.services(), 16);
+    crate::system::engine_stores::install_active(foreign_engine);
+
+    let owner_world = crate::system::engine_stores::new_world_services();
+    let owner_scene = Arc::new(CaptureSceneLines {
+        submissions: std::sync::Mutex::new(Vec::new()),
+    });
+    *owner_world
+        .scene_submission()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
+    *owner_world
+        .client_visuals()
+        .texture_aspect_hook
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_texture_aspect);
+    install_flat_terrain(&owner_world, 8);
+
+    let start = Coord3D::new(5.0, 5.0, 0.0);
+    let end = Coord3D::new(15.0, 5.0, 0.0);
+    let mut owner = Drawable::new(93_800, INVALID_ID, "Laser".into(), DrawableType::Static);
+    owner.bind_visual_owner(
+        crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade(),
+    );
+    add_update(
+        &mut owner,
+        ModuleInterfaceType::CLIENT_UPDATE,
+        "LaserUpdate",
+        start,
+        end,
+        true,
+    );
+    add_draw_configured(&mut owner, "Laser", |data| {
+        data.texture_name = "LaserTex".into();
+        data.tile = true;
+        data.segments = 2;
+        data.arc_height = 0.1;
+    });
+    owner.draw(
+        None,
+        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
+    );
+
+    let submissions = owner_scene
+        .submissions
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    assert_eq!(submissions.len(), 2);
+    for desc in submissions.iter() {
+        assert_eq!(
+            desc.start.z.to_bits(),
+            7.0f32.to_bits(),
+            "owner terrain byte 8 is height 5; the laser clamps two units above it"
+        );
+        assert_eq!(desc.end.z.to_bits(), 7.0f32.to_bits());
+        let length = ((desc.end.x - desc.start.x).powi(2)
+            + (desc.end.y - desc.start.y).powi(2)
+            + (desc.end.z - desc.start.z).powi(2))
+        .sqrt();
+        let owner_expected = length / desc.width * 2.0;
+        let foreign_expected = length / desc.width * 4.0;
+        assert!(
+            (desc.tile_factor - owner_expected).abs() < 0.0001,
+            "tile factor {} must use the owner aspect {}, not foreign aspect {}; desc={desc:?}",
+            desc.tile_factor,
+            owner_expected,
+            foreign_expected
+        );
+    }
+    drop(submissions);
     assert!(foreign_scene
         .submissions
         .lock()
