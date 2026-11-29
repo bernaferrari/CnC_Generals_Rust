@@ -41,9 +41,9 @@ Rules:
   Schema-67 begins decoding those footer payload bytes: BDRF stores semantic
   Body rules state (standalone/receiving plus exact finite f32 threshold bits)
   instead of its nine-byte positional body. Schema-69 begins decoding typed
-  lifecycle-record payload contents: the BDKD record stores typed
-  ObjectId plus optional Body-module-class rows instead of its bincode-opaque
-  byte vector. SLSR/PTSC/SINI store their unescaped
+  lifecycle-record payload contents: BDKD stores typed
+  ObjectId plus optional Body-module-class rows, and OLST stores typed ObjectId
+  admission order, instead of their opaque byte vectors. SLSR/PTSC/SINI store their unescaped
   module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -132,13 +132,14 @@ schema 68 changes every v61 lifecycle record body from a uniform opaque
 `version + length + payload` byte string into typed version plus
 payload-framing state, and schema 69 changes the BDKD payload from opaque
 bincode bytes into typed rows (`ObjectId` plus `None` or a typed Body module
-class); each is a deliberate break:
+class) and the OLST payload from raw bytes into typed `ObjectId` order; each
+is a deliberate break:
 `validate_direct_world_snapshot_version` accepts exactly world schema 69 and
 rejects v68 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
-recognizes a `lifecycle_tail` beginning with any typed record tag, parses the legacy tag
+recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
 index once, strips each redundant length prefix while lifting records into
 schema-69 `lifecycle_records`, and drains exactly the parsed prefix,
 preserving footer bytes. It also recognizes a legacy AIQF footer, validates
@@ -182,6 +183,6 @@ is not part of typed schema-69 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD and OLST, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

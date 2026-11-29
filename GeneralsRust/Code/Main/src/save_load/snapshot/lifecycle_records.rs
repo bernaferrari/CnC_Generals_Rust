@@ -9,6 +9,7 @@
 //! part of the typed wire value.
 
 use super::body_kind_persist::BodyKindRecordSnapshot;
+use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,9 @@ pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
     CountedTables(Vec<u8>),
     BodyKinds(Vec<BodyKindRecordSnapshot>),
+    /// Schema-69 typed global Object admission order, oldest-to-newest as the
+    /// owner stored it. Positional framing and byte order are not state.
+    ObjectOrder(Vec<ObjectId>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -61,13 +65,20 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn object_order(version: u32, payload: Vec<ObjectId>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::ObjectOrder(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
         match &self.payload {
             LifecycleRecordPayload::LengthPrefixed(payload)
             | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
-            LifecycleRecordPayload::BodyKinds(_) => None,
+            LifecycleRecordPayload::BodyKinds(_) | LifecycleRecordPayload::ObjectOrder(_) => None,
         }
     }
 
@@ -75,7 +86,7 @@ impl LifecycleRecordSnapshot {
         match &mut self.payload {
             LifecycleRecordPayload::LengthPrefixed(payload)
             | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
-            LifecycleRecordPayload::BodyKinds(_) => None,
+            LifecycleRecordPayload::BodyKinds(_) | LifecycleRecordPayload::ObjectOrder(_) => None,
         }
     }
 
@@ -101,6 +112,14 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::BodyKinds(records) => {
                 let payload = super::body_kind_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted("lifecycle record payload exceeds legacy u32 framing".into())
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::ObjectOrder(order) => {
+                let payload = super::object_order_persist::encode_typed_payload(order)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted("lifecycle record payload exceeds legacy u32 framing".into())
                 })?;
@@ -480,6 +499,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::body_kind_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"OLST" {
+                    LifecycleRecordSnapshot::object_order(
+                        record.version(),
+                        super::object_order_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -557,14 +581,10 @@ impl LifecycleRecordSnapshots {
                 bytes.extend_from_slice(tag);
                 bytes.extend_from_slice(&record.legacy_body()?);
                 if tag == b"OXFR" && record.version >= 9 {
-                    let payload_len = match &record.payload {
-                        LifecycleRecordPayload::LengthPrefixed(payload)
-                        | LifecycleRecordPayload::CountedTables(payload) => payload.len(),
-                        LifecycleRecordPayload::BodyKinds(_) => {
-                            return Err(corrupted(*tag, "promoted Body-kind payload on OXFR"));
-                        }
+                    let Some(payload) = record.opaque_payload_bytes() else {
+                        return Err(corrupted(*tag, "promoted semantic payload on OXFR"));
                     };
-                    let len = u32::try_from(payload_len).map_err(|_| {
+                    let len = u32::try_from(payload.len()).map_err(|_| {
                         corrupted(*tag, "payload exceeds legacy u32 framing")
                     })?;
                     bytes.extend_from_slice(&len.to_le_bytes());
@@ -587,12 +607,6 @@ const TYPED_RECORD_TAGS: &[&[u8; 4]] = &[
     b"PJST", b"TXEB", b"BRBH", b"OXOB", b"INFR", b"FWAL", b"NMSD", b"TRAI", b"STLG", b"WLCH",
     b"SCKP", b"GFPT", b"SDEN",
 ];
-
-pub(super) fn starts_with_typed_record_tag(bytes: &[u8]) -> bool {
-    bytes
-        .get(..4)
-        .is_some_and(|tag| TYPED_RECORD_TAGS.iter().any(|typed| typed.as_slice() == tag))
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct LifecycleRecord<'a> {
@@ -776,10 +790,34 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 tag,
                 "counted-table payload on the promoted Body-kind record",
             )),
+            LifecycleRecordPayload::ObjectOrder(_) => {
+                Err(corrupted(tag, "Object-order payload on the wrong record"))
+            }
         };
     }
-    if matches!(record.payload, LifecycleRecordPayload::BodyKinds(_)) {
-        return Err(corrupted(tag, "Body-kind payload on the wrong record"));
+    if &tag == b"OLST" {
+        return match &record.payload {
+            LifecycleRecordPayload::ObjectOrder(order) => {
+                super::object_order_persist::validate_typed_payload(order)
+            }
+            LifecycleRecordPayload::LengthPrefixed(_) => Err(corrupted(
+                tag,
+                "opaque length-prefixed payload on the promoted Object-order record",
+            )),
+            LifecycleRecordPayload::CountedTables(_) => Err(corrupted(
+                tag,
+                "counted-table payload on the promoted Object-order record",
+            )),
+            LifecycleRecordPayload::BodyKinds(_) => {
+                Err(corrupted(tag, "Body-kind payload on the wrong record"))
+            }
+        };
+    }
+    if matches!(
+        record.payload,
+        LifecycleRecordPayload::BodyKinds(_) | LifecycleRecordPayload::ObjectOrder(_)
+    ) {
+        return Err(corrupted(tag, "semantic payload on the wrong record"));
     }
     match (&record.payload, &tag == b"SPCD") {
         (LifecycleRecordPayload::CountedTables(payload), true) => {
@@ -805,7 +843,9 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         (LifecycleRecordPayload::LengthPrefixed(_), true) => {
             Err(corrupted(tag, "length-prefixed payload on the counted-table record"))
         }
-        (LifecycleRecordPayload::BodyKinds(_), _) => unreachable!("handled above"),
+        (LifecycleRecordPayload::BodyKinds(_) | LifecycleRecordPayload::ObjectOrder(_), _) => {
+            unreachable!("handled above")
+        }
     }
 }
 

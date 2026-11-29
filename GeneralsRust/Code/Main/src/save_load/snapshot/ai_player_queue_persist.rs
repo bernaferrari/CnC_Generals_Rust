@@ -1352,7 +1352,7 @@ mod tests {
                 .lifecycle_footers
                 .ai_player_queue
                 .as_ref()
-                .is_some_and(|footer| !footer.aitq.opaque_payload_bytes().is_some_and(|payload| !payload.is_empty())),
+                .is_some_and(|footer| footer.aitq.opaque_payload_bytes().is_some_and(|payload| !payload.is_empty())),
             "typed AITQ continuation must be captured when AI queues are live"
         );
         assert!(

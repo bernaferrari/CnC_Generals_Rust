@@ -1,7 +1,7 @@
 //! GameLogic.cpp:4699-4786 transfers Objects in global-list order. Loading
 //! recreates them in that order; registerObject prepends each new Object.
 //! Keep this order independent of the ID lookup table and native map encoding.
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -16,15 +16,50 @@ pub(super) struct Decoded {
 
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
     let ids: Vec<_> = world.objects.ordered_ids().to_vec();
-    let count = u32::try_from(ids.len()).map_err(corrupted)?;
-    let length = count
-        .checked_mul(4)
-        .ok_or_else(|| corrupted("list too large"))?;
+    let payload = encode_typed_payload(&ids)?;
+    let length = u32::try_from(payload.len()).map_err(corrupted)?;
     bytes.extend_from_slice(TAG);
     bytes.extend_from_slice(&VERSION.to_le_bytes());
     bytes.extend_from_slice(&length.to_le_bytes());
-    for id in ids {
-        bytes.extend_from_slice(&id.0.to_le_bytes());
+    bytes.extend_from_slice(&payload);
+    Ok(())
+}
+
+/// Re-encode typed IDs in the exact legacy sequence of little-endian u32
+/// words. Unlike a bincode `Vec`, the legacy body has no element-count word;
+/// the outer record length is the sole boundary.
+pub(super) fn encode_typed_payload(order: &[ObjectId]) -> SaveLoadResult<Vec<u8>> {
+    let byte_len = order
+        .len()
+        .checked_mul(4)
+        .ok_or_else(|| corrupted("list too large"))?;
+    let mut payload = Vec::with_capacity(byte_len);
+    for id in order {
+        payload.extend_from_slice(&id.0.to_le_bytes());
+    }
+    Ok(payload)
+}
+
+/// Decode the legacy sequence of little-endian u32 object IDs. A partial
+/// trailing word is corruption because it cannot be one complete typed row.
+pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<Vec<ObjectId>> {
+    if payload.len() % 4 != 0 {
+        return Err(corrupted("invalid list length"));
+    }
+    Ok(payload
+        .chunks_exact(4)
+        .map(|word| ObjectId(u32::from_le_bytes(word.try_into().unwrap())))
+        .collect())
+}
+
+/// Validate object-independent typed shape before any receiving world is
+/// mutated. Coverage against the object roster remains world-scoped validation.
+pub(super) fn validate_typed_payload(order: &[ObjectId]) -> SaveLoadResult<()> {
+    let mut seen = HashSet::with_capacity(order.len());
+    for id in order {
+        if id.0 == 0 || !seen.insert(*id) {
+            return Err(corrupted("invalid or duplicate object"));
+        }
     }
     Ok(())
 }
@@ -36,14 +71,14 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     let Some(record) = records.get(TAG) else {
         return Ok(Decoded { saved_order: None });
     };
-    let payload = record.payload();
-    if record.version() != VERSION || payload.len() % 4 != 0 {
-        return Err(corrupted("invalid version or list length"));
+    if record.version() != VERSION {
+        return Err(corrupted("invalid version"));
     }
-    let saved_order = payload
-        .chunks_exact(4)
-        .map(|word| ObjectId(u32::from_le_bytes(word.try_into().unwrap())))
-        .collect();
+    let saved_order = match record.typed_payload() {
+        Some(LifecycleRecordPayload::ObjectOrder(order)) => order.clone(),
+        Some(_) => return Err(corrupted("invalid typed Object-order representation")),
+        None => decode_legacy_payload(record.payload())?,
+    };
     Ok(Decoded {
         saved_order: Some(saved_order),
     })

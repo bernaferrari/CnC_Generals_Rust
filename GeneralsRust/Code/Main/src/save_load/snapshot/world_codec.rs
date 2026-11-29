@@ -21,9 +21,12 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> S
     // prefix in lifecycle_tail. Lift it once into schema-61 typed fields and
     // retain only footer-owned bytes. Schema-69 footer migrations leave a current
     // tail empty unless a detached positional compatibility sidecar was inserted.
-    // Canonical captures always begin with CPRJ; accepting any typed leading tag
-    // also keeps a detached single record readable as a migration aid.
-    if super::lifecycle_records::starts_with_typed_record_tag(&snapshot.lifecycle_tail) {
+    // Canonical captures always begin with CPRJ. Do not recognize an arbitrary
+    // leading record tag here: HSQD is also a valid current client sidecar in
+    // lifecycle_tail, and treating it as a schema-61 migration frame would be a
+    // false duplicate. Detached compatibility input therefore keeps the
+    // canonical prefix shape even when only some records are semantically typed.
+    if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
         if snapshot.lifecycle_records != Default::default() {
             return Err(SaveLoadError::Serialization(
                 "duplicate legacy and typed lifecycle records".to_string(),
@@ -194,8 +197,7 @@ mod tests {
             .clone()
             .expect("default typed BDKD record");
         let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = b"BDKD".to_vec();
-        detached.extend_from_slice(&typed.legacy_body().unwrap());
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
@@ -220,10 +222,58 @@ mod tests {
             .body_kinds
             .clone()
             .expect("default typed BDKD record");
-        let mut detached = b"BDKD".to_vec();
-        detached.extend_from_slice(&typed.legacy_body().unwrap());
-        detached.extend_from_slice(&snapshot.lifecycle_tail.clone());
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn detached_legacy_object_order_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        let typed = snapshot
+            .lifecycle_records
+            .object_order
+            .clone()
+            .expect("typed OLST record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
+
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+
+        assert_eq!(
+            snapshot.lifecycle_records.object_order.as_ref(),
+            Some(&typed),
+            "legacy OLST bytes must lift into schema-69 typed object IDs"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_object_order_record_is_rejected_before_migration() {
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&crate::game_logic::GameLogic::new())
+            .unwrap();
+        let typed = snapshot
+            .lifecycle_records
+            .object_order
+            .clone()
+            .expect("typed OLST record");
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
 
         let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
