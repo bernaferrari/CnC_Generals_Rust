@@ -209,9 +209,10 @@ fn stealth_fighter_science_production_gate_residual() {
         !game_logic.enqueue_production(airfield_id, "AmericaJetStealthFighter".to_string()),
         "must deny Stealth Fighter without SCIENCE_StealthFighter"
     );
-    assert!(
-        game_logic.honesty_stealth_fighter_science_deny_ok(),
-        "deny honesty"
+    assert_eq!(
+        game_logic.stealth_fighter_science().production_denied_count,
+        1,
+        "missing-science denial counter"
     );
 
     // AirF free residual still enqueues.
@@ -224,19 +225,19 @@ fn stealth_fighter_science_production_gate_residual() {
 
     // Unlock science residual → enqueue + complete spawn.
     assert!(game_logic.unlock_team_science(Team::USA, SCIENCE_STEALTH_FIGHTER));
-    assert!(game_logic.honesty_stealth_fighter_science_unlock_ok());
+    assert_eq!(game_logic.stealth_fighter_science().science_unlock_count, 1);
     assert!(
         game_logic.enqueue_production(airfield_id, "AmericaJetStealthFighter".to_string()),
         "science unlock must allow production"
     );
-    assert!(game_logic.honesty_stealth_fighter_science_produce_ok());
+    assert!(game_logic.stealth_fighter_science().production_enqueue_count >= 1);
 
     // Advance production to completion (build_time 0.05s).
     for _ in 0..10 {
         game_logic.update_production(0.02);
     }
     assert!(
-        game_logic.honesty_stealth_fighter_science_spawn_ok()
+        game_logic.stealth_fighter_science().production_spawn_count >= 1
             || game_logic
                 .objects
                 .registered_values()
@@ -244,10 +245,8 @@ fn stealth_fighter_science_production_gate_residual() {
                     && o.is_kind_of(KindOf::Aircraft)),
         "science-gated Stealth Fighter must spawn from production"
     );
-    assert!(
-        game_logic.honesty_stealth_fighter_science_ok(),
-        "combined science residual honesty"
-    );
+    assert!(game_logic.stealth_fighter_science().science_unlock_count >= 1);
+    assert!(game_logic.stealth_fighter_science().production_enqueue_count >= 1);
 }
 
 #[test]
