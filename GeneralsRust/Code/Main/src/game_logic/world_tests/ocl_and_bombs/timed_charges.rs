@@ -28,7 +28,8 @@ fn timed_demo_charge_residual_detonates_after_delay() {
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(game_logic.mine_residual_timed_detonations(), 1);
     assert!(
-        game_logic.honesty_timed_demo_charge_ok(),
+        game_logic.mine_residual_places() > 0
+        && game_logic.mine_residual_timed_detonations() > 0,
         "timed charge honesty"
     );
 

@@ -88,10 +88,6 @@ impl GameLogic {
         self.radar_upgrade_events = self.radar_upgrade_events.saturating_add(1);
     }
 
-    pub fn honesty_radar_upgrade_event_ok(&self) -> bool {
-        self.radar_upgrade_events > 0
-    }
-
     pub fn try_eva_upgrade_complete(&mut self, player_id: u32) {
         if !self.is_local_player(player_id) {
             return;
@@ -123,14 +119,6 @@ impl GameLogic {
             self.try_eva_general_level_up(player_id);
         }
         leveled
-    }
-
-    pub fn honesty_eva_upgrade_complete_ok(&self) -> bool {
-        self.eva_upgrade_complete > 0
-    }
-
-    pub fn honesty_eva_general_level_up_ok(&self) -> bool {
-        self.eva_general_level_up > 0
     }
 
     pub fn update_eva_low_power(&mut self) {
@@ -172,10 +160,6 @@ impl GameLogic {
         self.eva_insufficient_funds = self.eva_insufficient_funds.saturating_add(1);
     }
 
-    pub fn honesty_eva_low_power_ok(&self) -> bool {
-        self.eva_low_power > 0
-    }
-
     pub fn eva_low_power_count(&self) -> u32 {
         self.eva_low_power
     }
@@ -190,10 +174,6 @@ impl GameLogic {
 
     pub fn eva_ally_under_attack_count(&self) -> u32 {
         self.eva_ally_under_attack
-    }
-
-    pub fn honesty_eva_insufficient_funds_ok(&self) -> bool {
-        self.eva_insufficient_funds > 0
     }
 
     pub fn try_under_attack_event(&mut self, victim_id: ObjectId) -> bool {
@@ -389,18 +369,6 @@ impl GameLogic {
             return false;
         }
         true
-    }
-
-    pub fn honesty_under_attack_event_ok(&self) -> bool {
-        self.under_attack_events > 0
-    }
-
-    pub fn honesty_eva_base_under_attack_ok(&self) -> bool {
-        self.eva_base_under_attack > 0
-    }
-
-    pub fn honesty_eva_ally_under_attack_ok(&self) -> bool {
-        self.eva_ally_under_attack > 0
     }
 
     pub fn try_eva_on_local_object_death(
@@ -1415,7 +1383,7 @@ mod tests {
             )
             .expect("market");
         assert!(logic.try_under_attack_event(id));
-        assert!(logic.honesty_eva_base_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() > 0);
         let events = logic.take_eva_requests();
         assert!(
             events.iter().any(|e| *e == EvaEvent::BaseUnderAttack),
@@ -1440,7 +1408,7 @@ mod tests {
             )
             .expect("cc");
         assert!(logic.try_under_attack_event(id));
-        assert!(!logic.honesty_eva_base_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() == 0);
     }
 
     #[test]
@@ -1463,8 +1431,8 @@ mod tests {
             .create_object_for_player("AmericaCommandCenter", 1, glam::Vec3::new(10.0, 0.0, 20.0))
             .expect("ally cc");
         assert!(logic.try_under_attack_event(id));
-        assert!(!logic.honesty_eva_base_under_attack_ok());
-        assert!(logic.honesty_eva_ally_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() == 0);
+        assert!(logic.eva_ally_under_attack_count() > 0);
         let events = logic.take_eva_requests();
         assert!(
             events.iter().any(|e| *e == EvaEvent::AllyUnderAttack),
@@ -1492,7 +1460,7 @@ mod tests {
             !logic.try_under_attack_from_damage(victim),
             "AI-vs-AI damage must not warn the local player"
         );
-        assert!(!logic.honesty_under_attack_event_ok());
+        assert!(logic.under_attack_events == 0);
 
         let mut ranger_t = ThingTemplate::new("AmericaInfantryRanger");
         ranger_t.add_kind_of(KindOf::Infantry).set_health(100.0);
@@ -1503,7 +1471,7 @@ mod tests {
             .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("local ranger");
         assert!(logic.try_under_attack_from_damage(local));
-        assert!(logic.honesty_under_attack_event_ok());
+        assert!(logic.under_attack_events > 0);
     }
     #[test]
     fn campaign_player_allies_cc_fires_ally_under_attack() {
@@ -1524,8 +1492,8 @@ mod tests {
             .create_object_for_player("ChinaCommandCenter", 1, glam::Vec3::new(10.0, 0.0, 20.0))
             .expect("china cc");
         assert!(logic.try_under_attack_event(id));
-        assert!(!logic.honesty_eva_base_under_attack_ok());
-        assert!(logic.honesty_eva_ally_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() == 0);
+        assert!(logic.eva_ally_under_attack_count() > 0);
         let events = logic.take_eva_requests();
         assert!(
             events.iter().any(|e| *e == EvaEvent::AllyUnderAttack),

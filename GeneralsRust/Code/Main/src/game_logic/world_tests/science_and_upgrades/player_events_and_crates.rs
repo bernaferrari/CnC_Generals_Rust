@@ -211,7 +211,7 @@ fn script_set_rank_level_plays_eva_general_level_up() {
         .unwrap();
     run_rank_script(&mut logic, action);
     assert_eq!(logic.players.get(&0).expect("p").rank_level, 3);
-    assert!(logic.honesty_eva_general_level_up_ok());
+    assert!(logic.eva_general_level_up > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::GeneralLevelUp),
@@ -359,7 +359,7 @@ fn eva_low_power_fires_when_local_energy_negative() {
         p.add_template_energy(-50, logic.frame);
     }
     logic.update_eva_low_power();
-    assert!(logic.honesty_eva_low_power_ok());
+    assert!(logic.eva_low_power_count() > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::LowPower),
@@ -409,7 +409,7 @@ fn eva_insufficient_funds_on_production_spend_fail() {
     // Direct EVA helper (production path may reject for other reasons).
     let _ = bid;
     logic.try_eva_insufficient_funds(0);
-    assert!(logic.honesty_eva_insufficient_funds_ok());
+    assert!(logic.eva_insufficient_funds_count() > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::InsufficientFunds),
@@ -437,8 +437,8 @@ fn try_under_attack_event_base_eva_and_throttle() {
         )
         .expect("cc");
     assert!(logic.try_under_attack_event(id));
-    assert!(logic.honesty_under_attack_event_ok());
-    assert!(logic.honesty_eva_base_under_attack_ok());
+    assert!(logic.under_attack_events > 0);
+    assert!(logic.eva_base_under_attack_count() > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BaseUnderAttack),

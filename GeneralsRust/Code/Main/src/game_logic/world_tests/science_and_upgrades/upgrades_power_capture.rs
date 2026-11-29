@@ -2505,8 +2505,8 @@ fn construction_complete_radar_and_production_door_cycle() {
         )
         .expect("barracks");
     logic.notify_structure_construction_complete(bid).unwrap();
-    assert!(logic.honesty_structure_complete_ok());
-    assert!(logic.honesty_radar_construction_event_ok());
+    assert!(logic.structure_complete_events > 0);
+    assert!(logic.radar_construction_events > 0);
     let text = logic
         .last_radar_message_text()
         .unwrap_or("")
@@ -2522,7 +2522,7 @@ fn construction_complete_radar_and_production_door_cycle() {
         b.start_production_door_cycle(frame);
     }
     logic.production_door_cycles = logic.production_door_cycles.saturating_add(1);
-    assert!(logic.honesty_production_door_cycle_ok());
+    assert!(logic.production_door_cycles > 0);
     let b = logic.host_object(bid).expect("b");
     assert!(host_model_condition_has(
         b.model_condition_bits,
@@ -2661,7 +2661,7 @@ fn structure_and_unit_complete_notify_local_feedback() {
         )
         .expect("pp");
     logic.notify_structure_construction_complete(sid).unwrap();
-    assert!(logic.honesty_structure_complete_ok());
+    assert!(logic.structure_complete_events > 0);
     let bit = construction_complete_model_bit();
     let obj = logic.host_object(sid).expect("o");
     assert!(host_model_condition_has(obj.model_condition_bits, bit));
@@ -2700,7 +2700,7 @@ fn radar_upgrade_complete_queues_local_event() {
         )
         .expect("wf");
     logic.try_radar_upgrade_complete(0, Team::USA, "Upgrade_AmericaCompositeArmor", Some(id));
-    assert!(logic.honesty_radar_upgrade_event_ok());
+    assert!(logic.radar_upgrade_events > 0);
     let text = logic
         .last_radar_message_text()
         .unwrap_or("")
@@ -2724,7 +2724,7 @@ fn eva_gps_and_sneak_launched_own_enemy() {
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
     logic.try_eva_special_launched_misc_owned(Some(0), Team::USA, "gps");
-    assert!(logic.honesty_eva_special_launched_misc_ok());
+    assert!(logic.eva_special_launched_misc > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -2763,7 +2763,7 @@ fn eva_beacon_detected_for_ally_placer_only() {
 
     // Ally place → EVA
     logic.try_eva_beacon_detected(1);
-    assert!(logic.honesty_eva_beacon_detected_ok());
+    assert!(logic.eva_beacon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BeaconDetected),
@@ -2804,7 +2804,7 @@ fn eva_hero_detected_own_and_enemy_lotus() {
         )
         .expect("enemy lotus");
     logic.try_eva_hero_detected(enemy);
-    assert!(logic.honesty_eva_hero_detected_ok());
+    assert!(logic.eva_hero_detected > 0);
     let events = logic.eva_announcements.take_delivery().operations;
     assert_eq!(events, vec![EvaOperation::RequestNamed("EnemyBlackLotusDetected".into())]);
     // Own lotus residual
@@ -2851,7 +2851,7 @@ fn eva_superweapon_launched_own_particle_and_enemy_scud() {
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
     logic.try_eva_superweapon_launched_owned(Some(0), Team::USA, HostSuperweaponKind::ParticleCannon);
-    assert!(logic.honesty_eva_superweapon_launched_ok());
+    assert!(logic.eva_superweapon_launched > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -2885,7 +2885,7 @@ fn eva_superweapon_detected_enemy_nuke() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_superweapon_detected(Team::China, "ChinaNuclearMissileLauncher");
-    assert!(logic.honesty_eva_superweapon_detected_ok());
+    assert!(logic.eva_superweapon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -2912,7 +2912,7 @@ fn eva_superweapon_ready_own_particle_cannon() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_superweapon_ready_for_player(0, "AmericaParticleUplinkCannon");
-    assert!(logic.honesty_eva_superweapon_ready_ok());
+    assert!(logic.eva_superweapon_ready > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -2950,10 +2950,10 @@ fn eva_upgrade_complete_and_general_level_up() {
     logic.admit_retail_rank_catalog_for_test();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_upgrade_complete(0);
-    assert!(logic.honesty_eva_upgrade_complete_ok());
+    assert!(logic.eva_upgrade_complete > 0);
     // Rank 1 → 2 at 800 skill points.
     assert!(logic.add_player_skill_points(0, RANK2_SKILL_POINTS_NEEDED));
-    assert!(logic.honesty_eva_general_level_up_ok());
+    assert!(logic.eva_general_level_up > 0);
     let p = logic.players.get(&0).expect("p");
     assert_eq!(p.rank_level, 2);
     assert!(p.skill_points >= RANK2_SKILL_POINTS_NEEDED);

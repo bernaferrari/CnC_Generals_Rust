@@ -861,7 +861,7 @@ fn overlord_propaganda_addon_residual_heals_allies() {
         "propaganda addon must heal ally (before={hp_before} after={hp_after})"
     );
     assert!(
-        game_logic.honesty_propaganda_heal_ok(),
+        game_logic.propaganda_residual_heals() > 0,
         "propaganda residual honesty"
     );
 }

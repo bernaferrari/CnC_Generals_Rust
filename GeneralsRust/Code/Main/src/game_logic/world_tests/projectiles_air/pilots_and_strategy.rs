@@ -333,7 +333,7 @@ fn pilot_auto_find_healing_hospital_path_residual() {
         "SeekingHealing residual must restore pilot HP (after={hp_after})"
     );
     assert!(
-        game_logic.honesty_heal_pad_ok(),
+        game_logic.heal_residual_heal_pad_heals() > 0,
         "heal-pad honesty must record SeekingHealing ticks"
     );
 

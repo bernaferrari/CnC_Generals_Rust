@@ -320,10 +320,6 @@ impl GameLogic {
         }
     }
 
-    pub fn honesty_ecm_missile_jam_ok(&self) -> bool {
-        self.ecm_missiles_jammed > 0
-    }
-
     pub fn update_microwave_disable(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_microwave_disable_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
