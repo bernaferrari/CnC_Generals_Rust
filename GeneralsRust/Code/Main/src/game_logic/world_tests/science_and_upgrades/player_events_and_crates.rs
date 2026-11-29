@@ -1403,7 +1403,7 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         logic.destroy_eject_parachute_midair(chute_id).unwrap(),
         "chute mid-air death must FreeFallDamage rider"
     );
-    assert!(logic.honesty_pilot_free_fall_damage_ok());
+    assert_eq!(logic.usa_pilot_residual().free_fall_damages, 1);
     let h = &logic.objects[&hid];
     assert!(h.contained_by.is_none(), "removeAllContained on chute die");
     assert!(!h.is_parachute_open(), "chute closed residual");

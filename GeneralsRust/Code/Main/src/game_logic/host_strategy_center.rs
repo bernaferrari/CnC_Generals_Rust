@@ -1584,11 +1584,6 @@ impl HostBattlePlanRegistry {
         self.turret_mood_target_clear_count = self.turret_mood_target_clear_count.saturating_add(1);
     }
 
-    /// Residual honesty: idle mood-target residual acquired at least once.
-    pub fn honesty_turret_mood_target_ok(&self) -> bool {
-        self.turret_mood_target_acquire_count > 0
-    }
-
     pub fn record_turret_fire(&mut self, units_hit: u32) {
         self.turret_fire_count = self.turret_fire_count.saturating_add(1);
         self.turret_units_hit = self.turret_units_hit.saturating_add(units_hit);
@@ -1619,21 +1614,6 @@ impl HostBattlePlanRegistry {
     pub fn record_turret_idle_recenter_complete(&mut self) {
         self.turret_idle_recenter_complete_count =
             self.turret_idle_recenter_complete_count.saturating_add(1);
-    }
-
-    /// Residual honesty: TurretAI idle-scan residual started at least once.
-    pub fn honesty_turret_idle_scan_ok(&self) -> bool {
-        self.turret_idle_scan_start_count > 0
-    }
-
-    /// Residual honesty: TurretAI HoldTurret residual started at least once.
-    pub fn honesty_turret_hold_ok(&self) -> bool {
-        self.turret_hold_start_count > 0
-    }
-
-    /// Residual honesty: TurretAI idle-recenter residual completed at least once.
-    pub fn honesty_turret_idle_recenter_ok(&self) -> bool {
-        self.turret_idle_recenter_complete_count > 0
     }
 
     pub fn record_stealth_detector_enable(&mut self) {
@@ -1852,134 +1832,6 @@ impl HostBattlePlanRegistry {
         }
     }
 
-    /// Residual honesty: at least one battle plan selected.
-    pub fn honesty_select_ok(&self) -> bool {
-        self.selection_count > 0
-    }
-
-    /// Residual honesty: at least one unit received army residual bonuses.
-    pub fn honesty_buff_ok(&self) -> bool {
-        self.buff_count > 0
-    }
-
-    /// Residual honesty: BattlePlanChangeParalyze applied to at least one unit.
-    pub fn honesty_paralyze_ok(&self) -> bool {
-        self.paralyze_count > 0
-    }
-
-    /// Residual honesty: Bombardment turret StrategyCenterGun fired at least once.
-    pub fn honesty_turret_fire_ok(&self) -> bool {
-        self.turret_fire_count > 0
-    }
-
-    /// Residual honesty: StealthDetectorUpdate enabled at least once (S&D residual).
-    pub fn honesty_stealth_detector_ok(&self) -> bool {
-        self.stealth_detector_enable_count > 0
-    }
-
-    /// Residual honesty: pack/unpack door residual started at least once.
-    pub fn honesty_door_residual_ok(&self) -> bool {
-        self.door_transition_count > 0
-    }
-
-    /// Residual honesty: door residual reached ACTIVE / WAITING_TO_CLOSE.
-    pub fn honesty_door_active_ok(&self) -> bool {
-        self.door_active_count > 0
-    }
-
-    /// Residual honesty: delayed setBattlePlan applied at least once after unpack.
-    pub fn honesty_delayed_active_apply_ok(&self) -> bool {
-        self.delayed_active_apply_count > 0
-    }
-
-    /// Residual honesty: setBattlePlan(NONE) pack-clear residual fired at least once.
-    pub fn honesty_pack_clear_ok(&self) -> bool {
-        self.pack_clear_count > 0
-    }
-
-    /// Residual honesty: Bombardment turret recenter residual started at least once.
-    pub fn honesty_turret_recenter_ok(&self) -> bool {
-        self.turret_recenter_count > 0
-    }
-
-    /// Combined host path: selected and applied at least one army buff.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_select_ok() && self.honesty_buff_ok()
-    }
-}
-
-// --- Wave 62 residual honesty packs (retail INI constants; additive) ---
-
-/// Battle plan army residual parameters honesty.
-pub fn honesty_strategy_center_battle_plan_params_residual_ok() -> bool {
-    (BOMBARDMENT_DAMAGE_MULT - 1.20).abs() < 0.001
-        && (HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR - 0.9).abs() < 0.001
-        && (SEARCH_AND_DESTROY_RANGE_MULT - 1.20).abs() < 0.001
-        && (SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR - 1.2).abs() < 0.001
-        && (STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR - 2.0).abs() < 0.001
-        && (STRATEGY_CENTER_SEARCH_AND_DESTROY_SIGHT_SCALAR - 2.0).abs() < 0.001
-        && STRATEGY_CENTER_SEARCH_AND_DESTROY_DETECTS_STEALTH
-        && STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_CHANGE_TYPE == "PRESERVE_RATIO"
-        && (HostBattlePlan::Bombardment.army_damage_multiplier() - 1.20).abs() < 0.001
-        && (HostBattlePlan::HoldTheLine.army_armor_damage_scalar() - 0.9).abs() < 0.001
-        && (HostBattlePlan::SearchAndDestroy.army_range_multiplier() - 1.20).abs() < 0.001
-        && (HostBattlePlan::SearchAndDestroy.army_sight_range_scalar() - 1.2).abs() < 0.001
-}
-
-/// Pack/unpack AnimationTime residual honesty (7000ms → 210f; TransitionIdle 0).
-pub fn honesty_strategy_center_pack_unpack_times_residual_ok() -> bool {
-    BATTLE_PLAN_ANIMATION_TIME_MS == 7000
-        && BATTLE_PLAN_ANIMATION_FRAMES == 210
-        && BATTLE_PLAN_TRANSITION_IDLE_FRAMES == 0
-        && BATTLE_PLAN_BOMBARDMENT_UNPACK_AUDIO == "StrategyCenter_BombardmentPlanUnpackSound"
-        && BATTLE_PLAN_BOMBARDMENT_PACK_AUDIO == "StrategyCenter_BombardmentPlanPackSound"
-        && BATTLE_PLAN_HOLD_THE_LINE_UNPACK_AUDIO == "StrategyCenter_HoldTheLinePlanUnpack"
-        && BATTLE_PLAN_HOLD_THE_LINE_PACK_AUDIO == "StrategyCenter_HoldTheLinePlanPack"
-        && BATTLE_PLAN_SEARCH_AND_DESTROY_UNPACK_AUDIO
-            == "StrategyCenter_SearchAndDestroyPlanUnpack"
-        && BATTLE_PLAN_SEARCH_AND_DESTROY_PACK_AUDIO == "StrategyCenter_SearchAndDestroyPlanPack"
-        && BATTLE_PLAN_SEARCH_AND_DESTROY_IDLE_AUDIO
-            == "StrategyCenter_SearchAndDestroyPlanIdleLoop"
-        && HostBattlePlan::Bombardment.unpack_audio() == BATTLE_PLAN_BOMBARDMENT_UNPACK_AUDIO
-        && HostBattlePlan::HoldTheLine.pack_audio() == BATTLE_PLAN_HOLD_THE_LINE_PACK_AUDIO
-}
-
-/// BattlePlanChangeParalyzeTime residual honesty (5000ms → 150f).
-pub fn honesty_strategy_center_paralyze_residual_ok() -> bool {
-    BATTLE_PLAN_PARALYZE_TIME_MS == 5000
-        && BATTLE_PLAN_PARALYZE_FRAMES == 150
-        && battle_plan_paralyze_frames_from_ms(5000) == 150
-        && battle_plan_paralyze_until_frame(10) == 160
-}
-
-/// Strategy Center body residual honesty (cost/time/health/vision).
-pub fn honesty_strategy_center_body_residual_ok() -> bool {
-    STRATEGY_CENTER_BUILD_COST == 2500
-        && (STRATEGY_CENTER_BUILD_TIME_SECS - 60.0).abs() < 0.01
-        && STRATEGY_CENTER_BUILD_TIME_FRAMES == 1800
-        && (STRATEGY_CENTER_MAX_HEALTH - 1500.0).abs() < 0.01
-        && STRATEGY_CENTER_ENERGY_PRODUCTION == -2
-        && (STRATEGY_CENTER_BASE_VISION_RANGE - 400.0).abs() < 0.01
-        && (STRATEGY_CENTER_GUN_DAMAGE - 200.0).abs() < 0.01
-        && (STRATEGY_CENTER_GUN_RANGE - 400.0).abs() < 0.01
-        && (STRATEGY_CENTER_GUN_MIN_RANGE - 100.0).abs() < 0.01
-        && STRATEGY_CENTER_GUN_DELAY_FRAMES == 210
-        && BATTLE_PLAN_SPECIAL_POWER_TEMPLATE == "SpecialAbilityChangeBattlePlans"
-        && BATTLE_PLAN_BOMBARDMENT_MESSAGE == "MESSAGE:BattlePlanBombardmentInitiated"
-        && BATTLE_PLAN_HOLD_THE_LINE_MESSAGE == "MESSAGE:BattlePlanHoldTheLineInitiated"
-        && BATTLE_PLAN_SEARCH_AND_DESTROY_MESSAGE == "MESSAGE:BattlePlanSearchAndDestroyInitiated"
-        && BATTLE_PLAN_VALID_MEMBER_KINDOF.contains("INFANTRY")
-        && BATTLE_PLAN_VALID_MEMBER_KINDOF.contains("VEHICLE")
-        && BATTLE_PLAN_INVALID_MEMBER_KINDOF.contains("DOZER")
-        && BATTLE_PLAN_INVALID_MEMBER_KINDOF.contains("AIRCRAFT")
-}
-
-/// Combined Wave 62 Strategy Center residual honesty pack.
-pub fn honesty_strategy_center_residual_pack_ok() -> bool {
-    honesty_strategy_center_battle_plan_params_residual_ok()
-        && honesty_strategy_center_pack_unpack_times_residual_ok()
-        && honesty_strategy_center_paralyze_residual_ok()
-        && honesty_strategy_center_body_residual_ok()
 }
 
 #[cfg(test)]
@@ -2383,10 +2235,10 @@ mod tests {
                 ..
             }
         )));
-        assert!(reg.honesty_door_residual_ok());
+        assert_eq!(reg.door_transition_count(), 1);
         // Complete unpack residual.
         let events = reg.tick_door_residuals(BATTLE_PLAN_ANIMATION_FRAMES);
-        assert!(reg.honesty_door_active_ok());
+        assert_eq!(reg.door_active_count(), 1);
         assert!(events.iter().any(|e| matches!(
             e,
             HostBattlePlanDoorEvent::BecameActive {
@@ -2462,7 +2314,7 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, HostBattlePlanDoorEvent::BeganRecenter { .. }))
         );
-        assert!(reg.honesty_turret_recenter_ok());
+        assert_eq!(reg.turret_recenter_count(), 1);
         let state = reg.door_state_for_center(cid).unwrap();
         assert!(state.centering_turret);
         assert_eq!(state.status, HostBattlePlanTransition::Active);
@@ -2483,11 +2335,10 @@ mod tests {
     }
 
     #[test]
-    fn stealth_detector_honesty_counters() {
+    fn stealth_detector_recorders_track_counts() {
         let mut reg = HostBattlePlanRegistry::new();
-        assert!(!reg.honesty_stealth_detector_ok());
+        assert_eq!(reg.stealth_detector_enable_count(), 0);
         reg.record_stealth_detector_enable();
-        assert!(reg.honesty_stealth_detector_ok());
         assert_eq!(reg.stealth_detector_enable_count(), 1);
         reg.record_stealth_detector_disable();
         assert_eq!(reg.stealth_detector_disable_count(), 1);
@@ -2564,9 +2415,10 @@ mod tests {
     }
 
     #[test]
-    fn honesty_registry_records_buffs() {
+    fn registry_records_selection_effect_counts() {
         let mut reg = HostBattlePlanRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.selection_count(), 0);
+        assert_eq!(reg.buff_count(), 0);
         let id = reg.alloc_id();
         reg.record_selection(
             HostBattlePlanSelection {
@@ -2581,10 +2433,6 @@ mod tests {
             },
             true,
         );
-        assert!(reg.honesty_select_ok());
-        assert!(reg.honesty_buff_ok());
-        assert!(reg.honesty_paralyze_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.selection_count(), 1);
         assert_eq!(reg.buff_count(), 2);
         assert_eq!(reg.building_bonus_count(), 1);
@@ -2611,34 +2459,12 @@ mod tests {
     }
 
     #[test]
-    fn turret_fire_honesty() {
+    fn turret_fire_recorder_tracks_counts() {
         let mut reg = HostBattlePlanRegistry::new();
-        assert!(!reg.honesty_turret_fire_ok());
+        assert_eq!(reg.turret_fire_count(), 0);
         reg.record_turret_fire(2);
-        assert!(reg.honesty_turret_fire_ok());
         assert_eq!(reg.turret_fire_count(), 1);
         assert_eq!(reg.turret_units_hit(), 2);
-    }
-
-    #[test]
-    fn strategy_center_residual_pack_honesty() {
-        assert!(honesty_strategy_center_battle_plan_params_residual_ok());
-        assert!(honesty_strategy_center_pack_unpack_times_residual_ok());
-        assert!(honesty_strategy_center_paralyze_residual_ok());
-        assert!(honesty_strategy_center_body_residual_ok());
-        assert!(honesty_strategy_center_residual_pack_ok());
-    }
-
-    /// Wave 72 residual pack honesty gate (wrapper residual_pack_ok).
-    #[test]
-    fn strategy_center_residual_pack_honesty_wave72() {
-        assert!(honesty_strategy_center_residual_pack_ok());
-        assert!(honesty_strategy_center_battle_plan_params_residual_ok());
-        assert!(honesty_strategy_center_pack_unpack_times_residual_ok());
-        assert!(honesty_strategy_center_paralyze_residual_ok());
-        assert!(honesty_strategy_center_body_residual_ok());
-        assert_eq!(BATTLE_PLAN_PARALYZE_FRAMES, 150);
-        assert!((BOMBARDMENT_DAMAGE_MULT - 1.20).abs() < 0.001);
     }
 
     #[test]

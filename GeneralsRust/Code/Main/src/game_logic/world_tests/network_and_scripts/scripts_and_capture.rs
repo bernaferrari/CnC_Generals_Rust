@@ -2752,10 +2752,10 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         VeterancyLevel::Veteran,
         "pilot veterancy must transfer onto vehicle"
     );
-    assert!(game_logic.honesty_pilot_recrew_ok(), "pilot recrew honesty");
-    assert!(
-        game_logic.honesty_pilot_veterancy_transfer_ok(),
-        "veterancy transfer honesty"
+    assert_eq!(
+        game_logic.usa_pilot_residual().veterancy_transfers,
+        1,
+        "veterancy transfer counter"
     );
     assert_eq!(game_logic.usa_pilot_residual().recrews, 1);
 

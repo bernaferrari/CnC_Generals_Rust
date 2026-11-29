@@ -133,16 +133,12 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
         assert!(!p.pilot_did_move_to_base());
     }
 
-    assert!(!game_logic.honesty_pilot_base_center_ok());
+    assert_eq!(game_logic.usa_pilot_residual().base_center_moves, 0);
     game_logic.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     game_logic
         .update_ai(&[pilot_id, cc_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
 
-    assert!(
-        game_logic.honesty_pilot_base_center_ok(),
-        "base-center fallback residual must record honesty"
-    );
     assert_eq!(game_logic.usa_pilot_residual().base_center_moves, 1);
     {
         let p = game_logic
@@ -256,10 +252,6 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
     human_logic
         .update_ai(&[hp, hcc], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    assert!(
-        !human_logic.honesty_pilot_base_center_ok(),
-        "human pilot residual must not base-center fallback"
-    );
     assert_eq!(human_logic.usa_pilot_residual().base_center_moves, 0);
 }
 
@@ -307,16 +299,12 @@ fn pilot_auto_find_healing_hospital_path_residual() {
         );
     }
 
-    assert!(!game_logic.honesty_pilot_auto_heal_ok());
+    assert_eq!(game_logic.usa_pilot_residual().auto_heal_orders, 0);
     game_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     game_logic
         .update_ai(&[pilot_id, pad_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
 
-    assert!(
-        game_logic.honesty_pilot_auto_heal_ok(),
-        "AutoFindHealing residual must issue SeekingHealing honesty"
-    );
     assert_eq!(game_logic.usa_pilot_residual().auto_heal_orders, 1);
     {
         let p = game_logic.host_object(pilot_id).expect("pilot after scan");
@@ -383,10 +371,6 @@ fn pilot_auto_find_healing_hospital_path_residual() {
     healthy_logic
         .update_ai(&[hpilot, hpad], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    assert!(
-        !healthy_logic.honesty_pilot_auto_heal_ok(),
-        "NeverHeal residual must skip healthy pilot auto-scan"
-    );
     assert_eq!(healthy_logic.usa_pilot_residual().auto_heal_orders, 0);
     assert_eq!(
         healthy_logic.host_object(hpilot).unwrap().ai_state(),
@@ -427,10 +411,6 @@ fn pilot_auto_find_healing_hospital_path_residual() {
     human_logic
         .update_ai(&[hp2, hpad2], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    assert!(
-        !human_logic.honesty_pilot_auto_heal_ok(),
-        "human pilot residual must not AutoFindHealing"
-    );
     assert_eq!(human_logic.usa_pilot_residual().auto_heal_orders, 0);
     assert_eq!(
         human_logic.host_object(hp2).unwrap().ai_state(),
@@ -481,20 +461,12 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
         );
     }
 
-    assert!(!game_logic.honesty_infantry_auto_heal_ok());
+    assert_eq!(game_logic.usa_pilot_residual().infantry_auto_heal_orders, 0);
     game_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     game_logic
         .update_ai(&[ranger_id, pad_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
 
-    assert!(
-        game_logic.honesty_infantry_auto_heal_ok(),
-        "Ranger AutoFindHealing residual must issue SeekingHealing honesty"
-    );
-    assert!(
-        game_logic.honesty_pilot_auto_heal_ok(),
-        "infantry auto-heal also counts auto_heal_orders honesty"
-    );
     assert_eq!(game_logic.usa_pilot_residual().infantry_auto_heal_orders, 1);
     assert_eq!(game_logic.usa_pilot_residual().auto_heal_orders, 1);
     {
@@ -563,7 +535,7 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
         .update_ai(&[cred, cpad], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert!(
-        china_logic.honesty_infantry_auto_heal_ok()
+        china_logic.usa_pilot_residual().infantry_auto_heal_orders > 0
             || china_logic.host_object(cred).unwrap().ai_state() != AIState::Idle,
         "China Redguard AutoFindHealingUpdate must seek a HealPad"
     );
@@ -609,11 +581,7 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
     }
     ground_logic.mark_object_for_destruction(g_id, Some(Team::GLA));
     ground_logic.process_destroy_list();
-    assert!(ground_logic.honesty_pilot_eject_ok());
-    assert!(
-        !ground_logic.honesty_pilot_air_eject_ok(),
-        "ground death residual must not claim air OCL"
-    );
+    assert_eq!(ground_logic.usa_pilot_residual().ejections, 1);
     assert_eq!(ground_logic.usa_pilot_residual().air_ejections, 0);
     let g_pilot = ground_logic
         .objects
@@ -708,7 +676,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
             p.status.parachute_start_height
         );
     }
-    assert!(game_logic.honesty_pilot_parachute_open_fudge_ok());
+    assert_eq!(game_logic.usa_pilot_residual().parachute_open_fudges, 1);
 
     // FreeFallDamage residual: destroy chute mid-air while elevated.
     // Raise pilot so significantly-above-terrain gate passes.
@@ -728,12 +696,11 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
     game_logic.frame = 2;
     let hp_before = game_logic.host_object(pilot_id).unwrap().health.current;
     let max_hp = game_logic.host_object(pilot_id).unwrap().health.maximum;
-    assert!(!game_logic.honesty_pilot_free_fall_damage_ok());
+    assert_eq!(game_logic.usa_pilot_residual().free_fall_damages, 0);
     assert!(
         game_logic.destroy_eject_parachute_midair(pilot_id).unwrap(),
         "FreeFallDamage residual must apply mid-air"
     );
-    assert!(game_logic.honesty_pilot_free_fall_damage_ok());
     assert_eq!(game_logic.usa_pilot_residual().free_fall_damages, 1);
     {
         let p = game_logic.host_object(pilot_id).expect("pilot");
@@ -844,7 +811,7 @@ fn strategy_center_turret_idle_scan_residual() {
         .create_object("AmericaStrategyCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("strategy center");
 
-    assert!(!game_logic.honesty_strategy_center_turret_idle_scan_ok());
+    assert_eq!(game_logic.battle_plans().turret_idle_scan_start_count(), 0);
 
     // Activate Bombardment → ACTIVE equips gun + schedules first idle scan.
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(sc_id),));
@@ -888,10 +855,6 @@ fn strategy_center_turret_idle_scan_residual() {
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
-    assert!(
-        game_logic.honesty_strategy_center_turret_idle_scan_ok(),
-        "idle-scan residual must record start honesty"
-    );
     assert_eq!(game_logic.battle_plans().turret_idle_scan_start_count(), 1);
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -988,9 +951,10 @@ fn strategy_center_turret_idle_scan_residual() {
             desired
         );
     }
-    assert!(
-        game_logic.honesty_strategy_center_turret_hold_ok(),
-        "HoldTurret residual honesty must record start"
+    assert_eq!(
+        game_logic.battle_plans().turret_hold_start_count(),
+        1,
+        "HoldTurret residual must record start"
     );
 
     // Busy residual: attacking cancels mid-scan / hold.
@@ -1092,7 +1056,6 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
         // Angles frozen at desired during hold.
         assert!((sc.turret_ai.turret_angle_deg - desired).abs() < 0.5);
     }
-    assert!(game_logic.honesty_strategy_center_turret_hold_ok());
     assert_eq!(game_logic.battle_plans().turret_hold_start_count(), 1);
 
     // Mid-hold: angles still frozen, not recentering yet.
@@ -1137,7 +1100,7 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
     }
     assert!(
         game_logic.battle_plans().turret_idle_recenter_start_count() >= 1
-            || game_logic.honesty_strategy_center_turret_idle_recenter_ok(),
+            || game_logic.battle_plans().turret_idle_recenter_complete_count() > 0,
         "idle-recenter residual must start"
     );
 
@@ -1179,8 +1142,8 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
         );
     }
     assert!(
-        game_logic.honesty_strategy_center_turret_idle_recenter_ok(),
-        "idle-recenter residual honesty must record complete"
+        game_logic.battle_plans().turret_idle_recenter_complete_count() >= 1,
+        "idle-recenter residual must record complete"
     );
 }
 

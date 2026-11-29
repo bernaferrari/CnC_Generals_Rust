@@ -274,13 +274,6 @@ impl GameLogic {
         }
     }
 
-    /// Residual honesty: AmericaParachute low-altitude open fudge residual.
-    pub fn honesty_pilot_parachute_open_fudge_ok(&self) -> bool {
-        self.usa_pilot.honesty_parachute_open_fudge_ok()
-    }
-
-    /// Residual honesty: AmericaParachute FreeFallDamage residual.
-
     /// C++ SabotageInternetCenterCrateCollide residual deepen.
     ///
     /// - `disableInternetCenterSpyVision` on every team FSInternetCenter
@@ -435,10 +428,6 @@ impl GameLogic {
             }
         }
         (centers.max(1), hackers) // at least the primary center counted
-    }
-
-    pub fn honesty_pilot_free_fall_damage_ok(&self) -> bool {
-        self.usa_pilot.honesty_free_fall_damage_ok()
     }
 
     /// AmericaParachute FreeFallDamage residual: destroy chute mid-air.

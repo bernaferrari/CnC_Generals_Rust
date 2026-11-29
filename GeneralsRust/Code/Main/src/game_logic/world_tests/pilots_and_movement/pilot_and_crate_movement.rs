@@ -62,8 +62,8 @@ fn pilot_recrew_rejects_manned_vehicle() {
         modifier_keys: crate::command_system::ModifierKeys::default(),
     });
     game_logic.process_commands();
-    // Manned enemy vehicle: enter may fail (team/capacity) — recrew honesty stays false.
-    assert!(!game_logic.honesty_pilot_recrew_ok());
+    // Manned enemy vehicle: enter may fail (team/capacity) — recrew counter stays zero.
+    assert_eq!(game_logic.usa_pilot_residual().recrews, 0);
     assert!(!game_logic.host_object(tank_id).unwrap().is_unmanned());
     assert_eq!(game_logic.host_object(tank_id).unwrap().team, Team::GLA);
 }

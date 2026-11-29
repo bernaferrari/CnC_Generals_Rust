@@ -2263,7 +2263,8 @@ fn parachute_landing_override_steers_xz() {
         dist_now,
         dist_origin
     );
-    assert!(logic.honesty_parachute_landing_override_ok());
+    assert!(logic.usa_pilot_residual().landing_overrides > 0);
+    assert!(logic.usa_pilot_residual().landing_override_steps > 0);
     let _ = d0;
 }
 

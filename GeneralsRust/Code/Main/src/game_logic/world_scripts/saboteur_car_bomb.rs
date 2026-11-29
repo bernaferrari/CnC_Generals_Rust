@@ -43,110 +43,9 @@ impl GameLogic {
         self.saboteur.honesty_military_ok()
     }
 
-    /// Residual honesty: at least one hijack transferred a vehicle.
     /// Host USA Pilot residual registry.
     pub fn usa_pilot_residual(&self) -> &crate::game_logic::host_usa_pilot::HostUsaPilotRegistry {
         &self.usa_pilot
-    }
-
-    /// Residual honesty: at least one pilot recrew of unmanned vehicle.
-    pub fn honesty_pilot_recrew_ok(&self) -> bool {
-        self.usa_pilot.honesty_recrew_ok()
-    }
-
-    /// Residual honesty: pilot recrew with veterancy transfer observed.
-    pub fn honesty_pilot_veterancy_transfer_ok(&self) -> bool {
-        self.usa_pilot.honesty_veterancy_transfer_ok()
-    }
-
-    /// Residual honesty: EjectPilotDie pilot spawn observed.
-    pub fn honesty_pilot_eject_ok(&self) -> bool {
-        self.usa_pilot.honesty_eject_ok()
-    }
-
-    /// Residual honesty: OCL InvulnerableTime residual granted on eject.
-    pub fn honesty_pilot_invulnerable_ok(&self) -> bool {
-        self.usa_pilot.honesty_invulnerable_ok()
-    }
-
-    /// Residual honesty: InvulnerableTime blocked at least one damage attempt.
-    pub fn honesty_pilot_invulnerable_block_ok(&self) -> bool {
-        self.usa_pilot.honesty_invulnerable_block_ok()
-    }
-
-    /// Residual honesty: PilotFindVehicleUpdate issued at least one Enter order.
-    pub fn honesty_pilot_find_vehicle_ok(&self) -> bool {
-        self.usa_pilot.honesty_find_vehicle_ok()
-    }
-
-    /// Residual honesty: VeterancyLevels REGULAR gate blocked at least one eject.
-    pub fn honesty_pilot_eject_veterancy_gate_ok(&self) -> bool {
-        self.usa_pilot.honesty_eject_veterancy_gate_ok()
-    }
-
-    /// Residual honesty: PilotFindVehicle base-center fallback issued at least once.
-    pub fn honesty_pilot_base_center_ok(&self) -> bool {
-        self.usa_pilot.honesty_base_center_ok()
-    }
-
-    /// Residual honesty: AutoFindHealingUpdate issued at least one SeekingHealing order.
-    pub fn honesty_pilot_auto_heal_ok(&self) -> bool {
-        self.usa_pilot.honesty_auto_heal_ok()
-    }
-
-    /// Residual honesty: EjectPilotDie air OCL parachute residual observed.
-    pub fn honesty_pilot_air_eject_ok(&self) -> bool {
-        self.usa_pilot.honesty_air_eject_ok()
-    }
-
-    /// Residual honesty: air-ejected pilot parachute residual landed.
-    pub fn honesty_pilot_parachute_land_ok(&self) -> bool {
-        self.usa_pilot.honesty_parachute_land_ok()
-    }
-
-    /// Residual honesty: non-pilot USA infantry AutoFindHealing residual issued.
-    pub fn honesty_infantry_auto_heal_ok(&self) -> bool {
-        self.usa_pilot.honesty_infantry_auto_heal_ok()
-    }
-
-    /// Residual honesty: EjectPilotDie DeathTypes CRUSHED/SPLATTED gate blocked.
-    pub fn honesty_pilot_eject_death_type_gate_ok(&self) -> bool {
-        self.usa_pilot.honesty_eject_death_type_gate_ok()
-    }
-
-    /// Residual honesty: EjectPilotDie ExemptStatus HIJACKED gate blocked.
-    pub fn honesty_pilot_eject_hijacked_gate_ok(&self) -> bool {
-        self.usa_pilot.honesty_eject_hijacked_gate_ok()
-    }
-
-    /// Residual honesty: DieMux residual (death type or hijacked) blocked eject.
-    pub fn honesty_pilot_eject_die_mux_ok(&self) -> bool {
-        self.usa_pilot.honesty_eject_die_mux_ok()
-    }
-
-    /// Residual honesty: PilotFindVehicle CollideModule residual rejected a target.
-    pub fn honesty_pilot_find_vehicle_collide_ok(&self) -> bool {
-        self.usa_pilot.honesty_find_vehicle_collide_ok()
-    }
-
-    /// Residual honesty: PilotFindVehicle PartitionFilterPlayer residual rejected.
-    pub fn honesty_pilot_find_vehicle_player_ok(&self) -> bool {
-        self.usa_pilot.honesty_find_vehicle_player_ok()
-    }
-
-    /// Residual honesty: AmericaParachute residual chute opened past OpenDist.
-    pub fn honesty_pilot_parachute_open_ok(&self) -> bool {
-        self.usa_pilot.honesty_parachute_open_ok()
-    }
-
-    /// Residual honesty: AmericaParachute pitch/roll sway residual stepped.
-    pub fn honesty_pilot_parachute_sway_ok(&self) -> bool {
-        self.usa_pilot.honesty_parachute_sway_ok()
-    }
-
-    /// Combined USA Pilot residual honesty.
-    pub fn honesty_pilot_ok(&self) -> bool {
-        self.usa_pilot.honesty_pilot_ok()
     }
 
     /// C++ PilotFindVehicleUpdate::scanClosestTarget, receiving partition.
@@ -325,11 +224,6 @@ impl GameLogic {
         obj.set_parachute_override_destination(dest);
         self.usa_pilot.record_landing_override();
         true
-    }
-
-    /// Residual honesty: landingOverride aim + horizontal step observed.
-    pub fn honesty_parachute_landing_override_ok(&self) -> bool {
-        self.usa_pilot.honesty_landing_override_ok()
     }
 
     /// OCL_EjectPilotViaParachute residual: freefall → OpenDist open → sink to ground.
