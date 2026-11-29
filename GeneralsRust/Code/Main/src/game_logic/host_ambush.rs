@@ -6,7 +6,7 @@
 //! Chem/Demo/Slth rebel templates. FadeTime is visual FadeIn after spawn, not a
 //! pre-spawn delay.
 //!
-//! Fail-closed honesty:
+//! Runtime residuals covered by this host slice:
 //! - FadeIn residual: spawned rebels STEALTHED until FadeTime elapses
 //! - Science tier Ambush1/2/3 payload counts via leftover UpgradeOCL
 //! - DiesOnBadLand residual: underwater/cliff spawn cells kill rebels (drown)
@@ -163,11 +163,11 @@ pub struct HostAmbushRegistry {
     activated_this_frame: Vec<u32>,
     /// Units currently FadeIn-stealthed residual.
     pub pending_fade_clears: Vec<PendingAmbushFadeClear>,
-    /// Honesty: FadeIn stealth grants applied.
+    /// FadeIn stealth grants applied.
     pub fade_in_grants: u32,
-    /// Honesty: FadeIn clears completed.
+    /// FadeIn clears completed.
     pub fade_in_clears: u32,
-    /// Honesty: DiesOnBadLand kills applied.
+    /// DiesOnBadLand kills applied.
     pub dies_on_bad_land_kills: u32,
 }
 
@@ -217,18 +217,8 @@ impl HostAmbushRegistry {
         due
     }
 
-    pub fn honesty_fade_in_ok(&self) -> bool {
-        AMBUSH_FADE_IN
-            && self.fade_in_grants > 0
-            && (self.fade_in_clears > 0 || !self.pending_fade_clears.is_empty())
-    }
-
     pub fn record_dies_on_bad_land_kill(&mut self) {
         self.dies_on_bad_land_kills = self.dies_on_bad_land_kills.saturating_add(1);
-    }
-
-    pub fn honesty_dies_on_bad_land_ok(&self) -> bool {
-        AMBUSH_DIES_ON_BAD_LAND && self.dies_on_bad_land_kills > 0
     }
 
     pub fn clear_frame_events(&mut self) {
@@ -457,26 +447,9 @@ impl HostAmbushRegistry {
         }
     }
 
-    // --- Honesty flags (host residual; do not claim full retail parity) ---
-
-    pub fn honesty_queue_ok(&self, kind: HostAmbushKind) -> bool {
-        !self.pending_of_kind(kind).is_empty()
-    }
-
-    /// True if at least one mission of `kind` completed with one or more units spawned.
-    pub fn honesty_complete_ok(&self, kind: HostAmbushKind) -> bool {
-        self.completed_of_kind(kind)
-            .iter()
-            .any(|m| m.phase == HostAmbushPhase::Completed && !m.spawned_unit_ids.is_empty())
-    }
-
-    /// Combined host path honesty: completed ambush with spawned infantry.
-    pub fn honesty_host_path_ok(&self, kind: HostAmbushKind) -> bool {
-        self.honesty_complete_ok(kind)
-    }
 }
 
-// --- Wave 69 residual honesty peels (retail SpecialPower / OCL) ---
+// --- Retail SpecialPower / OCL residual constants ---
 
 /// Retail SpecialPower template name residual.
 pub const AMBUSH_SPECIAL_POWER_TEMPLATE: &str = "SuperweaponRebelAmbush";
@@ -639,58 +612,6 @@ pub fn ambush_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * AMBUSH_LOGIC_FPS / 1000.0).round() as u32
 }
 
-/// Wave 69 residual honesty: special-power residual peel.
-pub fn honesty_ambush_special_power_residual_ok() -> bool {
-    AMBUSH_SPECIAL_POWER_TEMPLATE == "SuperweaponRebelAmbush"
-        && AMBUSH_SPECIAL_POWER_ENUM == "SPECIAL_AMBUSH"
-        && AMBUSH_REQUIRED_SCIENCE == "SCIENCE_RebelAmbush1"
-        && AMBUSH_RELOAD_TIME_MS == 240_000
-        && AMBUSH_RELOAD_TIME_FRAMES == ambush_ms_to_frames(AMBUSH_RELOAD_TIME_MS)
-        && AMBUSH_RELOAD_TIME_FRAMES == 7_200
-        && (AMBUSH_RADIUS_CURSOR - 50.0).abs() < 0.01
-        && AMBUSH_SHARED_SYNCED_TIMER
-        && !AMBUSH_PUBLIC_TIMER
-        && AMBUSH_SHORTCUT_POWER
-        && HostAmbushKind::GLARebelAmbush.activate_audio() == "RebelAmbushActivated"
-        && HostAmbushKind::from_command_power(&crate::command_system::SpecialPowerType::Ambush)
-            == Some(HostAmbushKind::GLARebelAmbush)
-}
-
-/// Wave 69 residual honesty: OCL spawn residual peel.
-pub fn honesty_ambush_spawn_ocl_residual_ok() -> bool {
-    AMBUSH_OCL_AMBUSH1 == "SUPERWEAPON_RebelAmbush1"
-        && GLA_REBEL_TEMPLATE == "GLAInfantryRebel"
-        && GLA_AMBUSH1_UNIT_COUNT == 4
-        && GLA_AMBUSH2_UNIT_COUNT == 8
-        && GLA_AMBUSH3_UNIT_COUNT == 16
-        && AMBUSH_FADE_TIME_MS == 3_000
-        && AMBUSH_FADE_TIME_FRAMES == ambush_ms_to_frames(AMBUSH_FADE_TIME_MS)
-        && AMBUSH_FADE_TIME_FRAMES == 90
-        && HostAmbushKind::GLARebelAmbush.spawn_delay_frames() == 0
-        && resolve_ambush_ocl_payload(["SCIENCE_RebelAmbush3"]).unit_template == GLA_REBEL_TEMPLATE
-        && resolve_ambush_ocl_payload(["SCIENCE_RebelAmbush3"]).unit_count == GLA_AMBUSH3_UNIT_COUNT
-        && resolve_ambush_ocl_payload(["Chem_SCIENCE_RebelAmbush1"]).unit_template
-            == "Chem_GLAInfantryRebel"
-        && resolve_ambush_ocl_payload(["Demo_SCIENCE_RebelAmbush2"]).unit_template
-            == "Demo_GLAInfantryRebel"
-        && resolve_ambush_ocl_payload(["Slth_SCIENCE_RebelAmbush3"]).unit_count
-            == GLA_AMBUSH3_UNIT_COUNT
-        && HostAmbushKind::GLARebelAmbush.unit_count() == GLA_AMBUSH1_UNIT_COUNT
-        && (AMBUSH_SPAWN_RADIUS - 40.0).abs() < 0.01
-        && (AMBUSH_MIN_DISTANCE_A - 20.0).abs() < 0.01
-        && (AMBUSH_MIN_DISTANCE_B - 30.0).abs() < 0.01
-        && (AMBUSH_MAX_DISTANCE_FORMATION - 400.0).abs() < 0.01
-        && AMBUSH_FADE_IN
-        && AMBUSH_FADE_TIME_FRAMES == 90
-        && AMBUSH_DIES_ON_BAD_LAND
-        && HostAmbushKind::GLARebelAmbush.unit_template() == GLA_REBEL_TEMPLATE
-}
-
-/// Combined Wave 69 Ambush residual honesty pack.
-pub fn honesty_ambush_residual_pack_ok() -> bool {
-    honesty_ambush_special_power_residual_ok() && honesty_ambush_spawn_ocl_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,8 +644,13 @@ mod tests {
             0,
             AMBUSH_RESIDUAL_TEMPLATE,
         );
-        assert!(reg.honesty_queue_ok(HostAmbushKind::GLARebelAmbush));
-        assert!(!reg.honesty_complete_ok(HostAmbushKind::GLARebelAmbush));
+        assert_eq!(
+            reg.pending_of_kind(HostAmbushKind::GLARebelAmbush).len(),
+            1
+        );
+        assert!(reg
+            .completed_of_kind(HostAmbushKind::GLARebelAmbush)
+            .is_empty());
 
         let mission = reg.get(id).expect("mission");
         assert_eq!(mission.spawn_frame, 0);
@@ -747,8 +673,15 @@ mod tests {
 
         let spawned = vec![ObjectId(10), ObjectId(11), ObjectId(12), ObjectId(13)];
         reg.record_spawn_complete(id, spawned.clone());
-        assert!(reg.honesty_complete_ok(HostAmbushKind::GLARebelAmbush));
-        assert!(reg.honesty_host_path_ok(HostAmbushKind::GLARebelAmbush));
+        assert_eq!(
+            reg.completed_of_kind(HostAmbushKind::GLARebelAmbush)
+                .len(),
+            1
+        );
+        assert!(reg
+            .completed_of_kind(HostAmbushKind::GLARebelAmbush)
+            .iter()
+            .all(|mission| !mission.spawned_unit_ids.is_empty()));
         assert_eq!(reg.get(id).unwrap().phase, HostAmbushPhase::Completed);
         assert_eq!(reg.get(id).unwrap().spawned_unit_ids, spawned);
     }
@@ -788,19 +721,53 @@ mod tests {
     }
 
     #[test]
-    fn ambush_residual_pack_honesty_wave69() {
+    fn ambush_special_power_and_ocl_constant_matrix() {
         assert_eq!(ambush_ms_to_frames(3_000), 90);
         assert_eq!(ambush_ms_to_frames(240_000), 7_200);
         assert_eq!(ambush_ms_to_frames(0), 0);
-        assert!(honesty_ambush_special_power_residual_ok());
-        assert!(honesty_ambush_spawn_ocl_residual_ok());
-        assert!(honesty_ambush_residual_pack_ok());
+        assert_eq!(AMBUSH_SPECIAL_POWER_TEMPLATE, "SuperweaponRebelAmbush");
+        assert_eq!(AMBUSH_SPECIAL_POWER_ENUM, "SPECIAL_AMBUSH");
+        assert_eq!(AMBUSH_REQUIRED_SCIENCE, "SCIENCE_RebelAmbush1");
+        assert_eq!(AMBUSH_RELOAD_TIME_MS, 240_000);
+        assert_eq!(AMBUSH_RELOAD_TIME_FRAMES, 7_200);
+        assert!((AMBUSH_RADIUS_CURSOR - 50.0).abs() < 0.01);
+        assert!(AMBUSH_SHARED_SYNCED_TIMER);
+        assert!(!AMBUSH_PUBLIC_TIMER);
+        assert!(AMBUSH_SHORTCUT_POWER);
+        assert_eq!(
+            HostAmbushKind::GLARebelAmbush.activate_audio(),
+            "RebelAmbushActivated"
+        );
+        assert_eq!(
+            HostAmbushKind::GLARebelAmbush.spawn_audio(),
+            "RebelAmbushSpawn"
+        );
+        assert_eq!(AMBUSH_OCL_AMBUSH1, "SUPERWEAPON_RebelAmbush1");
+        assert_eq!(GLA_REBEL_TEMPLATE, "GLAInfantryRebel");
         assert_eq!(GLA_AMBUSH1_UNIT_COUNT, 4);
         assert_eq!(GLA_AMBUSH2_UNIT_COUNT, 8);
         assert_eq!(GLA_AMBUSH3_UNIT_COUNT, 16);
-        assert_eq!(AMBUSH_REQUIRED_SCIENCE, "SCIENCE_RebelAmbush1");
-        assert!(AMBUSH_SHARED_SYNCED_TIMER);
-        assert!(!AMBUSH_PUBLIC_TIMER);
+        assert_eq!(AMBUSH_FADE_TIME_MS, 3_000);
+        assert_eq!(AMBUSH_FADE_TIME_FRAMES, 90);
+        assert_eq!(HostAmbushKind::GLARebelAmbush.spawn_delay_frames(), 0);
+        assert_eq!(
+            HostAmbushKind::GLARebelAmbush.unit_count(),
+            GLA_AMBUSH1_UNIT_COUNT
+        );
+        assert_eq!(
+            HostAmbushKind::GLARebelAmbush.unit_template(),
+            GLA_REBEL_TEMPLATE
+        );
+        assert!((AMBUSH_SPAWN_RADIUS - 40.0).abs() < 0.01);
+        assert!((AMBUSH_MIN_DISTANCE_A - 20.0).abs() < 0.01);
+        assert!((AMBUSH_MIN_DISTANCE_B - 30.0).abs() < 0.01);
+        assert!((AMBUSH_MAX_DISTANCE_FORMATION - 400.0).abs() < 0.01);
+        assert!(AMBUSH_FADE_IN);
+        assert!(AMBUSH_DIES_ON_BAD_LAND);
+
+        let level3 = resolve_ambush_ocl_payload(["SCIENCE_RebelAmbush3"]);
+        assert_eq!(level3.unit_template, GLA_REBEL_TEMPLATE);
+        assert_eq!(level3.unit_count, GLA_AMBUSH3_UNIT_COUNT);
     }
 
     #[test]

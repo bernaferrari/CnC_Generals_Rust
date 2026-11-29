@@ -10,7 +10,7 @@
 //! - FireWall / Firestorm secondary is already covered by `host_firewall` special-power
 //!   residual (not re-implemented here).
 //!
-//! Wave 59 residual pack (retail Weapon.ini honesty):
+//! Retail Weapon.ini residual constants:
 //! - Fire wall residual: DragonTankFireWallWeapon AttackRange **25**, Delay **40**ms,
 //!   OCL **OCL_FireWallSegment**, upgraded OCL **OCL_FireWallSegmentUpgraded**;
 //!   FireWallSegmentWeapon **4**/r**10**/Delay **250**ms; upgraded segment **5**/r**10**
@@ -19,7 +19,7 @@
 //! - Range residual: flame AttackRange **75**, FireWall AttackRange **25**,
 //!   DamageType **FLAME**, DeathType **BURNED**, WeaponSpeed **600**
 //!
-//! Fail-closed honesty:
+//! Residual limits:
 //! - DragonTankFlameProjectile MissileAI flight residual (Fuel 350ms, InitialVelocity 120,
 //!   DetonateOnNoFuel, stream points via ProjectileStreamRegistry / DragonTankFlameStream)
 //! - Not full BoneFX particle trail / garrison-hit kill matrix FX GPU
@@ -281,95 +281,12 @@ pub fn dragon_firewall_range_ok(distance: f32) -> bool {
     distance <= DRAGON_FIREWALL_RANGE
 }
 
-// --- Wave 59 residual honesty packs ---
-
-/// Fire wall residual (weapon + segment + OCL).
-
 /// Test/fixture helper: admitted Dragon tank templates (exact retail/test names).
 pub fn is_dragon_tank_template(template_name: &str) -> bool {
     matches!(
         template_name,
         "ChinaTankDragon" | "China_Dragon" | "TestDragonTank"
     )
-}
-
-pub fn honesty_dragon_fire_wall_residual_ok() -> bool {
-    DRAGON_TANK_FIREWALL_WEAPON == "DragonTankFireWallWeapon"
-        && DRAGON_TANK_FIREWALL_WEAPON_UPGRADED == "DragonTankFireWallWeaponUpgraded"
-        && (DRAGON_FIREWALL_RANGE - 25.0).abs() < 0.01
-        && (DRAGON_FIREWALL_PRIMARY_DAMAGE - 10.0).abs() < 0.01
-        && (DRAGON_FIREWALL_UPGRADED_PRIMARY_DAMAGE - 12.5).abs() < 0.01
-        && DRAGON_FIREWALL_OCL == "OCL_FireWallSegment"
-        && DRAGON_FIREWALL_OCL_UPGRADED == "OCL_FireWallSegmentUpgraded"
-        && (DRAGON_FIREWALL_SEGMENT_DAMAGE - 4.0).abs() < 0.01
-        && (DRAGON_FIREWALL_SEGMENT_DAMAGE_UPGRADED - 5.0).abs() < 0.01
-        && (DRAGON_FIREWALL_SEGMENT_RADIUS - 10.0).abs() < 0.01
-        && DRAGON_FIREWALL_SEGMENT_DELAY_MS == 250
-        && DRAGON_FIREWALL_SEGMENT_DELAY_FRAMES
-            == dragon_ms_to_frames(DRAGON_FIREWALL_SEGMENT_DELAY_MS)
-        && DRAGON_FIREWALL_SEGMENT_DELAY_FRAMES == 8
-        && dragon_firewall_range_ok(25.0)
-        && !dragon_firewall_range_ok(25.1)
-}
-
-/// Napalm / BlackNapalm residual honesty.
-pub fn honesty_dragon_napalm_residual_ok() -> bool {
-    UPGRADE_CHINA_BLACK_NAPALM == "Upgrade_ChinaBlackNapalm"
-        && DRAGON_TANK_FLAME_WEAPON_UPGRADED == "DragonTankFlameWeaponUpgraded"
-        && (DRAGON_UPGRADED_PRIMARY_DAMAGE - 12.5).abs() < 0.01
-        && (DRAGON_UPGRADED_SECONDARY_DAMAGE - 1.25).abs() < 0.01
-        && (DRAGON_UPGRADED_MIN_RANGE - 10.0).abs() < 0.01
-        && DRAGON_FIRE_SOUND_LOOP_MS == 80
-        && DRAGON_FIRE_SOUND_LOOP_FRAMES == dragon_ms_to_frames(DRAGON_FIRE_SOUND_LOOP_MS)
-        && DRAGON_FIRE_SOUND_LOOP_FRAMES == 2
-        && DRAGON_ALLOW_ATTACK_GARRISONED
-        && DRAGON_FIRE_FX_UPGRADED == "WeaponFX_DragonTankFlameWeaponUpgraded"
-        && (dragon_flame_damage_at(true, false, 8.0) - 1.25).abs() < 0.01
-        && (dragon_flame_damage_at(true, true, 0.0) - 12.5).abs() < 0.01
-}
-
-/// Range residual (flame / firewall / damage type identity).
-pub fn honesty_dragon_range_residual_ok() -> bool {
-    (DRAGON_RANGE - 75.0).abs() < 0.01
-        && (DRAGON_FIREWALL_RANGE - 25.0).abs() < 0.01
-        && DRAGON_RANGE > DRAGON_FIREWALL_RANGE
-        && DRAGON_DELAY_MS == 40
-        && DRAGON_DELAY_FRAMES == dragon_ms_to_frames(DRAGON_DELAY_MS).max(2)
-        && (DRAGON_PROJECTILE_SPEED - 600.0).abs() < 0.01
-        && DRAGON_DAMAGE_TYPE == "FLAME"
-        && DRAGON_DEATH_TYPE == "BURNED"
-        && DRAGON_FIRE_FX == "WeaponFX_DragonTankFlameWeapon"
-        && DRAGON_DETONATION_FX == "WeaponFX_DragonTankMissileDetonation"
-        && DRAGON_RADIUS_AFFECTS.contains("ALLIES")
-        && DRAGON_RADIUS_AFFECTS.contains("ENEMIES")
-        && DRAGON_CLIP_SIZE == 30
-        && DRAGON_CLIP_RELOAD_MS == 40
-        && DRAGON_FIRE_AUDIO == "DragonTankWeaponLoop"
-        && dragon_flame_range_ok(75.0, false)
-        && !dragon_flame_range_ok(75.1, false)
-        && !dragon_flame_range_ok(5.0, true) // upgraded min 10
-        && dragon_flame_range_ok(10.0, true)
-}
-
-/// Combined Wave 59 Dragon Tank residual honesty pack.
-/// Wave residual honesty: DragonTankFlameProjectile MissileAI peels.
-pub fn honesty_dragon_flame_projectile_ok() -> bool {
-    DRAGON_FLAME_PROJECTILE == "DragonTankFlameProjectile"
-        && DRAGON_FLAME_STREAM == "DragonTankFlameStream"
-        && (DRAGON_FLAME_MISSILE_INITIAL_VELOCITY - 120.0).abs() < 0.01
-        && DRAGON_FLAME_MISSILE_FUEL_MS == 350
-        && DRAGON_FLAME_MISSILE_FUEL_FRAMES == 11
-        && (DRAGON_FLAME_MISSILE_TURN_DISTANCE - 2.0).abs() < 0.01
-        && DRAGON_FLAME_MISSILE_DETONATE_ON_NO_FUEL
-        && !DRAGON_FLAME_MISSILE_SEEK
-        && (DRAGON_PROJECTILE_SPEED - 600.0).abs() < 0.01
-}
-
-pub fn honesty_dragon_tank_residual_pack_ok() -> bool {
-    honesty_dragon_fire_wall_residual_ok()
-        && honesty_dragon_napalm_residual_ok()
-        && honesty_dragon_range_residual_ok()
-        && honesty_dragon_flame_projectile_ok()
 }
 
 #[cfg(test)]
@@ -413,18 +330,76 @@ mod tests {
 
     #[test]
     fn flame_projectile_peels() {
-        assert!(honesty_dragon_flame_projectile_ok());
+        assert_eq!(DRAGON_FLAME_PROJECTILE, "DragonTankFlameProjectile");
+        assert_eq!(DRAGON_FLAME_STREAM, "DragonTankFlameStream");
+        assert!((DRAGON_FLAME_MISSILE_INITIAL_VELOCITY - 120.0).abs() < 0.01);
         assert_eq!(DRAGON_FLAME_MISSILE_FUEL_FRAMES, 11);
         assert_eq!(DRAGON_FLAME_MISSILE_FUEL_MS, 350);
+        assert!((DRAGON_FLAME_MISSILE_TURN_DISTANCE - 2.0).abs() < 0.01);
+        assert!(DRAGON_FLAME_MISSILE_DETONATE_ON_NO_FUEL);
+        assert!(!DRAGON_FLAME_MISSILE_SEEK);
+        assert!((DRAGON_PROJECTILE_SPEED - 600.0).abs() < 0.01);
+        assert!((dragon_flame_missile_step_speed(false) - 4.0).abs() < 0.01);
+        assert!((dragon_flame_missile_step_speed(true) - 20.0).abs() < 0.01);
         assert!(dragon_flame_flight_frames(75.0) >= 1);
     }
 
     #[test]
-    fn dragon_tank_residual_pack_honesty() {
-        assert!(honesty_dragon_fire_wall_residual_ok());
-        assert!(honesty_dragon_napalm_residual_ok());
-        assert!(honesty_dragon_range_residual_ok());
-        assert!(honesty_dragon_tank_residual_pack_ok());
+    fn dragon_tank_weapon_constant_matrix() {
+        assert_eq!(DRAGON_TANK_FIREWALL_WEAPON, "DragonTankFireWallWeapon");
+        assert_eq!(
+            DRAGON_TANK_FIREWALL_WEAPON_UPGRADED,
+            "DragonTankFireWallWeaponUpgraded"
+        );
+        assert!((DRAGON_FIREWALL_RANGE - 25.0).abs() < 0.01);
+        assert!((DRAGON_FIREWALL_PRIMARY_DAMAGE - 10.0).abs() < 0.01);
+        assert!((DRAGON_FIREWALL_UPGRADED_PRIMARY_DAMAGE - 12.5).abs() < 0.01);
+        assert_eq!(DRAGON_FIREWALL_OCL, "OCL_FireWallSegment");
+        assert_eq!(DRAGON_FIREWALL_OCL_UPGRADED, "OCL_FireWallSegmentUpgraded");
+        assert!((DRAGON_FIREWALL_SEGMENT_DAMAGE - 4.0).abs() < 0.01);
+        assert!((DRAGON_FIREWALL_SEGMENT_DAMAGE_UPGRADED - 5.0).abs() < 0.01);
+        assert!((DRAGON_FIREWALL_SEGMENT_RADIUS - 10.0).abs() < 0.01);
+        assert_eq!(DRAGON_FIREWALL_SEGMENT_DELAY_MS, 250);
+        assert_eq!(DRAGON_FIREWALL_SEGMENT_DELAY_FRAMES, 8);
+        assert!(dragon_firewall_range_ok(25.0));
+        assert!(!dragon_firewall_range_ok(25.1));
+
+        assert_eq!(UPGRADE_CHINA_BLACK_NAPALM, "Upgrade_ChinaBlackNapalm");
+        assert_eq!(
+            DRAGON_TANK_FLAME_WEAPON_UPGRADED,
+            "DragonTankFlameWeaponUpgraded"
+        );
+        assert!((DRAGON_UPGRADED_PRIMARY_DAMAGE - 12.5).abs() < 0.01);
+        assert!((DRAGON_UPGRADED_SECONDARY_DAMAGE - 1.25).abs() < 0.01);
+        assert!((DRAGON_UPGRADED_MIN_RANGE - 10.0).abs() < 0.01);
+        assert_eq!(DRAGON_FIRE_SOUND_LOOP_MS, 80);
+        assert_eq!(DRAGON_FIRE_SOUND_LOOP_FRAMES, 2);
+        assert!(DRAGON_ALLOW_ATTACK_GARRISONED);
+        assert_eq!(
+            DRAGON_FIRE_FX_UPGRADED,
+            "WeaponFX_DragonTankFlameWeaponUpgraded"
+        );
+        assert!((dragon_flame_damage_at(true, false, 8.0) - 1.25).abs() < 0.01);
+        assert!((dragon_flame_damage_at(true, true, 0.0) - 12.5).abs() < 0.01);
+
+        assert!((DRAGON_RANGE - 75.0).abs() < 0.01);
+        assert!(DRAGON_RANGE > DRAGON_FIREWALL_RANGE);
+        assert_eq!(DRAGON_DELAY_MS, 40);
+        assert_eq!(DRAGON_DELAY_FRAMES, 2);
+        assert_eq!(DRAGON_DAMAGE_TYPE, "FLAME");
+        assert_eq!(DRAGON_DEATH_TYPE, "BURNED");
+        assert_eq!(DRAGON_FIRE_FX, "WeaponFX_DragonTankFlameWeapon");
+        assert_eq!(DRAGON_DETONATION_FX, "WeaponFX_DragonTankMissileDetonation");
+        assert!(DRAGON_RADIUS_AFFECTS.contains("ALLIES"));
+        assert!(DRAGON_RADIUS_AFFECTS.contains("ENEMIES"));
+        assert_eq!(DRAGON_CLIP_SIZE, 30);
+        assert_eq!(DRAGON_CLIP_RELOAD_MS, 40);
+        assert_eq!(DRAGON_FIRE_AUDIO, "DragonTankWeaponLoop");
+        assert!(dragon_flame_range_ok(75.0, false));
+        assert!(!dragon_flame_range_ok(75.1, false));
+        assert!(!dragon_flame_range_ok(5.0, true));
+        assert!(dragon_flame_range_ok(10.0, true));
+
         assert_eq!(dragon_ms_to_frames(40), 1); // 1.2 rounds to 1; delay_frames residual stays 2
         assert_eq!(dragon_ms_to_frames(80), 2);
         assert_eq!(dragon_ms_to_frames(250), 8);

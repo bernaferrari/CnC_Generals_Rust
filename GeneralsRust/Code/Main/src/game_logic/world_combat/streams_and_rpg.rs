@@ -225,19 +225,6 @@ impl GameLogic {
         self.technical_cannon_shells_spawned > 0
     }
 
-    pub fn honesty_dragon_flame_projectile_ok(&self) -> bool {
-        self.dragon_flame_missiles_spawned > 0
-    }
-
-    pub fn honesty_humvee_tow_missile_projectile_ok(&self) -> bool {
-        self.humvee_tow_missiles_spawned > 0 || self.humvee_tow_scatter_applied > 0
-    }
-
-    /// Residual honesty: Humvee ground TOW ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_humvee_tow_scatter_ok(&self) -> bool {
-        self.humvee_tow_scatter_applied > 0 || self.humvee_tow_scatter_misses > 0
-    }
-
     pub fn humvee_tow_residual_fires(&self) -> u32 {
         self.humvee_tow_residual_fires
     }

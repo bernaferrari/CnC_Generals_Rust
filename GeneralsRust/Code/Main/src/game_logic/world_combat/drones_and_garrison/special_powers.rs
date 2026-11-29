@@ -436,24 +436,9 @@ impl GameLogic {
         }
     }
 
-    /// Host China Frenzy ("Rage") residual registry (activate + honesty).
+    /// Host China Frenzy ("Rage") residual registry (activate + counters).
     pub fn frenzies(&self) -> &crate::game_logic::host_frenzy::HostFrenzyRegistry {
         &self.frenzies
-    }
-
-    /// Residual honesty: Frenzy activated at least once.
-    pub fn honesty_frenzy_activate_ok(&self) -> bool {
-        self.frenzies.honesty_activate_ok()
-    }
-
-    /// Residual honesty: Frenzy applied attack buff at least once.
-    pub fn honesty_frenzy_buff_ok(&self) -> bool {
-        self.frenzies.honesty_buff_ok()
-    }
-
-    /// Combined host path honesty for Frenzy / Rage residual.
-    pub fn honesty_frenzy_ok(&self) -> bool {
-        self.frenzies.honesty_host_path_ok()
     }
 
     /// Host USA Strategy Center battle-plan residual registry (select + honesty).

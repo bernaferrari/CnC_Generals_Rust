@@ -197,29 +197,6 @@ impl HostOverlordAddonRegistry {
         self.helix_unloads = self.helix_unloads.saturating_add(1);
     }
 
-    pub fn honesty_gattling_install_ok(&self) -> bool {
-        self.gattling_installs > 0
-    }
-
-    pub fn honesty_propaganda_install_ok(&self) -> bool {
-        self.propaganda_installs > 0
-    }
-
-    pub fn honesty_gattling_fire_ok(&self) -> bool {
-        (self.gattling_ground_fires > 0 || self.gattling_aa_fires > 0)
-            && self.gattling_units_hit > 0
-    }
-
-    pub fn honesty_helix_transport_ok(&self) -> bool {
-        self.helix_loads > 0 && self.helix_unloads > 0
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_gattling_install_ok()
-            || self.honesty_propaganda_install_ok()
-            || self.honesty_gattling_fire_ok()
-            || self.honesty_helix_transport_ok()
-    }
 }
 
 /// Whether template is a residual China Overlord tank (not portable payloads).
@@ -384,42 +361,6 @@ pub fn overlord_exclusive_addon_after_install(
     }
 }
 
-/// Wave 49 residual honesty: addon table + ConflictsWith + OverlordContain slots.
-pub fn honesty_overlord_addons_residual_ok() -> bool {
-    OVERLORD_ADDON_SLOT_TABLE.len() == 3
-        && OVERLORD_CONTAIN_SLOTS == 1
-        && HELIX_TRANSPORT_SLOTS == 5
-        && OVERLORD_BUNKER_INFANTRY_SLOTS == 5
-        && OVERLORD_PRODUCTION_MAX_QUEUE_ENTRIES == 1
-        && (OVERLORD_CONTAIN_DAMAGE_PERCENT_TO_UNITS - 1.0).abs() < 0.01
-        && OVERLORD_CONTAIN_ALLOW_INSIDE == "PORTABLE_STRUCTURE"
-        && OVERLORD_GATTLING_BUILD_COST == 1200
-        && OVERLORD_PROPAGANDA_BUILD_COST == 500
-        && OVERLORD_BUNKER_BUILD_COST == 400
-        && (OVERLORD_GATTLING_BUILD_TIME_SECS - 20.0).abs() < 0.01
-        && (OVERLORD_PROPAGANDA_BUILD_TIME_SECS - 10.0).abs() < 0.01
-        && (OVERLORD_BUNKER_BUILD_TIME_SECS - 15.0).abs() < 0.01
-        && overlord_addons_conflict(OverlordAddonKind::Gattling, OverlordAddonKind::Propaganda)
-        && overlord_addons_conflict(OverlordAddonKind::Gattling, OverlordAddonKind::Bunker)
-        && overlord_addons_conflict(OverlordAddonKind::Propaganda, OverlordAddonKind::Bunker)
-        && !overlord_addons_conflict(OverlordAddonKind::Gattling, OverlordAddonKind::Gattling)
-        && overlord_addon_slot(OverlordAddonKind::Gattling).ocl_name == OCL_OVERLORD_GATTLING
-        && overlord_addon_slot(OverlordAddonKind::Propaganda).payload_template
-            == OVERLORD_PAYLOAD_PROPAGANDA
-        && overlord_addon_slot(OverlordAddonKind::Bunker).build_cost == 400
-        && overlord_addon_kind_from_upgrade(UPGRADE_OVERLORD_GATTLING)
-            == Some(OverlordAddonKind::Gattling)
-        && overlord_addon_kind_from_upgrade(UPGRADE_HELIX_PROPAGANDA)
-            == Some(OverlordAddonKind::Propaganda)
-        && overlord_addon_kind_from_upgrade(UPGRADE_OVERLORD_BUNKER)
-            == Some(OverlordAddonKind::Bunker)
-        && OVERLORD_SPEAKER_TOWER_BUTTON == "SSOLSpeaker"
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_overlord_addons_residual_pack_ok() -> bool {
-    honesty_overlord_addons_residual_ok()
-}
-
 /// Delay frames residual for continuous-fire level (building gattling base / ROF).
 pub fn overlord_gattling_delay_frames(level: u8) -> u32 {
     let base = OVERLORD_GATTLING_BASE_DELAY_FRAMES as f32;
@@ -576,27 +517,43 @@ mod tests {
     }
 
     #[test]
-    fn registry_honesty() {
+    fn registry_records_install_fire_and_transport_counters() {
         let mut reg = HostOverlordAddonRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.gattling_installs, 0);
+        assert_eq!(reg.propaganda_installs, 0);
+        assert_eq!(reg.gattling_ground_fires, 0);
+        assert_eq!(reg.gattling_aa_fires, 0);
+        assert_eq!(reg.gattling_units_hit, 0);
+        assert_eq!(reg.helix_loads, 0);
+        assert_eq!(reg.helix_unloads, 0);
+
         reg.record_gattling_install();
-        assert!(reg.honesty_gattling_install_ok());
+        assert_eq!(reg.gattling_installs, 1);
         reg.record_gattling_ground_fire(2);
-        assert!(reg.honesty_gattling_fire_ok());
+        assert_eq!(reg.gattling_ground_fires, 1);
+        assert_eq!(reg.gattling_units_hit, 2);
+        reg.record_gattling_aa_fire(1);
+        assert_eq!(reg.gattling_aa_fires, 1);
+        assert_eq!(reg.gattling_units_hit, 3);
         reg.record_propaganda_install();
-        assert!(reg.honesty_propaganda_install_ok());
+        assert_eq!(reg.propaganda_installs, 1);
         reg.record_helix_load();
         reg.record_helix_unload();
-        assert!(reg.honesty_helix_transport_ok());
+        assert_eq!(reg.helix_loads, 1);
+        assert_eq!(reg.helix_unloads, 1);
     }
 
-    /// Wave 49: addon slot table + ConflictsWith exclusivity + OverlordContain slots.
+    /// Addon slot table + ConflictsWith exclusivity + OverlordContain slots.
     #[test]
-    fn overlord_addon_slot_conflicts_residual_honesty() {
-        assert!(honesty_overlord_addons_residual_ok());
+    fn overlord_addon_slot_conflicts_and_constant_matrix() {
+        assert_eq!(OVERLORD_ADDON_SLOT_TABLE.len(), 3);
         assert_eq!(OVERLORD_CONTAIN_SLOTS, 1);
         assert_eq!(HELIX_TRANSPORT_SLOTS, 5);
         assert_eq!(OVERLORD_BUNKER_INFANTRY_SLOTS, 5);
+        assert_eq!(OVERLORD_PRODUCTION_MAX_QUEUE_ENTRIES, 1);
+        assert!((OVERLORD_CONTAIN_DAMAGE_PERCENT_TO_UNITS - 1.0).abs() < 0.01);
+        assert_eq!(OVERLORD_CONTAIN_ALLOW_INSIDE, "PORTABLE_STRUCTURE");
+        assert_eq!(OVERLORD_SPEAKER_TOWER_BUTTON, "SSOLSpeaker");
 
         // Costs residual matrix.
         let g = overlord_addon_slot(OverlordAddonKind::Gattling);
@@ -605,11 +562,48 @@ mod tests {
         assert_eq!(g.build_cost, 1200);
         assert_eq!(p.build_cost, 500);
         assert_eq!(b.build_cost, 400);
+        assert_eq!(OVERLORD_GATTLING_BUILD_COST, 1200);
+        assert_eq!(OVERLORD_PROPAGANDA_BUILD_COST, 500);
+        assert_eq!(OVERLORD_BUNKER_BUILD_COST, 400);
         assert!((g.build_time_secs - 20.0).abs() < 0.01);
         assert!((p.build_time_secs - 10.0).abs() < 0.01);
         assert!((b.build_time_secs - 15.0).abs() < 0.01);
+        assert!((OVERLORD_GATTLING_BUILD_TIME_SECS - 20.0).abs() < 0.01);
+        assert!((OVERLORD_PROPAGANDA_BUILD_TIME_SECS - 10.0).abs() < 0.01);
+        assert!((OVERLORD_BUNKER_BUILD_TIME_SECS - 15.0).abs() < 0.01);
+        assert_eq!(g.ocl_name, OCL_OVERLORD_GATTLING);
+        assert_eq!(p.payload_template, OVERLORD_PAYLOAD_PROPAGANDA);
+        assert_eq!(b.build_cost, 400);
+        assert_eq!(
+            overlord_addon_kind_from_upgrade(UPGRADE_OVERLORD_GATTLING),
+            Some(OverlordAddonKind::Gattling)
+        );
+        assert_eq!(
+            overlord_addon_kind_from_upgrade(UPGRADE_HELIX_PROPAGANDA),
+            Some(OverlordAddonKind::Propaganda)
+        );
+        assert_eq!(
+            overlord_addon_kind_from_upgrade(UPGRADE_OVERLORD_BUNKER),
+            Some(OverlordAddonKind::Bunker)
+        );
 
         // ConflictsWith residual: pairwise exclusive.
+        assert!(overlord_addons_conflict(
+            OverlordAddonKind::Gattling,
+            OverlordAddonKind::Propaganda
+        ));
+        assert!(overlord_addons_conflict(
+            OverlordAddonKind::Gattling,
+            OverlordAddonKind::Bunker
+        ));
+        assert!(overlord_addons_conflict(
+            OverlordAddonKind::Propaganda,
+            OverlordAddonKind::Bunker
+        ));
+        assert!(!overlord_addons_conflict(
+            OverlordAddonKind::Gattling,
+            OverlordAddonKind::Gattling
+        ));
         let cg = overlord_addon_conflicts_with(OverlordAddonKind::Gattling);
         assert!(cg.contains(&OverlordAddonKind::Propaganda));
         assert!(cg.contains(&OverlordAddonKind::Bunker));
@@ -641,13 +635,5 @@ mod tests {
             false,
             false
         ));
-    }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn overlord_addons_residual_pack_honesty_wave71() {
-        assert!(honesty_overlord_addons_residual_pack_ok());
-        assert_eq!(OVERLORD_CONTAIN_SLOTS, 1);
-        assert_eq!(OVERLORD_GATTLING_BUILD_COST, 1200);
-        assert_eq!(HELIX_TRANSPORT_SLOTS, 5);
     }
 }

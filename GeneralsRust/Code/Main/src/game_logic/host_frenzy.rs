@@ -8,9 +8,9 @@
 //!   CAN_ATTACK residual units receive a temporary damage multiplier
 //!   (110% / 120% / 130%) for BonusDuration. Occupants of in-range ally
 //!   garrison/transport containers are walked even when the container is STRUCTURE.
-//! - Honesty counters/flags for residual gates and tests.
+//! - Runtime counters for residual gates and tests.
 //!
-//! Wave 52 residual pack (retail System.ini / GameData.ini / Science.ini):
+//! Retail System.ini / GameData.ini / Science.ini residual constants:
 //! - Frenzy_InvisibleMarker Level1/2/3 OCL template names
 //! - BonusDuration 10000/20000/30000 ms → 300/600/900 frames
 //! - BonusRange / RadiusCursorRadius 200 (all levels)
@@ -20,7 +20,7 @@
 //! - DeletionUpdate Min/MaxLifetime = 1 msec → 1 frame (one pulse)
 //! - ParticleSysBone FrenzyCloud residual name
 //!
-//! Fail-closed honesty:
+//! Residual limits:
 //! - Frenzy_InvisibleMarker spawn + DeletionUpdate 1-frame residual closed
 //! - Not full KindOf multi-mask engine beyond residual Required/Forbidden filters
 //! - Ally filter uses player relationship (Allies), not faction Team equality
@@ -274,58 +274,7 @@ pub fn in_frenzy_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) 
     dx * dx + dz * dz <= radius * radius
 }
 
-/// Wave 52 residual honesty: Frenzy Level1/2/3 damage / duration / radius /
-/// science / marker lifetime / KindOf / FrenzyCloud pack.
-pub fn honesty_frenzy_residual_ok() -> bool {
-    (HOST_FRENZY_RADIUS - 200.0).abs() < 0.01
-        && (FRENZY_LEVEL1_RADIUS - 200.0).abs() < 0.01
-        && (FRENZY_LEVEL2_RADIUS - 200.0).abs() < 0.01
-        && (FRENZY_LEVEL3_RADIUS - 200.0).abs() < 0.01
-        && FRENZY_LEVEL1_DURATION_MS == 10_000
-        && FRENZY_LEVEL2_DURATION_MS == 20_000
-        && FRENZY_LEVEL3_DURATION_MS == 30_000
-        && FRENZY_LEVEL1_DURATION_FRAMES == frenzy_ms_to_frames(FRENZY_LEVEL1_DURATION_MS)
-        && FRENZY_LEVEL2_DURATION_FRAMES == frenzy_ms_to_frames(FRENZY_LEVEL2_DURATION_MS)
-        && FRENZY_LEVEL3_DURATION_FRAMES == frenzy_ms_to_frames(FRENZY_LEVEL3_DURATION_MS)
-        && HostFrenzyLevel::One.duration_frames() == 300
-        && HostFrenzyLevel::Two.duration_frames() == 600
-        && HostFrenzyLevel::Three.duration_frames() == 900
-        && (HostFrenzyLevel::One.damage_multiplier() - 1.10).abs() < 0.001
-        && (HostFrenzyLevel::Two.damage_multiplier() - 1.20).abs() < 0.001
-        && (HostFrenzyLevel::Three.damage_multiplier() - 1.30).abs() < 0.001
-        && (HostFrenzyLevel::One.radius() - 200.0).abs() < 0.01
-        && (HostFrenzyLevel::Two.radius() - 200.0).abs() < 0.01
-        && (HostFrenzyLevel::Three.radius() - 200.0).abs() < 0.01
-        && HostFrenzyLevel::One.science_name() == SCIENCE_FRENZY1
-        && HostFrenzyLevel::Two.science_name() == SCIENCE_FRENZY2
-        && HostFrenzyLevel::Three.science_name() == SCIENCE_FRENZY3
-        && HostFrenzyLevel::One.marker_template() == FRENZY_MARKER_LEVEL1
-        && HostFrenzyLevel::Two.marker_template() == FRENZY_MARKER_LEVEL2
-        && HostFrenzyLevel::Three.marker_template() == FRENZY_MARKER_LEVEL3
-        && HostFrenzyLevel::One.condition_name() == FRENZY_CONDITION_ONE
-        && HostFrenzyLevel::Two.condition_name() == FRENZY_CONDITION_TWO
-        && HostFrenzyLevel::Three.condition_name() == FRENZY_CONDITION_THREE
-        && HostFrenzyLevel::One.weapon_bonus_discriminant() == WEAPON_BONUS_FRENZY_ONE
-        && HostFrenzyLevel::Two.weapon_bonus_discriminant() == WEAPON_BONUS_FRENZY_TWO
-        && HostFrenzyLevel::Three.weapon_bonus_discriminant() == WEAPON_BONUS_FRENZY_THREE
-        && FRENZY_REQUIRED_AFFECT_KINDOF == "CAN_ATTACK"
-        && FRENZY_FORBIDDEN_AFFECT_KINDOF == "STRUCTURE"
-        && FRENZY_CLOUD_PARTICLE == "FrenzyCloud"
-        && FRENZY_MARKER_DELETION_LIFETIME_MS == 1
-        && FRENZY_MARKER_DELETION_LIFETIME_FRAMES
-            == frenzy_ms_to_frames(FRENZY_MARKER_DELETION_LIFETIME_MS)
-        && FRENZY_BONUS_DELAY_MS == 100_000
-        && FRENZY_RELOAD_TIME_MS == 240_000
-        && FRENZY_RELOAD_TIME_FRAMES == frenzy_ms_to_frames(FRENZY_RELOAD_TIME_MS)
-        && SUPERWEAPON_FRENZY == "SuperweaponFrenzy"
-        && !FRENZY_ACTIVATE_AUDIO.is_empty()
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_frenzy_residual_pack_ok() -> bool {
-    honesty_frenzy_residual_ok()
-}
-
-/// One active residual Frenzy activation bookkeeping entry (honesty / debug).
+/// One active residual Frenzy activation bookkeeping entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostFrenzy {
     pub id: u32,
@@ -346,7 +295,7 @@ pub struct HostFrenzyRegistry {
     next_id: u32,
     /// Recent activations (bookkeeping; buff timers live on objects).
     activations: Vec<HostFrenzy>,
-    /// Total activations (honesty).
+    /// Total activations.
     pub activation_count: u32,
     /// Total FRENZY weapon-bonus grants applied.
     pub buff_count: u32,
@@ -388,10 +337,6 @@ impl HostFrenzyRegistry {
         due
     }
 
-    pub fn honesty_marker_ok(&self) -> bool {
-        self.markers_spawned > 0
-    }
-
     pub fn activation_count(&self) -> u32 {
         self.activation_count
     }
@@ -422,20 +367,6 @@ impl HostFrenzyRegistry {
         }
     }
 
-    /// Residual honesty: at least one Frenzy activated.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
-
-    /// Residual honesty: at least one unit received FRENZY attack buff.
-    pub fn honesty_buff_ok(&self) -> bool {
-        self.buff_count > 0
-    }
-
-    /// Combined host path: activated and applied at least one buff.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_buff_ok()
-    }
 }
 
 #[cfg(test)]
@@ -455,9 +386,8 @@ mod tests {
     }
 
     #[test]
-    fn frenzy_residual_pack_honesty() {
-        assert!(honesty_frenzy_residual_ok());
-        // Damage mult residual honesty 110/120/130%.
+    fn frenzy_constant_matrix() {
+        // Damage multiplier residuals are 110/120/130%.
         assert_eq!(FRENZY_LEVEL1_DAMAGE_MULT, 1.10);
         assert_eq!(FRENZY_LEVEL2_DAMAGE_MULT, 1.20);
         assert_eq!(FRENZY_LEVEL3_DAMAGE_MULT, 1.30);
@@ -506,6 +436,16 @@ mod tests {
         assert_eq!(WEAPON_BONUS_FRENZY_ONE, 24);
         assert_eq!(WEAPON_BONUS_FRENZY_TWO, 25);
         assert_eq!(WEAPON_BONUS_FRENZY_THREE, 26);
+        assert_eq!(HostFrenzyLevel::One.condition_name(), "FRENZY_ONE");
+        assert_eq!(HostFrenzyLevel::Two.condition_name(), "FRENZY_TWO");
+        assert_eq!(HostFrenzyLevel::Three.condition_name(), "FRENZY_THREE");
+        assert_eq!(HostFrenzyLevel::One.weapon_bonus_discriminant(), 24);
+        assert_eq!(HostFrenzyLevel::Two.weapon_bonus_discriminant(), 25);
+        assert_eq!(HostFrenzyLevel::Three.weapon_bonus_discriminant(), 26);
+        assert_eq!(FRENZY_BONUS_DELAY_MS, 100_000);
+        assert_eq!(FRENZY_RELOAD_TIME_MS, 240_000);
+        assert_eq!(FRENZY_RELOAD_TIME_FRAMES, 7_200);
+        assert_eq!(SUPERWEAPON_FRENZY, "SuperweaponFrenzy");
     }
 
     #[test]
@@ -532,9 +472,10 @@ mod tests {
     }
 
     #[test]
-    fn honesty_registry_records_buffs() {
+    fn registry_records_activation_and_buff_counters() {
         let mut reg = HostFrenzyRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 0);
+        assert_eq!(reg.buff_count(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostFrenzy {
             id,
@@ -547,18 +488,7 @@ mod tests {
             caster_id: None,
             buffs: 2,
         });
-        assert!(reg.honesty_activate_ok());
-        assert!(reg.honesty_buff_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.activation_count(), 1);
         assert_eq!(reg.buff_count(), 2);
-    }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn frenzy_residual_pack_honesty_wave71() {
-        assert!(honesty_frenzy_residual_pack_ok());
-        assert_eq!(FRENZY_LEVEL1_DURATION_FRAMES, 300);
-        assert_eq!(FRENZY_LEVEL3_DURATION_FRAMES, 900);
-        assert!((FRENZY_LEVEL2_DAMAGE_MULT - 1.20).abs() < 0.001);
     }
 }
