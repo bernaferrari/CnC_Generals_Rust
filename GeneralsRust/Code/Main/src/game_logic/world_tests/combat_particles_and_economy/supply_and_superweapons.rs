@@ -3335,7 +3335,7 @@ fn angry_mob_projectile_flies_and_impacts() {
             AngryMobProjectileKind::Molotov,
         )
         .expect("spawn molotov");
-    assert!(logic.honesty_angry_mob_projectile_ok());
+    assert!(logic.angry_mob_projectiles_spawned >= 1);
     assert_eq!(
         logic.host_object(mid).map(|o| o.template_name.as_str()),
         Some(ANGRY_MOB_MOLOTOV_PROJECTILE)
@@ -3518,12 +3518,13 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         "same-team ally must not take residual Angry Mob damage"
     );
     assert!(
-        game_logic.honesty_angry_mob_damage_ok(),
-        "Angry Mob damage honesty after first tick"
+        game_logic.angry_mobs().damage_applications >= 1
+            && game_logic.angry_mobs().total_damage_applied > 0.0,
+        "Angry Mob damage counters after first tick"
     );
     assert!(
-        game_logic.honesty_angry_mob_ok(),
-        "Angry Mob host path honesty"
+        game_logic.angry_mobs().fire_ticks >= 1,
+        "Angry Mob fire tick counter"
     );
 
     // Second tick only after residual interval (damage over frames).

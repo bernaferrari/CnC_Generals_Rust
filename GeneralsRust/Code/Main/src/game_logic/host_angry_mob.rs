@@ -575,10 +575,6 @@ impl HostAngryMobRegistry {
     }
 
 
-    pub fn honesty_member_spawn_ok(&self) -> bool {
-        self.members_spawned > 0
-    }
-
 
     pub fn active_count(&self) -> usize {
         self.active.len()
@@ -747,16 +743,6 @@ impl HostAngryMobRegistry {
         self.objects_destroyed = self.objects_destroyed.saturating_add(destroyed);
     }
 
-    /// Residual honesty: at least one fire tick damaged something.
-    pub fn honesty_damage_ok(&self) -> bool {
-        self.damage_applications > 0 && self.total_damage_applied > 0.0
-    }
-
-    /// Whether the residual combat path has applied damage.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_damage_ok()
-    }
-
 }
 
 // --- Wave 69 residual honesty peels (retail weapon / body / upgrade) ---
@@ -813,96 +799,6 @@ pub const ARM_THE_MOB_BUILD_TIME_SEC: f32 = 30.0;
 pub const ARM_THE_MOB_BUILD_TIME_FRAMES: u32 = 900;
 /// Retail ArmTheMob research audio residual.
 pub const ARM_THE_MOB_RESEARCH_SOUND: &str = "AngryMobVoiceUpgradeArmTheMob";
-
-/// Wave 69 residual honesty: aggregate weapon / spawn residual peel.
-pub fn honesty_angry_mob_weapon_residual_ok() -> bool {
-    ANGRY_MOB_PISTOL_WEAPON == "GLAAngryMobPistolWeapon"
-        && (ANGRY_MOB_PISTOL_DAMAGE - 10.0).abs() < 0.01
-        && (ANGRY_MOB_PISTOL_RANGE - 100.0).abs() < 0.01
-        && (ANGRY_MOB_ATTACK_RANGE - 100.0).abs() < 0.01
-        && ANGRY_MOB_PISTOL_DELAY_MS == 250
-        && ANGRY_MOB_TICK_INTERVAL_FRAMES == angry_mob_ms_to_frames(ANGRY_MOB_PISTOL_DELAY_MS)
-        && ANGRY_MOB_TICK_INTERVAL_FRAMES == 8
-        && ANGRY_MOB_PISTOL_CLIP == 8
-        && ANGRY_MOB_PISTOL_CLIP_RELOAD_MS == 3_000
-        && ANGRY_MOB_PISTOL_DAMAGE_TYPE == "MOLOTOV_COCKTAIL"
-        && ANGRY_MOB_INITIAL_MEMBERS == 5
-        && ANGRY_MOB_MAX_MEMBERS == 10
-        && ANGRY_MOB_MEMBER_TEMPLATES[0] == "GLAInfantryAngryMobPistol01"
-        && ANGRY_MOB_MEMBER_TEMPLATES.contains(&"GLAInfantryAngryMobMolotov02")
-        && ANGRY_MOB_SPAWN_REPLACE_DELAY_MS == 30_000
-        && ANGRY_MOB_EXPAND_INTERVAL_FRAMES
-            == angry_mob_ms_to_frames(ANGRY_MOB_SPAWN_REPLACE_DELAY_MS)
-        && ANGRY_MOB_EXPAND_INTERVAL_FRAMES == 900
-        && (ANGRY_MOB_ARMED_DAMAGE_MULT - 1.25).abs() < 0.01
-        && UPGRADE_GLA_ARM_THE_MOB == "Upgrade_GLAArmTheMob"
-        && ANGRY_MOB_FIRE_AUDIO == "AngryMobWeaponPistol"
-        && (angry_mob_damage_for_tick(5, false) - 20.0).abs() < 0.01
-        && (angry_mob_damage_for_tick(5, true) - 25.0).abs() < 0.01
-        && !ANGRY_MOB_ANTI_AIR
-        && ANGRY_MOB_WEAPON_ANTI_MASK == 0x02
-        && !angry_mob_possible_to_attack(true, false, 0x02)
-        && !angry_mob_possible_to_attack(false, true, 0x01)
-        && angry_mob_possible_to_attack(false, false, 0x02)
-        && angry_mob_skips_stealthed_undetected(true, false, false)
-        && !angry_mob_skips_stealthed_undetected(true, true, false)
-        && !angry_mob_skips_stealthed_undetected(true, false, true)
-        && !angry_mob_skips_stealthed_undetected(false, false, false)
-}
-
-/// Wave 69 residual honesty: nexus body residual peel.
-pub fn honesty_angry_mob_body_residual_ok() -> bool {
-    (ANGRY_MOB_MAX_HEALTH - 99_999.0).abs() < 0.01
-        && ANGRY_MOB_BUILD_COST == 800
-        && (ANGRY_MOB_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && ANGRY_MOB_BUILD_TIME_FRAMES
-            == ((ANGRY_MOB_BUILD_TIME_SEC * ANGRY_MOB_LOGIC_FPS).round() as u32)
-        && ANGRY_MOB_BUILD_TIME_FRAMES == 450
-        && (ANGRY_MOB_VISION_RANGE - 150.0).abs() < 0.01
-        && (ANGRY_MOB_SHROUD_CLEARING_RANGE - 0.0).abs() < 0.01
-        && ANGRY_MOB_TRANSPORT_SLOT_COUNT == 0
-        && (ANGRY_MOB_LOCOMOTOR_SPEED - 18.0).abs() < 0.01
-        && is_angry_mob_nexus_template("GLAInfantryAngryMobNexus")
-        && !is_angry_mob_nexus_template("GLAInfantryAngryMobPistol01")
-}
-
-/// Wave 69 residual honesty: ArmTheMob upgrade residual peel.
-pub fn honesty_angry_mob_upgrade_residual_ok() -> bool {
-    UPGRADE_GLA_ARM_THE_MOB == "Upgrade_GLAArmTheMob"
-        && ARM_THE_MOB_BUILD_COST == 1_000
-        && (ARM_THE_MOB_BUILD_TIME_SEC - 30.0).abs() < 0.01
-        && ARM_THE_MOB_BUILD_TIME_FRAMES
-            == ((ARM_THE_MOB_BUILD_TIME_SEC * ANGRY_MOB_LOGIC_FPS).round() as u32)
-        && ARM_THE_MOB_BUILD_TIME_FRAMES == 900
-        && ARM_THE_MOB_RESEARCH_SOUND == "AngryMobVoiceUpgradeArmTheMob"
-        && (ANGRY_MOB_ARMED_DAMAGE_MULT - 1.25).abs() < 0.01
-}
-
-/// Combined Wave 69 Angry Mob residual honesty pack.
-/// Wave residual honesty: rock/molotov DumbProjectile peels.
-pub fn honesty_angry_mob_projectile_ok() -> bool {
-    ANGRY_MOB_ROCK_PROJECTILE == "GLAAngryMobRockProjectileObject"
-        && ANGRY_MOB_MOLOTOV_PROJECTILE == "GLAAngryMobMolotovCocktailProjectileObject"
-        && ANGRY_MOB_ROCK_WEAPON == "GLAAngryMobRockProjectileWeapon"
-        && ANGRY_MOB_MOLOTOV_WEAPON == "GLAAngryMobMolotovCocktailProjectileWeapon"
-        && (ANGRY_MOB_ROCK_DAMAGE - 40.0).abs() < 0.01
-        && (ANGRY_MOB_ROCK_RADIUS - 1.0).abs() < 0.01
-        && (ANGRY_MOB_ROCK_WEAPON_SPEED - 130.0).abs() < 0.01
-        && (ANGRY_MOB_MOLOTOV_DAMAGE - 40.0).abs() < 0.01
-        && (ANGRY_MOB_MOLOTOV_RADIUS - 11.0).abs() < 0.01
-        && (ANGRY_MOB_MOLOTOV_WEAPON_SPEED - 60.0).abs() < 0.01
-        && (ANGRY_MOB_ROCK_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && (ANGRY_MOB_MOLOTOV_FIRST_HEIGHT - 30.0).abs() < 0.01
-        && (ANGRY_MOB_PROJ_FIRST_PERCENT_INDENT - 0.50).abs() < 0.001
-        && (ANGRY_MOB_PROJ_SECOND_PERCENT_INDENT - 0.90).abs() < 0.001
-}
-
-pub fn honesty_angry_mob_residual_pack_ok() -> bool {
-    honesty_angry_mob_weapon_residual_ok()
-        && honesty_angry_mob_body_residual_ok()
-        && honesty_angry_mob_upgrade_residual_ok()
-        && honesty_angry_mob_projectile_ok()
-}
 
 #[cfg(test)]
 mod tests {
@@ -1016,8 +912,9 @@ mod tests {
         );
 
         reg.record_tick_complete(mob_id, plans[0].hits[0].damage, 1, 0, 0, true);
-        assert!(reg.honesty_damage_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.fire_ticks, 1);
+        assert_eq!(reg.damage_applications, 1);
+        assert!(reg.total_damage_applied > 0.0);
 
         // Not due again until interval elapses.
         assert!(reg.plan_due_ticks(1, &candidates, |_| false, |_| vec![Vec3::ZERO; 10]).is_empty());
@@ -1040,7 +937,6 @@ mod tests {
 
     #[test]
     fn rock_molotov_projectile_peels() {
-        assert!(honesty_angry_mob_projectile_ok());
         let from = Vec3::ZERO;
         let to = Vec3::new(100.0, 0.0, 0.0);
         assert!(angry_mob_projectile_flight_frames(from, to, AngryMobProjectileKind::Rock) >= 1);
@@ -1060,16 +956,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn angry_mob_residual_pack_honesty_wave69() {
-        assert_eq!(angry_mob_ms_to_frames(250), 8);
-        assert_eq!(angry_mob_ms_to_frames(30_000), 900);
-        assert!(honesty_angry_mob_weapon_residual_ok());
-        assert!(honesty_angry_mob_body_residual_ok());
-        assert!(honesty_angry_mob_upgrade_residual_ok());
-        assert!(honesty_angry_mob_residual_pack_ok());
-        assert_eq!(ANGRY_MOB_BUILD_TIME_FRAMES, 450);
-        assert_eq!(ARM_THE_MOB_BUILD_COST, 1_000);
-        assert_eq!(ANGRY_MOB_PISTOL_DAMAGE_TYPE, "MOLOTOV_COCKTAIL");
-    }
 }

@@ -853,7 +853,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     logic.set_current_frame(1);
     tick_nexus_spawn_modules(&mut logic, nid);
     logic.update_angry_mobs();
-    assert!(logic.honesty_angry_mob_member_spawn_ok());
+    assert!(logic.angry_mobs().members_spawned >= 1);
     // C++ SpawnBehavior.cpp:221-243 replacement-times drain: the first
     // ANGRY_MOB_INITIAL_MEMBERS slots are due at sync, the rest stream in on
     // exit-delay dues. Advance through the replacement window to SpawnNumber.

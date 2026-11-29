@@ -1111,17 +1111,6 @@ impl GameLogic {
         &self.angry_mobs
     }
 
-    /// Residual honesty: Angry Mob applied damage to nearby enemies.
-    pub fn honesty_angry_mob_damage_ok(&self) -> bool {
-        self.angry_mobs.honesty_damage_ok()
-    }
-
-
-    /// Combined host path honesty for Angry Mob residual.
-    pub fn honesty_angry_mob_ok(&self) -> bool {
-        self.angry_mobs.honesty_host_path_ok()
-    }
-
     /// Bind an authored mob slave after canonical SpawnBehavior roster admission.
     pub(crate) fn on_canonical_spawn_child_created(
         &mut self,
@@ -1327,10 +1316,6 @@ impl GameLogic {
             }
             self.mark_object_for_destruction_with_effects(mid, None, effects);
         }
-    }
-
-    pub fn honesty_angry_mob_member_spawn_ok(&self) -> bool {
-        self.angry_mobs.honesty_member_spawn_ok()
     }
 
     /// C++ `PartitionFilterLiveMapEnemies` / `findClosestEnemy`: ENEMIES only
