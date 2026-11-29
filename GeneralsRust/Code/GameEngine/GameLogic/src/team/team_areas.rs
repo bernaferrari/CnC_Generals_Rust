@@ -3,6 +3,35 @@
 // Split from `team.rs` for module-size parity.
 // Observable behavior is unchanged.
 
+/// Legacy registry-backed member-facts port. Object storage and trigger edge
+/// slots remain host-owned; the sim evaluator owns C++ filtering/aggregation.
+struct LegacyTeamAreaHost;
+
+impl generals_sim::team_area::TeamAreaHost for LegacyTeamAreaHost {
+    fn member_facts(
+        &mut self,
+        object_id: ObjectID,
+        trigger: &PolygonTrigger,
+        _current_frame: u32,
+    ) -> Option<generals_sim::team_area::TeamAreaMemberFacts> {
+        OBJECT_REGISTRY.with_object(object_id, |object| {
+            generals_sim::team_area::TeamAreaMemberFacts {
+                locomotor_surfaces: Team::object_locomotor_surfaces(
+                    object.get_ai_update_interface(),
+                ),
+                effectively_dead: object.is_effectively_dead(),
+                destroyed: object.is_destroyed(),
+                inert: object.is_kind_of(KindOf::Inert),
+                projectile: object.is_kind_of(KindOf::Projectile),
+                mine: object.is_kind_of(KindOf::Mine),
+                inside: object.is_inside_trigger(trigger),
+                entered: Team::object_did_enter(object_id, trigger),
+                exited: Team::object_did_exit(object_id, trigger),
+            }
+        })
+    }
+}
+
 impl Team {
     /// Move team to destination
     pub fn move_team_to(&mut self, _destination: Coord3D) {
@@ -84,26 +113,55 @@ impl Team {
         OBJECT_REGISTRY.with_object(object_id, |object_guard| *object_guard.get_position())
     }
 
-    fn locomotor_surface_matches(
+    fn object_locomotor_surfaces(
         ai: Option<Arc<Mutex<dyn crate::modules::AIUpdateInterface>>>,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> bool {
-        let considered = crate::scripting::ScriptSurfacesAllowed::from_bits_truncate(which_to_consider)
-            .locomotor_mask();
-
+    ) -> u32 {
         if let Some(ai_arc) = ai {
             if let Ok(ai_guard) = ai_arc.lock() {
-                let mut matched = None;
+                let mut surfaces = None;
                 ai_guard.with_cur_locomotor(&mut |loco| {
-                    matched = Some((loco.get_legal_surfaces() & considered) != 0);
+                    surfaces = Some(loco.get_legal_surfaces());
                 });
-                if let Some(matched) = matched {
-                    return matched;
+                if let Some(surfaces) = surfaces {
+                    return surfaces;
                 }
             }
         }
 
-        (SURFACE_GROUND & considered) != 0
+        SURFACE_GROUND
+    }
+
+    fn evaluate_legacy_membership(
+        &self,
+        trigger: &PolygonTrigger,
+        which_to_consider: LocomotorSurfaceTypeMask,
+    ) -> generals_sim::scripting::world::ScriptTeamAreaMembership {
+        let mut host = LegacyTeamAreaHost;
+        generals_sim::team_area::evaluate_team_area_membership(
+            &self.members,
+            which_to_consider,
+            trigger,
+            0,
+            &mut host,
+        )
+    }
+
+    fn evaluate_legacy_transition(
+        &self,
+        transition: generals_sim::scripting::world::ScriptTeamAreaTransition,
+        trigger: &PolygonTrigger,
+        which_to_consider: LocomotorSurfaceTypeMask,
+    ) -> Bool {
+        let mut host = LegacyTeamAreaHost;
+        generals_sim::team_area::evaluate_team_area_transition(
+            transition,
+            self.script_state.entered_or_exited,
+            &self.members,
+            which_to_consider,
+            trigger,
+            0,
+            &mut host,
+        )
     }
 
     fn object_in_trigger(object: &crate::object::Object, trigger: &PolygonTrigger) -> bool {
@@ -161,44 +219,11 @@ impl Team {
             return false;
         }
 
-        if !self.script_state.entered_or_exited {
-            return false;
-        }
-
-        let mut entered = false;
-        let mut outside = false;
-
-        for &object_id in &self.members {
-            let Some((did_enter, is_outside)) = OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if !Self::locomotor_surface_matches(
-                        object_guard.get_ai_update_interface(),
-                        which_to_consider,
-                    ) {
-                        return None;
-                    }
-                    if object_guard.is_effectively_dead() || object_guard.is_kind_of(KindOf::Inert)
-                    {
-                        return None;
-                    }
-
-                    let did_enter = Self::object_did_enter(object_id, trigger);
-                    let is_outside = !did_enter && !Self::object_in_trigger(object_guard, trigger);
-                    Some((did_enter, is_outside))
-                })
-                .flatten()
-            else {
-                continue;
-            };
-
-            if did_enter {
-                entered = true;
-            } else if is_outside {
-                outside = true;
-            }
-        }
-
-        entered && !outside
+        self.evaluate_legacy_transition(
+            generals_sim::scripting::world::ScriptTeamAreaTransition::AllEntered,
+            trigger,
+            which_to_consider,
+        )
     }
 
     pub fn did_partial_enter(
@@ -212,32 +237,11 @@ impl Team {
             return false;
         }
 
-        if !self.script_state.entered_or_exited {
-            return false;
-        }
-
-        for &object_id in &self.members {
-            if OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if !Self::locomotor_surface_matches(
-                        object_guard.get_ai_update_interface(),
-                        which_to_consider,
-                    ) {
-                        return false;
-                    }
-                    if object_guard.is_effectively_dead() || object_guard.is_kind_of(KindOf::Inert)
-                    {
-                        return false;
-                    }
-                    Self::object_did_enter(object_id, trigger)
-                })
-                .unwrap_or(false)
-            {
-                return true;
-            }
-        }
-
-        false
+        self.evaluate_legacy_transition(
+            generals_sim::scripting::world::ScriptTeamAreaTransition::PartiallyEntered,
+            trigger,
+            which_to_consider,
+        )
     }
 
     pub fn did_partial_exit(
@@ -251,32 +255,11 @@ impl Team {
             return false;
         }
 
-        if !self.script_state.entered_or_exited {
-            return false;
-        }
-
-        for &object_id in &self.members {
-            if OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if !Self::locomotor_surface_matches(
-                        object_guard.get_ai_update_interface(),
-                        which_to_consider,
-                    ) {
-                        return false;
-                    }
-                    if object_guard.is_effectively_dead() || object_guard.is_kind_of(KindOf::Inert)
-                    {
-                        return false;
-                    }
-                    Self::object_did_exit(object_id, trigger)
-                })
-                .unwrap_or(false)
-            {
-                return true;
-            }
-        }
-
-        false
+        self.evaluate_legacy_transition(
+            generals_sim::scripting::world::ScriptTeamAreaTransition::PartiallyExited,
+            trigger,
+            which_to_consider,
+        )
     }
 
     pub fn did_all_exit(
@@ -290,46 +273,11 @@ impl Team {
             return false;
         }
 
-        if !self.script_state.entered_or_exited {
-            return false;
-        }
-
-        let mut exited = false;
-        let mut inside = false;
-        let mut any_considered = false;
-
-        for &object_id in &self.members {
-            let Some((did_exit, is_inside)) = OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if !Self::locomotor_surface_matches(
-                        object_guard.get_ai_update_interface(),
-                        which_to_consider,
-                    ) {
-                        return None;
-                    }
-                    if object_guard.is_effectively_dead() || object_guard.is_kind_of(KindOf::Inert)
-                    {
-                        return None;
-                    }
-
-                    let did_exit = Self::object_did_exit(object_id, trigger);
-                    let is_inside = !did_exit && Self::object_in_trigger(object_guard, trigger);
-                    Some((did_exit, is_inside))
-                })
-                .flatten()
-            else {
-                continue;
-            };
-
-            any_considered = true;
-            if did_exit {
-                exited = true;
-            } else if is_inside {
-                inside = true;
-            }
-        }
-
-        any_considered && exited && !inside
+        self.evaluate_legacy_transition(
+            generals_sim::scripting::world::ScriptTeamAreaTransition::AllExited,
+            trigger,
+            which_to_consider,
+        )
     }
 
     pub fn all_inside(
@@ -343,41 +291,9 @@ impl Team {
             return false;
         }
 
-        if !self.has_any_objects() {
-            return false;
-        }
-
-        let mut any_considered = false;
-        let mut any_outside = false;
-
-        for &object_id in &self.members {
-            let Some(is_outside) = OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if !Self::locomotor_surface_matches(
-                        object_guard.get_ai_update_interface(),
-                        which_to_consider,
-                    ) {
-                        return None;
-                    }
-                    if object_guard.is_effectively_dead() || object_guard.is_kind_of(KindOf::Inert)
-                    {
-                        return None;
-                    }
-                    Some(!Self::object_in_trigger(object_guard, trigger))
-                })
-                .flatten()
-            else {
-                continue;
-            };
-
-            any_considered = true;
-            if is_outside {
-                any_outside = true;
-                break;
-            }
-        }
-
-        any_considered && !any_outside
+        generals_sim::team_area::team_area_all_inside(
+            self.evaluate_legacy_membership(trigger, which_to_consider),
+        )
     }
 
     pub fn none_inside(
@@ -391,36 +307,9 @@ impl Team {
             return false;
         }
 
-        let mut any_considered = false;
-        let mut any_inside = false;
-
-        for &object_id in &self.members {
-            let Some(is_inside) = OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if !Self::locomotor_surface_matches(
-                        object_guard.get_ai_update_interface(),
-                        which_to_consider,
-                    ) {
-                        return None;
-                    }
-                    if object_guard.is_effectively_dead() || object_guard.is_kind_of(KindOf::Inert)
-                    {
-                        return None;
-                    }
-                    Some(Self::object_in_trigger(object_guard, trigger))
-                })
-                .flatten()
-            else {
-                continue;
-            };
-
-            any_considered = true;
-            if is_inside {
-                any_inside = true;
-            }
-        }
-
-        any_considered && !any_inside
+        generals_sim::team_area::team_area_none_inside(
+            self.evaluate_legacy_membership(trigger, which_to_consider),
+        )
     }
 
     pub fn some_inside_some_outside(
@@ -434,38 +323,9 @@ impl Team {
             return false;
         }
 
-        let mut any_considered = false;
-        let mut any_inside = false;
-        let mut any_outside = false;
-
-        for &object_id in &self.members {
-            let Some(is_inside) = OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if !Self::locomotor_surface_matches(
-                        object_guard.get_ai_update_interface(),
-                        which_to_consider,
-                    ) {
-                        return None;
-                    }
-                    if object_guard.is_effectively_dead() || object_guard.is_kind_of(KindOf::Inert)
-                    {
-                        return None;
-                    }
-                    Some(Self::object_in_trigger(object_guard, trigger))
-                })
-                .flatten()
-            else {
-                continue;
-            };
-
-            any_considered = true;
-            if is_inside {
-                any_inside = true;
-            } else {
-                any_outside = true;
-            }
-        }
-
-        any_considered && any_inside && any_outside
+        generals_sim::team_area::team_area_some_inside_some_outside(
+            self.evaluate_legacy_membership(trigger, which_to_consider),
+        )
     }
+
 }

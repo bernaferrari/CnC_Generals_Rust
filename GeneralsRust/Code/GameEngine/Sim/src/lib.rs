@@ -45,6 +45,7 @@ pub mod stealth_validation;
 pub mod step;
 pub mod target_acquisition;
 pub mod team;
+pub mod team_area;
 pub mod team_catalog;
 pub mod team_instance;
 pub mod terrain;

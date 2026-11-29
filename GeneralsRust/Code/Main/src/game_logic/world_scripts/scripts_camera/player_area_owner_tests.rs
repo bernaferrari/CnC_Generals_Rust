@@ -245,6 +245,26 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     owner.host_object_mut(id).unwrap().locomotor_surfaces = gamelogic::locomotor::SURFACE_AIR;
     assert!(owner.owned_script_condition_for_test(air_only));
     owner.host_object_mut(id).unwrap().locomotor_surfaces = authored_surfaces;
+    owner.host_object_mut(id).unwrap().status.effectively_dead = true;
+    assert!(
+        !owner.owned_script_condition_for_test(condition(
+            ConditionType::TeamInsideAreaPartially,
+            "AreaTeam"
+        )),
+        "C++ Team area walks skip effectively-dead members"
+    );
+    assert!(
+        !owner.owned_script_condition_for_test(condition(
+            ConditionType::TeamInsideAreaEntirely,
+            "AreaTeam"
+        )),
+        "a dead-only roster also fails C++ Team::hasAnyObjects"
+    );
+    assert!(owner.owned_script_condition_for_test(condition(
+        ConditionType::TeamOutsideAreaEntirely,
+        "AreaTeam"
+    )));
+    owner.host_object_mut(id).unwrap().status.effectively_dead = false;
     assert!(
         !peer.owned_script_condition_for_test(condition(
             ConditionType::TeamInsideAreaPartially,

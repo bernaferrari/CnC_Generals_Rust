@@ -154,6 +154,9 @@ pub struct ScriptTeamAreaMembership {
     pub any_considered: bool,
     pub any_inside: bool,
     pub any_outside: bool,
+    /// C++ `Team::hasAnyObjects` precondition for `allInside`; deliberately
+    /// independent of the surface-filtered area census.
+    pub has_any_objects: bool,
 }
 
 /// A named bridge's terrain edges after the interpreter checks the aggregate edge.

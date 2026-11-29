@@ -3,13 +3,16 @@ use super::*;
 use game_engine::common::random_value::SessionRandom;
 use game_engine::common::rts::science::ScienceType;
 use game_engine::common::game_common::Relationship;
-use gamelogic::scripting::ScriptSurfacesAllowed;
 use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::scripting::context::ScriptContext;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::interpreter::ScriptInterpreter;
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
 use generals_sim::scripting::receiving_program::ReceivingScriptProgram;
+use generals_sim::team_area::{
+    TeamAreaHost, TeamAreaMemberFacts, evaluate_team_area_membership,
+    evaluate_team_area_transition,
+};
 use generals_sim::scripting::world::{
     ScriptAiPlayerRequest, ScriptAttacker, ScriptBridgeStatus, ScriptCameraRequest,
     ScriptCommandButton, ScriptConditionTeam, ScriptDamageSource, ScriptDisplayRequest, ScriptNamedCommand,
@@ -35,6 +38,51 @@ mod force_selection;
 mod presentation_driver;
 #[path = "mission_driver.rs"]
 mod mission_driver;
+
+fn host_script_object_status(object: &crate::game_logic::object::Object) -> ScriptObjectStatus {
+    ScriptObjectStatus {
+        has_ai: object.has_ai_update_interface(),
+        idle: matches!(object.ai_state(), AIState::Idle)
+            && !object.status.moving
+            && !object.status.attacking,
+        effectively_dead: object.status.effectively_dead
+            || object.status.destroyed
+            || !object.is_alive(),
+    }
+}
+
+/// Team-area facts port bound to the receiving Main world and its trigger-edge owner.
+struct OwnedTeamAreaHost<'a> {
+    world: &'a GameLogic,
+    trigger_world: &'a generals_sim::scripting::context::ScriptTriggerWorld,
+}
+
+impl TeamAreaHost for OwnedTeamAreaHost<'_> {
+    fn member_facts(
+        &mut self,
+        object_id: u32,
+        trigger: &game_engine::polygon_trigger::PolygonTrigger,
+        current_frame: u32,
+    ) -> Option<TeamAreaMemberFacts> {
+        let object = self.world.host_object(ObjectId(object_id))?;
+        let status = host_script_object_status(object);
+        Some(TeamAreaMemberFacts {
+            locomotor_surfaces: if object.has_ai_update_interface() {
+                object.locomotor_surfaces
+            } else {
+                generals_sim::pathfinding::SURFACE_GROUND
+            },
+            effectively_dead: status.effectively_dead,
+            destroyed: object.status.destroyed,
+            inert: object.is_kind_of(KindOf::Inert),
+            projectile: object.is_kind_of(KindOf::Projectile),
+            mine: object.is_kind_of(KindOf::Mine),
+            inside: self.trigger_world.is_inside(object_id, trigger),
+            entered: self.trigger_world.did_enter(object_id, trigger, current_frame),
+            exited: self.trigger_world.did_exit(object_id, trigger, current_frame),
+        })
+    }
+}
 
 pub(super) struct HostScriptExecutionDriver<'a> {
     world: &'a mut GameLogic,
@@ -183,15 +231,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
     }
 
     fn status(object: &crate::game_logic::object::Object) -> ScriptObjectStatus {
-        ScriptObjectStatus {
-            has_ai: object.has_ai_update_interface(),
-            idle: matches!(object.ai_state(), AIState::Idle)
-                && !object.status.moving
-                && !object.status.attacking,
-            effectively_dead: object.status.effectively_dead
-                || object.status.destroyed
-                || !object.is_alive(),
-        }
+        host_script_object_status(object)
     }
 
     fn owned_team(&self, id: u32) -> Option<Arc<RwLock<gamelogic::team::Team>>> {
@@ -1340,8 +1380,6 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         condition: Option<u32>,
         which_to_consider: u32,
     ) -> ScriptOwnerQuery<generals_sim::scripting::world::ScriptTeamAreaMembership> {
-        use generals_sim::scripting::world::ScriptTeamAreaMembership;
-
         let team = self
             .world
             .resolve_owned_script_team(team, calling, condition)
@@ -1361,34 +1399,22 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
             return ScriptOwnerQuery::Missing;
         };
 
-        let mut membership = ScriptTeamAreaMembership::default();
-        let considered = ScriptSurfacesAllowed::from_bits_truncate(which_to_consider).locomotor_mask();
-        for member_id in members {
-            let Some(object) = self.world.host_object(ObjectId(member_id)) else {
-                continue;
-            };
-            let surfaces = if object.has_ai_update_interface() {
-                object.locomotor_surfaces
-            } else {
-                generals_sim::pathfinding::SURFACE_GROUND
-            };
-            if (surfaces & considered) == 0
-                || Self::status(object).effectively_dead
-                || object.is_kind_of(KindOf::Inert)
-            {
-                continue;
-            }
-            membership.any_considered = true;
-            // C++ Object::isInside reads the tracked slot. The receiving host
-            // trigger owner is projected at the early script boundary, with
-            // movement updates retaining the same slot/frame semantics.
-            if trigger_world.is_inside(member_id, &trigger) {
-                membership.any_inside = true;
-            } else {
-                membership.any_outside = true;
-            }
-        }
-        ScriptOwnerQuery::Present(membership)
+        let current_frame = self.world.frame;
+        let mut host = OwnedTeamAreaHost {
+            world: self.world,
+            trigger_world: &trigger_world,
+        };
+        // C++ Object::isInside reads the tracked slot. The receiving host
+        // trigger owner is projected at the early script boundary, with
+        // movement updates retaining the same slot/frame semantics; the sim
+        // owns the member filter and aggregation order.
+        ScriptOwnerQuery::Present(evaluate_team_area_membership(
+            &members,
+            which_to_consider,
+            &trigger,
+            current_frame,
+            &mut host,
+        ))
     }
 
     fn skirmish_special_power_exists(&self, power_name: &str) -> ScriptOwnerQuery<bool> {
@@ -3395,7 +3421,6 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         condition: Option<u32>,
         surfaces_allowed: u32,
     ) -> ScriptOwnerQuery<bool> {
-        use generals_sim::scripting::world::ScriptTeamAreaTransition as Transition;
         let Some((team_id, members)) = self
             .world
             .resolve_owned_script_team(team, calling, condition)
@@ -3426,44 +3451,19 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         let Some(trigger) = trigger_world.trigger_area_by_canonical_name(&area_name) else {
             return ScriptOwnerQuery::Missing;
         };
-        let surfaces = ScriptSurfacesAllowed::from_bits_truncate(surfaces_allowed).locomotor_mask();
-        let (mut any_considered, mut any_entered, mut any_outside) = (false, false, false);
-        let (mut any_exited, mut any_inside) = (false, false);
-        for id in members {
-            let Some(object) = self.world.host_object(ObjectId(id)) else {
-                continue;
-            };
-            let object_surfaces = if object.has_ai_update_interface() {
-                object.locomotor_surfaces
-            } else {
-                generals_sim::pathfinding::SURFACE_GROUND
-            };
-            if (object_surfaces & surfaces) == 0
-                || Self::status(object).effectively_dead
-                || object.is_kind_of(KindOf::Inert)
-            {
-                continue;
-            }
-            any_considered = true;
-            let entered = trigger_world.did_enter(id, &trigger, now);
-            let exited = trigger_world.did_exit(id, &trigger, now);
-            match transition {
-                Transition::AllEntered | Transition::PartiallyEntered => {
-                    any_entered |= entered;
-                    any_outside |= !entered && !trigger_world.is_inside(id, &trigger);
-                }
-                Transition::AllExited | Transition::PartiallyExited => {
-                    any_exited |= exited;
-                    any_inside |= !exited && trigger_world.is_inside(id, &trigger);
-                }
-            }
-        }
-        ScriptOwnerQuery::Present(match transition {
-            Transition::AllEntered => any_entered && !any_outside,
-            Transition::PartiallyEntered => any_entered,
-            Transition::AllExited => any_considered && any_exited && !any_inside,
-            Transition::PartiallyExited => any_exited,
-        })
+        let mut host = OwnedTeamAreaHost {
+            world: self.world,
+            trigger_world: &trigger_world,
+        };
+        ScriptOwnerQuery::Present(evaluate_team_area_transition(
+            transition,
+            team_entered_or_exited,
+            &members,
+            surfaces_allowed,
+            &trigger,
+            now,
+            &mut host,
+        ))
     }
 
     fn bridge_damage_states_changed(&self) -> Option<bool> {
