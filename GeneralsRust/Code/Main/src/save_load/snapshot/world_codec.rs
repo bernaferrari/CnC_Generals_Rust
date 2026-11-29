@@ -411,6 +411,71 @@ mod tests {
     }
 
     #[test]
+    fn detached_legacy_transport_exit_record_lifts_once_and_drains_exactly() {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "TransportExit".into(),
+            crate::game_logic::ThingTemplate::new("TransportExit"),
+        );
+        let id = source
+            .create_object("TransportExit", crate::game_logic::Team::USA, glam::Vec3::ZERO)
+            .unwrap();
+        source
+            .host_object_mut(id)
+            .unwrap()
+            .frame_exit_not_busy = 88;
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        let typed = snapshot
+            .lifecycle_records
+            .transport_exit
+            .clone()
+            .expect("typed TXEB record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.transport_exit.as_ref(),
+            Some(&typed),
+            "legacy TXEB bytes must lift into schema-71 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_transport_exit_record_is_rejected_before_migration() {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "TransportExit".into(),
+            crate::game_logic::ThingTemplate::new("TransportExit"),
+        );
+        let id = source
+            .create_object("TransportExit", crate::game_logic::Team::USA, glam::Vec3::ZERO)
+            .unwrap();
+        source
+            .host_object_mut(id)
+            .unwrap()
+            .frame_exit_not_busy = 88;
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn duplicate_legacy_and_typed_prefix_records_are_rejected() {
         let mut snapshot = WorldSnapshot::default();
         let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();

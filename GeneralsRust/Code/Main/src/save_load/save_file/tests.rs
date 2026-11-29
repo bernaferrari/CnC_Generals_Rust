@@ -221,6 +221,10 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .host_object_mut(id)
         .unwrap()
         .restore_repair_dock_state(2.5, Some(crate::game_logic::ObjectId(900)), 0.25);
+    source
+        .host_object_mut(id)
+        .unwrap()
+        .frame_exit_not_busy = 88;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let typed = snapshot
@@ -248,6 +252,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .repair_dock
         .clone()
         .expect("typed RDCK continuation must be captured");
+    let typed_transport_exit = snapshot
+        .lifecycle_records
+        .transport_exit
+        .clone()
+        .expect("typed TXEB continuation must be captured");
     assert!(matches!(
         typed.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(_)
@@ -267,6 +276,10 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     assert!(matches!(
         typed_repair.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::RepairDocks(_)
+    ));
+    assert!(matches!(
+        typed_transport_exit.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::TransportExits(_)
     ));
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
@@ -296,6 +309,11 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         Some(&typed_repair),
         "typed RDCK state must survive compressed archive encoding"
     );
+    assert_eq!(
+        archive.snapshot.lifecycle_records.transport_exit.as_ref(),
+        Some(&typed_transport_exit),
+        "typed TXEB state must survive compressed archive encoding"
+    );
     assert!(
         !archive
             .snapshot
@@ -305,12 +323,14 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
                 || window == b"OLST"
                 || window == b"OLYR"
                 || window == b"GMSH"
-                || window == b"RDCK"),
-        "schema-70 lifecycle tail must not contain legacy BDKD, OLST, OLYR, GMSH or RDCK frames"
+                || window == b"RDCK"
+                || window == b"TXEB"),
+        "schema-71 lifecycle tail must not contain legacy typed record frames"
     );
     assert_eq!(id.0, typed_object_id(&typed));
     assert_eq!(id, typed_order_id(&typed_order));
     assert_eq!(id, typed_layer_id(&typed_layers));
+    assert_eq!(id, typed_transport_exit_id(&typed_transport_exit));
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -342,6 +362,16 @@ fn typed_layer_id(
     let crate::save_load::snapshot::LifecycleRecordPayload::ObjectLayers(rows) = &record.payload
     else {
         panic!("typed OLYR payload expected");
+    };
+    rows[0].object_id
+}
+
+fn typed_transport_exit_id(
+    record: &crate::save_load::snapshot::LifecycleRecordSnapshot,
+) -> crate::game_logic::ObjectId {
+    let crate::save_load::snapshot::LifecycleRecordPayload::TransportExits(rows) = &record.payload
+    else {
+        panic!("typed TXEB payload expected");
     };
     rows[0].object_id
 }

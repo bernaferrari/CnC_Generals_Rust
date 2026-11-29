@@ -76,8 +76,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// uniform opaque record body and redundant positional lengths.
 /// Version69 decodes the BDKD Body-kind record payload into typed semantic rows.
 /// Version70 decodes the OLYR Object-layer record payload into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 70;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 70;
+/// Version71 decodes the TXEB transport-exit record payload into typed rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 71;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 71;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
