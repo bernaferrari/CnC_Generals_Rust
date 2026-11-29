@@ -516,10 +516,12 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
     });
     game_logic.process_commands();
 
-    assert!(
+    assert_eq!(
         game_logic
             .host_paradrops()
-            .honesty_queue_ok(HostParadropKind::AmericaParadrop),
+            .pending_of_kind(HostParadropKind::AmericaParadrop)
+            .len(),
+        1,
         "Paradrop must queue a pending host mission"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
@@ -545,9 +547,10 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
         "cargo plane residual should spawn on queue"
     );
     assert!(
-        !game_logic
+        game_logic
             .host_paradrops()
-            .honesty_complete_ok(HostParadropKind::AmericaParadrop)
+            .completed_of_kind(HostParadropKind::AmericaParadrop)
+            .is_empty()
     );
 
     game_logic.frame = 89;
@@ -564,14 +567,10 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
     assert!(
         game_logic
             .host_paradrops()
-            .honesty_complete_ok(HostParadropKind::AmericaParadrop),
+            .completed_of_kind(HostParadropKind::AmericaParadrop)
+            .iter()
+            .any(|m| !m.spawned_unit_ids.is_empty()),
         "Paradrop must complete with spawned units"
-    );
-    assert!(
-        game_logic
-            .host_paradrops()
-            .honesty_host_path_ok(HostParadropKind::AmericaParadrop),
-        "host path honesty requires completed drop with units"
     );
 
     let completed = game_logic

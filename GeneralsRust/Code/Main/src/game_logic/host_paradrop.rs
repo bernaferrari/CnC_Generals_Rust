@@ -10,7 +10,6 @@
 //! - Payload residual: SUPERWEAPON_Paradrop1 → AmericaInfantryRanger × **5**,
 //!   DropDelay **150**ms → **5**f, DropSpacing **30**, approach residual **90**f,
 //!   PutInContainer **AmericaParachute**, Transport **AmericaJetCargoPlane**.
-//! - Honesty: `honesty_paradrop_residual_pack_ok` + layer honesty tests.
 //!
 //! Wave 76 residual pack (science-tier OCL matrix residual):
 //! - SCIENCE_Paradrop1 → Rangers **5**, DropDelay **150**ms, OCL SUPERWEAPON_Paradrop1
@@ -19,7 +18,6 @@
 //!   dual DeliverPayload planes **2**, OCL SUPERWEAPON_Paradrop3
 //! - DeliveryDecal residual: SCCParadrop_USA / SHADOW_ALPHA_DECAL /
 //!   Color **R:227 G:229 B:22** / OpacityMin/Max **25%/50%** / Throb **500**ms
-//! - Honesty: `honesty_paradrop_science_tier_residual_pack_wave76`
 //!
 //! Fail-closed honesty:
 //! - Not full OCL DeliverPayload cargo plane path
@@ -647,27 +645,6 @@ impl HostParadropRegistry {
         }
     }
 
-    // --- Honesty flags (host residual; do not claim full retail parity) ---
-
-    pub fn honesty_queue_ok(&self, kind: HostParadropKind) -> bool {
-        !self.pending_of_kind(kind).is_empty()
-    }
-
-    /// True if at least one mission of `kind` completed with one or more units spawned.
-    pub fn honesty_complete_ok(&self, kind: HostParadropKind) -> bool {
-        self.completed_of_kind(kind)
-            .iter()
-            .any(|m| m.phase == HostParadropPhase::Completed && !m.spawned_unit_ids.is_empty())
-    }
-
-    /// Combined host path honesty: completed drop with spawned infantry.
-    pub fn honesty_host_path_ok(&self, kind: HostParadropKind) -> bool {
-        self.honesty_complete_ok(kind)
-    }
-    /// C++ AmericaJetCargoPlane live flight residual honesty.
-    pub fn honesty_cargo_plane_path_ok(&self) -> bool {
-        self.transports_spawned > 0 && self.parachutes_dropped > 0
-    }
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -676,117 +653,6 @@ pub fn paradrop_ms_to_frames(ms: u32) -> u32 {
         return 0;
     }
     ((ms as f32) * PARADROP_LOGIC_FPS / 1000.0).round() as u32
-}
-
-// --- Wave 70 residual honesty packs ---
-
-/// Wave 70 residual honesty: SuperweaponParadropAmerica special-power residual peel.
-pub fn honesty_paradrop_special_power_residual_ok() -> bool {
-    PARADROP_SPECIAL_POWER == "SuperweaponParadropAmerica"
-        && PARADROP_SPECIAL_ENUM == "SPECIAL_PARADROP_AMERICA"
-        && PARADROP_REQUIRED_SCIENCE == "SCIENCE_Paradrop1"
-        && PARADROP_RELOAD_MS == 240_000
-        && PARADROP_RELOAD_FRAMES == paradrop_ms_to_frames(PARADROP_RELOAD_MS)
-        && PARADROP_RELOAD_FRAMES == 7_200
-        && (PARADROP_RADIUS_CURSOR - 50.0).abs() < 0.01
-        && PARADROP_SHARED_SYNCED_TIMER
-        && PARADROP_SHORTCUT_POWER
-        && HostParadropKind::from_command_power(&SpecialPowerType::Paradrop)
-            == Some(HostParadropKind::AmericaParadrop)
-}
-
-/// Wave 70 residual honesty: SUPERWEAPON_Paradrop1 payload residual peel.
-pub fn honesty_paradrop_payload_residual_ok() -> bool {
-    PARADROP_OCL == "SUPERWEAPON_Paradrop1"
-        && PARADROP_TRANSPORT == "AmericaJetCargoPlane"
-        && AMERICA_PARADROP_UNIT_COUNT == 5
-        && AMERICA_RANGER_TEMPLATE == "AmericaInfantryRanger"
-        && PARADROP_PARACHUTE_CONTAINER == "AmericaParachute"
-        && PARADROP_DROP_DELAY_MS == 150
-        && PARADROP_DROP_DELAY_FRAMES == paradrop_ms_to_frames(PARADROP_DROP_DELAY_MS)
-        && PARADROP_DROP_DELAY_FRAMES == 5
-        && (PARADROP_DROP_SPACING - 30.0).abs() < 0.01
-        && PARADROP_APPROACH_DELAY_FRAMES == 90
-        && HostParadropKind::AmericaParadrop.drop_delay_frames() == 90
-        && HostParadropKind::AmericaParadrop.unit_count() == 5
-        && PARADROP_MAX_ATTEMPTS == 4
-        && HostParadropKind::AmericaParadrop.activate_audio() == "SuperweaponParadrop"
-        && HostParadropKind::AmericaParadrop.drop_audio() == "ParadropLanding"
-        && {
-            let positions = HostParadropRegistry::drop_positions(glam::Vec3::ZERO, 5, 30.0);
-            positions.len() == 5 && (positions[2].x).abs() < 0.01
-        }
-}
-
-/// Combined Wave 70 Paradrop residual honesty pack.
-pub fn honesty_paradrop_residual_pack_ok() -> bool {
-    honesty_paradrop_special_power_residual_ok() && honesty_paradrop_payload_residual_ok()
-}
-
-/// Wave 76 residual honesty: SCIENCE_Paradrop1/2/3 payload / plane / drop-delay pack.
-///
-/// ObjectCreationList.ini SUPERWEAPON_Paradrop1/2/3 residual:
-/// Rangers **5/10/20**, DropDelay **150/80/80**ms, L3 dual planes **2**,
-/// DeliveryDecal SCCParadrop_USA residual.
-/// Fail-closed: not full dual-plane DeliverPayload flight Object.
-pub fn honesty_paradrop_science_tier_residual_pack_wave76() -> bool {
-    SCIENCE_PARADROP1 == "SCIENCE_Paradrop1"
-        && SCIENCE_PARADROP2 == "SCIENCE_Paradrop2"
-        && SCIENCE_PARADROP3 == "SCIENCE_Paradrop3"
-        && PARADROP_OCL_TIER1 == "SUPERWEAPON_Paradrop1"
-        && PARADROP_OCL_TIER2 == "SUPERWEAPON_Paradrop2"
-        && PARADROP_OCL_TIER3 == "SUPERWEAPON_Paradrop3"
-        && ParadropScienceTier::Level1.ranger_count() == 5
-        && ParadropScienceTier::Level2.ranger_count() == 10
-        && ParadropScienceTier::Level3.ranger_count() == 20
-        && PARADROP_RANGER_COUNT_L3
-            == PARADROP_RANGER_COUNT_L3_PER_PLANE * PARADROP_PLANE_COUNT_L3
-        && ParadropScienceTier::Level1.plane_count() == 1
-        && ParadropScienceTier::Level2.plane_count() == 1
-        && ParadropScienceTier::Level3.plane_count() == 2
-        && ParadropScienceTier::Level1.drop_delay_ms() == 150
-        && ParadropScienceTier::Level2.drop_delay_ms() == 80
-        && ParadropScienceTier::Level3.drop_delay_ms() == 80
-        && ParadropScienceTier::Level1.drop_delay_frames() == 5
-        && ParadropScienceTier::Level2.drop_delay_frames() == 2
-        && ParadropScienceTier::Level3.drop_delay_frames() == 2
-        && paradrop_ms_to_frames(PARADROP_DROP_DELAY_L1_MS) == PARADROP_DROP_DELAY_L1_FRAMES
-        && paradrop_ms_to_frames(PARADROP_DROP_DELAY_L2_MS) == PARADROP_DROP_DELAY_L2_FRAMES
-        && ParadropScienceTier::Level1.science_name() == SCIENCE_PARADROP1
-        && ParadropScienceTier::Level2.science_name() == SCIENCE_PARADROP2
-        && ParadropScienceTier::Level3.science_name() == SCIENCE_PARADROP3
-        && ParadropScienceTier::Level1.ocl_name() == PARADROP_OCL_TIER1
-        && ParadropScienceTier::Level2.ocl_name() == PARADROP_OCL_TIER2
-        && ParadropScienceTier::Level3.ocl_name() == PARADROP_OCL_TIER3
-        && (PARADROP_PRE_OPEN_DISTANCE - 300.0).abs() < 0.01
-        && PARADROP_DECAL_TEXTURE == "SCCParadrop_USA"
-        && PARADROP_DECAL_STYLE == "SHADOW_ALPHA_DECAL"
-        && PARADROP_DECAL_OPACITY_MIN_PCT == 25
-        && PARADROP_DECAL_OPACITY_MAX_PCT == 50
-        && PARADROP_DECAL_THROB_MS == 500
-        && PARADROP_DECAL_COLOR == (227, 229, 22, 255)
-        && (PARADROP_DECAL_RADIUS - 50.0).abs() < 0.01
-        && (PARADROP_DECAL_RADIUS - PARADROP_RADIUS_CURSOR).abs() < 0.01
-        && ParadropScienceTier::from_science_name("SCIENCE_Paradrop1")
-            == Some(ParadropScienceTier::Level1)
-        && ParadropScienceTier::from_science_name("SCIENCE_Paradrop2")
-            == Some(ParadropScienceTier::Level2)
-        && ParadropScienceTier::from_science_name("SCIENCE_Paradrop3")
-            == Some(ParadropScienceTier::Level3)
-        && ParadropScienceTier::highest_from_sciences([
-            "SCIENCE_Paradrop1",
-            "SCIENCE_Paradrop3",
-        ]) == ParadropScienceTier::Level3
-        // Wave 70 L1 residual still matches science-tier Level1.
-        && AMERICA_PARADROP_UNIT_COUNT == PARADROP_RANGER_COUNT_L1
-        && PARADROP_DROP_DELAY_MS == PARADROP_DROP_DELAY_L1_MS
-        && PARADROP_REQUIRED_SCIENCE == SCIENCE_PARADROP1
-        && PARADROP_OCL == PARADROP_OCL_TIER1
-}
-
-/// Combined Wave 76 Paradrop residual honesty (L1 pack + science-tier pack).
-pub fn honesty_paradrop_residual_pack_wave76_ok() -> bool {
-    honesty_paradrop_residual_pack_ok() && honesty_paradrop_science_tier_residual_pack_wave76()
 }
 
 #[cfg(test)]
@@ -842,8 +708,8 @@ mod tests {
             0,
             PARADROP_RESIDUAL_TEMPLATE,
         );
-        assert!(reg.honesty_queue_ok(HostParadropKind::AmericaParadrop));
-        assert!(!reg.honesty_complete_ok(HostParadropKind::AmericaParadrop));
+        assert_eq!(reg.pending_of_kind(HostParadropKind::AmericaParadrop).len(), 1);
+        assert!(reg.completed_of_kind(HostParadropKind::AmericaParadrop).is_empty());
 
         let mission = reg.get(id).expect("mission");
         assert_eq!(mission.drop_frame, 90);
@@ -871,8 +737,9 @@ mod tests {
             ObjectId(14),
         ];
         reg.record_drop_complete(id, spawned.clone());
-        assert!(reg.honesty_complete_ok(HostParadropKind::AmericaParadrop));
-        assert!(reg.honesty_host_path_ok(HostParadropKind::AmericaParadrop));
+        let completed = reg.completed_of_kind(HostParadropKind::AmericaParadrop);
+        assert_eq!(completed.len(), 1);
+        assert!(!completed[0].spawned_unit_ids.is_empty());
         assert_eq!(reg.get(id).unwrap().phase, HostParadropPhase::Completed);
         assert_eq!(reg.get(id).unwrap().spawned_unit_ids, spawned);
     }
@@ -910,24 +777,42 @@ mod tests {
     }
 
     #[test]
-    fn paradrop_residual_pack_honesty_wave70() {
-        assert!(honesty_paradrop_special_power_residual_ok());
-        assert!(honesty_paradrop_payload_residual_ok());
-        assert!(honesty_paradrop_residual_pack_ok());
+    fn paradrop_special_power_payload_constants() {
+        assert_eq!(PARADROP_SPECIAL_POWER, "SuperweaponParadropAmerica");
+        assert_eq!(PARADROP_SPECIAL_ENUM, "SPECIAL_PARADROP_AMERICA");
         assert_eq!(paradrop_ms_to_frames(240_000), 7_200);
         assert_eq!(paradrop_ms_to_frames(150), 5);
+        assert_eq!(PARADROP_RELOAD_MS, 240_000);
+        assert_eq!(PARADROP_RELOAD_FRAMES, 7_200);
         assert_eq!(AMERICA_PARADROP_UNIT_COUNT, 5);
         assert_eq!(PARADROP_OCL, "SUPERWEAPON_Paradrop1");
+        assert_eq!(PARADROP_TRANSPORT, "AmericaJetCargoPlane");
+        assert_eq!(AMERICA_RANGER_TEMPLATE, "AmericaInfantryRanger");
+        assert_eq!(PARADROP_PARACHUTE_CONTAINER, "AmericaParachute");
         assert_eq!(PARADROP_REQUIRED_SCIENCE, "SCIENCE_Paradrop1");
+        assert_eq!(PARADROP_DROP_DELAY_MS, 150);
+        assert_eq!(PARADROP_DROP_DELAY_FRAMES, 5);
+        assert_eq!(PARADROP_APPROACH_DELAY_FRAMES, 90);
+        assert_eq!(PARADROP_MAX_ATTEMPTS, 4);
         assert!((PARADROP_RADIUS_CURSOR - 50.0).abs() < 0.01);
+        assert!((PARADROP_DROP_SPACING - 30.0).abs() < 0.01);
         assert!(PARADROP_SHARED_SYNCED_TIMER);
+        assert!(PARADROP_SHORTCUT_POWER);
+        assert_eq!(HostParadropKind::AmericaParadrop.drop_delay_frames(), 90);
+        assert_eq!(HostParadropKind::AmericaParadrop.unit_count(), 5);
+        assert_eq!(HostParadropKind::AmericaParadrop.activate_audio(), "SuperweaponParadrop");
+        assert_eq!(HostParadropKind::AmericaParadrop.drop_audio(), "ParadropLanding");
     }
 
     /// Wave 76 residual: SCIENCE_Paradrop1/2/3 payload / plane / decal pack.
     #[test]
-    fn paradrop_science_tier_residual_pack_wave76_honesty() {
-        assert!(honesty_paradrop_science_tier_residual_pack_wave76());
-        assert!(honesty_paradrop_residual_pack_wave76_ok());
+    fn paradrop_science_tier_constant_matrix() {
+        assert_eq!(SCIENCE_PARADROP1, "SCIENCE_Paradrop1");
+        assert_eq!(SCIENCE_PARADROP2, "SCIENCE_Paradrop2");
+        assert_eq!(SCIENCE_PARADROP3, "SCIENCE_Paradrop3");
+        assert_eq!(PARADROP_OCL_TIER1, "SUPERWEAPON_Paradrop1");
+        assert_eq!(PARADROP_OCL_TIER2, "SUPERWEAPON_Paradrop2");
+        assert_eq!(PARADROP_OCL_TIER3, "SUPERWEAPON_Paradrop3");
         assert_eq!(ParadropScienceTier::Level1.ranger_count(), 5);
         assert_eq!(ParadropScienceTier::Level2.ranger_count(), 10);
         assert_eq!(ParadropScienceTier::Level3.ranger_count(), 20);
