@@ -2505,8 +2505,8 @@ fn construction_complete_radar_and_production_door_cycle() {
         )
         .expect("barracks");
     logic.notify_structure_construction_complete(bid).unwrap();
-    assert!(logic.honesty_structure_complete_ok());
-    assert!(logic.honesty_radar_construction_event_ok());
+    assert!(logic.structure_complete_events > 0);
+    assert!(logic.radar_construction_events > 0);
     let text = logic
         .last_radar_message_text()
         .unwrap_or("")
@@ -2522,7 +2522,7 @@ fn construction_complete_radar_and_production_door_cycle() {
         b.start_production_door_cycle(frame);
     }
     logic.production_door_cycles = logic.production_door_cycles.saturating_add(1);
-    assert!(logic.honesty_production_door_cycle_ok());
+    assert!(logic.production_door_cycles > 0);
     let b = logic.host_object(bid).expect("b");
     assert!(host_model_condition_has(
         b.model_condition_bits,
@@ -2661,7 +2661,7 @@ fn structure_and_unit_complete_notify_local_feedback() {
         )
         .expect("pp");
     logic.notify_structure_construction_complete(sid).unwrap();
-    assert!(logic.honesty_structure_complete_ok());
+    assert!(logic.structure_complete_events > 0);
     let bit = construction_complete_model_bit();
     let obj = logic.host_object(sid).expect("o");
     assert!(host_model_condition_has(obj.model_condition_bits, bit));

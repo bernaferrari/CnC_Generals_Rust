@@ -830,14 +830,6 @@ impl GameLogic {
     /// C++ structure construction-complete residual feedback for local owner:
     /// radar message + authored dozer getVoiceTaskComplete + model condition bit.
 
-    pub fn honesty_radar_extend_start_ok(&self) -> bool {
-        self.radar_extend_starts > 0
-    }
-
-    pub fn honesty_radar_extend_complete_ok(&self) -> bool {
-        self.radar_extend_completes > 0
-    }
-
     /// C++ SpecialPowerModule::onSpecialPowerCreation residual for SW structures.
     ///
     /// Walks every `getSpecialPower()` module — including SharedNSync and
@@ -1171,18 +1163,6 @@ impl GameLogic {
             );
         }
         let _ = local;
-    }
-
-    pub fn honesty_structure_complete_ok(&self) -> bool {
-        self.structure_complete_events > 0
-    }
-
-    pub fn honesty_radar_construction_event_ok(&self) -> bool {
-        self.radar_construction_events > 0
-    }
-
-    pub fn honesty_production_door_cycle_ok(&self) -> bool {
-        self.production_door_cycles > 0
     }
 
     /// C++ DozerAIUpdate / ProductionUpdate ACTIVELY_CONSTRUCTING residual.
