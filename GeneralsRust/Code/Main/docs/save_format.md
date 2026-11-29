@@ -101,7 +101,10 @@ The remaining blob layout, in write order:
 ```
 
 Footer frames are `payload + u32 ver + u32 len + MAGIC` peeled from the end
-by a chained `suffix_start` delegation; prefix records are scanned forward by
-`LifecycleRecords::parse`. Migration target: promote each region to typed
-serde fields (or tag-keyed record maps) module by module where behavior is
-proven, until `lifecycle_tail` is empty and the field is deleted.
+by a chained `suffix_start` delegation; prefix records are indexed once by
+`LifecycleRecords::parse` and every record module looks its tag up in that
+index (the former positional `legacy_tail` peel chain is gone — decoders no
+longer splice records out to position one another). Migration target:
+promote each region to typed serde fields (or tag-keyed record maps) module
+by module where behavior is proven, until `lifecycle_tail` is empty and the
+field is deleted.
