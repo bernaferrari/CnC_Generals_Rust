@@ -445,10 +445,6 @@ impl GameLogic {
         self.eva_special_launched_misc = self.eva_special_launched_misc.saturating_add(1);
     }
 
-    pub fn honesty_eva_special_launched_misc_ok(&self) -> bool {
-        self.eva_special_launched_misc > 0
-    }
-
     pub fn try_eva_beacon_detected(&mut self, placer_player_id: u32) {
         let Some(local_id) = self.eva_local_player_id() else {
             return;
@@ -572,10 +568,6 @@ impl GameLogic {
         self.eva_superweapon_launched = self.eva_superweapon_launched.saturating_add(1);
     }
 
-    pub fn honesty_eva_superweapon_launched_ok(&self) -> bool {
-        self.eva_superweapon_launched > 0
-    }
-
     pub fn try_eva_superweapon_detected(&mut self, owner_team: Team, template_name: &str) {
         let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
             return;
@@ -631,10 +623,6 @@ impl GameLogic {
         };
         self.eva_announcements.request(event);
         self.eva_superweapon_detected = self.eva_superweapon_detected.saturating_add(1);
-    }
-
-    pub fn honesty_eva_superweapon_detected_ok(&self) -> bool {
-        self.eva_superweapon_detected > 0
     }
 
     /// C++ InGameUI.cpp:3513 `!info->m_hiddenByScript && !info->m_hiddenByScience`.
@@ -816,10 +804,6 @@ impl GameLogic {
         };
         self.eva_announcements.request(event);
         self.eva_superweapon_ready = self.eva_superweapon_ready.saturating_add(1);
-    }
-
-    pub fn honesty_eva_superweapon_ready_ok(&self) -> bool {
-        self.eva_superweapon_ready > 0
     }
 
     /// C++ ProductionUpdate RADAR_EVENT_UPGRADE + UPGRADE:UpgradeComplete residual.
@@ -1730,7 +1714,7 @@ mod tests {
         logic.hide_script_superweapon_object_for_test(ObjectId(1));
         logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
         assert!(
-            !logic.honesty_eva_superweapon_ready_ok(),
+            logic.eva_superweapon_ready == 0,
             "hideObjectSuperweaponDisplayByScript must skip SuperweaponReady EVA"
         );
     }
@@ -1744,7 +1728,7 @@ mod tests {
         logic.set_script_superweapon_display_enabled_for_test(false);
         logic.try_eva_superweapon_ready(source_id, Team::USA, "AmericaParticleUplinkCannon");
         assert!(
-            logic.honesty_eva_superweapon_ready_ok(),
+            logic.eva_superweapon_ready > 0,
             "global m_superweaponHiddenByScript is draw-only"
         );
         let events = logic.take_eva_requests();
@@ -1773,7 +1757,7 @@ mod tests {
         let _ = logic.take_eva_requests();
         logic.try_eva_superweapon_ready_for_source(id);
         assert!(
-            !logic.honesty_eva_superweapon_ready_ok(),
+            logic.eva_superweapon_ready == 0,
             "m_hiddenByScience never clears after later science grant"
         );
     }
@@ -1791,7 +1775,7 @@ mod tests {
         logic.on_structure_superweapon_creation(id);
         let _ = logic.take_eva_requests();
         logic.try_eva_superweapon_ready_for_source(id);
-        assert!(logic.honesty_eva_superweapon_ready_ok());
+        assert!(logic.eva_superweapon_ready > 0);
         let events = logic.take_eva_requests();
         assert!(
             events
@@ -1807,10 +1791,10 @@ mod tests {
         logic.add_player(Player::new(0, Team::USA, "Local", true));
         logic.hide_script_superweapon_object_for_test(ObjectId(1));
         logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
-        assert!(!logic.honesty_eva_superweapon_ready_ok());
+        assert!(logic.eva_superweapon_ready == 0);
         logic.restore_script_superweapon_hidden_objects([]);
         logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
-        assert!(logic.honesty_eva_superweapon_ready_ok());
+        assert!(logic.eva_superweapon_ready > 0);
     }
 
     #[test]
@@ -1820,7 +1804,7 @@ mod tests {
         logic.hide_script_superweapon_object_for_test(id);
         logic.try_eva_superweapon_ready_for_player(0, "AmericaParticleUplinkCannon");
         assert!(
-            !logic.honesty_eva_superweapon_ready_ok(),
+            logic.eva_superweapon_ready == 0,
             "shared-timer ready must skip when every matching object is hidden"
         );
     }

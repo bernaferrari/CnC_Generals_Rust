@@ -2724,7 +2724,7 @@ fn eva_gps_and_sneak_launched_own_enemy() {
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
     logic.try_eva_special_launched_misc_owned(Some(0), Team::USA, "gps");
-    assert!(logic.honesty_eva_special_launched_misc_ok());
+    assert!(logic.eva_special_launched_misc > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -2851,7 +2851,7 @@ fn eva_superweapon_launched_own_particle_and_enemy_scud() {
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
     logic.try_eva_superweapon_launched_owned(Some(0), Team::USA, HostSuperweaponKind::ParticleCannon);
-    assert!(logic.honesty_eva_superweapon_launched_ok());
+    assert!(logic.eva_superweapon_launched > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -2885,7 +2885,7 @@ fn eva_superweapon_detected_enemy_nuke() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_superweapon_detected(Team::China, "ChinaNuclearMissileLauncher");
-    assert!(logic.honesty_eva_superweapon_detected_ok());
+    assert!(logic.eva_superweapon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -2912,7 +2912,7 @@ fn eva_superweapon_ready_own_particle_cannon() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_superweapon_ready_for_player(0, "AmericaParticleUplinkCannon");
-    assert!(logic.honesty_eva_superweapon_ready_ok());
+    assert!(logic.eva_superweapon_ready > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
