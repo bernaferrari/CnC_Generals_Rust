@@ -49,6 +49,7 @@ pub mod team_area;
 pub mod team_catalog;
 pub mod team_instance;
 pub mod team_lifecycle;
+pub mod team_membership;
 pub mod terrain;
 mod terrain_boundaries;
 mod terrain_bridge;
