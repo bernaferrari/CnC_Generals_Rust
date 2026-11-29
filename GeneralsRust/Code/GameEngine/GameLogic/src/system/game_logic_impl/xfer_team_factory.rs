@@ -9,6 +9,7 @@ fn xfer_team_factory_crc(_xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
 fn xfer_team_factory_runtime_state(
     factory: &mut crate::team::TeamFactory,
     xfer: &mut dyn Xfer,
+    owner_host: &mut dyn crate::team::TeamOwnerXferHost,
 ) -> Result<(), XferStatus> {
     let current_version: XferVersion = 1;
     let mut version = current_version;
@@ -46,7 +47,7 @@ fn xfer_team_factory_runtime_state(
             let Some(prototype) = factory.find_team_prototype_by_id(prototype_id) else {
                 return Err(XferStatus::InvalidData);
             };
-            xfer_team_prototype_snapshot(factory, prototype.as_ref(), xfer)?;
+            xfer_team_prototype_snapshot(factory, prototype.as_ref(), xfer, owner_host)?;
         }
     } else {
         for prototype_id in &mut prototype_ids {
@@ -54,7 +55,7 @@ fn xfer_team_factory_runtime_state(
             let Some(prototype) = factory.find_team_prototype_by_id(*prototype_id) else {
                 return Err(XferStatus::InvalidData);
             };
-            xfer_team_prototype_snapshot(factory, prototype.as_ref(), xfer)?;
+            xfer_team_prototype_snapshot(factory, prototype.as_ref(), xfer, owner_host)?;
         }
     }
 
@@ -66,6 +67,7 @@ fn xfer_team_prototype_snapshot(
     factory: &mut crate::team::TeamFactory,
     prototype: &crate::team::TeamPrototype,
     xfer: &mut dyn Xfer,
+    owner_host: &mut dyn crate::team::TeamOwnerXferHost,
 ) -> Result<(), XferStatus> {
     use game_engine::common::system::snapshot::Snapshotable;
 
@@ -73,7 +75,7 @@ fn xfer_team_prototype_snapshot(
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
 
-    let mut owning_player_index = crate::team::team_prototype_owning_player_index(prototype);
+    let mut owning_player_index = prototype.xfer_owning_player_index_with_host(owner_host);
     xfer.xfer_int(&mut owning_player_index)?;
 
     let mut attack_priority_name = prototype.get_attack_priority_name().to_string();
@@ -93,7 +95,7 @@ fn xfer_team_prototype_snapshot(
         xfer.xfer_int(&mut production_priority)?;
         if xfer.get_xfer_mode() == XferMode::Load {
             let mut updated = prototype.clone();
-            crate::team::bind_team_prototype_owner_index(&mut updated, owning_player_index);
+            updated.bind_owner_from_xfer_player_index_with_host(owning_player_index, owner_host);
             updated.set_attack_priority_name(attack_priority_name.clone().into());
             updated.set_production_priority(production_priority);
             updated.set_production_condition_always_false(always_false);
@@ -170,6 +172,82 @@ mod team_factory_xfer_tests {
     }
 
     #[test]
+    fn team_factory_xfer_binds_owner_names_from_the_receiving_roster() {
+        let _common = game_engine::common::common_services::CommonServicesScope::new();
+        let file = std::env::temp_dir().join(format!(
+            "generals-core-team-owner-{}.bin",
+            std::process::id()
+        ));
+
+        let source = Arc::new(EngineStores::new_for_world());
+        let _source_teams = fixture_teams(&source);
+        with_active_stores(&source, || {
+            let neutral = source
+                .services()
+                .players()
+                .read()
+                .unwrap()
+                .get_neutral_player()
+                .unwrap();
+            neutral
+                .write()
+                .unwrap()
+                .set_display_name("SourceNeutral".to_string());
+            let mut save = XferSave::new();
+            save.open(file.to_string_lossy().into_owned()).unwrap();
+            TeamFactorySnapshotBridge::new(
+                source.services().team_factory().clone(),
+                Arc::clone(source.services().players()),
+                Arc::clone(source.services().common()),
+            )
+            .xfer(&mut save)
+            .unwrap();
+            save.close().unwrap();
+        });
+
+        let receiving = Arc::new(EngineStores::new_for_world());
+        let _receiving_teams = fixture_teams(&receiving);
+        with_active_stores(&receiving, || {
+            let neutral = receiving
+                .services()
+                .players()
+                .read()
+                .unwrap()
+                .get_neutral_player()
+                .unwrap();
+            neutral
+                .write()
+                .unwrap()
+                .set_display_name("ReceivingNeutral".to_string());
+        });
+
+        // Publish the wrong world while loading, as the object-restore test does:
+        // owner resolution must still come from the bridge's receiving roster.
+        with_active_stores(&source, || {
+            let mut teams = TeamFactorySnapshotBridge::new(
+                receiving.services().team_factory().clone(),
+                Arc::clone(receiving.services().players()),
+                Arc::clone(receiving.services().common()),
+            );
+            let mut load = XferLoad::new();
+            load.open(file.to_string_lossy().into_owned()).unwrap();
+            teams.xfer(&mut load).unwrap();
+            load.close().unwrap();
+        });
+        std::fs::remove_file(file).unwrap();
+
+        let owner = {
+            let factory = receiving.services().team_factory().lock().unwrap();
+            factory
+                .find_team_prototype("CoreSavedTeam")
+                .unwrap()
+                .get_owner_name()
+                .to_string()
+        };
+        assert_eq!(owner, "ReceivingNeutral");
+    }
+
+    #[test]
     fn team_factory_xfer_validates_members_after_receiving_objects_are_restored() {
         #[cfg(not(target_arch = "wasm32"))]
         if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
@@ -223,9 +301,13 @@ mod team_factory_xfer_tests {
                 saved_team.write().unwrap().add_member(MEMBER);
                 let mut save = XferSave::new();
                 save.open(file.to_string_lossy().into_owned()).unwrap();
-                TeamFactorySnapshotBridge(source.services().team_factory().clone())
-                    .xfer(&mut save)
-                    .unwrap();
+                TeamFactorySnapshotBridge::new(
+                    source.services().team_factory().clone(),
+                    Arc::clone(source.services().players()),
+                    Arc::clone(source.services().common()),
+                )
+                .xfer(&mut save)
+                .unwrap();
                 source_logic
                     .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
                     .unwrap();
@@ -255,8 +337,11 @@ mod team_factory_xfer_tests {
                     logic: &mut logic,
                     campaign: &mut campaign,
                 };
-                let mut teams =
-                    TeamFactorySnapshotBridge(receiving.services().team_factory().clone());
+                let mut teams = TeamFactorySnapshotBridge::new(
+                    receiving.services().team_factory().clone(),
+                    Arc::clone(receiving.services().players()),
+                    Arc::clone(receiving.services().common()),
+                );
                 let mut load = XferLoad::new();
                 load.open(file.to_string_lossy().into_owned()).unwrap();
                 teams.xfer(&mut load).unwrap();
