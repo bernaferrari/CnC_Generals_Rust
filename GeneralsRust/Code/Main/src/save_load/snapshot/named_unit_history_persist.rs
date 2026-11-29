@@ -32,17 +32,13 @@ pub(super) fn apply_from_lifecycle_tail(
     Ok(())
 }
 
-pub(super) fn read_projection(bytes: &[u8]) -> SaveLoadResult<BTreeSet<String>> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+fn invalid() -> SaveLoadError {
+    SaveLoadError::Corrupted("invalid named unit lifetime history".into())
+}
+
+fn decode_payload(payload: &[u8]) -> SaveLoadResult<BTreeSet<String>> {
     let mut names = BTreeSet::new();
-    let Some(footer) = footers.get(MAGIC) else {
-        return Ok(names);
-    };
-    let invalid = || SaveLoadError::Corrupted("invalid named unit lifetime history".into());
-    if footer.version != 1 {
-        return Err(invalid());
-    }
-    let mut rest = footer.payload;
+    let mut rest = payload;
     let take_u32 = |rest: &mut &[u8]| -> SaveLoadResult<u32> {
         if rest.len() < 4 {
             return Err(invalid());
@@ -70,6 +66,56 @@ pub(super) fn read_projection(bytes: &[u8]) -> SaveLoadResult<BTreeSet<String>> 
         return Err(invalid());
     }
     Ok(names)
+}
+
+/// Validate the schema-66 typed representation before restore.
+pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
+    if frame_version != 1 {
+        return Err(invalid());
+    }
+    decode_payload(payload).map(|_| ())
+}
+
+pub(super) fn read_projection(bytes: &[u8]) -> SaveLoadResult<BTreeSet<String>> {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let mut names = BTreeSet::new();
+    let Some(footer) = footers.get(MAGIC) else {
+        return Ok(names);
+    };
+    if footer.version != 1 {
+        return Err(invalid());
+    }
+    decode_payload(footer.payload)
+}
+
+/// Read the schema-66 typed projection when present. The legacy positional
+/// projection remains a migration aid, but the two forms must not coexist.
+pub(super) fn read_projection_from_snapshot(
+    snapshot: &super::WorldSnapshot,
+) -> SaveLoadResult<BTreeSet<String>> {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
+    let legacy = footers.get(MAGIC);
+    if let Some(typed) = snapshot.lifecycle_footers.named_unit_history.as_ref() {
+        if legacy.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed named unit history footer".to_string(),
+            ));
+        }
+        super::lifecycle_footers::validate_named_unit_history(typed)?;
+        return decode_payload(&typed.payload);
+    }
+    let Some(footer) = legacy else {
+        return Ok(BTreeSet::new());
+    };
+    if footer.version != 1 {
+        return Err(invalid());
+    }
+    decode_payload(footer.payload)
+}
+
+pub(super) fn apply_from_snapshot(snapshot: &super::WorldSnapshot) -> SaveLoadResult<()> {
+    let _ = read_projection_from_snapshot(snapshot)?;
+    Ok(())
 }
 
 #[cfg(test)]

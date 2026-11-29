@@ -105,7 +105,7 @@ impl SnapshotBuilder {
         }
         // WSFL framing and contents are validated before any receiving-world
         // mutation, just like the other detached lifecycle candidates.
-        super::super::player_team_chunks::validate_lifecycle_capsule(&snapshot.lifecycle_tail)?;
+        super::super::player_team_chunks::validate_world_capsule(snapshot)?;
         super::super::weapon_set_persist::validate_typed_records(&snapshot.lifecycle_records)?;
         super::super::lifecycle_footers::LifecycleFooterSnapshots::validate_migration(
             &snapshot.lifecycle_tail,
@@ -406,7 +406,7 @@ impl SnapshotBuilder {
         super::super::player_team_chunks::bind_chunks_to_world(&mut snapshot, &chunks)?;
 
         if let Some(initial) = &game_logic.initial_skirmish_admission {
-            super::super::initial_skirmish::append(&mut snapshot.lifecycle_tail, initial)?;
+            super::super::initial_skirmish::append_to_world(&mut snapshot, initial)?;
             // SINI requires at least29, never downgrade a newer capability.
             snapshot.version = snapshot.version.max(29);
         }
@@ -509,9 +509,9 @@ impl SnapshotBuilder {
         )?;
         let script_tail = direct_script_tail.or(encoded_script_tail.as_ref());
         let side_scripts =
-            super::super::script_lists_persist::prepare(&snapshot.lifecycle_tail, game_logic)?;
+            super::super::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
         let legacy_names =
-            super::super::named_unit_history_persist::read_projection(&snapshot.lifecycle_tail)?;
+            super::super::named_unit_history_persist::read_projection_from_snapshot(snapshot)?;
         match script_tail {
             Some(tail) if !tail.first_update && !legacy_names.is_empty() => {
                 let names: std::collections::HashSet<_> = tail
@@ -1143,14 +1143,8 @@ impl SnapshotBuilder {
         // idle-scan/hold/substate state for objects outside TRAI's capture
         // predicate. TRAI stays ahead only for legacy tails without OXOB.
         super::super::turret_aim_persist::apply(&records, game_logic)?;
-        super::super::player_academy_persist::apply_from_lifecycle_tail(
-            lifecycle_tail,
-            game_logic,
-        )?;
-        super::super::construction_completion_persist::apply_from_lifecycle_tail(
-            lifecycle_tail,
-            game_logic,
-        )?;
+        super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
+        super::super::construction_completion_persist::apply_from_snapshot(snapshot, game_logic)?;
         let transport_projection =
             super::super::object_xfer_persist::apply(object_continuations, game_logic)?;
         super::super::original_disabled_persist::apply_held_deadlines(
@@ -1167,10 +1161,7 @@ impl SnapshotBuilder {
         );
         // OXOB's active Guard deadline must agree with the immutable nested
         // continuation; neither record may silently repair a conflicting save.
-        super::super::named_unit_history_persist::apply_from_lifecycle_tail(
-            lifecycle_tail,
-            game_logic,
-        )?;
+        super::super::named_unit_history_persist::apply_from_snapshot(snapshot)?;
         super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::inferno_fire_persist::apply(&records, game_logic)?;
         super::super::firewall_persist::apply(&records, game_logic)?;

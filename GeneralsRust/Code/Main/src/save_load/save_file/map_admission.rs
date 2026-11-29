@@ -13,8 +13,8 @@ pub(super) fn bind_original_if_needed(
         if let Some(source) = source {
             // Pure decoded data only. Receiving definition resolution belongs
             // to stage/restore, never this file decoder.
-            crate::save_load::snapshot::initial_skirmish::append_original(
-                &mut snapshot.lifecycle_tail,
+            crate::save_load::snapshot::initial_skirmish::append_original_to_world(
+                snapshot,
                 source.clone(),
             )?;
             // Original SGI needs capability 29; never downgrade a newer world body.
