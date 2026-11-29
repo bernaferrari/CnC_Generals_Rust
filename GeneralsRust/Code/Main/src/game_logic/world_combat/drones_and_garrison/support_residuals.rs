@@ -217,19 +217,4 @@ impl GameLogic {
     pub fn emp_pulses(&self) -> &crate::game_logic::host_emp_pulse::HostEmpPulseRegistry {
         &self.emp_pulses
     }
-
-    /// Residual honesty: EmpPulse activated at least once.
-    pub fn honesty_emp_pulse_activate_ok(&self) -> bool {
-        self.emp_pulses.honesty_activate_ok()
-    }
-
-    /// Residual honesty: EmpPulse applied DISABLED_EMP at least once.
-    pub fn honesty_emp_pulse_disable_ok(&self) -> bool {
-        self.emp_pulses.honesty_disable_ok()
-    }
-
-    /// Combined host path honesty for EmpPulse residual.
-    pub fn honesty_emp_pulse_ok(&self) -> bool {
-        self.emp_pulses.honesty_host_path_ok()
-    }
 }

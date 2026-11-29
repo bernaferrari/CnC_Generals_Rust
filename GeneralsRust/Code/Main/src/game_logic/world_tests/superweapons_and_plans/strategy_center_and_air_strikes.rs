@@ -2911,7 +2911,7 @@ fn emp_pulse_flight_disables_on_impact() {
                 .host_object(foe)
                 .map(|o| o.is_disabled())
                 .unwrap_or(false)
-                || logic.emp_pulses().honesty_disable_ok())
+                || logic.emp_pulses().disable_count() > 0)
         {
             break;
         }
@@ -2923,8 +2923,7 @@ fn emp_pulse_flight_disables_on_impact() {
             .host_object(foe)
             .map(|o| o.is_disabled())
             .unwrap_or(false)
-            || logic.honesty_emp_pulse_disable_ok()
-            || logic.emp_pulses().honesty_disable_ok()
+            || logic.emp_pulses().disable_count() > 0
     );
 }
 
