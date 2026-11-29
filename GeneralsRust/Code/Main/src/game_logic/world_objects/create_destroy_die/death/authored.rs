@@ -235,7 +235,8 @@ impl GameLogic {
         self.stop_ambient_sound(id);
         self.cancel_dock_reservation(id);
         if let Some(object) = self.objects.get_mut(&id) {
-            object.unstamp_partition_value_threat_with_partition_owner(&mut self.partition_manager);
+            // Partition scalar retirement belongs to the later sim-owned onDie
+            // partition maintenance phase.
             if let Some(bone_fx) = object.bone_fx_damage.as_mut() {
                 bone_fx.stop_all_bone_fx_with_owner(presentation_effects);
             }
