@@ -3759,6 +3759,7 @@ version = "0.1.0"
 name = "generals_game_domain"
 version = "0.1.0"
 dependencies = [
+ "bitflags 2.13.2",
  "glam",
  "serde",
 ]
