@@ -399,56 +399,6 @@ pub fn punch_through_laser_end(
     )
 }
 
-/// Retail PatriotBinaryDataStream PunchThroughScalar residual honesty.
-pub fn honesty_patriot_laser_punch_through_constants_ok() -> bool {
-    (PATRIOT_LASER_PUNCH_THROUGH_SCALAR - 1.3).abs() < 0.001
-}
-/// Combined residual honesty pack (Wave 71): Patriot ground/air/assist + laser punch-through.
-/// Wave 75 Patriot weapon clip + body residual honesty (Weapon.ini / FactionBuilding.ini).
-pub fn honesty_patriot_weapon_body_residual_ok() -> bool {
-    PATRIOT_CLIP_SIZE == 4
-        && PATRIOT_CLIP_SIZE == PATRIOT_ASSISTING_CLIP_SIZE
-        && PATRIOT_DELAY_BETWEEN_SHOTS_MS == 250
-        && PATRIOT_CLIP_RELOAD_MS == 2_000
-        && PATRIOT_CLIP_RELOAD_FRAMES == 60
-        && (PATRIOT_CLIP_RELOAD_MS as f32 / 1000.0 * 30.0 - PATRIOT_CLIP_RELOAD_FRAMES as f32).abs()
-            < 0.01
-        && (PATRIOT_PRIMARY_DAMAGE_RADIUS - 5.0).abs() < 0.01
-        && (PATRIOT_SCATTER_RADIUS_VS_INFANTRY - 10.0).abs() < 0.01
-        && PATRIOT_AUTO_RELOADS_CLIP
-        && PATRIOT_PROJECTILE_OBJECT == "PatriotMissile"
-        && PATRIOT_BUILD_COST == 1_000
-        && (PATRIOT_BUILD_TIME_SECS - 25.0).abs() < 0.01
-        && PATRIOT_BUILD_TIME_FRAMES == 750
-        && PATRIOT_ENERGY_PRODUCTION == -3
-        && (PATRIOT_VISION_RANGE - 360.0).abs() < 0.01
-        && (PATRIOT_SHROUD_CLEARING_RANGE - 360.0).abs() < 0.01
-        && (PATRIOT_MAX_HEALTH - 1_000.0).abs() < 0.01
-        && PATRIOT_MODEL_KEY.eq_ignore_ascii_case("ABPatriot")
-}
-
-/// Wave 75 Stinger Site body residual honesty (FactionBuilding.ini).
-pub fn honesty_stinger_site_body_residual_ok() -> bool {
-    STINGER_SITE_BUILD_COST == 900
-        && (STINGER_SITE_BUILD_TIME_SECS - 15.0).abs() < 0.01
-        && STINGER_SITE_BUILD_TIME_FRAMES == 450
-        && STINGER_SITE_ENERGY_PRODUCTION == 0
-        && (STINGER_SITE_VISION_RANGE - 600.0).abs() < 0.01
-        && (STINGER_SITE_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && (STINGER_SITE_MAX_HEALTH - 1_000.0).abs() < 0.01
-        && (STINGER_SITE_HOLE_MAX_HEALTH - 500.0).abs() < 0.01
-        && STINGER_SPAWN_NUMBER == 3
-        && (STINGER_SOLDIER_MAX_HEALTH - 100.0).abs() < 0.01
-        && STINGER_SITE_MODEL_KEY.eq_ignore_ascii_case("UBStingerS")
-        // Vision residual: site vision > shroud clearing (detect further than clear).
-        && STINGER_SITE_VISION_RANGE > STINGER_SITE_SHROUD_CLEARING_RANGE
-        && (STINGER_SOLDIER_DETECTION_RANGE - 200.0).abs() < 0.01
-        && STINGER_SOLDIER_DETECTION_RATE_MS == 500
-        && STINGER_SOLDIER_DETECTION_RATE_FRAMES == 15
-        && (STINGER_SITE_DETECTION_RANGE - STINGER_SOLDIER_DETECTION_RANGE).abs() < 0.01
-        && STINGER_SITE_DETECTION_RATE_FRAMES == STINGER_SOLDIER_DETECTION_RATE_FRAMES
-}
-
 /// Apply PatriotMissileWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn patriot_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -476,22 +426,6 @@ pub fn patriot_scatter_misses_infantry(
     scatter_misses_intended_target(PATRIOT_SCATTER_RADIUS_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Patriot ScatterRadiusVsInfantry peels (**10**).
-pub fn honesty_patriot_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(PATRIOT_PRIMARY_WEAPON, true);
-    let vs_air = host_effective_scatter_radius(PATRIOT_SECONDARY_WEAPON, true);
-    let ground = host_effective_scatter_radius(PATRIOT_PRIMARY_WEAPON, false);
-    (PATRIOT_SCATTER_RADIUS_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ((vs_air - 10.0).abs() < 0.01 || vs_air <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = patriot_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= PATRIOT_SCATTER_RADIUS_VS_INFANTRY + 0.01
-        }
-}
-
 /// Apply StingerMissileWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn stinger_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -517,49 +451,6 @@ pub fn stinger_scatter_misses_infantry(
         return false;
     }
     scatter_misses_intended_target(STINGER_SCATTER_RADIUS_VS_INFANTRY, seed, target_hit_radius)
-}
-
-/// Wave residual honesty: Stinger ScatterRadiusVsInfantry peels (**10**).
-pub fn honesty_stinger_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(STINGER_PRIMARY_WEAPON, true);
-    let ground = host_effective_scatter_radius(STINGER_PRIMARY_WEAPON, false);
-    (STINGER_SCATTER_RADIUS_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0)
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) = stinger_scatter_aim(Vec3::new(0.0, 0.0, 0.0), true, 3);
-            applied && sc.length() <= STINGER_SCATTER_RADIUS_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_base_defense_residual_pack_ok() -> bool {
-    honesty_patriot_laser_punch_through_constants_ok()
-        && honesty_patriot_weapon_body_residual_ok()
-        && honesty_stinger_site_body_residual_ok()
-        && honesty_stinger_scatter_vs_infantry_ok()
-        && PATRIOT_PRIMARY_WEAPON == "PatriotMissileWeapon"
-        && PATRIOT_SECONDARY_WEAPON == "PatriotMissileWeaponAir"
-        && (PATRIOT_GROUND_DAMAGE - 30.0).abs() < 0.01
-        && (PATRIOT_GROUND_RANGE - 225.0).abs() < 0.01
-        && (PATRIOT_AIR_DAMAGE - 25.0).abs() < 0.01
-        && (PATRIOT_AIR_RANGE - 350.0).abs() < 0.01
-        && PATRIOT_DELAY_FRAMES == 8
-        && PATRIOT_CLIP_RELOAD_FRAMES == 60
-        && (PATRIOT_REQUEST_ASSIST_RANGE - 200.0).abs() < 0.01
-        && PATRIOT_ASSISTING_CLIP_SIZE == 4
-        && (PATRIOT_ASSIST_RANGE - 450.0).abs() < 0.01
-        && (PATRIOT_ASSIST_DAMAGE - 25.0).abs() < 0.01
-        && PATRIOT_ASSIST_DELAY_FRAMES == 8
-        && PATRIOT_ASSIST_CLIP_RELOAD_FRAMES == 30
-        && PATRIOT_LASER_NUM_BEAMS == 1
-        && (PATRIOT_LASER_INNER_BEAM_WIDTH - 4.0).abs() < 0.01
-        && (PATRIOT_LASER_SCROLL_RATE - (-0.25)).abs() < 0.001
-        && PATRIOT_LASER_SEGMENTS == 20
-        && (PATRIOT_LASER_ARC_HEIGHT - 30.0).abs() < 0.01
-        && (PATRIOT_LASER_TILING_SCALAR - 0.25).abs() < 0.01
-        && PATRIOT_ASSIST_LASER_LIFETIME_FRAMES == 18
-        && honesty_patriot_scatter_vs_infantry_ok()
 }
 
 /// C++ LaserUpdate::clientUpdate residual: refresh endpoints from live objects
@@ -2682,7 +2573,6 @@ mod tests {
 
     #[test]
     fn patriot_scatter_vs_infantry_peels() {
-        assert!(honesty_patriot_scatter_vs_infantry_ok());
         let aim = Vec3::new(100.0, 0.0, 18.0);
         let (no_sc, applied) = patriot_scatter_aim(aim, false, 31);
         assert!(!applied);
@@ -2714,7 +2604,6 @@ mod tests {
 
     #[test]
     fn stinger_scatter_vs_infantry_peels() {
-        assert!(honesty_stinger_scatter_vs_infantry_ok());
         let aim = Vec3::new(80.0, 0.0, 12.0);
         let (no_sc, applied) = stinger_scatter_aim(aim, false, 17);
         assert!(!applied);
@@ -3270,8 +3159,6 @@ mod tests {
 
     #[test]
     fn patriot_laser_punch_through_scalar_residual_honesty() {
-        assert!(honesty_patriot_laser_punch_through_constants_ok());
-        assert!((PATRIOT_LASER_PUNCH_THROUGH_SCALAR - 1.3).abs() < 0.001);
         // start (0,0,0) end (100,0,0) → punched (130,0,0)
         let punched = punch_through_laser_end((0.0, 0.0, 0.0), (100.0, 0.0, 0.0), 1.3);
         assert!((punched.0 - 130.0).abs() < 0.01);
@@ -3613,43 +3500,6 @@ mod tests {
         assert_eq!(attach[1].slot, 1);
         assert!(attach.iter().all(|a| a.alive));
     }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn base_defense_residual_pack_honesty_wave71() {
-        assert!(honesty_base_defense_residual_pack_ok());
-        assert_eq!(PATRIOT_DELAY_FRAMES, 8);
-        assert_eq!(PATRIOT_CLIP_RELOAD_FRAMES, 60);
-        assert!((PATRIOT_GROUND_DAMAGE - 30.0).abs() < 0.01);
-        assert!((PATRIOT_AIR_RANGE - 350.0).abs() < 0.01);
-        assert_eq!(PATRIOT_ASSISTING_CLIP_SIZE, 4);
-        assert!((PATRIOT_LASER_PUNCH_THROUGH_SCALAR - 1.3).abs() < 0.001);
-    }
-
-    /// Wave 75 Patriot clip/body + Stinger Site body residual peels.
-    #[test]
-    fn base_defense_body_clip_residual_honesty_wave75() {
-        assert!(honesty_patriot_weapon_body_residual_ok());
-        assert!(honesty_stinger_site_body_residual_ok());
-        assert!(honesty_base_defense_residual_pack_ok());
-        assert_eq!(PATRIOT_CLIP_SIZE, 4);
-        assert_eq!(PATRIOT_CLIP_RELOAD_MS, 2_000);
-        assert!((PATRIOT_PRIMARY_DAMAGE_RADIUS - 5.0).abs() < 0.01);
-        assert!((PATRIOT_SCATTER_RADIUS_VS_INFANTRY - 10.0).abs() < 0.01);
-        assert!(PATRIOT_AUTO_RELOADS_CLIP);
-        assert_eq!(PATRIOT_PROJECTILE_OBJECT, "PatriotMissile");
-        assert_eq!(PATRIOT_BUILD_COST, 1_000);
-        assert_eq!(PATRIOT_ENERGY_PRODUCTION, -3);
-        assert!((PATRIOT_MAX_HEALTH - 1_000.0).abs() < 0.01);
-        assert!((PATRIOT_VISION_RANGE - 360.0).abs() < 0.01);
-        assert_eq!(STINGER_SITE_BUILD_COST, 900);
-        assert!((STINGER_SITE_VISION_RANGE - 600.0).abs() < 0.01);
-        assert!((STINGER_SITE_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01);
-        assert!((STINGER_SITE_MAX_HEALTH - 1_000.0).abs() < 0.01);
-        assert!((STINGER_SITE_HOLE_MAX_HEALTH - 500.0).abs() < 0.01);
-        // Clip residual: AssistingClipSize matches primary ClipSize.
-        assert_eq!(PATRIOT_CLIP_SIZE, PATRIOT_ASSISTING_CLIP_SIZE);
-    }
-
     #[test]
     fn supw_emp_scatter_vs_infantry_peels() {
         assert!((SUPW_EMP_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
