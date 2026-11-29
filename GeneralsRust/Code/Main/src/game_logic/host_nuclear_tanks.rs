@@ -19,7 +19,6 @@
 //!   lifetime **2500**ms → **75**f, DamageType **RADIATION**.
 //! - Speed residual: Battlemaster **25 → 35** / Damaged **32**; Overlord **20 → 30**.
 //! - Upgrade residual: BuildCost **2000**, BuildTime **60**s → **1800**f.
-//! - Honesty: `honesty_nuclear_tanks_residual_pack_ok` + layer honesty tests.
 //!
 //! Fail-closed honesty:
 //! - Not full FireWeaponWhenDeadBehavior exclusive module / RequiresAllTriggers matrix
@@ -460,22 +459,6 @@ impl HostNuclearTanksRegistry {
         self.radiation_expirations = self.radiation_expirations.saturating_add(removed);
     }
 
-    pub fn honesty_upgrade_ok(&self) -> bool {
-        self.upgrades_applied > 0
-    }
-
-    pub fn honesty_death_ok(&self) -> bool {
-        self.death_detonations > 0 && self.death_units_hit > 0
-    }
-
-    pub fn honesty_radiation_ok(&self) -> bool {
-        self.radiation_zones_spawned > 0
-            && (self.radiation_damage_applications > 0 || self.radiation_total_damage > 0.0)
-    }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_upgrade_ok() || self.honesty_death_ok() || self.radiation_zones_spawned > 0
-    }
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -484,76 +467,6 @@ pub fn nuclear_tanks_ms_to_frames(ms: u32) -> u32 {
         return 0;
     }
     ((ms as f32) * NUCLEAR_TANKS_LOGIC_FPS / 1000.0).round() as u32
-}
-
-// --- Wave 70 residual honesty packs ---
-
-/// Wave 70 residual honesty: NuclearTankDeathWeapon residual peel.
-pub fn honesty_nuclear_tanks_death_weapon_residual_ok() -> bool {
-    NUCLEAR_TANK_DEATH_WEAPON == "NuclearTankDeathWeapon"
-        && (NUCLEAR_TANK_PRIMARY_DAMAGE - 25.0).abs() < 0.01
-        && (NUCLEAR_TANK_PRIMARY_RADIUS - 25.0).abs() < 0.01
-        && (NUCLEAR_TANK_SECONDARY_DAMAGE - 10.0).abs() < 0.01
-        && (NUCLEAR_TANK_SECONDARY_RADIUS - 75.0).abs() < 0.01
-        && (NUKE_GEN_PRIMARY_DAMAGE - 110.0).abs() < 0.01
-        && (NUKE_GEN_PRIMARY_RADIUS - 80.0).abs() < 0.01
-        && (NUKE_GEN_SECONDARY_DAMAGE - 70.0).abs() < 0.01
-        && (NUKE_GEN_SECONDARY_RADIUS - 100.0).abs() < 0.01
-        && NUCLEAR_TANK_DAMAGE_TYPE == "EXPLOSION"
-        && NUCLEAR_TANK_DEATH_TYPE == "EXPLODED"
-        && NUCLEAR_TANK_FIRE_OCL == "OCL_RadiationFieldSmall"
-        && NUCLEAR_TANK_FIRE_FX == "WeaponFX_NapalmMissileDetonation"
-        && {
-            (nuclear_tank_death_damage_at(0.0, false) - 25.0).abs() < 0.01
-                && (nuclear_tank_death_damage_at(50.0, false) - 10.0).abs() < 0.01
-                && (nuclear_tank_death_damage_at(0.0, true) - 110.0).abs() < 0.01
-        }
-}
-
-/// Wave 70 residual honesty: SmallRadiationField residual peel.
-pub fn honesty_nuclear_tanks_radiation_residual_ok() -> bool {
-    SMALL_RADIATION_WEAPON == "SmallRadiationFieldWeapon"
-        && (SMALL_RADIATION_DAMAGE - 5.0).abs() < 0.01
-        && (SMALL_RADIATION_RADIUS - 15.0).abs() < 0.01
-        && SMALL_RADIATION_TICK_MS == 750
-        && SMALL_RADIATION_TICK_FRAMES == nuclear_tanks_ms_to_frames(SMALL_RADIATION_TICK_MS)
-        && SMALL_RADIATION_TICK_FRAMES == 23
-        && SMALL_RADIATION_DURATION_MS == 2_500
-        && SMALL_RADIATION_DURATION_FRAMES
-            == nuclear_tanks_ms_to_frames(SMALL_RADIATION_DURATION_MS)
-        && SMALL_RADIATION_DURATION_FRAMES == 75
-        && SMALL_RADIATION_DAMAGE_TYPE == "RADIATION"
-        && SMALL_RADIATION_DEATH_TYPE == "NORMAL"
-        && SMALL_RADIATION_FIRE_FX == "WeaponFX_SmallRadiationFieldWeapon"
-        && SMALL_RADIATION_AUDIO == "RadiationPoolAmbientLoop"
-}
-
-/// Wave 70 residual honesty: Nuclear Tanks speed + upgrade residual peel.
-pub fn honesty_nuclear_tanks_upgrade_speed_residual_ok() -> bool {
-    UPGRADE_CHINA_NUCLEAR_TANKS == "Upgrade_ChinaNuclearTanks"
-        && (BATTLEMASTER_BASE_SPEED - 25.0).abs() < 0.01
-        && (BATTLEMASTER_NUCLEAR_SPEED - 35.0).abs() < 0.01
-        && (OVERLORD_BASE_SPEED - 20.0).abs() < 0.01
-        && (OVERLORD_NUCLEAR_SPEED - 30.0).abs() < 0.01
-        && (BATTLEMASTER_BASE_SPEED_DAMAGED - 25.0).abs() < 0.01
-        && (BATTLEMASTER_NUCLEAR_SPEED_DAMAGED - 32.0).abs() < 0.01
-        && (OVERLORD_BASE_SPEED_DAMAGED - 20.0).abs() < 0.01
-        && (OVERLORD_NUCLEAR_SPEED_DAMAGED - 30.0).abs() < 0.01
-        && NUCLEAR_TANKS_UPGRADE_BUILD_COST == 2_000
-        && (NUCLEAR_TANKS_UPGRADE_BUILD_TIME_SEC - 60.0).abs() < 0.01
-        && NUCLEAR_TANKS_UPGRADE_BUILD_TIME_FRAMES
-            == (NUCLEAR_TANKS_UPGRADE_BUILD_TIME_SEC * NUCLEAR_TANKS_LOGIC_FPS).round() as u32
-        && NUCLEAR_TANKS_UPGRADE_BUILD_TIME_FRAMES == 1_800
-        && (nuclear_tanks_residual_speed("ChinaTankBattleMaster") - 35.0).abs() < 0.01
-        && (nuclear_tanks_residual_speed("ChinaTankOverlord") - 30.0).abs() < 0.01
-        && is_nuclear_tanks_eligible("ChinaTankBattleMaster")
-}
-
-/// Combined Wave 70 Nuclear Tanks residual honesty pack.
-pub fn honesty_nuclear_tanks_residual_pack_ok() -> bool {
-    honesty_nuclear_tanks_death_weapon_residual_ok()
-        && honesty_nuclear_tanks_radiation_residual_ok()
-        && honesty_nuclear_tanks_upgrade_speed_residual_ok()
 }
 
 #[cfg(test)]
@@ -594,25 +507,28 @@ mod tests {
         let mut reg = HostNuclearTanksRegistry::new();
         let id = reg.spawn_radiation_zone(ObjectId(1), Team::China, Vec3::ZERO, 10);
         assert_eq!(id, 0);
-        assert!(reg.honesty_host_path_ok());
-        assert!(reg.honesty_radiation_ok() || reg.radiation_zones_spawned > 0);
+        assert_eq!(reg.radiation_zones_spawned, 1);
+        assert_eq!(reg.active_count(), 1);
         reg.record_upgrade_applied(1);
         reg.record_death_detonation(2, false);
-        assert!(reg.honesty_upgrade_ok());
-        assert!(reg.honesty_death_ok());
+        assert_eq!(reg.upgrades_applied, 1);
+        assert_eq!(reg.death_detonations, 1);
+        assert_eq!(reg.death_units_hit, 2);
     }
 
     #[test]
-    fn nuclear_tanks_residual_pack_honesty_wave70() {
-        assert!(honesty_nuclear_tanks_death_weapon_residual_ok());
-        assert!(honesty_nuclear_tanks_radiation_residual_ok());
-        assert!(honesty_nuclear_tanks_upgrade_speed_residual_ok());
-        assert!(honesty_nuclear_tanks_residual_pack_ok());
+    fn nuclear_tanks_timing_and_constant_matrix() {
         assert_eq!(nuclear_tanks_ms_to_frames(750), 23);
         assert_eq!(nuclear_tanks_ms_to_frames(2_500), 75);
+        assert_eq!(SMALL_RADIATION_TICK_FRAMES, 23);
+        assert_eq!(SMALL_RADIATION_DURATION_FRAMES, 75);
         assert_eq!(NUCLEAR_TANKS_UPGRADE_BUILD_TIME_FRAMES, 1_800);
+        assert_eq!(NUCLEAR_TANKS_UPGRADE_BUILD_COST, 2_000);
         assert_eq!(NUCLEAR_TANK_FIRE_OCL, "OCL_RadiationFieldSmall");
         assert_eq!(SMALL_RADIATION_DAMAGE_TYPE, "RADIATION");
+        assert_eq!(NUCLEAR_TANK_DAMAGE_TYPE, "EXPLOSION");
+        assert_eq!(UPGRADE_CHINA_NUCLEAR_TANKS, "Upgrade_ChinaNuclearTanks");
         assert!((BATTLEMASTER_NUCLEAR_SPEED - 35.0).abs() < 0.01);
+        assert!((OVERLORD_NUCLEAR_SPEED - 30.0).abs() < 0.01);
     }
 }

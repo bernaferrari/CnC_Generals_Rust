@@ -82,22 +82,6 @@ impl GameLogic {
         &self.nuclear_tanks
     }
 
-    pub fn honesty_nuclear_tanks_upgrade_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_upgrade_ok()
-    }
-
-    pub fn honesty_nuclear_tanks_death_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_death_ok()
-    }
-
-    pub fn honesty_nuclear_tanks_radiation_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_radiation_ok()
-    }
-
-    pub fn honesty_nuclear_tanks_ok(&self) -> bool {
-        self.nuclear_tanks.honesty_host_path_ok()
-    }
-
     /// Apply residual NuclearTankDeathWeapon dual-radius blast + SmallRadiationField.
     pub fn apply_nuclear_tanks_death_detonation_at(
         &mut self,
