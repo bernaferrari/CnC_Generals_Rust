@@ -337,6 +337,13 @@ impl W3DTruckDraw {
         self.base.owner_id()
     }
 
+    pub(crate) fn peek_hlod_live_child_states_for_owner(
+        &self,
+        object_id: ObjectID,
+    ) -> Option<Vec<HlodLiveChildState>> {
+        self.base.peek_hlod_live_child_states_for_owner(object_id)
+    }
+
     /// C++ `TheAudio` of the engine that owns this drawable's Object.
     fn owner_audio(&self) -> Option<TheAudio> {
         let owner_id = self.base.owner_id()?;

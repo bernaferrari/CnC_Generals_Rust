@@ -1011,6 +1011,70 @@ mod tests {
         );
         assert!(foreign_hooks.events().is_empty());
     }
+
+    #[test]
+    fn owner_aware_hlod_capture_uses_bound_world_while_foreign_active() {
+        let _serial = crate::test_sync::lock();
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let foreign_world = crate::system::engine_stores::new_world_services();
+        let object_id = 4243;
+        let owner_state = HlodLiveChildState {
+            name: "OwnerModel.TREADSL".to_string(),
+            hidden: false,
+            local_transform: Matrix3D::IDENTITY,
+            uv_animations_disabled: true,
+        };
+        let foreign_state = HlodLiveChildState {
+            name: "ForeignModel.TREADSR".to_string(),
+            hidden: false,
+            local_transform: Matrix3D::IDENTITY,
+            uv_animations_disabled: true,
+        };
+        let owner_hook: HlodLiveChildCaptureHook = std::sync::Arc::new({
+            let owner_state = owner_state.clone();
+            move |_| Some(vec![owner_state.clone()])
+        });
+        let foreign_hook: HlodLiveChildCaptureHook = std::sync::Arc::new({
+            let foreign_state = foreign_state.clone();
+            move |_| Some(vec![foreign_state.clone()])
+        });
+        register_hlod_live_child_capture_hook_in(&owner_world, Some(owner_hook));
+        register_hlod_live_child_capture_hook_in(&foreign_world, Some(foreign_hook));
+
+        let mut draw = W3DModelDraw::new(W3DModelDrawModuleData::new());
+        let visual_owner =
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade();
+        let binding = DrawModuleBindingContext {
+            owner_id: object_id,
+            indicator_color: Color::white(),
+            visual_owner: Some(visual_owner),
+        };
+        let facts = ModelDrawContext {
+            instance_scale: 1.0,
+            state_particles: true,
+        };
+        draw.on_bound_with_context(&binding, &facts);
+
+        crate::system::engine_stores::with_world_services(&foreign_world, || {
+            let bone_overrides = Vec::new();
+            let sub_object_visibility = Vec::new();
+            draw.capture_and_publish_hlod_live_child_states(&HlodLiveChildCaptureRequest {
+                object_id,
+                model_name: "OwnerModel",
+                bone_overrides: &bone_overrides,
+                sub_object_visibility: &sub_object_visibility,
+                animation_name: None,
+                animation_time: 0.0,
+            });
+        });
+
+        assert_eq!(
+            peek_hlod_live_child_states_in(&owner_world, object_id),
+            Some(vec![owner_state])
+        );
+        assert_eq!(peek_hlod_live_child_states_in(&foreign_world, object_id), None);
+        let _ = take_hlod_live_child_states_in(&owner_world, object_id);
+    }
 }
 
 // Actual canonical runtime inspection/production callback, test build only.

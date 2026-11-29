@@ -1,5 +1,4 @@
 use super::draw_module::*;
-use super::w3d_model_draw::peek_hlod_live_child_states;
 use super::w3d_truck_draw::*;
 use crate::common::*;
 use crate::helpers::{MeshUvOverrideState, TheGameClient, TheGameLogic, TheParticleSystemManager};
@@ -320,7 +319,7 @@ impl W3DTankTruckDraw {
             self.tread_mesh_names.clear();
             return;
         };
-        let Some(children) = peek_hlod_live_child_states(owner_id) else {
+        let Some(children) = self.base.peek_hlod_live_child_states_for_owner(owner_id) else {
             return;
         };
         if children.is_empty() {
@@ -756,6 +755,62 @@ mod tests {
         drop(draw);
         crate::object::drawable::retire_native_state_particles(&mut peer, &mut peer_receiver);
         assert_eq!(peer_receiver.destroyed, expected);
+    }
+
+    #[test]
+    fn update_tread_objects_reads_bound_world_hlod_state_while_foreign_active() {
+        use super::super::w3d_model_draw::{
+            publish_hlod_live_child_states_in, take_hlod_live_child_states_in,
+            HlodLiveChildState,
+        };
+
+        let _serial = crate::test_sync::lock();
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let foreign_world = crate::system::engine_stores::new_world_services();
+        let object_id = 8902;
+        publish_hlod_live_child_states_in(
+            &owner_world,
+            object_id,
+            vec![HlodLiveChildState {
+                name: "OwnerTruck.TREADSL".to_string(),
+                hidden: false,
+                local_transform: Matrix3D::IDENTITY,
+                uv_animations_disabled: true,
+            }],
+        );
+        publish_hlod_live_child_states_in(
+            &foreign_world,
+            object_id,
+            vec![HlodLiveChildState {
+                name: "ForeignTruck.TREADSR".to_string(),
+                hidden: false,
+                local_transform: Matrix3D::IDENTITY,
+                uv_animations_disabled: true,
+            }],
+        );
+
+        let mut draw = W3DTankTruckDraw::new(W3DTankTruckDrawModuleData {
+            tread_animation_rate: 0.25,
+            ..W3DTankTruckDrawModuleData::default()
+        });
+        let visual_owner =
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade();
+        let binding = DrawModuleBindingContext {
+            owner_id: object_id,
+            indicator_color: Color::white(),
+            visual_owner: Some(visual_owner),
+        };
+        let facts = ModelDrawContext {
+            instance_scale: 1.0,
+            state_particles: true,
+        };
+        crate::system::engine_stores::with_world_services(&foreign_world, || {
+            DrawModule::on_drawable_bound_to_object_with_context(&mut draw, &binding, &facts);
+        });
+
+        assert_eq!(draw.tread_mesh_names, vec!["TREADSL".to_string()]);
+        let _ = take_hlod_live_child_states_in(&owner_world, object_id);
+        let _ = take_hlod_live_child_states_in(&foreign_world, object_id);
     }
 }
 

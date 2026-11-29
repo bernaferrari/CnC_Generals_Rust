@@ -505,6 +505,59 @@ impl ClientPlayerStatusPort {
     }
 }
 
+
+/// Narrow HLOD live-child capture/store access pinned to one admitted logic world.
+///
+/// The port carries only frozen child records and primitive capture inputs. It
+/// never lends the renderer, `Object`, `Drawable`, or `WorldServices` across
+/// the boundary.
+#[derive(Clone)]
+pub struct ClientHlodLiveChildPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientHlodLiveChildPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    pub fn try_capture(
+        &self,
+        request: &crate::object::draw::w3d_model_draw::HlodLiveChildCaptureRequest<'_>,
+    ) -> Option<Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>> {
+        crate::object::draw::w3d_model_draw::try_capture_hlod_live_child_states_in(
+            &self.stores,
+            request,
+        )
+    }
+
+    pub fn publish(
+        &self,
+        object_id: ObjectID,
+        states: Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>,
+    ) {
+        crate::object::draw::w3d_model_draw::publish_hlod_live_child_states_in(
+            &self.stores,
+            object_id,
+            states,
+        );
+    }
+
+    pub fn peek(
+        &self,
+        object_id: ObjectID,
+    ) -> Option<Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>> {
+        crate::object::draw::w3d_model_draw::peek_hlod_live_child_states_in(&self.stores, object_id)
+    }
+
+    pub fn take(
+        &self,
+        object_id: ObjectID,
+    ) -> Option<Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>> {
+        crate::object::draw::w3d_model_draw::take_hlod_live_child_states_in(&self.stores, object_id)
+    }
+}
+
 /// Narrow client visual hook access pinned to one admitted logic world.
 ///
 /// Every method invokes the receiving world's installed hook with plain value
@@ -727,6 +780,14 @@ impl DrawableVisualOwner {
             .map(|stores| ClientVisualHandle::new(stores).visual_hook_port())
     }
 
+    /// HLOD live-child access in exactly this Drawable's bound world. An
+    /// expired weak owner yields no port; it never falls back to whichever
+    /// world is active.
+    pub(crate) fn hlod_live_child_port(&self) -> Option<ClientHlodLiveChildPort> {
+        self.world_services()
+            .map(|stores| ClientVisualHandle::new(stores).hlod_live_child_port())
+    }
+
     pub(crate) fn note_weapon_recoil(&self, object_id: ObjectID, amount: f32, aim_angle: f32) {
         if let Some(stores) = self.stores.upgrade() {
             ClientVisualHandle::new(stores).note_weapon_recoil(object_id, amount, aim_angle);
@@ -762,6 +823,11 @@ impl ClientVisualHandle {
     /// Narrow visual-hook invocation input pinned to the captured world.
     pub fn visual_hook_port(&self) -> ClientVisualHookPort {
         ClientVisualHookPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow HLOD live-child capture/store input pinned to the captured world.
+    pub fn hlod_live_child_port(&self) -> ClientHlodLiveChildPort {
+        ClientHlodLiveChildPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow object-form FX resolution input pinned to the captured world.

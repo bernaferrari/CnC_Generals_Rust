@@ -414,6 +414,33 @@ impl W3DModelDraw {
             .map(|services| crate::helpers::ClientVisualHandle::new(services).visual_hook_port())
     }
 
+    /// HLOD live-child port for this module's owning Drawable world. Only
+    /// legacy ownerless harness modules may use the documented active-service
+    /// compatibility fallback; a bound-but-expired owner never does.
+    fn hlod_live_child_port(&self) -> Option<crate::helpers::ClientHlodLiveChildPort> {
+        if let Some(owner) = self.visual_owner.as_ref() {
+            return owner.hlod_live_child_port();
+        }
+        crate::system::engine_stores::try_active_services()
+            .map(|services| crate::helpers::ClientVisualHandle::new(services).hlod_live_child_port())
+    }
+
+    pub(crate) fn peek_hlod_live_child_states_for_owner(
+        &self,
+        object_id: ObjectID,
+    ) -> Option<Vec<HlodLiveChildState>> {
+        self.hlod_live_child_port()?.peek(object_id)
+    }
+
+    fn capture_and_publish_hlod_live_child_states(&self, request: &HlodLiveChildCaptureRequest<'_>) {
+        let Some(port) = self.hlod_live_child_port() else {
+            return;
+        };
+        if let Some(states) = port.try_capture(request) {
+            port.publish(request.object_id, states);
+        }
+    }
+
     fn with_owner_drawable<R>(
         &self,
         func: impl FnOnce(&crate::object::drawable::Drawable) -> R,
