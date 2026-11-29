@@ -88,10 +88,6 @@ impl GameLogic {
         self.radar_upgrade_events = self.radar_upgrade_events.saturating_add(1);
     }
 
-    pub fn honesty_radar_upgrade_event_ok(&self) -> bool {
-        self.radar_upgrade_events > 0
-    }
-
     pub fn try_eva_upgrade_complete(&mut self, player_id: u32) {
         if !self.is_local_player(player_id) {
             return;
@@ -123,14 +119,6 @@ impl GameLogic {
             self.try_eva_general_level_up(player_id);
         }
         leveled
-    }
-
-    pub fn honesty_eva_upgrade_complete_ok(&self) -> bool {
-        self.eva_upgrade_complete > 0
-    }
-
-    pub fn honesty_eva_general_level_up_ok(&self) -> bool {
-        self.eva_general_level_up > 0
     }
 
     pub fn update_eva_low_power(&mut self) {

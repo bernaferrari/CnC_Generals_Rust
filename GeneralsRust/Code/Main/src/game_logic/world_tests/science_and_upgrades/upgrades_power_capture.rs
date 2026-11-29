@@ -2700,7 +2700,7 @@ fn radar_upgrade_complete_queues_local_event() {
         )
         .expect("wf");
     logic.try_radar_upgrade_complete(0, Team::USA, "Upgrade_AmericaCompositeArmor", Some(id));
-    assert!(logic.honesty_radar_upgrade_event_ok());
+    assert!(logic.radar_upgrade_events > 0);
     let text = logic
         .last_radar_message_text()
         .unwrap_or("")
@@ -2950,10 +2950,10 @@ fn eva_upgrade_complete_and_general_level_up() {
     logic.admit_retail_rank_catalog_for_test();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_upgrade_complete(0);
-    assert!(logic.honesty_eva_upgrade_complete_ok());
+    assert!(logic.eva_upgrade_complete > 0);
     // Rank 1 → 2 at 800 skill points.
     assert!(logic.add_player_skill_points(0, RANK2_SKILL_POINTS_NEEDED));
-    assert!(logic.honesty_eva_general_level_up_ok());
+    assert!(logic.eva_general_level_up > 0);
     let p = logic.players.get(&0).expect("p");
     assert_eq!(p.rank_level, 2);
     assert!(p.skill_points >= RANK2_SKILL_POINTS_NEEDED);

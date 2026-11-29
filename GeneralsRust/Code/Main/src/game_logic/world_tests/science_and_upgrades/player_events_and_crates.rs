@@ -211,7 +211,7 @@ fn script_set_rank_level_plays_eva_general_level_up() {
         .unwrap();
     run_rank_script(&mut logic, action);
     assert_eq!(logic.players.get(&0).expect("p").rank_level, 3);
-    assert!(logic.honesty_eva_general_level_up_ok());
+    assert!(logic.eva_general_level_up > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::GeneralLevelUp),
