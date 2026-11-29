@@ -116,9 +116,6 @@ impl HostSmartBombTargetHomingRegistry {
     pub fn record_steer(&mut self) {
         self.steers = self.steers.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.steers > 0 || self.targets_set > 0
-    }
 }
 
 #[cfg(test)]

@@ -232,10 +232,6 @@ impl HostClusterMinesFlightRegistry {
         self.minefields_placed = self.minefields_placed.saturating_add(1);
         self.mines_spawned = self.mines_spawned.saturating_add(mine_count);
     }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.transports_spawned > 0 && self.bombs_dropped > 0 && self.minefields_placed > 0
-    }
 }
 
 #[cfg(test)]

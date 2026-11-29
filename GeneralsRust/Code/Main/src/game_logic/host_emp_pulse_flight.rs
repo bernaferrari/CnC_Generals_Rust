@@ -148,10 +148,6 @@ impl HostEmpPulseFlightRegistry {
     pub fn record_detonation(&mut self) {
         self.detonations = self.detonations.saturating_add(1);
     }
-
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.transports_spawned > 0 && self.bombs_dropped > 0 && self.detonations > 0
-    }
 }
 
 #[cfg(test)]
