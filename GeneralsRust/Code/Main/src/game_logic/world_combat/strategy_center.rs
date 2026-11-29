@@ -1956,25 +1956,9 @@ impl GameLogic {
         self.point_defense_residual_intercepts
     }
 
-    /// Residual honesty: Avenger FAERIE_FIRE paint residual applied.
-    pub fn honesty_avenger_paint_ok(&self) -> bool {
-        self.avenger.honesty_paint_ok()
-    }
 
-    /// Residual honesty: Avenger air laser residual fire.
-    pub fn honesty_avenger_air_laser_ok(&self) -> bool {
-        self.avenger.honesty_air_laser_ok()
-    }
 
-    /// Residual honesty: TARGET_FAERIE_FIRE ROF grant residual.
-    pub fn honesty_avenger_rof_ok(&self) -> bool {
-        self.avenger.honesty_rof_ok()
-    }
 
-    /// Residual honesty: any Avenger residual path exercised.
-    pub fn honesty_avenger_ok(&self) -> bool {
-        self.avenger.honesty_ok()
-    }
 
     /// Residual honesty counters: Avenger paints.
     pub fn avenger_residual_paints(&self) -> u32 {
