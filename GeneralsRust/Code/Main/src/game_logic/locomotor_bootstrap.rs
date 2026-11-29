@@ -569,189 +569,6 @@ pub fn locomotor_set_names_for_unit(template_name: &str) -> Vec<String> {
     names.iter().map(|n| (*n).to_string()).collect()
 }
 
-/// Wave 81 residual honesty: common-unit locomotor seed residual table.
-///
-/// Ensures golden + Wave 81 deepen names are present with retail Speed residual.
-/// Fail-closed: not full multi-surface / SET_PANIC / pitch-roll matrix.
-pub fn honesty_locomotor_residual_table_wave81(store: &LocomotorStore) -> bool {
-    if HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE.len() < 12 {
-        return false;
-    }
-    // Core + Wave 81 names present in table.
-    let names_ok = [
-        BASIC_HUMAN_LOCOMOTOR,
-        COLONEL_BURTON_GROUND_LOCOMOTOR,
-        TOMAHAWK_LOCOMOTOR,
-        SCUD_LAUNCHER_LOCOMOTOR,
-        QUAD_CANNON_LOCOMOTOR,
-        RAPTOR_JET_LOCOMOTOR,
-        TECHNICAL_LOCOMOTOR,
-        HUMVEE_LOCOMOTOR,
-    ]
-    .iter()
-    .all(|n| {
-        HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE
-            .iter()
-            .any(|(name, ..)| name == n)
-    });
-    if !names_ok {
-        return false;
-    }
-    // Seeded / loaded templates resolve retail speeds.
-    let speed_ok = |name: &str, expected: f32| {
-        movement_from_store(store, name)
-            .map(|m| (m.max_speed - expected).abs() < 0.5)
-            .unwrap_or(false)
-    };
-    names_ok
-        && speed_ok(BASIC_HUMAN_LOCOMOTOR, 20.0)
-        && speed_ok(COLONEL_BURTON_GROUND_LOCOMOTOR, 30.0)
-        && speed_ok(TOMAHAWK_LOCOMOTOR, 30.0)
-        && speed_ok(SCUD_LAUNCHER_LOCOMOTOR, 20.0)
-        && speed_ok(QUAD_CANNON_LOCOMOTOR, 40.0)
-        && speed_ok(RAPTOR_JET_LOCOMOTOR, 175.0)
-        && locomotor_name_for_unit("AmericaInfantryPathfinder")
-            == Some(COLONEL_BURTON_GROUND_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaVehicleTomahawk") == Some(TOMAHAWK_LOCOMOTOR)
-        && locomotor_name_for_unit("GLAVehicleQuadCannon") == Some(QUAD_CANNON_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaJetRaptor") == Some(RAPTOR_JET_LOCOMOTOR)
-}
-
-/// Wave 92 residual honesty: expand common-unit locomotor residual names.
-///
-/// Adds Overlord / Marauder / Dragon / Comanche / MIG / RocketBuggy / BattleBus /
-/// SupplyTruck / Avenger / GattlingTank / Inferno / Dozer / Helix residual.
-/// Fail-closed: not full multi-surface / SET_PANIC / pitch-roll matrix.
-pub fn honesty_locomotor_residual_expand_wave92(store: &LocomotorStore) -> bool {
-    // Wave 81 base + Wave 92 expand (≥ 25 rows).
-    if HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE.len() < 25 {
-        return false;
-    }
-    let wave92_names = [
-        OVERLORD_LOCOMOTOR,
-        MARAUDER_LOCOMOTOR,
-        DRAGON_LOCOMOTOR,
-        COMANCHE_LOCOMOTOR,
-        MIG_LOCOMOTOR,
-        ROCKET_BUGGY_LOCOMOTOR,
-        BATTLE_BUS_LOCOMOTOR,
-        SUPPLY_TRUCK_LOCOMOTOR,
-        AVENGER_LOCOMOTOR,
-        GATTLING_TANK_LOCOMOTOR,
-        INFERNO_LOCOMOTOR,
-        AMERICA_DOZER_LOCOMOTOR,
-        HELIX_LOCOMOTOR,
-    ];
-    let names_ok = wave92_names.iter().all(|n| {
-        HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE
-            .iter()
-            .any(|(name, ..)| name == n)
-    });
-    if !names_ok {
-        return false;
-    }
-    let speed_ok = |name: &str, expected: f32| {
-        movement_from_store(store, name)
-            .map(|m| (m.max_speed - expected).abs() < 0.5)
-            .unwrap_or(false)
-    };
-    names_ok
-        && speed_ok(OVERLORD_LOCOMOTOR, 20.0)
-        && speed_ok(MARAUDER_LOCOMOTOR, 40.0)
-        && speed_ok(DRAGON_LOCOMOTOR, 30.0)
-        && speed_ok(COMANCHE_LOCOMOTOR, 120.0)
-        && speed_ok(MIG_LOCOMOTOR, 160.0)
-        && speed_ok(ROCKET_BUGGY_LOCOMOTOR, 90.0)
-        && speed_ok(BATTLE_BUS_LOCOMOTOR, 70.0)
-        && speed_ok(SUPPLY_TRUCK_LOCOMOTOR, 40.0)
-        && speed_ok(AVENGER_LOCOMOTOR, 30.0)
-        && speed_ok(GATTLING_TANK_LOCOMOTOR, 40.0)
-        && speed_ok(INFERNO_LOCOMOTOR, 30.0)
-        && speed_ok(AMERICA_DOZER_LOCOMOTOR, 30.0)
-        && speed_ok(HELIX_LOCOMOTOR, 75.0)
-        && locomotor_name_for_unit("ChinaTankOverlord") == Some(OVERLORD_LOCOMOTOR)
-        && locomotor_name_for_unit("GLATankMarauder") == Some(MARAUDER_LOCOMOTOR)
-        && locomotor_name_for_unit("ChinaTankDragon") == Some(DRAGON_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaVehicleComanche") == Some(COMANCHE_LOCOMOTOR)
-        && locomotor_name_for_unit("ChinaJetMIG") == Some(MIG_LOCOMOTOR)
-        && locomotor_name_for_unit("GLAVehicleRocketBuggy") == Some(ROCKET_BUGGY_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaTankAvenger") == Some(AVENGER_LOCOMOTOR)
-        && locomotor_name_for_unit("ChinaVehicleHelix") == Some(HELIX_LOCOMOTOR)
-        && honesty_locomotor_residual_table_wave81(store)
-}
-
-/// Wave 103 residual honesty: expand more common-unit locomotor residual names.
-///
-/// Adds BombTruck / TroopCrawler / RadarVan / ToxinTruck / Chinook / A10 / B52 /
-/// CombatBike / POWTruck / NuclearBattleMaster / JarmenKell / BlackLotus /
-/// Saboteur / MissileDefender residual.
-/// Fail-closed: not full multi-surface / SET_PANIC / pitch-roll matrix.
-pub fn honesty_locomotor_residual_expand_wave103(store: &LocomotorStore) -> bool {
-    if !honesty_locomotor_residual_expand_wave92(store) {
-        return false;
-    }
-    // Wave 81+92+103 (≥ 39 rows).
-    if HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE.len() < 39 {
-        return false;
-    }
-    let wave103_names = [
-        BOMB_TRUCK_LOCOMOTOR,
-        TROOP_CRAWLER_LOCOMOTOR,
-        RADAR_VAN_LOCOMOTOR,
-        TOXIN_TRUCK_LOCOMOTOR,
-        CHINOOK_LOCOMOTOR,
-        A10_THUNDERBOLT_LOCOMOTOR,
-        B52_LOCOMOTOR,
-        COMBAT_BIKE_GROUND_LOCOMOTOR,
-        POW_TRUCK_LOCOMOTOR,
-        NUCLEAR_BATTLE_MASTER_LOCOMOTOR,
-        JARMEN_KELL_LOCOMOTOR,
-        BLACK_LOTUS_LOCOMOTOR,
-        SABOTEUR_GROUND_LOCOMOTOR,
-        MISSILE_DEFENDER_LOCOMOTOR,
-    ];
-    let names_ok = wave103_names.iter().all(|n| {
-        HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE
-            .iter()
-            .any(|(name, ..)| name == n)
-    });
-    if !names_ok {
-        return false;
-    }
-    let speed_ok = |name: &str, expected: f32| {
-        movement_from_store(store, name)
-            .map(|m| (m.max_speed - expected).abs() < 0.5)
-            .unwrap_or(false)
-    };
-    names_ok
-        && speed_ok(BOMB_TRUCK_LOCOMOTOR, 50.0)
-        && speed_ok(TROOP_CRAWLER_LOCOMOTOR, 40.0)
-        && speed_ok(RADAR_VAN_LOCOMOTOR, 40.0)
-        && speed_ok(TOXIN_TRUCK_LOCOMOTOR, 30.0)
-        && speed_ok(CHINOOK_LOCOMOTOR, 150.0)
-        && speed_ok(A10_THUNDERBOLT_LOCOMOTOR, 120.0)
-        && speed_ok(B52_LOCOMOTOR, 125.0)
-        && speed_ok(COMBAT_BIKE_GROUND_LOCOMOTOR, 120.0)
-        && speed_ok(POW_TRUCK_LOCOMOTOR, 60.0)
-        && speed_ok(NUCLEAR_BATTLE_MASTER_LOCOMOTOR, 35.0)
-        && speed_ok(JARMEN_KELL_LOCOMOTOR, 30.0)
-        && speed_ok(BLACK_LOTUS_LOCOMOTOR, 30.0)
-        && speed_ok(SABOTEUR_GROUND_LOCOMOTOR, 30.0)
-        && speed_ok(MISSILE_DEFENDER_LOCOMOTOR, 20.0)
-        && locomotor_name_for_unit("GLAVehicleBombTruck") == Some(BOMB_TRUCK_LOCOMOTOR)
-        && locomotor_name_for_unit("ChinaVehicleTroopCrawler") == Some(TROOP_CRAWLER_LOCOMOTOR)
-        && locomotor_name_for_unit("GLAVehicleRadarVan") == Some(RADAR_VAN_LOCOMOTOR)
-        && locomotor_name_for_unit("GLAVehicleToxinTruck") == Some(TOXIN_TRUCK_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaVehicleChinook") == Some(CHINOOK_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaJetA10Thunderbolt") == Some(A10_THUNDERBOLT_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaJetB52") == Some(B52_LOCOMOTOR)
-        && locomotor_name_for_unit("GLAVehicleCombatBike") == Some(COMBAT_BIKE_GROUND_LOCOMOTOR)
-        && locomotor_name_for_unit("GLAInfantryJarmenKell") == Some(JARMEN_KELL_LOCOMOTOR)
-        && locomotor_name_for_unit("ChinaInfantryBlackLotus") == Some(BLACK_LOTUS_LOCOMOTOR)
-        && locomotor_name_for_unit("AmericaInfantryMissileDefender")
-            == Some(MISSILE_DEFENDER_LOCOMOTOR)
-}
-
 /// Resolve a definition from the catalog admitted by the receiving session.
 pub fn resolve_host_locomotor_binding_from_store(
     store: &LocomotorStore,
@@ -2339,48 +2156,111 @@ mod tests {
         );
     }
 
-    #[test]
-    fn locomotor_residual_table_wave81_honesty() {
-        assert!(honesty_locomotor_residual_table_wave81(&default_host_locomotor_store()));
-        assert!(HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE.len() >= 12);
-        assert!(store_has(COLONEL_BURTON_GROUND_LOCOMOTOR));
-        assert!(store_has(RAPTOR_JET_LOCOMOTOR));
-    }
-
-    #[test]
-    fn locomotor_residual_expand_wave92_honesty() {
-        assert!(honesty_locomotor_residual_expand_wave92(&default_host_locomotor_store()));
-        assert!(HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE.len() >= 25);
-        assert!(store_has(OVERLORD_LOCOMOTOR));
-        assert!(store_has(COMANCHE_LOCOMOTOR));
-        assert!(store_has(MIG_LOCOMOTOR));
-        assert!(store_has(HELIX_LOCOMOTOR));
-        assert_eq!(
-            locomotor_name_for_unit("ChinaTankOverlord"),
-            Some(OVERLORD_LOCOMOTOR)
-        );
-        assert_eq!(
-            locomotor_name_for_unit("AmericaVehicleComanche"),
-            Some(COMANCHE_LOCOMOTOR)
+    fn assert_movement_speed(store: &LocomotorStore, name: &str, expected: f32) {
+        let movement = movement_from_store(store, name)
+            .unwrap_or_else(|| panic!("{name} must resolve from the fallback catalog"));
+        assert!(
+            (movement.max_speed - expected).abs() < 0.5,
+            "{name} speed {} must match retail {expected}",
+            movement.max_speed
         );
     }
 
     #[test]
-    fn locomotor_residual_expand_pack_honesty_wave103() {
-        assert!(honesty_locomotor_residual_expand_wave103(&default_host_locomotor_store()));
-        assert!(HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE.len() >= 39);
-        assert!(store_has(BOMB_TRUCK_LOCOMOTOR));
-        assert!(store_has(CHINOOK_LOCOMOTOR));
-        assert!(store_has(COMBAT_BIKE_GROUND_LOCOMOTOR));
-        assert!(store_has(JARMEN_KELL_LOCOMOTOR));
-        assert_eq!(
-            locomotor_name_for_unit("GLAVehicleBombTruck"),
-            Some(BOMB_TRUCK_LOCOMOTOR)
-        );
-        assert_eq!(
-            locomotor_name_for_unit("AmericaVehicleChinook"),
-            Some(CHINOOK_LOCOMOTOR)
-        );
+    fn locomotor_wave81_seed_entries_resolve_retail_movement() {
+        let store = default_host_locomotor_store();
+        for (name, speed) in [
+            (BASIC_HUMAN_LOCOMOTOR, 20.0),
+            (COLONEL_BURTON_GROUND_LOCOMOTOR, 30.0),
+            (TOMAHAWK_LOCOMOTOR, 30.0),
+            (SCUD_LAUNCHER_LOCOMOTOR, 20.0),
+            (QUAD_CANNON_LOCOMOTOR, 40.0),
+            (RAPTOR_JET_LOCOMOTOR, 175.0),
+            (TECHNICAL_LOCOMOTOR, 90.0),
+            (HUMVEE_LOCOMOTOR, 60.0),
+        ] {
+            assert_movement_speed(&store, name, speed);
+        }
+        for (unit, locomotor) in [
+            ("AmericaInfantryPathfinder", COLONEL_BURTON_GROUND_LOCOMOTOR),
+            ("AmericaVehicleTomahawk", TOMAHAWK_LOCOMOTOR),
+            ("GLAVehicleQuadCannon", QUAD_CANNON_LOCOMOTOR),
+            ("AmericaJetRaptor", RAPTOR_JET_LOCOMOTOR),
+        ] {
+            assert_eq!(locomotor_name_for_unit(unit), Some(locomotor));
+        }
+    }
+
+    #[test]
+    fn locomotor_wave92_seed_entries_resolve_retail_movement() {
+        let store = default_host_locomotor_store();
+        for (name, speed) in [
+            (OVERLORD_LOCOMOTOR, 20.0),
+            (MARAUDER_LOCOMOTOR, 40.0),
+            (DRAGON_LOCOMOTOR, 30.0),
+            (COMANCHE_LOCOMOTOR, 120.0),
+            (MIG_LOCOMOTOR, 160.0),
+            (ROCKET_BUGGY_LOCOMOTOR, 90.0),
+            (BATTLE_BUS_LOCOMOTOR, 70.0),
+            (SUPPLY_TRUCK_LOCOMOTOR, 40.0),
+            (AVENGER_LOCOMOTOR, 30.0),
+            (GATTLING_TANK_LOCOMOTOR, 40.0),
+            (INFERNO_LOCOMOTOR, 30.0),
+            (AMERICA_DOZER_LOCOMOTOR, 30.0),
+            (HELIX_LOCOMOTOR, 75.0),
+        ] {
+            assert_movement_speed(&store, name, speed);
+        }
+        for (unit, locomotor) in [
+            ("ChinaTankOverlord", OVERLORD_LOCOMOTOR),
+            ("GLATankMarauder", MARAUDER_LOCOMOTOR),
+            ("ChinaTankDragon", DRAGON_LOCOMOTOR),
+            ("AmericaVehicleComanche", COMANCHE_LOCOMOTOR),
+            ("ChinaJetMIG", MIG_LOCOMOTOR),
+            ("GLAVehicleRocketBuggy", ROCKET_BUGGY_LOCOMOTOR),
+            ("AmericaTankAvenger", AVENGER_LOCOMOTOR),
+            ("ChinaVehicleHelix", HELIX_LOCOMOTOR),
+        ] {
+            assert_eq!(locomotor_name_for_unit(unit), Some(locomotor));
+        }
+    }
+
+    #[test]
+    fn locomotor_wave103_seed_entries_resolve_retail_movement() {
+        let store = default_host_locomotor_store();
+        for (name, speed) in [
+            (BOMB_TRUCK_LOCOMOTOR, 50.0),
+            (TROOP_CRAWLER_LOCOMOTOR, 40.0),
+            (RADAR_VAN_LOCOMOTOR, 40.0),
+            (TOXIN_TRUCK_LOCOMOTOR, 30.0),
+            (CHINOOK_LOCOMOTOR, 150.0),
+            (A10_THUNDERBOLT_LOCOMOTOR, 120.0),
+            (B52_LOCOMOTOR, 125.0),
+            (COMBAT_BIKE_GROUND_LOCOMOTOR, 120.0),
+            (POW_TRUCK_LOCOMOTOR, 60.0),
+            (NUCLEAR_BATTLE_MASTER_LOCOMOTOR, 35.0),
+            (JARMEN_KELL_LOCOMOTOR, 30.0),
+            (BLACK_LOTUS_LOCOMOTOR, 30.0),
+            (SABOTEUR_GROUND_LOCOMOTOR, 30.0),
+            (MISSILE_DEFENDER_LOCOMOTOR, 20.0),
+        ] {
+            assert_movement_speed(&store, name, speed);
+        }
+        for (unit, locomotor) in [
+            ("GLAVehicleBombTruck", BOMB_TRUCK_LOCOMOTOR),
+            ("ChinaVehicleTroopCrawler", TROOP_CRAWLER_LOCOMOTOR),
+            ("GLAVehicleRadarVan", RADAR_VAN_LOCOMOTOR),
+            ("GLAVehicleToxinTruck", TOXIN_TRUCK_LOCOMOTOR),
+            ("AmericaVehicleChinook", CHINOOK_LOCOMOTOR),
+            ("AmericaJetA10Thunderbolt", A10_THUNDERBOLT_LOCOMOTOR),
+            ("AmericaJetB52", B52_LOCOMOTOR),
+            ("GLAVehicleCombatBike", COMBAT_BIKE_GROUND_LOCOMOTOR),
+            ("GLAInfantryJarmenKell", JARMEN_KELL_LOCOMOTOR),
+            ("ChinaInfantryBlackLotus", BLACK_LOTUS_LOCOMOTOR),
+            ("AmericaInfantryMissileDefender", MISSILE_DEFENDER_LOCOMOTOR),
+        ] {
+            assert_eq!(locomotor_name_for_unit(unit), Some(locomotor));
+        }
     }
 
     #[test]
