@@ -2533,10 +2533,12 @@ impl ControlBar {
         if !self.observer_mode {
             return None;
         }
-        if let Some(index) = super::control_bar_observer::observer_look_at_player_index(None) {
+        // A bar-owned target is authoritative for bound native bars. The
+        // legacy ingress remains only for ownerless standalone compatibility.
+        if let Some(index) = self.context.observer_look_at_player {
             return Some(index);
         }
-        self.context.observer_look_at_player
+        super::control_bar_observer::observer_look_at_player_index(None)
     }
 
     /// C++ `ControlBar::hasAnyShortcutSelection` (ControlBar.cpp:3485-3508):

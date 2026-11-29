@@ -106,15 +106,24 @@ fn game_pause_hooks() -> Option<Arc<dyn GamePauseHooks>> {
         .clone()
 }
 
-pub fn register_observer_audio_locality_hooks(hooks: Arc<dyn ObserverAudioLocalityHooks>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
+/// Install observer-locality hooks into exactly the receiving world.
+pub fn register_observer_audio_locality_hooks_in(
+    services: &crate::system::engine_stores::WorldServices,
+    hooks: Arc<dyn ObserverAudioLocalityHooks>,
+) -> bool {
     *services
         .observer_audio_locality_hooks()
         .lock()
         .unwrap_or_else(|p| p.into_inner()) = Some(hooks);
     true
+}
+
+/// Ownerless compatibility registration through the currently published world.
+pub fn register_observer_audio_locality_hooks(hooks: Arc<dyn ObserverAudioLocalityHooks>) -> bool {
+    let Some(services) = crate::system::engine_stores::try_active_services() else {
+        return false;
+    };
+    register_observer_audio_locality_hooks_in(&services, hooks)
 }
 
 fn observer_audio_locality_hooks() -> Option<Arc<dyn ObserverAudioLocalityHooks>> {
