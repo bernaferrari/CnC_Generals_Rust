@@ -63,6 +63,26 @@ fn produced_mines_capture_in_registration_order_and_prepend_roster_synchronously
             peer.objects.ordered_ids(),
             &[third, second, first, producer]
         );
+        let peer_destination = peer.host_default_team_id(1).unwrap();
+        let peer_factory = peer.team_factory.lock().unwrap();
+        assert!(
+            !peer_factory
+                .find_team_by_id(peer_destination)
+                .unwrap()
+                .read()
+                .unwrap()
+                .has_member(third.0),
+            "same-ID recursive defection must not mutate the peer world's roster"
+        );
+        let peer_origin = peer.objects[&third].team_instance_id.unwrap();
+        assert!(
+            peer_factory
+                .find_team_by_id(peer_origin)
+                .unwrap()
+                .read()
+                .unwrap()
+                .has_member(third.0)
+        );
     }
 }
 
