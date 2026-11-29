@@ -1,6 +1,7 @@
 //! Simulation components shared by the native game and its tools.
 
 pub mod armor;
+pub mod beacon;
 pub mod bridge_behavior;
 pub mod build_list;
 pub mod chinook;
@@ -13,6 +14,7 @@ pub mod detection;
 pub mod disguise;
 pub mod dozer;
 pub mod error;
+pub mod explored_territory;
 pub mod frame;
 pub mod kind_of;
 pub mod object;
