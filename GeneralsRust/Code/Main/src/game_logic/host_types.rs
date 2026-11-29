@@ -50,6 +50,10 @@ pub struct ObjectStatus {
     /// C++ `Object::onDie` ran once for this death (die modules must not re-fire).
     #[serde(default)]
     pub on_die_started: bool,
+    /// C++ InGameUI idle-worker removal receipt for this dead object. Main
+    /// derives worker membership rather than retaining C++'s UI object list.
+    #[serde(default)]
+    pub idle_worker_removed: bool,
     /// C++ isEffectivelyDead residual (rubble kept in world).
     #[serde(default)]
     pub effectively_dead: bool,
