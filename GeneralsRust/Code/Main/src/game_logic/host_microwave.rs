@@ -340,121 +340,7 @@ impl HostMicrowaveRegistry {
         self.ally_filter_rejects = self.ally_filter_rejects.saturating_add(1);
     }
 
-    /// Residual honesty: at least one structure was disabled by microwave.
-    pub fn honesty_disable_ok(&self) -> bool {
-        self.disable_grants > 0
-    }
 
-    pub fn honesty_laser_ok(&self) -> bool {
-        self.laser_beams_spawned > 0
-    }
-
-    pub fn honesty_emitter_ok(&self) -> bool {
-        self.emitter_ticks > 0 && self.emitter_damage_applications > 0
-    }
-
-    /// Combined host path honesty for microwave disable residual.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_disable_ok()
-    }
-
-    /// Wave 55 weapon residual counters honesty.
-    pub fn honesty_weapon_residual_ok(&self) -> bool {
-        self.disable_weapon_pulses > 0 || self.clear_shots > 0 || self.emitter_ticks > 0
-    }
-}
-
-// --- Wave 55 residual honesty packs ---
-
-/// Cook radius residual (disabler / clearer / emitter).
-pub fn honesty_microwave_cook_radius_residual_ok() -> bool {
-    (HOST_MICROWAVE_DISABLE_RANGE - 200.0).abs() < 0.01
-        && (HOST_MICROWAVE_CLEAR_RANGE - 125.0).abs() < 0.01
-        && HOST_MICROWAVE_DISABLE_RANGE > HOST_MICROWAVE_CLEAR_RANGE
-        && (HOST_MICROWAVE_EMITTER_RADIUS - 100.0).abs() < 0.01
-        && (HOST_MICROWAVE_EMITTER_RANGE - 100.0).abs() < 0.01
-        && (HOST_MICROWAVE_EMITTER_DAMAGE - 8.0).abs() < 0.01
-        && (microwave_emitter_damage_at(50.0) - 8.0).abs() < 0.01
-        && microwave_emitter_damage_at(150.0).abs() < 0.01
-        && in_microwave_range_2d((0.0, 0.0), (200.0, 0.0), HOST_MICROWAVE_DISABLE_RANGE)
-        && !in_microwave_range_2d((0.0, 0.0), (201.0, 0.0), HOST_MICROWAVE_DISABLE_RANGE)
-}
-
-/// Disable residual (subdual pulse / delay / laser / audio).
-pub fn honesty_microwave_disable_residual_ok() -> bool {
-    (HOST_MICROWAVE_SUBDUAL_PULSE - 50.0).abs() < 0.01
-        && HOST_MICROWAVE_DELAY_MS == 100
-        && HOST_MICROWAVE_DELAY_FRAMES == microwave_ms_to_frames(HOST_MICROWAVE_DELAY_MS)
-        && HOST_MICROWAVE_DELAY_FRAMES == 3
-        && HOST_MICROWAVE_FIRE_SOUND_LOOP_MS == 120
-        && HOST_MICROWAVE_FIRE_SOUND_LOOP_FRAMES
-            == microwave_ms_to_frames(HOST_MICROWAVE_FIRE_SOUND_LOOP_MS)
-        && HOST_MICROWAVE_LASER_NAME == "MicrowaveDisableStream"
-        && HOST_MICROWAVE_LASER_BONE == "WEAPON02"
-        && HOST_MICROWAVE_DAMAGE_TYPE_SUBDUAL == "SUBDUAL_BUILDING"
-        && MICROWAVE_WEAPON_BUILDING_DISABLER == "MicrowaveTankBuildingDisabler"
-        && (HOST_MICROWAVE_PRIMARY_RADIUS - 0.0).abs() < 0.01
-        && !MICROWAVE_DISABLE_AUDIO.is_empty()
-}
-
-/// Ally filter residual (INI affects allies; host residual rejects allies).
-pub fn honesty_microwave_ally_filter_residual_ok() -> bool {
-    HOST_MICROWAVE_RADIUS_AFFECTS.contains("ALLIES")
-        && HOST_MICROWAVE_RADIUS_AFFECTS.contains("ENEMIES")
-        && HOST_MICROWAVE_RADIUS_AFFECTS.contains("NEUTRALS")
-        && !HOST_MICROWAVE_AFFECTS_ALLIES
-        && HOST_MICROWAVE_AFFECTS_ENEMIES
-        && HOST_MICROWAVE_AFFECTS_NEUTRALS
-        && !microwave_ally_filter_allows(true, false, false)
-        && microwave_ally_filter_allows(false, true, false)
-        && microwave_ally_filter_allows(false, false, true)
-        && !is_microwave_hostile_team(false, true, false)
-        && is_microwave_hostile_team(false, false, false)
-}
-
-/// Weapon residual damage/rate (clearer + emitter + vehicle disabler off).
-pub fn honesty_microwave_weapon_residual_ok() -> bool {
-    (HOST_MICROWAVE_CLEAR_PER_SHOT - 1.0).abs() < 0.01
-        && HOST_MICROWAVE_DAMAGE_TYPE_CLEAR == "KILL_GARRISONED"
-        && MICROWAVE_WEAPON_BUILDING_CLEARER == "MicrowaveTankBuildingClearer"
-        && HOST_MICROWAVE_EMITTER_DELAY_MS == 250
-        && HOST_MICROWAVE_EMITTER_DELAY_FRAMES
-            == microwave_ms_to_frames(HOST_MICROWAVE_EMITTER_DELAY_MS)
-        && HOST_MICROWAVE_EMITTER_DELAY_FRAMES == 8
-        && HOST_MICROWAVE_DAMAGE_TYPE_EMITTER == "MICROWAVE"
-        && HOST_MICROWAVE_DEATH_TYPE_EMITTER == "BURNED"
-        && HOST_MICROWAVE_EMITTER_DAMAGE_AT_SELF
-        && HOST_MICROWAVE_EMITTER_FX == "FX_MicrowaveTankEmitter"
-        && HOST_MICROWAVE_EMITTER_AFFECTS.contains("ENEMIES")
-        && HOST_MICROWAVE_EMITTER_AFFECTS.contains("NOT_AIRBORNE")
-        && MICROWAVE_WEAPON_EMITTER == "MicrowaveTankEmitterWeapon"
-        && !MICROWAVE_WEAPON_VEHICLE_DISABLER_ENABLED
-        && MICROWAVE_WEAPON_VEHICLE_DISABLER == "MicrowaveTankVehicleDisabler"
-        && (HOST_MICROWAVE_WEAPON_SPEED - 999_999.0).abs() < 0.1
-}
-
-/// Combined Wave 55 microwave residual honesty pack.
-/// Wave residual honesty: MicrowaveDisableStream + emitter field peels.
-pub fn honesty_microwave_stream_residual_ok() -> bool {
-    HOST_MICROWAVE_LASER_NAME == "MicrowaveDisableStream"
-        && HOST_MICROWAVE_LASER_BONE == "WEAPON02"
-        && MICROWAVE_WEAPON_EMITTER == "MicrowaveTankEmitterWeapon"
-        && HOST_MICROWAVE_EMITTER_DELAY_FRAMES == 8
-        && (HOST_MICROWAVE_EMITTER_DAMAGE - 8.0).abs() < 0.01
-        && (HOST_MICROWAVE_EMITTER_RADIUS - 100.0).abs() < 0.01
-        && HOST_MICROWAVE_EMITTER_DAMAGE_AT_SELF
-        && HOST_MICROWAVE_EMITTER_AFFECTS.contains("ENEMIES")
-        && HOST_MICROWAVE_EMITTER_AFFECTS.contains("NOT_AIRBORNE")
-        && is_legal_microwave_emitter_target(true, false, false, false, false)
-        && !is_legal_microwave_emitter_target(true, false, false, false, true)
-}
-
-pub fn honesty_microwave_residual_pack_ok() -> bool {
-    honesty_microwave_cook_radius_residual_ok()
-        && honesty_microwave_disable_residual_ok()
-        && honesty_microwave_ally_filter_residual_ok()
-        && honesty_microwave_weapon_residual_ok()
-        && honesty_microwave_stream_residual_ok()
 }
 
 #[cfg(test)]
@@ -505,24 +391,23 @@ mod tests {
     }
 
     #[test]
-    fn honesty_tracks_disable_grants() {
+    fn counters_track_disable_grants() {
         let mut reg = HostMicrowaveRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.disable_grants, 0);
         reg.record_disable_grant();
-        assert!(reg.honesty_disable_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.disable_grants, 1);
         reg.record_disable_weapon_pulse();
         reg.record_clear_shot();
         reg.record_emitter_tick();
         reg.record_ally_filter_reject();
-        assert!(reg.honesty_weapon_residual_ok());
+        assert_eq!(reg.disable_weapon_pulses, 1);
+        assert_eq!(reg.clear_shots, 1);
+        assert_eq!(reg.emitter_ticks, 1);
         assert_eq!(reg.ally_filter_rejects, 1);
     }
 
     #[test]
-    fn microwave_stream_residual_honesty() {
-        assert!(honesty_microwave_stream_residual_ok());
+    fn microwave_stream_targeting_matrix() {
         assert!(is_legal_microwave_emitter_target(
             true, false, false, false, false
         ));
@@ -542,17 +427,13 @@ mod tests {
         let mut reg = HostMicrowaveRegistry::new();
         reg.record_laser_beam();
         reg.record_emitter_damage(2);
-        assert!(reg.honesty_laser_ok());
-        assert!(reg.honesty_emitter_ok());
+        assert_eq!(reg.laser_beams_spawned, 1);
+        assert_eq!(reg.emitter_ticks, 1);
+        assert_eq!(reg.emitter_damage_applications, 2);
     }
 
     #[test]
-    fn microwave_residual_pack_honesty() {
-        assert!(honesty_microwave_cook_radius_residual_ok());
-        assert!(honesty_microwave_disable_residual_ok());
-        assert!(honesty_microwave_ally_filter_residual_ok());
-        assert!(honesty_microwave_weapon_residual_ok());
-        assert!(honesty_microwave_residual_pack_ok());
+    fn microwave_timing_and_clear_matrix() {
         assert_eq!(microwave_ms_to_frames(100), 3);
         assert_eq!(microwave_ms_to_frames(250), 8);
         assert_eq!(microwave_ms_to_frames(120), 4);

@@ -1400,7 +1400,7 @@ fn microwave_disable_spawns_laser_stream() {
     logic.frame = 0;
     logic.update_microwave_disable().unwrap();
     // Laser attaches while cooking; disable waits for subdual >= maxHealth.
-    assert!(logic.honesty_microwave_laser_ok());
+    assert!(logic.microwave_residual().laser_beams_spawned >= 1);
     let beams = logic
         .objects
         .registered_values()
@@ -1477,7 +1477,8 @@ fn microwave_emitter_damages_nearby_enemy_infantry() {
             || hp_after + 0.01 < hp_before,
         "emitter should deal 8 MICROWAVE dmg, before={hp_before} after={hp_after}"
     );
-    assert!(logic.honesty_microwave_emitter_ok());
+    assert!(logic.microwave_residual().emitter_ticks >= 1);
+    assert!(logic.microwave_residual().emitter_damage_applications >= 1);
 }
 
 /// hq-2qedt.290: C++ BunkerBusterBehavior rides the authored StealthJetMissile

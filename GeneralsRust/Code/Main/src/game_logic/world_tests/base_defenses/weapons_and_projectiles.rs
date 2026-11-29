@@ -60,7 +60,7 @@ fn microwave_tank_residual_disables_enemy_structure() {
         b.set_status_under_construction(false);
     }
 
-    assert!(!game_logic.honesty_microwave_disable_ok());
+    assert_eq!(game_logic.microwave_residual().disable_grants, 0);
     assert!(
         !game_logic
             .host_object(barracks_id)
@@ -93,12 +93,12 @@ fn microwave_tank_residual_disables_enemy_structure() {
     game_logic.update_microwave_disable().unwrap();
 
     assert!(
-        game_logic.honesty_microwave_disable_ok(),
-        "microwave disable residual honesty"
+        game_logic.microwave_residual().disable_grants >= 1,
+        "microwave disable counter"
     );
     assert!(
-        game_logic.honesty_microwave_ok(),
-        "microwave host path honesty"
+        game_logic.microwave_residual().disable_ticks >= 1,
+        "microwave host path counter"
     );
     {
         let b = game_logic.host_object(barracks_id).expect("barracks");
@@ -198,7 +198,7 @@ fn microwave_tank_residual_skips_non_microwave() {
     game_logic.frame = 1;
     game_logic.update_microwave_disable().unwrap();
     assert!(
-        !game_logic.honesty_microwave_disable_ok(),
+        game_logic.microwave_residual().disable_grants == 0,
         "fail-closed: ordinary tank must not microwave-disable"
     );
     assert!(
