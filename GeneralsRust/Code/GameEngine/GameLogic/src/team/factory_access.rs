@@ -482,31 +482,30 @@ mod detached_definition_tests {
             definition.set_owner_name("actual_owner".into());
             definition.set_production_condition_always_false(true);
             factory
-                .prototypes
-                .insert("OwnedDefinition".into(), Arc::new(definition));
-            factory.prototype_order.push("OwnedDefinition".into());
-            factory
-                .prototype_controllers
-                .insert("OwnedDefinition".into(), Some(4));
+                .catalog
+                .admit_existing_prototype(Arc::new(definition));
+            assert!(factory
+                .catalog
+                .restore_prototype_controller("OwnedDefinition", Some(4)));
             factory
                 .pending_create_action_scripts
                 .push("do_not_flush".into());
-            factory.unique_team_prototype_id = 38;
+            factory.catalog.set_next_prototype_id(38);
         }
         let names = vec!["OwnedDefinition".to_string()];
         let detached = handle.detached_definition_catalog(Some(&names)).unwrap();
         let original = &handle.inner.inner.lock().unwrap().factory;
         assert_eq!(original.pending_create_action_scripts, ["do_not_flush"]);
         assert!(detached.pending_create_action_scripts.is_empty());
-        assert_eq!(detached.prototype_order, original.prototype_order);
+        assert_eq!(detached.prototype_names(), original.prototype_names());
         assert_eq!(
-            detached.prototype_controllers,
-            original.prototype_controllers
+            detached.admitted_prototype_controller("OwnedDefinition"),
+            original.admitted_prototype_controller("OwnedDefinition")
         );
-        assert_eq!(detached.unique_team_prototype_id, 38);
+        assert_eq!(detached.get_next_team_prototype_id(), 38);
         assert!(detached.teams.is_empty());
-        let before = original.prototypes.get("OwnedDefinition").unwrap();
-        let after = detached.prototypes.get("OwnedDefinition").unwrap();
+        let before = original.find_team_prototype("OwnedDefinition").unwrap();
+        let after = detached.find_team_prototype("OwnedDefinition").unwrap();
         assert_eq!(after.get_id(), before.get_id());
         assert_eq!(after.get_owner_name(), before.get_owner_name());
         assert!(before.production_condition_always_false());
@@ -569,8 +568,8 @@ mod published_world_factory_tests {
             .lock()
             .unwrap()
             .factory
-            .prototypes
-            .contains_key(name)
+            .catalog
+            .contains_prototype(name)
     }
 
     #[test]
@@ -584,11 +583,8 @@ mod published_world_factory_tests {
                 .lock()
                 .unwrap()
                 .factory
-                .prototypes
-                .insert(
-                    "OnlyInA".into(),
-                    Arc::new(TeamPrototype::new("OnlyInA".into())),
-                );
+                .catalog
+                .admit_existing_prototype(Arc::new(TeamPrototype::new("OnlyInA".into())));
         });
         for _ in 0..2 {
             with_world_services(&b, || {

@@ -1195,7 +1195,9 @@ impl GameLogic {
             let Ok(mut factory) = self.team_factory.try_lock() else {
                 return false;
             };
-            factory.reset();
+            let mut catalog_host =
+                gamelogic::team::WorldTeamCatalogHost::new(&self.world_services);
+            factory.reset_with_host(&mut catalog_host);
         }
         // TeamFactory reset retires every Team identity. Clear only this
         // receiving world's Player bindings before definitions are rebuilt.
@@ -1245,12 +1247,15 @@ impl GameLogic {
                 } else {
                     std::collections::HashSet::new()
                 };
-                let Some((_, effects)) = factory.init_team_owned_with_effects(
+                let mut catalog_host =
+                    gamelogic::team::WorldTeamCatalogHost::new(&self.world_services);
+                let Some((_, effects)) = factory.init_team_owned_with_effects_and_host(
                     name.clone().into(),
                     owner.clone().into(),
                     singleton,
                     Some(dict),
                     controller,
+                    &mut catalog_host,
                 ) else {
                     return false;
                 };
