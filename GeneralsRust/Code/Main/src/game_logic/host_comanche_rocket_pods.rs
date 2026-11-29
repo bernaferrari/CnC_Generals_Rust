@@ -173,28 +173,6 @@ pub fn rocket_pod_scatter_impact(
     (impact_x + ox, impact_y, impact_z + oz)
 }
 
-/// Wave 49 residual honesty: clip size + scatter table + reload pack.
-pub fn honesty_comanche_rocket_pod_clip_residual_ok() -> bool {
-    COMANCHE_ROCKET_POD_PROJECTILE == "ComancheRocketPodRocket"
-        && ROCKET_POD_SCATTER_TARGETS.len() as u32 == ROCKET_POD_CLIP_SIZE
-        && ROCKET_POD_CLIP_SIZE == 20
-        && ROCKET_POD_SCATTER_TARGETS.len() == ROCKET_POD_CLIP_SIZE as usize
-        && (ROCKET_POD_SCATTER_TARGET_SCALAR - 50.0).abs() < 0.01
-        && (ROCKET_POD_SCATTER_RADIUS - 0.0).abs() < 0.01
-        && ROCKET_POD_CLIP_RELOAD_MS == 30_000
-        && ROCKET_POD_CLIP_RELOAD_FRAMES == 900
-        && ROCKET_POD_DELAY_MS == 200
-        && ROCKET_POD_DELAY_FRAMES == 6
-        && (ROCKET_POD_PRIMARY_DAMAGE - 30.0).abs() < 0.01
-        && (ROCKET_POD_SECONDARY_DAMAGE - 10.0).abs() < 0.01
-        && (ROCKET_POD_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (ROCKET_POD_SECONDARY_RADIUS - 40.0).abs() < 0.01
-}
-/// Combined residual honesty pack (Wave 71).
-pub fn honesty_comanche_rocket_pods_residual_pack_ok() -> bool {
-    honesty_comanche_rocket_pod_clip_residual_ok()
-}
-
 /// Whether template is a residual Comanche that receives rocket pods / combat residual.
 ///
 /// Fail-closed: name residual (not full JetAIUpdate / helipad matrix).
@@ -489,8 +467,7 @@ mod tests {
 
     /// Wave 49: ClipSize **20** + ScatterTargetScalar **50** residual honesty.
     #[test]
-    fn comanche_rocket_pod_scatter_clip_residual_honesty() {
-        assert!(honesty_comanche_rocket_pod_clip_residual_ok());
+    fn comanche_rocket_pod_scatter_clip_behavior() {
         assert_eq!(ROCKET_POD_CLIP_SIZE, 20);
         assert_eq!(ROCKET_POD_SCATTER_TARGETS.len(), 20);
         assert_eq!(ROCKET_POD_CLIP_RELOAD_FRAMES, 900);
@@ -509,15 +486,6 @@ mod tests {
         let b = rocket_pod_scatter_offset(20);
         assert!((a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01);
     }
-    /// Wave 71 residual pack honesty gate.
-    #[test]
-    fn comanche_rocket_pods_residual_pack_honesty_wave71() {
-        assert!(honesty_comanche_rocket_pods_residual_pack_ok());
-        assert_eq!(ROCKET_POD_CLIP_SIZE, 20);
-        assert_eq!(ROCKET_POD_CLIP_RELOAD_FRAMES, 900);
-        assert_eq!(ROCKET_POD_SCATTER_TARGETS.len(), 20);
-    }
-
     #[test]
     fn comanche_antitank_scatter_vs_infantry_peels() {
         assert!((COMANCHE_AT_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);

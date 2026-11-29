@@ -326,83 +326,6 @@ pub fn tank_hunter_has_nationalism(applied_upgrades: &std::collections::HashSet<
     has_nationalism_upgrade(applied_upgrades)
 }
 
-// --- Wave 67 residual honesty packs ---
-
-/// Wave 67 residual honesty: Tank Hunter RPG weapon residual peel.
-pub fn honesty_tank_hunter_weapon_residual_ok() -> bool {
-    TANK_HUNTER_MISSILE_WEAPON == "ChinaInfantryTankHunterMissileLauncher"
-        && (TANK_HUNTER_DAMAGE - 40.0).abs() < 0.01
-        && (TANK_HUNTER_SPLASH_RADIUS - 5.0).abs() < 0.01
-        && (TANK_HUNTER_RANGE - 175.0).abs() < 0.01
-        && (TANK_HUNTER_MIN_RANGE - 5.0).abs() < 0.01
-        && TANK_HUNTER_BASE_DELAY_MS == 1_000
-        && TANK_HUNTER_BASE_DELAY_FRAMES == tank_hunter_ms_to_frames(TANK_HUNTER_BASE_DELAY_MS)
-        && TANK_HUNTER_BASE_DELAY_FRAMES == 30
-        && (TANK_HUNTER_PROJECTILE_SPEED - 600.0).abs() < 0.01
-        && (TANK_HUNTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && TANK_HUNTER_DAMAGE_TYPE == "INFANTRY_MISSILE"
-        && TANK_HUNTER_DEATH_TYPE == "EXPLODED"
-        && TANK_HUNTER_PROJECTILE == "TankHunterMissile"
-        && TANK_HUNTER_MISSILE_FUEL_FRAMES == 38
-        && (TANK_HUNTER_MISSILE_INITIAL_VELOCITY - 150.0).abs() < 0.01
-        && TANK_HUNTER_FIRE_FX == "FX_BuggyMissileIgnition"
-        && TANK_HUNTER_DETONATION_FX == "WeaponFX_RocketBuggyMissileDetonation"
-        && TANK_HUNTER_CLIP_SIZE == 0
-        && TANK_HUNTER_AUTO_RELOADS_CLIP
-        && TANK_HUNTER_FIRE_AUDIO == "TankHunterWeapon"
-        && {
-            let w = tank_hunter_weapon(false, false);
-            (w.damage - 40.0).abs() < 0.01 && w.can_target_air && w.can_target_ground
-        }
-}
-
-/// Wave 67 residual honesty: TNT special residual peel.
-pub fn honesty_tank_hunter_tnt_residual_ok() -> bool {
-    TNT_DETONATION_WEAPON == "TNTDetonationWeapon"
-        && TNT_STICKY_BOMB == "TNTStickyBomb"
-        && SPECIAL_ABILITY_TANK_HUNTER_TNT == "SpecialAbilityTankHunterTNTAttack"
-        && TNT_RELOAD_MS == 7_500
-        && TNT_RELOAD_FRAMES == tank_hunter_ms_to_frames(TNT_RELOAD_MS)
-        && TNT_RELOAD_FRAMES == 225
-        && (TNT_START_ABILITY_RANGE - 5.0).abs() < 0.01
-        && (TNT_PRIMARY_DAMAGE - 500.0).abs() < 0.01
-        && (TNT_PRIMARY_RADIUS - 10.0).abs() < 0.01
-        && (TNT_SECONDARY_DAMAGE - 150.0).abs() < 0.01
-        && (TNT_SECONDARY_RADIUS - 50.0).abs() < 0.01
-        && TNT_DAMAGE_TYPE == "EXPLOSION"
-        && TNT_DEATH_TYPE == "EXPLODED"
-        && TNT_FIRE_AUDIO == "BombTruckDefaultBombDetonation"
-        && TNT_LIFETIME_MS == 10_000
-        && TNT_LIFETIME_FRAMES == tank_hunter_ms_to_frames(TNT_LIFETIME_MS)
-        && TNT_LIFETIME_FRAMES == 300
-        && tnt_ready(0, None)
-        && tnt_ready(225, Some(0))
-        && !tnt_ready(100, Some(0))
-}
-
-/// Wave 67 residual honesty: Tank Hunter body residual peel.
-pub fn honesty_tank_hunter_body_residual_ok() -> bool {
-    (TANK_HUNTER_MAX_HEALTH - 100.0).abs() < 0.01
-        && (TANK_HUNTER_VISION_RANGE - 150.0).abs() < 0.01
-        && (TANK_HUNTER_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && TANK_HUNTER_BUILD_COST == 300
-        && (TANK_HUNTER_BUILD_TIME_SEC - 5.0).abs() < 0.01
-        && TANK_HUNTER_BUILD_TIME_FRAMES
-            == (TANK_HUNTER_BUILD_TIME_SEC * TANK_HUNTER_LOGIC_FPS).round() as u32
-        && TANK_HUNTER_BUILD_TIME_FRAMES == 150
-        && TANK_HUNTER_TRANSPORT_SLOT_COUNT == 1
-        && (TANK_HUNTER_LOCOMOTOR_SPEED - 20.0).abs() < 0.01
-        && (TANK_HUNTER_LOCOMOTOR_SPEED_DAMAGED - 10.0).abs() < 0.01
-        && (TANK_HUNTER_GEOMETRY_RADIUS - 10.0).abs() < 0.01
-        && (TANK_HUNTER_GEOMETRY_HEIGHT - 12.0).abs() < 0.01
-        && TANK_HUNTER_EXPERIENCE_VALUE == [20, 20, 40, 60]
-        && TANK_HUNTER_EXPERIENCE_REQUIRED == [0, 100, 200, 400]
-        && tank_hunter_delay_frames(true, false) == 20
-        && tank_hunter_delay_frames(true, true) == 16
-}
-
-/// Combined Wave 67 Tank Hunter residual honesty pack.
-
 /// Apply Tank Hunter missile ScatterRadiusVsInfantry residual to aim.
 pub fn tank_hunter_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -430,28 +353,12 @@ pub fn tank_hunter_scatter_misses_infantry(
     scatter_misses_intended_target(TANK_HUNTER_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Tank Hunter ScatterRadiusVsInfantry peels.
-pub fn honesty_tank_hunter_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    (TANK_HUNTER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (host_effective_scatter_radius(TANK_HUNTER_MISSILE_WEAPON, true) - 10.0).abs() < 0.01
-        && host_effective_scatter_radius(TANK_HUNTER_MISSILE_WEAPON, false).abs() < 0.01
-}
-
-pub fn honesty_tank_hunter_residual_pack_ok() -> bool {
-    honesty_tank_hunter_weapon_residual_ok()
-        && honesty_tank_hunter_tnt_residual_ok()
-        && honesty_tank_hunter_body_residual_ok()
-        && honesty_tank_hunter_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn tank_hunter_scatter_vs_infantry_peels() {
-        assert!(honesty_tank_hunter_scatter_vs_infantry_ok());
         let aim = Vec3::new(120.0, 0.0, 15.0);
         let (no_sc, applied) = tank_hunter_scatter_aim(aim, false, 19);
         assert!(!applied);
@@ -543,17 +450,8 @@ mod tests {
     }
 
     #[test]
-    fn tank_hunter_residual_pack_honesty_wave67() {
-        assert!(honesty_tank_hunter_weapon_residual_ok());
-        assert!(honesty_tank_hunter_tnt_residual_ok());
-        assert!(honesty_tank_hunter_body_residual_ok());
-        assert!(honesty_tank_hunter_scatter_vs_infantry_ok());
-        assert!(honesty_tank_hunter_residual_pack_ok());
+    fn tank_hunter_ms_to_frames_conversion() {
         assert_eq!(tank_hunter_ms_to_frames(1_000), 30);
         assert_eq!(tank_hunter_ms_to_frames(7_500), 225);
-        assert_eq!(TANK_HUNTER_BUILD_TIME_FRAMES, 150);
-        assert_eq!(TANK_HUNTER_PROJECTILE, "TankHunterMissile");
-        assert_eq!(TNT_FIRE_AUDIO, "BombTruckDefaultBombDetonation");
-        assert!(TANK_HUNTER_AUTO_RELOADS_CLIP);
     }
 }

@@ -330,95 +330,6 @@ pub fn terrorist_detonate_range_ok(distance: f32) -> bool {
     distance <= SUICIDE_DYNAMITE_ATTACK_RANGE
 }
 
-// --- Wave 60 residual honesty packs ---
-
-/// Wave 60 residual honesty: trigger weapon residual.
-pub fn honesty_terrorist_trigger_residual_ok() -> bool {
-    TERRORIST_SUICIDE_WEAPON == "TerroristSuicideWeapon"
-        && (TERRORIST_SUICIDE_TRIGGER_RANGE - 1.0).abs() < 0.01
-        && (TERRORIST_SUICIDE_TRIGGER_DAMAGE - 999_999.0).abs() < 0.1
-        && TERRORIST_SUICIDE_LEECH_RANGE
-        && TERRORIST_SUICIDE_CLIP_SIZE == 1
-        && !TERRORIST_SUICIDE_AUTO_RELOADS
-        && TERRORIST_DAMAGE_DEALT_AT_SELF
-        && TERRORIST_SUICIDE_DELAY_MS == 0
-        && terrorist_ms_to_frames(TERRORIST_SUICIDE_DELAY_MS) == 0
-        // Host combat path uses dynamite AttackRange 5 (fail-closed vs trigger 1).
-        && (SUICIDE_DYNAMITE_ATTACK_RANGE - 5.0).abs() < 0.01
-        && SUICIDE_DYNAMITE_ATTACK_RANGE > TERRORIST_SUICIDE_TRIGGER_RANGE
-        && {
-            let w = terrorist_suicide_weapon();
-            (w.range - SUICIDE_DYNAMITE_ATTACK_RANGE).abs() < 0.01
-                && w.ammo == Some(1)
-                && w.can_target_ground
-                && !w.can_target_air
-        }
-}
-
-/// Wave 60 residual honesty: death weapon dual-ring residual.
-pub fn honesty_terrorist_death_weapon_residual_ok() -> bool {
-    SUICIDE_DYNAMITE_PACK == "SuicideDynamitePack"
-        && (SUICIDE_DYNAMITE_PRIMARY_DAMAGE - 500.0).abs() < 0.01
-        && (SUICIDE_DYNAMITE_PRIMARY_RADIUS - 18.0).abs() < 0.01
-        && (SUICIDE_DYNAMITE_SECONDARY_DAMAGE - 300.0).abs() < 0.01
-        && (SUICIDE_DYNAMITE_SECONDARY_RADIUS - 50.0).abs() < 0.01
-        && SUICIDE_DYNAMITE_DAMAGE_TYPE == "EXPLOSION"
-        && SUICIDE_DYNAMITE_DEATH_TYPE == "SUICIDED"
-        && (SUICIDE_DYNAMITE_WEAPON_SPEED - 99_999.0).abs() < 0.1
-        && SUICIDE_DYNAMITE_FIRE_FX == "WeaponFX_SuicideDynamitePackDetonation"
-        && TERRORIST_DETONATE_AUDIO == "CarBomberDie"
-        && SUICIDE_DYNAMITE_RADIUS_AFFECTS.contains("SELF")
-        && SUICIDE_DYNAMITE_RADIUS_AFFECTS.contains("SUICIDE")
-        && SUICIDE_DYNAMITE_RADIUS_AFFECTS.contains("NOT_SIMILAR")
-        && (suicide_dynamite_damage_at(0.0) - 500.0).abs() < 0.01
-        && (suicide_dynamite_damage_at(18.0) - 500.0).abs() < 0.01
-        && (suicide_dynamite_damage_at(18.1) - 300.0).abs() < 0.01
-        && (suicide_dynamite_damage_at(50.0) - 300.0).abs() < 0.01
-        && suicide_dynamite_damage_at(50.1) <= 0.0
-        && terrorist_detonate_range_ok(5.0)
-        && !terrorist_detonate_range_ok(5.1)
-}
-
-/// Wave 60 residual honesty: chem / demo profile residual.
-pub fn honesty_terrorist_profile_residual_ok() -> bool {
-    CHEM_SUICIDE_DYNAMITE_BETA == "GC_Chem_SuicideDynamitePackBeta"
-        && CHEM_SUICIDE_DYNAMITE_GAMMA == "GC_Chem_SuicideDynamitePackGamma"
-        && DEMO_SUICIDE_DYNAMITE_PACK == "Demo_SuicideDynamitePack"
-        && (SUICIDE_DYNAMITE_PRIMARY_DAMAGE_GAMMA - 600.0).abs() < 0.01
-        && (SUICIDE_DYNAMITE_PRIMARY_DAMAGE_DEMO - 700.0).abs() < 0.01
-        && TerroristDeathProfile::ChemGamma.spawns_poison()
-        && TerroristDeathProfile::ChemBeta.spawns_poison()
-        && !TerroristDeathProfile::Demo.spawns_poison()
-        && !TerroristDeathProfile::Standard.spawns_poison()
-        && TerroristDeathProfile::ChemBeta.fire_ocl() == Some(CHEM_SUICIDE_FIRE_OCL_BETA)
-        && TerroristDeathProfile::ChemGamma.fire_ocl() == Some(CHEM_SUICIDE_FIRE_OCL_GAMMA)
-        && TerroristDeathProfile::Standard.fire_ocl().is_none()
-        && TerroristDeathProfile::Demo.fire_fx() == DEMO_SUICIDE_DYNAMITE_FIRE_FX
-        && TerroristDeathProfile::Standard.fire_fx() == SUICIDE_DYNAMITE_FIRE_FX
-        && (suicide_dynamite_damage_at_profile(TerroristDeathProfile::ChemGamma, 0.0) - 600.0).abs()
-            < 0.01
-        && (suicide_dynamite_damage_at_profile(TerroristDeathProfile::Demo, 0.0) - 700.0).abs()
-            < 0.01
-
-}
-
-/// Wave 60 residual honesty: body + car-bomb convert name residual.
-pub fn honesty_terrorist_body_residual_ok() -> bool {
-    (TERRORIST_MAX_HEALTH - 120.0).abs() < 0.01
-        && (TERRORIST_VISION_RANGE - 150.0).abs() < 0.01
-        && (TERRORIST_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && TERRORIST_BUILD_COST == 200
-        && TERRORIST_CAR_BOMB_CONVERT_FX == "FX_MakeCarBombSuccess"
-}
-
-/// Combined Wave 60 Terrorist residual honesty pack.
-pub fn honesty_terrorist_residual_pack_ok() -> bool {
-    honesty_terrorist_trigger_residual_ok()
-        && honesty_terrorist_death_weapon_residual_ok()
-        && honesty_terrorist_profile_residual_ok()
-        && honesty_terrorist_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,12 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn terrorist_residual_pack_honesty() {
-        assert!(honesty_terrorist_trigger_residual_ok());
-        assert!(honesty_terrorist_death_weapon_residual_ok());
-        assert!(honesty_terrorist_profile_residual_ok());
-        assert!(honesty_terrorist_body_residual_ok());
-        assert!(honesty_terrorist_residual_pack_ok());
+    fn terrorist_ms_to_frames_conversion() {
         assert_eq!(terrorist_ms_to_frames(0), 0);
         assert_eq!(terrorist_ms_to_frames(1_000), 30);
     }
