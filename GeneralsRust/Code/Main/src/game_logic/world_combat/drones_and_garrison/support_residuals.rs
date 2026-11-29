@@ -31,21 +31,6 @@ impl GameLogic {
         self.mine_residual_clears
     }
 
-    /// Residual honesty: place → enemy trigger → damage path exercised.
-    pub fn honesty_mine_place_trigger_ok(&self) -> bool {
-        self.mine_residual_places > 0 && self.mine_residual_proximity_detonations > 0
-    }
-
-    /// Residual honesty: place timed charge → detonation path exercised.
-    pub fn honesty_timed_demo_charge_ok(&self) -> bool {
-        self.mine_residual_places > 0 && self.mine_residual_timed_detonations > 0
-    }
-
-    /// Residual honesty: place enemy mine → dozer clear → mine gone, dozer lives.
-    pub fn honesty_mine_clear_ok(&self) -> bool {
-        self.mine_residual_places > 0 && self.mine_residual_clears > 0
-    }
-
     /// Residual dozer structure-repair command accepts.
     pub fn repair_residual_structure_commands(&self) -> u32 {
         self.repair_residual_structure_commands

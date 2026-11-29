@@ -332,7 +332,8 @@ fn mine_residual_place_enemy_triggers_damage() {
         "in-range enemy must proximity-detonate"
     );
     assert!(
-        game_logic.honesty_mine_place_trigger_ok(),
+        game_logic.mine_residual_places() > 0
+        && game_logic.mine_residual_proximity_detonations() > 0,
         "place+trigger honesty"
     );
 
@@ -1299,7 +1300,8 @@ fn dozer_mine_clear_residual_disarms_enemy_mine_safely() {
         "clear must not detonate"
     );
     assert!(
-        game_logic.honesty_mine_clear_ok(),
+        game_logic.mine_residual_places() > 0
+        && game_logic.mine_residual_clears() > 0,
         "place+clear honesty path"
     );
 
