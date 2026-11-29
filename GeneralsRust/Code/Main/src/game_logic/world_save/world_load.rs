@@ -87,10 +87,7 @@ impl GameLogic {
     where
         F: FnMut(f32, &str),
     {
-        let difficulty = self
-            .owned_script_engine
-            .as_ref()
-            .map(|engine| engine.interpreter().frame().difficulty);
+        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
         self.load_map_with_script_difficulty_and_progress(map_name, difficulty, report_progress)
     }
 
@@ -176,10 +173,7 @@ impl GameLogic {
             &str,
         ) -> Result<(), String>,
     {
-        let difficulty = self
-            .owned_script_engine
-            .as_ref()
-            .map(|engine| engine.interpreter().frame().difficulty);
+        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
         self.load_map_with_script_difficulty_and_native_checked(
             map_name,
             difficulty,
@@ -307,10 +301,7 @@ impl GameLogic {
         water_delivery: Option<&mut dyn FnMut(&generals_sim::terrain::WaterGridState)>,
         native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
     ) -> Result<bool, String> {
-        let difficulty = self
-            .owned_script_engine
-            .as_ref()
-            .map(|engine| engine.interpreter().frame().difficulty);
+        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
         self.with_own_services_mut(|this| {
             this.load_map_with_definition_source_and_progress_checked(
                 map_name,
@@ -352,18 +343,12 @@ impl GameLogic {
         }
         // The interpreter belongs to the session even when map decoding fails.
         // A loan must be returned before destructive map admission can begin.
-        let Some(engine) = self.owned_script_engine.as_mut() else {
-            log::error!("Map admission requires the receiving ScriptEngine to be returned");
+        let Some(interpreter) = self.script_interpreter_mut() else {
+            log::error!("Map admission requires the receiving script interpreter to be returned");
             return Ok(false);
         };
-        // ScriptEngine.cpp5252–5405 resets map runtime/lists, not the owning
-        // interpreter or its difficulty/debug controls. Core reset currently
-        // clears those controls too, so preserve their actual receiving values.
-        let retained_difficulty = engine.interpreter().frame().difficulty;
-        let retained_debug = engine.is_time_frozen_debug();
-        engine.reset();
-        engine.interpreter().frame_mut().difficulty = retained_difficulty;
-        engine.set_time_frozen_debug(retained_debug);
+        // ScriptEngine.cpp:5252–5405 resets map state and retains debug controls.
+        interpreter.reset_for_map();
         report_progress(
             &mut self.session_view.audio_random,
             self.queued_audio_events.policy(),
@@ -1615,10 +1600,7 @@ impl GameLogic {
     {
         // One admission owns both attempts. Capture the receiving difficulty
         // before either attempt resets map runtime.
-        let difficulty = self
-            .owned_script_engine
-            .as_ref()
-            .map(|engine| engine.interpreter().frame().difficulty);
+        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
         if self.load_map_with_script_difficulty_and_native_checked(
             map_name,
             difficulty,
@@ -1759,8 +1741,8 @@ pub(in super::super) fn load_multiplayer_scripts_scb(
 }
 
 pub(in super::super) fn clear_live_campaign_victorious_for_new_game(world: &GameLogic) {
-    if let Some(engine) = &world.owned_script_engine {
-        engine.set_campaign_victorious(false);
+    if let Some(interpreter) = world.script_interpreter() {
+        interpreter.presentation().set_campaign_victorious(false);
     }
 }
 

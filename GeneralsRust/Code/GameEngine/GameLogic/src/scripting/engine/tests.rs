@@ -45,7 +45,7 @@ fn presentation_callbacks_follow_the_receiving_interpreter_across_map_and_reset(
     first.create_win_lose_window("Menus/Victorious.wnd");
     first.set_campaign_victorious(true);
     second.create_win_lose_window("Menus/Defeat.wnd");
-    first.new_map();
+    first.interpreter_mut().new_map();
     assert_eq!(first.current_win_lose_window().as_deref(), Some("Menus/Victorious.wnd"));
     assert!(first.is_campaign_victorious());
     assert!(!second.is_campaign_victorious());
@@ -190,7 +190,7 @@ fn test_new_map_starts_fade_in_from_black() {
     let mut engine = ScriptEngine::new_in_published_world().unwrap();
     engine.reset();
     assert_eq!(engine.runtime.frame().fade.mode, TFade::None);
-    engine.new_map();
+    engine.interpreter_mut().new_map();
     assert_eq!(engine.get_fade(), TFade::Multiply);
     assert_eq!(engine.get_fade_value(), 0.0);
     assert_eq!(engine.runtime.frame().fade.min, 1.0);
@@ -371,7 +371,7 @@ fn named_trackers_resume_in_the_receiving_interpreter_with_both_codecs() {
 
     let donor_world = new_world_services();
     let mut donor = ScriptEngine::new_with_services(&donor_world).unwrap();
-    donor.new_map();
+    donor.interpreter_mut().new_map();
     donor.set_timer("Deadline", 2).unwrap();
     donor.set_counter("Score", -3).unwrap();
     donor.set_flag("Ready0", true).unwrap();

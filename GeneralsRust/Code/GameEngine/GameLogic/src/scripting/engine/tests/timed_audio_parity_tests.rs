@@ -21,7 +21,7 @@ fn first_canonical_queries_insert_at_the_front_without_reordering_existing_rows(
         return;
     }
     let mut first = ScriptEngine::new_in_published_world().unwrap();
-    first.new_map();
+    first.interpreter_mut().new_map();
     let foreign = ScriptEngine::new_in_published_world().unwrap();
     let names = ["TimerParity_Missing_First", "TimerParity_Missing_Second"];
     for (slot, name) in names.iter().enumerate() {
@@ -192,7 +192,7 @@ fn canonical_timer_reset_and_new_map_clear_only_the_driving_engine() {
     assert!(first.snapshot_xfer_tail().testing_audio.is_empty());
     assert!(!second.is_speech_complete_at_frame("SameName", false, 20));
     assert!(!second.is_audio_complete_at_frame("SameName", false, 30));
-    second.new_map();
+    second.interpreter_mut().new_map();
     assert!(second.snapshot_xfer_tail().testing_speech.is_empty());
     assert!(second.snapshot_xfer_tail().testing_audio.is_empty());
 }

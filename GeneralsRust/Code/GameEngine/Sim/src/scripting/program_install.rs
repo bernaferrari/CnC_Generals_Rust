@@ -76,9 +76,12 @@ fn assign_condition_team(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scripting::program::{
-        Condition, ConditionType, OrCondition, Parameter, ScriptGroup,
-    };
+    use crate::scripting::interpreter::ScriptInterpreter;
+    use crate::scripting::presentation::ScriptActionHandler;
+    use crate::scripting::program::{Condition, ConditionType, OrCondition, Parameter, ScriptGroup};
+    use game_engine::common::name_key_generator::NameKeyNamespace;
+    use generals_game_domain::AIDifficulty;
+    use std::sync::Arc;
 
     fn program(delay: i32, names: &[&str]) -> Box<Script> {
         let mut script = Script::new();
@@ -138,6 +141,48 @@ mod tests {
                 grouped.condition_team_name.as_str()
             ),
             (42, "LastSingleton")
+        );
+    }
+
+    #[test]
+    fn oversized_map_keeps_installed_scripts_and_difficulty_without_drawing() {
+        struct Handler;
+        impl ScriptActionHandler for Handler {}
+
+        let mut interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
+        let mut original = ScriptList::new();
+        let mut script = program(0, &[]);
+        script.script_name = "Retained".into();
+        original.append_script(script);
+        interpreter
+            .admit_map_scripts(
+                &[original],
+                Some(AIDifficulty::Hard),
+                Arc::new(Handler),
+                |_, _| panic!("the existing script has no delay"),
+                |_| None,
+            )
+            .unwrap();
+
+        let mut replacement = ScriptList::new();
+        replacement.append_script(program(2, &[]));
+        assert!(
+            interpreter
+                .admit_map_scripts(
+                    &[replacement, ScriptList::new()],
+                    Some(AIDifficulty::Easy),
+                    Arc::new(Handler),
+                    |_, _| panic!("reject the extra side before initializing any list"),
+                    |_| None,
+                )
+                .is_err()
+        );
+        assert_eq!(interpreter.frame().difficulty, AIDifficulty::Hard);
+        assert!(
+            interpreter
+                .sides()
+                .find_script("Retained", false, Script::clone)
+                .is_some()
         );
     }
 }

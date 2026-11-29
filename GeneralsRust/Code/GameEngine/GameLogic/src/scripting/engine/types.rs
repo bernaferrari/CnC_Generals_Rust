@@ -144,6 +144,10 @@ impl ScriptEngine {
         &self.runtime
     }
 
+    pub fn interpreter_mut(&mut self) -> &mut ScriptInterpreter {
+        &mut self.runtime
+    }
+
     pub(crate) fn standalone_named_object_id(&self, name: &str) -> Option<ObjectID> {
         self.named_objects.get_object_id(name).ok().flatten()
     }

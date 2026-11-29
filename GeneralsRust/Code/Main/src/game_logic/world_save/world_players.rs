@@ -34,7 +34,7 @@ impl GameLogic {
     /// the Player::initFromDict copy: a human's qualified Civilian scripts
     /// (Player.cpp:823-851), a skirmish AI's own side (Player.cpp:880-901).
     /// This world's list ordinal is the Player id (ScriptEngine.cpp:5555-5557).
-    fn install_skirmish_side_scripts(&mut self) {
+    pub(super) fn install_skirmish_side_scripts(&mut self) {
         if !self.uses_lobby_side_foundation() {
             return;
         }
@@ -58,17 +58,18 @@ impl GameLogic {
         }
         installs.sort_by_key(|(id, _)| *id);
         for (id, list) in installs {
-            if id >= gamelogic::common::MAX_PLAYER_COUNT {
+            if id >= game_engine::common::game_common::MAX_PLAYER_COUNT {
                 continue;
             }
             if self.loaded_script_lists.len() <= id {
                 self.loaded_script_lists.resize_with(id + 1, ScriptList::new);
             }
-            if let Some(engine) = &self.owned_script_engine {
-                if let Err(error) = engine.set_script_list_for_player_with_random(
+            if let Some(interpreter) = self.script_interpreter() {
+                if let Err(error) = interpreter.install_script_list(
                     id,
                     Some(Box::new(list.clone())),
-                    &self.logic_random,
+                    |lo, hi| self.logic_random.next_int(lo, hi),
+                    |name| self.team_factory.script_team_is_singleton(name),
                 ) {
                     log::error!("Failed to admit skirmish script list {}: {:?}", id, error);
                     continue;
@@ -123,10 +124,7 @@ impl GameLogic {
     where
         F: FnMut(f32, &str),
     {
-        let difficulty = self
-            .owned_script_engine
-            .as_ref()
-            .map(|engine| engine.interpreter().frame().difficulty);
+        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
         self.sync_legacy_runtime_from_fast_chunky_with_script_difficulty(
             map_path,
             chunky,

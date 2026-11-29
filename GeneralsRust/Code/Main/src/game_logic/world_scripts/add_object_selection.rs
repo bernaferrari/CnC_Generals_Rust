@@ -1723,10 +1723,7 @@ impl GameLogic {
         map_name: &str,
         decoded_map: Option<&super::super::script_loader::ChunkyMap>,
     ) {
-        let difficulty = self
-            .owned_script_engine
-            .as_ref()
-            .map(|engine| engine.interpreter().frame().difficulty);
+        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
         self.initialize_scripts_with_map_data_and_difficulty(map_name, decoded_map, difficulty);
     }
 
@@ -1744,11 +1741,12 @@ impl GameLogic {
         {
             return;
         }
-        if let Some(engine) = self.owned_script_engine.as_mut() {
-            engine.set_action_handler(Some(Arc::new(
-                MissionScriptActionHandler::new(self.mission_scripts.clone())
-                    .in_world(&self.world_services),
-            )));
+        let handler = Arc::new(
+            MissionScriptActionHandler::new(self.mission_scripts.clone())
+                .in_world(&self.world_services),
+        );
+        if let Some(interpreter) = self.script_interpreter_mut() {
+            interpreter.set_action_handler(Some(handler));
         }
         self.finish_map_script_foundation();
     }
@@ -1793,10 +1791,7 @@ impl GameLogic {
         map_name: &str,
         decoded_map: Option<&super::super::script_loader::ChunkyMap>,
     ) -> bool {
-        let difficulty = self
-            .owned_script_engine
-            .as_ref()
-            .map(|engine| engine.interpreter().frame().difficulty);
+        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
         self.admit_map_script_definitions_with_difficulty(map_name, decoded_map, difficulty)
     }
 
@@ -1816,36 +1811,24 @@ impl GameLogic {
         let (lists, path) = result
             .map(|result| (result.script_lists, Some(result.source_path)))
             .unwrap_or_default();
-        // set_script_list_for_player's only rejection is this bound. Validate
-        // every decoded list before changing any receiving list or handler.
-        if lists.len() > gamelogic::common::MAX_PLAYER_COUNT {
-            log::error!("Too many map script lists for '{}'", map_name);
-            return false;
-        }
         let handler = Arc::new(
             MissionScriptActionHandler::new(self.mission_scripts.clone())
                 .in_world(&self.world_services),
         );
-        let engine = self
+        let interpreter = self
             .owned_script_engine
             .as_mut()
-            .expect("receiving interpreter retained during detached decode");
-        // reset already ran before map decoding; new_map remains at its later
-        // original phase. Definition admission must not reset controls/templates.
-        engine.clear_script_lists();
-        if let Some(difficulty) = difficulty {
-            engine.interpreter().frame_mut().difficulty = difficulty;
-        }
-        engine.set_action_handler(Some(handler));
-        for (index, list) in lists.iter().enumerate() {
-            if let Err(error) = engine.set_script_list_for_player_with_random(
-                index,
-                Some(Box::new(list.clone())),
-                &self.logic_random,
-            ) {
-                log::error!("Failed to admit map script list {}: {:?}", index, error);
-                return false;
-            }
+            .expect("receiving interpreter retained during detached decode")
+            .interpreter_mut();
+        if let Err(error) = interpreter.admit_map_scripts(
+            &lists,
+            difficulty,
+            handler,
+            |lo, hi| self.logic_random.next_int(lo, hi),
+            |name| self.team_factory.script_team_is_singleton(name),
+        ) {
+            log::error!("Failed to admit map scripts for '{}': {error}", map_name);
+            return false;
         }
         self.loaded_script_lists = lists;
         self.script_source_path = path;
@@ -1853,10 +1836,10 @@ impl GameLogic {
     }
 
     pub(in super::super) fn finish_map_script_foundation(&mut self) -> bool {
-        let Some(engine) = self.owned_script_engine.as_mut() else {
+        let Some(interpreter) = self.script_interpreter_mut() else {
             return false;
         };
-        engine.new_map();
+        interpreter.new_map();
         self.scripts_loaded = true;
         true
     }

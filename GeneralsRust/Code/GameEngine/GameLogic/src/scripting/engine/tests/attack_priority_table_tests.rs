@@ -185,7 +185,7 @@ fn base_xfer_round_trip_keeps_priority_wire_and_rng() {
     let mut engine = ScriptEngine::new_in_published_world().unwrap();
     // C++ load intentionally starts a fade when saved fade is None; use the
     // actual new-map phase so full-wire resave remains a valid invariant.
-    engine.new_map();
+    engine.interpreter_mut().new_map();
     assert!(engine.set_priority_default("Zulu", 7));
     assert!(engine.set_priority_default("Alpha", -9));
     let mut saved = Cursor::new(Vec::new());

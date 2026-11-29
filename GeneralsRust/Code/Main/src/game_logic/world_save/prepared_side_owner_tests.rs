@@ -78,6 +78,89 @@ fn retained(world: &GameLogic, name: &str) -> u32 {
 }
 
 #[test]
+fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
+    use game_engine::common::random_value::SessionRandom;
+    use gamelogic::scripting::engine::ScriptEngine;
+    use gamelogic::team::TeamPrototype;
+    use generals_sim::scripting::program::{
+        Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
+    };
+
+    let mut owner = configured();
+    let peer = configured();
+    prepare(&mut owner, "PlyrCivilian", false);
+    for (world, limits) in [(&owner, [1, 3]), (&peer, [3, 1])] {
+        let mut factory = world.team_factory.lock().unwrap();
+        for (name, limit) in ["Alpha", "Beta"].into_iter().zip(limits) {
+            let mut prototype = TeamPrototype::new(name.into());
+            prototype.set_max_instances(limit);
+            factory.replace_team_prototype(prototype);
+        }
+    }
+    // A legacy adapter can carry another factory. Native admission takes its
+    // prototype facts from the receiving world while retaining the interpreter.
+    owner.install_owned_script_engine(
+        ScriptEngine::new_with_services(&peer.world_services).unwrap(),
+    );
+
+    for (side, name) in [("player3", "DelayedThird"), ("player0", "DelayedFirst")] {
+        let mut condition = Condition::new(ConditionType::ConditionTrue);
+        for team in ["Alpha", "Beta"] {
+            condition
+                .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
+                .unwrap();
+        }
+        let mut branch = OrCondition::new();
+        branch.first_and = Some(Box::new(condition));
+        let mut script = Script::new();
+        script.script_name = name.into();
+        script.delay_evaluation_seconds = 2;
+        script.condition = Some(Box::new(branch));
+        let mut list = ScriptList::new();
+        list.append_script(Box::new(script));
+        let sides = &mut owner.prepared_map_sides;
+        let row = sides.find_side_info(side, key_player_name).unwrap();
+        sides
+            .get_side_info_mut(row)
+            .unwrap()
+            .set_script_list(Some(Box::new(list)));
+    }
+
+    owner.logic_random.seed_random(81);
+    peer.logic_random.seed_random(19);
+    let expected = SessionRandom::from_state(owner.logic_random.snapshot());
+    let peer_before = peer.logic_random.seed_words();
+    owner.install_skirmish_side_scripts();
+
+    for (slot, name) in [(0, "DelayedFirst"), (3, "DelayedThird")] {
+        let installed = owner
+            .script_interpreter()
+            .unwrap()
+            .sides()
+            .find_script(name, false, Script::clone)
+            .unwrap();
+        assert_eq!(installed.condition_team_name, "Beta");
+        assert_eq!(
+            installed.frame_to_evaluate_at,
+            expected.next_int(0, 60) as u32
+        );
+        assert_eq!(
+            owner.loaded_script_lists[slot].get_script().unwrap().script_name,
+            name
+        );
+        assert!(
+            peer.script_interpreter()
+                .unwrap()
+                .sides()
+                .find_script(name, false, Script::clone)
+                .is_none()
+        );
+    }
+    assert_eq!(owner.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(peer.logic_random.seed_words(), peer_before);
+}
+
+#[test]
 fn prepared_map_adapter_calibration_preserves_source_order_and_scripts() {
     isolated(
         "prepared_map_adapter_calibration_preserves_source_order_and_scripts",

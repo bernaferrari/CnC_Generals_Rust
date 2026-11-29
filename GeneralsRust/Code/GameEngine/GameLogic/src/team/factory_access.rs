@@ -136,6 +136,12 @@ impl TeamFactoryHandle {
         self.inner.lock()
     }
 
+    /// ScriptEngine::checkConditionsForTeamNames treats one-instance prototypes as singletons.
+    pub fn script_team_is_singleton(&self, name: &str) -> Option<bool> {
+        let prototype = self.lock().ok()?.find_team_prototype(name)?;
+        Some(prototype.is_singleton() || prototype.get_max_instances() < 2)
+    }
+
     pub fn try_lock(&self) -> TryLockResult<TeamFactoryGuard<'_>> {
         self.inner.try_lock()
     }

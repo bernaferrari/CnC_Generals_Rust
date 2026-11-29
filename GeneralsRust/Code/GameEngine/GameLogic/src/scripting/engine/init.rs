@@ -314,35 +314,12 @@ impl ScriptEngine {
         player_index: usize,
         script_list: Option<Box<ScriptList>>,
     ) -> GameLogicResult<()> {
-        self.install_script_list(
+        self.runtime.install_script_list(
             player_index,
             script_list,
             crate::helpers::get_game_logic_random_value,
+            |name| self.team_factory.script_team_is_singleton(name),
         )
-    }
-
-    /// Prepare authored scripts with the RNG of the accepting simulation.
-    pub fn set_script_list_for_player_with_random(
-        &self,
-        player_index: usize,
-        script_list: Option<Box<ScriptList>>,
-        random: &game_engine::common::random_value::SessionRandom,
-    ) -> GameLogicResult<()> {
-        self.install_script_list(player_index, script_list, |lo, hi| random.next_int(lo, hi))
-    }
-
-    fn install_script_list(
-        &self,
-        player_index: usize,
-        script_list: Option<Box<ScriptList>>,
-        draw: impl FnMut(i32, i32) -> i32,
-    ) -> GameLogicResult<()> {
-        self.runtime.sides().install(player_index, script_list, |list| {
-            generals_sim::scripting::program_install::initialize_script_list(list, draw, |name| {
-                let prototype = self.team_factory.lock().ok()?.find_team_prototype(name)?;
-                Some(prototype.is_singleton() || prototype.get_max_instances() < 2)
-            });
-        })
     }
 
     pub fn clear_script_lists(&mut self) {
@@ -497,13 +474,6 @@ impl ScriptEngine {
     /// Reset the script engine
     pub fn reset(&mut self) {
         self.runtime.reset();
-    }
-
-    /// C++ `ScriptEngine::newMap` (`ScriptEngine.cpp:5409-5473`).
-    /// Resets transient counters/flags then starts the default 33-frame
-    /// `FADE_MULTIPLY` fade-in from black. Does **not** clear script lists.
-    pub fn new_map(&mut self) {
-        self.runtime.new_map();
     }
 }
 

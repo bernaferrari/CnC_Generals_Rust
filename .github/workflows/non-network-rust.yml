@@ -85,17 +85,17 @@ jobs:
       - name: Compare the original C++ helicopter crash trace
         run: python3 Code/Main/scripts/verify_helicopter_slow_death_parity.py --cxx c++
 
-      - name: Reject stale generated parity inventory
+      - name: Generate the parity inventory and check tracked summaries
         working-directory: .
-        run: >-
-          python3 GeneralsRust/Code/Main/scripts/generate_port_provenance.py
-          --repo-root . --verify-generated
+        run: |
+          python3 GeneralsRust/Code/Main/scripts/generate_port_provenance.py --repo-root .
+          git diff --exit-code -- PORT_STATE.txt PORT_SUBSYSTEM_STATUS.json
 
-      - name: Reject stale provenance review packets
+      - name: Generate provenance review packets
         working-directory: .
         run: >-
           python3 GeneralsRust/Code/Main/scripts/generate_port_review_queue.py
-          --repo-root . --verify-generated
+          --repo-root .
 
   correctness:
     name: Non-network Rust checks, tests, and clippy

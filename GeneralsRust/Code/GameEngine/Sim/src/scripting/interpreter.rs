@@ -5,13 +5,15 @@ use super::events::{ScriptEventHistory, ScriptEvents};
 use super::frame::{ScriptFrame, ScriptFrameDriver};
 use super::map_reveals::{NamedReveal, NamedReveals};
 use super::presentation::{ScriptActionHandler, ScriptPresentation};
-use super::program::{Script, ScriptTemplateLookup};
+use super::program::{Script, ScriptList, ScriptTemplateLookup};
 use super::program_execution::{self, ScriptProgramDriver};
+use super::program_install::initialize_script_list;
 use super::sequential_scripts::{SequentialProgramDriver, SequentialScript, SequentialScripts};
 use super::side_scripts::SideScripts;
-use crate::GameLogicResult;
+use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::script_templates::ScriptTemplateCatalog;
+use generals_game_domain::AIDifficulty;
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -125,6 +127,17 @@ impl ScriptInterpreter {
         priorities.ensure_default();
     }
 
+    /// Reset map runtime while retaining the session's selected difficulty and debug freeze.
+    pub fn reset_for_map(&mut self) {
+        let frame = self.frame.get_mut();
+        let difficulty = frame.difficulty;
+        let freeze_by_debug = frame.freeze_by_debug;
+        self.reset();
+        let frame = self.frame.get_mut();
+        frame.difficulty = difficulty;
+        frame.freeze_by_debug = freeze_by_debug;
+    }
+
     /// The original map intro clears frame and event state while keeping scripts.
     pub fn new_map(&mut self) {
         self.frame.get_mut().new_map();
@@ -215,6 +228,52 @@ impl ScriptInterpreter {
 
     pub fn sides(&self) -> &SideScripts {
         &self.sides
+    }
+
+    /// Initialize a side's authored scripts using the receiving world's RNG and prototypes.
+    pub fn install_script_list(
+        &self,
+        side: usize,
+        list: Option<Box<ScriptList>>,
+        random_int: impl FnMut(i32, i32) -> i32,
+        team_is_singleton: impl FnMut(&str) -> Option<bool>,
+    ) -> GameLogicResult<()> {
+        self.sides.install(side, list, |list| {
+            initialize_script_list(list, random_int, team_is_singleton);
+        })
+    }
+
+    /// Admit the map's definitions before team creation can invoke any scripts.
+    /// The later new-map phase starts the fade without discarding these lists.
+    pub fn admit_map_scripts(
+        &mut self,
+        lists: &[ScriptList],
+        difficulty: Option<AIDifficulty>,
+        handler: Arc<dyn ScriptActionHandler>,
+        mut random_int: impl FnMut(i32, i32) -> i32,
+        mut team_is_singleton: impl FnMut(&str) -> Option<bool>,
+    ) -> GameLogicResult<()> {
+        if lists.len() > self.sides.side_count() {
+            return Err(GameLogicError::Configuration(format!(
+                "map has {} script lists for {} player slots",
+                lists.len(),
+                self.sides.side_count()
+            )));
+        }
+        self.clear_script_lists();
+        if let Some(difficulty) = difficulty {
+            self.frame.get_mut().difficulty = difficulty;
+        }
+        self.set_action_handler(Some(handler));
+        for (side, list) in lists.iter().enumerate() {
+            self.install_script_list(
+                side,
+                Some(Box::new(list.clone())),
+                &mut random_int,
+                &mut team_is_singleton,
+            )?;
+        }
+        Ok(())
     }
 
     pub fn clear_script_lists(&mut self) {

@@ -41,7 +41,7 @@ fn sequential_xfer_resolves_program_in_the_receiving_interpreter() {
     let source_world = new_world_services();
     let mut source = ScriptEngine::new_with_services(&source_world).unwrap();
     // Load installs the default fade when the saved interpreter has no fade.
-    source.new_map();
+    source.interpreter_mut().new_map();
     install(&source);
     source
         .named_objects

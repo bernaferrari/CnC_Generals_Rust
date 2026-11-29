@@ -3567,6 +3567,10 @@ impl GameLogic {
         self.owned_script_engine.as_ref().map(|engine| engine.interpreter())
     }
 
+    pub(in crate::game_logic) fn script_interpreter_mut(&mut self) -> Option<&mut ScriptInterpreter> {
+        self.owned_script_engine.as_mut().map(|engine| engine.interpreter_mut())
+    }
+
     /// ScriptEngine.cpp:7785 stamps the current logic frame at each lifecycle callback.
     pub(in crate::game_logic) fn notify_script_object_count_changed(
         &self,
