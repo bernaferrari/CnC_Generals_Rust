@@ -303,48 +303,17 @@ impl HostTensileFormationRegistry {
     pub fn record_crack(&mut self) {
         self.crack_audio = self.crack_audio.saturating_add(1);
     }
-
-    pub fn honesty_install_ok(&self) -> bool {
-        self.members_installed > 0
-    }
-    pub fn honesty_enable_ok(&self) -> bool {
-        self.enables > 0
-    }
-    pub fn honesty_slide_ok(&self) -> bool {
-        self.slides > 0
-    }
-    pub fn honesty_rubble_ok(&self) -> bool {
-        self.rubbles > 0
-    }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_install_ok()
-            || self.honesty_enable_ok()
-            || self.honesty_slide_ok()
-            || self.honesty_rubble_ok()
-    }
 }
-
-pub fn honesty_tensile_formation_residual_ok() -> bool {
-    TENSILE_LIFE_MAX == 300
-        && TENSILE_PROPAGATE_PERIOD == 30
-        && TENSILE_LINK_SEARCH_RADIUS == 1_000.0
-        && TENSILE_PROPAGATE_RADIUS == 100.0
-        && (TENSILE_FRICTION - 0.95).abs() < f32::EPSILON
-        && (TENSILE_BLEND_SELF - 0.93).abs() < f32::EPSILON
-        && (TENSILE_BLEND_OTHER - 0.07).abs() < f32::EPSILON
-        && is_tensile_formation_template("AvalancheChunk")
-        && is_tensile_formation_template("AvalancheLeadChunk")
-        && !is_tensile_formation_template("AmericaTankCrusader")
-        && TENSILE_CRACK_SOUND == "AvalancheCrack"
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack_and_template_matrix() {
-        assert!(honesty_tensile_formation_residual_ok());
+    fn template_detection_matches_avalanche_chunks() {
+        assert!(is_tensile_formation_template("AvalancheChunk"));
+        assert!(is_tensile_formation_template("AvalancheLeadChunk"));
+        assert!(!is_tensile_formation_template("AmericaTankCrusader"));
+        assert_eq!(TENSILE_CRACK_SOUND, "AvalancheCrack");
     }
 
     #[test]

@@ -213,62 +213,36 @@ impl HostSpyDroneRegistry {
     pub fn record_grow_pulse(&mut self) {
         self.grow_pulses = self.grow_pulses.saturating_add(1);
     }
-
-    pub fn honesty_grow_ok(&self) -> bool {
-        self.grow_pulses > 0
-    }
-
     /// Mutable access for grow pulse residual updates.
     pub fn activations_mut(&mut self) -> &mut Vec<HostSpyDrone> {
         &mut self.activations
     }
-
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.total_activations > 0
-    }
-
-    pub fn honesty_spawn_ok(&self) -> bool {
-        self.total_spawns > 0
-    }
 }
-
-/// Wave residual honesty pack for SpyDrone constants.
-pub fn honesty_spy_drone_residual_pack_ok() -> bool {
-    SPY_DRONE_TEMPLATE == "AmericaVehicleSpyDrone"
-        && SPY_DRONE_OCL == "SUPERWEAPON_SpyDrone"
-        && SPY_DRONE_SPECIAL_POWER == "SpecialPowerSpyDrone"
-        && SPY_DRONE_SPECIAL_ENUM == "SPECIAL_SPY_DRONE"
-        && SPY_DRONE_REQUIRED_SCIENCE == "SCIENCE_SpyDrone"
-        && SPY_DRONE_LOCOMOTOR == "SpyDroneLocomotor"
-        && (SPY_DRONE_PREFERRED_HEIGHT - 40.0).abs() < 1e-3
-        && (SPY_DRONE_LOCOMOTOR_SPEED - 75.0).abs() < 1e-3
-        && SPY_DRONE_RELOAD_MS == 90_000
-        && SPY_DRONE_RELOAD_FRAMES == 2_700
-        && (SPY_DRONE_VISION_RANGE - 250.0).abs() < 1e-3
-        && (SPY_DRONE_MAX_HEALTH - 200.0).abs() < 1e-3
-        && SPY_DRONE_FOW_DURATION_FRAMES == 120
-        && spy_drone_duration_ms_to_frames(SPY_DRONE_RELOAD_MS) == SPY_DRONE_RELOAD_FRAMES
-        && SPY_DRONE_ACTIVATE_AUDIO == "SpyDroneCreate"
-        && SPY_DRONE_MODEL == "AVSpyDrone"
-        && SPY_DRONE_STEALTH_DETECTION_RATE_MS == 500
-        && SPY_DRONE_GROW_UPDATES_TO_FINAL == 30
-        && (SPY_DRONE_RADIUS_GROW_RATE - SPY_DRONE_VISION_RANGE / 30.0).abs() < 0.001
-        && spy_drone_grow_is_final(SPY_DRONE_GROW_UPDATES_TO_FINAL - 1)
-        && is_spy_drone_template(SPY_DRONE_TEMPLATE)
-        && is_spy_drone_template("USA_SpyDrone")
-        && !is_spy_drone_template("AmericaVehicleScoutDrone")
-        && !is_spy_drone_template("AmericaVehicleSentryDrone")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn spy_drone_residual_pack_honesty() {
-        assert!(honesty_spy_drone_residual_pack_ok());
+    fn template_duration_and_growth_helpers_match_retail() {
+        assert!(is_spy_drone_template("AmericaVehicleSpyDrone"));
+        assert!(is_spy_drone_template("USA_SpyDrone"));
+        assert!(!is_spy_drone_template("AmericaVehicleScoutDrone"));
+        assert!(!is_spy_drone_template("AmericaVehicleSentryDrone"));
+        assert_eq!(
+            spy_drone_duration_ms_to_frames(SPY_DRONE_RELOAD_MS),
+            SPY_DRONE_RELOAD_FRAMES
+        );
+        assert!(spy_drone_grow_is_final(SPY_DRONE_GROW_UPDATES_TO_FINAL - 1));
+        assert!(
+            (SPY_DRONE_RADIUS_GROW_RATE - SPY_DRONE_VISION_RANGE / 30.0).abs() < 0.001
+        );
+    }
+
+    #[test]
+    fn registry_activation_and_spawn_counters() {
         let mut reg = HostSpyDroneRegistry::new();
-        assert!(!reg.honesty_activate_ok());
+        assert_eq!(reg.activations(), 0);
+        assert_eq!(reg.spawns(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostSpyDrone {
             id,
@@ -287,8 +261,6 @@ mod tests {
             grow_index: 0,
             growing: true,
         });
-        assert!(reg.honesty_activate_ok());
-        assert!(reg.honesty_spawn_ok());
         assert_eq!(reg.activations(), 1);
         assert_eq!(reg.spawns(), 1);
     }

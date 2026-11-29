@@ -144,63 +144,6 @@ pub fn kindof_has_shared_superweapon_tokens(kind_of: &str) -> bool {
         .iter()
         .all(|tok| kind_of.split_whitespace().any(|t| t == *tok))
 }
-
-/// Wave 80 honesty: common superweapon Object KindOf residual pack.
-///
-/// Fail-closed: not full ThingTemplate KindOf bit matrix / live INI parse.
-pub fn honesty_superweapon_kindof_residual_pack_wave80() -> bool {
-    let puc = particle_cannon_kindof_residual();
-    let scud = scud_storm_kindof_residual();
-    let nuke = nuclear_missile_kindof_residual();
-    let packs = common_superweapon_kindof_packs();
-
-    SUPERWEAPON_BUILD_COST == 5000
-        && (SUPERWEAPON_BUILD_TIME_SEC - 60.0).abs() < 0.01
-        && (SUPERWEAPON_MAX_HEALTH - 4000.0).abs() < 0.01
-        && SUPERWEAPON_ENERGY_DRAIN == -10
-        && SCUD_STORM_ENERGY_PRODUCTION == 0
-        && AMERICA_PARTICLE_CANNON_UPLINK == "AmericaParticleCannonUplink"
-        && GLA_SCUD_STORM == "GLAScudStorm"
-        && CHINA_NUCLEAR_MISSILE_LAUNCHER == "ChinaNuclearMissileLauncher"
-        && PARTICLE_CANNON_DISPLAY_NAME == "OBJECT:ParticleCannon"
-        && NUCLEAR_MISSILE_DISPLAY_NAME == "OBJECT:NuclearMissile"
-        && packs.len() == 3
-        // Shared FS_SUPERWEAPON / STRUCTURE residual tokens.
-        && packs
-            .iter()
-            .all(|p| kindof_has_shared_superweapon_tokens(p.kind_of))
-        // Particle: POWERED + SCORE + energy drain.
-        && puc.is_powered
-        && puc.has_score
-        && !puc.has_score_create
-        && puc.energy_production == -10
-        && puc.kind_of.contains("POWERED")
-        && puc.kind_of.contains("FS_SUPERWEAPON")
-        && puc.kind_of.split_whitespace().any(|t| t == "SCORE")
-        && puc.command_set == "AmericaParticleUplinkCannonCommandSet"
-        // Scud: SCORE_CREATE, no POWERED, energy 0.
-        && !scud.is_powered
-        && scud.has_score_create
-        && !scud.has_score
-        && scud.energy_production == 0
-        && scud.kind_of.contains("SCORE_CREATE")
-        && !scud.kind_of.split_whitespace().any(|t| t == "POWERED")
-        && scud.command_set == "GLAScudStormCommandSet"
-        // Nuke: POWERED + SCORE + energy drain (matches Particle KindOf shape).
-        && nuke.is_powered
-        && nuke.has_score
-        && nuke.energy_production == -10
-        && nuke.kind_of == NUCLEAR_MISSILE_KINDOF
-        && nuke.kind_of == PARTICLE_CANNON_KINDOF // same KindOf residual string
-        && nuke.command_set == "ChinaNuclearMissileCommandSet"
-        // Shared economy residual.
-        && packs.iter().all(|p| {
-            p.build_cost == SUPERWEAPON_BUILD_COST
-                && (p.build_time_sec - SUPERWEAPON_BUILD_TIME_SEC).abs() < 0.01
-                && (p.max_health - SUPERWEAPON_MAX_HEALTH).abs() < 0.01
-        })
-}
-
 /// True when template is counted under MaxSimultaneousLinkKey=Superweapon residual.
 ///
 /// Includes baseline PUC / Nuke / Scud + rebuild-hole residual name tokens.
@@ -304,44 +247,87 @@ pub fn apply_energy_production_to_power(energy_production: i32) -> (i32, i32) {
         (0, energy_production.abs())
     }
 }
-
-pub fn honesty_superweapon_max_simultaneous_residual_pack() -> bool {
-    SUPERWEAPON_LINK_KEY == "Superweapon"
-        && SUPERWEAPON_MAX_SIMULTANEOUS_WHEN_LIMITED == 1
-        && is_superweapon_link_key_template(AMERICA_PARTICLE_CANNON_UPLINK)
-        && is_superweapon_link_key_template(GLA_SCUD_STORM)
-        && is_superweapon_link_key_template(CHINA_NUCLEAR_MISSILE_LAUNCHER)
-        && is_superweapon_link_key_template("GLAScudStormRebuildHole")
-        && !is_superweapon_link_key_template("AmericaCommandCenter")
-        && superweapon_max_simultaneous_allowed(false).is_none()
-        && superweapon_max_simultaneous_allowed(true) == Some(1)
-        && superweapon_energy_production_for_template(AMERICA_PARTICLE_CANNON_UPLINK)
-            == Some(SUPERWEAPON_ENERGY_DRAIN)
-        && superweapon_energy_production_for_template(CHINA_NUCLEAR_MISSILE_LAUNCHER)
-            == Some(SUPERWEAPON_ENERGY_DRAIN)
-        && superweapon_energy_production_for_template(GLA_SCUD_STORM)
-            == Some(SCUD_STORM_ENERGY_PRODUCTION)
-        && apply_energy_production_to_power(SUPERWEAPON_ENERGY_DRAIN) == (0, 10)
-        && apply_energy_production_to_power(0) == (0, 0)
-        && special_power_for_superweapon_structure(AMERICA_PARTICLE_CANNON_UPLINK)
-            == Some(crate::command_system::SpecialPowerType::ParticleCannon)
-        && special_power_for_superweapon_structure(GLA_SCUD_STORM)
-            == Some(crate::command_system::SpecialPowerType::ScudStorm)
-        && special_power_for_superweapon_structure(CHINA_NUCLEAR_MISSILE_LAUNCHER)
-            == Some(crate::command_system::SpecialPowerType::NuclearMissile)
-        && special_power_for_superweapon_structure("GLAScudStormRebuildHole").is_none()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn superweapon_kindof_residual_pack_wave80_honesty() {
-        assert!(honesty_superweapon_kindof_residual_pack_wave80());
-        assert!(kindof_has_shared_superweapon_tokens(SCUD_STORM_KINDOF));
+    fn common_superweapon_kindof_packs_retail_shapes() {
+        let puc = particle_cannon_kindof_residual();
+        let scud = scud_storm_kindof_residual();
+        let nuke = nuclear_missile_kindof_residual();
+        let packs = common_superweapon_kindof_packs();
+        assert_eq!(packs.len(), 3);
+        assert!(packs
+            .iter()
+            .all(|p| kindof_has_shared_superweapon_tokens(p.kind_of)));
         assert!(!kindof_has_shared_superweapon_tokens(
             "STRUCTURE SELECTABLE"
         ));
+
+        assert!(puc.is_powered);
+        assert!(puc.has_score);
+        assert!(!puc.has_score_create);
+        assert_eq!(puc.energy_production, -10);
+        assert_eq!(puc.command_set, "AmericaParticleUplinkCannonCommandSet");
+
+        assert!(!scud.is_powered);
+        assert!(scud.has_score_create);
+        assert!(!scud.has_score);
+        assert_eq!(scud.energy_production, 0);
+        assert!(scud.kind_of.contains("SCORE_CREATE"));
+        assert!(!scud.kind_of.split_whitespace().any(|t| t == "POWERED"));
+        assert_eq!(scud.command_set, "GLAScudStormCommandSet");
+
+        assert!(nuke.is_powered);
+        assert!(nuke.has_score);
+        assert_eq!(nuke.energy_production, -10);
+        assert_eq!(nuke.kind_of, puc.kind_of);
+        assert_eq!(nuke.command_set, "ChinaNuclearMissileCommandSet");
+
+        assert!(packs.iter().all(|p| p.build_cost == 5000
+            && (p.build_time_sec - 60.0).abs() < 0.01
+            && (p.max_health - 4000.0).abs() < 0.01));
+    }
+
+    #[test]
+    fn max_simultaneous_energy_and_power_mappings_match_retail() {
+        assert!(is_superweapon_link_key_template(AMERICA_PARTICLE_CANNON_UPLINK));
+        assert!(is_superweapon_link_key_template(GLA_SCUD_STORM));
+        assert!(is_superweapon_link_key_template(CHINA_NUCLEAR_MISSILE_LAUNCHER));
+        assert!(is_superweapon_link_key_template("GLAScudStormRebuildHole"));
+        assert!(!is_superweapon_link_key_template("AmericaCommandCenter"));
+        assert_eq!(superweapon_max_simultaneous_allowed(false), None);
+        assert_eq!(superweapon_max_simultaneous_allowed(true), Some(1));
+        assert_eq!(
+            superweapon_energy_production_for_template(AMERICA_PARTICLE_CANNON_UPLINK),
+            Some(SUPERWEAPON_ENERGY_DRAIN)
+        );
+        assert_eq!(
+            superweapon_energy_production_for_template(CHINA_NUCLEAR_MISSILE_LAUNCHER),
+            Some(SUPERWEAPON_ENERGY_DRAIN)
+        );
+        assert_eq!(
+            superweapon_energy_production_for_template(GLA_SCUD_STORM),
+            Some(SCUD_STORM_ENERGY_PRODUCTION)
+        );
+        assert_eq!(apply_energy_production_to_power(SUPERWEAPON_ENERGY_DRAIN), (0, 10));
+        assert_eq!(apply_energy_production_to_power(0), (0, 0));
+        assert_eq!(
+            special_power_for_superweapon_structure(AMERICA_PARTICLE_CANNON_UPLINK),
+            Some(crate::command_system::SpecialPowerType::ParticleCannon)
+        );
+        assert_eq!(
+            special_power_for_superweapon_structure(GLA_SCUD_STORM),
+            Some(crate::command_system::SpecialPowerType::ScudStorm)
+        );
+        assert_eq!(
+            special_power_for_superweapon_structure(CHINA_NUCLEAR_MISSILE_LAUNCHER),
+            Some(crate::command_system::SpecialPowerType::NuclearMissile)
+        );
+        assert_eq!(
+            special_power_for_superweapon_structure("GLAScudStormRebuildHole"),
+            None
+        );
     }
 }

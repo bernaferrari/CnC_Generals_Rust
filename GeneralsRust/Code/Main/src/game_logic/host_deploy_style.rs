@@ -235,12 +235,6 @@ impl HostDeployStyleRegistry {
     pub fn record_blocked_move(&mut self) {
         self.blocked_moves = self.blocked_moves.saturating_add(1);
     }
-    pub fn honesty_deploy_ok(&self) -> bool {
-        self.deploys > 0
-    }
-    pub fn honesty_undeploy_ok(&self) -> bool {
-        self.undeploys > 0
-    }
 }
 
 /// C++ `DeployStyleAIUpdate::setMyState` model-condition matrix.
@@ -275,18 +269,6 @@ pub fn deploy_style_ms_to_frames(ms: u32) -> u32 {
     // Use integer math to retain exact authored boundaries without f32 residue.
     ((u64::from(ms) * 30 + 999) / 1_000) as u32
 }
-
-pub fn honesty_deploy_style_residual_ok() -> bool {
-    let mut bits = 0u128;
-    leftover_stamp_deploy_style_conditions(&mut bits, HostDeployStyleState::Deploying);
-    let unpacking = 1u128 << crate::game_logic::host_enum_table_residual::unpacking_model_bit();
-    deploy_style_ms_to_frames(1_000) == 30
-        && deploy_style_ms_to_frames(3_333) == 100
-        && deploy_style_ms_to_frames(34) == 2
-        && (DEPLOY_STYLE_LOGIC_FPS - 30.0).abs() < f32::EPSILON
-        && (bits & unpacking) != 0
-}
-
 /// C++ `TurretAI::isTurretInNaturalPosition` (under-construction is natural;
 /// leftover eps is 0.0001 rad on current vs authored natural angles).
 pub fn leftover_host_turret_is_in_natural_position(
@@ -308,8 +290,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn duration_and_model_condition_helpers_match_retail() {
+        assert_eq!(deploy_style_ms_to_frames(1_000), 30);
+        assert_eq!(deploy_style_ms_to_frames(3_333), 100);
+        assert_eq!(deploy_style_ms_to_frames(34), 2);
+        let mut bits = 0u128;
+        leftover_stamp_deploy_style_conditions(&mut bits, HostDeployStyleState::Deploying);
+        let unpacking = 1u128
+            << crate::game_logic::host_enum_table_residual::unpacking_model_bit();
+        assert_ne!(bits & unpacking, 0);
+    }
+
+    #[test]
     fn parsed_metadata_drives_pack_unpack_state_machine() {
-        assert!(honesty_deploy_style_residual_ok());
         let metadata = crate::game_logic::DeployStyleMetadata {
             pack_time_frames: 30,
             unpack_time_frames: 30,

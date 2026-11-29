@@ -2463,17 +2463,6 @@ impl GameLogic {
     pub fn spy_drones(&self) -> &crate::game_logic::host_spy_drone::HostSpyDroneRegistry {
         &self.spy_drones
     }
-
-    /// Residual honesty: SpyDrone activated at least once.
-    pub fn honesty_spy_drone_activate_ok(&self) -> bool {
-        self.spy_drones.honesty_activate_ok()
-    }
-
-    /// Residual honesty: SpyDrone spawned AmericaVehicleSpyDrone at least once.
-    pub fn honesty_spy_drone_spawn_ok(&self) -> bool {
-        self.spy_drones.honesty_spawn_ok()
-    }
-
     /// Residual honesty: at least one missile was diverted by Countermeasures.
     /// C++ CountermeasuresBehavior flare OCL SpecialObject residual.
     pub fn spawn_countermeasure_flare_object(

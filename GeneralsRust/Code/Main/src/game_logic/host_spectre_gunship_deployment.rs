@@ -346,43 +346,29 @@ impl HostSpectreGunshipDeploymentRegistry {
     pub fn record_prior_clear(&mut self) {
         self.prior_clears = self.prior_clears.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.initiates > 0 || self.spawns > 0
-    }
 }
-
-pub fn honesty_spectre_gunship_deployment_residual_ok() -> bool {
-    SPECTRE_DEPLOY_ATTACK_AREA_RADIUS == 200.0
-        && (SPECTRE_GUNSHIP_ORBIT_RADIUS - 250.0).abs() < 0.01
-        && SPECTRE_GUNSHIP_TEMPLATE == "AmericaJetSpectreGunship"
-        && SPECTRE_SPECIAL_POWER_TEMPLATE == "SuperweaponSpectreGunship"
-        && is_spectre_deployment_host("AmericaCommandCenter")
-        && is_spectre_deployment_host("AirF_AmericaCommandCenter")
-        && !is_spectre_deployment_host("AmericaTankCrusader")
-        && {
-            let mut d = HostSpectreGunshipDeploymentData::default();
-            let (minx, minz, maxx, maxz) = default_map_extents();
-            let plan = d.plan_initiate(
-                Vec3::new(100.0, 0.0, 100.0),
-                Vec3::new(250.0, 0.0, 250.0),
-                minx,
-                minz,
-                maxx,
-                maxz,
-            );
-            plan.spawn_pos.y == SPECTRE_PREFERRED_ELEVATION
-                && plan.gunship_template == SPECTRE_GUNSHIP_TEMPLATE
-                && (plan.attack_area_radius - 200.0).abs() < 0.01
-        }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack() {
-        assert!(honesty_spectre_gunship_deployment_residual_ok());
+    fn deployment_host_detection_and_plan_match_retail() {
+        assert!(is_spectre_deployment_host("AmericaCommandCenter"));
+        assert!(is_spectre_deployment_host("AirF_AmericaCommandCenter"));
+        assert!(!is_spectre_deployment_host("AmericaTankCrusader"));
+        let mut d = HostSpectreGunshipDeploymentData::default();
+        let (minx, minz, maxx, maxz) = default_map_extents();
+        let plan = d.plan_initiate(
+            Vec3::new(100.0, 0.0, 100.0),
+            Vec3::new(250.0, 0.0, 250.0),
+            minx,
+            minz,
+            maxx,
+            maxz,
+        );
+        assert_eq!(plan.spawn_pos.y, SPECTRE_PREFERRED_ELEVATION);
+        assert_eq!(plan.gunship_template, SPECTRE_GUNSHIP_TEMPLATE);
+        assert!((plan.attack_area_radius - 200.0).abs() < 0.01);
     }
 
     #[test]

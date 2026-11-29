@@ -578,11 +578,6 @@ impl GameLogic {
         self.battle_bus.record_unload();
     }
 
-    /// Residual honesty: Battle Bus load → docked → unload path.
-    pub fn honesty_battle_bus_load_unload_ok(&self) -> bool {
-        self.battle_bus.honesty_load_unload_ok()
-    }
-
     pub fn honesty_toxin_fire_ocl_ok(&self) -> bool {
         self.toxin_tractor.fire_ocl_spawns > 0
     }
@@ -598,16 +593,6 @@ impl GameLogic {
     pub fn honesty_command_button_hunt_ok(&self) -> bool {
         self.command_button_hunt_reg.honesty_hunt_ok()
     }
-
-    pub fn honesty_deploy_style_ok(&self) -> bool {
-        self.deploy_style_reg.honesty_deploy_ok() && self.deploy_style_reg.honesty_undeploy_ok()
-    }
-
-    pub fn honesty_tensile_formation_ok(&self) -> bool {
-        self.tensile_formation_reg.honesty_host_path_ok()
-            && crate::game_logic::host_tensile_formation::honesty_tensile_formation_residual_ok()
-    }
-
     pub fn honesty_animation_steering_ok(&self) -> bool {
         self.animation_steering_reg.honesty_host_path_ok()
     }
@@ -617,13 +602,6 @@ impl GameLogic {
             && crate::game_logic::host_radius_decal_update::honesty_radius_decal_update_residual_ok(
             )
     }
-
-    pub fn honesty_spectre_gunship_deployment_ok(&self) -> bool {
-        self.spectre_gunship_deployment_reg.honesty_host_path_ok()
-            && crate::game_logic::host_spectre_gunship_deployment::honesty_spectre_gunship_deployment_residual_ok()
-            && crate::game_logic::host_spectre_gunship_update::honesty_spectre_gunship_update_residual_ok()
-    }
-
 }
 
 #[cfg(feature = "game_client")]

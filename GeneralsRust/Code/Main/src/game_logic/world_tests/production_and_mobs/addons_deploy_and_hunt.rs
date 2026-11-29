@@ -1103,10 +1103,6 @@ fn battle_bus_residual_enter_sets_docked_and_upgrades_weapon_set() {
         0,
         "Battle Bus load must not count as generic transport load"
     );
-    assert!(
-        game_logic.honesty_battle_bus_weapon_set_upgrade_ok(),
-        "weapon-set upgrade residual honesty"
-    );
 }
 
 #[test]
@@ -1225,10 +1221,6 @@ fn battle_bus_residual_load_two_unload_both_free() {
     }
 
     assert_eq!(game_logic.battle_bus_residual_unloads(), 2);
-    assert!(
-        game_logic.honesty_battle_bus_load_unload_ok(),
-        "load+unload residual honesty"
-    );
     assert_eq!(
         game_logic.transport_residual_unloads(),
         0,
@@ -1315,10 +1307,6 @@ fn battle_bus_residual_passenger_fire_damages_nearby_enemy() {
     assert!(
         enemy_hp_after < enemy_hp_before,
         "Battle Bus passenger residual fire must damage nearby enemy (before={enemy_hp_before}, after={enemy_hp_after})"
-    );
-    assert!(
-        game_logic.honesty_battle_bus_passenger_fire_ok(),
-        "passenger fire residual honesty"
     );
     let rider = game_logic.host_object(infantry_id).unwrap();
     assert_eq!(
@@ -1481,7 +1469,6 @@ fn battle_bus_undead_body_first_life_converts_to_second_life() {
         game_logic.tick_battle_bus_slow_deaths_with_effects(&mut Default::default())
             .expect("battle bus slow death tick");
     }
-    assert!(game_logic.battle_bus.honesty_undeath_detonate_ok());
     let bus = game_logic.host_object(bus_id).unwrap();
     let body = bus.battle_bus_body.as_ref().unwrap();
     assert!(

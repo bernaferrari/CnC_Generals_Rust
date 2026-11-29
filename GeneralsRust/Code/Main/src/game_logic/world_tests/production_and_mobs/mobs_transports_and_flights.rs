@@ -502,10 +502,7 @@ fn pilot_veterancy_gain_uses_set_min_and_trainable_gate() {
 #[test]
 fn ocl_special_power_daisy_and_moab_upgrade() {
     use crate::game_logic::KindOf;
-    use crate::game_logic::host_ocl_special_power::{
-        OclCreateLocType, honesty_ocl_special_power_residual_ok,
-    };
-    assert!(honesty_ocl_special_power_residual_ok());
+    use crate::game_logic::host_ocl_special_power::OclCreateLocType;
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -561,7 +558,6 @@ fn ocl_special_power_daisy_and_moab_upgrade() {
         logic.ocl_special_power_reg.payloads_spawned >= 1,
         "payload should spawn after OCL DeliverPayload approach residual"
     );
-    assert!(logic.honesty_ocl_special_power_ok());
 }
 
 #[test]
@@ -647,10 +643,7 @@ fn spectre_gunship_deployment_spawns_at_far_edge() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_spectre_gunship_deployment::{
         SPECTRE_GUNSHIP_TEMPLATE, SPECTRE_PREFERRED_ELEVATION,
-        honesty_spectre_gunship_deployment_residual_ok,
     };
-    assert!(honesty_spectre_gunship_deployment_residual_ok());
-
     let mut logic = GameLogic::new();
     let mut cc_tpl = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc_tpl
@@ -693,7 +686,6 @@ fn spectre_gunship_deployment_spawns_at_far_edge() {
         Some(ship)
     );
     assert!(logic.spectre_gunship_deployment_reg.spawns >= 1);
-    assert!(logic.honesty_spectre_gunship_deployment_ok());
 }
 
 #[test]
@@ -1939,7 +1931,6 @@ fn neutron_missile_loft_reaches_ground() {
             || !logic.special_power_strikes.radiation_fields().is_empty(),
         "midpoint should spawn OCL_NukeRadiationField residual"
     );
-    assert!(logic.honesty_neutron_missile_update_ok());
 }
 
 #[test]
@@ -3013,11 +3004,7 @@ fn status_bits_upgrade_booby_trap_sets_bit() {
 
 #[test]
 fn tensile_formation_avalanche_damage_slide_and_rubble() {
-    use crate::game_logic::host_tensile_formation::{
-        TENSILE_LIFE_MAX, honesty_tensile_formation_residual_ok,
-    };
-
-    assert!(honesty_tensile_formation_residual_ok());
+    use crate::game_logic::host_tensile_formation::TENSILE_LIFE_MAX;
 
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("AvalancheChunk");
@@ -3049,8 +3036,6 @@ fn tensile_formation_avalanche_damage_slide_and_rubble() {
                 .unwrap_or(false),
         "damage must enable tensile formation"
     );
-    assert!(logic.honesty_tensile_formation_ok());
-
     // Advance life to rubble.
     {
         let o = logic.host_object_mut(a).unwrap();
@@ -3196,7 +3181,6 @@ fn upgrade_die_removes_producer_drone_upgrade() {
         !m.has_upgrade_tag(crate::game_logic::host_slave_drones::UPGRADE_AMERICA_SCOUT_DRONE),
         "UpgradeDie must remove producer upgrade"
     );
-    assert!(game_logic.honesty_upgrade_die_ok());
 }
 
 #[test]

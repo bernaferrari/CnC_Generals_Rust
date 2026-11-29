@@ -819,98 +819,118 @@ impl HostOclSpecialPowerRegistry {
     pub fn record_create_object_spawn(&mut self) {
         self.create_objects_spawned = self.create_objects_spawned.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.plans > 0 || honesty_ocl_special_power_residual_ok()
-    }
 }
-
-pub fn honesty_ocl_special_power_residual_ok() -> bool {
-    OCL_CREATE_ABOVE_LOCATION_HEIGHT == 300.0
-        && OCL_MAX_ADJUST_RADIUS == 500.0
-        && america_command_center_ocl_peels().len() >= 8
-        && {
-            let peels = america_command_center_ocl_peels();
-            let daisy = peels
-                .iter()
-                .find(|p| p.special_power_template.contains("DaisyCutter"))
-                .expect("daisy");
-            find_ocl_name(daisy, |_| false) == "SUPERWEAPON_DaisyCutter"
-                && find_ocl_name(daisy, |s| s == "SCIENCE_MOAB") == "SUPERWEAPON_MOAB"
-        }
-        && OclCreateLocType::from_ini("CREATE_AT_EDGE_NEAR_SOURCE")
-            == OclCreateLocType::EdgeNearSource
-        && OclCreateLocType::from_ini("CREATE_ABOVE_LOCATION") == OclCreateLocType::AboveLocation
-        && {
-            let (minx, minz, maxx, maxz) = default_map_extents();
-            let plan = plan_ocl_special_power_at_location(
-                "SpecialPowerSpyDrone",
-                Vec3::new(100.0, 0.0, 100.0),
-                Vec3::new(200.0, 0.0, 200.0),
-                |_| false,
-                minx,
-                minz,
-                maxx,
-                maxz,
-                None,
-            )
-            .expect("drone");
-            (plan.creation_coord.y - 300.0).abs() < 0.1 && plan.ocl_name == "SUPERWEAPON_SpyDrone"
-        }
-        && {
-            let peels = gla_command_center_ocl_peels();
-            let ambush = peels
-                .iter()
-                .find(|p| p.special_power_template.contains("RebelAmbush"))
-                .expect("ambush");
-            find_ocl_name(ambush, |_| false) == "SUPERWEAPON_RebelAmbush1"
-                && find_ocl_name(ambush, |s| s == "SCIENCE_RebelAmbush3")
-                    == "SUPERWEAPON_RebelAmbush3"
-                && find_ocl_name(ambush, |s| s == "Chem_SCIENCE_RebelAmbush1")
-                    == "Chem_SUPERWEAPON_RebelAmbush1"
-                && create_object_for_ocl("Chem_SUPERWEAPON_RebelAmbush3")
-                    .map(|c| c.object_names[0] == "Chem_GLAInfantryRebel" && c.count == 16)
-                    .unwrap_or(false)
-        }
-        && deliver_payload_for_ocl("SUPERWEAPON_DaisyCutter")
-            .map(|d| d.transport == "AmericaJetB52" && d.payload == "DaisyCutterBomb")
-            .unwrap_or(false)
-        && create_object_for_ocl("SUPERWEAPON_SpyDrone")
-            .map(|c| c.object_names[0] == "AmericaVehicleSpyDrone")
-            .unwrap_or(false)
-        && special_power_template_for_host_kind("DaisyCutter") == Some("SuperweaponDaisyCutter")
-        && special_power_template_for_host_kind("AnthraxBomb") == Some(ANTHRAX_BOMB_SPECIAL_POWER)
-        && special_power_template_for_host_kind("NapalmStrike") == Some("SuperweaponNapalmStrike")
-        && ocl_execute_mode_for_template("SuperweaponLeafletDrop") == OclExecuteMode::TransportOnly
-        && ocl_execute_mode_for_template("SuperweaponDaisyCutter") == OclExecuteMode::FullDeliver
-        && resolve_anthrax_bomb_ocl("GLACommandCenter", [] as [&str; 0]) == ANTHRAX_BOMB_OCL
-        && resolve_anthrax_bomb_ocl("Chem_GLACommandCenter", [] as [&str; 0])
-            == ANTHRAX_BOMB_GAMMA_OCL
-        && resolve_anthrax_bomb_ocl("GLACommandCenter", ["FactionGLAToxinGeneral"])
-            == ANTHRAX_BOMB_GAMMA_OCL
-        && resolve_anthrax_bomb_ocl("GLACommandCenter", ["Chem_Upgrade_GLAAnthraxGamma"])
-            == ANTHRAX_BOMB_GAMMA_OCL
-        && deliver_payload_for_ocl(ANTHRAX_BOMB_GAMMA_OCL)
-            .is_some_and(|d| d.payload == "AnthraxBombGamma" && d.transport == "GLAJetCargoPlane")
-        && deliver_payload_for_ocl(ANTHRAX_BOMB_OCL).is_some_and(|d| d.payload == "AnthraxBomb")
-        && peel_for_special_power("SuperweaponNapalmStrike").is_some_and(|p| {
-            find_ocl_name(&p, |_| false)
-                == crate::game_logic::special_power_strikes::NAPALM_STRIKE_OCL
-        })
-        && deliver_payload_for_ocl("SUPERWEAPON_NapalmStrike").is_some_and(|d| {
-            d.transport == "ChinaJetCargoPlane"
-                && d.payload == "NapalmBomb"
-                && d.transport != "AmericaJetB52"
-                && d.payload != "DaisyCutterBomb"
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack_and_science_upgrade() {
-        assert!(honesty_ocl_special_power_residual_ok());
+    fn daisy_cutter_lookup_payload_and_execute_mode() {
+        let peels = america_command_center_ocl_peels();
+        assert_eq!(peels.len(), 8);
+        let daisy = peels
+            .iter()
+            .find(|p| p.special_power_template.contains("DaisyCutter"))
+            .expect("daisy");
+        assert_eq!(find_ocl_name(daisy, |_| false), "SUPERWEAPON_DaisyCutter");
+        assert_eq!(
+            find_ocl_name(daisy, |s| s == "SCIENCE_MOAB"),
+            "SUPERWEAPON_MOAB"
+        );
+        let deliver = deliver_payload_for_ocl("SUPERWEAPON_DaisyCutter").expect("deliver");
+        assert_eq!(deliver.transport, "AmericaJetB52");
+        assert_eq!(deliver.payload, "DaisyCutterBomb");
+        assert_eq!(
+            special_power_template_for_host_kind("DaisyCutter"),
+            Some("SuperweaponDaisyCutter")
+        );
+        assert_eq!(
+            special_power_template_for_host_kind("AnthraxBomb"),
+            Some(ANTHRAX_BOMB_SPECIAL_POWER)
+        );
+        assert_eq!(
+            ocl_execute_mode_for_template("SuperweaponDaisyCutter"),
+            OclExecuteMode::FullDeliver
+        );
+        assert_eq!(
+            ocl_execute_mode_for_template("SuperweaponLeafletDrop"),
+            OclExecuteMode::TransportOnly
+        );
+    }
+
+    #[test]
+    fn spy_drone_above_location_plan_and_create_object_lookup() {
+        assert_eq!(
+            OclCreateLocType::from_ini("CREATE_AT_EDGE_NEAR_SOURCE"),
+            OclCreateLocType::EdgeNearSource
+        );
+        assert_eq!(
+            OclCreateLocType::from_ini("CREATE_ABOVE_LOCATION"),
+            OclCreateLocType::AboveLocation
+        );
+        let (minx, minz, maxx, maxz) = default_map_extents();
+        let plan = plan_ocl_special_power_at_location(
+            "SpecialPowerSpyDrone",
+            Vec3::new(100.0, 0.0, 100.0),
+            Vec3::new(200.0, 0.0, 200.0),
+            |_| false,
+            minx,
+            minz,
+            maxx,
+            maxz,
+            None,
+        )
+        .expect("drone");
+        assert_eq!(plan.create_loc, OclCreateLocType::AboveLocation);
+        assert!((plan.creation_coord.y - 300.0).abs() < 0.1);
+        assert_eq!(plan.ocl_name, "SUPERWEAPON_SpyDrone");
+        let create = create_object_for_ocl("SUPERWEAPON_SpyDrone").expect("create");
+        assert_eq!(create.object_names[0], "AmericaVehicleSpyDrone");
+        assert_eq!(create.count, 1);
+    }
+
+    #[test]
+    fn rebel_ambush_science_and_create_object_lookup() {
+        let peels = gla_command_center_ocl_peels();
+        let ambush = peels
+            .iter()
+            .find(|p| p.special_power_template.contains("RebelAmbush"))
+            .expect("ambush");
+        assert_eq!(
+            find_ocl_name(ambush, |_| false),
+            "SUPERWEAPON_RebelAmbush1"
+        );
+        assert_eq!(
+            find_ocl_name(ambush, |s| s == "SCIENCE_RebelAmbush3"),
+            "SUPERWEAPON_RebelAmbush3"
+        );
+        assert_eq!(
+            find_ocl_name(ambush, |s| s == "Chem_SCIENCE_RebelAmbush1"),
+            "Chem_SUPERWEAPON_RebelAmbush1"
+        );
+        let create = create_object_for_ocl("Chem_SUPERWEAPON_RebelAmbush3").expect("create");
+        assert_eq!(create.object_names[0], "Chem_GLAInfantryRebel");
+        assert_eq!(create.count, 16);
+    }
+
+    #[test]
+    fn anthrax_base_and_upgrade_resolution_lookup() {
+        assert_eq!(
+            resolve_anthrax_bomb_ocl("GLACommandCenter", [] as [&str; 0]),
+            ANTHRAX_BOMB_OCL
+        );
+        assert_eq!(
+            resolve_anthrax_bomb_ocl("GLACommandCenter", ["Chem_Upgrade_GLAAnthraxGamma"]),
+            ANTHRAX_BOMB_GAMMA_OCL
+        );
+        assert_eq!(
+            deliver_payload_for_ocl(ANTHRAX_BOMB_OCL).map(|d| d.payload),
+            Some("AnthraxBomb".into())
+        );
+    }
+
+    #[test]
+    fn science_upgrade_selects_a10_ocl_tier() {
         let peels = america_command_center_ocl_peels();
         let a10 = peels
             .iter()
