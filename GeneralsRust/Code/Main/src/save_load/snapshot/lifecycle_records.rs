@@ -7,7 +7,7 @@
 //! OLYR Object-layer, GMSH geometry and RDCK repair-cache rows; schema 71 adds
 //! TXEB transport-exit and WLCH weapon-leech rows; schema 72 adds WHCR
 //! warehouse-crippling and CLHA cleanup-hazard rows; schema 73 adds PPRD
-//! power-plant rod rows. Tags, positional
+//! power-plant rod rows and RHBH rebuild-hole rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -17,6 +17,7 @@ use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
+use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
 use super::transport_exit_persist::TransportExitRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
@@ -43,7 +44,8 @@ use std::ops::Range;
 /// transport exit-busy rows, and `WeaponLeeches` decodes weapon range-latch rows.
 /// Schema-72 `WarehouseCrippling` decodes warehouse heal-clock rows, and
 /// `CleanupHazards` decodes cleanup-area order rows. Schema-73
-/// `PowerPlantRods` decodes power-plant rod rows.
+/// `PowerPlantRods` decodes power-plant rod rows, and `RebuildHoles` decodes
+/// rebuild-hole rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -76,6 +78,9 @@ pub enum LifecycleRecordPayload {
     /// Schema-73 typed PowerPlant rod rows. Positional bincode framing and
     /// byte order are not state.
     PowerPlantRods(Vec<PowerPlantRodsRecordSnapshot>),
+    /// Schema-73 typed RebuildHole rows. Positional bincode framing, byte
+    /// order, and legacy empty/zero sentinels are not state.
+    RebuildHoles(Vec<RebuildHoleRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -174,6 +179,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn rebuild_holes(version: u32, payload: Vec<RebuildHoleRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::RebuildHoles(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -189,7 +201,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
             | LifecycleRecordPayload::CleanupHazards(_)
-            | LifecycleRecordPayload::PowerPlantRods(_) => None,
+            | LifecycleRecordPayload::PowerPlantRods(_)
+            | LifecycleRecordPayload::RebuildHoles(_) => None,
         }
     }
 
@@ -206,7 +219,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
             | LifecycleRecordPayload::CleanupHazards(_)
-            | LifecycleRecordPayload::PowerPlantRods(_) => None,
+            | LifecycleRecordPayload::PowerPlantRods(_)
+            | LifecycleRecordPayload::RebuildHoles(_) => None,
         }
     }
 
@@ -324,6 +338,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::PowerPlantRods(records) => {
                 let payload = super::power_plant_rods_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::RebuildHoles(records) => {
+                let payload = super::rebuild_hole_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -752,6 +776,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::power_plant_rods_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"RHBH" {
+                    LifecycleRecordSnapshot::rebuild_holes(
+                        record.version(),
+                        super::rebuild_hole_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -1052,6 +1081,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::WarehouseCrippling(_)
             | LifecycleRecordPayload::CleanupHazards(_)
             | LifecycleRecordPayload::PowerPlantRods(_)
+            | LifecycleRecordPayload::RebuildHoles(_)
     )
 }
 
@@ -1176,6 +1206,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::power_plant_rods_persist::validate_typed_payload,
         );
     }
+    if &tag == b"RHBH" {
+        return validate_promoted(
+            tag,
+            record,
+            "rebuild-hole",
+            |payload| match payload {
+                LifecycleRecordPayload::RebuildHoles(records) => Some(records),
+                _ => None,
+            },
+            super::rebuild_hole_persist::validate_typed_payload,
+        );
+    }
     if is_semantic_payload(&record.payload) {
         return Err(corrupted(tag, "semantic payload on the wrong record"));
     }
@@ -1215,7 +1257,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
             | LifecycleRecordPayload::CleanupHazards(_)
-            | LifecycleRecordPayload::PowerPlantRods(_),
+            | LifecycleRecordPayload::PowerPlantRods(_)
+            | LifecycleRecordPayload::RebuildHoles(_),
             _,
         ) => {
             unreachable!("handled above")

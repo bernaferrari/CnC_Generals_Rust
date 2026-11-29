@@ -80,7 +80,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// into typed rows.
 /// Version72 decodes WHCR warehouse-crippling and CLHA cleanup-hazard record
 /// payloads into typed rows.
-/// Version73 decodes PPRD power-plant rod record payloads into typed rows.
+/// Version73 decodes PPRD power-plant rod and RHBH rebuild-hole record payloads
+/// into typed rows.
 pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 73;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 73;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
