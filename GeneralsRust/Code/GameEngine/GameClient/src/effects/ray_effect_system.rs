@@ -4,6 +4,7 @@
 //! - `GameClient/RayEffect.cpp` / `RayEffect.h` (`MAX_RAY_EFFECTS = 128`)
 //! - `W3DGameClient::createRayEffectByTemplate` midpoint drawable + addRayEffect
 
+use generals_presentation::draw::RayEffectTemplateVisuals;
 use glam::Vec3;
 
 /// C++ `RayEffectSystem::MAX_RAY_EFFECTS`.
@@ -41,10 +42,8 @@ const DEFAULT_RAY_FADE_FRAMES: u32 = 3;
 const DEFAULT_RAY_COLOR: [f32; 4] = [0.85, 0.95, 1.0, 1.0];
 const DEFAULT_RAY_WIDTH: f32 = 0.4;
 
-fn fx_list_ray_lifetime_frames(template_name: &str) -> (u32, u32) {
-    if let Some(visuals) =
-        gamelogic::helpers::TheGameClient::ray_effect_template_visuals(template_name)
-    {
+fn fx_list_ray_lifetime_frames(visuals: Option<&RayEffectTemplateVisuals>) -> (u32, u32) {
+    if let Some(visuals) = visuals {
         let max_i = if visuals.max_intensity_frames == 0 {
             DEFAULT_RAY_MAX_INTENSITY_FRAMES
         } else {
@@ -156,7 +155,7 @@ pub fn create_ray_effect_by_template(
         store.next_id = store.next_id.max(drawable_id.saturating_add(1));
     }
     let now = store.frame;
-    let (max_intensity, fade) = fx_list_ray_lifetime_frames(template_name);
+    let (max_intensity, fade) = fx_list_ray_lifetime_frames(visuals.as_ref());
     let fade_start_frame = now.saturating_add(max_intensity);
     let expire_frame = fade_start_frame.saturating_add(fade.max(1));
     let (outer_beam_width, color, texture_name) = match &visuals {
@@ -356,6 +355,31 @@ mod tests {
     use super::*;
     use crate::effects::fxlist_integration::{FXContext, FXNugget, RayEffectFXNugget};
     use crate::effects::particle_manager::ParticleSystemManager;
+
+    #[test]
+    fn ray_lifetime_consumes_the_captured_template_visual_snapshot() {
+        assert_eq!(
+            fx_list_ray_lifetime_frames(None),
+            (DEFAULT_RAY_MAX_INTENSITY_FRAMES, DEFAULT_RAY_FADE_FRAMES)
+        );
+        let authored = RayEffectTemplateVisuals {
+            outer_beam_width: 2.0,
+            color: [1.0, 1.0, 1.0, 1.0],
+            texture_name: String::new(),
+            max_intensity_frames: 9,
+            fade_frames: 2,
+        };
+        assert_eq!(fx_list_ray_lifetime_frames(Some(&authored)), (9, 2));
+        let zero_authored = RayEffectTemplateVisuals {
+            max_intensity_frames: 0,
+            fade_frames: 0,
+            ..authored
+        };
+        assert_eq!(
+            fx_list_ray_lifetime_frames(Some(&zero_authored)),
+            (DEFAULT_RAY_MAX_INTENSITY_FRAMES, DEFAULT_RAY_FADE_FRAMES)
+        );
+    }
 
     #[test]
     fn cpp_ray_capacity_rejects_new_beam_without_evicting_existing_drawables() {

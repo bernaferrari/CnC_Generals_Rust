@@ -85,6 +85,15 @@ impl GameClient {
         self.drawables.create_owned_ray(template, start, end)
     }
 
+    /// Actual authored tracer factory through the same receiving Drawable arena.
+    pub fn create_owned_tracer(
+        &mut self,
+        template: &ThingTemplate,
+        request: &crate::fx_list::FxTracerRequest<'_>,
+    ) -> GameClientResult<DrawableId> {
+        self.drawables.create_owned_tracer(template, request)
+    }
+
     fn with_owned_laser<T>(
         &mut self,
         id: DrawableId,
@@ -323,22 +332,55 @@ impl GameClient {
     }
 }
 
+fn validate_native_tracer_template(template: &ThingTemplate) -> Result<(), String> {
+    if template.get_client_update_module_info().iter().count() != 0
+        || template.get_draw_module_info().iter().count() == 0
+    {
+        return Err(
+            "native tracer requires actual tracer Draw modules without unsupplied CU callbacks"
+                .into(),
+        );
+    }
+    for entry in template.get_draw_module_info().iter() {
+        if entry.name.as_str() != "W3DTracerDraw"
+            || !entry
+                .data
+                .read()
+                .as_any()
+                .is::<gamelogic::object::draw::W3DTracerDrawModuleData>()
+        {
+            return Err("unsupported authored tracer draw callback/data".into());
+        }
+    }
+    Ok(())
+}
+
 /// FXList's actual receiving Drawable owner and immutable content definitions.
-/// Tracer ownership is a distinct callback domain and is rejected before any
-/// FX nugget mutations until its actual authored draw module is supplied.
 pub struct ClientFxDrawables<'a> {
     pub client: &'a mut GameClient,
     pub definitions: &'a game_engine::common::thing::ThingFactory,
 }
 impl crate::fx_list::FxDrawableExecution for ClientFxDrawables<'_> {
-    fn validate_tracer(&self, _template: &str) -> Result<(), String> {
-        Err("receiving tracer draw/update callback domain unavailable".into())
+    fn validate_tracer(&self, name: &str) -> Result<(), String> {
+        let template = self
+            .definitions
+            .find_template(name, false)
+            .ok_or_else(|| format!("tracer template unavailable: {name}"))?;
+        validate_native_tracer_template(&template)
     }
     fn spawn_tracer(
         &mut self,
-        _request: &crate::fx_list::FxTracerRequest<'_>,
+        request: &crate::fx_list::FxTracerRequest<'_>,
     ) -> Result<(), String> {
-        Err("receiving tracer draw/update callback domain unavailable".into())
+        self.validate_tracer(request.template)?;
+        let template = self
+            .definitions
+            .find_template(request.template, false)
+            .ok_or_else(|| format!("tracer template unavailable: {}", request.template))?;
+        self.client
+            .create_owned_tracer(&template, request)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
     }
     fn validate_ray(&self, name: &str) -> Result<(), String> {
         let template = self
@@ -473,6 +515,67 @@ impl drawable_world::DrawableState {
         Ok(id)
     }
 
+    /// Create one objectless tracer Drawable and supply its renderer-owned
+    /// visual/lifetime input to every authored W3D tracer module.
+    pub fn create_owned_tracer(
+        &mut self,
+        template: &ThingTemplate,
+        request: &crate::fx_list::FxTracerRequest<'_>,
+    ) -> GameClientResult<DrawableId> {
+        use gamelogic::object::draw::W3DTracerDraw;
+        use gamelogic::object::draw::draw_module::TracerDrawInterface;
+        use generals_presentation::draw::{RGBColor, TracerVisualInput};
+
+        validate_native_tracer_template(template).map_err(GameClientError::InvalidOperation)?;
+        let id = self.create_drawable_from_template(template)?;
+        let basic = self
+            .drawable_map
+            .get_mut(&id)
+            .and_then(|draw| draw.as_any_mut().downcast_mut::<BasicDrawable>())
+            .expect("actual tracer factory installs BasicDrawable");
+        let start = glam::Vec3::new(request.primary.x, request.primary.y, request.primary.z);
+        let end = glam::Vec3::new(
+            request.secondary.x,
+            request.secondary.y,
+            request.secondary.z,
+        );
+        let direction = (end - start).normalize_or_zero();
+        let transform = crate::effects::tracer_fx::build_tracer_transform(
+            start.to_array(),
+            direction.to_array(),
+        );
+        basic.set_base_transform(crate::drawable::Matrix4::from_glam(glam::Mat4::from_mat3(
+            glam::Mat3::from_mat4(transform),
+        )));
+        basic.set_position(crate::drawable::Vector3::new(start.x, start.y, start.z));
+        let expire =
+            request
+                .frame
+                .wrapping_add(crate::effects::tracer_fx::tracer_expiration_frames(
+                    (end - start).length() - request.length,
+                    request.speed,
+                    request.decay_at,
+                ));
+        basic.set_expiration_frame(expire);
+        let color = RGBColor::new(
+            (request.color[0] * 255.0).round().clamp(0.0, 255.0) as u8,
+            (request.color[1] * 255.0).round().clamp(0.0, 255.0) as u8,
+            (request.color[2] * 255.0).round().clamp(0.0, 255.0) as u8,
+        );
+        let input = TracerVisualInput::new(
+            request.speed,
+            request.length,
+            request.width,
+            color,
+            1.0,
+            expire,
+        );
+        basic.configure_native_tracers(|module: &mut W3DTracerDraw| {
+            module.set_tracer_input(&input);
+        });
+        Ok(id)
+    }
+
     /// Objectless FX use the same actual module factory and canonical client IDs.
     /// No simulation Object, active registry, or second visual store is created.
     fn create_drawable_from_template(
@@ -514,67 +617,7 @@ impl NativeDrawableOwner<'_> {
         template: &ThingTemplate,
         request: &crate::fx_list::FxTracerRequest<'_>,
     ) -> GameClientResult<DrawableId> {
-        use generals_presentation::draw::RGBColor;
-        use gamelogic::object::draw::draw_module::TracerDrawInterface;
-        use gamelogic::object::draw::{W3DTracerDraw, W3DTracerDrawModuleData};
-        if template.get_client_update_module_info().iter().count() != 0
-            || template.get_draw_module_info().iter().count() == 0
-        {
-            return Err(GameClientError::InvalidOperation(
-                "native tracer requires actual tracer Draw modules without unsupplied CU callbacks"
-                    .into(),
-            ));
-        }
-        for entry in template.get_draw_module_info().iter() {
-            if entry.name.as_str() != "W3DTracerDraw"
-                || !entry.data.read().as_any().is::<W3DTracerDrawModuleData>()
-            {
-                return Err(GameClientError::InvalidOperation(
-                    "unsupported authored tracer draw callback/data".into(),
-                ));
-            }
-        }
-        let id = self.drawables.create_drawable_from_template(template)?;
-        let basic = self
-            .drawables
-            .drawable_map
-            .get_mut(&id)
-            .and_then(|draw| draw.as_any_mut().downcast_mut::<BasicDrawable>())
-            .expect("actual tracer factory installs BasicDrawable");
-        let start = glam::Vec3::new(request.primary.x, request.primary.y, request.primary.z);
-        let end = glam::Vec3::new(
-            request.secondary.x,
-            request.secondary.y,
-            request.secondary.z,
-        );
-        let direction = (end - start).normalize_or_zero();
-        let transform = crate::effects::tracer_fx::build_tracer_transform(
-            start.to_array(),
-            direction.to_array(),
-        );
-        basic.set_base_transform(crate::drawable::Matrix4::from_glam(glam::Mat4::from_mat3(
-            glam::Mat3::from_mat4(transform),
-        )));
-        basic.set_position(crate::drawable::Vector3::new(start.x, start.y, start.z));
-        let expire =
-            request
-                .frame
-                .wrapping_add(crate::effects::tracer_fx::tracer_expiration_frames(
-                    (end - start).length() - request.length,
-                    request.speed,
-                    request.decay_at,
-                ));
-        basic.set_expiration_frame(expire);
-        let color = RGBColor::new(
-            (request.color[0] * 255.0).round().clamp(0.0, 255.0) as u8,
-            (request.color[1] * 255.0).round().clamp(0.0, 255.0) as u8,
-            (request.color[2] * 255.0).round().clamp(0.0, 255.0) as u8,
-        );
-        basic.configure_native_tracers(|module: &mut W3DTracerDraw| {
-            module.set_tracer_parms(request.speed, request.length, request.width, &color, 1.0);
-            module.set_expiration_date(expire);
-        });
-        Ok(id)
+        self.drawables.create_owned_tracer(template, request)
     }
 }
 impl GameClient {

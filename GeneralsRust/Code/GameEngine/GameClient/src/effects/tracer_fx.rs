@@ -9,6 +9,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use gamelogic::object::draw::{DrawModule, TracerDrawInterface};
+use generals_presentation::draw::TracerVisualInput;
 use glam::{Mat4, Vec3, Vec4};
 
 /// Live tracer created by FXList (wgpu stand-in for the Drawable + Line3D).
@@ -358,6 +359,7 @@ pub fn spawn_tracer_drawable_like_cpp(
     )?;
     let expire = fx.expire_frame;
     let rgb = rgb_from_fx_color(color);
+    let tracer_input = TracerVisualInput::new(speed, length, width, rgb, 1.0, expire);
     let xform = build_tracer_transform(primary, fx.dir);
 
     let mut used_thing_factory = false;
@@ -372,8 +374,7 @@ pub fn spawn_tracer_drawable_like_cpp(
             if let Some(arc) = gamelogic::helpers::TheGameClient.get_drawable_arc(id) {
                 if let Ok(mut drawable) = arc.write() {
                     drawable.set_transform(xform);
-                    let applied =
-                        drawable.apply_tracer_parms(speed, length, width, &rgb, 1.0, expire);
+                    let applied = drawable.apply_tracer_input(&tracer_input);
                     tracer_parms_applied = applied > 0;
                 }
             }
@@ -386,8 +387,7 @@ pub fn spawn_tracer_drawable_like_cpp(
         let mut draw = gamelogic::object::draw::W3DTracerDraw::new(
             gamelogic::object::draw::W3DTracerDrawModuleData::new(),
         );
-        draw.set_tracer_parms(speed, length, width, &rgb, 1.0);
-        draw.set_expiration_date(expire);
+        draw.set_tracer_input(&tracer_input);
         draw.do_draw_module(
             &xform,
             &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),

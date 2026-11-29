@@ -11,7 +11,7 @@ mod client_particle_bones;
 #[path = "projectile_launch.rs"]
 mod projectile_launch;
 // `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1.
-pub use generals_presentation::draw::RGBColor;
+pub use generals_presentation::draw::{RGBColor, TracerVisualInput};
 
 pub use client_particle_bones::{
     ClientParticleBoneRuntime, ClientParticleStateRuntime, InstalledStateParticleRow,
@@ -610,6 +610,19 @@ pub trait TracerDrawInterface {
         color: &RGBColor,
         initial_opacity: Real,
     );
+
+    /// Apply the renderer-owned visual/lifetime snapshot in C++ order:
+    /// tracer parameters first, then the expiration date consumed by draw.
+    fn set_tracer_input(&mut self, input: &TracerVisualInput) {
+        self.set_tracer_parms(
+            input.speed_in_dist_per_frame,
+            input.length,
+            input.width,
+            &input.color,
+            input.initial_opacity,
+        );
+        self.set_expiration_date(input.expiration_date);
+    }
 
     /// C++ `Drawable::setExpirationDate` consumed by `W3DTracerDraw::doDrawModule`.
     fn set_expiration_date(&mut self, _expiration_date: UnsignedInt) {}

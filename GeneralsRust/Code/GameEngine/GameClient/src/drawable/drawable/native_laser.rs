@@ -1,7 +1,7 @@
 //! Installed Laser access is inert; model conditions belong to Drawable phases.
 use super::*;
 use gamelogic::object::draw::W3DLaserDraw;
-use gamelogic::object::draw::w3d_laser_draw::LaserDrawInput;
+use generals_presentation::draw::LaserDrawInput;
 use gamelogic::object::update::laser_update::LaserUpdateModule;
 
 impl BasicDrawable {
@@ -90,7 +90,10 @@ impl BasicDrawable {
                 .as_any_mut()
                 .downcast_mut::<LaserUpdateModule>()
                 .unwrap();
-            let input = LaserDrawInput::consume(update, self_dirty);
+            let input = game_engine::common::thing::module::consume_laser_update_draw_input(
+                update, self_dirty,
+            )
+            .map(|(start, end, width)| LaserDrawInput::from_update_parts(start, end, width));
             let draw = modules[index]
                 .logic_module_mut()
                 .unwrap()

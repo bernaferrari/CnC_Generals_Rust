@@ -444,6 +444,26 @@ mod tests {
     }
 
     #[test]
+    fn tracer_visual_input_applies_parameters_and_expiration_in_cpp_order() {
+        let mut draw = W3DTracerDraw::new(W3DTracerDrawModuleData::new());
+        let input = TracerVisualInput::new(0.0, 12.0, 1.5, RGBColor::new(4, 5, 6), 0.8, 4);
+
+        draw.set_tracer_input(&input);
+
+        assert_eq!(draw.speed_in_dist_per_frame(), 0.0);
+        assert_eq!(draw.length(), 12.0);
+        assert_eq!(draw.width(), 1.5);
+        assert_eq!(draw.color(), RGBColor::new(4, 5, 6));
+        assert_eq!(draw.line_end(), Coord3D::new(12.0, 0.0, 0.0));
+        draw.do_draw_module(
+            &Matrix3D::IDENTITY,
+            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
+        );
+        // Initial opacity 0.8 and remaining frame count 4: 0.8 - 0.8/4.
+        assert!((draw.opacity() - 0.6).abs() < 1.0e-5);
+    }
+
+    #[test]
     fn hidden_shadow_and_shroud_hooks_match_cpp_noops() {
         let mut draw = W3DTracerDraw::new(W3DTracerDrawModuleData::new());
 

@@ -95,8 +95,28 @@ impl Drawable {
         self.expiration_date = expiration_date;
     }
 
-    /// C++ TracerFXNugget: walk draw modules, `getTracerDrawInterface()->setTracerParms`,
-    /// then stamp expiration on the drawable + tracer modules.
+    /// C++ TracerFXNugget: walk draw modules, apply the renderer-owned input
+    /// snapshot, then stamp expiration on the drawable + tracer modules.
+    pub fn apply_tracer_input(
+        &mut self,
+        input: &generals_presentation::draw::TracerVisualInput,
+    ) -> usize {
+        self.expiration_date = input.expiration_date;
+        let mut applied = 0usize;
+        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
+            module_handle.with_module(|module| {
+                with_draw_module_mut(module, |draw| {
+                    if let Some(tdi) = draw.get_tracer_draw_interface_mut() {
+                        tdi.set_tracer_input(input);
+                        applied += 1;
+                    }
+                });
+            });
+        }
+        applied
+    }
+
+    /// Compatibility form of `apply_tracer_input` for the original C++ argument list.
     pub fn apply_tracer_parms(
         &mut self,
         speed: Real,
@@ -106,20 +126,15 @@ impl Drawable {
         initial_opacity: Real,
         expiration_date: u32,
     ) -> usize {
-        self.expiration_date = expiration_date;
-        let mut applied = 0usize;
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    if let Some(tdi) = draw.get_tracer_draw_interface_mut() {
-                        tdi.set_tracer_parms(speed, length, width, color, initial_opacity);
-                        tdi.set_expiration_date(expiration_date);
-                        applied += 1;
-                    }
-                });
-            });
-        }
-        applied
+        let input = generals_presentation::draw::TracerVisualInput::new(
+            speed,
+            length,
+            width,
+            *color,
+            initial_opacity,
+            expiration_date,
+        );
+        self.apply_tracer_input(&input)
     }
 
     /// Set the world transform

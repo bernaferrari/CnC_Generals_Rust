@@ -635,6 +635,26 @@ pub trait LaserUpdateInterface {
     fn set_decay_frames(&mut self, decay_frames: u32);
 }
 
+/// Consume the C++ W3DLaserDraw dirty-gated update observation.
+///
+/// W3DLaserDraw.cpp:243-247 clears the update dirty bit before geometry.  The
+/// returned tuple is `(start, end, width_scale)`; callers convert it into the
+/// renderer-owned input contract without reaching back into the live module.
+pub fn consume_laser_update_draw_input(
+    update: &mut dyn LaserUpdateInterface,
+    self_dirty: bool,
+) -> Option<([f32; 3], [f32; 3], f32)> {
+    if !update.is_dirty() && !self_dirty {
+        return None;
+    }
+    update.set_dirty(false);
+    Some((
+        update.get_start_pos(),
+        update.get_end_pos(),
+        update.get_width_scale(),
+    ))
+}
+
 pub trait RadarUpdateInterface {
     fn extend_radar(&mut self);
     fn is_radar_active(&self) -> bool;
@@ -1516,6 +1536,60 @@ mod tests {
             snapshot.xfer(&mut xfer).unwrap();
         }
         bytes
+    }
+
+    struct LaserProbe {
+        dirty: bool,
+    }
+
+    impl LaserUpdateInterface for LaserProbe {
+        fn is_dirty(&self) -> bool {
+            self.dirty
+        }
+        fn set_dirty(&mut self, dirty: bool) {
+            self.dirty = dirty;
+        }
+        fn get_start_pos(&self) -> [f32; 3] {
+            [1.0, 2.0, 3.0]
+        }
+        fn get_end_pos(&self) -> [f32; 3] {
+            [4.0, 5.0, 6.0]
+        }
+        fn get_width_scale(&self) -> f32 {
+            0.5
+        }
+        fn init_laser(
+            &mut self,
+            _parent_id: Option<ObjectID>,
+            _target_id: Option<ObjectID>,
+            _start_pos: Option<[f32; 3]>,
+            _end_pos: Option<[f32; 3]>,
+            _parent_bone_name: String,
+            _size_delta_frames: i32,
+        ) {
+        }
+        fn set_decay_frames(&mut self, _decay_frames: u32) {}
+    }
+
+    #[test]
+    fn laser_draw_input_consumption_preserves_cpp_dirty_ordinal_semantics() {
+        let mut clean = LaserProbe { dirty: false };
+        assert!(consume_laser_update_draw_input(&mut clean, false).is_none());
+        assert!(!clean.dirty);
+
+        let mut dirty = LaserProbe { dirty: true };
+        assert_eq!(
+            consume_laser_update_draw_input(&mut dirty, false),
+            Some(([1.0, 2.0, 3.0], [4.0, 5.0, 6.0], 0.5))
+        );
+        assert!(!dirty.dirty);
+
+        let mut self_dirty = LaserProbe { dirty: false };
+        assert_eq!(
+            consume_laser_update_draw_input(&mut self_dirty, true),
+            Some(([1.0, 2.0, 3.0], [4.0, 5.0, 6.0], 0.5))
+        );
+        assert!(!self_dirty.dirty);
     }
 
     #[derive(Default)]

@@ -60,6 +60,65 @@ fn owned_tracer_lifetime_uses_cpp_rounding_per_client() {
 
 
 #[test]
+fn fx_drawable_execution_spawns_authored_tracer_in_receiving_client() {
+    crate::test_support::ensure_ambient_host();
+    use crate::fx_list::FxDrawableExecution;
+
+    fn tracer_data(
+        _ini: Option<&mut game_engine::common::ini::INI>,
+    ) -> Box<dyn game_engine::common::thing::module::ModuleData> {
+        Box::new(gamelogic::object::draw::W3DTracerDrawModuleData::new())
+    }
+    let mut module_factory = game_engine::common::thing::module_factory::ModuleFactory::new();
+    module_factory.add_module_internal(
+        None,
+        Some(tracer_data),
+        game_engine::common::thing::module::ModuleType::Draw,
+        "W3DTracerDraw",
+        ModuleInterfaceType::DRAW,
+    );
+    let mut definitions = game_engine::common::thing::ThingFactory::new();
+    assert_eq!(
+        definitions.load_ini_text_with_module_factory(
+            "Object FxOwnedTracer
+  KindOf = DRAWABLE_ONLY
+  Draw = W3DTracerDraw ModuleTag_01
+  End
+End
+",
+            &mut module_factory,
+        ),
+        1
+    );
+    let mut client = GameClient::new().unwrap();
+    let mut peer = GameClient::new().unwrap();
+    let request = crate::fx_list::FxTracerRequest {
+        template: "FxOwnedTracer",
+        primary: Coord3D::new(0.0, 0.0, 0.0),
+        secondary: Coord3D::new(40.0, 0.0, 0.0),
+        speed: 10.0,
+        length: 10.0,
+        width: 1.0,
+        color: [1.0, 0.5, 0.25],
+        decay_at: 1.0,
+        frame: 10,
+    };
+    {
+        let mut drawables = ClientFxDrawables {
+            client: &mut client,
+            definitions: &definitions,
+        };
+        drawables.validate_tracer("FxOwnedTracer").unwrap();
+        drawables.spawn_tracer(&request).unwrap();
+    }
+
+    assert_eq!(client.owned_tracer_geometry(13).len(), 1);
+    assert!(client.owned_tracer_geometry(14).is_empty());
+    assert!(peer.owned_tracer_geometry(13).is_empty());
+    assert!(peer.drawables.drawable_map.is_empty());
+}
+
+#[test]
 fn actual_ray_factory_and_geometry_use_the_receiving_installed_modules() {
     crate::test_support::ensure_ambient_host();
     let mut first = GameClient::new().unwrap();

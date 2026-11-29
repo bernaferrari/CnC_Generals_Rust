@@ -11,7 +11,8 @@ use crate::common::*;
 use crate::helpers::{remove_scene_line, submit_scene_line, update_scene_line};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{SceneLineDesc, SceneLineId, Snapshotable, Xfer, XferVersion};
-use game_engine::common::thing::module::{LaserUpdateInterface, Module, ModuleData};
+use game_engine::common::thing::module::{Module, ModuleData};
+pub use generals_presentation::draw::LaserDrawInput;
 use std::any::Any;
 
 #[derive(Debug, Clone)]
@@ -425,33 +426,6 @@ pub struct W3DLaserDraw {
     has_texture: bool,
     texture_aspect_ratio: Real,
     scene_line_ids: Vec<Option<SceneLineId>>,
-}
-
-/// Positions and width consumed from the driving Drawable at this DRAW ordinal.
-/// This is temporary render input, never a second owner of LaserUpdate state.
-#[derive(Clone, Copy)]
-pub struct LaserDrawInput {
-    start_pos: Coord3D,
-    end_pos: Coord3D,
-    width_scale: Real,
-}
-
-impl LaserDrawInput {
-    pub fn consume(update: &mut dyn LaserUpdateInterface, self_dirty: bool) -> Option<Self> {
-        // W3DLaserDraw.cpp:243-247: the current draw clears dirty before geometry.
-        // A later DRAW ordinal sees that mutation unless its own selfDirty wins.
-        if !update.is_dirty() && !self_dirty {
-            return None;
-        }
-        update.set_dirty(false);
-        let start = update.get_start_pos();
-        let end = update.get_end_pos();
-        Some(Self {
-            start_pos: Coord3D::new(start[0], start[1], start[2]),
-            end_pos: Coord3D::new(end[0], end[1], end[2]),
-            width_scale: update.get_width_scale(),
-        })
-    }
 }
 
 impl W3DLaserDraw {

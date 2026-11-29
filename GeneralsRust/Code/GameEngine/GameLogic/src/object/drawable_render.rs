@@ -133,7 +133,14 @@ impl Drawable {
                     return (false, None);
                 }
                 let input = module.get_laser_update_interface().and_then(|update| {
-                    crate::object::draw::w3d_laser_draw::LaserDrawInput::consume(update, self_dirty)
+                    game_engine::common::thing::module::consume_laser_update_draw_input(
+                        update, self_dirty,
+                    )
+                    .map(|(start, end, width)| {
+                        crate::object::draw::w3d_laser_draw::LaserDrawInput::from_update_parts(
+                            start, end, width,
+                        )
+                    })
                 });
                 (true, input)
             });
