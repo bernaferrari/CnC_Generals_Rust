@@ -985,7 +985,7 @@ fn countermeasures_divert_spawns_flare_objects() {
     assert!(diverted, "evasion residual must succeed within seed window");
     logic.frame = diverted_frame;
     logic.flush_countermeasure_flare_spawns();
-    assert!(logic.honesty_countermeasure_flare_object_ok());
+    assert!(logic.countermeasures.flares_spawned > 0);
     let flares: Vec<_> = logic
         .host_objects()
         .registered_values()

@@ -2644,24 +2644,6 @@ impl GameLogic {
         }
     }
 
-    pub fn honesty_countermeasure_flare_object_ok(&self) -> bool {
-        self.countermeasures.honesty_flare_spawn_ok()
-    }
-
-    pub fn honesty_countermeasures_divert_ok(&self) -> bool {
-        self.countermeasures.honesty_divert_ok()
-    }
-
-    /// Residual honesty: Countermeasures saw at least one incoming missile report.
-    pub fn honesty_countermeasures_report_ok(&self) -> bool {
-        self.countermeasures.honesty_report_ok()
-    }
-
-    /// Residual honesty: at least one airfield Countermeasures reload residual.
-    pub fn honesty_countermeasures_reload_ok(&self) -> bool {
-        self.countermeasures.total_reloads() > 0
-    }
-
     pub fn countermeasures_registry(
         &self,
     ) -> &crate::game_logic::host_countermeasures::HostCountermeasuresRegistry {

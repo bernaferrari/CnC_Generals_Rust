@@ -202,10 +202,6 @@ impl HostCountermeasuresRegistry {
         self.flares_spawned = self.flares_spawned.saturating_add(n);
     }
 
-    pub fn honesty_flare_spawn_ok(&self) -> bool {
-        self.flares_spawned > 0
-    }
-
     /// LifetimeUpdate expired residual — free active flare slot bookkeeping.
     pub fn note_flare_expired(&mut self, aircraft_id: ObjectId) {
         if let Some(st) = self.states.get_mut(&aircraft_id.0) {
@@ -279,14 +275,6 @@ impl HostCountermeasuresRegistry {
 
     pub fn total_reloads(&self) -> u32 {
         self.total_reloads
-    }
-
-    pub fn honesty_divert_ok(&self) -> bool {
-        self.total_diverts > 0
-    }
-
-    pub fn honesty_report_ok(&self) -> bool {
-        self.total_reports > 0
     }
 }
 
@@ -494,36 +482,34 @@ pub fn calculate_countermeasure_to_divert_to(
     best_id
 }
 
-/// Wave residual honesty pack.
-pub fn honesty_countermeasures_residual_pack_ok() -> bool {
-    FLARE_TEMPLATE_NAME == "CountermeasureFlare"
-        && FLARE_BONE_BASE_NAME == "Flare"
-        && FLARE_LIFETIME_FRAMES == 90
-        && VOLLEY_SIZE == 4
-        && NUMBER_OF_VOLLEYS == 5
-        && FULL_LOAD_COUNTERMEASURES == 20
-        && (EVASION_RATE - 0.30).abs() < 1e-6
-        && EVASION_RATE_STR == "30%"
-        && DELAY_BETWEEN_VOLLEYS_MS == 1_000
-        && DELAY_BETWEEN_VOLLEYS_FRAMES == 30
-        && MISSILE_DECOY_DELAY_MS == 200
-        && MISSILE_DECOY_DELAY_FRAMES == 6
-        && REACTION_LAUNCH_LATENCY_MS == 0
-        && RELOAD_TIME_MS == 0
-        && MUST_RELOAD_AT_AIRFIELD
-        && (VOLLEY_ARC_ANGLE_DEG - 90.0).abs() < 1e-3
-        && (VOLLEY_VELOCITY_FACTOR - 2.0).abs() < 1e-3
-        && UPGRADE_AMERICA_COUNTERMEASURES == "Upgrade_AmericaCountermeasures"
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
 
     #[test]
-    fn countermeasures_residual_pack_honesty() {
-        assert!(honesty_countermeasures_residual_pack_ok());
+    fn countermeasures_constant_matrix() {
+        assert_eq!(FLARE_TEMPLATE_NAME, "CountermeasureFlare");
+        assert_eq!(FLARE_BONE_BASE_NAME, "Flare");
+        assert_eq!(FLARE_LIFETIME_FRAMES, 90);
+        assert_eq!(VOLLEY_SIZE, 4);
+        assert_eq!(NUMBER_OF_VOLLEYS, 5);
+        assert_eq!(FULL_LOAD_COUNTERMEASURES, 20);
+        assert!((EVASION_RATE - 0.30).abs() < 1e-6);
+        assert_eq!(EVASION_RATE_STR, "30%");
+        assert_eq!(DELAY_BETWEEN_VOLLEYS_MS, 1_000);
+        assert_eq!(DELAY_BETWEEN_VOLLEYS_FRAMES, 30);
+        assert_eq!(MISSILE_DECOY_DELAY_MS, 200);
+        assert_eq!(MISSILE_DECOY_DELAY_FRAMES, 6);
+        assert_eq!(REACTION_LAUNCH_LATENCY_MS, 0);
+        assert_eq!(RELOAD_TIME_MS, 0);
+        assert!(MUST_RELOAD_AT_AIRFIELD);
+        assert!((VOLLEY_ARC_ANGLE_DEG - 90.0).abs() < 1e-3);
+        assert!((VOLLEY_VELOCITY_FACTOR - 2.0).abs() < 1e-3);
+        assert_eq!(
+            UPGRADE_AMERICA_COUNTERMEASURES,
+            "Upgrade_AmericaCountermeasures"
+        );
     }
 
     #[test]
@@ -540,8 +526,8 @@ mod tests {
             }
         }
         assert!(any, "expected some diversions at 30% over 200 rolls");
-        assert!(reg.honesty_report_ok());
-        assert!(reg.honesty_divert_ok());
+        assert!(reg.total_reports() > 0);
+        assert!(reg.total_diverts() > 0);
         // Exhaust remaining by force-zero available.
         if let Some(st) = reg.states.get_mut(&1) {
             st.available = 0;
