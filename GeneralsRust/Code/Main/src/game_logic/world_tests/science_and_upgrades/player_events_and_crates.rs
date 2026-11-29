@@ -359,7 +359,7 @@ fn eva_low_power_fires_when_local_energy_negative() {
         p.add_template_energy(-50, logic.frame);
     }
     logic.update_eva_low_power();
-    assert!(logic.honesty_eva_low_power_ok());
+    assert!(logic.eva_low_power_count() > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::LowPower),
@@ -409,7 +409,7 @@ fn eva_insufficient_funds_on_production_spend_fail() {
     // Direct EVA helper (production path may reject for other reasons).
     let _ = bid;
     logic.try_eva_insufficient_funds(0);
-    assert!(logic.honesty_eva_insufficient_funds_ok());
+    assert!(logic.eva_insufficient_funds_count() > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::InsufficientFunds),

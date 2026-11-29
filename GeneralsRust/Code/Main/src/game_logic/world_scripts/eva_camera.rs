@@ -160,10 +160,6 @@ impl GameLogic {
         self.eva_insufficient_funds = self.eva_insufficient_funds.saturating_add(1);
     }
 
-    pub fn honesty_eva_low_power_ok(&self) -> bool {
-        self.eva_low_power > 0
-    }
-
     pub fn eva_low_power_count(&self) -> u32 {
         self.eva_low_power
     }
@@ -178,10 +174,6 @@ impl GameLogic {
 
     pub fn eva_ally_under_attack_count(&self) -> u32 {
         self.eva_ally_under_attack
-    }
-
-    pub fn honesty_eva_insufficient_funds_ok(&self) -> bool {
-        self.eva_insufficient_funds > 0
     }
 
     pub fn try_under_attack_event(&mut self, victim_id: ObjectId) -> bool {
