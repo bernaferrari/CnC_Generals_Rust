@@ -1686,10 +1686,8 @@ fn superweapon_energy_production_drains_team_power() {
 fn superweapon_max_simultaneous_blocks_second_when_limited() {
     use crate::game_logic::host_superweapon_kindof::{
         AMERICA_PARTICLE_CANNON_UPLINK, GLA_SCUD_STORM,
-        honesty_superweapon_max_simultaneous_residual_pack,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_superweapon_max_simultaneous_residual_pack());
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);

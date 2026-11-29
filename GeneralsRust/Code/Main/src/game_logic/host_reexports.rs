@@ -368,7 +368,6 @@ pub use super::host_strategy_center::{
     is_legal_battle_plan_member, is_strategy_center_template,
 };
 pub use super::host_structure_economy_residual::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD;
-pub use super::host_superweapon_kindof::honesty_superweapon_kindof_residual_pack_wave80;
 pub use super::host_supply_drop_zone::{
     HostSupplyDropZoneRegistry, SUPPLY_DROP_ZONE_CRATE_COUNT, SUPPLY_DROP_ZONE_DELAY_MS,
     SUPPLY_DROP_ZONE_DROP_AUDIO, SUPPLY_DROP_ZONE_DROP_CASH,
