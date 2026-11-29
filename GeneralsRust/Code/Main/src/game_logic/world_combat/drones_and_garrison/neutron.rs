@@ -8,10 +8,6 @@ use crate::game_logic::host_neutron_shell::{
 use crate::game_logic::host_usa_pilot::HostDeathType;
 
 impl GameLogic {
-    pub fn honesty_neutron_shell_projectile_ok(&self) -> bool {
-        self.neutron_shells_spawned > 0
-    }
-
     fn kill_neutron_target(
         &mut self,
         id: ObjectId,

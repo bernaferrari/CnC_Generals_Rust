@@ -1537,21 +1537,6 @@ impl GameLogic {
         &self.emergency_repairs
     }
 
-    /// Residual honesty: Emergency Repair activated at least once.
-    pub fn honesty_emergency_repair_activate_ok(&self) -> bool {
-        self.emergency_repairs.honesty_activate_ok()
-    }
-
-    /// Residual honesty: Emergency Repair healed at least one vehicle.
-    pub fn honesty_emergency_repair_heal_ok(&self) -> bool {
-        self.emergency_repairs.honesty_heal_ok()
-    }
-
-    /// Combined host path honesty for Emergency Repair residual.
-    pub fn honesty_emergency_repair_ok(&self) -> bool {
-        self.emergency_repairs.honesty_host_path_ok()
-    }
-
     /// Host Cleanup Area residual registry (activate + honesty).
     pub fn cleanup_areas(&self) -> &crate::game_logic::host_cleanup_area::HostCleanupAreaRegistry {
         &self.cleanup_areas

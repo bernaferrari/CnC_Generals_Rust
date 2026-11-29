@@ -829,12 +829,6 @@ pub struct GameLogic {
     pub(super) scud_launcher_scatter_applied: u32,
     /// Honesty: SCUD launcher ScatterRadiusVsInfantry residual misses vs infantry.
     pub(super) scud_launcher_scatter_misses: u32,
-    /// Honesty: NeutronCannonShell projectiles spawned residual.
-    pub(super) neutron_shells_spawned: u32,
-    /// Honesty: Neutron shell ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) neutron_shell_scatter_applied: u32,
-    /// Honesty: Neutron shell ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) neutron_shell_scatter_misses: u32,
     /// Honesty: TunnelDefenderMissile / RPG projectiles spawned residual.
     pub(super) rpg_trooper_missiles_spawned: u32,
     /// Honesty: RPG Trooper ScatterRadiusVsInfantry aim offsets applied.

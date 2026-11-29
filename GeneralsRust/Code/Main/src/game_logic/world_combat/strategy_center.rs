@@ -1986,13 +1986,6 @@ impl GameLogic {
         self.avenger.air_laser_fires
     }
 
-    /// Residual honesty: at least one neutron shell blast residual applied.
-    pub fn honesty_neutron_shell_ok(&self) -> bool {
-        self.neutron_shell_residual_blasts > 0
-            || self.neutron_shells_spawned > 0
-            || self.neutron_shell_scatter_applied > 0
-    }
-
     /// Residual honesty counter: neutron shell blasts.
     pub fn neutron_shell_residual_blasts(&self) -> u32 {
         self.neutron_shell_residual_blasts

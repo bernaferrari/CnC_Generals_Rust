@@ -1462,8 +1462,8 @@ fn emergency_repair_residual_heals_damaged_ally_vehicles() {
     let infantry_hp_before = game_logic.host_object(infantry_id).unwrap().health.current;
     let full_hp_before = game_logic.host_object(full_hp_id).unwrap().health.current;
 
-    assert!(!game_logic.honesty_emergency_repair_ok());
     assert_eq!(game_logic.emergency_repairs().activation_count(), 0);
+    assert_eq!(game_logic.emergency_repairs().heal_count(), 0);
 
     let impact = Vec3::new(0.0, 0.0, 0.0);
     game_logic.queue_command(GameCommand {
@@ -1479,17 +1479,14 @@ fn emergency_repair_residual_heals_damaged_ally_vehicles() {
     });
     game_logic.process_commands();
 
-    assert!(
-        game_logic.honesty_emergency_repair_activate_ok(),
-        "Emergency Repair residual must record activation honesty"
+    assert_eq!(
+        game_logic.emergency_repairs().activation_count(),
+        1,
+        "Emergency Repair residual must record activation"
     );
     assert!(
-        game_logic.honesty_emergency_repair_heal_ok(),
-        "Emergency Repair residual must record heal honesty"
-    );
-    assert!(
-        game_logic.honesty_emergency_repair_ok(),
-        "Emergency Repair host residual path honesty"
+        game_logic.emergency_repairs().heal_count() > 0,
+        "Emergency Repair residual must heal at least one vehicle"
     );
     assert_eq!(game_logic.emergency_repairs().activation_count(), 1);
     assert!(
@@ -1607,9 +1604,10 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
             .unwrap()
             .special_power_ready
     );
-    assert!(
-        game_logic.honesty_emergency_repair_activate_ok(),
-        "EmergencyRepair residual must record activation honesty"
+    assert_eq!(
+        game_logic.emergency_repairs().activation_count(),
+        1,
+        "EmergencyRepair residual must record activation"
     );
 }
 
@@ -2272,7 +2270,6 @@ fn radar_scan_spawns_radar_van_ping_object() {
         .unwrap();
     assert!(logic.activate_radar_scan(0, Team::GLA, Vec3::new(100.0, 0.0, 100.0), Some(van_id),));
     assert!(logic.radar_scans.pings_spawned >= 1);
-    assert!(logic.radar_scans.honesty_ping_ok());
     let ping = logic
         .host_objects()
         .registered_values()
@@ -2542,7 +2539,6 @@ fn emergency_repair_spawns_invisible_marker() {
         HostEmergencyRepairLevel::One,
     ).unwrap());
     assert!(logic.emergency_repairs.markers_spawned >= 1);
-    assert!(logic.emergency_repairs.honesty_marker_ok());
     // Marker dies same frame (DeletionUpdate 0).
     let alive_markers = logic
         .host_objects()
