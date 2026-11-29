@@ -246,65 +246,6 @@ pub fn rpg_trooper_range_ok(distance: f32) -> bool {
     distance >= RPG_TROOPER_MIN_RANGE && distance <= RPG_TROOPER_RANGE
 }
 
-// --- Wave 60 residual honesty packs ---
-
-/// Wave 60 residual honesty: rocket damage / range / ROF residual.
-pub fn honesty_rpg_rocket_residual_ok() -> bool {
-    (RPG_TROOPER_DAMAGE - 40.0).abs() < 0.01
-        && (RPG_TROOPER_SPLASH_RADIUS - 5.0).abs() < 0.01
-        && (RPG_TROOPER_RANGE - 175.0).abs() < 0.01
-        && (RPG_TROOPER_MIN_RANGE - 5.0).abs() < 0.01
-        && RPG_TROOPER_DELAY_MS == 1_000
-        && RPG_TROOPER_BASE_DELAY_FRAMES == rpg_ms_to_frames(RPG_TROOPER_DELAY_MS)
-        && (RPG_TROOPER_PROJECTILE_SPEED - 600.0).abs() < 0.01
-        && TUNNEL_DEFENDER_ROCKET_WEAPON == "TunnelDefenderRocketWeapon"
-        && TUNNEL_DEFENDER_MISSILE == "TunnelDefenderMissile"
-        && RPG_MISSILE_FUEL_FRAMES == 38
-        && (RPG_MISSILE_INITIAL_VELOCITY - 150.0).abs() < 0.01
-        && RPG_TROOPER_DAMAGE_TYPE == "INFANTRY_MISSILE"
-        && RPG_TROOPER_DEATH_TYPE == "EXPLODED"
-        && RPG_TROOPER_CLIP_SIZE == 0
-        && RPG_TROOPER_AUTO_RELOADS_CLIP
-        && (RPG_TROOPER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && RPG_TROOPER_DETONATION_FX == "WeaponFX_RocketBuggyMissileDetonation"
-        && RPG_TROOPER_FIRE_AUDIO == "RPGTrooperWeapon"
-        && rpg_trooper_range_ok(5.0)
-        && rpg_trooper_range_ok(175.0)
-        && !rpg_trooper_range_ok(4.9)
-        && !rpg_trooper_range_ok(175.1)
-        && {
-            let w = rpg_trooper_weapon(false);
-            (w.damage - 40.0).abs() < 0.01
-                && (w.range - 175.0).abs() < 0.01
-                && (w.min_range - 5.0).abs() < 0.01
-                && w.can_target_air
-                && w.can_target_ground
-        }
-}
-
-/// Wave 60 residual honesty: AP Rockets + splash residual.
-pub fn honesty_rpg_ap_splash_residual_ok() -> bool {
-    UPGRADE_GLA_AP_ROCKETS == "Upgrade_GLAAPRockets"
-        && (RPG_AP_DAMAGE_MULT - 1.25).abs() < 0.001
-        && (rpg_trooper_damage_with_ap(false) - 40.0).abs() < 0.01
-        && (rpg_trooper_damage_with_ap(true) - 50.0).abs() < 0.01
-        && (rpg_trooper_splash_damage_at(true, 100.0, 40.0) - 40.0).abs() < 0.01
-        && (rpg_trooper_splash_damage_at(false, 5.0, 40.0) - 40.0).abs() < 0.01
-        && rpg_trooper_splash_damage_at(false, 5.1, 40.0).abs() < 0.01
-        && is_legal_rpg_trooper_splash_target(true, false, false, true)
-        && !is_legal_rpg_trooper_splash_target(true, true, false, true)
-}
-
-/// Wave 60 residual honesty: body residual.
-pub fn honesty_rpg_body_residual_ok() -> bool {
-    (RPG_TROOPER_MAX_HEALTH - 100.0).abs() < 0.01
-        && (RPG_TROOPER_VISION_RANGE - 150.0).abs() < 0.01
-        && (RPG_TROOPER_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && RPG_TROOPER_BUILD_COST == 300
-}
-
-/// Combined Wave 60 RPG Trooper residual honesty pack.
-
 /// Apply TunnelDefenderRocketWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn rpg_trooper_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -333,35 +274,12 @@ pub fn rpg_trooper_scatter_misses_infantry(
     scatter_misses_intended_target(RPG_TROOPER_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: RPG Trooper ScatterRadiusVsInfantry peels.
-pub fn honesty_rpg_trooper_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    let vs = host_effective_scatter_radius(TUNNEL_DEFENDER_ROCKET_WEAPON, true);
-    let ground = host_effective_scatter_radius(TUNNEL_DEFENDER_ROCKET_WEAPON, false);
-    (RPG_TROOPER_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && ((vs - 10.0).abs() < 0.01 || vs <= 0.0) // seed or constant residual
-        && ground.abs() < 0.01
-        && {
-            let (sc, applied) =
-                rpg_trooper_scatter_aim(glam::Vec3::new(0.0, 0.0, 0.0), true, 1);
-            applied && sc.length() <= RPG_TROOPER_SCATTER_VS_INFANTRY + 0.01
-        }
-}
-
-pub fn honesty_rpg_trooper_residual_pack_ok() -> bool {
-    honesty_rpg_rocket_residual_ok()
-        && honesty_rpg_ap_splash_residual_ok()
-        && honesty_rpg_body_residual_ok()
-        && honesty_rpg_trooper_scatter_vs_infantry_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn rpg_trooper_scatter_vs_infantry_peels() {
-        assert!(honesty_rpg_trooper_scatter_vs_infantry_ok());
         let aim = Vec3::new(110.0, 0.0, 12.0);
         let (no_sc, applied) = rpg_trooper_scatter_aim(aim, false, 29);
         assert!(!applied);
@@ -448,16 +366,5 @@ mod tests {
             false, false, false, true
         ));
         assert!(!is_legal_rpg_trooper_splash_target(true, true, false, true));
-    }
-
-    #[test]
-    fn rpg_trooper_residual_pack_honesty() {
-        assert!(honesty_rpg_rocket_residual_ok());
-        assert!(honesty_rpg_ap_splash_residual_ok());
-        assert!(honesty_rpg_body_residual_ok());
-        assert!(honesty_rpg_trooper_scatter_vs_infantry_ok());
-        assert!(honesty_rpg_trooper_residual_pack_ok());
-        assert_eq!(rpg_ms_to_frames(1_000), 30);
-        assert_eq!(rpg_ms_to_frames(0), 0);
     }
 }

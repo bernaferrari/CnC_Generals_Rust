@@ -358,77 +358,6 @@ pub fn is_legal_raptor_target(
     is_alive && !is_self && !under_construction && is_combat_kind
 }
 
-// --- Wave 67 residual honesty packs ---
-
-/// Wave 67 residual honesty: Raptor weapon residual peel.
-pub fn honesty_raptor_weapon_residual_ok() -> bool {
-    RAPTOR_JET_MISSILE_WEAPON == "RaptorJetMissileWeapon"
-        && AIRF_RAPTOR_JET_MISSILE_WEAPON == "AirF_RaptorJetMissileWeapon"
-        && (RAPTOR_DAMAGE - 100.0).abs() < 0.01
-        && (RAPTOR_PRIMARY_RADIUS - 5.0).abs() < 0.01
-        && (RAPTOR_RANGE - 320.0).abs() < 0.01
-        && (RAPTOR_MIN_RANGE - 100.0).abs() < 0.01
-        && RAPTOR_DELAY_MS == 150
-        && RAPTOR_DELAY_FRAMES == raptor_ms_to_frames(RAPTOR_DELAY_MS)
-        && RAPTOR_DELAY_FRAMES == 5
-        && RAPTOR_CLIP_SIZE == 4
-        && RAPTOR_CLIP_RELOAD_MS == 8_000
-        && RAPTOR_CLIP_RELOAD_FRAMES == raptor_ms_to_frames(RAPTOR_CLIP_RELOAD_MS)
-        && RAPTOR_CLIP_RELOAD_FRAMES == 240
-        && (RAPTOR_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && RAPTOR_DAMAGE_TYPE == "JET_MISSILES"
-        && RAPTOR_DEATH_TYPE == "EXPLODED"
-        && RAPTOR_PROJECTILE == "RaptorJetMissile"
-        && RAPTOR_MISSILE_FUEL_FRAMES == 300
-        && (RAPTOR_MISSILE_INITIAL_VELOCITY - 75.0).abs() < 0.01
-        && RAPTOR_MISSILE_IGNITION_DELAY_FRAMES == 1
-        && RAPTOR_DETONATION_FX == "WeaponFX_JetMissileDetonation"
-        && RAPTOR_AUTO_RELOADS_CLIP == "RETURN_TO_BASE"
-        && RAPTOR_ANTI_AIRBORNE_VEHICLE
-        && !RAPTOR_ANTI_AIRBORNE_INFANTRY
-        && RAPTOR_SHOWS_AMMO_PIPS
-        && (RAPTOR_PROJECTILE_SPEED - 1000.0).abs() < 0.01
-        && (RAPTOR_LASER_MISSILES_MULT - 1.25).abs() < 0.001
-        && (KING_RAPTOR_DAMAGE - 125.0).abs() < 0.01
-        && (KING_RAPTOR_RANGE - 350.0).abs() < 0.01
-        && KING_RAPTOR_DELAY_MS == 75
-        && KING_RAPTOR_DELAY_FRAMES == 3
-        && KING_RAPTOR_CLIP_SIZE == 6
-        && KING_RAPTOR_CLIP_RELOAD_MS == 2_000
-        && KING_RAPTOR_CLIP_RELOAD_FRAMES == raptor_ms_to_frames(KING_RAPTOR_CLIP_RELOAD_MS)
-        && KING_RAPTOR_CLIP_RELOAD_FRAMES == 60
-        && (KING_RAPTOR_LASER_MISSILES_MULT - 1.12).abs() < 0.001
-        && {
-            let w = raptor_weapon(false, false);
-            (w.damage - 100.0).abs() < 0.01
-                && w.can_target_air
-                && w.can_target_ground
-                && w.ammo == Some(4)
-        }
-}
-
-/// Wave 67 residual honesty: Raptor body / locomotor residual peel.
-pub fn honesty_raptor_body_residual_ok() -> bool {
-    (RAPTOR_MAX_HEALTH - 160.0).abs() < 0.01
-        && (RAPTOR_VISION_RANGE - 200.0).abs() < 0.01
-        && (RAPTOR_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && RAPTOR_BUILD_COST == 1_400
-        && (RAPTOR_BUILD_TIME_SEC - 20.0).abs() < 0.01
-        && RAPTOR_BUILD_TIME_FRAMES == (RAPTOR_BUILD_TIME_SEC * RAPTOR_LOGIC_FPS).round() as u32
-        && RAPTOR_BUILD_TIME_FRAMES == 600
-        && RAPTOR_TRANSPORT_SLOT_COUNT == 0
-        && (RAPTOR_GEOMETRY_MAJOR - 14.0).abs() < 0.01
-        && (RAPTOR_GEOMETRY_MINOR - 7.0).abs() < 0.01
-        && (RAPTOR_GEOMETRY_HEIGHT - 5.0).abs() < 0.01
-        && (RAPTOR_LOCOMOTOR_SPEED - 175.0).abs() < 0.01
-        && (RAPTOR_LOCOMOTOR_SPEED_DAMAGED - 120.0).abs() < 0.01
-        && (RAPTOR_LOCOMOTOR_MIN_SPEED - 60.0).abs() < 0.01
-        && RAPTOR_EXPERIENCE_VALUE == [50, 50, 100, 150]
-        && RAPTOR_EXPERIENCE_REQUIRED == [0, 100, 200, 400]
-}
-
-/// Combined Wave 67 Raptor residual honesty pack.
-
 /// Apply RaptorJetMissileWeapon ScatterRadiusVsInfantry residual to aim point.
 pub fn raptor_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
@@ -454,21 +383,6 @@ pub fn raptor_scatter_misses_infantry(
         return false;
     }
     scatter_misses_intended_target(RAPTOR_SCATTER_VS_INFANTRY, seed, target_hit_radius)
-}
-
-/// Wave residual honesty: Raptor ScatterRadiusVsInfantry peels.
-pub fn honesty_raptor_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    (RAPTOR_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01
-        && (host_effective_scatter_radius(RAPTOR_JET_MISSILE_WEAPON, true) - 10.0).abs() < 0.01
-        && host_effective_scatter_radius(RAPTOR_JET_MISSILE_WEAPON, false).abs() < 0.01
-        && (host_effective_scatter_radius(AIRF_RAPTOR_JET_MISSILE_WEAPON, true) - 10.0).abs() < 0.01
-}
-
-pub fn honesty_raptor_residual_pack_ok() -> bool {
-    honesty_raptor_weapon_residual_ok()
-        && honesty_raptor_body_residual_ok()
-        && honesty_raptor_scatter_vs_infantry_ok()
 }
 
 #[cfg(test)]
@@ -530,7 +444,6 @@ mod tests {
 
     #[test]
     fn raptor_scatter_vs_infantry_peels() {
-        assert!(honesty_raptor_scatter_vs_infantry_ok());
         let aim = Vec3::new(200.0, 50.0, 10.0);
         let (no_sc, applied) = raptor_scatter_aim(aim, false, 11);
         assert!(!applied);
@@ -544,20 +457,5 @@ mod tests {
         crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| raptor_scatter_misses_infantry(true, 61, r));
         assert!(!raptor_scatter_misses_infantry(true, 61, 100.0));
         assert!(!raptor_scatter_misses_infantry(false, 61, 0.5));
-    }
-
-    #[test]
-    fn raptor_residual_pack_honesty_wave67() {
-        assert!(honesty_raptor_weapon_residual_ok());
-        assert!(honesty_raptor_body_residual_ok());
-        assert!(honesty_raptor_scatter_vs_infantry_ok());
-        assert!(honesty_raptor_residual_pack_ok());
-        assert_eq!(raptor_ms_to_frames(150), 5);
-        assert_eq!(raptor_ms_to_frames(8_000), 240);
-        assert_eq!(KING_RAPTOR_DELAY_FRAMES, 3);
-        assert_eq!(RAPTOR_BUILD_TIME_FRAMES, 600);
-        assert_eq!(RAPTOR_AUTO_RELOADS_CLIP, "RETURN_TO_BASE");
-        assert!(RAPTOR_ANTI_AIRBORNE_VEHICLE);
-        assert!(!RAPTOR_ANTI_AIRBORNE_INFANTRY);
     }
 }

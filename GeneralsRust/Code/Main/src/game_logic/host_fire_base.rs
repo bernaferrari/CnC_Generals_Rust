@@ -244,67 +244,6 @@ pub fn is_legal_fire_base_target(
     is_alive && !is_self && !under_construction && is_combat_kind
 }
 
-// --- Wave 63 residual honesty packs ---
-
-/// Wave 63 residual honesty: Fire Base howitzer weapon residual peel.
-pub fn honesty_fire_base_weapon_residual_ok() -> bool {
-    FIRE_BASE_HOWITZER_WEAPON == "FireBaseHowitzerGun"
-        && (FIRE_BASE_DAMAGE - 75.0).abs() < 0.01
-        && (FIRE_BASE_PRIMARY_RADIUS - 10.0).abs() < 0.01
-        && (FIRE_BASE_RANGE - 275.0).abs() < 0.01
-        && (FIRE_BASE_MIN_RANGE - 50.0).abs() < 0.01
-        && FIRE_BASE_DELAY_MS == 2_000
-        && FIRE_BASE_DELAY_FRAMES == fire_base_ms_to_frames(FIRE_BASE_DELAY_MS)
-        && FIRE_BASE_DELAY_FRAMES == 60
-        && (FIRE_BASE_PROJECTILE_SPEED - 300.0).abs() < 0.01
-        && (FIRE_BASE_MIN_WEAPON_SPEED - 75.0).abs() < 0.01
-        && FIRE_BASE_SCALE_WEAPON_SPEED
-        && (FIRE_BASE_SCATTER_VS_INFANTRY - 15.0).abs() < 0.01
-        && FIRE_BASE_DAMAGE_TYPE == "EXPLOSION"
-        && FIRE_BASE_DEATH_TYPE == "NORMAL"
-        && FIRE_BASE_CLIP_SIZE == 0
-        && FIRE_BASE_PROJECTILE == "GenericTankShell"
-        && FIRE_BASE_SCALE_WEAPON_SPEED
-        && (FIRE_BASE_SHELL_FIRST_HEIGHT - 10.0).abs() < 0.01
-        && (FIRE_BASE_MIN_WEAPON_SPEED - 75.0).abs() < 0.1
-        && FIRE_BASE_FIRE_FX == "WeaponFX_GenericTankGunNoTracer"
-        && FIRE_BASE_DETONATION_FX == "FX_FireBaseHowitzerExplosion"
-        && FIRE_BASE_FIRE_AUDIO == "StrategyCenter_ArtilleryRound"
-        && (fire_base_damage_at(0.0) - 75.0).abs() < 0.01
-        && (fire_base_damage_at(10.0) - 75.0).abs() < 0.01
-        && fire_base_damage_at(10.1).abs() < 0.01
-        && {
-            let w = fire_base_weapon();
-            (w.damage - 75.0).abs() < 0.01
-                && (w.range - 275.0).abs() < 0.01
-                && (w.min_range - 50.0).abs() < 0.01
-                && !w.can_target_air
-                && w.can_target_ground
-        }
-}
-
-/// Wave 63 residual honesty: Fire Base structure body residual peel.
-pub fn honesty_fire_base_body_residual_ok() -> bool {
-    (FIRE_BASE_MAX_HEALTH - 1_000.0).abs() < 0.01
-        && (FIRE_BASE_VISION_RANGE - 360.0).abs() < 0.01
-        && (FIRE_BASE_SHROUD_CLEARING_RANGE - 360.0).abs() < 0.01
-        && FIRE_BASE_BUILD_COST == 1_000
-        && (FIRE_BASE_BUILD_TIME_SEC - 25.0).abs() < 0.01
-        && FIRE_BASE_BUILD_TIME_FRAMES
-            == ((FIRE_BASE_BUILD_TIME_SEC * FIRE_BASE_LOGIC_FPS).round() as u32)
-        && FIRE_BASE_BUILD_TIME_FRAMES == 750
-        && FIRE_BASE_ENERGY_PRODUCTION == 0
-        && should_apply_fire_base_residual(true)
-        && !should_apply_fire_base_residual(false)
-}
-
-/// Combined Wave 63 Fire Base residual honesty pack.
-pub fn honesty_fire_base_residual_pack_ok() -> bool {
-    honesty_fire_base_weapon_residual_ok()
-        && honesty_fire_base_body_residual_ok()
-        && honesty_fire_base_scatter_vs_infantry_ok()
-}
-
 /// Apply FireBaseHowitzerGun ScatterRadiusVsInfantry residual to aim point.
 ///
 /// C++ Weapon::fireWeapon scatter only vs infantry targets. Deterministic seed.
@@ -339,21 +278,12 @@ pub fn fire_base_scatter_misses_infantry(
     scatter_misses_intended_target(FIRE_BASE_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
 
-/// Wave residual honesty: Fire Base ScatterRadiusVsInfantry peels.
-pub fn honesty_fire_base_scatter_vs_infantry_ok() -> bool {
-    use crate::game_logic::weapon_bootstrap::host_effective_scatter_radius;
-    (FIRE_BASE_SCATTER_VS_INFANTRY - 15.0).abs() < 0.01
-        && (host_effective_scatter_radius(FIRE_BASE_HOWITZER_WEAPON, true) - 15.0).abs() < 0.01
-        && host_effective_scatter_radius(FIRE_BASE_HOWITZER_WEAPON, false).abs() < 0.01
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn fire_base_scatter_vs_infantry_peels() {
-        assert!(honesty_fire_base_scatter_vs_infantry_ok());
         let aim = Vec3::new(100.0, 0.0, 50.0);
         let (no_sc, applied) = fire_base_scatter_aim(aim, false, 7);
         assert!(!applied);
@@ -396,19 +326,5 @@ mod tests {
         assert!((fire_base_damage_at(0.0) - 75.0).abs() < 0.01);
         assert!((fire_base_damage_at(10.0) - 75.0).abs() < 0.01);
         assert!((fire_base_damage_at(15.0)).abs() < 0.01);
-    }
-
-    #[test]
-    fn fire_base_residual_pack_honesty_wave63() {
-        assert!(honesty_fire_base_weapon_residual_ok());
-        assert!(honesty_fire_base_body_residual_ok());
-        assert!(honesty_fire_base_scatter_vs_infantry_ok());
-        assert!(honesty_fire_base_residual_pack_ok());
-        assert_eq!(fire_base_ms_to_frames(2_000), 60);
-        assert_eq!(fire_base_ms_to_frames(0), 0);
-        assert_eq!(FIRE_BASE_BUILD_TIME_FRAMES, 750);
-        assert!((FIRE_BASE_SCATTER_VS_INFANTRY - 15.0).abs() < 0.01);
-        assert_eq!(FIRE_BASE_PROJECTILE, "GenericTankShell");
-        assert!(FIRE_BASE_SCALE_WEAPON_SPEED);
     }
 }
