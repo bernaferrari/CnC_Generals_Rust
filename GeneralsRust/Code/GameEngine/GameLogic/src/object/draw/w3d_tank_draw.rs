@@ -515,7 +515,7 @@ impl W3DTankDraw {
             self.treads.clear();
             return;
         };
-        let Some(children) = peek_hlod_live_child_states(owner_id) else {
+        let Some(children) = self.base.peek_hlod_live_child_states_for_owner(owner_id) else {
             return;
         };
         if children.is_empty() {
@@ -1093,6 +1093,59 @@ mod tests {
         assert_eq!(receiver.destroyed.len(), 3);
         drop(draw);
         crate::object::drawable::retire_native_state_particles(&mut peer, &mut receiver);
+    }
+
+    #[test]
+    fn update_tread_objects_reads_bound_world_hlod_state_while_foreign_active() {
+        let _serial = crate::test_sync::lock();
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let foreign_world = crate::system::engine_stores::new_world_services();
+        let object_id = 8802;
+        publish_hlod_live_child_states_in(
+            &owner_world,
+            object_id,
+            vec![HlodLiveChildState {
+                name: "OwnerTank.TREADSL".to_string(),
+                hidden: false,
+                local_transform: Matrix3D::IDENTITY,
+                uv_animations_disabled: true,
+            }],
+        );
+        publish_hlod_live_child_states_in(
+            &foreign_world,
+            object_id,
+            vec![HlodLiveChildState {
+                name: "ForeignTank.TREADSR".to_string(),
+                hidden: false,
+                local_transform: Matrix3D::IDENTITY,
+                uv_animations_disabled: true,
+            }],
+        );
+
+        let mut draw = W3DTankDraw::new(W3DTankDrawModuleData {
+            tread_animation_rate: 0.25,
+            ..W3DTankDrawModuleData::default()
+        });
+        let visual_owner =
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade();
+        let binding = DrawModuleBindingContext {
+            owner_id: object_id,
+            indicator_color: Color::white(),
+            visual_owner: Some(visual_owner),
+        };
+        let facts = ModelDrawContext {
+            instance_scale: 1.0,
+            state_particles: true,
+        };
+        crate::system::engine_stores::with_world_services(&foreign_world, || {
+            DrawModule::on_drawable_bound_to_object_with_context(&mut draw, &binding, &facts);
+        });
+
+        assert_eq!(draw.treads.len(), 1);
+        assert_eq!(draw.treads[0].tread_type, TreadType::Left);
+        assert_eq!(draw.treads[0].mesh_name, "TREADSL");
+        let _ = take_hlod_live_child_states_in(&owner_world, object_id);
+        let _ = take_hlod_live_child_states_in(&foreign_world, object_id);
     }
 }
 
