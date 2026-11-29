@@ -453,7 +453,8 @@ pub fn spawn_tracer_drawable_like_cpp_in_world(
         draw.set_tracer_input(&tracer_input);
         draw.do_draw_module(
             &xform,
-            &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true),
+            &generals_presentation::draw::DrawTimeObservation::new(None, false, false, true)
+                .with_logic_frame(current_frame),
         );
         tracer_parms_applied = true;
         let start = draw.line_start();
@@ -1069,6 +1070,42 @@ mod tests {
         assert!(
             gamelogic::helpers::TheGameClient::get_drawable_arc_in(&peer, id).is_none(),
             "the same id must not appear in an uninvolved world"
+        );
+    }
+
+    #[test]
+    fn spawn_tracer_drawable_in_world_uses_world_frame_for_initial_opacity_decay() {
+        crate::test_support::ensure_ambient_host();
+        let receiving = std::sync::Arc::new(WorldServices::new_for_world());
+        let effect_stores = std::sync::Arc::new(crate::effects::TracerRayEffectStores::default());
+        let type_erased_stores: std::sync::Arc<dyn std::any::Any + Send + Sync> =
+            effect_stores.clone();
+        gamelogic::helpers::install_legacy_tracer_ray_owner_in(
+            &receiving,
+            type_erased_stores,
+        );
+
+        let spawned = spawn_tracer_drawable_like_cpp_in_world(
+            &receiving,
+            "NoSuchTracerTemplateForDecay",
+            [0.0, 0.0, 0.0],
+            [20.0, 0.0, 0.0],
+            5.0,
+            10.0,
+            0.5,
+            [0.9, 0.8, 0.7],
+            1.0,
+            7,
+        )
+        .expect("receiving world tracer spawn");
+        assert!(!spawned.used_thing_factory);
+        let drawables = effect_stores.lock_tracers().live_drawables();
+        assert_eq!(drawables.len(), 1);
+        assert_eq!(drawables[0].expire_frame, 10);
+        assert!(
+            (drawables[0].opacity - (2.0 / 3.0)).abs() < 1.0e-5,
+            "initial W3DTracerDraw decay must use current frame 7, not compatibility frame 0: {}",
+            drawables[0].opacity
         );
     }
 

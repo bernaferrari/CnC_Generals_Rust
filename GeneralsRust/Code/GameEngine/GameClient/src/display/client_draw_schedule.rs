@@ -112,6 +112,7 @@ pub fn run_dual_world_cpu_phases(
     schedule: &mut ClientDrawScheduleState,
     view: &crate::display::view::View,
     client_frame: u32,
+    logic_frame: u32,
 ) {
     if OBJECT_REGISTRY.is_empty() {
         return;
@@ -146,7 +147,8 @@ pub fn run_dual_world_cpu_phases(
                 game_engine::common::ini::get_global_data()
                     .map(|data| data.read().show_client_physics)
                     .unwrap_or(true),
-            ),
+            )
+            .with_logic_frame(logic_frame),
         )
     };
     #[cfg(test)]
@@ -162,7 +164,7 @@ pub fn run_dual_world_cpu_phases(
     #[cfg(test)]
     phases.push(ClientDrawPhase::UpdateViews);
 
-    update_particles_after_transforms();
+    update_particles_after_transforms(logic_frame);
     #[cfg(test)]
     phases.push(ClientDrawPhase::ParticleUpdate);
     #[cfg(test)]
@@ -178,11 +180,10 @@ pub fn run_dual_world_cpu_phases(
     }
 }
 
-fn update_particles_after_transforms() {
+fn update_particles_after_transforms(logic_frame: u32) {
     if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
         if let Some(manager) = manager_guard.as_mut() {
-            let frame = TheGameLogic::get_frame();
-            manager.update(0, frame);
+            manager.update(0, logic_frame);
         }
     }
 }

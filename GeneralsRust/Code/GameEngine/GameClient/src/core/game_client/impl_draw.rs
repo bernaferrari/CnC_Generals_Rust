@@ -36,12 +36,21 @@ impl GameClient {
         self.draw_display_with_window_owner()
     }
 
+    fn draw_logic_frame_snapshot(&self) -> u32 {
+        self.visual_world
+            .as_ref()
+            .map(|visual| visual.world_services().logic_frame())
+            .unwrap_or_else(|| TheGameLogic::get_frame())
+    }
+
     /// W3DDisplay freeze/sync/updateViews/particles CPU phases for this client.
     pub(crate) fn run_dual_world_cpu_phases(&mut self) {
+        let logic_frame = self.draw_logic_frame_snapshot();
         crate::display::client_draw_schedule::run_dual_world_cpu_phases(
             &mut self.draw_schedule,
             &self.tactical_view,
             self.frame,
+            logic_frame,
         );
     }
 
@@ -1015,6 +1024,32 @@ mod owned_display_decal_tests {
     use crate::display::display::collect_decal_items;
     use crate::effects::decals::{DecalManager, DecalSettings};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn draw_logic_frame_snapshot_follows_the_bound_visual_world() {
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        owner
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(38, std::sync::atomic::Ordering::Relaxed);
+        foreign
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(99, std::sync::atomic::Ordering::Relaxed);
+
+        let mut client = GameClient::new().unwrap();
+        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
+            std::sync::Arc::clone(&owner),
+        ));
+        assert_eq!(client.draw_logic_frame_snapshot(), 37);
+
+        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
+            std::sync::Arc::clone(&foreign),
+        ));
+        assert_eq!(client.draw_logic_frame_snapshot(), 98);
+    }
 
     #[test]
     fn decal_collection_uses_receiving_client_not_peer() {

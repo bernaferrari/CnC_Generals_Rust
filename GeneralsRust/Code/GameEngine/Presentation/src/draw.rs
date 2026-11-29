@@ -236,6 +236,10 @@ pub struct DrawTimeObservation {
     pub script_debug_frozen: bool,
     pub script_frozen: bool,
     pub show_client_physics: bool,
+    /// Logic frame captured once by the driving renderer owner for this draw.
+    /// `new` preserves the zero-frame compatibility harness default; production
+    /// draw passes bind their world frame with `with_logic_frame`.
+    pub logic_frame: UnsignedInt,
 }
 impl DrawTimeObservation {
     pub const fn new(
@@ -249,7 +253,15 @@ impl DrawTimeObservation {
             script_debug_frozen,
             script_frozen,
             show_client_physics,
+            logic_frame: 0,
         }
+    }
+    pub const fn with_logic_frame(mut self, logic_frame: UnsignedInt) -> Self {
+        self.logic_frame = logic_frame;
+        self
+    }
+    pub const fn logic_frame(self) -> UnsignedInt {
+        self.logic_frame
     }
     pub fn is_frozen(self) -> bool {
         self.camera.is_some_and(CameraTimeObservation::freezes_time)

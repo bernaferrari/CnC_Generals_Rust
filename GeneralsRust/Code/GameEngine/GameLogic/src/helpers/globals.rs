@@ -152,7 +152,7 @@ pub fn register_scene_submission(impl_: Arc<dyn SceneSubmission>) -> bool {
     true
 }
 
-fn get_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
+pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
     let services = crate::system::engine_stores::try_active_services()?;
     services
         .scene_submission()
@@ -162,41 +162,41 @@ fn get_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
 }
 
 pub fn submit_scene_line(drawable_id: u32, desc: &SceneLineDesc) -> Option<SceneLineId> {
-    get_scene_submission().and_then(|s| s.submit_line(drawable_id, desc))
+    active_scene_submission().and_then(|s| s.submit_line(drawable_id, desc))
 }
 
 pub fn update_scene_line(id: SceneLineId, desc: &SceneLineDesc) {
-    if let Some(s) = get_scene_submission() {
+    if let Some(s) = active_scene_submission() {
         s.update_line(id, desc);
     }
 }
 
 pub fn remove_scene_line(id: SceneLineId) {
-    if let Some(s) = get_scene_submission() {
+    if let Some(s) = active_scene_submission() {
         s.remove_line(id);
     }
 }
 
 pub fn submit_scene_model(desc: SceneModelDesc) {
-    if let Some(s) = get_scene_submission() {
+    if let Some(s) = active_scene_submission() {
         s.submit_model(desc);
     }
 }
 
 pub fn submit_scene_projectile_stream(desc: SceneProjectileStreamDesc) {
-    if let Some(s) = get_scene_submission() {
+    if let Some(s) = active_scene_submission() {
         s.submit_projectile_stream(desc);
     }
 }
 
 pub fn begin_scene_logic_frame() {
-    if let Some(s) = get_scene_submission() {
+    if let Some(s) = active_scene_submission() {
         s.begin_logic_frame();
     }
 }
 
 pub fn end_scene_logic_frame() {
-    if let Some(s) = get_scene_submission() {
+    if let Some(s) = active_scene_submission() {
         s.end_logic_frame();
     }
 }
