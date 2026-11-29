@@ -2398,9 +2398,10 @@ fn spy_satellite_does_not_queue_superweapon_strike() {
             .unwrap()
             .special_power_ready
     );
-    assert!(
-        game_logic.honesty_spy_satellite_activate_ok(),
-        "SpySatellite residual must record activation honesty"
+    assert_eq!(
+        game_logic.spy_satellites().activations(),
+        1,
+        "SpySatellite residual must record activation"
     );
 }
 
@@ -2498,8 +2499,8 @@ fn spy_satellite_special_power_reveals_fow() {
     }
 
     assert!(
-        game_logic.honesty_spy_satellite_ok(),
-        "SpySatellite host residual path honesty (activate + FOW)"
+        game_logic.spy_satellites().fow_reveals() >= 1,
+        "SpySatellite must record FOW reveal"
     );
     assert!(
         game_logic
@@ -2622,9 +2623,10 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
             .unwrap()
             .special_power_ready
     );
-    assert!(
-        game_logic.honesty_cia_intelligence_activate_ok(),
-        "CiaIntelligence residual must record activation honesty"
+    assert_eq!(
+        game_logic.cia_intelligence().activations(),
+        1,
+        "CiaIntelligence residual must record activation"
     );
 }
 
@@ -2683,7 +2685,7 @@ fn cia_intelligence_bonus_duration_per_captured_residual() {
         act.expires_frame.saturating_sub(act.activate_frame),
         expected
     );
-    assert!(logic.cia_intelligence().honesty_bonus_duration_ok());
+    assert_eq!(logic.cia_intelligence().bonus_duration_applications, 1);
 }
 
 #[test]
@@ -2776,10 +2778,6 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
     });
     game_logic.process_commands();
 
-    assert!(
-        game_logic.honesty_cia_intelligence_ok(),
-        "CiaIntelligence host residual path honesty (activate + vision-spied)"
-    );
     assert_eq!(game_logic.cia_intelligence().activations(), 1);
     assert_eq!(game_logic.cia_intelligence().active_count(), 1);
     assert!(

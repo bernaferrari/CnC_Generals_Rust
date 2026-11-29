@@ -671,7 +671,8 @@ mod tests {
         logic.mark_object_for_destruction(t2, None);
         logic.process_destroy_list();
         assert_eq!(logic.tunnel_network.contain_count(key), 0);
-        assert!(logic.tunnel_network.honesty_cave_in_ok());
+        assert_eq!(logic.tunnel_network.cave_ins, 1);
+        assert_eq!(logic.tunnel_network.cave_in_kills, 1);
         let dead = logic.host_object(uid);
         assert!(
             dead.is_none() || dead.is_some_and(|o| o.status.destroyed || !o.is_alive()),

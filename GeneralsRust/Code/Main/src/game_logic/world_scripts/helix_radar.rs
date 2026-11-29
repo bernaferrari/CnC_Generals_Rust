@@ -1879,21 +1879,6 @@ impl GameLogic {
         &self.spy_satellites
     }
 
-    /// Residual honesty: SpySatellite activated at least once.
-    pub fn honesty_spy_satellite_activate_ok(&self) -> bool {
-        self.spy_satellites.honesty_activate_ok()
-    }
-
-    /// Residual honesty: SpySatellite cleared FOW at scan center at least once.
-    pub fn honesty_spy_satellite_fow_ok(&self) -> bool {
-        self.spy_satellites.honesty_fow_reveal_ok()
-    }
-
-    /// Combined host path honesty for SpySatellite residual.
-    pub fn honesty_spy_satellite_ok(&self) -> bool {
-        self.spy_satellites.honesty_host_path_ok()
-    }
-
     /// Activate SpySatellite residual: temporary FOW reveal at `location`.
     ///
     /// Matches retail SpecialPowerSpySatellite / SpySatellitePing radius (300) and

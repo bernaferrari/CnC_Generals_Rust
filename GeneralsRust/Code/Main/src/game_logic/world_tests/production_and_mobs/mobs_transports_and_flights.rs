@@ -3361,7 +3361,7 @@ fn tunnel_network_residual_cross_exit_enter_a_evacuate_b() {
         AIState::Docked
     );
     assert_eq!(game_logic.tunnel_network_residual_enters(), 1);
-    assert!(!game_logic.honesty_tunnel_network_cross_exit_ok());
+    assert_eq!(game_logic.tunnel_network_residual_cross_exits(), 0);
 
     // Evacuate B dumps shared pool at B (cross-tunnel residual).
     game_logic.queue_command(GameCommand {
@@ -3405,15 +3405,6 @@ fn tunnel_network_residual_cross_exit_enter_a_evacuate_b() {
     );
     assert_eq!(game_logic.tunnel_network_residual_exits(), 1);
     assert_eq!(game_logic.tunnel_network_residual_cross_exits(), 1);
-    assert!(
-        game_logic.honesty_tunnel_network_enter_exit_ok(),
-        "enter+exit honesty"
-    );
-    assert!(
-        game_logic.honesty_tunnel_network_cross_exit_ok(),
-        "cross-tunnel honesty"
-    );
-    assert!(game_logic.honesty_tunnel_network_ok());
 }
 
 #[test]

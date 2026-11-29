@@ -349,7 +349,6 @@ pub use super::host_spy_satellite::{
     SPY_SATELLITE_DURATION_FRAMES, SPY_SATELLITE_GROW_TIME_FRAMES, SPY_SATELLITE_PING_TEMPLATE,
     SPY_SATELLITE_RADIUS, SPY_SATELLITE_SHRINK_DELAY_FRAMES, SPY_SATELLITE_SHRINK_TIME_FRAMES,
     SPY_SATELLITE_STEALTH_DETECTION_RANGE, SPY_SATELLITE_VISION_RANGE,
-    honesty_spy_satellite_dynamic_shroud_constants_ok,
     spy_satellite_dynamic_shroud_radius_at_elapsed,
 };
 pub use super::host_stealth_fighter::{
