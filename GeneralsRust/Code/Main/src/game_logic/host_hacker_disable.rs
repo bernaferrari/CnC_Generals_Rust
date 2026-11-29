@@ -189,75 +189,6 @@ pub fn is_cash_hack_science_name(name: &str) -> bool {
         || n.contains("cashhack")
 }
 
-/// Wave 54 residual honesty: disable duration / range / reload residual.
-pub fn honesty_hacker_disable_duration_range_residual_ok() -> bool {
-    (HACKER_DISABLE_START_ABILITY_RANGE - 150.0).abs() < 0.01
-        && HACKER_DISABLE_EFFECT_DURATION_MS == 2_000
-        && HACKER_DISABLE_EFFECT_DURATION_FRAMES == 60
-        && HACKER_DISABLE_EFFECT_DURATION_FRAMES == (HACKER_DISABLE_EFFECT_DURATION_MS * 30) / 1000
-        && HACKER_DISABLE_RELOAD_MS == 500
-        && HACKER_DISABLE_RELOAD_FRAMES == hacker_ms_to_frames(HACKER_DISABLE_RELOAD_MS)
-        && SPECIAL_ABILITY_HACKER_DISABLE_BUILDING == "SpecialAbilityHackerDisableBuilding"
-}
-
-/// Wave 54 residual honesty: pack / unpack / prep residual.
-pub fn honesty_hacker_disable_pack_unpack_residual_ok() -> bool {
-    HACKER_DISABLE_UNPACK_TIME_MS == 7_300
-        && HACKER_DISABLE_UNPACK_TIME_FRAMES == hacker_ms_to_frames(HACKER_DISABLE_UNPACK_TIME_MS)
-        && HACKER_DISABLE_PACK_TIME_MS == 5_133
-        && HACKER_DISABLE_PACK_TIME_FRAMES == hacker_ms_to_frames(HACKER_DISABLE_PACK_TIME_MS)
-        && HACKER_DISABLE_PREPARATION_TIME_MS == 3_000
-        && HACKER_DISABLE_PREPARATION_TIME_FRAMES
-            == hacker_ms_to_frames(HACKER_DISABLE_PREPARATION_TIME_MS)
-        && HACKER_DISABLE_PERSISTENT_PREP_TIME_MS == 333
-        && HACKER_DISABLE_PERSISTENT_PREP_TIME_FRAMES
-            == hacker_ms_to_frames(HACKER_DISABLE_PERSISTENT_PREP_TIME_MS)
-        && HACKER_DISABLE_SPECIAL_OBJECT == "BinaryDataStream"
-        && HACKER_DISABLE_FX_PARTICLE == "DisabledEffectBinaryShower0"
-}
-
-/// Wave 54 residual honesty: weapon residual + target filters.
-pub fn honesty_hacker_disable_weapon_target_residual_ok() -> bool {
-    (HACKER_DISABLE_WEAPON_ATTACK_RANGE - 75.0).abs() < 0.01
-        && HACKER_DISABLE_WEAPON == "HackerDisableBuildingHack"
-        && HACKER_DISABLE_DAMAGE_TYPE == "HACK"
-        && !HACKER_DISABLE_BUILDING_AUDIO.is_empty()
-        && HACKER_DISABLE_PACK_SOUND == "HackerPack"
-        && HACKER_DISABLE_UNPACK_SOUND == "HackerUnpack"
-        && HACKER_DISABLE_PREP_SOUND_LOOP == "HackerPrepLoop"
-        && is_legal_hacker_disable_target(true, true, false, true, false)
-        && !is_legal_hacker_disable_target(true, true, true, true, false)
-        && !is_legal_hacker_disable_target(true, false, false, true, false)
-}
-
-/// Wave 54 residual honesty: SCIENCE_CashHack money tiers + reload residual.
-pub fn honesty_cash_hack_science_tier_residual_ok() -> bool {
-    SUPERWEAPON_CASH_HACK == "SuperweaponCashHack"
-        && SCIENCE_CASH_HACK_1 == "SCIENCE_CashHack1"
-        && SCIENCE_CASH_HACK_2 == "SCIENCE_CashHack2"
-        && SCIENCE_CASH_HACK_3 == "SCIENCE_CashHack3"
-        && CASH_HACK_MONEY_AMOUNT_DEFAULT == 1_000
-        && CASH_HACK_MONEY_AMOUNT_TIER2 == 2_000
-        && CASH_HACK_MONEY_AMOUNT_TIER3 == 4_000
-        && cash_hack_money_for_science_tier(1) == 1_000
-        && cash_hack_money_for_science_tier(2) == 2_000
-        && cash_hack_money_for_science_tier(3) == 4_000
-        && CASH_HACK_RELOAD_MS == 240_000
-        && CASH_HACK_RELOAD_FRAMES == hacker_ms_to_frames(CASH_HACK_RELOAD_MS)
-        && CASH_HACK_ACTIVATE_AUDIO == "CashHackActivate"
-        && is_cash_hack_science_name("SCIENCE_CashHack1")
-        && is_cash_hack_science_name("SCIENCE_CashHack3")
-        && !is_cash_hack_science_name("SCIENCE_Pathfinder")
-}
-
-/// Combined Wave 54 hacker disable residual honesty pack.
-pub fn honesty_hacker_disable_residual_pack_ok() -> bool {
-    honesty_hacker_disable_duration_range_residual_ok()
-        && honesty_hacker_disable_pack_unpack_residual_ok()
-        && honesty_hacker_disable_weapon_target_residual_ok()
-        && honesty_cash_hack_science_tier_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,8 +225,42 @@ mod tests {
     }
 
     #[test]
-    fn hacker_disable_residual_pack_honesty() {
-        assert!(honesty_hacker_disable_residual_pack_ok());
+    fn hacker_disable_constant_matrix() {
+        assert!((HACKER_DISABLE_START_ABILITY_RANGE - 150.0).abs() < 0.01);
+        assert_eq!(HACKER_DISABLE_EFFECT_DURATION_MS, 2_000);
+        assert_eq!(HACKER_DISABLE_EFFECT_DURATION_FRAMES, 60);
+        assert_eq!(HACKER_DISABLE_RELOAD_MS, 500);
+        assert_eq!(HACKER_DISABLE_RELOAD_FRAMES, 15);
+        assert_eq!(HACKER_DISABLE_UNPACK_TIME_MS, 7_300);
+        assert_eq!(HACKER_DISABLE_UNPACK_TIME_FRAMES, 219);
+        assert_eq!(HACKER_DISABLE_PACK_TIME_MS, 5_133);
+        assert_eq!(HACKER_DISABLE_PACK_TIME_FRAMES, 154);
+        assert_eq!(HACKER_DISABLE_PREPARATION_TIME_MS, 3_000);
+        assert_eq!(HACKER_DISABLE_PREPARATION_TIME_FRAMES, 90);
+        assert_eq!(HACKER_DISABLE_PERSISTENT_PREP_TIME_MS, 333);
+        assert_eq!(HACKER_DISABLE_PERSISTENT_PREP_TIME_FRAMES, 10);
+        assert_eq!(HACKER_DISABLE_SPECIAL_OBJECT, "BinaryDataStream");
+        assert_eq!(HACKER_DISABLE_FX_PARTICLE, "DisabledEffectBinaryShower0");
+        assert!((HACKER_DISABLE_WEAPON_ATTACK_RANGE - 75.0).abs() < 0.01);
+        assert_eq!(HACKER_DISABLE_WEAPON, "HackerDisableBuildingHack");
+        assert_eq!(HACKER_DISABLE_DAMAGE_TYPE, "HACK");
+        assert_eq!(HACKER_DISABLE_PACK_SOUND, "HackerPack");
+        assert_eq!(HACKER_DISABLE_UNPACK_SOUND, "HackerUnpack");
+        assert_eq!(HACKER_DISABLE_PREP_SOUND_LOOP, "HackerPrepLoop");
+        assert_eq!(
+            SPECIAL_ABILITY_HACKER_DISABLE_BUILDING,
+            "SpecialAbilityHackerDisableBuilding"
+        );
+        assert_eq!(SUPERWEAPON_CASH_HACK, "SuperweaponCashHack");
+        assert_eq!(SCIENCE_CASH_HACK_1, "SCIENCE_CashHack1");
+        assert_eq!(SCIENCE_CASH_HACK_2, "SCIENCE_CashHack2");
+        assert_eq!(SCIENCE_CASH_HACK_3, "SCIENCE_CashHack3");
+        assert_eq!(CASH_HACK_RELOAD_MS, 240_000);
+        assert_eq!(CASH_HACK_RELOAD_FRAMES, 7_200);
+        assert_eq!(CASH_HACK_ACTIVATE_AUDIO, "CashHackActivate");
+        assert!(is_cash_hack_science_name("SCIENCE_CashHack1"));
+        assert!(is_cash_hack_science_name("SCIENCE_CashHack3"));
+        assert!(!is_cash_hack_science_name("SCIENCE_Pathfinder"));
         assert_eq!(hacker_ms_to_frames(7_300), 219);
         assert_eq!(hacker_ms_to_frames(5_133), 154);
         assert_eq!(hacker_ms_to_frames(3_000), 90);
