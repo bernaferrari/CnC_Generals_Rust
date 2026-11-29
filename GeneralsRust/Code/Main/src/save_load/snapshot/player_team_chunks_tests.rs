@@ -23,7 +23,7 @@ fn raw_footer(world: &mut WorldSnapshot, bytes: &[u8]) {
 }
 
 #[test]
-fn replace_capsule_preserves_prior_domains_and_hides_authored_tags() {
+fn replace_capsule_preserves_prior_positional_bytes_in_typed_state() {
     let mut world = snapshot();
     world.lifecycle_tail = b"prior FSGM TMAI bytes".to_vec();
     let prefix = world.lifecycle_tail.clone();
@@ -41,15 +41,20 @@ fn replace_capsule_preserves_prior_domains_and_hides_authored_tags() {
     };
     bind_chunks_to_world(&mut world, &chunks).unwrap();
     assert_eq!(chunks_from_world(&world).unwrap(), chunks);
-    assert!(world.lifecycle_tail.starts_with(&prefix));
-    let encoded = &world.lifecycle_tail[prefix.len()..world.lifecycle_tail.len() - 8];
-    assert!(!encoded.windows(4).any(|w| w == b"TMAI" || w == b"FSGM"));
+    assert_eq!(world.lifecycle_tail, prefix);
+    assert!(
+        world
+            .lifecycle_footers
+            .player_team_chunks
+            .as_ref()
+            .is_some_and(|typed| !typed.payload.is_empty())
+    );
     bind_chunks_to_world(&mut world, &PlayerTeamChunks::default()).unwrap();
     assert_eq!(
         chunks_from_world(&world).unwrap(),
         PlayerTeamChunks::default()
     );
-    assert_eq!(&world.lifecycle_tail[..prefix.len()], prefix);
+    assert_eq!(world.lifecycle_tail, prefix);
 }
 
 #[test]
@@ -99,6 +104,7 @@ fn rejected_footer_replacement_leaves_snapshot_bytes_unchanged() {
 fn snapshot_without_capsule_has_no_implicit_players_or_teams() {
     let mut world = snapshot();
     world.lifecycle_tail = b"unrelated prior metadata".to_vec();
+    world.lifecycle_footers.player_team_chunks = None;
     assert_eq!(
         chunks_from_world(&world).unwrap(),
         PlayerTeamChunks::default()
