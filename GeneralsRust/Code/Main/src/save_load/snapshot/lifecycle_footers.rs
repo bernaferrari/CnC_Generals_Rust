@@ -1,11 +1,12 @@
 //! Typed lifecycle footer fields promoted out of the positional byte tail.
 //!
 //! Schema 62 begins the footer migration with the AI queue continuation; schema
-//! 63 adds the A10 flight registry continuation. The typed values keep the owner
-//! capsule versions and payload bytes, while footer tags, trailer lengths, and
-//! positions in `lifecycle_tail` cease to be wire state. The embedded AITQ tag
-//! is redundant in typed storage too: `aitq` is the record body (`u32 AITQ
-//! version + u32 payload length + payload`).
+//! 63 adds the A10 flight registry continuation, and schema 64 adds the Body
+//! rules continuation. The typed values keep the owner capsule versions and
+//! payload bytes, while footer tags, trailer lengths, and positions in
+//! `lifecycle_tail` cease to be wire state. The embedded AITQ tag is redundant
+//! in typed storage too: `aitq` is the record body (`u32 AITQ version + u32
+//! payload length + payload`).
 
 use super::lifecycle_records::LifecycleRecordSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -29,6 +30,15 @@ pub struct A10FlightFooterSnapshot {
     pub payload: Vec<u8>,
 }
 
+/// BDRF footer continuation without its positional frame. `frame_version` is
+/// the BDRF trailer version (currently 1); `payload` remains the module-owned
+/// nine-byte Body rules capsule validated by `body_rules_persist`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BodyRulesFooterSnapshot {
+    pub frame_version: u32,
+    pub payload: Vec<u8>,
+}
+
 /// Footer continuations promoted out of `lifecycle_tail`, in canonical legacy
 /// wire order as fields are added module by module.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +49,9 @@ pub struct LifecycleFooterSnapshots {
     /// Schema-63 typed A10F flight registry continuation.
     #[serde(default)]
     pub a10_flight: Option<A10FlightFooterSnapshot>,
+    /// Schema-64 typed BDRF Body rules continuation.
+    #[serde(default)]
+    pub body_rules: Option<BodyRulesFooterSnapshot>,
 }
 
 impl LifecycleFooterSnapshots {
@@ -49,6 +62,9 @@ impl LifecycleFooterSnapshots {
         }
         if let Some(a10) = &self.a10_flight {
             validate_a10_flight(a10)?;
+        }
+        if let Some(body_rules) = &self.body_rules {
+            validate_body_rules(body_rules)?;
         }
         Ok(())
     }
@@ -73,7 +89,8 @@ impl LifecycleFooterSnapshots {
         typed: &mut Self,
     ) -> SaveLoadResult<()> {
         Self::migrate_ai_player_queue_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_a10_flight_from_legacy_tail(lifecycle_tail, typed)
+        Self::migrate_a10_flight_from_legacy_tail(lifecycle_tail, typed)?;
+        Self::migrate_body_rules_from_legacy_tail(lifecycle_tail, typed)
     }
 
     /// Lift the legacy AIQF frame once out of a byte tail. Any later footer
@@ -135,6 +152,30 @@ impl LifecycleFooterSnapshots {
         lifecycle_tail.drain(frame.start..frame.end);
         Ok(())
     }
+
+    /// Lift the legacy BDRF frame once out of a byte tail. Any later footer
+    /// bytes remain positional for their own migration slices.
+    pub(super) fn migrate_body_rules_from_legacy_tail(
+        lifecycle_tail: &mut Vec<u8>,
+        typed: &mut Self,
+    ) -> SaveLoadResult<()> {
+        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
+        let Some(frame) = footers.get(b"BDRF") else {
+            return Ok(());
+        };
+        if typed.body_rules.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed Body rules footer".to_string(),
+            ));
+        }
+        typed.body_rules = Some(BodyRulesFooterSnapshot {
+            frame_version: frame.version,
+            payload: frame.payload.to_vec(),
+        });
+        validate_body_rules(typed.body_rules.as_ref().expect("just stored"))?;
+        lifecycle_tail.drain(frame.start..frame.end);
+        Ok(())
+    }
 }
 
 pub(super) fn validate_ai_player_queue(
@@ -161,6 +202,13 @@ pub(super) fn validate_a10_flight(a10: &A10FlightFooterSnapshot) -> SaveLoadResu
     super::a10_flight_persist::validate_typed_capsule(a10.frame_version, &a10.payload)
 }
 
+pub(super) fn validate_body_rules(body_rules: &BodyRulesFooterSnapshot) -> SaveLoadResult<()> {
+    super::body_rules_persist::validate_typed_capsule(
+        body_rules.frame_version,
+        &body_rules.payload,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +224,15 @@ mod tests {
         let logic = crate::game_logic::GameLogic::new();
         let mut bytes = Vec::new();
         super::super::a10_flight_persist::append_to_lifecycle_tail(&mut bytes, &logic).unwrap();
+        bytes
+    }
+
+    fn legacy_bdrf_bytes() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        super::super::body_rules_persist::append_policy(
+            &mut bytes,
+            crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
+        );
         bytes
     }
 
@@ -277,6 +334,53 @@ mod tests {
             .unwrap()
             .payload
             .push(0);
+        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
+    }
+
+    #[test]
+    fn legacy_bdrf_migrates_to_typed_payload_and_preserves_later_footer_bytes() {
+        let mut bytes = legacy_bdrf_bytes();
+        let bdrf_len = bytes.len();
+        let logic = crate::game_logic::GameLogic::new();
+        super::super::garrison_team_identity_persist::append_to_lifecycle_tail(&mut bytes, &logic)
+            .unwrap();
+        let later = bytes[bdrf_len..].to_vec();
+        let original_len = bytes.len();
+        let mut typed = LifecycleFooterSnapshots::default();
+        LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(&mut bytes, &mut typed)
+            .unwrap();
+        assert_eq!(bytes, later);
+        let body_rules = typed.body_rules.as_ref().expect("typed Body rules footer");
+        assert_eq!(body_rules.frame_version, 1);
+        assert_eq!(body_rules.payload.len(), 9);
+        assert_eq!(body_rules.payload.len() + 12 + later.len(), original_len);
+        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_bdrf_is_rejected() {
+        let mut bytes = legacy_bdrf_bytes();
+        let mut typed = LifecycleFooterSnapshots::default();
+        LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(&mut bytes, &mut typed)
+            .unwrap();
+        let mut legacy_again = legacy_bdrf_bytes();
+        let error = LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(
+            &mut legacy_again,
+            &mut typed,
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("duplicate legacy and typed Body rules"));
+    }
+
+    #[test]
+    fn malformed_typed_bdrf_payload_is_rejected_before_restore() {
+        let mut bytes = legacy_bdrf_bytes();
+        let mut typed = LifecycleFooterSnapshots::default();
+        LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(&mut bytes, &mut typed)
+            .unwrap();
+        typed.body_rules.as_mut().unwrap().payload.push(0);
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
 }

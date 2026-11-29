@@ -43,6 +43,21 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
     assert_eq!(source.objects[&id].body_damage_state, State::Damaged);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(
+        snapshot
+            .lifecycle_footers
+            .body_rules
+            .as_ref()
+            .is_some_and(|footer| footer.frame_version == 1 && footer.payload.len() == 9),
+        "typed BDRF continuation must be captured"
+    );
+    assert!(
+        super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
+            .unwrap()
+            .get(MAGIC)
+            .is_none(),
+        "schema-64 lifecycle tail must not contain a legacy BDRF frame"
+    );
     let wire = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&wire).unwrap();
     let mut receiving = world(0.5, 0.2);
@@ -67,13 +82,34 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
     );
 }
 #[test]
+fn detached_legacy_bdrf_remains_readable_as_a_migration_aid() {
+    let mut source = world(0.8, 0.4);
+    source
+        .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
+        .unwrap();
+    let builder = SnapshotBuilder::new();
+    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let mut legacy_bdrf = Vec::new();
+    append(&mut legacy_bdrf, &source);
+    snapshot.lifecycle_footers.body_rules = None;
+    snapshot.lifecycle_tail.splice(0..0, legacy_bdrf);
+
+    let mut receiving = world(0.5, 0.2);
+    builder
+        .restore_from_snapshot(&snapshot, &mut receiving)
+        .unwrap();
+    assert_eq!(receiving.body_damage_policy(), source.body_damage_policy());
+}
+
+#[test]
 fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_changes() {
     let mut source = world(0.8, 0.4);
     source
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
         .unwrap();
     let builder = SnapshotBuilder::new();
-    let valid = builder.create_world_snapshot(&source).unwrap();
+    let mut legacy_bdrf = Vec::new();
+    append(&mut legacy_bdrf, &source);
     let mut receiving = world(0.5, 0.2);
     let old = receiving
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
@@ -81,24 +117,36 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
     receiving.set_current_frame(77);
     let token = receiving.objects[&old].visual_draw_identity_token.clone();
     let policy = receiving.body_damage_policy();
-    let (start, end) = {
-        let footers =
-            super::super::lifecycle_records::LifecycleFooters::parse(&valid.lifecycle_tail)
-                .unwrap();
-        let footer = footers.get(b"BDRF").expect("BDRF footer");
-        (footer.start, footer.end)
-    };
-    for mode in 0..4 {
+    for mode in 0..5 {
         let mut bad = builder.create_world_snapshot(&source).unwrap();
         match mode {
-            0 => bad.lifecycle_tail[start + 1..start + 5].copy_from_slice(&f32::NAN.to_le_bytes()),
-            1 => bad.lifecycle_tail[start] = 9,
+            0 => bad
+                .lifecycle_footers
+                .body_rules
+                .as_mut()
+                .unwrap()
+                .payload[1..5]
+                .copy_from_slice(&f32::NAN.to_le_bytes()),
+            1 => {
+                bad.lifecycle_footers
+                    .body_rules
+                    .as_mut()
+                    .unwrap()
+                    .payload[0] = 9;
+            }
             2 => {
-                bad.lifecycle_tail.drain(start..end);
+                bad.lifecycle_footers.body_rules = None;
+            }
+            3 => {
+                bad.lifecycle_tail.splice(0..0, legacy_bdrf.iter().copied());
             }
             _ => {
-                let duplicate = bad.lifecycle_tail[start..end].to_vec();
-                bad.lifecycle_tail.splice(end..end, duplicate);
+                bad.lifecycle_footers
+                    .body_rules
+                    .as_mut()
+                    .unwrap()
+                    .payload
+                    .push(0);
             }
         }
         assert!(builder.restore_from_snapshot(&bad, &mut receiving).is_err());

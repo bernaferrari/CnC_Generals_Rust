@@ -38,7 +38,7 @@ impl Snapshot for WorldSnapshot {
             // The legacy completion editor is byte-positional. Materialize the
             // typed records once at this legacy direct-Xfer boundary, run the
             // same validation/migration, then immediately repartition the
-            // bytes so schema 63 stores typed records/footers plus remaining
+            // bytes so schema 64 stores typed records/footers plus remaining
             // footer bytes.
             let mut lifecycle_bytes = self.lifecycle_records.to_legacy_bytes();
             lifecycle_bytes.extend_from_slice(&self.lifecycle_tail);

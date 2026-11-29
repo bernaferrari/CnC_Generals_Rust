@@ -757,7 +757,7 @@ impl SnapshotBuilder {
         )?;
 
         let body_rules_candidate =
-            super::super::body_rules_persist::prepare(lifecycle_tail, snapshot.version)?;
+            super::super::body_rules_persist::prepare_from_snapshot(snapshot)?;
         let decoded_lifecycle = &snapshot.lifecycle;
         let object_status_bits = super::super::lifecycle_tail::preflight_object_status_bits(
             decoded_lifecycle,
