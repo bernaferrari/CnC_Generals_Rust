@@ -61,6 +61,20 @@ pub enum SaveLoadError {
 /// Result type for save/load operations
 pub type SaveLoadResult<T> = Result<T, SaveLoadError>;
 
+/// Envelope errors from the `generals_save` archive codec map onto the same
+/// failure classes save/load already reports.
+impl From<generals_save::SaveError> for SaveLoadError {
+    fn from(error: generals_save::SaveError) -> Self {
+        use generals_save::SaveError as E;
+        match error {
+            E::InvalidFormat => Self::InvalidFormat,
+            E::Corrupted(msg) => Self::Corrupted(msg),
+            E::Compression(msg) => Self::Compression(msg),
+            E::Serialization(msg) => Self::Serialization(msg),
+        }
+    }
+}
+
 /// Save file version for compatibility checking
 pub const SAVE_FILE_VERSION: u32 = 1;
 
