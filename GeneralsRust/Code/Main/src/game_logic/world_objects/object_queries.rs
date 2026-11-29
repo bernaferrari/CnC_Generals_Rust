@@ -299,7 +299,7 @@ impl GameLogic {
                     }
                 }
                 Some(
-                    crate::game_logic::target_acquisition::AcquisitionCandidate {
+                    generals_sim::target_acquisition::AcquisitionCandidate {
                         id,
                         team,
                         position,
@@ -315,7 +315,7 @@ impl GameLogic {
             })
             .collect();
         let scan = max_scan.filter(|d| *d > 0.0).unwrap_or(f32::MAX);
-        crate::game_logic::target_acquisition::pick_nearest_target(
+        generals_sim::target_acquisition::pick_nearest_target(
             ObjectId(u32::MAX),
             Team::Neutral,
             from,
@@ -360,7 +360,7 @@ impl GameLogic {
                     return None;
                 }
                 Some(
-                    crate::game_logic::target_acquisition::AcquisitionCandidate {
+                    generals_sim::target_acquisition::AcquisitionCandidate {
                         id: obj_id,
                         team: obj.team,
                         position: obj.get_position(),
@@ -375,7 +375,7 @@ impl GameLogic {
                 )
             })
             .collect();
-        crate::game_logic::target_acquisition::pick_nearest_target(
+        generals_sim::target_acquisition::pick_nearest_target(
             ObjectId(u32::MAX),
             team,
             from_position,

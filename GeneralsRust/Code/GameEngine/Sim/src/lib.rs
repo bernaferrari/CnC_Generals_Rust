@@ -26,6 +26,7 @@ pub mod special_power;
 mod special_power_targeting;
 mod special_power_type;
 pub mod step;
+pub mod target_acquisition;
 pub mod terrain;
 mod terrain_boundaries;
 mod terrain_bridge;

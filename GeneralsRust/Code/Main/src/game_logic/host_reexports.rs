@@ -310,7 +310,7 @@ pub use super::host_red_guard::{
     is_red_guard_weapon_name, should_apply_bayonet_residual,
 };
 
-pub use super::target_acquisition::{
+pub use generals_sim::target_acquisition::{
     PilotVehicleCandidate, AcquisitionCandidate, pick_nearest_pilot_vehicle_target,
     pick_nearest_service_target, pick_nearest_target, combat_target_kind,
 };

@@ -2741,7 +2741,7 @@ impl AIPlayer {
                 }
                 let priority = if idle { Some(0u8) } else { Some(1u8) };
                 Some(
-                    crate::game_logic::target_acquisition::PriorityAcquireCandidate {
+                    generals_sim::target_acquisition::PriorityAcquireCandidate {
                         id,
                         position: object.get_position(),
                         is_alive: true,
@@ -2750,7 +2750,7 @@ impl AIPlayer {
                 )
             })
             .collect();
-        crate::game_logic::target_acquisition::pick_best_priority_target(
+        generals_sim::target_acquisition::pick_best_priority_target(
             ObjectId(0),
             glam::Vec3::ZERO,
             (0.0, 0.0),

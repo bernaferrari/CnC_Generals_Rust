@@ -1953,7 +1953,7 @@ impl GameLogic {
                     return None;
                 }
                 Some(
-                    crate::game_logic::target_acquisition::AcquisitionCandidate {
+                    generals_sim::target_acquisition::AcquisitionCandidate {
                         id: oid,
                         team: other.team,
                         position: other.get_position(),
@@ -1969,7 +1969,7 @@ impl GameLogic {
                 )
             })
             .collect();
-        crate::game_logic::target_acquisition::pick_nearest_target_xz(
+        generals_sim::target_acquisition::pick_nearest_target_xz(
             Some(unit_id),
             (my_pos.x, my_pos.z),
             candidates,

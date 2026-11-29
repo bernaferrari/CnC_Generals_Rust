@@ -926,7 +926,7 @@ impl CnCGameEngine {
                     return None;
                 }
                 Some(
-                    crate::game_logic::target_acquisition::AcquisitionCandidate {
+                    generals_sim::target_acquisition::AcquisitionCandidate {
                         id: o.id,
                         team: o.team,
                         position: o.position,
@@ -941,7 +941,7 @@ impl CnCGameEngine {
                 )
             })
             .collect();
-        crate::game_logic::target_acquisition::pick_nearest_target_xz(
+        generals_sim::target_acquisition::pick_nearest_target_xz(
             None,
             (location.x, location.z),
             cands,

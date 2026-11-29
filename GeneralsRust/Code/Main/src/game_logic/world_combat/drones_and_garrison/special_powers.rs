@@ -633,7 +633,7 @@ impl GameLogic {
                 .objects
                 .registered()
                 .map(|(&oid, other)| {
-                    crate::game_logic::target_acquisition::AcquisitionCandidate {
+                    generals_sim::target_acquisition::AcquisitionCandidate {
                         id: oid,
                         team: other.team,
                         position: other.get_position(),
@@ -647,7 +647,7 @@ impl GameLogic {
                     }
                 })
                 .collect();
-            best = crate::game_logic::target_acquisition::pick_nearest_target_xz(
+            best = generals_sim::target_acquisition::pick_nearest_target_xz(
                 Some(cid),
                 (fire_pos.x, fire_pos.z),
                 candidates,

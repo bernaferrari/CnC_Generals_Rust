@@ -648,7 +648,7 @@ impl HostSpecialPowerStrikeRegistry {
                         alive && id != field.source_object && team != field.source_team
                     })
                     .map(|&(id, pos, team, _)| {
-                        crate::game_logic::target_acquisition::AcquisitionCandidate {
+                        generals_sim::target_acquisition::AcquisitionCandidate {
                             id,
                             team,
                             position: pos,
@@ -666,7 +666,7 @@ impl HostSpecialPowerStrikeRegistry {
                 let reticle_origin = (reticle_aim.x, reticle_aim.z);
                 let wide_origin = (field.position.x, field.position.z);
                 let fair =
-                    |c: &crate::game_logic::target_acquisition::AcquisitionCandidate| {
+                    |c: &generals_sim::target_acquisition::AcquisitionCandidate| {
                         spectre_is_fair_distance_from_ship(
                             field.gunship_position,
                             c.position,
@@ -674,7 +674,7 @@ impl HostSpecialPowerStrikeRegistry {
                         )
                     };
                 let reticle =
-                    crate::game_logic::target_acquisition::pick_nearest_target_xz(
+                    generals_sim::target_acquisition::pick_nearest_target_xz(
                         Some(field.source_object),
                         reticle_origin,
                         cands.iter().copied(),
@@ -682,7 +682,7 @@ impl HostSpecialPowerStrikeRegistry {
                         fair,
                     );
                 let wide =
-                    crate::game_logic::target_acquisition::pick_nearest_target_xz(
+                    generals_sim::target_acquisition::pick_nearest_target_xz(
                         Some(field.source_object),
                         wide_origin,
                         cands,

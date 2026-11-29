@@ -164,7 +164,7 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&target_id) else {
             return Ok(AttackFireResult::Failure);
         };
-        let combat_kind = crate::game_logic::target_acquisition::combat_target_kind(
+        let combat_kind = generals_sim::target_acquisition::combat_target_kind(
             victim.is_kind_of(KindOf::Attackable),
             victim.is_kind_of(KindOf::Structure),
             victim.is_kind_of(KindOf::Infantry),
@@ -524,14 +524,14 @@ impl GameLogic {
             .objects
             .registered()
             .map(|(&id, obj)| {
-                let combat_kind = crate::game_logic::target_acquisition::combat_target_kind(
+                let combat_kind = generals_sim::target_acquisition::combat_target_kind(
                     obj.is_kind_of(KindOf::Attackable),
                     obj.is_kind_of(KindOf::Structure),
                     obj.is_kind_of(KindOf::Infantry),
                     obj.is_kind_of(KindOf::Vehicle),
                     obj.is_kind_of(KindOf::Aircraft),
                 );
-                crate::game_logic::target_acquisition::AcquisitionCandidate {
+                generals_sim::target_acquisition::AcquisitionCandidate {
                     id,
                     team: obj.team,
                     position: obj.get_position(),
@@ -545,7 +545,7 @@ impl GameLogic {
                 }
             })
             .collect();
-        let best = crate::game_logic::target_acquisition::pick_nearest_target(
+        let best = generals_sim::target_acquisition::pick_nearest_target(
             defense_id,
             team,
             fire_pos,
@@ -1090,7 +1090,7 @@ impl GameLogic {
                 // assistant-to-victim range check.
                 let assistant_pos = obj.get_position();
                 Some((
-                    crate::game_logic::target_acquisition::AcquisitionCandidate {
+                    generals_sim::target_acquisition::AcquisitionCandidate {
                         id,
                         team: obj.team,
                         position: assistant_pos,
@@ -1108,7 +1108,7 @@ impl GameLogic {
                 ))
             })
             .collect();
-        let filtered = crate::game_logic::target_acquisition::filter_targets_xz(
+        let filtered = generals_sim::target_acquisition::filter_targets_xz(
             Some(requester_id),
             (requester_pos.x, requester_pos.z),
             request_range,

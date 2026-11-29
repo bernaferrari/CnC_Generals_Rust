@@ -4,7 +4,7 @@
 //! object's origin inside a 20wu pad. C++ point-clicks first cast a camera
 //! ray against visible render-object geometry.
 
-use crate::game_logic::target_acquisition::{
+use generals_sim::target_acquisition::{
     PriorityAcquireCandidate, pick_best_priority_target,
 };
 use crate::game_logic::{ObjectId, Team};

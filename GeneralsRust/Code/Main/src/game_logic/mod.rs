@@ -97,7 +97,6 @@ pub mod host_partition_collision_physics_residual;
 pub mod host_production_buildable_command_residual;
 pub mod host_radar_stealth_vision_residual;
 pub mod host_rank_ui_residual;
-pub mod target_acquisition;
 pub mod host_rng_residual;
 pub mod host_special_power_enum_residual;
 pub mod retail_map_resolution;

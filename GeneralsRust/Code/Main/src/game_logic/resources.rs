@@ -119,7 +119,7 @@ impl ResourceManager {
                 }
                 let source_obj = objects.lookup(&source_id)?;
                 Some(
-                    crate::game_logic::target_acquisition::AcquisitionCandidate {
+                    generals_sim::target_acquisition::AcquisitionCandidate {
                         id: source_id,
                         team: source_obj.team,
                         position: source_obj.get_position(),
@@ -134,7 +134,7 @@ impl ResourceManager {
                 )
             })
             .collect();
-        crate::game_logic::target_acquisition::pick_nearest_target(
+        generals_sim::target_acquisition::pick_nearest_target(
             ObjectId(u32::MAX),
             crate::game_logic::Team::Neutral,
             position,

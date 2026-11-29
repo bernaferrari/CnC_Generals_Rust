@@ -7,7 +7,7 @@
 //! Fail-closed: not full PartitionManager / AcquirePlayerTargets / stealth
 //! detector matrix — legality hooks stay caller-supplied.
 
-use crate::game_logic::{ObjectId, Team};
+use generals_game_domain::{ObjectId, Team};
 use glam::Vec3;
 
 /// Snapshot fields required for nearest-in-range target acquisition.
@@ -19,11 +19,11 @@ pub struct AcquisitionCandidate {
     pub is_alive: bool,
     pub is_neutral: bool,
     pub under_construction: bool,
-    /// Attackable / structure / infantry / vehicle / aircraft residual union.
+    /// Attackable / structure / infantry / vehicle / aircraft union.
     pub combat_kind: bool,
     pub effectively_stealthed: bool,
     pub is_air: bool,
-    /// C++ InvulnerableTime eject residual (enemies treat as allies).
+    /// C++ InvulnerableTime eject behavior (enemies treat as allies).
     pub eject_invulnerable: bool,
 }
 
@@ -260,7 +260,7 @@ pub fn pick_nearest_pilot_vehicle_target(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::ObjectId;
+    use generals_game_domain::ObjectId;
 
     fn cand(id: u32, team: Team, pos: Vec3, air: bool) -> AcquisitionCandidate {
         AcquisitionCandidate {

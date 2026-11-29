@@ -73,7 +73,7 @@ impl GameLogic {
         has_selected_units: bool,
         base_selection_radius: f32,
     ) -> Option<ObjectId> {
-        use crate::game_logic::target_acquisition::{
+        use generals_sim::target_acquisition::{
             PriorityAcquireCandidate, pick_best_priority_target,
         };
 
