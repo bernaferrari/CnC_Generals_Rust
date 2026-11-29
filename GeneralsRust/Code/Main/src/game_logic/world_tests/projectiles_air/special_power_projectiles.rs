@@ -2175,8 +2175,8 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
         air.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
-    assert!(!game_logic.honesty_battle_plan_ok());
     assert_eq!(game_logic.battle_plans().selection_count(), 0);
+    assert_eq!(game_logic.battle_plans().buff_count(), 0);
 
     // --- Bombardment residual via DoSpecialPower ---
     game_logic.queue_command(GameCommand {
@@ -2192,9 +2192,10 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     });
     game_logic.process_commands();
 
-    assert!(
-        game_logic.honesty_battle_plan_select_ok(),
-        "Battle plan residual must record selection honesty"
+    assert_eq!(
+        game_logic.battle_plans().selection_count(),
+        1,
+        "Battle plan residual must record selection"
     );
     // Delayed ACTIVE residual: buffs not applied until unpack completes.
     assert!(
@@ -2211,16 +2212,13 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     );
     advance_battle_plan_door_to_active(&mut game_logic);
     assert!(
-        game_logic.honesty_battle_plan_buff_ok(),
-        "Battle plan residual must record army buff honesty after ACTIVE"
+        game_logic.battle_plans().buff_count() > 0,
+        "Battle plan residual must record army buff after ACTIVE"
     );
-    assert!(
-        game_logic.honesty_battle_plan_ok(),
-        "Strategy Center host residual path honesty"
-    );
-    assert!(
-        game_logic.honesty_battle_plan_delayed_active_ok(),
-        "delayed setBattlePlan ACTIVE residual honesty"
+    assert_eq!(
+        game_logic.battle_plans().delayed_active_apply_count(),
+        1,
+        "delayed setBattlePlan ACTIVE residual"
     );
     assert_eq!(game_logic.battle_plans().selection_count(), 1);
     assert_eq!(
@@ -2338,7 +2336,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
             .weapon_bonus_battle_plan_bombardment,
         "PACKING residual must clear prior army buffs"
     );
-    assert!(game_logic.honesty_battle_plan_pack_clear_ok());
+    assert!(game_logic.battle_plans().pack_clear_count() >= 1);
     advance_battle_plan_switch_to_active(&mut game_logic);
     let ally = game_logic.host_object(ally_id).expect("ally");
     assert!(ally.weapon_bonus_battle_plan_hold_the_line);
@@ -2565,7 +2563,6 @@ fn strategy_center_battle_plan_paralyze_residual_on_plan_change() {
     // First select: unpack → ACTIVE applies buffs; no BattlePlanChangeParalyze.
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center_id)));
     advance_battle_plan_door_to_active(&mut game_logic);
-    assert!(!game_logic.honesty_battle_plan_paralyze_ok());
     assert_eq!(game_logic.battle_plans().paralyze_count(), 0);
     assert!(
         !game_logic
@@ -2577,10 +2574,6 @@ fn strategy_center_battle_plan_paralyze_residual_on_plan_change() {
 
     // Plan switch: PACKING → setBattlePlan(NONE) paralyzes legal members.
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center_id)));
-    assert!(
-        game_logic.honesty_battle_plan_paralyze_ok(),
-        "plan change PACKING residual must record BattlePlanChangeParalyze honesty"
-    );
     assert!(game_logic.battle_plans().paralyze_count() >= 2);
     {
         let ally = game_logic.host_object(ally_id).expect("ally");

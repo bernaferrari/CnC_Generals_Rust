@@ -811,7 +811,7 @@ fn strategy_center_turret_idle_scan_residual() {
         .create_object("AmericaStrategyCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("strategy center");
 
-    assert!(!game_logic.honesty_strategy_center_turret_idle_scan_ok());
+    assert_eq!(game_logic.battle_plans().turret_idle_scan_start_count(), 0);
 
     // Activate Bombardment → ACTIVE equips gun + schedules first idle scan.
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(sc_id),));
@@ -855,10 +855,6 @@ fn strategy_center_turret_idle_scan_residual() {
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
-    assert!(
-        game_logic.honesty_strategy_center_turret_idle_scan_ok(),
-        "idle-scan residual must record start honesty"
-    );
     assert_eq!(game_logic.battle_plans().turret_idle_scan_start_count(), 1);
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -955,9 +951,10 @@ fn strategy_center_turret_idle_scan_residual() {
             desired
         );
     }
-    assert!(
-        game_logic.honesty_strategy_center_turret_hold_ok(),
-        "HoldTurret residual honesty must record start"
+    assert_eq!(
+        game_logic.battle_plans().turret_hold_start_count(),
+        1,
+        "HoldTurret residual must record start"
     );
 
     // Busy residual: attacking cancels mid-scan / hold.
@@ -1059,7 +1056,6 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
         // Angles frozen at desired during hold.
         assert!((sc.turret_ai.turret_angle_deg - desired).abs() < 0.5);
     }
-    assert!(game_logic.honesty_strategy_center_turret_hold_ok());
     assert_eq!(game_logic.battle_plans().turret_hold_start_count(), 1);
 
     // Mid-hold: angles still frozen, not recentering yet.
@@ -1104,7 +1100,7 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
     }
     assert!(
         game_logic.battle_plans().turret_idle_recenter_start_count() >= 1
-            || game_logic.honesty_strategy_center_turret_idle_recenter_ok(),
+            || game_logic.battle_plans().turret_idle_recenter_complete_count() > 0,
         "idle-recenter residual must start"
     );
 
@@ -1146,8 +1142,8 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
         );
     }
     assert!(
-        game_logic.honesty_strategy_center_turret_idle_recenter_ok(),
-        "idle-recenter residual honesty must record complete"
+        game_logic.battle_plans().turret_idle_recenter_complete_count() >= 1,
+        "idle-recenter residual must record complete"
     );
 }
 

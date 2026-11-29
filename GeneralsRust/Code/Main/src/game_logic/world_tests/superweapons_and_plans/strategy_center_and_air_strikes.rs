@@ -429,7 +429,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
         .update_owned_partition_with_effects(&mut Default::default())
         .expect("partition drain");
 
-    assert!(!game_logic.honesty_battle_plan_turret_fire_ok());
+    assert_eq!(game_logic.battle_plans().turret_fire_count(), 0);
 
     // Activate Bombardment → equip StrategyCenterGun only after unpack ACTIVE.
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(sc_id),));
@@ -496,7 +496,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
         // Authored StrategyCenterArtilleryShell WeaponSpeed 150 — drain the
         // projectile flight so its impact damage lands like retail.
         step_authored_combat(&mut game_logic, &[sc_id, enemy_id, close_id]);
-        if game_logic.honesty_battle_plan_turret_fire_ok()
+        if game_logic.battle_plans().turret_fire_count() > 0
             && game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before
         {
             break;
@@ -504,10 +504,6 @@ fn strategy_center_bombardment_turret_fire_residual() {
         game_logic.frame = game_logic.frame.saturating_add(1);
     }
 
-    assert!(
-        game_logic.honesty_battle_plan_turret_fire_ok(),
-        "Bombardment turret residual must record fire honesty"
-    );
     assert!(game_logic.battle_plans().turret_fire_count() >= 1);
     // Pitch/yaw aim residual: after fire, angles leave natural toward target.
     {
@@ -522,10 +518,6 @@ fn strategy_center_bombardment_turret_fire_residual() {
         assert!(
             (sc.turret_ai.turret_pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01,
             "FirePitch residual 45"
-        );
-        assert!(
-            game_logic.honesty_strategy_center_turret_aim_ok(),
-            "turret aim residual honesty"
         );
     }
 
@@ -795,16 +787,17 @@ fn strategy_center_stealth_detector_enable_residual() {
     );
 
     // Activate SearchAndDestroy → DetectionRange 500 + is_detector after ACTIVE.
-    assert!(!game_logic.honesty_battle_plan_stealth_detector_ok());
+    assert_eq!(game_logic.battle_plans().stealth_detector_enable_count(), 0);
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(sc_id),));
     assert!(
         !game_logic.host_object(sc_id).unwrap().is_detector,
         "StealthDetector must wait for unpack ACTIVE residual"
     );
     advance_battle_plan_door_to_active(&mut game_logic);
-    assert!(
-        game_logic.honesty_battle_plan_stealth_detector_ok(),
-        "S&D ACTIVE must record StealthDetector enable honesty"
+    assert_eq!(
+        game_logic.battle_plans().stealth_detector_enable_count(),
+        1,
+        "S&D ACTIVE must enable StealthDetector residual"
     );
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -1045,12 +1038,13 @@ fn strategy_center_battle_plan_door_animation_residual() {
         u.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
-    assert!(!game_logic.honesty_battle_plan_door_ok());
+    assert_eq!(game_logic.battle_plans().door_transition_count(), 0);
 
     // First select Bombardment: door OPENING residual; army buffs deferred.
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(sc_id),));
-    assert!(
-        game_logic.honesty_battle_plan_door_ok(),
+    assert_eq!(
+        game_logic.battle_plans().door_transition_count(),
+        1,
         "door residual must start on plan select"
     );
     {
@@ -1072,7 +1066,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
             .weapon_bonus_battle_plan_bombardment,
         "army buff residual must wait for unpack ACTIVE"
     );
-    assert!(!game_logic.honesty_battle_plan_door_active_ok());
+    assert_eq!(game_logic.battle_plans().door_active_count(), 0);
 
     // Advance AnimationTime frames → WAITING_TO_CLOSE + setBattlePlan.
     game_logic.frame = game_logic
@@ -1081,8 +1075,9 @@ fn strategy_center_battle_plan_door_animation_residual() {
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
-    assert!(
-        game_logic.honesty_battle_plan_door_active_ok(),
+    assert_eq!(
+        game_logic.battle_plans().door_active_count(),
+        1,
         "door residual must reach ACTIVE after AnimationTime"
     );
     assert!(
@@ -1218,8 +1213,8 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
         u.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
-    assert!(!game_logic.honesty_battle_plan_delayed_active_ok());
-    assert!(!game_logic.honesty_battle_plan_turret_recenter_ok());
+    assert_eq!(game_logic.battle_plans().delayed_active_apply_count(), 0);
+    assert_eq!(game_logic.battle_plans().turret_recenter_count(), 0);
 
     // Select Bombardment — no buffs until ACTIVE.
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(sc_id),));
@@ -1230,7 +1225,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
             .has_battle_plan_bonus()
     );
     advance_battle_plan_door_to_active(&mut game_logic);
-    assert!(game_logic.honesty_battle_plan_delayed_active_ok());
+    assert_eq!(game_logic.battle_plans().delayed_active_apply_count(), 1);
     assert!(
         game_logic
             .host_object(ally_id)
@@ -1262,8 +1257,9 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
     }
     let switch_frame = game_logic.frame;
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(sc_id),));
-    assert!(
-        game_logic.honesty_battle_plan_turret_recenter_ok(),
+    assert_eq!(
+        game_logic.battle_plans().turret_recenter_count(),
+        1,
         "non-natural Bombardment turret must start recenter residual"
     );
     {
@@ -1336,7 +1332,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
-    assert!(game_logic.honesty_battle_plan_pack_clear_ok());
+    assert!(game_logic.battle_plans().pack_clear_count() >= 1);
     {
         let state = game_logic
             .battle_plans()
