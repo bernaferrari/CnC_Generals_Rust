@@ -1,12 +1,12 @@
 //! AI player / strategy / global-AI snapshot residual.
 
-use super::xfer_helpers::{xfer_hashmap_default, xfer_option, xfer_vec_default, xfer_vec_vec3};
+use super::xfer_helpers::{xfer_btreemap_default, xfer_option, xfer_vec_default, xfer_vec_vec3};
 use super::*;
 use crate::game_logic::*;
 use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 /// AI player snapshot
@@ -55,7 +55,7 @@ pub struct AIObjective {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThreatAssessmentSnapshot {
-    pub enemy_strengths: HashMap<Team, f32>,
+    pub enemy_strengths: BTreeMap<Team, f32>,
     pub vulnerable_areas: Vec<glam::Vec3>,
     pub threat_level: f32,
 }
@@ -111,8 +111,8 @@ pub struct ResourceAllocation {
 /// Global AI state snapshot
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct GlobalAIStateSnapshot {
-    pub global_timers: HashMap<String, f32>,
-    pub global_flags: HashMap<String, bool>,
+    pub global_timers: BTreeMap<String, f32>,
+    pub global_flags: BTreeMap<String, bool>,
     pub difficulty_modifiers: DifficultyModifiers,
 }
 
@@ -156,7 +156,7 @@ impl XferData for ThreatAssessmentSnapshot {
     fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
         xfer.xfer_marker_label("ThreatAssessmentSnapshot")?;
         xfer.xfer_marker_label("EnemyStrengths")?;
-        xfer_hashmap_default(xfer, &mut self.enemy_strengths, Team::Neutral, 0.0f32)?;
+        xfer_btreemap_default(xfer, &mut self.enemy_strengths, Team::Neutral, 0.0f32)?;
         xfer.xfer_marker_label("VulnerableAreas")?;
         xfer_vec_vec3(xfer, &mut self.vulnerable_areas)?;
         xfer.xfer_marker_label("ThreatLevel")?;
@@ -358,9 +358,9 @@ impl XferData for GlobalAIStateSnapshot {
     fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
         xfer.xfer_marker_label("GlobalAIStateSnapshot")?;
         xfer.xfer_marker_label("GlobalTimers")?;
-        xfer_hashmap_default(xfer, &mut self.global_timers, String::new(), 0.0f32)?;
+        xfer_btreemap_default(xfer, &mut self.global_timers, String::new(), 0.0f32)?;
         xfer.xfer_marker_label("GlobalFlags")?;
-        xfer_hashmap_default(xfer, &mut self.global_flags, String::new(), false)?;
+        xfer_btreemap_default(xfer, &mut self.global_flags, String::new(), false)?;
         xfer.xfer_marker_label("DifficultyModifiers")?;
         self.difficulty_modifiers.xfer(xfer)?;
         Ok(())

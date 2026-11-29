@@ -150,7 +150,7 @@ fn append_record_with_identities(
 impl Decoded<'_> {
     pub(super) fn validate_world_objects(
         &self,
-        objects: &std::collections::HashMap<crate::game_logic::ObjectId, super::ObjectSnapshot>,
+        objects: &std::collections::BTreeMap<crate::game_logic::ObjectId, super::ObjectSnapshot>,
     ) -> SaveLoadResult<()> {
         for (id, template_name) in &self.projectile_objects {
             let object = objects.get(id)

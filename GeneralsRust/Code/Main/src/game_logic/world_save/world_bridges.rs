@@ -162,7 +162,7 @@ impl GameLogic {
     /// Resolve only this world's restored BridgeBehavior/object records.
     pub(crate) fn restore_owned_bridge_bindings(
         &mut self,
-        map_bridges: &std::collections::HashMap<MapBridgeSource, ObjectId>,
+        map_bridges: &std::collections::BTreeMap<MapBridgeSource, ObjectId>,
     ) {
         let owner = self.world_services.terrain().clone();
         let mut removed = Vec::new();

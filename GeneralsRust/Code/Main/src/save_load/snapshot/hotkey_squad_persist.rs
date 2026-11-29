@@ -14,7 +14,7 @@ use super::lifecycle_records::LifecycleRecords;
 use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const HSQD_MAGIC: &[u8; 4] = b"HSQD";
 const HSQD_VERSION: u32 = 1;
@@ -45,7 +45,7 @@ pub struct ClientSaveState {
 pub struct ControlGroupSave {
     /// Detached serialization view of the receiving world's player-owned
     /// squads. This is never retained as a live runtime authority.
-    pub players: HashMap<i32, HashMap<u8, Vec<u32>>>,
+    pub players: BTreeMap<i32, BTreeMap<u8, Vec<u32>>>,
 }
 
 impl ControlGroupSave {
@@ -253,9 +253,9 @@ mod tests {
                 write_control_groups(
                     &mut bytes,
                     &ControlGroupSave {
-                        players: HashMap::from([(
+                        players: BTreeMap::from([(
                             0,
-                            HashMap::from([(
+                            BTreeMap::from([(
                                 1,
                                 player
                                     .get_hotkey_squad_const(1)
@@ -288,13 +288,13 @@ mod tests {
             module_path!(),
             "explicit_engine_groups_replace_only_their_detached_owner",
             || {
-                let mut groups = HashMap::new();
+                let mut groups = BTreeMap::new();
                 groups.insert(3, vec![7, 8]);
                 let mut bytes = Vec::new();
                 write_control_groups(
                     &mut bytes,
                     &ControlGroupSave {
-                        players: HashMap::from([(0, groups)]),
+                        players: BTreeMap::from([(0, groups)]),
                     },
                 )
                 .unwrap();
@@ -313,7 +313,7 @@ mod tests {
         write_control_groups(
             &mut bytes,
             &ControlGroupSave {
-                players: HashMap::from([(0, HashMap::new())]),
+                players: BTreeMap::from([(0, BTreeMap::new())]),
             },
         )
         .unwrap();
@@ -342,9 +342,9 @@ mod tests {
                 write_control_groups(
                     &mut snapshot.lifecycle_tail,
                     &ControlGroupSave {
-                        players: HashMap::from([(
+                        players: BTreeMap::from([(
                             0,
-                            HashMap::from([(
+                            BTreeMap::from([(
                                 2,
                                 player
                                     .get_hotkey_squad_const(2)

@@ -3,7 +3,7 @@ use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const TAG: &[u8; 4] = b"OLYR";
 const VERSION: u32 = 1;
@@ -91,7 +91,7 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
 
 pub(super) fn validate(
     records: Option<&[Record]>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<HashMap<ObjectId, u8>> {
     let mut layers = HashMap::new();
     let Some(records) = records else {

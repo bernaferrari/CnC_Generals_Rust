@@ -7,7 +7,7 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const TAG: &[u8; 4] = b"BDKD";
 const VERSION: u32 = 1;
@@ -92,7 +92,7 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
 
 pub(super) fn validate(
     records: Option<&[Record]>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
     world: &GameLogic,
 ) -> SaveLoadResult<HashMap<ObjectId, BodyKind>> {
     let Some(records) = records else {

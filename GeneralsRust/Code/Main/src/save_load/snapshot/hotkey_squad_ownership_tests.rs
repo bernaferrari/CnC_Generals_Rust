@@ -2,7 +2,7 @@ use super::*;
 
 fn owned(ids: &[u32]) -> ControlGroupSave {
     ControlGroupSave {
-        players: HashMap::from([(0, HashMap::from([(3, ids.to_vec())]))]),
+        players: BTreeMap::from([(0, BTreeMap::from([(3, ids.to_vec())]))]),
     }
 }
 
@@ -22,7 +22,7 @@ fn owned_control_groups_interleaved_candidates_never_share_values() {
 fn detached_squad_capsule_round_trips_every_player_and_explicit_empty_owner() {
     let mut bytes = super::super::lifecycle_tail::encode_lifecycle_tail(&Default::default());
     let owned = ControlGroupSave {
-        players: HashMap::from([(0, HashMap::from([(3, vec![42, 43])])), (1, HashMap::new())]),
+        players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])])), (1, BTreeMap::new())]),
     };
     write_control_groups(&mut bytes, &owned).unwrap();
     let parsed = read_control_groups(&bytes).unwrap().unwrap();
@@ -38,7 +38,7 @@ fn owned_control_groups_empty_replaces_all_old_slots_and_keeps_later_extensions(
     write_control_groups(
         &mut bytes,
         &ControlGroupSave {
-            players: HashMap::from([(0, HashMap::new())]),
+            players: BTreeMap::from([(0, BTreeMap::new())]),
         },
     )
     .unwrap();

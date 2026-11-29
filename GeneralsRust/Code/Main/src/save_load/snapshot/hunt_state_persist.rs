@@ -5,13 +5,13 @@ use super::AIUpdateModuleSnapshot;
 use crate::game_logic::Object;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 #[cfg(test)]
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[cfg(test)]
 pub(super) fn capture(object: &Object) -> Option<AIUpdateModuleSnapshot> {
     object.is_hunting().then(|| AIUpdateModuleSnapshot {
         current_state: "AI_HUNT".into(),
-        state_machine_data: HashMap::from([(
+        state_machine_data: BTreeMap::from([(
             "AutoAcquireWhenIdle".into(),
             object.auto_acquire_when_idle().to_string(),
         )]),

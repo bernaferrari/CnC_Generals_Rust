@@ -5,7 +5,7 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 const TAG: &[u8; 4] = b"ODIS";
 const VERSION_WITH_SCRIPT_STATUS: u32 = 2;
 const VERSION_WITH_HELD_DEADLINES: u32 = 3;
@@ -271,7 +271,7 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
 pub(super) fn validate(
     records: Option<&[Record]>,
     held_deadlines: &[HeldDeadline],
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let Some(records) = records else {
         return Ok(());
@@ -310,7 +310,7 @@ pub(super) fn apply_held_deadlines(held_deadlines: &[HeldDeadline], world: &mut 
 
 pub(super) fn validate_inactive_underpowered_deadlines(
     ids: &[u32],
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let mut seen = HashSet::new();
     for &id in ids {
@@ -336,7 +336,7 @@ pub(super) fn apply_inactive_underpowered_deadlines(ids: &[u32], world: &mut Gam
 
 pub(super) fn validate_script_disables(
     records: &[ScriptDisableRecord],
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let mut seen = HashSet::new();
     for record in records {

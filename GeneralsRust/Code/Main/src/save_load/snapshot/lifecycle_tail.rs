@@ -20,7 +20,7 @@ pub struct LifecycleTail {
 /// callbacks. Decode the lifecycle records before retiring the receiving world.
 pub(super) fn preflight_object_status_bits(
     tail: &LifecycleTail,
-    objects: &std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>,
+    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
 ) -> SaveLoadResult<std::collections::HashMap<ObjectId, u64>> {
     let mut result = std::collections::HashMap::new();
     for envelope in &tail.envelopes {
@@ -432,7 +432,7 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
 /// before SnapshotBuilder replaces any live Object in the receiving world.
 pub(super) fn preflight_spawn_behavior_rosters(
     tail: &LifecycleTail,
-    snapshots: &std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>,
+    snapshots: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
     receiving: &GameLogic,
 ) -> SaveLoadResult<()> {
     let mut supported_parents = std::collections::HashSet::new();
@@ -578,7 +578,7 @@ pub fn apply_lifecycle_tail_to_host(
 pub(super) fn apply_lifecycle_tail_to_host_with_object_snapshots(
     tail: &LifecycleTail,
     game_logic: &mut GameLogic,
-    objects: &std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>,
+    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     apply_lifecycle_tail_to_host_inner(tail, game_logic, Some(objects))
 }
@@ -586,7 +586,7 @@ pub(super) fn apply_lifecycle_tail_to_host_with_object_snapshots(
 fn apply_lifecycle_tail_to_host_inner(
     tail: &LifecycleTail,
     game_logic: &mut GameLogic,
-    objects: Option<&std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>>,
+    objects: Option<&std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>>,
 ) -> SaveLoadResult<()> {
     // Decode the affected component candidates before replacing either owner.
     // A malformed train continuation cannot clear the running world's cars.

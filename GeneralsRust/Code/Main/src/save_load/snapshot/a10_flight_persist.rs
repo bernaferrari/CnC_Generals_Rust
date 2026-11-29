@@ -10,7 +10,7 @@ use crate::game_logic::special_power_strikes::{
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAGIC: &[u8; 4] = b"A10F";
 const VERSION: u32 = 2;
@@ -231,7 +231,7 @@ pub(super) fn append_to_lifecycle_tail(
 /// Decode and cross-check before restore retires any receiving objects.
 pub(super) fn decode_and_validate(
     bytes: &[u8],
-    objects: &HashMap<ObjectId, super::ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
     strikes: &[HostSpecialPowerStrike],
     lifecycle: &super::lifecycle_tail::LifecycleTail,
     receiving_world: &GameLogic,
@@ -377,7 +377,7 @@ fn decode_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Payload>> {
 fn validate_registry(
     registry: &HostA10StrikeFlightRegistry,
     live_transport_bindings: &std::collections::BTreeSet<ObjectId>,
-    objects: &HashMap<ObjectId, super::ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
     strikes: &[HostSpecialPowerStrike],
     lifecycle: &super::lifecycle_tail::LifecycleTail,
 ) -> SaveLoadResult<()> {
@@ -690,7 +690,7 @@ mod tests {
         );
         let decoded = decode_and_validate(
             &bytes,
-            &HashMap::new(),
+            &BTreeMap::new(),
             &[],
             &super::super::lifecycle_tail::LifecycleTail::default(),
             &source,

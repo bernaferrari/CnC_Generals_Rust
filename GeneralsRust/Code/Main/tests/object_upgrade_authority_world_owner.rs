@@ -14,7 +14,7 @@ use generals_main::{
         snapshot::WorldSnapshot,
     },
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const OBJECT_GRANT: &str = "Upgrade_OXFR_ObjectGrantedPlayerTyped";
 const OBJECT_CREATE_GRANT: &str = "Upgrade_ObjectCreatedGrant";
@@ -268,7 +268,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     generals_main::save_load::snapshot::write_control_groups(
         &mut snapshot.lifecycle_tail,
         &generals_main::save_load::snapshot::ControlGroupSave {
-            players: HashMap::from([(1, HashMap::from([(3, vec![receiving_id.0])]))]),
+            players: BTreeMap::from([(1, BTreeMap::from([(3, vec![receiving_id.0])]))]),
         },
     )
     .unwrap();

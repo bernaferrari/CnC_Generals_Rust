@@ -8,7 +8,7 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const KEY: &str = "AttackStateMachine";
 
@@ -47,7 +47,7 @@ pub(super) fn capture(object: &Object) -> SaveLoadResult<Option<AIUpdateModuleSn
     let encoded = serde_json::to_string(&state).map_err(|e| corrupted(e.to_string()))?;
     Ok(Some(AIUpdateModuleSnapshot {
         current_state: KEY.into(),
-        state_machine_data: HashMap::from([(KEY.into(), encoded)]),
+        state_machine_data: BTreeMap::from([(KEY.into(), encoded)]),
         target_object: object.target,
         current_task: None,
         task_queue: Vec::new(),

@@ -11,7 +11,7 @@ use super::lifecycle_records::LifecycleRecords;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const STLG_MAGIC: &[u8; 4] = b"STLG";
 const STLG_VERSION: u32 = 3;
@@ -48,7 +48,7 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
 
 pub(super) fn prepare(
     records: &LifecycleRecords<'_>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<Option<StealthGrantPersistPayload>> {
     let Some(record) = records.get(STLG_MAGIC) else {
         return Ok(None);
@@ -289,7 +289,7 @@ mod tests {
             let object = logic.host_object_mut(id).expect("worker");
             object.stealth_frames_granted = 600;
         }
-        let payload = prepare(&LifecycleRecords::default(), &HashMap::new()).unwrap();
+        let payload = prepare(&LifecycleRecords::default(), &BTreeMap::new()).unwrap();
         apply(payload, &mut logic);
         let object = logic.host_object(id).expect("worker");
         assert_eq!(object.stealth_frames_granted, 0);

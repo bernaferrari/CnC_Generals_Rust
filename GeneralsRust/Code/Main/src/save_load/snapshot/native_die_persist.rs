@@ -8,7 +8,7 @@ use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const TAG: &[u8; 4] = b"NDIE";
 const VERSION: u32 = 5;
@@ -60,7 +60,7 @@ struct PayloadV5 {
 }
 #[derive(Debug)]
 pub(super) struct Validated {
-    runtimes: HashMap<ObjectId, (NativeDieRuntime, bool)>,
+    runtimes: BTreeMap<ObjectId, (NativeDieRuntime, bool)>,
     removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
 }
 pub(super) struct Decoded<'a> {
@@ -425,14 +425,14 @@ pub(super) fn validate(
             }
         }
         return Ok(Validated {
-            runtimes: HashMap::new(),
+            runtimes: BTreeMap::new(),
             removals: Vec::new(),
         });
     };
     if records.len() != snapshot.objects.len() {
         return Err(corrupted("incomplete owner roster"));
     }
-    let mut runtimes = HashMap::new();
+    let mut runtimes = BTreeMap::new();
     for record in records {
         if record.score_completed && !consumed_xp.contains(&ObjectId(record.id)) {
             return Err(corrupted(

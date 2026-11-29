@@ -5,7 +5,7 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 const TAG: &[u8; 4] = b"PCOI";
 const VERSION: u32 = 3;
 // Match the save container's maximum uncompressed size; populated scalar
@@ -121,7 +121,7 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
 }
 pub(super) fn validate(
     state: Option<&PartitionContinuation>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
     shroud: &gamelogic::system::shroud_manager::ShroudSnapshot,
 ) -> SaveLoadResult<()> {
     if let Some(state) = state {

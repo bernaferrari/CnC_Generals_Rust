@@ -8,7 +8,7 @@ use game_engine::base_type::real_to_int;
 use generals_sim::pathfinding::PathfindLayerEnum;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 #[cfg(test)]
@@ -92,7 +92,7 @@ fn initial_moving_ground_footprint(
 impl SnapshotBuilder {
     pub(super) fn validate_receiving_object_templates(
         &self,
-        objects: &HashMap<ObjectId, ObjectSnapshot>,
+        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         game_logic: &GameLogic,
     ) -> SaveLoadResult<()> {
         // Validate every original template before clearing a receiving roster.
@@ -124,7 +124,7 @@ impl SnapshotBuilder {
     #[allow(dead_code)] // Save system: will be wired to full save/load integration
     pub(super) fn restore_all_objects(
         &self,
-        objects: &HashMap<ObjectId, ObjectSnapshot>,
+        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         next_object_id: u32,
         body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
         game_logic: &mut GameLogic,
@@ -141,7 +141,7 @@ impl SnapshotBuilder {
 
     pub(super) fn restore_all_objects_with_native_lifecycle(
         &self,
-        objects: &HashMap<ObjectId, ObjectSnapshot>,
+        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         next_object_id: u32,
         body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
         native_lifecycle: &HashMap<
@@ -168,7 +168,7 @@ impl SnapshotBuilder {
 
     pub(super) fn restore_all_objects_with_geometry(
         &self,
-        objects: &HashMap<ObjectId, ObjectSnapshot>,
+        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         next_object_id: u32,
         body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
         native_lifecycle: &HashMap<
@@ -304,7 +304,7 @@ impl SnapshotBuilder {
 
     pub(super) fn validate_object_restore_admission(
         &self,
-        objects: &HashMap<ObjectId, ObjectSnapshot>,
+        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         game_logic: &GameLogic,
     ) -> SaveLoadResult<()> {
         // SnapshotBuilder has no native receiver. Production restores into a
@@ -1012,7 +1012,7 @@ impl SnapshotBuilder {
 
     pub(super) fn restore_object_modules(
         &self,
-        modules: &HashMap<String, ModuleSnapshot>,
+        modules: &BTreeMap<String, ModuleSnapshot>,
         saved_state: AIState,
         object: &mut Object,
         game_logic: &GameLogic,

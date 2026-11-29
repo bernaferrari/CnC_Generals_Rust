@@ -5,7 +5,7 @@ use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const TAG: &[u8; 4] = b"OLST";
 const VERSION: u32 = 1;
@@ -75,7 +75,7 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
 
 pub(super) fn validate(
     order: Option<&[ObjectId]>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let Some(order) = order else {
         // Historical native saves did not record list order. Their former

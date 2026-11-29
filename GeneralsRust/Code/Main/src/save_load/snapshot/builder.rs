@@ -5,7 +5,7 @@ use crate::game_logic::*;
 use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 /// Snapshot builder for creating world snapshots from current game state
@@ -25,8 +25,8 @@ impl SnapshotBuilder {
     fn snapshot_all_objects(
         &self,
         game_logic: &GameLogic,
-    ) -> SaveLoadResult<HashMap<ObjectId, ObjectSnapshot>> {
-        let mut objects = HashMap::new();
+    ) -> SaveLoadResult<BTreeMap<ObjectId, ObjectSnapshot>> {
+        let mut objects = BTreeMap::new();
 
         for (id, object) in game_logic.host_objects().registered() {
             // A partial object set is not a valid saved world. Preserve the
@@ -274,8 +274,8 @@ impl SnapshotBuilder {
         &self,
         game_logic: &GameLogic,
         object: &Object,
-    ) -> SaveLoadResult<HashMap<String, ModuleSnapshot>> {
-        let mut modules = HashMap::new();
+    ) -> SaveLoadResult<BTreeMap<String, ModuleSnapshot>> {
+        let mut modules = BTreeMap::new();
         let transform = object.get_transform_matrix().to_cols_array();
         if !transform.iter().all(|value| value.is_finite()) {
             return Err(SaveLoadError::Corrupted(format!(
@@ -346,7 +346,7 @@ impl SnapshotBuilder {
             let encoded = serde_json::to_string(&save_state).map_err(|error| {
                 SaveLoadError::Corrupted(format!("Could not encode AIPanic continuation: {error}"))
             })?;
-            let mut state_machine_data = HashMap::new();
+            let mut state_machine_data = BTreeMap::new();
             state_machine_data.insert("AIPanicState".to_owned(), encoded);
             modules.insert(
                 "AIUpdate".to_owned(),
@@ -419,7 +419,7 @@ impl SnapshotBuilder {
                 "Upgrade".to_string(),
                 ModuleSnapshot::Upgrade(UpgradeModuleSnapshot {
                     active_upgrades,
-                    upgrade_progress: HashMap::new(),
+                    upgrade_progress: BTreeMap::new(),
                 }),
             );
         }
@@ -551,7 +551,7 @@ impl SnapshotBuilder {
 
         let unlocked_upgrades =
             Self::sorted_unique_strings(player.unlocked_sciences.iter().cloned());
-        let mut research_progress = HashMap::new();
+        let mut research_progress = BTreeMap::new();
         for upgrade_name in Self::sorted_unique_strings(player.queued_upgrades.iter().cloned()) {
             research_progress.insert(upgrade_name, 0.0);
         }
@@ -1654,10 +1654,10 @@ impl SnapshotBuilder {
         &self,
         game_logic: &GameLogic,
     ) -> SaveLoadResult<PathfindingCacheSnapshot> {
-        let mut cached_paths: HashMap<(SerializableVec3, SerializableVec3), Vec<SerializableVec3>> =
-            HashMap::new();
-        let mut cache_timestamps: HashMap<(SerializableVec3, SerializableVec3), f32> =
-            HashMap::new();
+        let mut cached_paths: BTreeMap<(SerializableVec3, SerializableVec3), Vec<SerializableVec3>> =
+            BTreeMap::new();
+        let mut cache_timestamps: BTreeMap<(SerializableVec3, SerializableVec3), f32> =
+            BTreeMap::new();
 
         let now = game_logic.get_current_frame() as f32 / 30.0;
         for object in game_logic.host_objects().registered_values() {
@@ -1768,7 +1768,7 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<ExperienceTrackerSnapshot> {
         let sim_time = _game_logic.get_current_frame() as f32 / 30.0;
         let mut experience_events = Vec::new();
-        let mut veterancy_bonuses = HashMap::new();
+        let mut veterancy_bonuses = BTreeMap::new();
 
         for (&object_id, object) in _game_logic.host_objects().registered() {
             if object.experience.current <= 0.0 && object.experience.level == VeterancyLevel::Rookie
@@ -1801,7 +1801,7 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<GlobalAIStateSnapshot> {
         let difficulty = _game_logic.get_difficulty();
 
-        let mut global_timers = HashMap::new();
+        let mut global_timers = BTreeMap::new();
         // Retain the exact receiving clock and host-step remainder without
         // changing the existing frame-derived legacy timer or its wire layout.
         let (session_time, accumulated_time) = _game_logic.snapshot_session_clock();
@@ -1816,7 +1816,7 @@ impl SnapshotBuilder {
             _game_logic.get_current_frame() as f32,
         );
 
-        let mut global_flags = HashMap::new();
+        let mut global_flags = BTreeMap::new();
         global_flags.insert("battle_active".to_string(), _game_logic.is_in_battle());
 
         Ok(GlobalAIStateSnapshot {

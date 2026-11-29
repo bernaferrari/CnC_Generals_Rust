@@ -37,7 +37,10 @@ fn camera_owned_view_wire_is_cpp_angle_and_logical_position_not_native_eye() {
 }
 
 #[test]
-fn camera_owned_source_view_sidecar_never_changes_native_bincode_record() {
+fn camera_owned_source_view_sidecar_round_trips_as_typed_admission_metadata() {
+    // The sidecar used to be `#[serde(skip)]` admission metadata invisible to
+    // the native record; it is now a typed archive field, so it must serialize
+    // distinctly and round-trip without touching the native camera pose.
     let mut persist = WorldPersistV18::default();
     camera(0.0).write_to(&mut persist);
     let without = bincode_legacy::serialize(&persist).unwrap();
@@ -45,10 +48,20 @@ fn camera_owned_source_view_sidecar_never_changes_native_bincode_record() {
         angle: 2.0,
         position: [99.0, 88.0, 77.0],
     });
-    assert_eq!(bincode_legacy::serialize(&persist).unwrap(), without);
-    let decoded: WorldPersistV18 = bincode_legacy::deserialize(&without).unwrap();
+    let with = bincode_legacy::serialize(&persist).unwrap();
+    assert_ne!(with, without);
+    let decoded: WorldPersistV18 = bincode_legacy::deserialize(&with).unwrap();
     assert_eq!(decoded.camera(), Some(camera(0.0)));
-    assert_eq!(decoded.tactical_view_camera, None);
+    assert_eq!(
+        decoded.tactical_view_camera,
+        Some(TacticalViewPersist {
+            angle: 2.0,
+            position: [99.0, 88.0, 77.0],
+        })
+    );
+    let decoded_without: WorldPersistV18 = bincode_legacy::deserialize(&without).unwrap();
+    assert_eq!(decoded_without.camera(), Some(camera(0.0)));
+    assert_eq!(decoded_without.tactical_view_camera, None);
 }
 
 #[test]

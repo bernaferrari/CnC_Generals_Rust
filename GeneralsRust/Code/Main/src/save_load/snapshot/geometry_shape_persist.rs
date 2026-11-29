@@ -5,7 +5,7 @@ use crate::game_logic::{GameLogic, HostGeometryInfo, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 const TAG: &[u8; 4] = b"GMSH";
 const VERSION: u32 = 1;
 #[derive(Serialize, Deserialize)]
@@ -75,7 +75,7 @@ pub(super) fn decode(bytes: &[u8]) -> SaveLoadResult<Decoded<'_>> {
 }
 pub(super) fn validate(
     records: Option<&[Record]>,
-    objects: &HashMap<ObjectId, ObjectSnapshot>,
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let Some(records) = records else {
         return Ok(());

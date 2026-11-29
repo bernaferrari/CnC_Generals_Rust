@@ -185,7 +185,7 @@ fn snapshot_builder_legacy_overflow_preflight_keeps_entire_persisted_owner_and_p
         (&mut before, &mut after),
         (&mut peer_before, &mut peer_after),
     ] {
-        let timer_bits = |timers: &std::collections::HashMap<String, f32>| {
+        let timer_bits = |timers: &std::collections::BTreeMap<String, f32>| {
             timers
                 .iter()
                 .map(|(key, value)| (key.clone(), value.to_bits()))

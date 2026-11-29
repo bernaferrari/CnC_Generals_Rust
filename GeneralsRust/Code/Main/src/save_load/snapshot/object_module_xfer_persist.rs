@@ -538,7 +538,7 @@ pub(super) fn apply(
 pub(super) fn validate_completion_provenance_before_restore(
     payload: Option<&ObjectModuleXferPersistPayload>,
     version: u32,
-    objects: &std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>,
+    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
     special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
     game_logic: &GameLogic,
 ) -> SaveLoadResult<()> {
@@ -667,7 +667,7 @@ pub fn append_empty_completion_capsule(bytes: &mut Vec<u8>) -> SaveLoadResult<()
 pub fn upgrade_completion_capsule_for_save(
     bytes: &mut Vec<u8>,
     version: u32,
-    objects: &std::collections::HashMap<ObjectId, super::object::ObjectSnapshot>,
+    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
     special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
 ) -> SaveLoadResult<()> {
     let mut payload = decode_payload(bytes)?;

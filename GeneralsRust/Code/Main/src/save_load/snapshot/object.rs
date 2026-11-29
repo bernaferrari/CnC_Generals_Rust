@@ -1,12 +1,12 @@
 //! Object snapshot types and Xfer residual.
 
-use super::xfer_helpers::{xfer_hashmap_default, xfer_option, xfer_vec_default, xfer_vec_vec3};
+use super::xfer_helpers::{xfer_btreemap_default, xfer_option, xfer_vec_default, xfer_vec_vec3};
 use super::*;
 use crate::game_logic::*;
 use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 /// Persisted mutable cursor for one concrete PRIMARY/SECONDARY/TERTIARY
@@ -83,7 +83,9 @@ pub struct ObjectSnapshot {
     pub container_object: Option<ObjectId>,
 
     // Module states
-    pub modules: HashMap<String, ModuleSnapshot>,
+    /// Keyed by explicit module name; ordered so archives encode
+    /// deterministically (a `HashMap` would leak random iteration to wire).
+    pub modules: BTreeMap<String, ModuleSnapshot>,
 
     // Special object-specific data
     pub object_type: ObjectTypeSnapshot,
@@ -402,7 +404,7 @@ pub enum ModuleSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AIUpdateModuleSnapshot {
     pub current_state: String,
-    pub state_machine_data: HashMap<String, String>,
+    pub state_machine_data: BTreeMap<String, String>,
     pub target_object: Option<ObjectId>,
     pub current_task: Option<String>,
     pub task_queue: Vec<String>,
@@ -522,7 +524,7 @@ pub struct ContainModuleSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpgradeModuleSnapshot {
     pub active_upgrades: Vec<String>,
-    pub upgrade_progress: HashMap<String, f32>,
+    pub upgrade_progress: BTreeMap<String, f32>,
 }
 
 /// Object type specific data
@@ -614,13 +616,13 @@ impl ObjectSnapshot {
         xfer_option(xfer, &mut self.container_object, ObjectId(0))?;
 
         xfer.xfer_marker_label("Modules")?;
-        xfer_hashmap_default(
+        xfer_btreemap_default(
             xfer,
             &mut self.modules,
             String::new(),
             ModuleSnapshot::AIUpdate(AIUpdateModuleSnapshot {
                 current_state: String::new(),
-                state_machine_data: HashMap::new(),
+                state_machine_data: BTreeMap::new(),
                 target_object: None,
                 current_task: None,
                 task_queue: Vec::new(),
@@ -1397,7 +1399,7 @@ impl AIUpdateModuleSnapshot {
                         ));
                     }
                 }
-                self.state_machine_data = decoded;
+                self.state_machine_data = decoded.into_iter().collect();
             } else {
                 for (key, value) in &mut self.state_machine_data {
                     let mut key = key.clone();
@@ -1411,7 +1413,7 @@ impl AIUpdateModuleSnapshot {
                 }
             }
         } else {
-            xfer_hashmap_default(
+            xfer_btreemap_default(
                 xfer,
                 &mut self.state_machine_data,
                 String::new(),
@@ -1660,7 +1662,7 @@ impl XferData for UpgradeModuleSnapshot {
         xfer.xfer_marker_label("ActiveUpgrades")?;
         xfer.xfer_vec_string(&mut self.active_upgrades)?;
         xfer.xfer_marker_label("UpgradeProgress")?;
-        xfer_hashmap_default(xfer, &mut self.upgrade_progress, String::new(), 0.0f32)?;
+        xfer_btreemap_default(xfer, &mut self.upgrade_progress, String::new(), 0.0f32)?;
         Ok(())
     }
 }
@@ -1732,7 +1734,7 @@ impl XferData for ModuleSnapshot {
                 0 | 15 => {
                     let mut d = AIUpdateModuleSnapshot {
                         current_state: String::new(),
-                        state_machine_data: HashMap::new(),
+                        state_machine_data: BTreeMap::new(),
                         target_object: None,
                         current_task: None,
                         task_queue: Vec::new(),
@@ -1801,7 +1803,7 @@ impl XferData for ModuleSnapshot {
                 7 => {
                     let mut d = UpgradeModuleSnapshot {
                         active_upgrades: Vec::new(),
-                        upgrade_progress: HashMap::new(),
+                        upgrade_progress: BTreeMap::new(),
                     };
                     d.xfer(xfer)?;
                     ModuleSnapshot::Upgrade(d)

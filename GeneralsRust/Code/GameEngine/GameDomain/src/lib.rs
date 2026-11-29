@@ -27,7 +27,8 @@ impl std::fmt::Display for ObjectId {
 }
 
 /// Faction identity used by Main host gameplay and frozen presentation values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// `Ord` is declaration order and exists so saved maps can key deterministically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Team {
     GLA,
     USA,

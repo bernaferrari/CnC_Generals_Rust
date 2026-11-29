@@ -13,7 +13,7 @@ use crate::save_load::{SaveLoadResult, Xfer, XferData};
 use gamelogic::system::shroud_manager::ShroudSnapshot;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::SystemTime;
 
 /// World body schema 23 remains unchanged. Versions 24–27 advertise required
@@ -182,7 +182,9 @@ pub struct WorldSnapshot {
     pub random_seed: u64,
 
     // Game objects and state
-    pub objects: HashMap<ObjectId, ObjectSnapshot>,
+    /// Ordered by `ObjectId`: the archive must encode deterministically and
+    /// restore iterates this map, so it cannot be a randomized `HashMap`.
+    pub objects: BTreeMap<ObjectId, ObjectSnapshot>,
     pub players: Vec<PlayerSnapshot>,
     pub teams: Vec<TeamSnapshot>,
     pub terrain: TerrainSnapshot,
@@ -634,7 +636,7 @@ impl Default for WorldSnapshot {
             timestamp: SystemTime::now(),
             frame_number: 0,
             random_seed: 0,
-            objects: HashMap::new(),
+            objects: BTreeMap::new(),
             players: Vec::new(),
             teams: Vec::new(),
             terrain: TerrainSnapshot::default(),
@@ -721,8 +723,9 @@ impl Default for WorldSnapshot {
     }
 }
 
-/// Serializable Vec3 wrapper that can be used as HashMap key
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Serializable Vec3 wrapper that can be used as a saved-map key. `Ord` is
+/// field order and exists so saved maps key deterministically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SerializableVec3 {
     pub x: i32, // Use integer representation for hashing
     pub y: i32,

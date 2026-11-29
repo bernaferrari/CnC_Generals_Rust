@@ -24,7 +24,7 @@ use generals_sim::bridge_behavior::{HostBridgeBehaviorRegistry, MapBridgeSource}
 use crate::game_logic::{GameLogic, KindOf, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const BRBH_MAGIC: &[u8; 4] = b"BRBH";
 const BRBH_VERSION: u32 = 2;
@@ -50,11 +50,11 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
 
 pub(super) struct PreparedBridgeBehavior {
     registry: HostBridgeBehaviorRegistry,
-    bindings: HashMap<MapBridgeSource, ObjectId>,
+    bindings: BTreeMap<MapBridgeSource, ObjectId>,
 }
 
 impl PreparedBridgeBehavior {
-    pub(super) fn apply(self, game_logic: &mut GameLogic) -> HashMap<MapBridgeSource, ObjectId> {
+    pub(super) fn apply(self, game_logic: &mut GameLogic) -> BTreeMap<MapBridgeSource, ObjectId> {
         game_logic.bridge_behavior.restore(self.registry);
         self.bindings
     }
@@ -98,7 +98,7 @@ pub(super) fn prepare(
     };
 
     let payload: BridgeBehaviorPersistPayload = record.decode(BRBH_VERSION)?;
-    let mut bindings = HashMap::with_capacity(payload.map_bridges.len());
+    let mut bindings = BTreeMap::new();
     let mut actors = HashSet::with_capacity(payload.map_bridges.len());
     // Check identity uniqueness first so a conflicting row cannot be
     // misreported as a geometry mismatch.

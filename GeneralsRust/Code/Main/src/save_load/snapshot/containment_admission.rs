@@ -2,8 +2,8 @@
 use super::ObjectSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use std::collections::{HashMap, HashSet};
-pub(super) fn validate(objects: &HashMap<ObjectId, ObjectSnapshot>) -> SaveLoadResult<()> {
+use std::collections::{BTreeMap, HashMap, HashSet};
+pub(super) fn validate(objects: &BTreeMap<ObjectId, ObjectSnapshot>) -> SaveLoadResult<()> {
     // Match restore_object_references: an older payload may carry an inverse
     // container reference not yet present in its container's explicit list.
     // This temporary validation graph is not a runtime hierarchy or index.

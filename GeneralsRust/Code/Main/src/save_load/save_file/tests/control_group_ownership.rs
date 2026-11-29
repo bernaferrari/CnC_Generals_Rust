@@ -2,7 +2,7 @@ use super::*;
 use crate::save_load::snapshot::{
     CameraPersist, ClientSaveState, ControlGroupSave, read_control_groups,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[test]
 #[cfg(feature = "game_client")]
@@ -21,9 +21,9 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
     ] {
         let mut client = game_client::core::game_client::GameClient::new().unwrap();
         let groups = if ids.is_empty() {
-            HashMap::new()
+            BTreeMap::new()
         } else {
-            HashMap::from([(3, ids)])
+            BTreeMap::from([(3, ids)])
         };
         let camera = CameraPersist {
             angle: if name == "groups_b" { 1.5 } else { 0.25 },
@@ -42,7 +42,7 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
                     camera: Some(camera),
                     camera_continuation: None,
                     control_groups: Some(ControlGroupSave {
-                        players: HashMap::from([(0, groups)]),
+                        players: BTreeMap::from([(0, groups)]),
                     }),
                 },
             )
@@ -97,7 +97,7 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
                     camera: None,
                     camera_continuation: None,
                     control_groups: Some(ControlGroupSave {
-                        players: HashMap::from([(0, HashMap::from([(10, vec![42])]))]),
+                        players: BTreeMap::from([(0, BTreeMap::from([(10, vec![42])]))]),
                     }),
                 },
             )
@@ -148,7 +148,7 @@ fn owned_control_groups_new_record_preserves_terminal_player_team_capsule() {
                         camera: None,
                         camera_continuation: None,
                         control_groups: Some(ControlGroupSave {
-                            players: HashMap::from([(0, HashMap::from([(3, vec![42, 43])]))]),
+                            players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])]))]),
                         }),
                     },
                 )
@@ -212,7 +212,7 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
             crate::save_load::snapshot::write_control_groups(
                 &mut saved.lifecycle_tail,
                 &ControlGroupSave {
-                    players: HashMap::from([(0, HashMap::from([(3, vec![42, 43])]))]),
+                    players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])]))]),
                 },
             )
             .unwrap();
