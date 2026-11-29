@@ -96,9 +96,11 @@ fn test_save_file_paths() {
 
     let save_path = manager.get_save_path("test_save");
     assert!(save_path.to_string_lossy().contains("test_save"));
-    assert!(save_path
-        .to_string_lossy()
-        .ends_with(&format!(".{}", SAVE_EXTENSION)));
+    assert!(
+        save_path
+            .to_string_lossy()
+            .ends_with(&format!(".{}", SAVE_EXTENSION))
+    );
 
     let temp_path = manager.get_temp_path("test_temp");
     assert!(temp_path.to_string_lossy().contains("test_temp"));
@@ -486,11 +488,13 @@ fn versioned_archive_roundtrip_preserves_typed_cleanup_hazard_record() {
         archive.snapshot.lifecycle_records.cleanup_hazard.as_ref(),
         Some(&typed)
     );
-    assert!(!archive
-        .snapshot
-        .lifecycle_tail
-        .windows(4)
-        .any(|window| window == b"CLHA"));
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"CLHA")
+    );
     assert_eq!(encode_versioned_archive(&archive), encoded);
     let mut restored = GameLogic::new();
     builder
@@ -972,6 +976,63 @@ fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
     assert_eq!(zone.source_object, ObjectId(7));
     assert!(zone.upgraded);
     assert_eq!(zone.damage_per_tick, 7.5);
+}
+
+#[test]
+fn versioned_archive_roundtrip_preserves_typed_gps_scrambler_record() {
+    let mut source = GameLogic::new();
+    let id = source.gps_scramblers.alloc_id();
+    source.gps_scramblers.record_activation(
+        crate::game_logic::host_gps_scrambler::HostGpsScrambler {
+            id,
+            player_id: 1,
+            location: Vec3::new(80.0, 0.0, 20.0),
+            radius: 50.0,
+            activate_frame: 40,
+            caster_id: Some(ObjectId(5)),
+            grants: 3,
+            grow_index: 3,
+            growing: true,
+            marker_id: Some(ObjectId(9)),
+        },
+    );
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .gps_scrambler
+        .clone()
+        .expect("typed GPSG continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::GpsScramblers(payload) = &typed.payload
+    else {
+        panic!("typed GPSG payload expected");
+    };
+    assert_eq!(payload.activations.len(), 1);
+    assert_eq!(payload.activations[0].radius_bits, 50.0f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.gps_scrambler.as_ref(),
+        Some(&typed),
+        "typed GPSG state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"GPSG"),
+        "schema-77 lifecycle tail must not contain a legacy GPSG frame"
+    );
+    assert_eq!(encode_versioned_archive(&archive), encoded);
+
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    assert_eq!(restored.gps_scramblers.activations().len(), 1);
+    assert_eq!(restored.gps_scramblers.activations()[0].grants, 3);
 }
 
 #[test]
