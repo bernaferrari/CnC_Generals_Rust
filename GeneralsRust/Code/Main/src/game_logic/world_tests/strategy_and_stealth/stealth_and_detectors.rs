@@ -673,7 +673,9 @@ fn gla_ambush_host_path_queues_and_spawns_infantry() {
     assert!(
         game_logic
             .host_ambushes()
-            .honesty_complete_ok(HostAmbushKind::GLARebelAmbush),
+            .completed_of_kind(HostAmbushKind::GLARebelAmbush)
+            .iter()
+            .any(|mission| !mission.spawned_unit_ids.is_empty()),
         "Ambush must spawn on the fire frame (C++ synchronous OCL)"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
@@ -694,19 +696,6 @@ fn gla_ambush_host_path_queues_and_spawns_infantry() {
     );
 
     game_logic.update_ambushes();
-
-    assert!(
-        game_logic
-            .host_ambushes()
-            .honesty_complete_ok(HostAmbushKind::GLARebelAmbush),
-        "Ambush must complete with spawned units"
-    );
-    assert!(
-        game_logic
-            .host_ambushes()
-            .honesty_host_path_ok(HostAmbushKind::GLARebelAmbush),
-        "host path honesty requires completed ambush with units"
-    );
 
     let completed = game_logic
         .host_ambushes()

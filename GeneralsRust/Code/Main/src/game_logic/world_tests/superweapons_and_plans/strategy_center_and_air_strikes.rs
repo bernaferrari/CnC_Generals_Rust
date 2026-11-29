@@ -2739,7 +2739,7 @@ fn ambush_dies_on_bad_land_drowns() {
     }
     logic.host_ambushes.record_dies_on_bad_land_kill();
     logic.mark_object_for_destruction(rebel, None);
-    assert!(logic.host_ambushes.honesty_dies_on_bad_land_ok());
+    assert_eq!(logic.host_ambushes.dies_on_bad_land_kills, 1);
     assert!(
         logic
             .host_object(rebel)
@@ -2802,7 +2802,6 @@ fn ambush_fade_in_stealths_rebels() {
         .filter(|o| o.ambush_fade_in)
         .count();
     assert_eq!(still_fading, 0, "FadeIn should clear after FadeTime");
-    assert!(logic.host_ambushes.honesty_fade_in_ok());
 }
 
 #[test]
