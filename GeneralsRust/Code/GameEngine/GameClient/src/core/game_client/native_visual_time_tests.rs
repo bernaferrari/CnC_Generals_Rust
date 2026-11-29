@@ -15,6 +15,50 @@ fn frames(frame: u32) -> NativeParticleFrames {
         client_frame: frame,
     }
 }
+
+fn install_script_engine(world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>) {
+    let engine = gamelogic::scripting::engine::ScriptEngine::new_with_services(world).unwrap();
+    *world.scripts().engine().write().unwrap() = Some(engine);
+}
+
+fn set_script_freeze(
+    world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+    script: bool,
+) {
+    let mut slot = world.scripts().engine().write().unwrap();
+    let engine = slot.as_mut().expect("fixture script engine");
+    if script {
+        engine.do_freeze_time();
+    } else {
+        engine.do_unfreeze_time();
+    }
+}
+
+#[test]
+fn legacy_visual_time_observation_prefers_bound_world_script_freeze() {
+    crate::test_support::ensure_ambient_host();
+    let owner = gamelogic::system::engine_stores::new_world_services();
+    let foreign = gamelogic::system::engine_stores::new_world_services();
+    install_script_engine(&owner);
+    install_script_engine(&foreign);
+    let mut receiver = client(501);
+    receiver.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
+        std::sync::Arc::clone(&owner),
+    ));
+
+    set_script_freeze(&owner, true);
+    set_script_freeze(&foreign, false);
+    assert!(receiver.legacy_visual_time_observation().frozen);
+
+    set_script_freeze(&owner, false);
+    set_script_freeze(&foreign, true);
+    gamelogic::system::engine_stores::with_world_services(&foreign, || {
+        assert!(
+            !receiver.legacy_visual_time_observation().frozen,
+            "foreign active script freeze must not freeze the bound owner observation"
+        );
+    });
+}
 #[test]
 fn native_visual_time_is_instance_scoped_and_repeated_frame_is_consumed_once() {
     crate::test_support::ensure_ambient_host();

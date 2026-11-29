@@ -174,18 +174,40 @@ impl GameClient {
         Ok(())
     }
 
-    /// Explicit compatibility observation for standalone Core entrypoints only:
-    /// this client's own tactical view, script runtime and the engine pause flags.
+    /// Compatibility observation for standalone Core entrypoints. A bound
+    /// visual world supplies its own script/pause bits; only ownerless legacy
+    /// clients fall back to the active-world facades.
     fn legacy_visual_time_observation(&self) -> NativeVisualTime {
         let view = &self.tactical_view;
         let frozen = (view.is_time_frozen() && !view.is_camera_movement_finished())
-            || TheScriptEngine::is_time_frozen_debug()
-            || TheScriptEngine::is_time_frozen_script()
-            || TheGameLogic::is_game_paused();
+            || self.legacy_script_time_frozen_debug()
+            || self.legacy_script_time_frozen_script()
+            || self.legacy_game_paused();
         NativeVisualTime {
             frozen,
             visual_speed: self.script_runtime().visual_speed_multiplier as f32,
         }
+    }
+
+    fn legacy_script_time_frozen_debug(&self) -> bool {
+        if let Some(visual_world) = self.visual_world.as_ref() {
+            return visual_world.object_draw_port().is_time_frozen_debug();
+        }
+        TheScriptEngine::is_time_frozen_debug()
+    }
+
+    fn legacy_script_time_frozen_script(&self) -> bool {
+        if let Some(visual_world) = self.visual_world.as_ref() {
+            return visual_world.object_draw_port().is_time_frozen_script();
+        }
+        TheScriptEngine::is_time_frozen_script()
+    }
+
+    fn legacy_game_paused(&self) -> bool {
+        if let Some(visual_world) = self.visual_world.as_ref() {
+            return visual_world.object_draw_port().is_game_paused();
+        }
+        TheGameLogic::is_game_paused()
     }
 
     fn finish_frame_timing(&self, frame_start: Instant) {
