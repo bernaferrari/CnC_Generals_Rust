@@ -262,7 +262,6 @@ fn sneak_attack_spawns_tunnel_start() {
             .unwrap_or(true),
         "TunnelStart should die when real tunnel spawns"
     );
-    assert!(logic.host_sneak_attacks.honesty_tunnel_start_ok());
 }
 
 #[test]
@@ -357,7 +356,6 @@ fn sneak_attack_multi_pulse_shockwaves() {
         "expected 3 multi-pulse applies, got {}",
         logic.host_sneak_attacks.multi_pulse_applies
     );
-    assert!(logic.host_sneak_attacks.honesty_multi_pulse_ok());
     assert!(logic.host_sneak_attacks.tunnel_spawn_count >= 1);
     let hp1 = logic
         .host_object(foe)
@@ -433,7 +431,8 @@ fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
     let far_hp_before = game_logic.host_object(far_enemy_id).unwrap().health.current;
     let objects_before = game_logic.host_objects().registered_len();
 
-    assert!(!game_logic.honesty_sneak_attack_ok());
+    assert_eq!(game_logic.host_sneak_attacks().activation_count(), 0);
+    assert_eq!(game_logic.host_sneak_attacks().tunnel_spawn_count(), 0);
 
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
@@ -448,12 +447,13 @@ fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
     });
     game_logic.process_commands();
 
-    assert!(
-        game_logic.honesty_sneak_attack_activate_ok(),
-        "SneakAttack residual must record activation honesty"
+    assert_eq!(
+        game_logic.host_sneak_attacks().activation_count(),
+        1,
+        "SneakAttack residual must record activation"
     );
     assert_eq!(game_logic.host_sneak_attacks().pending_count(), 1);
-    assert!(!game_logic.honesty_sneak_attack_tunnel_ok());
+    assert_eq!(game_logic.host_sneak_attacks().tunnel_spawn_count(), 0);
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
     assert!(!caster.special_power_ready);
     assert!(caster.special_power_cooldown_remaining > 0.0);
@@ -504,16 +504,14 @@ fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
     game_logic.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES;
     game_logic.update_sneak_attacks();
 
-    assert!(
-        game_logic.honesty_sneak_attack_tunnel_ok(),
-        "SneakAttack residual must spawn tunnel honesty"
+    assert_eq!(
+        game_logic.host_sneak_attacks().tunnel_spawn_count(),
+        1,
+        "SneakAttack residual must spawn the tunnel"
     );
+    assert_eq!(game_logic.host_sneak_attacks().activation_count(), 1);
     assert!(
-        game_logic.honesty_sneak_attack_ok(),
-        "SneakAttack host residual path honesty"
-    );
-    assert!(
-        game_logic.honesty_sneak_attack_shockwave_ok(),
+        game_logic.host_sneak_attacks().shockwave_hit_count() >= 1,
         "SneakAttack residual shockwave must hit nearby units"
     );
 

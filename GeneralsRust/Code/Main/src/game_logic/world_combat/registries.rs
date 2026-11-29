@@ -220,26 +220,6 @@ impl GameLogic {
         &self.host_sneak_attacks
     }
 
-    /// Residual honesty: SneakAttack activated at least once.
-    pub fn honesty_sneak_attack_activate_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_activate_ok()
-    }
-
-    /// Residual honesty: SneakAttack spawned a tunnel at least once.
-    pub fn honesty_sneak_attack_tunnel_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_tunnel_spawn_ok()
-    }
-
-    /// Residual honesty: SneakAttack shockwave hit at least once.
-    pub fn honesty_sneak_attack_shockwave_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_shockwave_ok()
-    }
-
-    /// Combined host path honesty for SneakAttack residual (activate + tunnel).
-    pub fn honesty_sneak_attack_ok(&self) -> bool {
-        self.host_sneak_attacks.honesty_host_path_ok()
-    }
-
     /// Host upgrade research registry (queue + complete residual).
     pub fn host_upgrades(&self) -> &crate::game_logic::host_upgrades::HostUpgradeRegistry {
         &self.host_upgrades

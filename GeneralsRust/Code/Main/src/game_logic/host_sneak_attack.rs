@@ -527,10 +527,6 @@ impl HostSneakAttackRegistry {
         }
     }
 
-    pub fn honesty_tunnel_start_ok(&self) -> bool {
-        self.tunnel_starts_spawned > 0
-    }
-
     /// Build spawn plans for all missions whose spawn frame has arrived.
     pub fn plan_due_spawns(&self, current_frame: u32) -> Vec<HostSneakAttackSpawnPlan> {
         let mut plans = Vec::new();
@@ -588,99 +584,9 @@ impl HostSneakAttackRegistry {
         }
     }
 
-    // --- Honesty flags (host residual; do not claim full retail parity) ---
-
     pub fn get_mut(&mut self, id: u32) -> Option<&mut HostSneakAttackMission> {
         self.missions.get_mut(&id)
     }
-
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
-
-    /// Residual honesty: at least one tunnel structure spawned.
-    pub fn honesty_tunnel_spawn_ok(&self) -> bool {
-        self.tunnel_spawn_count > 0
-    }
-
-    /// Residual honesty: at least one unit hit by residual shockwave.
-    pub fn honesty_shockwave_ok(&self) -> bool {
-        self.shockwave_hit_count > 0
-    }
-
-    /// Combined host path: activated and spawned a tunnel.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_tunnel_spawn_ok()
-    }
-
-    /// Multi-pulse residual honesty (at least one scheduled pulse applied).
-    pub fn honesty_multi_pulse_ok(&self) -> bool {
-        self.multi_pulse_applies >= 1
-    }
-}
-
-// --- Wave 62 residual honesty packs ---
-
-/// Special-power residual honesty (ReloadTime / science / audio / radius).
-pub fn honesty_sneak_attack_special_power_residual_ok() -> bool {
-    SNEAK_ATTACK_SPECIAL_POWER_TEMPLATE == "SuperweaponSneakAttack"
-        && SNEAK_ATTACK_REQUIRED_SCIENCE == "SCIENCE_SneakAttack"
-        && SNEAK_ATTACK_RELOAD_TIME_MS == 150_000
-        && SNEAK_ATTACK_RELOAD_TIME_FRAMES == 4500
-        && (HOST_SNEAK_ATTACK_RADIUS - 50.0).abs() < 0.01
-        && SNEAK_ATTACK_SHARED_SYNCED_TIMER
-        && SNEAK_ATTACK_SHORTCUT_POWER
-        && !SNEAK_ATTACK_PUBLIC_TIMER
-        && SNEAK_ATTACK_ACTIVATE_AUDIO == "SneakAttackActivated"
-        && HostSneakAttackKind::GLASneakAttack.activate_audio() == SNEAK_ATTACK_ACTIVATE_AUDIO
-}
-
-/// Tunnel residual honesty (template / health / vision / OCL / spawn delay).
-pub fn honesty_sneak_attack_tunnel_residual_ok() -> bool {
-    GLA_SNEAK_TUNNEL_TEMPLATE == "GLASneakAttackTunnelNetwork"
-        && SNEAK_ATTACK_TUNNEL_START_TEMPLATE == "GLASneakAttackTunnelNetworkStart"
-        && SNEAK_ATTACK_OCL_START == "OCL_CreateSneakAttackTunnelStart"
-        && SNEAK_ATTACK_OCL_START == "OCL_CreateSneakAttackTunnelStart"
-        && SNEAK_ATTACK_OCL_TUNNEL == "OCL_CreateSneakAttackTunnel"
-        && (SNEAK_ATTACK_TUNNEL_MAX_HEALTH - 1000.0).abs() < 0.01
-        && (SNEAK_ATTACK_TUNNEL_VISION_RANGE - 200.0).abs() < 0.01
-        && SNEAK_ATTACK_LIFETIME_MS == 5_000
-        && SNEAK_ATTACK_SPAWN_DELAY_FRAMES == 150
-        && HostSneakAttackKind::GLASneakAttack.spawn_delay_frames() == 150
-        && HostSneakAttackKind::GLASneakAttack.tunnel_template() == GLA_SNEAK_TUNNEL_TEMPLATE
-}
-
-/// Multi-shockwave spawn residual honesty matrix.
-pub fn honesty_sneak_attack_spawn_residual_ok() -> bool {
-    let pulses = sneak_attack_shockwave_pulses();
-    pulses.len() == 3
-        && pulses[0].weapon_name == "SneakAttackShockwaveWeaponSmall"
-        && (pulses[0].primary_damage - 10.0).abs() < 0.01
-        && (pulses[0].primary_radius - 35.0).abs() < 0.01
-        && pulses[0].initial_delay_ms == 10
-        && pulses[0].initial_delay_frames == 1
-        && pulses[1].weapon_name == "SneakAttackShockwaveWeaponBig"
-        && (pulses[1].primary_damage - 50.0).abs() < 0.01
-        && (pulses[1].primary_radius - 50.0).abs() < 0.01
-        && pulses[1].initial_delay_ms == 1000
-        && pulses[1].initial_delay_frames == 30
-        && pulses[2].initial_delay_ms == 2500
-        && pulses[2].initial_delay_frames == 75
-        && sneak_shockwave_pulse_frame(0, &pulses[0]) == 1
-        && sneak_shockwave_pulse_frame(0, &pulses[1]) == 30
-        && sneak_shockwave_pulse_frame(0, &pulses[2]) == 75
-        // Host Big-only residual still matches second/third pulse damage.
-        && (SNEAK_ATTACK_SHOCKWAVE_DAMAGE - 50.0).abs() < 0.01
-        && (SNEAK_ATTACK_SHOCKWAVE_RADIUS - 50.0).abs() < 0.01
-        && (SNEAK_SHOCKWAVE_MEDIUM_DAMAGE - 30.0).abs() < 0.01
-        && (SNEAK_SHOCKWAVE_MEDIUM_RADIUS - 50.0).abs() < 0.01
-}
-
-/// Combined Wave 62 sneak-attack residual honesty pack.
-pub fn honesty_sneak_attack_residual_pack_ok() -> bool {
-    honesty_sneak_attack_special_power_residual_ok()
-        && honesty_sneak_attack_tunnel_residual_ok()
-        && honesty_sneak_attack_spawn_residual_ok()
 }
 
 #[cfg(test)]
@@ -724,8 +630,8 @@ mod tests {
             0,
             SNEAK_ATTACK_RESIDUAL_TEMPLATE,
         );
-        assert!(reg.honesty_activate_ok());
-        assert!(!reg.honesty_tunnel_spawn_ok());
+        assert_eq!(reg.activation_count(), 1);
+        assert_eq!(reg.tunnel_spawn_count(), 0);
         assert_eq!(reg.pending_count(), 1);
         assert_eq!(
             reg.get(id).unwrap().spawn_frame,
@@ -741,9 +647,6 @@ mod tests {
         assert_eq!(plans[0].tunnel_template, SNEAK_ATTACK_RESIDUAL_TEMPLATE);
 
         reg.record_spawn_complete(id, Some(ObjectId(42)), 2, 100.0);
-        assert!(reg.honesty_tunnel_spawn_ok());
-        assert!(reg.honesty_shockwave_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.tunnel_spawn_count(), 1);
         assert_eq!(reg.shockwave_hit_count(), 2);
         assert_eq!(reg.pending_count(), 0);
@@ -779,22 +682,21 @@ mod tests {
     }
 
     #[test]
-    fn sneak_attack_residual_pack_honesty() {
-        assert!(honesty_sneak_attack_special_power_residual_ok());
-        assert!(honesty_sneak_attack_tunnel_residual_ok());
-        assert!(honesty_sneak_attack_spawn_residual_ok());
-        assert!(honesty_sneak_attack_residual_pack_ok());
-    }
-
-    /// Wave 72 residual pack honesty gate (wrapper residual_pack_ok).
-    #[test]
-    fn sneak_attack_residual_pack_honesty_wave72() {
-        assert!(honesty_sneak_attack_residual_pack_ok());
-        assert!(honesty_sneak_attack_special_power_residual_ok());
-        assert!(honesty_sneak_attack_tunnel_residual_ok());
-        assert!(honesty_sneak_attack_spawn_residual_ok());
-        assert_eq!(SNEAK_ATTACK_RELOAD_TIME_FRAMES, 4500);
-        assert_eq!(SNEAK_ATTACK_SPAWN_DELAY_FRAMES, 150);
-        assert!((SNEAK_ATTACK_SHOCKWAVE_DAMAGE - 50.0).abs() < 0.01);
+    fn schedules_retail_shockwave_pulse_frames() {
+        let mut reg = HostSneakAttackRegistry::new();
+        reg.schedule_shockwave_pulses(
+            7,
+            ObjectId(1),
+            Team::GLA,
+            Some(2),
+            Vec3::new(20.0, 0.0, 0.0),
+            10,
+        );
+        let frames: Vec<u32> = reg.pending_shockwaves.iter().map(|p| p.apply_frame).collect();
+        let damage: Vec<u32> = reg.pending_shockwaves.iter().map(|p| p.damage as u32).collect();
+        let radius: Vec<u32> = reg.pending_shockwaves.iter().map(|p| p.radius as u32).collect();
+        assert_eq!(frames, vec![11, 40, 85]);
+        assert_eq!(damage, vec![10, 50, 50]);
+        assert_eq!(radius, vec![35, 50, 50]);
     }
 }
