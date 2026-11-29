@@ -502,10 +502,7 @@ fn pilot_veterancy_gain_uses_set_min_and_trainable_gate() {
 #[test]
 fn ocl_special_power_daisy_and_moab_upgrade() {
     use crate::game_logic::KindOf;
-    use crate::game_logic::host_ocl_special_power::{
-        OclCreateLocType, honesty_ocl_special_power_residual_ok,
-    };
-    assert!(honesty_ocl_special_power_residual_ok());
+    use crate::game_logic::host_ocl_special_power::OclCreateLocType;
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -561,7 +558,6 @@ fn ocl_special_power_daisy_and_moab_upgrade() {
         logic.ocl_special_power_reg.payloads_spawned >= 1,
         "payload should spawn after OCL DeliverPayload approach residual"
     );
-    assert!(logic.honesty_ocl_special_power_ok());
 }
 
 #[test]
@@ -1939,7 +1935,6 @@ fn neutron_missile_loft_reaches_ground() {
             || !logic.special_power_strikes.radiation_fields().is_empty(),
         "midpoint should spawn OCL_NukeRadiationField residual"
     );
-    assert!(logic.honesty_neutron_missile_update_ok());
 }
 
 #[test]

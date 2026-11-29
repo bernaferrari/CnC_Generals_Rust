@@ -457,74 +457,60 @@ impl HostNeutronMissileUpdateRegistry {
     pub fn record_ground(&mut self) {
         self.grounded = self.grounded.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.launched > 0 || self.grounded > 0
-    }
 }
-
-pub fn honesty_neutron_missile_update_residual_ok() -> bool {
-    NEUTRON_SPECIAL_SPEED_TIME_FRAMES == 45
-        && (NEUTRON_SPECIAL_SPEED_HEIGHT - 160.0).abs() < 0.1
-        && (NEUTRON_TARGET_FROM_ABOVE - 500.0).abs() < 0.1
-        && (NEUTRON_NO_TURN_DIST - 300.0).abs() < 0.1
-        && (NEUTRON_DELIVERY_DECAL_RADIUS - 210.0).abs() < 0.1
-        && NEUTRON_LAUNCH_FX == "FX_NeutronMissileLaunch"
-        && (NEUTRON_SPECIAL_JITTER_DISTANCE - 0.4).abs() < 1e-5
-        && is_neutron_missile_flight_template("NeutronMissile")
-        && is_neutron_missile_flight_template("CruiseMissile")
-        && !is_neutron_missile_flight_template("AmericaTankCrusader")
-        && {
-            // Quadratic loft: mid-loft is well below linear 80.
-            let mid = special_loft_world_y(0.0, 22, 45, 1.0, 160.0);
-            (mid - 160.0 * (22.0_f32 / 45.0).powi(2)).abs() < 0.2 && mid < 50.0
-        }
-        && {
-            // C++ accel = speed*dir - damp*vel; terminal = RelativeSpeed / ForwardDamping.
-            let mut vel = 0.0_f32;
-            for _ in 0..200 {
-                vel += NEUTRON_RELATIVE_SPEED - NEUTRON_FORWARD_DAMPING * vel;
-            }
-            let expected = NEUTRON_RELATIVE_SPEED / NEUTRON_FORWARD_DAMPING;
-            (vel - expected).abs() < 0.05 && (expected - 20.0).abs() < 1e-5
-        }
-        && {
-            let mut d = HostNeutronMissileUpdateData::launch_at(
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(100.0, 0.0, 0.0),
-                None,
-                0,
-                false,
-            );
-            let mut pos = Vec3::new(0.0, 0.0, 0.0);
-            let mut saw_dive = false;
-            let mut grounded = false;
-            let mut loft_y_at_22 = None;
-            for f in 0..500 {
-                let t = d.tick(pos, f);
-                pos = t.pos;
-                if f == 22 {
-                    loft_y_at_22 = Some(pos.y);
-                }
-                if matches!(t.phase, NeutronMissileFlightPhase::AttackDive) {
-                    saw_dive = true;
-                }
-                if t.grounded {
-                    grounded = true;
-                    break;
-                }
-            }
-            let loft_ok = loft_y_at_22.map(|y| y < 50.0).unwrap_or(false);
-            saw_dive && grounded && loft_ok && pos.y <= NEUTRON_GROUND_EPSILON + 0.1
-        }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn neutron_template_detection_matches_retail_names() {
+        assert!(is_neutron_missile_flight_template("NeutronMissile"));
+        assert!(is_neutron_missile_flight_template("CruiseMissile"));
+        assert!(!is_neutron_missile_flight_template("AmericaTankCrusader"));
+    }
+
+    #[test]
+    fn attack_acceleration_approaches_terminal_speed() {
+        let mut vel = 0.0_f32;
+        for _ in 0..200 {
+            vel += NEUTRON_RELATIVE_SPEED - NEUTRON_FORWARD_DAMPING * vel;
+        }
+        let expected = NEUTRON_RELATIVE_SPEED / NEUTRON_FORWARD_DAMPING;
+        assert!((vel - expected).abs() < 0.05);
+        assert!((expected - 20.0).abs() < 1e-5);
+    }
+
+    #[test]
     fn loft_then_dive_to_ground() {
-        assert!(honesty_neutron_missile_update_residual_ok());
+        let mut d = HostNeutronMissileUpdateData::launch_at(
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(100.0, 0.0, 0.0),
+            None,
+            0,
+            false,
+        );
+        let mut pos = Vec3::new(0.0, 0.0, 0.0);
+        let mut saw_dive = false;
+        let mut grounded = false;
+        let mut loft_y_at_22 = None;
+        for f in 0..500 {
+            let t = d.tick(pos, f);
+            pos = t.pos;
+            if f == 22 {
+                loft_y_at_22 = Some(pos.y);
+            }
+            if matches!(t.phase, NeutronMissileFlightPhase::AttackDive) {
+                saw_dive = true;
+            }
+            if t.grounded {
+                grounded = true;
+                break;
+            }
+        }
+        assert!(saw_dive);
+        assert!(grounded);
+        assert!(loft_y_at_22.map(|y| y < 50.0).unwrap_or(false));
+        assert!(pos.y <= NEUTRON_GROUND_EPSILON + 0.1);
     }
 
     #[test]

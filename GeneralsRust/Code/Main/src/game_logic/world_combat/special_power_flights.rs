@@ -15,15 +15,6 @@ mod initial_transport_payload_owner_tests;
 mod initial_transport_disabled_mask_tests;
 
 impl GameLogic {
-    pub fn honesty_neutron_missile_update_ok(&self) -> bool {
-        crate::game_logic::host_neutron_missile_update::honesty_neutron_missile_update_residual_ok()
-    }
-
-    pub fn honesty_ocl_special_power_ok(&self) -> bool {
-        self.ocl_special_power_reg.honesty_host_path_ok()
-            && crate::game_logic::host_ocl_special_power::honesty_ocl_special_power_residual_ok()
-    }
-
     pub fn tensile_formation_registry(
         &self,
     ) -> &crate::game_logic::host_tensile_formation::HostTensileFormationRegistry {
