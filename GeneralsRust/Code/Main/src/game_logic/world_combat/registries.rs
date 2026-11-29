@@ -416,10 +416,6 @@ impl GameLogic {
         self.battle_bus.record_unload();
     }
 
-    pub fn honesty_toxin_fire_ocl_ok(&self) -> bool {
-        self.toxin_tractor.fire_ocl_spawns > 0
-    }
-
     pub fn set_player_did_preorder(&mut self, team: Team, did: bool) {
         for p in self.players.values_mut() {
             if p.team == team {
