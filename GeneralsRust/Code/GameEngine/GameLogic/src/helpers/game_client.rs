@@ -303,11 +303,12 @@ pub fn legacy_tracer_ray_owner_in(
         .clone()
 }
 
-/// Narrow object-draw input exposed to GameClient for one admitted logic world.
+/// Narrow object/time input exposed to GameClient for one admitted logic world.
 ///
-/// This deliberately hides `ObjectRegistry` and `Object`: callers receive only
-/// the pause bit and the drawable handles needed by the W3D display update.
-/// Enumeration preserves the legacy schedule contract exactly: the registry's
+/// This deliberately hides `ObjectRegistry`, `Object`, and the script-engine
+/// slot: callers receive only the pause/freeze bits and drawable handles needed
+/// by the W3D display update. Enumeration preserves the legacy schedule
+/// contract exactly: the registry's
 /// object-ID-sorted object order is retained, objects whose read lock or
 /// drawable link is unavailable are omitted, and region filtering/drawable
 /// write locking remain the caller's responsibility.
@@ -327,6 +328,30 @@ impl ClientObjectDrawPort {
             .session_flags()
             .game_paused
             .load(Ordering::Relaxed)
+    }
+
+    /// C++ `TheScriptEngine->isTimeFrozenDebug()` for this exact world only.
+    /// An empty slot reads false, matching `TheScriptEngine == NULL`.
+    pub fn is_time_frozen_debug(&self) -> bool {
+        self.stores
+            .scripts()
+            .engine()
+            .read()
+            .ok()
+            .and_then(|engine| engine.as_ref().map(|engine| engine.is_time_frozen_debug()))
+            .unwrap_or(false)
+    }
+
+    /// C++ `TheScriptEngine->isTimeFrozenScript()` for this exact world only.
+    /// An empty slot reads false, matching `TheScriptEngine == NULL`.
+    pub fn is_time_frozen_script(&self) -> bool {
+        self.stores
+            .scripts()
+            .engine()
+            .read()
+            .ok()
+            .and_then(|engine| engine.as_ref().map(|engine| engine.is_time_frozen_script()))
+            .unwrap_or(false)
     }
 
     /// Same empty/nonempty answer as the legacy `OBJECT_REGISTRY.is_empty()` gate.

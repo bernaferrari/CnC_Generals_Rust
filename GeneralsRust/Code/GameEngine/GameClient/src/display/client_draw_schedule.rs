@@ -9,7 +9,7 @@ pub use schedule_state::ClientDrawScheduleState;
 #[cfg(test)]
 use std::sync::Mutex;
 
-use gamelogic::helpers::{ClientObjectDrawPort, ClientVisualHandle, TheScriptEngine};
+use gamelogic::helpers::{ClientObjectDrawPort, ClientVisualHandle};
 
 use crate::effects::particle_manager::get_particle_system_manager_mut;
 
@@ -138,8 +138,8 @@ pub fn run_dual_world_cpu_phases(
     }
     let camera_frozen = view.is_time_frozen() && !view.is_camera_movement_finished();
     let extra_freeze = camera_frozen
-        || TheScriptEngine::is_time_frozen_debug()
-        || TheScriptEngine::is_time_frozen_script()
+        || object_draws.is_time_frozen_debug()
+        || object_draws.is_time_frozen_script()
         || object_draws.is_game_paused();
     let freeze = compute_w3d_display_freeze(schedule, extra_freeze, client_frame);
     let frame_time = advance_visual_sync(schedule, freeze);
@@ -156,8 +156,8 @@ pub fn run_dual_world_cpu_phases(
                     time_frozen: view.is_time_frozen(),
                     movement_finished: view.is_camera_movement_finished(),
                 }),
-                TheScriptEngine::is_time_frozen_debug(),
-                TheScriptEngine::is_time_frozen_script(),
+                object_draws.is_time_frozen_debug(),
+                object_draws.is_time_frozen_script(),
                 game_engine::common::ini::get_global_data()
                     .map(|data| data.read().show_client_physics)
                     .unwrap_or(true),
@@ -397,11 +397,33 @@ mod tests {
         });
     }
 
+    fn install_script_engine(world: &Arc<gamelogic::system::engine_stores::WorldServices>) {
+        let engine = gamelogic::scripting::engine::ScriptEngine::new_with_services(world).unwrap();
+        *world.scripts().engine().write().unwrap() = Some(engine);
+    }
+
+    fn set_script_freeze(
+        world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+        debug: bool,
+        script: bool,
+    ) {
+        let mut slot = world.scripts().engine().write().unwrap();
+        let engine = slot.as_mut().expect("fixture script engine");
+        engine.set_time_frozen_debug(debug);
+        if script {
+            engine.do_freeze_time();
+        } else {
+            engine.do_unfreeze_time();
+        }
+    }
+
     #[test]
-    fn bound_world_supplies_object_order_and_pause_for_draw_schedule() {
+    fn bound_world_supplies_object_order_pause_and_script_freeze_for_draw_schedule() {
         crate::test_support::ensure_ambient_host();
         let owner = gamelogic::system::engine_stores::new_world_services();
         let foreign = gamelogic::system::engine_stores::new_world_services();
+        install_script_engine(&owner);
+        install_script_engine(&foreign);
         let mut client = crate::core::game_client::GameClient::new().unwrap();
         client.set_frame(41);
         client.tactical_view.init();
@@ -433,8 +455,6 @@ mod tests {
         );
         assert!(!client.tactical_view.is_time_frozen());
         gamelogic::system::engine_stores::with_world_services(&foreign, || {
-            assert!(!TheScriptEngine::is_time_frozen_debug());
-            assert!(!TheScriptEngine::is_time_frozen_script());
             client.run_dual_world_cpu_phases();
         });
         assert_eq!(take_draw_id_log(), vec![952_011, 952_012]);
@@ -473,6 +493,54 @@ mod tests {
             take_draw_id_log(),
             vec![952_011, 952_012],
             "foreign pause state must not freeze the receiving client's bound world"
+        );
+
+        set_script_freeze(&owner, false, true);
+        set_script_freeze(&foreign, false, false);
+        client.set_frame(44);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.run_dual_world_cpu_phases();
+        });
+        assert_eq!(
+            take_draw_id_log(),
+            Vec::<u32>::new(),
+            "script freeze in the bound world must freeze the client drawable update"
+        );
+
+        set_script_freeze(&owner, false, false);
+        set_script_freeze(&foreign, false, true);
+        client.set_frame(45);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.run_dual_world_cpu_phases();
+        });
+        assert_eq!(
+            take_draw_id_log(),
+            vec![952_011, 952_012],
+            "foreign script freeze must not freeze the receiving client's bound world"
+        );
+
+        set_script_freeze(&owner, true, false);
+        set_script_freeze(&foreign, false, false);
+        client.set_frame(46);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.run_dual_world_cpu_phases();
+        });
+        assert_eq!(
+            take_draw_id_log(),
+            Vec::<u32>::new(),
+            "debug freeze in the bound world must freeze the client drawable update"
+        );
+
+        set_script_freeze(&owner, false, false);
+        set_script_freeze(&foreign, true, false);
+        client.set_frame(47);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            client.run_dual_world_cpu_phases();
+        });
+        assert_eq!(
+            take_draw_id_log(),
+            vec![952_011, 952_012],
+            "foreign debug freeze must not freeze the receiving client's bound world"
         );
     }
 
