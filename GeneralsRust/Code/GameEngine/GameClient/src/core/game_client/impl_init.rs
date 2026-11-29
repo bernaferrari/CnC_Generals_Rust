@@ -425,6 +425,9 @@ impl GameClient {
                 as std::sync::Arc<dyn std::any::Any + Send + Sync>,
         );
         crate::fx_list::register_fx_list_manager_bridge_for_world(visual_world.world_services());
+        crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
+            visual_world.world_services(),
+        );
         self.visual_world = Some(visual_world);
     }
 

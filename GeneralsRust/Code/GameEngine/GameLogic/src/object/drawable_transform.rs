@@ -295,15 +295,18 @@ impl Drawable {
         object: &Arc<RwLock<crate::object::Object>>,
         binding: &DrawModuleBindingContext,
     ) {
-        let (modules, facts) = {
+        let (modules, facts, visual_owner) = {
             let mut draw = drawable.write().expect("bound Drawable poisoned");
             draw.install_object_association(binding.owner_id, object);
             (
                 draw.get_draw_modules_with_interface(ModuleInterfaceType::DRAW),
                 draw.model_draw_context(),
+                draw.visual_owner.clone(),
             )
         };
-        Self::dispatch_bound_draw_modules(modules, binding, &facts);
+        let mut bound = binding.clone();
+        bound.visual_owner = visual_owner;
+        Self::dispatch_bound_draw_modules(modules, &bound, &facts);
     }
 
     fn dispatch_bound_draw_modules(

@@ -295,6 +295,16 @@ impl Drawable {
         self.visual_owner = Some(owner);
     }
 
+    /// Visual hooks in this Drawable's bound world. Legacy Drawables constructed
+    /// without a visual owner retain their active-service compatibility fallback.
+    pub(crate) fn visual_hook_port(&self) -> Option<crate::helpers::ClientVisualHookPort> {
+        if let Some(owner) = self.visual_owner.as_ref() {
+            return owner.visual_hook_port();
+        }
+        crate::system::engine_stores::try_active_services()
+            .map(|services| crate::helpers::ClientVisualHandle::new(services).visual_hook_port())
+    }
+
     /// Iterate every registered DRAW module, matching C++ `getDrawModules()` walks.
     pub fn for_each_draw_module_mut<F>(&self, mut func: F)
     where

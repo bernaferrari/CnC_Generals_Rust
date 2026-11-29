@@ -202,14 +202,19 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
         if !is_model {
             return;
         }
-        // Existing temporary global visual bridge, captured once for this operation.
-        // This does not establish per-game-instance client ownership.
-        let Some(client) = crate::object::draw::terrain_decal_client() else {
+        // Capture the visual hooks once for this operation. A bound Drawable uses
+        // its owning visual world even when a foreign logic world is active; only
+        // legacy ownerless harness Drawables retain the active-service fallback.
+        let Some(visual_hooks) = self
+            .read()
+            .ok()
+            .and_then(|drawable| drawable.visual_hook_port())
+        else {
             return;
         };
         // CPP releases the old decal BEFORE reading template/pose and allocating.
         // A client may inspect or change the actual Drawable/module synchronously.
-        client.release(owner.get_id());
+        visual_hooks.release_terrain_decal(owner.get_id());
         if decal_type == TerrainDecalType::None {
             return;
         }
@@ -249,7 +254,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
         });
         // Neither the Drawable nor its first module is borrowed by the client callback.
         if let Some(desc) = command {
-            client.set_decal(&desc);
+            visual_hooks.set_terrain_decal(&desc);
         }
     }
 

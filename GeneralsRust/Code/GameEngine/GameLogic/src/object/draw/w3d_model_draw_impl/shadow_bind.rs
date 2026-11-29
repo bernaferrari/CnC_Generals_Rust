@@ -8,10 +8,10 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(client) = terrain_decal_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
-        client.set_shadow_enabled(
+        visual_hooks.set_terrain_shadow_enabled(
             owner_id,
             shadow_should_render(self.hidden, self.shadow_enabled),
         );
@@ -34,11 +34,11 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(client) = terrain_decal_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
-        client.set_shadow_enabled(owner_id, !self.hidden);
-        client.set_blob_render(owner_id, !self.hidden && self.shadow_enabled);
+        visual_hooks.set_terrain_shadow_enabled(owner_id, !self.hidden);
+        visual_hooks.set_terrain_blob_render(owner_id, !self.hidden && self.shadow_enabled);
     }
 
     fn apply_shadows_enabled(&mut self, enable: bool) {
@@ -47,10 +47,10 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(client) = terrain_decal_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
-        client.set_blob_render(owner_id, enable && !self.hidden);
+        visual_hooks.set_terrain_blob_render(owner_id, enable && !self.hidden);
     }
 
     fn allocate_template_shadow(&mut self) {
@@ -69,7 +69,7 @@ impl W3DModelDraw {
             return;
         }
 
-        let Some(client) = terrain_decal_client() else {
+        let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
         let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
@@ -94,7 +94,7 @@ impl W3DModelDraw {
                 texture_name = state.model_name.as_str().to_string();
             }
         }
-        client.add_unit_shadow(&TerrainDecalDesc {
+        visual_hooks.add_unit_shadow(&TerrainDecalDesc {
             object_id: owner_id,
             texture_name,
             size_x: tmpl.as_ref().get_shadow_size_x(),
@@ -115,8 +115,8 @@ impl W3DModelDraw {
 
     fn release_template_shadow(&mut self) {
         if let Some(owner_id) = self.owner_id {
-            if let Some(client) = terrain_decal_client() {
-                client.release_unit_shadow(owner_id);
+            if let Some(visual_hooks) = self.visual_hook_port() {
+                visual_hooks.release_unit_shadow(owner_id);
             }
         }
         self.shadow_allocated = false;

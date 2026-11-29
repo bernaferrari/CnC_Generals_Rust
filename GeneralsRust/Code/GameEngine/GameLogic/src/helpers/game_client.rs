@@ -505,6 +505,196 @@ impl ClientPlayerStatusPort {
     }
 }
 
+/// Narrow client visual hook access pinned to one admitted logic world.
+///
+/// Every method invokes the receiving world's installed hook with plain value
+/// inputs and returns plain value results. The port never lends a `Drawable`,
+/// `Object`, roster, or the backing `WorldServices` across the client boundary;
+/// ownerless callers are responsible for choosing their documented active
+/// compatibility world before constructing this port.
+#[derive(Clone)]
+pub struct ClientVisualHookPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientVisualHookPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    fn terrain_decal_client(
+        &self,
+    ) -> Option<Arc<dyn generals_presentation::draw::TerrainDecalClient>> {
+        self.stores
+            .terrain_decal_client()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn terrain_track_client(
+        &self,
+    ) -> Option<Arc<dyn generals_presentation::draw::TerrainTrackClient>> {
+        self.stores
+            .terrain_track_client()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn set_terrain_decal(&self, desc: &generals_presentation::draw::TerrainDecalDesc) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_decal(desc);
+        }
+    }
+
+    pub fn release_terrain_decal(&self, object_id: ObjectID) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.release(object_id);
+        }
+    }
+
+    pub fn release_unit_shadow(&self, object_id: ObjectID) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.release_unit_shadow(object_id);
+        }
+    }
+
+    pub fn add_unit_shadow(&self, desc: &generals_presentation::draw::TerrainDecalDesc) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.add_unit_shadow(desc);
+        }
+    }
+
+    pub fn set_terrain_decal_size(&self, object_id: ObjectID, x: Real, y: Real) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_size(object_id, x, y);
+        }
+    }
+
+    pub fn set_terrain_decal_opacity(&self, object_id: ObjectID, opacity: Real) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_opacity(object_id, opacity);
+        }
+    }
+
+    pub fn set_terrain_decal_pose(&self, object_id: ObjectID, position: Coord3D, angle: Real) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_pose(object_id, position, angle);
+        }
+    }
+
+    pub fn set_terrain_decal_shrouded(&self, object_id: ObjectID, shrouded: bool) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_shrouded(object_id, shrouded);
+        }
+    }
+
+    pub fn set_terrain_shadow_enabled(&self, object_id: ObjectID, enabled: bool) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_shadow_enabled(object_id, enabled);
+        }
+    }
+
+    pub fn set_terrain_blob_render(&self, object_id: ObjectID, enabled: bool) {
+        if let Some(client) = self.terrain_decal_client() {
+            client.set_blob_render(object_id, enabled);
+        }
+    }
+
+    pub fn bind_terrain_track(&self, object_id: ObjectID, width: Real, texture: &str) -> Option<u32> {
+        self.terrain_track_client()
+            .and_then(|client| client.bind_track(object_id, width, texture))
+    }
+
+    pub fn unbind_terrain_track(&self, handle: u32) {
+        if let Some(client) = self.terrain_track_client() {
+            client.unbind_track(handle);
+        }
+    }
+
+    pub fn add_terrain_track_edge(&self, handle: u32, x: Real, y: Real, sync_time: u32) {
+        if let Some(client) = self.terrain_track_client() {
+            client.add_edge(handle, x, y, sync_time);
+        }
+    }
+
+    pub fn add_terrain_track_cap(&self, handle: u32, x: Real, y: Real, sync_time: u32) {
+        if let Some(client) = self.terrain_track_client() {
+            client.add_cap(handle, x, y, sync_time);
+        }
+    }
+
+    pub fn set_terrain_track_airborne(&self, handle: u32) {
+        if let Some(client) = self.terrain_track_client() {
+            client.set_airborne(handle);
+        }
+    }
+
+    pub fn texture_aspect_ratio(&self, texture_name: &str) -> Option<Real> {
+        (*self
+            .stores
+            .client_visuals()
+            .texture_aspect_hook
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()))
+        .and_then(|hook| hook(texture_name))
+    }
+
+    pub fn preload_draw_asset(&self, name: &str) {
+        if name.is_empty() {
+            return;
+        }
+        if let Some(hook) = *self
+            .stores
+            .client_visuals()
+            .preload_asset_hook
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        {
+            hook(name);
+        }
+    }
+
+    pub fn set_receives_dynamic_lights(&self, object_id: ObjectID, receives: bool) {
+        if let Some(hook) = *self
+            .stores
+            .client_visuals()
+            .receives_dynamic_lights_hook
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        {
+            hook(object_id, receives);
+        }
+    }
+
+    pub fn lookup_pristine_bone(
+        &self,
+        model: &str,
+        scale: Real,
+        frame: i32,
+        bone_name: &str,
+    ) -> Option<(i32, Matrix3D)> {
+        let guard = self.stores.pristine_bone_lookup_hook().read().ok()?;
+        guard.as_ref()?(model, scale, frame, bone_name)
+    }
+
+    pub fn lookup_sub_object_names(&self, model: &str) -> Vec<String> {
+        let Ok(guard) = self.stores.sub_object_name_hook().read() else {
+            return Vec::new();
+        };
+        let Some(hook) = guard.as_ref() else {
+            return Vec::new();
+        };
+        hook(model)
+    }
+
+    pub fn lookup_model_obj_bounds(&self, model: &str) -> Option<([f32; 3], [f32; 3])> {
+        let guard = self.stores.model_obj_bounds_hook().read().ok()?;
+        guard.as_ref()?(model)
+    }
+}
+
 /// A captured world for presentation reads and save/load handoff. Constructing
 /// this handle never publishes a world; the caller chooses its owner explicitly.
 #[derive(Clone)]
@@ -528,6 +718,13 @@ impl std::fmt::Debug for DrawableVisualOwner {
 impl DrawableVisualOwner {
     pub(crate) fn world_services(&self) -> Option<Arc<crate::system::engine_stores::WorldServices>> {
         self.stores.upgrade()
+    }
+
+    /// Visual hooks in exactly this Drawable's bound world. An expired weak
+    /// owner yields no hooks; it never falls back to whichever world is active.
+    pub(crate) fn visual_hook_port(&self) -> Option<ClientVisualHookPort> {
+        self.world_services()
+            .map(|stores| ClientVisualHandle::new(stores).visual_hook_port())
     }
 
     pub(crate) fn note_weapon_recoil(&self, object_id: ObjectID, amount: f32, aim_angle: f32) {
@@ -560,6 +757,11 @@ impl ClientVisualHandle {
     /// Narrow pause/object-enumeration input pinned to the captured world.
     pub fn object_draw_port(&self) -> ClientObjectDrawPort {
         ClientObjectDrawPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow visual-hook invocation input pinned to the captured world.
+    pub fn visual_hook_port(&self) -> ClientVisualHookPort {
+        ClientVisualHookPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow object-form FX resolution input pinned to the captured world.

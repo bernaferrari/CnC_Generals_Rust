@@ -9,12 +9,12 @@ use crate::terrain::terrain_visual::get_terrain_visual;
 use generals_game_domain::primitives::{ObjectID, Real};
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::helpers::TheGameLogic;
 use generals_presentation::draw::{TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient};
 use gamelogic::object::draw::{
-    register_model_bounds_hook, register_preload_asset_hook,
-    register_pristine_bone_lookup_hook, register_sub_object_name_hook,
-    register_terrain_decal_client, register_terrain_track_client, register_texture_aspect_hook,
+    register_model_bounds_hook_in, register_preload_asset_hook_in,
+    register_pristine_bone_lookup_hook_in, register_sub_object_name_hook_in,
+    register_terrain_decal_client_in, register_terrain_track_client_in,
+    register_texture_aspect_hook_in, terrain_visual_clients_registered_in,
 };
 use glam::{Mat4, Vec3};
 use parking_lot::Mutex;
@@ -499,25 +499,37 @@ fn preload_asset(name: &str) {
     log::debug!("W3DModelDraw preload_assets: {name}");
 }
 
-/// Install the live GameClient adapters into the active world's services.
+/// Install the live GameClient adapters into one explicit world's services.
 /// Safe to call more than once: a world that already carries the adapters
 /// keeps them (each world, and each engine in the process, gets its own).
-pub fn ensure_logic_draw_hooks() {
-    if gamelogic::system::engine_stores::try_active_services().is_none()
-        || gamelogic::object::draw::client_visual::terrain_track_client().is_some()
-    {
+/// The guard probes only this world, never whichever logic world is active.
+pub fn ensure_logic_draw_hooks_in(
+    services: &gamelogic::system::engine_stores::WorldServices,
+) {
+    if terrain_visual_clients_registered_in(services) {
         return;
     }
-    register_terrain_decal_client(Arc::new(ProjectedDecalClient::default()));
-    register_terrain_track_client(Arc::new(TrackClient {
-        by_object: Mutex::new(HashMap::new()),
-    }));
-    register_texture_aspect_hook(texture_aspect);
-    register_preload_asset_hook(preload_asset);
-    register_pristine_bone_lookup_hook(Some(Arc::new(lookup_pristine_bone)));
-    register_sub_object_name_hook(Some(Arc::new(lookup_sub_object_names)));
-    register_model_bounds_hook(Some(Arc::new(lookup_model_obj_bounds)));
-    let _ = TheGameLogic::get_frame();
+    register_terrain_decal_client_in(services, Arc::new(ProjectedDecalClient::default()));
+    register_terrain_track_client_in(
+        services,
+        Arc::new(TrackClient {
+            by_object: Mutex::new(HashMap::new()),
+        }),
+    );
+    register_texture_aspect_hook_in(services, texture_aspect);
+    register_preload_asset_hook_in(services, preload_asset);
+    register_pristine_bone_lookup_hook_in(services, Some(Arc::new(lookup_pristine_bone)));
+    register_sub_object_name_hook_in(services, Some(Arc::new(lookup_sub_object_names)));
+    register_model_bounds_hook_in(services, Some(Arc::new(lookup_model_obj_bounds)));
+}
+
+/// Legacy incidental installer used by ownerless compatibility construction.
+/// Production binds the visual world explicitly through `GameClient`.
+pub fn ensure_logic_draw_hooks() {
+    let Some(services) = gamelogic::system::engine_stores::try_active_services() else {
+        return;
+    };
+    ensure_logic_draw_hooks_in(&services);
 }
 
 #[cfg(test)]
@@ -545,6 +557,25 @@ mod tests {
         let items = manager.collect_render_items();
         assert_eq!(items.len(), 1);
         items.into_iter().next().unwrap()
+    }
+
+
+    #[test]
+    fn owner_aware_logic_draw_hook_installer_targets_explicit_world_while_foreign_active() {
+        crate::test_support::ensure_ambient_host();
+        let foreign_engine = gamelogic::system::engine_stores::new_for_world();
+        gamelogic::system::engine_stores::install_active(std::sync::Arc::clone(&foreign_engine));
+        let owner_world = std::sync::Arc::new(
+            gamelogic::system::engine_stores::WorldServices::new_for_world(),
+        );
+
+        assert!(!terrain_visual_clients_registered_in(&owner_world));
+        assert!(!terrain_visual_clients_registered_in(foreign_engine.services()));
+
+        ensure_logic_draw_hooks_in(&owner_world);
+
+        assert!(terrain_visual_clients_registered_in(&owner_world));
+        assert!(!terrain_visual_clients_registered_in(foreign_engine.services()));
     }
 
     #[test]

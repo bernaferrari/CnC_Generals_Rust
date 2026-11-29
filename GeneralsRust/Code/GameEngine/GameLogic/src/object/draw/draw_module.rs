@@ -61,10 +61,15 @@ pub struct ModelDrawContext {
 }
 
 /// Exact owner facts needed by W3D binding; no Object ID rediscovery.
-#[derive(Debug, Clone, Copy)]
+/// The visual-owner link is the Drawable's already admitted world, narrowed
+/// to presentation hooks. It is weak for the same reason as the Drawable link:
+/// the world may own presentation drawables and must never be retained by a
+/// module. Legacy ownerless construction leaves it empty.
+#[derive(Debug, Clone)]
 pub struct DrawModuleBindingContext {
     pub(crate) owner_id: ObjectID,
     pub(crate) indicator_color: Color,
+    pub(crate) visual_owner: Option<crate::helpers::DrawableVisualOwner>,
 }
 
 impl DrawModuleBindingContext {
@@ -79,6 +84,7 @@ impl DrawModuleBindingContext {
             } else {
                 owner.get_indicator_color()
             },
+            visual_owner: None,
         }
     }
 }

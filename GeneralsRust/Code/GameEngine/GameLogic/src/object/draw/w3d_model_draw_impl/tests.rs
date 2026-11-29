@@ -885,6 +885,132 @@ mod tests {
 
     #[path = "cache_transfer_contract_tests.rs"]
     mod cache_transfer_contract_tests;
+
+    struct CaptureVisualHooks {
+        events: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl CaptureVisualHooks {
+        fn new() -> Self {
+            Self {
+                events: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            }
+        }
+
+        fn events(&self) -> Vec<String> {
+            self.events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+        }
+
+        fn record(&self, event: String) {
+            self.events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(event);
+        }
+    }
+
+    impl generals_presentation::draw::TerrainDecalClient for CaptureVisualHooks {
+        fn set_decal(&self, desc: &TerrainDecalDesc) {
+            self.record(format!("decal:{}", desc.object_id));
+        }
+        fn set_size(&self, object_id: ObjectID, x: Real, y: Real) {
+            self.record(format!("size:{object_id}:{x}:{y}"));
+        }
+        fn set_opacity(&self, object_id: ObjectID, opacity: Real) {
+            self.record(format!("opacity:{object_id}:{opacity}"));
+        }
+        fn set_pose(&self, object_id: ObjectID, _position: Coord3D, angle: Real) {
+            self.record(format!("pose:{object_id}:{angle}"));
+        }
+        fn set_shrouded(&self, object_id: ObjectID, shrouded: bool) {
+            self.record(format!("shrouded:{object_id}:{shrouded}"));
+        }
+        fn set_shadow_enabled(&self, object_id: ObjectID, enabled: bool) {
+            self.record(format!("shadow:{object_id}:{enabled}"));
+        }
+        fn release(&self, object_id: ObjectID) {
+            self.record(format!("release:{object_id}"));
+        }
+    }
+
+    impl generals_presentation::draw::TerrainTrackClient for CaptureVisualHooks {
+        fn bind_track(&self, object_id: ObjectID, _width: Real, _texture: &str) -> Option<u32> {
+            self.record(format!("bind:{object_id}"));
+            Some(42)
+        }
+        fn unbind_track(&self, handle: u32) {
+            self.record(format!("unbind:{handle}"));
+        }
+        fn add_edge(&self, handle: u32, _x: Real, _y: Real, _sync_time: u32) {
+            self.record(format!("edge:{handle}"));
+        }
+        fn add_cap(&self, handle: u32, _x: Real, _y: Real, _sync_time: u32) {
+            self.record(format!("cap:{handle}"));
+        }
+        fn set_airborne(&self, handle: u32) {
+            self.record(format!("airborne:{handle}"));
+        }
+    }
+
+    #[test]
+    fn owner_aware_model_draw_uses_bound_world_visual_hooks_while_foreign_active() {
+        let _serial = crate::test_sync::lock();
+        let foreign_engine = crate::system::engine_stores::new_for_world();
+        let foreign_hooks = std::sync::Arc::new(CaptureVisualHooks::new());
+        crate::object::draw::client_visual::register_terrain_decal_client_in(
+            foreign_engine.services(),
+            foreign_hooks.clone(),
+        );
+        crate::object::draw::client_visual::register_terrain_track_client_in(
+            foreign_engine.services(),
+            foreign_hooks.clone(),
+        );
+        crate::system::engine_stores::install_active(foreign_engine);
+
+        let owner_world = crate::system::engine_stores::new_world_services();
+        let owner_hooks = std::sync::Arc::new(CaptureVisualHooks::new());
+        crate::object::draw::client_visual::register_terrain_decal_client_in(
+            &owner_world,
+            owner_hooks.clone(),
+        );
+        crate::object::draw::client_visual::register_terrain_track_client_in(
+            &owner_world,
+            owner_hooks.clone(),
+        );
+
+        let mut draw = W3DModelDraw::new(W3DModelDrawModuleData::new());
+        let visual_owner =
+            crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade();
+        let binding = DrawModuleBindingContext {
+            owner_id: 4242,
+            indicator_color: Color::white(),
+            visual_owner: Some(visual_owner),
+        };
+        let facts = ModelDrawContext {
+            instance_scale: 1.0,
+            state_particles: true,
+        };
+        draw.on_bound_with_context(&binding, &facts);
+
+        draw.terrain_decal = TerrainDecalType::Horde;
+        draw.set_terrain_decal_size(20.0, 30.0);
+        draw.set_terrain_decal_opacity(0.5);
+        draw.track_handle = Some(ModelTerrainTrack::Standalone(42));
+        draw.unbind_terrain_track();
+
+        assert_eq!(
+            owner_hooks.events(),
+            vec![
+                "size:4242:20:30".to_string(),
+                "opacity:4242:0.5".to_string(),
+                "unbind:42".to_string(),
+            ]
+        );
+        assert!(foreign_hooks.events().is_empty());
+    }
 }
 
 // Actual canonical runtime inspection/production callback, test build only.
@@ -902,4 +1028,5 @@ impl W3DModelDraw {
     pub(crate) fn finish_owner_context_particle_recalc(&mut self) {
         self.recalc_bones_for_client_particle_systems();
     }
+
 }
