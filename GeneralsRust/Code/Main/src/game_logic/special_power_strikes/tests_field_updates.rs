@@ -9,7 +9,7 @@ use crate::game_logic::{ObjectId, Team};
 use glam::Vec3;
 
 #[test]
-fn particle_uplink_damage_pulse_remnant_residual_honesty() {
+fn particle_uplink_damage_pulse_remnant() {
     // Retail remnant weapon / lifetime residual constants.
     assert!((PARTICLE_REMNANT_DAMAGE_PER_TICK - 15.0).abs() < 0.01);
     assert!((PARTICLE_REMNANT_RADIUS - 10.0).abs() < 0.01);
@@ -45,7 +45,7 @@ fn particle_uplink_damage_pulse_remnant_residual_honesty() {
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, spawn);
     assert_eq!(reg.remnant_fields().len(), 1);
     assert_eq!(reg.remnant_fields_spawned_total(), 1);
-    assert!(reg.honesty_beam_remnant_ok());
+    assert!(!reg.remnant_fields().is_empty());
     {
         let r = &reg.remnant_fields()[0];
         assert_eq!(r.parent_beam_id, field_id);
@@ -76,7 +76,7 @@ fn particle_uplink_damage_pulse_remnant_residual_honesty() {
     assert_eq!(plans[0].hits[0].target_id, ObjectId(2));
     assert!((plans[0].hits[0].damage - PARTICLE_REMNANT_DAMAGE_PER_TICK).abs() < 0.01);
     reg.record_remnant_tick_complete(plans[0].field_id, 15.0, 1, 0, spawn);
-    assert!(reg.honesty_beam_remnant_damage_ok());
+    assert!(reg.remnant_damage_applications_total() > 0);
     assert_eq!(
         reg.remnant_fields()[0].next_tick_frame,
         spawn + PARTICLE_REMNANT_TICK_INTERVAL_FRAMES
@@ -100,7 +100,7 @@ fn particle_uplink_damage_pulse_remnant_residual_honesty() {
 }
 
 #[test]
-fn particle_uplink_width_grow_damage_radius_residual_honesty() {
+fn particle_uplink_width_grow_damage_radius() {
     // WidthGrowTime 2000ms → 60 frames; radius ramps 0→PARTICLE_BEAM_RADIUS.
     assert_eq!(PARTICLE_WIDTH_GROW_FRAMES, 60);
     assert!((PARTICLE_ORBITAL_LASER_OUTER_BEAM_WIDTH - 26.0).abs() < 0.01);
@@ -178,13 +178,12 @@ fn particle_uplink_width_grow_damage_radius_residual_honesty() {
         0,
         full,
     );
-    assert!(reg.honesty_beam_width_grow_ok());
     assert!((reg.beam_fields()[0].peak_width_scalar - 1.0).abs() < 0.01);
     assert!((reg.beam_fields()[0].last_damage_radius - PARTICLE_BEAM_RADIUS).abs() < 0.1);
 }
 
 #[test]
-fn particle_uplink_width_grow_decay_shrink_residual_honesty() {
+fn particle_uplink_width_grow_decay_shrink() {
     // After TotalFiringTime, WidthGrow decay shrinks scalar 1→0 over 60 frames
     // (retail LaserUpdate::setDecayFrames / LASERSTATUS_DECAYING).
     assert_eq!(PARTICLE_WIDTH_GROW_FRAMES, 60);
@@ -261,11 +260,10 @@ fn particle_uplink_width_grow_decay_shrink_residual_honesty() {
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, half_decay);
     assert!(reg.beam_fields()[0].decay_samples > 0);
     assert!(reg.beam_fields()[0].trough_width_scalar < 0.51);
-    assert!(reg.honesty_beam_width_decay_ok());
 
     // Sample-only path (no damage pulse) still tracks trough residual.
     let later = half_decay + 10;
-    reg.sample_beam_width_honesty(later);
+    reg.update_beam_widths(later);
     assert!(reg.beam_fields()[0].trough_width_scalar < 0.4);
     assert!(
         (reg.beam_fields()[0].last_width_scalar - particle_width_scalar(spawn, later)).abs() < 0.01
@@ -282,7 +280,7 @@ fn particle_uplink_width_grow_decay_shrink_residual_honesty() {
 }
 
 #[test]
-fn particle_uplink_scorch_reveal_residual_honesty() {
+fn particle_uplink_scorch_reveal() {
     // TotalScorchMarks 20 + RevealRange 50 + GroundHitFX residual.
     assert_eq!(PARTICLE_TOTAL_SCORCH_MARKS, 20);
     assert!((PARTICLE_REVEAL_RANGE - 50.0).abs() < 0.01);
@@ -319,8 +317,6 @@ fn particle_uplink_scorch_reveal_residual_honesty() {
         assert_eq!(f.ground_hit_fx_applications, 1);
         assert!(f.next_scorch_frame > spawn);
     }
-    assert!(reg.honesty_beam_scorch_ok());
-    assert!(reg.honesty_beam_reveal_ok());
 
     // Not due again until scheduled scorch frame.
     let next = reg.beam_fields()[0].next_scorch_frame;
@@ -365,7 +361,7 @@ fn particle_uplink_scorch_reveal_residual_honesty() {
 }
 
 #[test]
-fn spectre_model_condition_continuous_fire_residual_honesty() {
+fn spectre_model_condition_continuous_fire() {
     let mut reg = HostSpecialPowerStrikeRegistry::new();
     let id = reg.queue(
         HostSuperweaponKind::SpectreGunship,
@@ -390,7 +386,6 @@ fn spectre_model_condition_continuous_fire_residual_honesty() {
         assert_eq!(f.gattling_fire_level, 1);
         assert!(f.model_condition_mean_sets >= 1);
     }
-    assert!(reg.honesty_model_condition_continuous_fire_ok());
 
     // FAST residual set on ContinuousFireTwo threshold.
     reg.record_orbit_tick_complete(field_id, 90.0, 1, 0, spawn + 4);
@@ -404,12 +399,11 @@ fn spectre_model_condition_continuous_fire_residual_honesty() {
     // Coast cool-down → CONTINUOUS_FIRE_SLOW residual.
     let coast_until = reg.orbit_fields()[0].gattling_coast_until_frame;
     reg.apply_orbit_coast_cooldown(coast_until + 1);
-    assert!(reg.honesty_model_condition_slow_ok());
     assert!(reg.orbit_fields()[0].model_condition_slow_sets >= 1);
 }
 
 #[test]
-fn particle_uplink_intensity_schedule_and_beam_launch_fx_residual_honesty() {
+fn particle_uplink_intensity_schedule_and_beam_launch_fx() {
     // Ready-countdown residual relative to ready_frame = 350.
     // beginCharge = 350 - 60 - 140 - 150 = 0
     // raiseAntenna = 150, almostReady = 290, ready = 350
@@ -487,14 +481,11 @@ fn particle_uplink_intensity_schedule_and_beam_launch_fx_residual_honesty() {
             f.spawn_frame + PARTICLE_LAUNCH_FX_INTERVAL_FRAMES
         );
     }
-    assert!(reg.honesty_beam_intensity_schedule_ok());
-    assert!(reg.honesty_beam_outer_nodes_ok());
 
     // BeamLaunchFX residual refresh after DelayBetweenLaunchFX.
     let spawn = reg.beam_fields()[0].spawn_frame;
     reg.advance_particle_intensity_schedule(spawn + PARTICLE_LAUNCH_FX_INTERVAL_FRAMES);
     assert!(reg.beam_fields()[0].beam_launch_fx_applications >= 2);
-    assert!(reg.honesty_beam_launch_fx_ok());
 
     // POSTFIRE residual at TotalFiringTime.
     let decay = spawn + PARTICLE_BEAM_DURATION_FRAMES;
@@ -507,7 +498,6 @@ fn particle_uplink_intensity_schedule_and_beam_launch_fx_residual_honesty() {
         assert!(f.postfire_applications >= 1);
         assert_eq!(f.ground_to_orbit_laser_created, 1);
     }
-    assert!(reg.honesty_beam_postfire_ok());
 
     // PACKING residual at end of WidthGrow decay tail.
     let death = particle_death_frame(spawn);
@@ -522,7 +512,7 @@ fn particle_uplink_intensity_schedule_and_beam_launch_fx_residual_honesty() {
 }
 
 #[test]
-fn scud_storm_pre_attack_and_chem_fx_residual_honesty() {
+fn scud_storm_pre_attack_and_chem_fx() {
     assert_eq!(SCUD_STORM_CHEM_FX_BONE_COUNT, 3);
     assert_eq!(SCUD_STORM_LAUNCH_BONE, "WeaponA");
     assert!(SCUD_STORM_CHEM_FX_PARTICLE.contains("Goo"));
@@ -552,7 +542,6 @@ fn scud_storm_pre_attack_and_chem_fx_residual_honesty() {
         assert!(s.scud_pre_attack_active);
         assert!(s.scud_pre_attack_frames >= SCUD_STORM_PRE_ATTACK_FRAMES - 1);
     }
-    assert!(reg.honesty_scud_pre_attack_and_chem_fx_ok());
 
     // First missile wave: PreAttack ends; FireFX + detonation residual.
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
@@ -562,11 +551,10 @@ fn scud_storm_pre_attack_and_chem_fx_residual_honesty() {
         assert!(s.scud_fire_fx_applications >= 1);
         assert!(s.scud_detonation_fx_applications >= 1);
     }
-    assert!(reg.honesty_scud_pre_attack_and_chem_fx_ok());
 }
 
 #[test]
-fn particle_uplink_manual_drive_and_outer_nodes_residual_honesty() {
+fn particle_uplink_manual_drive_and_outer_nodes() {
     // Manual drive speed residual: 20/s and 40/s → /30 frames.
     assert!((particle_manual_speed_per_frame(false) - (20.0 / 30.0)).abs() < 1e-4);
     assert!((particle_manual_speed_per_frame(true) - (40.0 / 30.0)).abs() < 1e-4);
@@ -609,7 +597,6 @@ fn particle_uplink_manual_drive_and_outer_nodes_residual_honesty() {
         assert_eq!(f.ground_to_orbit_laser_created, 1);
         assert!(!f.manual_target_mode);
     }
-    assert!(reg.honesty_beam_outer_nodes_ok());
 
     // First pulse uses swath (not manual).
     position_particle_fixture(&mut reg, spawn);
@@ -622,7 +609,6 @@ fn particle_uplink_manual_drive_and_outer_nodes_residual_honesty() {
     assert_eq!(first.len(), 1);
     assert!((first[0].position.x - swath0.x).abs() < 0.1);
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, spawn);
-    assert!(reg.honesty_beam_swath_ok());
 
     // Arm manual override far from current swath epicenter.
     let override_dest = Vec3::new(200.0, 0.0, 0.0);
@@ -654,7 +640,6 @@ fn particle_uplink_manual_drive_and_outer_nodes_residual_honesty() {
         // Still short of override (200 - (-100) = 300 remaining initially).
         assert!(f.current_target_position.x < override_dest.x - 1.0);
     }
-    assert!(reg.honesty_beam_manual_drive_ok());
 
     // Double-click residual → fast drive (40 units/sec).
     // Second click ends the first retarget window; third click within 15
@@ -685,7 +670,6 @@ fn particle_uplink_manual_drive_and_outer_nodes_residual_honesty() {
         assert!(f.fast_drive_applications >= 1);
         assert!(f.current_target_position.x > before_fast_pos_x);
     }
-    assert!(reg.honesty_beam_fast_drive_ok());
 
     // Damage pulse under manual mode uses current_target_position, not swath.
     if let Some(f) = reg.beam_fields.iter_mut().find(|f| f.id == field_id) {
@@ -788,7 +772,7 @@ fn orbit_override_click_retargets_only_the_bound_ship_field() {
 }
 
 #[test]
-fn spectre_howitzer_shell_projectile_residual_honesty() {
+fn spectre_howitzer_shell_projectile() {
     // Retail SpectreHowitzerShell / SpectreHowitzerGun projectile residual.
     assert_eq!(SPECTRE_HOWITZER_SHELL_OBJECT, "SpectreHowitzerShell");
     assert!((SPECTRE_HOWITZER_WEAPON_SPEED - 999.0).abs() < 0.01);
@@ -840,9 +824,6 @@ fn spectre_howitzer_shell_projectile_residual_honesty() {
         assert_eq!(f.howitzer_shell_death_lasered_applications, 1);
         assert_eq!(f.howitzer_shell_only_moving_down_applications, 1);
     }
-    assert!(reg.honesty_howitzer_shell_ok());
-    assert!(reg.honesty_howitzer_shell_dumb_projectile_ok());
-    assert!(reg.honesty_howitzer_ok());
     // Second howitzer residual tick accumulates shell counters.
     let next = spawn + SPECTRE_ORBIT_TICK_INTERVAL_FRAMES;
     for _ in 0..SPECTRE_HOWITZER_FOLLOW_LAG_FRAMES.saturating_add(1) {
@@ -857,12 +838,10 @@ fn spectre_howitzer_shell_projectile_residual_honesty() {
         assert_eq!(f.howitzer_shell_detonation_fx, 2);
         assert_eq!(f.howitzer_shell_dumb_projectile_applications, 2);
     }
-    assert!(reg.honesty_howitzer_shell_ok());
-    assert!(reg.honesty_howitzer_shell_dumb_projectile_ok());
 }
 
 #[test]
-fn particle_uplink_outer_beam_width_retail_radius_residual_honesty() {
+fn particle_uplink_outer_beam_width_retail_radius() {
     // Retail getLaserTemplateWidth = OuterBeamWidth * 0.5 = 13.
     // getCurrentLaserRadius = template * width_scalar.
     // damageRadius = laserRadius * DamageRadiusScalar → peak 44.2.
@@ -895,7 +874,7 @@ fn particle_uplink_outer_beam_width_retail_radius_residual_honesty() {
 
     // Half WidthGrow: draw width 13, laser r 6.5, retail damage 22.1.
     let half = spawn + PARTICLE_WIDTH_GROW_FRAMES / 2;
-    reg.sample_beam_width_honesty(half);
+    reg.update_beam_widths(half);
     {
         let f = &reg.beam_fields()[0];
         assert!((f.last_outer_beam_draw_width - 13.0).abs() < 0.1);
@@ -907,7 +886,7 @@ fn particle_uplink_outer_beam_width_retail_radius_residual_honesty() {
 
     // Full hold: draw 26, laser 13, retail/combat damage 44.2.
     let hold = spawn + PARTICLE_WIDTH_GROW_FRAMES;
-    reg.sample_beam_width_honesty(hold);
+    reg.update_beam_widths(hold);
     {
         let f = &reg.beam_fields()[0];
         assert!((f.peak_outer_beam_draw_width - 26.0).abs() < 0.1);
@@ -916,12 +895,11 @@ fn particle_uplink_outer_beam_width_retail_radius_residual_honesty() {
         assert!((f.last_outer_beam_draw_width - 26.0).abs() < 0.1);
         assert!((particle_beam_damage_radius(spawn, hold) - 44.2).abs() < 0.1);
     }
-    assert!(reg.honesty_beam_outer_beam_width_ok());
 
     // Decay half: draw width 13 again (scalar 0.5).
     let decay_start = particle_decay_start_frame(spawn);
     let half_decay = decay_start + PARTICLE_WIDTH_GROW_FRAMES / 2;
-    reg.sample_beam_width_honesty(half_decay);
+    reg.update_beam_widths(half_decay);
     {
         let f = &reg.beam_fields()[0];
         assert!((f.last_outer_beam_draw_width - 13.0).abs() < 0.1);
@@ -929,7 +907,6 @@ fn particle_uplink_outer_beam_width_retail_radius_residual_honesty() {
         // Peak hold values preserved.
         assert!((f.peak_retail_damage_radius - 44.2).abs() < 0.1);
     }
-    assert!(reg.honesty_beam_outer_beam_width_ok());
     let _ = field_id;
 }
 
@@ -977,7 +954,7 @@ fn particle_uplink_beam_pulses_hit_same_team() {
 }
 
 #[test]
-fn scud_storm_missile_loft_residual_honesty() {
+fn scud_storm_missile_loft() {
     // Retail ScudStormMissile MissileAIUpdate / HeightDie / Locomotor residual.
     assert_eq!(SCUD_STORM_MISSILE_OBJECT, "ScudStormMissile");
     assert!(!SCUD_STORM_MISSILE_TRY_FOLLOW_TARGET);
@@ -1011,7 +988,6 @@ fn scud_storm_missile_loft_residual_honesty() {
         assert_eq!(s.scud_missile_loft_applications, 0);
         assert!(s.scud_pre_attack_active);
     }
-    assert!(!reg.honesty_scud_missile_loft_ok());
 
     // First missile wave: loft residual + IgnitionFX + HeightDie honesty.
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
@@ -1026,8 +1002,6 @@ fn scud_storm_missile_loft_residual_honesty() {
         assert!(s.scud_fire_fx_applications >= 1);
         assert!(!s.scud_pre_attack_active);
     }
-    assert!(reg.honesty_scud_missile_loft_ok());
-    assert!(reg.honesty_scud_pre_attack_and_chem_fx_ok());
 
     // Second wave accumulates loft residual.
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(110.0, 0.0, 90.0)]);
@@ -1037,11 +1011,10 @@ fn scud_storm_missile_loft_residual_honesty() {
         assert_eq!(s.scud_ignition_fx_applications, 2);
         assert_eq!(s.scud_height_die_applications, 2);
     }
-    assert!(reg.honesty_scud_missile_loft_ok());
 }
 
 #[test]
-fn once_at_queue_multi_strike_ocl_residual_honesty() {
+fn once_at_queue_multi_strike_ocl() {
     // ArtilleryBarrage: FormationSize Level1 (12) once-at-queue residual.
     let mut reg = HostSpecialPowerStrikeRegistry::new();
     let target = Vec3::new(50.0, 0.0, 50.0);
@@ -1074,7 +1047,6 @@ fn once_at_queue_multi_strike_ocl_residual_honesty() {
             assert!((a.z - b.z).abs() < 0.01);
         }
     }
-    assert!(reg.honesty_once_at_queue_ocl_ok());
 
     // CarpetBomb once-at-queue residual.
     let carpet_id = reg.queue(
@@ -1090,7 +1062,6 @@ fn once_at_queue_multi_strike_ocl_residual_honesty() {
         assert_eq!(s.ocl_points.len() as u32, CARPET_BOMB_COUNT);
         assert_eq!(s.ocl_shell_frames.len() as u32, CARPET_BOMB_COUNT);
     }
-    assert!(reg.honesty_once_at_queue_ocl_ok());
 
     // ScudStorm once-at-queue residual (ClipSize 9).
     let scud_id = reg.queue(
@@ -1146,7 +1117,7 @@ fn once_at_queue_multi_strike_ocl_residual_honesty() {
 }
 
 #[test]
-fn scud_preferred_height_spring_residual_honesty() {
+fn scud_preferred_height_spring() {
     assert!((scud_missile_spawn_height() - 240.0).abs() < 0.01);
     assert!((scud_missile_preferred_height_spring(0.0) - 168.0).abs() < 0.01);
     assert!((scud_missile_preferred_height_spring(240.0) - 240.0).abs() < 0.01);
@@ -1183,7 +1154,6 @@ fn scud_preferred_height_spring_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_preferred_height_spring_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
@@ -1195,13 +1165,10 @@ fn scud_preferred_height_spring_residual_honesty() {
         let expected = scud_missile_preferred_height_after_frames(0.0, 30);
         assert!((s.scud_last_spring_height - expected).abs() < 0.01);
     }
-    assert!(reg.honesty_scud_preferred_height_spring_ok());
-    assert!(reg.honesty_scud_missile_loft_ok());
-    assert!(reg.honesty_once_at_queue_ocl_ok());
 }
 
 #[test]
-fn particle_uplink_num_beams_scroll_residual_honesty() {
+fn particle_uplink_num_beams_scroll() {
     assert_eq!(particle_orbital_laser_num_beams(), 12);
     assert!((particle_orbital_laser_tiling_scalar() - 0.15).abs() < 0.01);
     assert!((PARTICLE_ORBITAL_LASER_SCROLL_RATE + 1.75).abs() < 0.01);
@@ -1233,31 +1200,28 @@ fn particle_uplink_num_beams_scroll_residual_honesty() {
         assert_eq!(f.tiling_scalar_armed, 1);
         assert_eq!(f.scroll_uv_samples, 0);
     }
-    assert!(!reg.honesty_beam_num_beams_scroll_ok());
 
     // Sample width honesty advances scroll UV residual.
-    reg.sample_beam_width_honesty(150); // 30 frames after spawn
+    reg.update_beam_widths(150); // 30 frames after spawn
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
         assert_eq!(f.scroll_uv_samples, 1);
         assert!((f.last_scroll_uv + 1.75).abs() < 0.01);
         assert!((f.peak_abs_scroll_uv - 1.75).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_num_beams_scroll_ok());
 
     // Further samples accumulate scroll residual.
-    reg.sample_beam_width_honesty(180); // 60 frames after spawn
+    reg.update_beam_widths(180); // 60 frames after spawn
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
         assert_eq!(f.scroll_uv_samples, 2);
         assert!((f.last_scroll_uv + 3.5).abs() < 0.01);
         assert!((f.peak_abs_scroll_uv - 3.5).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_num_beams_scroll_ok());
 }
 
 #[test]
-fn particle_uplink_soft_edge_residual_honesty() {
+fn particle_uplink_soft_edge() {
     // Soft-edge scale: index 0 → 0, index 11 → 1.
     assert!((particle_orbital_soft_edge_scale(0) - 0.0).abs() < 0.01);
     assert!((particle_orbital_soft_edge_scale(11) - 1.0).abs() < 0.01);
@@ -1306,10 +1270,9 @@ fn particle_uplink_soft_edge_residual_honesty() {
         assert_eq!(f.soft_edge_color_armed, 1);
         assert_eq!(f.soft_edge_samples, 0);
     }
-    assert!(!reg.honesty_beam_soft_edge_ok());
 
     // Hold frame: full width soft-edge outer residual.
-    reg.sample_beam_width_honesty(120 + PARTICLE_WIDTH_GROW_FRAMES);
+    reg.update_beam_widths(120 + PARTICLE_WIDTH_GROW_FRAMES);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
         assert_eq!(f.soft_edge_samples, 1);
@@ -1317,12 +1280,10 @@ fn particle_uplink_soft_edge_residual_honesty() {
         assert!((f.last_soft_edge_outer_alpha - PARTICLE_ORBITAL_LASER_OUTER_COLOR.3).abs() < 0.01);
         assert!(f.last_soft_edge_tile_factor > 0.0);
     }
-    assert!(reg.honesty_beam_soft_edge_ok());
-    assert!(reg.honesty_beam_num_beams_scroll_ok());
 }
 
 #[test]
-fn particle_uplink_outer_node_bone_layout_residual_honesty() {
+fn particle_uplink_outer_node_bone_layout() {
     assert_eq!(particle_outer_node_bone_name(0), "FX01");
     assert_eq!(particle_outer_node_bone_name(4), "FX05");
     assert_eq!(PARTICLE_CONNECTOR_BONE_NAME, "FXConnector");
@@ -1364,13 +1325,11 @@ fn particle_uplink_outer_node_bone_layout_residual_honesty() {
                 < 0.01
         );
     }
-    assert!(reg.honesty_beam_outer_node_bone_layout_ok());
-    assert!(reg.honesty_beam_outer_nodes_ok());
     let _ = field_id;
 }
 
 #[test]
-fn scud_ballistic_flight_residual_honesty() {
+fn scud_ballistic_flight() {
     assert_eq!(SCUD_STORM_MISSILE_MODEL, "UBScudStrm_M");
     assert!(SCUD_STORM_MISSILE_HEIGHT_DIE_ONLY_MOVING_DOWN);
     assert!(SCUD_STORM_MISSILE_SNAP_TO_GROUND_ON_DEATH);
@@ -1400,7 +1359,6 @@ fn scud_ballistic_flight_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_ballistic_flight_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
@@ -1411,13 +1369,10 @@ fn scud_ballistic_flight_residual_honesty() {
         assert!(s.scud_peak_flight_distance > 0.0);
         assert_eq!(s.scud_loft_phase_peak, ScudMissileLoftPhase::HeightDie);
     }
-    assert!(reg.honesty_scud_ballistic_flight_ok());
-    assert!(reg.honesty_scud_preferred_height_spring_ok());
-    assert!(reg.honesty_scud_missile_loft_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_model_draw_residual_honesty() {
+fn spectre_howitzer_shell_model_draw() {
     assert_eq!(SPECTRE_HOWITZER_SHELL_MODEL, "AVSpectreShell1");
     assert!((SPECTRE_HOWITZER_SHELL_SCALE - 0.6).abs() < 0.01);
     assert_eq!(SPECTRE_HOWITZER_SHELL_SHADOW, "SHADOW_DECAL");
@@ -1436,7 +1391,6 @@ fn spectre_howitzer_shell_model_draw_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_shell_model_draw_ok());
     // One howitzer tick residual.
     // C++ FollowLag 12f (SpectreGunshipUpdate.cpp:596-623): the howitzer may
     // fire only after the gattling has actually been firing — wind the aim
@@ -1453,13 +1407,10 @@ fn spectre_howitzer_shell_model_draw_residual_honesty() {
         assert_eq!(f.howitzer_shell_geometry_applications, 1);
         assert_eq!(f.howitzer_shell_max_health_applications, 1);
     }
-    assert!(reg.honesty_howitzer_shell_model_draw_ok());
-    assert!(reg.honesty_howitzer_shell_ok());
-    assert!(reg.honesty_howitzer_shell_dumb_projectile_ok());
 }
 
 #[test]
-fn particle_uplink_connector_soft_edge_residual_honesty() {
+fn particle_uplink_connector_soft_edge() {
     assert_eq!(PARTICLE_CONNECTOR_INTENSE_NUM_BEAMS, 5);
     assert!((particle_connector_intense_soft_edge_scale(0) - 0.0).abs() < 0.01);
     assert!((particle_connector_intense_soft_edge_scale(4) - 1.0).abs() < 0.01);
@@ -1492,12 +1443,10 @@ fn particle_uplink_connector_soft_edge_residual_honesty() {
         assert!((f.peak_connector_soft_edge_outer_width - 2.0).abs() < 0.01);
         assert!((f.last_connector_segment_end.x - origin.x).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_connector_soft_edge_ok());
-    assert!(reg.honesty_beam_outer_node_bone_layout_ok());
 }
 
 #[test]
-fn scud_thrust_wobble_residual_honesty() {
+fn scud_thrust_wobble() {
     assert!((SCUD_STORM_MISSILE_THRUST_ROLL - 0.06).abs() < 0.001);
     assert!((SCUD_STORM_MISSILE_THRUST_WOBBLE_RATE - 0.008).abs() < 0.001);
     assert!((SCUD_STORM_MISSILE_THRUST_MIN_WOBBLE + 0.040).abs() < 0.001);
@@ -1516,19 +1465,16 @@ fn scud_thrust_wobble_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_thrust_wobble_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_thrust_wobble_applications, 1);
         assert!(s.scud_peak_abs_thrust_wobble > 0.0);
     }
-    assert!(reg.honesty_scud_thrust_wobble_ok());
-    assert!(reg.honesty_scud_ballistic_flight_ok());
 }
 
 #[test]
-fn particle_uplink_medium_connector_soft_edge_residual_honesty() {
+fn particle_uplink_medium_connector_soft_edge() {
     assert_eq!(PARTICLE_CONNECTOR_MEDIUM_NUM_BEAMS, 4);
     assert!((particle_connector_medium_soft_edge_scale(0) - 0.0).abs() < 0.01);
     assert!((particle_connector_medium_soft_edge_scale(3) - 1.0).abs() < 0.01);
@@ -1547,7 +1493,6 @@ fn particle_uplink_medium_connector_soft_edge_residual_honesty() {
         0,
     );
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, origin, 120, strike_id);
-    assert!(!reg.honesty_beam_connector_medium_soft_edge_ok());
     // Advance into POSTFIRE (after TotalFiringTime) for Medium connector residual.
     let postfire_frame = 120 + PARTICLE_BEAM_DURATION_FRAMES;
     reg.advance_particle_intensity_schedule(postfire_frame);
@@ -1558,12 +1503,10 @@ fn particle_uplink_medium_connector_soft_edge_residual_honesty() {
         assert!(f.medium_connector_soft_edge_armed >= 1);
         assert!((f.peak_medium_connector_soft_edge_outer_width - 1.2).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_connector_medium_soft_edge_ok());
-    assert!(reg.honesty_beam_connector_soft_edge_ok());
 }
 
 #[test]
-fn particle_uplink_orbital_vision_shroud_residual_honesty() {
+fn particle_uplink_orbital_vision_shroud() {
     assert!((PARTICLE_ORBITAL_LASER_VISION_RANGE - 100.0).abs() < 0.01);
     assert!((PARTICLE_ORBITAL_LASER_SHROUD_CLEARING_RANGE - 120.0).abs() < 0.01);
     let mut reg = HostSpecialPowerStrikeRegistry::new();
@@ -1574,7 +1517,6 @@ fn particle_uplink_orbital_vision_shroud_residual_honesty() {
         Vec3::ZERO,
         0,
     );
-    assert!(!reg.honesty_beam_vision_shroud_ok());
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 10, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
@@ -1582,11 +1524,10 @@ fn particle_uplink_orbital_vision_shroud_residual_honesty() {
         assert!((f.last_orbital_vision_range - 100.0).abs() < 0.01);
         assert!((f.last_orbital_shroud_clearing_range - 120.0).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_vision_shroud_ok());
 }
 
 #[test]
-fn particle_uplink_soft_edge_premul_residual_honesty() {
+fn particle_uplink_soft_edge_premul() {
     let ia = PARTICLE_ORBITAL_LASER_INNER_COLOR.3;
     let (r0, _, _, _) = particle_orbital_soft_edge_color_premul(0);
     let (r11, _, _, a11) = particle_orbital_soft_edge_color_premul(11);
@@ -1608,18 +1549,16 @@ fn particle_uplink_soft_edge_premul_residual_honesty() {
         0,
     );
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 0, strike_id);
-    assert!(!reg.honesty_beam_soft_edge_premul_ok());
-    reg.sample_beam_width_honesty(PARTICLE_WIDTH_GROW_FRAMES);
+    reg.update_beam_widths(PARTICLE_WIDTH_GROW_FRAMES);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
         assert!(f.soft_edge_premul_samples >= 1);
         assert!((f.last_soft_edge_premul_outer_r - (1.0 - ia)).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_soft_edge_premul_ok());
 }
 
 #[test]
-fn scud_object_params_residual_honesty() {
+fn scud_object_params() {
     assert!((SCUD_STORM_MISSILE_VISION_RANGE - 300.0).abs() < 0.01);
     assert!((SCUD_STORM_MISSILE_SHROUD_CLEARING_RANGE - 0.0).abs() < 0.01);
     assert_eq!(SCUD_STORM_MISSILE_KIND_OF, "PROJECTILE");
@@ -1634,18 +1573,15 @@ fn scud_object_params_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_object_params_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_object_params_applications, 1);
     }
-    assert!(reg.honesty_scud_object_params_ok());
-    assert!(reg.honesty_scud_geometry_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_object_params_residual_honesty() {
+fn spectre_howitzer_shell_object_params() {
     assert_eq!(SPECTRE_HOWITZER_SHELL_KIND_OF, "PROJECTILE");
     assert!((SPECTRE_HOWITZER_SHELL_VISION_RANGE - 0.0).abs() < 0.01);
     assert_eq!(SPECTRE_HOWITZER_SHELL_ARMOR, "ProjectileArmor");
@@ -1661,7 +1597,6 @@ fn spectre_howitzer_shell_object_params_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_shell_object_params_ok());
     // C++ FollowLag 12f wind before the howitzer tick (see model-draw test).
     for _ in 0..13 {
         reg.advance_orbit_strafe(spawn_f);
@@ -1671,11 +1606,10 @@ fn spectre_howitzer_shell_object_params_residual_honesty() {
         let f = &reg.orbit_fields()[0];
         assert_eq!(f.howitzer_shell_object_params_applications, 1);
     }
-    assert!(reg.honesty_howitzer_shell_object_params_ok());
 }
 
 #[test]
-fn scud_geometry_residual_honesty() {
+fn scud_geometry() {
     assert_eq!(SCUD_STORM_MISSILE_GEOMETRY, "Cylinder");
     assert!(SCUD_STORM_MISSILE_GEOMETRY_IS_SMALL);
     assert!((SCUD_STORM_MISSILE_GEOMETRY_RADIUS - 7.0).abs() < 0.01);
@@ -1691,18 +1625,15 @@ fn scud_geometry_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_geometry_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_geometry_applications, 1);
     }
-    assert!(reg.honesty_scud_geometry_ok());
-    assert!(reg.honesty_scud_ballistic_flight_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_lasered_ocl_residual_honesty() {
+fn spectre_howitzer_shell_lasered_ocl() {
     assert_eq!(
         SPECTRE_HOWITZER_SHELL_DEATH_LASERED_OCL,
         "OCL_GenericMissileDisintegrate"
@@ -1730,12 +1661,10 @@ fn spectre_howitzer_shell_lasered_ocl_residual_honesty() {
         assert_eq!(f.howitzer_shell_death_lasered_applications, 1);
         assert_eq!(f.howitzer_shell_death_lasered_ocl_applications, 1);
     }
-    assert!(reg.honesty_howitzer_shell_dumb_projectile_ok());
-    assert!(reg.honesty_howitzer_shell_ok());
 }
 
 #[test]
-fn particle_uplink_laser_update_client_residual_honesty() {
+fn particle_uplink_laser_update_client() {
     assert!((PARTICLE_LASER_ORBIT_ALTITUDE - 500.0).abs() < 0.01);
     assert_eq!(PARTICLE_WIDTH_GROW_FRAMES, 60);
     assert!((laser_update_width_scalar_widen(0, 60) - 0.0).abs() < 0.01);
@@ -1763,7 +1692,6 @@ fn particle_uplink_laser_update_client_residual_honesty() {
         target,
         0,
     );
-    assert!(!reg.honesty_beam_laser_update_ok());
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, target, 120, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
@@ -1776,10 +1704,9 @@ fn particle_uplink_laser_update_client_residual_honesty() {
         assert!((f.last_laser_update_end - target).length() < 0.01);
         assert!((f.last_laser_update_drawable_mid.y - 250.0).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_laser_update_ok());
 
     // Mid-grow sample residual.
-    reg.sample_beam_width_honesty(120 + 30);
+    reg.update_beam_widths(120 + 30);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
         assert!((f.laser_update_current_width_scalar - 0.5).abs() < 0.01);
@@ -1791,19 +1718,17 @@ fn particle_uplink_laser_update_client_residual_honesty() {
     // POSTFIRE decay residual.
     let postfire_frame = 120 + PARTICLE_BEAM_DURATION_FRAMES;
     reg.advance_particle_intensity_schedule(postfire_frame);
-    reg.sample_beam_width_honesty(postfire_frame);
+    reg.update_beam_widths(postfire_frame);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
         assert!(f.laser_update_decaying);
         assert!(!f.laser_update_widening);
         assert!(f.laser_update_dirty);
     }
-    assert!(reg.honesty_beam_laser_update_ok());
-    assert!(reg.honesty_beam_vision_shroud_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_loft_flight_residual_honesty() {
+fn spectre_howitzer_shell_loft_flight() {
     let spawn = Vec3::new(0.0, 80.0, 0.0);
     let target = Vec3::new(10.0, 0.0, 0.0);
     let (pos_early, moving_early, die_early) = howitzer_shell_loft_sample(spawn, target, 10);
@@ -1824,7 +1749,6 @@ fn spectre_howitzer_shell_loft_flight_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_shell_loft_flight_ok());
     // C++ FollowLag 12f wind before the howitzer tick (see model-draw test).
     for _ in 0..13 {
         reg.advance_orbit_strafe(spawn_f);
@@ -1835,12 +1759,10 @@ fn spectre_howitzer_shell_loft_flight_residual_honesty() {
         assert_eq!(f.howitzer_shell_loft_flight_applications, 1);
         assert!(f.howitzer_shell_loft_height_die_applications >= 1);
     }
-    assert!(reg.honesty_howitzer_shell_loft_flight_ok());
-    assert!(reg.honesty_howitzer_shell_model_draw_ok());
 }
 
 #[test]
-fn particle_uplink_connector_soft_edge_premul_residual_honesty() {
+fn particle_uplink_connector_soft_edge_premul() {
     let ia = PARTICLE_CONNECTOR_INNER_COLOR.3;
     let (r0, _, _, _) = particle_connector_intense_soft_edge_color_premul(0);
     let (r4, _, _, a4) = particle_connector_intense_soft_edge_color_premul(4);
@@ -1863,13 +1785,10 @@ fn particle_uplink_connector_soft_edge_premul_residual_honesty() {
         0,
     );
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 0, strike_id);
-    assert!(!reg.honesty_beam_connector_soft_edge_premul_ok());
-    reg.sample_beam_width_honesty(PARTICLE_WIDTH_GROW_FRAMES);
+    reg.update_beam_widths(PARTICLE_WIDTH_GROW_FRAMES);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
         assert!(f.connector_soft_edge_premul_samples >= 1);
         assert!((f.last_connector_soft_edge_premul_outer_r - (1.0 - ia)).abs() < 0.01);
     }
-    assert!(reg.honesty_beam_connector_soft_edge_premul_ok());
-    assert!(reg.honesty_beam_soft_edge_premul_ok());
 }

@@ -2480,7 +2480,7 @@ impl GameLogic {
 
         // WidthGrow grow/hold/decay honesty sample (even when no damage pulse due).
         // Retail LASERSTATUS_DECAYING after TotalFiringTime shrinks m_currentWidthScalar.
-        self.special_power_strikes.sample_beam_width_honesty(frame);
+        self.special_power_strikes.update_beam_widths(frame);
 
         // TotalScorchMarks / GroundHitFX / RevealRange (retail STATUS_FIRING).
         // C++: addScorch + FXList::doFXPos(m_groundHitFX) then do/undoShroudReveal

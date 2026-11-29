@@ -323,10 +323,6 @@ impl HostSpecialPowerStrikeRegistry {
         self.howitzer_shell_objects_spawned
     }
 
-    pub fn honesty_howitzer_shell_object_spawn_ok(&self) -> bool {
-        self.howitzer_shell_objects_spawned > 0
-    }
-
     pub fn record_howitzer_shell_object_spawn(&mut self) {
         self.howitzer_shell_objects_spawned = self.howitzer_shell_objects_spawned.saturating_add(1);
     }
@@ -573,10 +569,6 @@ impl HostSpecialPowerStrikeRegistry {
         self.radiation_objects_spawned
     }
 
-    pub fn honesty_radiation_object_spawn_ok(&self) -> bool {
-        self.radiation_objects_spawned > 0
-    }
-
     /// Bind a spawned NukeRadiationFieldWeapon ObjectId onto a radiation field.
     pub fn bind_radiation_object(&mut self, radiation_id: u32, object_id: ObjectId) -> bool {
         if let Some(f) = self
@@ -601,10 +593,6 @@ impl HostSpecialPowerStrikeRegistry {
 
     pub fn toxin_objects_spawned(&self) -> u32 {
         self.toxin_objects_spawned
-    }
-
-    pub fn honesty_toxin_object_spawn_ok(&self) -> bool {
-        self.toxin_objects_spawned > 0
     }
 
     /// Bind a spawned PoisonFieldAnthraxBomb ObjectId onto a toxin field.
@@ -637,10 +625,6 @@ impl HostSpecialPowerStrikeRegistry {
         self.beam_objects_spawned
     }
 
-    pub fn honesty_beam_object_spawn_ok(&self) -> bool {
-        self.beam_objects_spawned > 0
-    }
-
     pub fn bind_beam_object(&mut self, beam_id: u32, object_id: ObjectId) -> bool {
         if let Some(f) = self.beam_fields.iter_mut().find(|f| f.id == beam_id) {
             f.object_id = Some(object_id);
@@ -652,10 +636,6 @@ impl HostSpecialPowerStrikeRegistry {
 
     pub fn connector_objects_spawned(&self) -> u32 {
         self.connector_objects_spawned
-    }
-
-    pub fn honesty_connector_object_spawn_ok(&self) -> bool {
-        self.connector_objects_spawned > 0
     }
 
     pub fn bind_connector_objects(&mut self, beam_id: u32, object_ids: &[ObjectId]) -> bool {
@@ -679,10 +659,6 @@ impl HostSpecialPowerStrikeRegistry {
 
     pub fn remnant_objects_spawned(&self) -> u32 {
         self.remnant_objects_spawned
-    }
-
-    pub fn honesty_remnant_object_spawn_ok(&self) -> bool {
-        self.remnant_objects_spawned > 0
     }
 
     /// Bind a spawned ParticleUplinkCannonTrailRemnant ObjectId onto a remnant field.
@@ -958,7 +934,6 @@ impl HostSpecialPowerStrikeRegistry {
             scud_weapon_launch_applications: 0,
             scud_weapon_special_applications: 0,
             scud_missile_ai_defaults_applications: 0,
-            scud_thing_factory_spawn_applications: 0,
             carpet_tier: if kind == HostSuperweaponKind::CarpetBomb {
                 CarpetBombFactionTier::from_team(source_team)
             } else {

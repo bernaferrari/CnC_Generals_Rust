@@ -763,11 +763,8 @@ fn communications_download_maps_to_cia_intelligence_residual() {
 #[test]
 fn general_special_power_aliases_map_to_host_residuals() {
     use crate::command_system::SpecialPowerType;
-    use crate::game_logic::special_power_strikes::{
-        CarpetBombFactionTier, HostSuperweaponKind, honesty_general_special_power_alias_pack_ok,
-    };
+    use crate::game_logic::special_power_strikes::{CarpetBombFactionTier, HostSuperweaponKind};
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_general_special_power_alias_pack_ok());
 
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
@@ -875,11 +872,10 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host_residuals() {
     use crate::game_logic::host_paradrop::HostParadropKind;
     use crate::game_logic::special_power_strikes::{
         HostSuperweaponKind, NAPALM_STRIKE_OCL, NAPALM_STRIKE_PRIMARY_DAMAGE,
-        NAPALM_STRIKE_RELOAD_MS, honesty_napalm_strike_residual_pack_ok,
+        NAPALM_STRIKE_RELOAD_MS,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
 
-    assert!(honesty_napalm_strike_residual_pack_ok());
     assert_eq!(NAPALM_STRIKE_RELOAD_MS, 600_000);
     assert_eq!(
         HostSuperweaponKind::from_command_power(&SpecialPowerType::NapalmStrike),
@@ -973,10 +969,8 @@ fn black_market_and_dirty_nuke_queue_nuclear_missile_residual() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::special_power_strikes::{
         BLACK_MARKET_NUKE_RELOAD_MS, DIRTY_NUKE_RELOAD_MS, HostSuperweaponKind,
-        honesty_black_market_and_dirty_nuke_residual_pack_ok,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_black_market_and_dirty_nuke_residual_pack_ok());
     assert_eq!(BLACK_MARKET_NUKE_RELOAD_MS, 600_000);
     assert_eq!(DIRTY_NUKE_RELOAD_MS, 30_000);
     assert_eq!(
@@ -1027,10 +1021,8 @@ fn airforce_carpet_bomb_forces_airforce_payload_tier() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::special_power_strikes::{
         CARPET_BOMB_COUNT_AIRF, CarpetBombFactionTier, HostSuperweaponKind,
-        honesty_airf_carpet_bomb_residual_pack_ok,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_airf_carpet_bomb_residual_pack_ok());
     assert_eq!(
         HostSuperweaponKind::from_command_power(&SpecialPowerType::AirForceCarpetBomb),
         Some(HostSuperweaponKind::CarpetBomb)
@@ -1073,10 +1065,8 @@ fn early_china_carpet_bomb_forces_china_payload_tier() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::special_power_strikes::{
         CARPET_BOMB_COUNT_CHINA, CarpetBombFactionTier, HostSuperweaponKind,
-        honesty_early_china_carpet_bomb_residual_pack_ok,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_early_china_carpet_bomb_residual_pack_ok());
     assert_eq!(
         HostSuperweaponKind::from_command_power(&SpecialPowerType::EarlyChinaCarpetBomb),
         Some(HostSuperweaponKind::CarpetBomb)

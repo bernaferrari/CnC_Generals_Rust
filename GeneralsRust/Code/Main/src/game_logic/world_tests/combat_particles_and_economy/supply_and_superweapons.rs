@@ -1947,9 +1947,10 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::AnthraxBomb),
+            .pending_of_kind(HostSuperweaponKind::AnthraxBomb)
+            .is_empty(),
         "AnthraxBomb must queue a pending host strike"
     );
     assert!(
@@ -1990,9 +1991,10 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         "no blast damage while the bomb is still in flight"
     );
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::AnthraxBomb)
+            .completed_of_kind(HostSuperweaponKind::AnthraxBomb)
+            .is_empty()
     );
 
     // Advance to bomb detonation (bounded) — first toxin tick lands the frame
@@ -2036,20 +2038,18 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     // Registry impact-delay bookkeeping completes at impact frame 90; the
     // blast itself was dealt by the live AnthraxBombWeapon at detonation.
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::AnthraxBomb),
+            .completed_of_kind(HostSuperweaponKind::AnthraxBomb)
+            .is_empty(),
         "AnthraxBomb registry strike must complete on its impact frame"
     );
     assert!(
-        game_logic.special_power_strikes().honesty_toxin_ok(),
-        "AnthraxBomb must spawn residual toxin"
-    );
-    assert!(
         game_logic
             .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::AnthraxBomb),
-        "host path honesty requires complete blast + toxin spawn"
+            .toxin_fields_spawned_total()
+            > 0,
+        "AnthraxBomb must spawn residual toxin"
     );
 
     let enemy_after = game_logic.host_object(enemy_id).map(|o| o.health.current);
@@ -2135,7 +2135,10 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
             "second toxin tick must apply residual damage (first={first_tick_hp}, later={tox_later}, dealt={second_tick_dealt})"
         );
         assert!(
-            game_logic.special_power_strikes().honesty_toxin_damage_ok(),
+            game_logic
+                .special_power_strikes()
+                .toxin_damage_applications_total()
+                > 0,
             "toxin damage honesty after tick"
         );
     }

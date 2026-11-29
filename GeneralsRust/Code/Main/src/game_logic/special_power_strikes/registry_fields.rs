@@ -537,7 +537,6 @@ impl HostSpecialPowerStrikeRegistry {
             howitzer_shell_loft_height_die_applications: 0,
             howitzer_shell_locomotor_template_applications: 0,
             howitzer_shell_damage_fx_applications: 0,
-            howitzer_shell_thing_factory_spawn_applications: 0,
             howitzer_gun_aim_params_applications: 0,
             howitzer_gun_fire_params_applications: 0,
             howitzer_gun_anti_params_applications: 0,
@@ -813,16 +812,6 @@ impl HostSpecialPowerStrikeRegistry {
                         .saturating_add(1);
                     field.howitzer_shell_damage_fx_applications = field
                         .howitzer_shell_damage_fx_applications
-                        .saturating_add(1);
-                    // Wave 74: SpectreHowitzerShell ThingFactory residual spawn
-                    // bookkeeping (object pack ledger; not full shell Object).
-                    let _shell_spawn = spectre_howitzer_shell_spawn_residual(
-                        current_frame,
-                        aim + Vec3::new(0.0, 80.0, 0.0),
-                    );
-                    debug_assert!(honesty_thing_factory_spawn_residual(&_shell_spawn));
-                    field.howitzer_shell_thing_factory_spawn_applications = field
-                        .howitzer_shell_thing_factory_spawn_applications
                         .saturating_add(1);
                     // SpectreHowitzerGun AcceptableAimDelta / AttackRange residual.
                     field.howitzer_gun_aim_params_applications =
@@ -1599,7 +1588,7 @@ impl HostSpecialPowerStrikeRegistry {
             }
 
             // WidthGrow grow/hold/decay residual honesty for the pulse that just applied.
-            field.sample_width_honesty(current_frame);
+            field.update_width_and_scroll(current_frame);
             let damage_radius = particle_beam_damage_radius(field.spawn_frame, current_frame);
             field.last_damage_radius = damage_radius;
 
@@ -1661,12 +1650,7 @@ impl HostSpecialPowerStrikeRegistry {
             remnant_fire_deletion_applications: 1,
             // ImmortalBody health-floor residual armed on spawn.
             remnant_immortal_body_applications: 1,
-            // Wave 74: TrailRemnant ThingFactory residual spawn bookkeeping.
-            remnant_thing_factory_spawn_applications: 1,
         };
-        // Wave 74: residual spawn ledger honesty (ImmortalBody/DeletionUpdate closed).
-        let _remnant_spawn = trail_remnant_spawn_residual(spawn_frame, position);
-        debug_assert!(honesty_thing_factory_spawn_residual(&_remnant_spawn));
         self.remnant_fields.push(field);
         self.remnant_spawned_this_frame.push(id);
         self.remnant_fields_spawned_total = self.remnant_fields_spawned_total.saturating_add(1);
@@ -1735,14 +1719,13 @@ impl HostSpecialPowerStrikeRegistry {
         }
     }
 
-    /// Sample WidthGrow grow/hold/decay honesty for all live beam fields.
+    /// Update beam width and texture scroll for all active beams.
     ///
-    /// Call each logic frame so decay-tail residual is observed even when no
-    /// damage pulses remain (retail LASERSTATUS_DECAYING after TotalFiringTime).
-    pub fn sample_beam_width_honesty(&mut self, current_frame: u32) {
+    /// The decay phase continues after the last damage pulse.
+    pub fn update_beam_widths(&mut self, current_frame: u32) {
         for field in &mut self.beam_fields {
             if !field.is_expired(current_frame) {
-                field.sample_width_honesty(current_frame);
+                field.update_width_and_scroll(current_frame);
             }
         }
     }

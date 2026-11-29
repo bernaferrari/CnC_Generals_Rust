@@ -2716,9 +2716,10 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
 
     // Queue honesty: strike pending, caster on cooldown + SpecialAbility.
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::DaisyCutter),
+            .pending_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty(),
         "DaisyCutter must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
@@ -2743,9 +2744,10 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
         "no damage before impact frame"
     );
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::DaisyCutter)
+            .completed_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty()
     );
 
     // At impact: area damage + complete honesty.
@@ -2753,16 +2755,11 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
     game_logic.update_special_power_strikes();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::DaisyCutter),
+            .completed_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty(),
         "DaisyCutter must complete on impact frame"
-    );
-    assert!(
-        game_logic
-            .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::DaisyCutter),
-        "host path honesty requires completed strike"
     );
 
     let enemy_after = game_logic.host_object(enemy_id).map(|o| o.health.current);
@@ -2890,9 +2887,10 @@ fn a10_strike_host_path_queues_and_completes() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::A10Strike)
+            .pending_of_kind(HostSuperweaponKind::A10Strike)
+            .is_empty()
     );
 
     // C++ DeliverPayload: jets fly in from the map edge, drop missiles, and
@@ -2910,12 +2908,6 @@ fn a10_strike_host_path_queues_and_completes() {
             break;
         }
     }
-    assert!(
-        game_logic
-            .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::A10Strike),
-        "A10 host path must complete"
-    );
     let completed = game_logic
         .special_power_strikes()
         .completed_of_kind(HostSuperweaponKind::A10Strike);
@@ -2997,9 +2989,10 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::CarpetBomb),
+            .pending_of_kind(HostSuperweaponKind::CarpetBomb)
+            .is_empty(),
         "CarpetBomb must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
@@ -3051,9 +3044,10 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
         "no outer-line damage before impact frame"
     );
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::CarpetBomb)
+            .completed_of_kind(HostSuperweaponKind::CarpetBomb)
+            .is_empty()
     );
 
     // First DropDelay bomb: not complete yet (center/outer later).
@@ -3061,9 +3055,10 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
     game_logic.update_carpet_bomb_flights();
     game_logic.update_special_power_strikes();
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::CarpetBomb)
+            .completed_of_kind(HostSuperweaponKind::CarpetBomb)
+            .is_empty()
     );
     assert!(
         CARPET_BOMB_DROP_DELAY_FRAMES > 0,
@@ -3107,16 +3102,11 @@ fn carpet_bomb_host_path_queues_and_applies_delayed_line_damage() {
     }
     game_logic.update_special_power_strikes();
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::CarpetBomb),
+            .completed_of_kind(HostSuperweaponKind::CarpetBomb)
+            .is_empty(),
         "CarpetBomb must complete on last DropDelay bomb frame"
-    );
-    assert!(
-        game_logic
-            .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::CarpetBomb),
-        "host path honesty requires completed carpet bomb strike"
     );
 
     let center_hp = game_logic

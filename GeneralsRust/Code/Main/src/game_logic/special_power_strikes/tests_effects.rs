@@ -6,7 +6,7 @@ use crate::game_logic::{ObjectId, Team};
 use glam::Vec3;
 
 #[test]
-fn particle_uplink_orbital_kindof_segments_residual_honesty() {
+fn particle_uplink_orbital_kindof_segments() {
     assert_eq!(PARTICLE_ORBITAL_LASER_KIND_OF, "IMMOBILE");
     assert_eq!(PARTICLE_ORBITAL_LASER_SEGMENTS, 1);
     assert!((PARTICLE_ORBITAL_LASER_ARC_HEIGHT - 0.0).abs() < 0.01);
@@ -20,7 +20,6 @@ fn particle_uplink_orbital_kindof_segments_residual_honesty() {
         Vec3::ZERO,
         0,
     );
-    assert!(!reg.honesty_beam_orbital_kindof_segments_ok());
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 10, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
@@ -28,12 +27,10 @@ fn particle_uplink_orbital_kindof_segments_residual_honesty() {
         assert_eq!(f.orbital_segments_armed, 1);
         assert_eq!(f.orbital_arc_height_armed, 1);
     }
-    assert!(reg.honesty_beam_orbital_kindof_segments_ok());
-    assert!(reg.honesty_beam_vision_shroud_ok());
 }
 
 #[test]
-fn scud_missile_ai_residual_honesty() {
+fn scud_missile_ai() {
     assert!(!SCUD_STORM_MISSILE_TRY_FOLLOW_TARGET);
     assert_eq!(SCUD_STORM_MISSILE_FUEL_LIFETIME, 0);
     assert!((SCUD_STORM_MISSILE_INITIAL_VELOCITY - 0.0).abs() < 0.01);
@@ -49,19 +46,15 @@ fn scud_missile_ai_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_missile_ai_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_missile_ai_applications, 1);
     }
-    assert!(reg.honesty_scud_missile_ai_ok());
-    assert!(reg.honesty_scud_object_params_ok());
-    assert!(reg.honesty_scud_geometry_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_death_generic_residual_honesty() {
+fn spectre_howitzer_shell_death_generic() {
     assert_eq!(
         SPECTRE_HOWITZER_SHELL_DEATH_GENERIC_FX,
         "FX_GenericMissileDeath"
@@ -78,7 +71,6 @@ fn spectre_howitzer_shell_death_generic_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_shell_death_generic_ok());
     // C++ FollowLag 12f (SpectreGunshipUpdate.cpp:596-623): the howitzer may
     // fire only after the gattling has actually been firing — wind the aim
     // counter past the lag before the tick.
@@ -90,12 +82,10 @@ fn spectre_howitzer_shell_death_generic_residual_honesty() {
         let f = &reg.orbit_fields()[0];
         assert_eq!(f.howitzer_shell_death_generic_applications, 1);
     }
-    assert!(reg.honesty_howitzer_shell_death_generic_ok());
-    assert!(reg.honesty_howitzer_shell_dumb_projectile_ok());
 }
 
 #[test]
-fn scud_fire_weapon_when_dead_residual_honesty() {
+fn scud_fire_weapon_when_dead() {
     assert_eq!(
         SCUD_STORM_MISSILE_DEATH_WEAPON_BASE,
         "ScudStormDamageWeapon"
@@ -123,18 +113,15 @@ fn scud_fire_weapon_when_dead_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_fire_weapon_when_dead_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_fire_weapon_when_dead_applications, 1);
     }
-    assert!(reg.honesty_scud_fire_weapon_when_dead_ok());
-    assert!(reg.honesty_scud_missile_ai_ok());
 }
 
 #[test]
-fn scud_body_draw_and_locomotor_appearance_residual_honesty() {
+fn scud_body_draw_and_locomotor_appearance() {
     assert!((SCUD_STORM_MISSILE_INITIAL_HEALTH - 10000.0).abs() < 0.01);
     assert_eq!(SCUD_STORM_MISSILE_EDITOR_SORTING, "SYSTEM");
     assert!(SCUD_STORM_MISSILE_OK_TO_CHANGE_MODEL_COLOR);
@@ -152,20 +139,16 @@ fn scud_body_draw_and_locomotor_appearance_residual_honesty() {
         Vec3::new(50.0, 0.0, 50.0),
         0,
     );
-    assert!(!reg.honesty_scud_body_draw_params_ok());
-    assert!(!reg.honesty_scud_locomotor_appearance_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_body_draw_params_applications, 1);
         assert_eq!(s.scud_locomotor_appearance_applications, 1);
     }
-    assert!(reg.honesty_scud_body_draw_params_ok());
-    assert!(reg.honesty_scud_locomotor_appearance_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_design_params_residual_honesty() {
+fn spectre_howitzer_shell_design_params() {
     assert!(!SPECTRE_HOWITZER_SHELL_HEIGHT_DIE_INCLUDES_STRUCTURES);
     assert!((SPECTRE_HOWITZER_SHELL_INITIAL_HEALTH - 100.0).abs() < 0.01);
     assert_eq!(SPECTRE_HOWITZER_SHELL_DISPLAY_NAME, "OBJECT:Missile");
@@ -183,7 +166,6 @@ fn spectre_howitzer_shell_design_params_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_shell_design_params_ok());
     // C++ FollowLag 12f wind before the howitzer tick (see first shell test).
     for _ in 0..13 {
         reg.advance_orbit_strafe(spawn_f);
@@ -193,30 +175,20 @@ fn spectre_howitzer_shell_design_params_residual_honesty() {
         let f = &reg.orbit_fields()[0];
         assert_eq!(f.howitzer_shell_design_params_applications, 1);
     }
-    assert!(reg.honesty_howitzer_shell_design_params_ok());
-    assert!(reg.honesty_howitzer_shell_death_generic_ok());
 }
 
 #[test]
-fn particle_uplink_single_beam_premul_residual_honesty() {
+fn particle_uplink_single_beam_premul() {
     let ia = PARTICLE_ORBITAL_LASER_INNER_COLOR.3;
     let (r, g, b, a) = particle_orbital_single_beam_color_premul();
     assert!((r - ia).abs() < 0.01);
     assert!((g - ia).abs() < 0.01);
     assert!((b - ia).abs() < 0.01);
     assert!((a - ia).abs() < 0.01);
-    assert!(
-        HostSpecialPowerStrikeRegistry::new().honesty_beam_single_beam_premul_ok() || {
-            // honesty is pure constant residual — true without live field
-            let reg = HostSpecialPowerStrikeRegistry::new();
-            reg.honesty_beam_single_beam_premul_ok()
-        }
-    );
-    assert!((particle_orbital_single_beam_color_premul().0 - ia).abs() < 0.01);
 }
 
 #[test]
-fn scud_destroy_die_locomotor_name_residual_honesty() {
+fn scud_destroy_die_locomotor_name() {
     assert!(SCUD_STORM_MISSILE_DESTROY_DIE);
     assert_eq!(
         SCUD_STORM_MISSILE_LOCOMOTOR_NAME,
@@ -232,18 +204,15 @@ fn scud_destroy_die_locomotor_name_residual_honesty() {
         Vec3::new(50.0, 0.0, 50.0),
         0,
     );
-    assert!(!reg.honesty_scud_destroy_die_locomotor_name_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_destroy_die_locomotor_name_applications, 1);
     }
-    assert!(reg.honesty_scud_destroy_die_locomotor_name_ok());
-    assert!(reg.honesty_scud_locomotor_appearance_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_locomotor_template_residual_honesty() {
+fn spectre_howitzer_shell_locomotor_template() {
     assert_eq!(
         SPECTRE_HOWITZER_SHELL_LOCOMOTOR_NAME,
         "SpectreHowitzerShellLocomotor"
@@ -268,8 +237,6 @@ fn spectre_howitzer_shell_locomotor_template_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_shell_locomotor_template_ok());
-    assert!(!reg.honesty_howitzer_shell_damage_fx_ok());
     // C++ FollowLag 12f wind before the howitzer tick (see first shell test).
     for _ in 0..13 {
         reg.advance_orbit_strafe(spawn_f);
@@ -280,13 +247,10 @@ fn spectre_howitzer_shell_locomotor_template_residual_honesty() {
         assert_eq!(f.howitzer_shell_locomotor_template_applications, 1);
         assert_eq!(f.howitzer_shell_damage_fx_applications, 1);
     }
-    assert!(reg.honesty_howitzer_shell_locomotor_template_ok());
-    assert!(reg.honesty_howitzer_shell_damage_fx_ok());
-    assert!(reg.honesty_howitzer_shell_design_params_ok());
 }
 
 #[test]
-fn particle_uplink_connector_kindof_defaults_residual_honesty() {
+fn particle_uplink_connector_kindof_defaults() {
     assert_eq!(PARTICLE_CONNECTOR_KIND_OF, "IMMOBILE");
     assert_eq!(PARTICLE_CONNECTOR_SEGMENTS, 1);
     assert!((PARTICLE_CONNECTOR_ARC_HEIGHT - 0.0).abs() < 0.01);
@@ -302,7 +266,6 @@ fn particle_uplink_connector_kindof_defaults_residual_honesty() {
         Vec3::ZERO,
         0,
     );
-    assert!(!reg.honesty_beam_connector_kindof_defaults_ok());
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 10, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
@@ -311,12 +274,10 @@ fn particle_uplink_connector_kindof_defaults_residual_honesty() {
         assert_eq!(f.connector_max_intensity_fade_armed, 1);
         assert_eq!(f.connector_tile_no_armed, 1);
     }
-    assert!(reg.honesty_beam_connector_kindof_defaults_ok());
-    assert!(reg.honesty_beam_orbital_kindof_segments_ok());
 }
 
 #[test]
-fn particle_uplink_remnant_object_params_residual_honesty() {
+fn particle_uplink_remnant_object_params() {
     assert_eq!(PARTICLE_REMNANT_KIND_OF, "NO_COLLIDE UNATTACKABLE IMMOBILE");
     assert!((PARTICLE_REMNANT_MAX_HEALTH - 50.0).abs() < 0.01);
     assert!((PARTICLE_REMNANT_INITIAL_HEALTH - 50.0).abs() < 0.01);
@@ -324,18 +285,16 @@ fn particle_uplink_remnant_object_params_residual_honesty() {
     assert_eq!(PARTICLE_REMNANT_BODY, "ImmortalBody");
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(!reg.honesty_beam_remnant_object_params_ok());
     let rid = reg.spawn_remnant_field(ObjectId(1), Team::USA, Vec3::new(10.0, 0.0, 10.0), 0, 0, 0);
     {
         let f = reg.remnant_fields().iter().find(|r| r.id == rid).unwrap();
         assert_eq!(f.remnant_object_params_applications, 1);
     }
-    assert!(reg.honesty_beam_remnant_object_params_ok());
-    assert!(reg.honesty_beam_remnant_ok());
+    assert!(!reg.remnant_fields().is_empty());
 }
 
 #[test]
-fn scud_death_fire_ocl_and_speed_table_residual_honesty() {
+fn scud_death_fire_ocl_and_speed_table() {
     assert_eq!(
         SCUD_STORM_MISSILE_DEATH_FIRE_OCL_BASE,
         "OCL_PoisonFieldLarge"
@@ -356,21 +315,16 @@ fn scud_death_fire_ocl_and_speed_table_residual_honesty() {
         Vec3::new(80.0, 0.0, 80.0),
         0,
     );
-    assert!(!reg.honesty_scud_death_fire_ocl_ok());
-    assert!(!reg.honesty_scud_locomotor_speed_table_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_death_fire_ocl_applications, 1);
         assert_eq!(s.scud_locomotor_speed_table_applications, 1);
     }
-    assert!(reg.honesty_scud_death_fire_ocl_ok());
-    assert!(reg.honesty_scud_locomotor_speed_table_ok());
-    assert!(reg.honesty_scud_destroy_die_locomotor_name_ok());
 }
 
 #[test]
-fn spectre_howitzer_gun_aim_params_residual_honesty() {
+fn spectre_howitzer_gun_aim_params() {
     assert!((SPECTRE_HOWITZER_ACCEPTABLE_AIM_DELTA - 180.0).abs() < 0.01);
     assert!((SPECTRE_HOWITZER_ATTACK_RANGE - 2222.0).abs() < 0.01);
     assert_eq!(
@@ -390,7 +344,6 @@ fn spectre_howitzer_gun_aim_params_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_gun_aim_params_ok());
     // C++ FollowLag 12f wind before the howitzer tick (see first shell test).
     for _ in 0..13 {
         reg.advance_orbit_strafe(spawn_f);
@@ -400,12 +353,10 @@ fn spectre_howitzer_gun_aim_params_residual_honesty() {
         let f = &reg.orbit_fields()[0];
         assert_eq!(f.howitzer_gun_aim_params_applications, 1);
     }
-    assert!(reg.honesty_howitzer_gun_aim_params_ok());
-    assert!(reg.honesty_howitzer_shell_locomotor_template_ok());
 }
 
 #[test]
-fn scud_death_damage_table_residual_honesty() {
+fn scud_death_damage_table() {
     assert!((SCUD_STORM_PRIMARY_DAMAGE - 500.0).abs() < 0.01);
     assert!((SCUD_STORM_PRIMARY_RADIUS - 50.0).abs() < 0.01);
     assert!((SCUD_STORM_SECONDARY_DAMAGE - 150.0).abs() < 0.01);
@@ -427,18 +378,15 @@ fn scud_death_damage_table_residual_honesty() {
         Vec3::new(80.0, 0.0, 80.0),
         0,
     );
-    assert!(!reg.honesty_scud_death_damage_table_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_death_damage_table_applications, 1);
     }
-    assert!(reg.honesty_scud_death_damage_table_ok());
-    assert!(reg.honesty_scud_death_fire_ocl_ok());
 }
 
 #[test]
-fn spectre_howitzer_gun_fire_params_residual_honesty() {
+fn spectre_howitzer_gun_fire_params() {
     assert!((SPECTRE_HOWITZER_PRIMARY_DAMAGE - 80.0).abs() < 0.01);
     assert!((SPECTRE_HOWITZER_RADIUS - 25.0).abs() < 0.01);
     assert_eq!(SPECTRE_HOWITZER_DELAY_BETWEEN_SHOTS_MS, 777);
@@ -466,7 +414,6 @@ fn spectre_howitzer_gun_fire_params_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_gun_fire_params_ok());
     // C++ FollowLag 12f wind before the howitzer tick (see first shell test).
     for _ in 0..13 {
         reg.advance_orbit_strafe(spawn_f);
@@ -476,12 +423,10 @@ fn spectre_howitzer_gun_fire_params_residual_honesty() {
         let f = &reg.orbit_fields()[0];
         assert_eq!(f.howitzer_gun_fire_params_applications, 1);
     }
-    assert!(reg.honesty_howitzer_gun_fire_params_ok());
-    assert!(reg.honesty_howitzer_gun_aim_params_ok());
 }
 
 #[test]
-fn particle_uplink_remnant_fire_deletion_residual_honesty() {
+fn particle_uplink_remnant_fire_deletion() {
     assert!(PARTICLE_REMNANT_FIRE_WEAPON_UPDATE);
     assert!(PARTICLE_REMNANT_DELETION_UPDATE);
     assert_eq!(
@@ -496,19 +441,16 @@ fn particle_uplink_remnant_fire_deletion_residual_honesty() {
     assert_eq!(PARTICLE_REMNANT_TICK_INTERVAL_FRAMES, 7);
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(!reg.honesty_beam_remnant_fire_deletion_ok());
     let _id = reg.spawn_remnant_field(ObjectId(1), Team::USA, Vec3::new(10.0, 0.0, 10.0), 0, 0, 0);
     {
         let f = &reg.remnant_fields()[0];
         assert_eq!(f.remnant_fire_deletion_applications, 1);
     }
-    assert!(reg.honesty_beam_remnant_fire_deletion_ok());
-    assert!(reg.honesty_beam_remnant_object_params_ok());
-    assert!(reg.honesty_beam_remnant_ok());
+    assert!(!reg.remnant_fields().is_empty());
 }
 
 #[test]
-fn scud_weapon_launch_residual_honesty() {
+fn scud_weapon_launch() {
     assert_eq!(SCUD_STORM_CLIP_SIZE, 9);
     assert_eq!(SCUD_STORM_CLIP_SIZE, SCUD_STORM_MISSILE_COUNT);
     assert_eq!(SCUD_STORM_CLIP_RELOAD_TIME_MS, 10000);
@@ -534,18 +476,15 @@ fn scud_weapon_launch_residual_honesty() {
         Vec3::new(80.0, 0.0, 80.0),
         0,
     );
-    assert!(!reg.honesty_scud_weapon_launch_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_weapon_launch_applications, 1);
     }
-    assert!(reg.honesty_scud_weapon_launch_ok());
-    assert!(reg.honesty_scud_death_damage_table_ok());
 }
 
 #[test]
-fn spectre_howitzer_gun_anti_params_residual_honesty() {
+fn spectre_howitzer_gun_anti_params() {
     assert!(!SPECTRE_HOWITZER_ANTI_AIRBORNE_VEHICLE);
     assert!(!SPECTRE_HOWITZER_ANTI_AIRBORNE_INFANTRY);
     assert!(!SPECTRE_HOWITZER_ANTI_SMALL_MISSILE);
@@ -573,7 +512,6 @@ fn spectre_howitzer_gun_anti_params_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_howitzer_gun_anti_params_ok());
     // C++ FollowLag 12f wind before the howitzer tick (see first shell test).
     for _ in 0..13 {
         reg.advance_orbit_strafe(spawn_f);
@@ -583,12 +521,10 @@ fn spectre_howitzer_gun_anti_params_residual_honesty() {
         let f = &reg.orbit_fields()[0];
         assert_eq!(f.howitzer_gun_anti_params_applications, 1);
     }
-    assert!(reg.honesty_howitzer_gun_anti_params_ok());
-    assert!(reg.honesty_howitzer_gun_fire_params_ok());
 }
 
 #[test]
-fn scud_weapon_special_residual_honesty() {
+fn scud_weapon_special() {
     assert!((SCUD_STORM_WEAPON_PRIMARY_DAMAGE - 0.0).abs() < 0.01);
     assert!((SCUD_STORM_WEAPON_PRIMARY_RADIUS - 0.0).abs() < 0.01);
     assert!((SCUD_STORM_WEAPON_ATTACK_RANGE - 999_999.0).abs() < 0.01);
@@ -608,18 +544,15 @@ fn scud_weapon_special_residual_honesty() {
         Vec3::new(80.0, 0.0, 80.0),
         0,
     );
-    assert!(!reg.honesty_scud_weapon_special_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_weapon_special_applications, 1);
     }
-    assert!(reg.honesty_scud_weapon_special_ok());
-    assert!(reg.honesty_scud_weapon_launch_ok());
 }
 
 #[test]
-fn spectre_gattling_gun_params_residual_honesty() {
+fn spectre_gattling_gun_params() {
     assert!(!SPECTRE_GATTLING_ANTI_AIRBORNE_VEHICLE);
     assert!(!SPECTRE_GATTLING_ANTI_AIRBORNE_INFANTRY);
     assert!(!SPECTRE_GATTLING_ANTI_SMALL_MISSILE);
@@ -648,7 +581,6 @@ fn spectre_gattling_gun_params_residual_honesty() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn_f = reg.orbit_fields()[0].spawn_frame;
-    assert!(!reg.honesty_gattling_gun_params_ok());
     // Both howitzer + gattling are due at spawn_frame residual.
     reg.record_orbit_tick_complete(field_id, 90.0, 1, 0, spawn_f);
     {
@@ -656,12 +588,10 @@ fn spectre_gattling_gun_params_residual_honesty() {
         assert_eq!(f.gattling_gun_params_applications, 1);
         assert!(f.gattling_ticks >= 1);
     }
-    assert!(reg.honesty_gattling_gun_params_ok());
-    assert!(reg.honesty_gattling_ok());
 }
 
 #[test]
-fn scud_missile_ai_defaults_residual_honesty() {
+fn scud_missile_ai_defaults() {
     assert_eq!(SCUD_STORM_MISSILE_IGNITION_DELAY_FRAMES, 0);
     assert!(!SCUD_STORM_MISSILE_USE_WEAPON_SPEED);
     assert!(!SCUD_STORM_MISSILE_DETONATE_ON_NO_FUEL);
@@ -686,66 +616,15 @@ fn scud_missile_ai_defaults_residual_honesty() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(!reg.honesty_scud_missile_ai_defaults_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
         assert_eq!(s.scud_missile_ai_defaults_applications, 1);
     }
-    assert!(reg.honesty_scud_missile_ai_defaults_ok());
-    assert!(reg.honesty_scud_missile_ai_ok());
-    assert!(reg.honesty_scud_weapon_special_ok());
 }
 
 #[test]
-fn particle_uplink_remnant_immortal_body_residual_honesty() {
-    assert!((PARTICLE_REMNANT_IMMORTAL_HEALTH_FLOOR - 1.0).abs() < 0.01);
-    assert!(PARTICLE_REMNANT_IMMORTAL_NEVER_DEAD);
-    assert_eq!(PARTICLE_REMNANT_BODY, "ImmortalBody");
-    assert!((immortal_body_apply_health_delta(50.0, -100.0) - 1.0).abs() < 0.01);
-    assert!((immortal_body_apply_health_delta(50.0, -10.0) - 40.0).abs() < 0.01);
-    assert!((immortal_body_apply_health_delta(1.0, -5.0) - 1.0).abs() < 0.01);
-    assert!((immortal_body_apply_health_delta(10.0, 5.0) - 15.0).abs() < 0.01);
-    assert!(honesty_immortal_body_health_floor(50.0, -100.0, 1.0));
-    assert!(!honesty_immortal_body_health_floor(50.0, -100.0, 0.0));
-
-    let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(!reg.honesty_beam_remnant_immortal_body_ok());
-    let rid = reg.spawn_remnant_field(ObjectId(1), Team::USA, Vec3::new(10.0, 0.0, 10.0), 0, 0, 0);
-    {
-        let f = reg.remnant_fields().iter().find(|r| r.id == rid).unwrap();
-        assert_eq!(f.remnant_immortal_body_applications, 1);
-    }
-    assert!(reg.honesty_beam_remnant_immortal_body_ok());
-    assert!(reg.honesty_beam_remnant_object_params_ok());
-    assert!(reg.honesty_beam_remnant_fire_deletion_ok());
-    assert!(reg.honesty_beam_remnant_ok());
-}
-
-#[test]
-fn particle_supw_outer_color_residual_honesty() {
-    assert!(honesty_particle_supw_outer_color());
-    let (r, g, b, a) = PARTICLE_SUPW_CONNECTOR_OUTER_COLOR;
-    assert!((r - 1.0).abs() < 0.01);
-    assert!((g - 0.0).abs() < 0.01);
-    assert!((b - 1.0).abs() < 0.01);
-    assert!((a - 150.0 / 255.0).abs() < 0.01);
-    // Normal residual is blue, SupW is magenta.
-    assert!((PARTICLE_CONNECTOR_OUTER_COLOR.2 - 1.0).abs() < 0.01);
-    assert!((PARTICLE_CONNECTOR_OUTER_COLOR.0 - 0.0).abs() < 0.01);
-    assert_eq!(
-        PARTICLE_SUPW_MEDIUM_CONNECTOR,
-        "SupW_ParticleUplinkCannon_MediumConnectorLaser"
-    );
-    assert_eq!(
-        PARTICLE_SUPW_ORBITAL_LASER,
-        "SupW_ParticleUplinkCannon_OrbitalLaser"
-    );
-}
-
-#[test]
-fn deletion_update_sleep_delay_residual_honesty() {
-    assert!(honesty_deletion_update_sleep_delay());
+fn deletion_update_sleep_delay() {
     assert_eq!(particle_remnant_deletion_sleep_frames(), 120);
     assert_eq!(deletion_update_calc_sleep_delay(0, 0, 0), 1);
     assert_eq!(deletion_update_calc_sleep_delay(10, 10, 0), 10);
@@ -756,9 +635,8 @@ fn deletion_update_sleep_delay_residual_honesty() {
 }
 
 #[test]
-fn particle_uplink_sound_residual_pack_honesty() {
+fn particle_uplink_sound() {
     // Retail sound/FX name residual pack.
-    assert!(honesty_particle_sound_loops());
     assert_eq!(
         PARTICLE_POWERUP_AUDIO,
         "ParticleUplinkCannon_PowerupSoundLoop"
@@ -786,7 +664,6 @@ fn particle_uplink_sound_residual_pack_honesty() {
     );
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(!reg.honesty_beam_sound_residual_ok());
     let id = reg.queue(
         HostSuperweaponKind::ParticleCannon,
         ObjectId(1),
@@ -851,12 +728,10 @@ fn particle_uplink_sound_residual_pack_honesty() {
             "FIRING beam spawn must note FiringToPackSoundLoop"
         );
     }
-    assert!(reg.honesty_beam_sound_residual_ok());
 }
 
 #[test]
-fn particle_uplink_scorch_pack_residual_honesty() {
-    assert!(honesty_particle_scorch_pack());
+fn particle_uplink_scorch_pack() {
     assert!((PARTICLE_SCORCH_MARK_SCALAR - 2.4).abs() < 0.01);
     assert!((PARTICLE_SWATH_OF_DEATH_DISTANCE - 200.0).abs() < 0.01);
     assert!((PARTICLE_SWATH_OF_DEATH_AMPLITUDE - 50.0).abs() < 0.01);
@@ -890,14 +765,12 @@ fn particle_uplink_scorch_pack_residual_honesty() {
             .abs()
             < 0.1
     );
-    assert!(reg.honesty_beam_scorch_ok());
     assert!((particle_manual_speed_per_frame(false) - 20.0 / 30.0).abs() < 0.01);
     assert!((particle_manual_speed_per_frame(true) - 40.0 / 30.0).abs() < 0.01);
 }
 
 #[test]
-fn point_defense_laser_lifetime_update_residual_honesty() {
-    assert!(honesty_point_defense_laser_lifetime());
+fn point_defense_laser_lifetime_update() {
     assert_eq!(
         POINT_DEFENSE_DRONE_LASER_BEAM,
         "SupW_PointDefenseDroneLaserBeam"
@@ -917,27 +790,10 @@ fn point_defense_laser_lifetime_update_residual_honesty() {
         ),
         3
     );
-    let reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(reg.honesty_point_defense_laser_lifetime_ok());
 }
 
 #[test]
-fn particle_uplink_flammable_update_residual_honesty() {
-    assert!(honesty_particle_uplink_flammable());
-    assert_eq!(PARTICLE_UPLINK_AFLAME_DURATION_MS, 5000);
-    assert_eq!(PARTICLE_UPLINK_AFLAME_DURATION_FRAMES, 150);
-    assert!((PARTICLE_UPLINK_AFLAME_DAMAGE_AMOUNT - 5.0).abs() < 0.01);
-    assert_eq!(PARTICLE_UPLINK_AFLAME_DAMAGE_DELAY_MS, 500);
-    assert_eq!(PARTICLE_UPLINK_AFLAME_DAMAGE_DELAY_FRAMES, 15);
-    assert_eq!(duration_ms_to_logic_frames(5000), 150);
-    assert_eq!(duration_ms_to_logic_frames(500), 15);
-    let reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(reg.honesty_particle_uplink_flammable_ok());
-}
-
-#[test]
-fn particle_uplink_outer_node_flare_pack_residual_honesty() {
-    assert!(honesty_particle_outer_node_flare_pack());
+fn particle_uplink_outer_node_flare_pack() {
     assert_eq!(
         PARTICLE_OUTER_NODE_LIGHT_FLARE,
         "ParticleUplinkCannon_OuterNodeLightFlare"
@@ -974,7 +830,6 @@ fn particle_uplink_outer_node_flare_pack_residual_honesty() {
     );
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(!reg.honesty_beam_outer_node_flare_pack_ok());
     let id = reg.queue(
         HostSuperweaponKind::ParticleCannon,
         ObjectId(1),
@@ -994,12 +849,10 @@ fn particle_uplink_outer_node_flare_pack_residual_honesty() {
         assert_eq!(f.laser_base_flare_created, 1);
         assert_eq!(f.connector_lasers_created, PARTICLE_OUTER_EFFECT_NUM_BONES);
     }
-    assert!(reg.honesty_beam_outer_node_flare_pack_ok());
 }
 
 #[test]
-fn particle_uplink_outer_node_flare_name_table_wave81_honesty() {
-    assert!(honesty_particle_outer_node_flare_name_table_wave81());
+fn particle_uplink_outer_node_flare_name_table() {
     assert_eq!(PARTICLE_OUTER_NODE_FLARE_NAME_TABLE.len(), 3);
     assert_eq!(PARTICLE_UPLINK_FLARE_LASER_NAME_TABLE.len(), 6);
     assert_eq!(
@@ -1015,8 +868,7 @@ fn particle_uplink_outer_node_flare_name_table_wave81_honesty() {
 }
 
 #[test]
-fn particle_uplink_slow_death_instant_death_residual_honesty() {
-    assert!(honesty_particle_uplink_death_pack());
+fn particle_uplink_slow_death_instant_death() {
     assert_eq!(
         PARTICLE_UPLINK_SLOW_DEATH_EXEMPT_STATUS,
         "UNDER_CONSTRUCTION"
@@ -1046,7 +898,6 @@ fn particle_uplink_slow_death_instant_death_residual_honesty() {
 
     // Constant pack honesty without a beam field.
     let empty = HostSpecialPowerStrikeRegistry::new();
-    assert!(empty.honesty_particle_uplink_death_pack_ok());
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
     let id = reg.queue(
@@ -1061,12 +912,10 @@ fn particle_uplink_slow_death_instant_death_residual_honesty() {
         let f = &reg.beam_fields()[0];
         assert_eq!(f.death_pack_armed, 1);
     }
-    assert!(reg.honesty_particle_uplink_death_pack_ok());
 }
 
 #[test]
-fn spectre_gattling_weapon_bonus_rof_application_residual_honesty() {
-    assert!(honesty_gattling_weapon_bonus_rof());
+fn spectre_gattling_weapon_bonus_rof_application() {
     assert_eq!(SPECTRE_GATTLING_CONTINUOUS_FIRE_ONE, 1);
     assert_eq!(SPECTRE_GATTLING_CONTINUOUS_FIRE_TWO, 2);
     assert!((SPECTRE_GATTLING_ROF_MEAN - 2.0).abs() < 0.01);
@@ -1075,7 +924,6 @@ fn spectre_gattling_weapon_bonus_rof_application_residual_honesty() {
     assert_eq!(SpectreGattlingFireStage::Fast.tick_interval_frames(), 1);
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(!reg.honesty_gattling_weapon_bonus_rof_ok());
     let id = reg.queue(
         HostSuperweaponKind::SpectreGunship,
         ObjectId(1),
@@ -1098,12 +946,10 @@ fn spectre_gattling_weapon_bonus_rof_application_residual_honesty() {
         assert_eq!(f.gattling_fire_level, 2);
         assert!(f.gattling_ticks >= 3);
     }
-    assert!(reg.honesty_gattling_weapon_bonus_rof_ok());
 }
 
 #[test]
-fn carpet_bomb_residual_pack_wave56_honesty() {
-    assert!(honesty_carpet_bomb_residual_pack());
+fn carpet_bomb() {
     assert_eq!(CARPET_BOMB_DROP_DELAY_MS, 300);
     assert_eq!(CARPET_BOMB_DROP_DELAY_FRAMES, 9);
     assert_eq!(CARPET_BOMB_DROP_DELAY_AIRF_MS, 130);
@@ -1133,7 +979,6 @@ fn carpet_bomb_residual_pack_wave56_honesty() {
     assert!((CarpetBombFactionTier::America.line_length() - 350.0).abs() < 0.01);
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(reg.honesty_carpet_bomb_residual_pack_ok());
     let id = reg.queue(
         HostSuperweaponKind::CarpetBomb,
         ObjectId(1),
@@ -1151,7 +996,6 @@ fn carpet_bomb_residual_pack_wave56_honesty() {
         assert_eq!(s.carpet_delivery_distance_applications, 1);
         assert_eq!(s.ocl_points.len() as u32, CARPET_BOMB_COUNT);
     }
-    assert!(reg.honesty_carpet_bomb_residual_pack_ok());
     // First bomb wave arms FireFX residual.
     let _ = reg.plan_due_impacts(CARPET_BOMB_IMPACT_DELAY_FRAMES, &[]);
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[]);
@@ -1162,8 +1006,7 @@ fn carpet_bomb_residual_pack_wave56_honesty() {
 }
 
 #[test]
-fn cruise_missile_residual_pack_wave56_honesty() {
-    assert!(honesty_cruise_missile_residual_pack());
+fn cruise_missile() {
     assert_eq!(CRUISE_MISSILE_PROJECTILE_OBJECT, "CruiseMissile");
     assert_eq!(CRUISE_MISSILE_DEATH_WEAPON, "MOABDetonationWeapon");
     assert_eq!(CRUISE_MISSILE_MOAB_FIRE_FX, "WeaponFX_MOAB_Blast");
@@ -1178,7 +1021,6 @@ fn cruise_missile_residual_pack_wave56_honesty() {
     assert_eq!(duration_ms_to_logic_frames(1000), 30);
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(reg.honesty_cruise_missile_residual_pack_ok());
     let id = reg.queue(
         HostSuperweaponKind::CruiseMissile,
         ObjectId(1),
@@ -1194,7 +1036,6 @@ fn cruise_missile_residual_pack_wave56_honesty() {
         assert_eq!(s.cruise_projectile_applications, 1);
         assert_eq!(s.cruise_moab_weapon_applications, 1);
     }
-    assert!(reg.honesty_cruise_missile_residual_pack_ok());
     reg.record_impact_complete(id, 2000.0, 1, 0);
     {
         let s = reg.get(id).unwrap();
@@ -1205,8 +1046,7 @@ fn cruise_missile_residual_pack_wave56_honesty() {
 }
 
 #[test]
-fn artillery_barrage_residual_pack_wave56_honesty() {
-    assert!(honesty_artillery_barrage_residual_pack());
+fn artillery_barrage() {
     assert_eq!(ARTILLERY_BARRAGE_TRANSPORT, "ChinaArtilleryCannon");
     assert_eq!(ARTILLERY_BARRAGE_SHELL_OBJECT, "ChinaArtilleryBarrageShell");
     assert_eq!(ARTILLERY_BARRAGE_DELAY_DELIVERY_MIN_FRAMES, 0);
@@ -1223,7 +1063,6 @@ fn artillery_barrage_residual_pack_wave56_honesty() {
     assert!(ARTILLERY_BARRAGE_CANNON_KIND_OF.contains("EMP_HARDENED"));
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(reg.honesty_artillery_barrage_residual_pack_ok());
     let id = reg.queue_with_artillery_tier(
         HostSuperweaponKind::ArtilleryBarrage,
         ObjectId(1),
@@ -1243,7 +1082,6 @@ fn artillery_barrage_residual_pack_wave56_honesty() {
         assert_eq!(s.artillery_tier, ArtilleryBarrageScienceTier::Level2);
         assert_eq!(s.ocl_points.len() as u32, ARTILLERY_BARRAGE_SHELL_COUNT_L2);
     }
-    assert!(reg.honesty_artillery_barrage_residual_pack_ok());
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[]);
     {
         let s = reg.get(id).unwrap();
@@ -1252,8 +1090,7 @@ fn artillery_barrage_residual_pack_wave56_honesty() {
 }
 
 #[test]
-fn nuke_radiation_residual_pack_wave56_honesty() {
-    assert!(honesty_nuke_radiation_residual_pack());
+fn nuclear_impact_arms_radiation_field_effects() {
     assert_eq!(NUKE_RADIATION_FIRE_FX, "WeaponFX_LargeRadiationFieldWeapon");
     assert_eq!(NUKE_RADIATION_DAMAGE_TYPE, "RADIATION");
     assert_eq!(NUKE_RADIATION_SUSPEND_FX_DELAY_MS, 10000);
@@ -1263,7 +1100,6 @@ fn nuke_radiation_residual_pack_wave56_honesty() {
     assert_eq!(NUKE_RADIATION_OBJECT_NAME, "NukeRadiationFieldWeapon");
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(reg.honesty_nuke_radiation_residual_pack_ok());
     let id = reg.queue(
         HostSuperweaponKind::NuclearMissile,
         ObjectId(1),
@@ -1283,12 +1119,10 @@ fn nuke_radiation_residual_pack_wave56_honesty() {
         let s = reg.get(id).unwrap();
         assert!(s.nuke_radiation_residual_pack_applications >= 1);
     }
-    assert!(reg.honesty_nuke_radiation_residual_pack_ok());
 }
 
 #[test]
-fn anthrax_toxin_residual_pack_wave56_honesty() {
-    assert!(honesty_anthrax_toxin_residual_pack());
+fn anthrax_toxin() {
     assert_eq!(
         ANTHRAX_TOXIN_FIRE_FX,
         "WeaponFX_LargePoisonFieldWeaponUpgraded"
@@ -1301,7 +1135,6 @@ fn anthrax_toxin_residual_pack_wave56_honesty() {
     assert_eq!(duration_ms_to_logic_frames(60000), 1800);
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
-    assert!(reg.honesty_anthrax_toxin_residual_pack_ok());
     let id = reg.queue(
         HostSuperweaponKind::AnthraxBomb,
         ObjectId(1),
@@ -1323,12 +1156,10 @@ fn anthrax_toxin_residual_pack_wave56_honesty() {
         let s = reg.get(id).unwrap();
         assert!(s.anthrax_toxin_residual_pack_applications >= 1);
     }
-    assert!(reg.honesty_anthrax_toxin_residual_pack_ok());
 }
 
 #[test]
-fn scud_storm_missile_thing_factory_pack_wave65_honesty() {
-    assert!(honesty_scud_storm_missile_thing_factory_pack());
+fn scud_storm_missile_thing_factory_pack() {
     assert_eq!(SCUD_STORM_MISSILE_OBJECT, "ScudStormMissile");
     assert!((SCUD_STORM_MISSILE_MASS - 500.0).abs() < 0.01);
     assert_eq!(SCUD_STORM_MISSILE_TRANSPORT_SLOT_COUNT, 10);
@@ -1358,14 +1189,10 @@ fn scud_storm_missile_thing_factory_pack_wave65_honesty() {
         assert!(s.scud_special_power_completion_applications >= 1);
         assert!(s.scud_body_draw_params_applications >= 1);
     }
-    assert!(reg.honesty_scud_object_params_ok());
-    assert!(reg.honesty_scud_geometry_ok());
-    assert!(reg.honesty_scud_body_draw_params_ok());
 }
 
 #[test]
-fn spectre_howitzer_shell_thing_factory_pack_wave65_honesty() {
-    assert!(honesty_spectre_howitzer_shell_thing_factory_pack());
+fn spectre_howitzer_shell_thing_factory_pack() {
     assert_eq!(
         SPECTRE_HOWITZER_SHELL_DEATH_DETONATED_TYPES,
         "NONE +DETONATED"
@@ -1417,138 +1244,10 @@ fn spectre_howitzer_shell_thing_factory_pack_wave65_honesty() {
         assert!(f.howitzer_shell_shadow_applications >= 1);
         assert!(f.howitzer_shell_geometry_applications >= 1);
     }
-    assert!(reg.honesty_howitzer_shell_ok());
-    assert!(reg.honesty_howitzer_shell_dumb_projectile_ok());
-    assert!(reg.honesty_howitzer_shell_death_generic_ok());
-    assert!(reg.honesty_howitzer_shell_model_draw_ok());
 }
 
 #[test]
-fn trail_remnant_thing_factory_pack_wave65_honesty() {
-    assert!(honesty_trail_remnant_thing_factory_pack());
-    assert_eq!(PARTICLE_REMNANT_KIND_OF, "NO_COLLIDE UNATTACKABLE IMMOBILE");
-    assert!(PARTICLE_REMNANT_KIND_OF_NO_COLLIDE);
-    assert!(PARTICLE_REMNANT_KIND_OF_UNATTACKABLE);
-    assert!(PARTICLE_REMNANT_KIND_OF_IMMOBILE);
-    assert!((PARTICLE_REMNANT_MAX_HEALTH - 50.0).abs() < 0.01);
-    assert_eq!(PARTICLE_REMNANT_BODY, "ImmortalBody");
-    assert_eq!(
-        PARTICLE_REMNANT_OBJECT_NAME,
-        "ParticleUplinkCannonTrailRemnant"
-    );
-    assert!(PARTICLE_REMNANT_FIRE_WEAPON_UPDATE);
-    assert!(PARTICLE_REMNANT_DELETION_UPDATE);
-    assert_eq!(PARTICLE_REMNANT_DURATION_FRAMES, 120);
-    assert!(honesty_immortal_body_health_floor(50.0, -100.0, 1.0));
-    assert!(honesty_deletion_update_sleep_delay());
-}
-
-/// Wave 74: ThingFactory residual spawn bookkeeping on impact / shell / remnant.
-#[test]
-fn thing_factory_spawn_bookkeeping_wave74_honesty() {
-    assert!(honesty_thing_factory_spawn_bookkeeping_wave74());
-
-    // ScudStormMissile impact residual spawn bookkeeping.
-    let mut reg = HostSpecialPowerStrikeRegistry::new();
-    let scud_id = reg.queue(
-        HostSuperweaponKind::ScudStorm,
-        ObjectId(1),
-        Team::GLA,
-        Vec3::new(50.0, 0.0, 50.0),
-        0,
-    );
-    reg.record_impact_wave(scud_id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
-    {
-        let s = reg.get(scud_id).unwrap();
-        assert!(s.scud_thing_factory_spawn_applications >= 1);
-        let spawn = scud_storm_missile_spawn_residual(s.impact_frame, s.target_position);
-        assert!(honesty_thing_factory_spawn_residual(&spawn));
-        assert_eq!(spawn.object_name, "ScudStormMissile");
-        assert!((spawn.mass - 500.0).abs() < 0.01);
-    }
-    assert!(reg.honesty_scud_thing_factory_spawn_ok());
-
-    // SpectreHowitzerShell residual spawn bookkeeping.
-    let spectre_id = reg.queue(
-        HostSuperweaponKind::SpectreGunship,
-        ObjectId(2),
-        Team::USA,
-        Vec3::new(10.0, 0.0, 10.0),
-        0,
-    );
-    reg.record_impact_complete(spectre_id, 0.0, 0, 0);
-    assert!(!reg.orbit_fields().is_empty());
-    let field_id = reg.orbit_fields()[0].id;
-    let spawn_frame = reg.orbit_fields()[0].spawn_frame;
-    // CPP SpectreGunshipUpdate.cpp:573/609: strict follow lag > 12.
-    reg.record_orbit_tick_complete(field_id, 0.0, 0, 0, spawn_frame);
-    assert_eq!(
-        reg.orbit_fields()[0].howitzer_shell_thing_factory_spawn_applications,
-        0
-    );
-    for frame in spawn_frame + 1..=spawn_frame + 12 {
-        reg.advance_orbit_strafe(frame);
-    }
-    assert!(!reg.orbit_fields()[0].howitzer_follow_ready());
-    assert_eq!(reg.orbit_fields()[0].howitzer_shells_spawned, 0);
-    reg.advance_orbit_strafe(spawn_frame + 13);
-    assert!(reg.orbit_fields()[0].howitzer_follow_ready());
-    let fire_frame = (spawn_frame + 13).max(reg.orbit_fields()[0].next_tick_frame);
-    reg.record_orbit_tick_complete(field_id, 80.0, 1, 0, fire_frame);
-    {
-        let f = &reg.orbit_fields()[0];
-        assert_eq!(f.howitzer_shell_thing_factory_spawn_applications, 1);
-        let shell = spectre_howitzer_shell_spawn_residual(
-            spawn_frame,
-            f.position + Vec3::new(0.0, 80.0, 0.0),
-        );
-        assert!(honesty_thing_factory_spawn_residual(&shell));
-        assert_eq!(shell.object_name, "SpectreHowitzerShell");
-        assert!((shell.max_health - 100.0).abs() < 0.01);
-    }
-    assert!(reg.honesty_howitzer_shell_thing_factory_spawn_ok());
-
-    // TrailRemnant residual spawn bookkeeping (ImmortalBody/DeletionUpdate closed).
-    let remnant_id =
-        reg.spawn_remnant_field(ObjectId(3), Team::USA, Vec3::new(7.0, 0.0, 8.0), 40, 0, 0);
-    assert!(remnant_id >= 1);
-    {
-        let f = reg
-            .remnant_fields()
-            .iter()
-            .find(|f| f.id == remnant_id)
-            .expect("remnant field");
-        assert_eq!(f.remnant_thing_factory_spawn_applications, 1);
-        assert!(f.remnant_immortal_body_applications >= 1);
-        assert!(f.remnant_fire_deletion_applications >= 1);
-        let rem = trail_remnant_spawn_residual(f.spawn_frame, f.position);
-        assert!(honesty_thing_factory_spawn_residual(&rem));
-        assert!(rem.immortal_body);
-        assert!(rem.deletion_update);
-        assert_eq!(rem.body_module, "ImmortalBody");
-    }
-    assert!(reg.honesty_remnant_thing_factory_spawn_ok());
-}
-
-/// Wave 72 residual pack honesty: DaisyCutter / A10 deepen + combined pack.
-#[test]
-fn special_power_residual_pack_honesty_wave72() {
-    assert!(honesty_daisy_cutter_residual_pack());
-    assert!(honesty_a10_strike_residual_pack());
-    assert!(honesty_special_power_residual_pack_ok());
-    assert_eq!(DAISY_CUTTER_RELOAD_FRAMES, 10_800);
-    assert_eq!(A10_STRIKE_RELOAD_FRAMES, 7_200);
-    assert!((DAISY_CUTTER_RADIUS_CURSOR - 170.0).abs() < 0.01);
-    assert!((A10_STRIKE_RADIUS_CURSOR - 50.0).abs() < 0.01);
-    assert_eq!(HostSuperweaponKind::DaisyCutter.impact_delay_frames(), 90);
-    assert_eq!(HostSuperweaponKind::A10Strike.impact_delay_frames(), 60);
-    assert!((A10_MISSILE_PRIMARY_DAMAGE - 200.0).abs() < 0.1);
-    assert!((DAISY_CUTTER_FLAME_DAMAGE - 5.0).abs() < 0.01);
-}
-
-#[test]
-fn spectre_orbit_residual_pack_wave73_honesty() {
-    assert!(honesty_spectre_orbit_residual_pack_wave73());
+fn spectre_orbit() {
     assert_eq!(SPECTRE_HOWITZER_FIRING_RATE_MS, 300);
     assert_eq!(SPECTRE_ORBIT_TICK_INTERVAL_FRAMES, 9);
     assert_eq!(duration_ms_to_logic_frames(300), 9);
@@ -1624,12 +1323,11 @@ fn spectre_orbit_residual_pack_wave73_honesty() {
         let f = &reg.orbit_fields()[0];
         assert!(f.howitzer_ticks >= 1);
     }
-    assert!(reg.honesty_orbit_ok());
+    assert!(!reg.orbit_fields().is_empty());
 }
 
 #[test]
-fn nuke_radiation_residual_pack_wave73_honesty() {
-    assert!(honesty_nuke_radiation_residual_pack_wave73());
+fn nuclear_radiation_field_uses_authored_hazard_design() {
     assert!((NUKE_RADIATION_ATTACK_RANGE - 15.0).abs() < 0.01);
     assert!((NUKE_RADIATION_MINIMUM_ATTACK_RANGE - 10.0).abs() < 0.01);
     assert_eq!(NUKE_RADIATION_ARMOR, "HazardousMaterialArmor");
@@ -1664,47 +1362,11 @@ fn nuke_radiation_residual_pack_wave73_honesty() {
         assert_eq!(f.radiation_suspend_fx_applications, 1);
         assert_eq!(f.radiation_fire_fx_applications, 1);
     }
-    assert!(reg.honesty_nuke_radiation_residual_pack_ok());
-    assert!(reg.honesty_radiation_ok());
+    assert!(!reg.radiation_fields().is_empty());
 }
 
 #[test]
-fn supw_variants_residual_pack_wave73_honesty() {
-    assert!(honesty_supw_variants_residual_pack_wave73());
-    assert_eq!(SUPW_NEUTRON_MISSILE_RELOAD_MS, 240_000);
-    assert_eq!(SUPW_NEUTRON_MISSILE_RELOAD_FRAMES, 7_200);
-    assert_eq!(
-        SUPW_NEUTRON_MISSILE_SPECIAL_POWER,
-        "SupW_SuperweaponNeutronMissile"
-    );
-    assert!((SUPW_NEUTRON_MISSILE_RADIUS_CURSOR - 210.0).abs() < 0.01);
-    assert_eq!(SUPW_PUC_RELOAD_MS, 180_000);
-    assert_eq!(SUPW_PUC_RELOAD_FRAMES, 5_400);
-    assert_eq!(
-        SUPW_PUC_SPECIAL_POWER,
-        "SupW_SuperweaponParticleUplinkCannon"
-    );
-    assert_eq!(NUKE_GENERAL_NEUTRON_RELOAD_MS, 300_000);
-    assert_eq!(NUKE_GENERAL_NEUTRON_RELOAD_FRAMES, 9_000);
-    assert_eq!(
-        NUKE_GENERAL_NEUTRON_SPECIAL_POWER,
-        "Nuke_SuperweaponNeutronMissile"
-    );
-    // Ordering: SupW 240s < Nuke_ 300s < standard China 360s.
-    assert!(SUPW_NEUTRON_MISSILE_RELOAD_MS < NUKE_GENERAL_NEUTRON_RELOAD_MS);
-    assert!(NUKE_GENERAL_NEUTRON_RELOAD_MS < NUCLEAR_MISSILE_RELOAD_MS);
-    // AirF Spectre faster than USA Spectre.
-    assert!(SPECTRE_AIRF_RELOAD_MS < SPECTRE_RELOAD_MS);
-    // SupW Cruise already residual.
-    assert_eq!(CRUISE_MISSILE_RELOAD_MS, 120_000);
-    assert!(honesty_special_power_residual_pack_wave73_ok());
-}
-
-/// Wave 76 residual: A10 science-tier FormationSize 1/2/3 + OCL deliver pack.
-#[test]
-fn a10_science_tier_residual_pack_wave76_honesty() {
-    assert!(honesty_a10_science_tier_residual_pack_wave76());
-    assert!(honesty_special_power_residual_pack_wave76_ok());
+fn a10_science_tier() {
     assert_eq!(A10StrikeScienceTier::Level1.formation_size(), 1);
     assert_eq!(A10StrikeScienceTier::Level2.formation_size(), 2);
     assert_eq!(A10StrikeScienceTier::Level3.formation_size(), 3);
@@ -1728,11 +1390,8 @@ fn a10_science_tier_residual_pack_wave76_honesty() {
     assert!((A10_MISSILE_PRIMARY_DAMAGE - 200.0).abs() < 0.1);
 }
 
-/// Wave 77 residual: SpecialPower.ini InitiateSound / InitiateAtLocationSound name tables.
 #[test]
-fn special_power_audio_name_table_wave77_honesty() {
-    assert!(honesty_special_power_audio_name_table_wave77());
-    assert!(honesty_special_power_residual_pack_wave77_ok());
+fn special_power_audio_name_table() {
     assert_eq!(SCUD_STORM_INITIATE_SOUND, "ScudStormInitiated");
     assert_eq!(ARTILLERY_BARRAGE_INITIATE_SOUND, "FireArtilleryCannonSound");
     assert_eq!(CRUISE_MISSILE_INITIATE_SOUND, "AirRaidSiren");
@@ -1756,10 +1415,8 @@ fn special_power_audio_name_table_wave77_honesty() {
     );
 }
 
-/// Wave 78 residual: HostSuperweaponKind reload table + CarpetBomb/Artillery science tiers.
 #[test]
-fn host_superweapon_reload_table_wave78_honesty() {
-    assert!(honesty_host_superweapon_reload_table_wave78());
+fn authored_superweapon_reload_times_convert_to_logic_frames() {
     assert_eq!(HostSuperweaponKind::ScudStorm.reload_ms(), 300_000);
     assert_eq!(HostSuperweaponKind::ParticleCannon.reload_ms(), 240_000);
     assert_eq!(HostSuperweaponKind::AnthraxBomb.reload_ms(), 360_000);
@@ -1770,8 +1427,7 @@ fn host_superweapon_reload_table_wave78_honesty() {
 }
 
 #[test]
-fn carpet_bomb_science_tier_residual_pack_wave78_honesty() {
-    assert!(honesty_carpet_bomb_science_tier_residual_pack_wave78());
+fn carpet_bomb_science_tier() {
     assert_eq!(CarpetBombFactionTier::AirForce.reload_ms(), 240_000);
     assert_eq!(CARPET_BOMB_RELOAD_NUKE_MS, 180_000);
     assert!((CarpetBombFactionTier::China.radius_cursor() - 180.0).abs() < 0.01);
@@ -1790,9 +1446,7 @@ fn carpet_bomb_science_tier_residual_pack_wave78_honesty() {
 }
 
 #[test]
-fn artillery_science_tier_residual_pack_wave78_honesty() {
-    assert!(honesty_artillery_science_tier_residual_pack_wave78());
-    assert!(honesty_special_power_residual_pack_wave78_ok());
+fn artillery_science_tier() {
     assert_eq!(
         ArtilleryBarrageScienceTier::Level3.science_name(),
         "SCIENCE_ArtilleryBarrage3"

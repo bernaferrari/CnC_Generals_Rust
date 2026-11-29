@@ -332,11 +332,6 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
         "raw slot token must never be queued: {:?}",
         logic.queued_audio_events
     );
-    assert!(
-        logic
-            .special_power_strikes
-            .honesty_howitzer_shell_object_spawn_ok()
-    );
     assert!(logic.special_power_strikes.howitzer_shell_objects_spawned() >= 1);
     let shell = logic
         .host_objects()
@@ -602,7 +597,6 @@ fn scud_storm_spawns_poison_field_large_object() {
         1,
     );
     logic.spawn_anthrax_toxin_field_objects_for_new_fields();
-    assert!(logic.special_power_strikes.honesty_toxin_object_spawn_ok());
     let field = logic
         .special_power_strikes
         .toxin_fields()
@@ -649,7 +643,6 @@ fn anthrax_bomb_spawns_toxin_field_object() {
         1,
     );
     logic.spawn_anthrax_toxin_field_objects_for_new_fields();
-    assert!(logic.special_power_strikes.honesty_toxin_object_spawn_ok());
     assert!(logic.special_power_strikes.toxin_objects_spawned() >= 1);
     let obj = logic
         .host_objects()
@@ -703,11 +696,6 @@ fn nuclear_missile_spawns_radiation_field_object() {
         1,
     );
     logic.spawn_nuke_radiation_field_objects_for_new_fields();
-    assert!(
-        logic
-            .special_power_strikes
-            .honesty_radiation_object_spawn_ok()
-    );
     assert!(logic.special_power_strikes.radiation_objects_spawned() >= 1);
     let obj = logic
         .host_objects()
@@ -935,11 +923,6 @@ fn particle_cannon_spawns_connector_laser_objects() {
         1,
     );
     logic.spawn_particle_connector_laser_objects_for_new_beams();
-    assert!(
-        logic
-            .special_power_strikes
-            .honesty_connector_object_spawn_ok()
-    );
     assert!(logic.special_power_strikes.connector_objects_spawned() >= 2);
     let names: Vec<_> = logic
         .host_objects()
@@ -996,7 +979,6 @@ fn particle_cannon_spawns_orbital_laser_object() {
         1,
     );
     logic.spawn_particle_orbital_laser_objects_for_new_beams();
-    assert!(logic.special_power_strikes.honesty_beam_object_spawn_ok());
     assert!(logic.special_power_strikes.beam_objects_spawned() >= 1);
     let laser = logic
         .host_objects()
@@ -1061,11 +1043,6 @@ fn particle_uplink_spawns_trail_remnant_objects() {
     );
     // Manually mark as spawned this frame (spawn_remnant_field already pushes).
     logic.spawn_particle_trail_remnant_objects_for_new_fields();
-    assert!(
-        logic
-            .special_power_strikes
-            .honesty_remnant_object_spawn_ok()
-    );
     assert!(logic.special_power_strikes.remnant_objects_spawned() >= 1);
     let obj = logic
         .host_objects()

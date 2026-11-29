@@ -115,9 +115,10 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
         "strike must still be queued mid-flight"
     );
     assert!(
-        source
+        !source
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::DaisyCutter)
+            .pending_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty()
     );
     let health_mid = source.host_object(enemy_id).unwrap().health.current;
     assert!((health_mid - 500.0).abs() < 0.1, "no damage mid-flight");
@@ -167,18 +168,20 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
     restored.update_special_power_strikes();
     assert!((restored.host_object(enemy_id).unwrap().health.current - 500.0).abs() < 0.1);
     assert!(
-        !restored
+        restored
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::DaisyCutter)
+            .completed_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty()
     );
 
     // Impact after remaining delay: damage applied.
     restored.set_current_frame(90);
     restored.update_special_power_strikes();
     assert!(
-        restored
+        !restored
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::DaisyCutter),
+            .completed_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty(),
         "DaisyCutter must complete after mid-flight load"
     );
     let enemy_after = restored.host_object(enemy_id).map(|o| o.health.current);
@@ -300,9 +303,10 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
         .expect("actual A10 restore");
     assert_eq!(restored.get_current_frame(), 130);
     assert!(
-        restored
+        !restored
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::A10Strike)
+            .pending_of_kind(HostSuperweaponKind::A10Strike)
+            .is_empty()
     );
     assert_eq!(restored.host_object(enemy_id).unwrap().health.current, 200.);
     assert_eq!(
@@ -360,9 +364,10 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
         }
     }
     assert!(
-        restored
+        !restored
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::A10Strike),
+            .completed_of_kind(HostSuperweaponKind::A10Strike)
+            .is_empty(),
         "actual aircraft/payload delivery must complete after restored continuation"
     );
     let strike = restored.special_power_strikes().get(strike_id).unwrap();
@@ -445,9 +450,10 @@ fn save_file_roundtrip_preserves_pending_special_power_strike() {
     loaded.set_current_frame(90);
     loaded.update_special_power_strikes();
     assert!(
-        loaded
+        !loaded
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::DaisyCutter),
+            .completed_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty(),
         "file-loaded strike must complete"
     );
     let health = loaded

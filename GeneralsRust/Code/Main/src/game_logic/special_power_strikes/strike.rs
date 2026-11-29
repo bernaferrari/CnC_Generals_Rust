@@ -229,10 +229,6 @@ pub struct HostSpecialPowerStrike {
     /// Honesty: MissileAIUpdate defaults residual applications.
     #[serde(default)]
     pub scud_missile_ai_defaults_applications: u32,
-    /// Honesty: ScudStormMissile ThingFactory residual spawn bookkeeping
-    /// applications (Wave 74; impact-time object pack ledger).
-    #[serde(default)]
-    pub scud_thing_factory_spawn_applications: u32,
     /// CarpetBomb faction residual (USA15 / AirF12 / China10). Default America.
     #[serde(default)]
     pub carpet_tier: CarpetBombFactionTier,

@@ -336,10 +336,6 @@ pub struct HostSpectreOrbitField {
     /// Honesty: Armor DamageFX=None residual applications.
     #[serde(default)]
     pub howitzer_shell_damage_fx_applications: u32,
-    /// Honesty: SpectreHowitzerShell ThingFactory residual spawn bookkeeping
-    /// applications (Wave 74; shell spawn object pack ledger).
-    #[serde(default)]
-    pub howitzer_shell_thing_factory_spawn_applications: u32,
     /// Honesty: SpectreHowitzerGun AcceptableAimDelta/AttackRange residual applications.
     #[serde(default)]
     pub howitzer_gun_aim_params_applications: u32,
@@ -737,7 +733,7 @@ pub struct HostParticleBeamField {
     /// Honesty: peak |ScrollRate UV| residual observed this beam.
     #[serde(default)]
     pub peak_abs_scroll_uv: f32,
-    /// Honesty: multi-beam scroll samples taken (sample_width_honesty residual).
+    /// Honesty: multi-beam scroll samples taken (update_width_and_scroll residual).
     #[serde(default)]
     pub scroll_uv_samples: u32,
     /// Honesty: multi-beam soft-edge residual samples (width/alpha lerp).
@@ -941,8 +937,8 @@ impl HostParticleBeamField {
             && current_frame < self.expires_frame
     }
 
-    /// Sample WidthGrow grow/hold/decay scalar honesty at `current_frame`.
-    pub fn sample_width_honesty(&mut self, current_frame: u32) {
+    /// Update beam width and texture scroll at `current_frame`.
+    pub fn update_width_and_scroll(&mut self, current_frame: u32) {
         let width_scalar = particle_width_scalar(self.spawn_frame, current_frame);
         self.last_width_scalar = width_scalar;
         if width_scalar > self.peak_width_scalar {
@@ -1109,10 +1105,6 @@ pub struct HostParticleRemnantField {
     /// Honesty: ImmortalBody health-floor residual applications.
     #[serde(default)]
     pub remnant_immortal_body_applications: u32,
-    /// Honesty: TrailRemnant ThingFactory residual spawn bookkeeping
-    /// applications (Wave 74; ImmortalBody/DeletionUpdate pack ledger).
-    #[serde(default)]
-    pub remnant_thing_factory_spawn_applications: u32,
 }
 
 impl HostParticleRemnantField {

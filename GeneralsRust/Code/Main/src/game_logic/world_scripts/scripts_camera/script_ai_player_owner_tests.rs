@@ -461,7 +461,17 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
     }
     first.process_commands();
     assert_eq!(second.special_power_strikes().strike_count(), 0);
-    assert!(first.special_power_strikes().honesty_queue_ok(crate::game_logic::HostSuperweaponKind::ParticleCannon));
+    assert!(
+        !first
+            .special_power_strikes()
+            .pending_of_kind(crate::game_logic::HostSuperweaponKind::ParticleCannon)
+            .is_empty()
+    );
     second.process_commands();
-    assert!(second.special_power_strikes().honesty_queue_ok(crate::game_logic::HostSuperweaponKind::ParticleCannon));
+    assert!(
+        !second
+            .special_power_strikes()
+            .pending_of_kind(crate::game_logic::HostSuperweaponKind::ParticleCannon)
+            .is_empty()
+    );
 }

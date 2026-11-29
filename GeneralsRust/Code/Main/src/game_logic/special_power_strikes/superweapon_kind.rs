@@ -1,6 +1,17 @@
 //! HostSuperweaponKind mapping, damage/audio tables, and multi-strike planners.
 use super::types::*;
 use super::*;
+
+pub const BLACK_MARKET_NUKE_RELOAD_MS: u32 = 600_000;
+pub const DIRTY_NUKE_RELOAD_MS: u32 = 30_000;
+pub const NAPALM_STRIKE_RELOAD_MS: u32 = 600_000;
+pub const SCUD_STORM_RELOAD_MS: u32 = 300_000;
+pub const PARTICLE_CANNON_RELOAD_MS: u32 = 240_000;
+pub const ANTHRAX_BOMB_RELOAD_MS: u32 = 360_000;
+pub const SCUD_STORM_INITIATE_SOUND: &str = "ScudStormInitiated";
+pub const SCUD_STORM_INITIATE_AT_LOCATION_SOUND: &str = "";
+pub const EMPTY_SPECIAL_POWER_INITIATE_SOUND: &str = "";
+
 /// Leftover `special_power_effects.rs` NapalmStrike fire table (not DaisyCutter 2000 EXPLOSION).
 pub const NAPALM_STRIKE_PRIMARY_DAMAGE: f32 = 150.0;
 /// Leftover NapalmStrike fire PrimaryDamageRadius.

@@ -111,9 +111,10 @@ fn artillery_barrage_host_path_queues_and_applies_delayed_multi_shell_damage() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::ArtilleryBarrage),
+            .pending_of_kind(HostSuperweaponKind::ArtilleryBarrage)
+            .is_empty(),
         "ArtilleryBarrage must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
@@ -145,34 +146,31 @@ fn artillery_barrage_host_path_queues_and_applies_delayed_multi_shell_damage() {
         "no damage before artillery impact frame"
     );
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::ArtilleryBarrage)
+            .completed_of_kind(HostSuperweaponKind::ArtilleryBarrage)
+            .is_empty()
     );
 
     for frame in ARTILLERY_BARRAGE_IMPACT_DELAY_FRAMES..500 {
         game_logic.frame = frame;
         game_logic.update_special_power_strikes().unwrap();
         game_logic.update_artillery_barrage_flights().unwrap();
-        if game_logic
+        if !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::ArtilleryBarrage)
+            .completed_of_kind(HostSuperweaponKind::ArtilleryBarrage)
+            .is_empty()
         {
             break;
         }
     }
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::ArtilleryBarrage),
+            .completed_of_kind(HostSuperweaponKind::ArtilleryBarrage)
+            .is_empty(),
         "ArtilleryBarrage must complete after its shells land"
-    );
-    assert!(
-        game_logic
-            .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::ArtilleryBarrage),
-        "host path honesty requires completed artillery barrage strike"
     );
 
     let center_hp = game_logic
@@ -312,9 +310,10 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::CruiseMissile),
+            .pending_of_kind(HostSuperweaponKind::CruiseMissile)
+            .is_empty(),
         "CruiseMissile must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
@@ -352,9 +351,10 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
         "no near-radius damage before impact frame"
     );
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::CruiseMissile)
+            .completed_of_kind(HostSuperweaponKind::CruiseMissile)
+            .is_empty()
     );
 
     // At impact: MOAB area damage + complete honesty.
@@ -362,16 +362,11 @@ fn cruise_missile_host_path_queues_and_applies_delayed_area_damage() {
     game_logic.update_special_power_strikes();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::CruiseMissile),
+            .completed_of_kind(HostSuperweaponKind::CruiseMissile)
+            .is_empty(),
         "CruiseMissile must complete on impact frame"
-    );
-    assert!(
-        game_logic
-            .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::CruiseMissile),
-        "host path honesty requires completed cruise missile strike"
     );
 
     let enemy_hp = game_logic.host_object(enemy_id).map(|o| o.health.current);
@@ -811,9 +806,10 @@ fn scud_storm_host_path_queues_and_completes() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::ScudStorm)
+            .pending_of_kind(HostSuperweaponKind::ScudStorm)
+            .is_empty()
     );
 
     // First missile at PreAttackDelay = 90 frames (multi-missile residual).
@@ -830,9 +826,10 @@ fn scud_storm_host_path_queues_and_completes() {
             .first()
             .map(|s| s.multi_strike_applied >= 1)
             .unwrap_or(false)
-            || game_logic
+            || !game_logic
                 .special_power_strikes()
-                .honesty_complete_ok(HostSuperweaponKind::ScudStorm),
+                .completed_of_kind(HostSuperweaponKind::ScudStorm)
+                .is_empty(),
         "first ScudStorm missile residual must apply"
     );
 
@@ -876,12 +873,6 @@ fn scud_storm_host_path_queues_and_completes() {
         "live ScudStorm salvo must ground (launched={launched_seen}, grounded={grounded_seen})"
     );
 
-    assert!(
-        game_logic
-            .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::ScudStorm),
-        "SCUD Storm host path must complete"
-    );
     let completed = game_logic
         .special_power_strikes()
         .completed_of_kind(HostSuperweaponKind::ScudStorm);
@@ -900,7 +891,10 @@ fn scud_storm_host_path_queues_and_completes() {
         "live ScudStorm missiles must damage the target"
     );
     assert!(
-        game_logic.special_power_strikes().honesty_toxin_ok(),
+        game_logic
+            .special_power_strikes()
+            .toxin_fields_spawned_total()
+            > 0,
         "ScudStorm must spawn LargePoisonField residual"
     );
     assert!(
@@ -969,9 +963,10 @@ fn particle_cannon_host_path_queues_and_completes() {
     });
     game_logic.process_commands();
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::ParticleCannon)
+            .pending_of_kind(HostSuperweaponKind::ParticleCannon)
+            .is_empty()
     );
     assert!(
         game_logic.special_power_strikes().beam_fields().is_empty(),
@@ -993,21 +988,23 @@ fn particle_cannon_host_path_queues_and_completes() {
     game_logic.update_special_power_strikes();
     game_logic.update_special_power_strikes();
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::ParticleCannon)
+            .completed_of_kind(HostSuperweaponKind::ParticleCannon)
+            .is_empty()
     );
     assert!(
-        game_logic.special_power_strikes().honesty_beam_ok(),
+        game_logic
+            .special_power_strikes()
+            .beam_fields_spawned_total()
+            > 0,
         "ParticleCannon must spawn continuous beam residual"
     );
     assert!(
         game_logic
             .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::ParticleCannon)
-    );
-    assert!(
-        game_logic.special_power_strikes().honesty_beam_damage_ok(),
+            .beam_damage_applications_total()
+            > 0,
         "first beam pulse must apply residual damage"
     );
 
@@ -1564,9 +1561,10 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::NuclearMissile),
+            .pending_of_kind(HostSuperweaponKind::NuclearMissile)
+            .is_empty(),
         "NuclearMissile must queue a pending host strike"
     );
     assert!(
@@ -1599,9 +1597,10 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
         "no blast damage before impact frame 180"
     );
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::NuclearMissile)
+            .completed_of_kind(HostSuperweaponKind::NuclearMissile)
+            .is_empty()
     );
 
     // At impact: blast + radiation field spawn + first radiation tick.
@@ -1610,9 +1609,10 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     game_logic.update_special_power_strikes();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::NuclearMissile),
+            .completed_of_kind(HostSuperweaponKind::NuclearMissile)
+            .is_empty(),
         "NuclearMissile must complete on impact frame"
     );
     // C++ truth (SUPERWEAPON_NeutronMissile): the live NeutronMissile owns the
@@ -1625,7 +1625,11 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
         game_logic.update_neutron_missile_flights();
         game_logic.update_neutron_slow_death_fields();
         game_logic.update_nuclear_radiation_fields().unwrap();
-        if game_logic.special_power_strikes().honesty_radiation_ok() {
+        if game_logic
+            .special_power_strikes()
+            .radiation_fields_spawned_total()
+            > 0
+        {
             break;
         }
     }
@@ -1638,14 +1642,11 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     );
 
     assert!(
-        game_logic.special_power_strikes().honesty_radiation_ok(),
-        "NuclearMissile must spawn residual radiation"
-    );
-    assert!(
         game_logic
             .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::NuclearMissile),
-        "host path honesty requires complete blast + radiation spawn"
+            .radiation_fields_spawned_total()
+            > 0,
+        "NuclearMissile must spawn residual radiation"
     );
 
     // Advance multi-blast residual through Blast6 (~1180ms @ 30 FPS).
@@ -1745,7 +1746,8 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
         assert!(
             game_logic
                 .special_power_strikes()
-                .honesty_radiation_damage_ok(),
+                .radiation_damage_applications_total()
+                > 0,
             "radiation damage honesty after tick"
         );
     }
@@ -1881,9 +1883,10 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     game_logic.process_commands();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_queue_ok(HostSuperweaponKind::SpectreGunship),
+            .pending_of_kind(HostSuperweaponKind::SpectreGunship)
+            .is_empty(),
         "SpectreGunship must queue a pending host strike"
     );
     assert!(
@@ -1908,9 +1911,10 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         "no orbit damage before insertion frame 90"
     );
     assert!(
-        !game_logic
+        game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::SpectreGunship)
+            .completed_of_kind(HostSuperweaponKind::SpectreGunship)
+            .is_empty()
     );
 
     // At insertion: orbit field spawn + first damage tick.
@@ -1918,9 +1922,10 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     game_logic.update_special_power_strikes();
 
     assert!(
-        game_logic
+        !game_logic
             .special_power_strikes()
-            .honesty_complete_ok(HostSuperweaponKind::SpectreGunship),
+            .completed_of_kind(HostSuperweaponKind::SpectreGunship)
+            .is_empty(),
         "SpectreGunship must complete on insertion frame"
     );
     // Howitzer shells are real HeightDie objects with a 30-frame initial
@@ -1931,14 +1936,11 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         game_logic.update_spectre_howitzer_shell_objects();
     }
     assert!(
-        game_logic.special_power_strikes().honesty_orbit_ok(),
-        "SpectreGunship must spawn residual orbit field"
-    );
-    assert!(
         game_logic
             .special_power_strikes()
-            .honesty_host_path_ok(HostSuperweaponKind::SpectreGunship),
-        "host path honesty requires complete insertion + orbit spawn"
+            .orbit_fields_spawned_total()
+            > 0,
+        "SpectreGunship must spawn residual orbit field"
     );
 
     let enemy_after = game_logic
@@ -1968,7 +1970,11 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         "first tick damage should match howitzer+gattling residual (before={health_before}, after={enemy_after}, dealt={enemy_dealt})"
     );
     assert!(
-        game_logic.special_power_strikes().honesty_gattling_ok(),
+        game_logic
+            .special_power_strikes()
+            .orbit_fields()
+            .iter()
+            .any(|field| field.gattling_ticks > 0),
         "Spectre gattling residual honesty"
     );
     // Far unit untouched.
@@ -2015,7 +2021,10 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         "second orbit tick must apply residual damage over time (mid={mid_hp}, later={later_hp}, dealt={tick_dealt})"
     );
     assert!(
-        game_logic.special_power_strikes().honesty_orbit_damage_ok(),
+        game_logic
+            .special_power_strikes()
+            .orbit_damage_applications_total()
+            > 0,
         "orbit damage honesty after tick"
     );
 

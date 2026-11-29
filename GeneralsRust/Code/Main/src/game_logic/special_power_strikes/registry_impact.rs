@@ -509,13 +509,6 @@ impl HostSpecialPowerStrikeRegistry {
                     strike.scud_missile_ai_defaults_applications = strike
                         .scud_missile_ai_defaults_applications
                         .saturating_add(shells);
-                    // Wave 74: ScudStormMissile ThingFactory residual spawn
-                    // bookkeeping on impact (object pack ledger; not full Object).
-                    let _scud_spawn = scud_storm_missile_spawn_residual(frame, flight_target);
-                    debug_assert!(honesty_thing_factory_spawn_residual(&_scud_spawn));
-                    strike.scud_thing_factory_spawn_applications = strike
-                        .scud_thing_factory_spawn_applications
-                        .saturating_add(shells);
                     strike.scud_last_flight_distance = flight_dist;
                     if flight_dist > strike.scud_peak_flight_distance {
                         strike.scud_peak_flight_distance = flight_dist;

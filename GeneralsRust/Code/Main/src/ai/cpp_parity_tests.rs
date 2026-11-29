@@ -2927,9 +2927,10 @@ fn live_ai_fires_ready_superweapon_at_enemy_cluster() {
     logic.process_commands();
 
     assert!(
-        logic
+        !logic
             .special_power_strikes()
-            .honesty_queue_ok(crate::game_logic::HostSuperweaponKind::ParticleCannon),
+            .pending_of_kind(crate::game_logic::HostSuperweaponKind::ParticleCannon)
+            .is_empty(),
         "live AI must queue a ParticleCannon strike via computeSuperweaponTarget"
     );
     assert!(

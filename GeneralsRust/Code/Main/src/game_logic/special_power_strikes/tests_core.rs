@@ -313,7 +313,10 @@ fn particle_cannon_impact_spawns_beam_and_ticks_damage() {
         swath_of_death_distance: PARTICLE_SWATH_OF_DEATH_DISTANCE,
         swath_of_death_amplitude: PARTICLE_SWATH_OF_DEATH_AMPLITUDE,
     };
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::ParticleCannon));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::ParticleCannon)
+            .is_empty()
+    );
     assert_eq!(
         reg.get(id).unwrap().impact_frame,
         1 + PARTICLE_BEAM_TRAVEL_FRAMES
@@ -340,9 +343,11 @@ fn particle_cannon_impact_spawns_beam_and_ticks_damage() {
     assert!(impact_plans[0].hits.is_empty());
 
     reg.record_impact_complete(id, 0.0, 0, 0);
-    assert!(reg.honesty_complete_ok(HostSuperweaponKind::ParticleCannon));
-    assert!(reg.honesty_beam_ok());
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::ParticleCannon));
+    assert!(
+        !reg.completed_of_kind(HostSuperweaponKind::ParticleCannon)
+            .is_empty()
+    );
+    assert!(!reg.beam_fields().is_empty());
     assert_eq!(reg.beam_fields().len(), 1);
     assert_eq!(reg.beam_fields()[0].parent_strike_id, id);
 
@@ -388,8 +393,7 @@ fn particle_cannon_impact_spawns_beam_and_ticks_damage() {
         0,
         76,
     );
-    assert!(reg.honesty_beam_damage_ok());
-    assert!(reg.honesty_beam_swath_ok());
+    assert!(reg.beam_damage_applications_total() > 0);
     assert!(reg.beam_fields()[0].swath_applications >= 1);
     assert!(reg.beam_fields()[0].max_swath_offset > 50.0);
     // WidthGrow residual: first pulse at spawn records first grow step peak.
@@ -411,7 +415,7 @@ fn particle_cannon_impact_spawns_beam_and_ticks_damage() {
 }
 
 #[test]
-fn particle_uplink_swath_of_death_residual_honesty() {
+fn particle_uplink_swath_of_death() {
     // Independently executed original C++ body at actual retail lifetime/config.
     // Its acos rotation and full3D range are not a rotated cartesian shortcut.
     let building = Vec3::new(10., 30., 20.);
@@ -485,7 +489,6 @@ fn particle_uplink_swath_of_death_residual_honesty() {
         reg.beam_fields()[0].damage_applications > 0,
         "mid swath residual must damage unit at click epicenter"
     );
-    assert!(reg.honesty_beam_swath_ok());
     assert!(reg.beam_fields()[0].max_swath_offset > 50.0);
 }
 
@@ -608,7 +611,10 @@ fn carpet_bomb_delayed_line_multi_strike_damage() {
         target,
         0,
     );
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::CarpetBomb));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::CarpetBomb)
+            .is_empty()
+    );
     assert_eq!(
         reg.get(id).unwrap().impact_frame,
         CARPET_BOMB_IMPACT_DELAY_FRAMES
@@ -669,7 +675,10 @@ fn carpet_bomb_delayed_line_multi_strike_damage() {
         first_wave[0].is_final_wave,
         &first_wave[0].epicenters,
     );
-    assert!(!reg.honesty_complete_ok(HostSuperweaponKind::CarpetBomb));
+    assert!(
+        reg.completed_of_kind(HostSuperweaponKind::CarpetBomb)
+            .is_empty()
+    );
 
     // Jump to last China-tier bomb frame: remaining bombs (incl. center + outer) apply.
     let china_count = CarpetBombFactionTier::China.bomb_count();
@@ -692,8 +701,10 @@ fn carpet_bomb_delayed_line_multi_strike_damage() {
         assert!(reg.commit_plan_deliveries(plan));
         reg.record_impact_wave(id, 0.0, 0, 0, plan.wave_shell_count, plan.is_final_wave, &plan.epicenters);
     }
-    assert!(reg.honesty_complete_ok(HostSuperweaponKind::CarpetBomb));
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::CarpetBomb));
+    assert!(
+        !reg.completed_of_kind(HostSuperweaponKind::CarpetBomb)
+            .is_empty()
+    );
     assert!(reg.radiation_fields().is_empty());
     assert!(reg.toxin_fields().is_empty());
     assert!(reg.orbit_fields().is_empty());
@@ -811,7 +822,10 @@ fn artillery_barrage_delayed_multi_shell_scatter_damage() {
         target,
         0,
     );
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::ArtilleryBarrage));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::ArtilleryBarrage)
+            .is_empty()
+    );
     assert_eq!(
         reg.get(id).unwrap().impact_frame,
         ARTILLERY_BARRAGE_IMPACT_DELAY_FRAMES
@@ -857,7 +871,10 @@ fn artillery_barrage_delayed_multi_shell_scatter_damage() {
     let plans = reg.plan_due_impacts(last, &objects);
     if first.last().unwrap().is_final_wave {
         // All shells had DelayDelivery 0 — already complete.
-        assert!(reg.honesty_complete_ok(HostSuperweaponKind::ArtilleryBarrage));
+        assert!(
+            !reg.completed_of_kind(HostSuperweaponKind::ArtilleryBarrage)
+                .is_empty()
+        );
     } else {
         assert!(plans.last().unwrap().is_final_wave);
         assert!(plans.iter().chain(first.iter()).any(|plan| plan.hits.iter().any(
@@ -868,9 +885,11 @@ fn artillery_barrage_delayed_multi_shell_scatter_damage() {
             assert!(reg.commit_plan_deliveries(plan));
             reg.record_impact_wave(id, ARTILLERY_BARRAGE_DAMAGE, 1, 0, plan.wave_shell_count, plan.is_final_wave, &plan.epicenters);
         }
-        assert!(reg.honesty_complete_ok(HostSuperweaponKind::ArtilleryBarrage));
+        assert!(
+            !reg.completed_of_kind(HostSuperweaponKind::ArtilleryBarrage)
+                .is_empty()
+        );
     }
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::ArtilleryBarrage));
     assert!(reg.radiation_fields().is_empty());
     assert!(reg.toxin_fields().is_empty());
     assert!(reg.orbit_fields().is_empty());
@@ -881,7 +900,7 @@ fn artillery_barrage_delayed_multi_shell_scatter_damage() {
 }
 
 #[test]
-fn weapon_error_radius_and_delay_delivery_residual_honesty() {
+fn weapon_error_radius_and_delay_delivery() {
     // C++: formationIndex 0 spot-on; others Random(0, r) + Random(0, 2π).
     assert_eq!(
         weapon_error_radius_offset(0, ARTILLERY_BARRAGE_ERROR_RADIUS),
@@ -953,7 +972,10 @@ fn cruise_missile_delayed_area_damage_after_loft() {
         target,
         0,
     );
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::CruiseMissile));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::CruiseMissile)
+            .is_empty()
+    );
     assert_eq!(
         reg.get(id).unwrap().impact_frame,
         CRUISE_MISSILE_IMPACT_DELAY_FRAMES
@@ -1000,15 +1022,17 @@ fn cruise_missile_delayed_area_damage_after_loft() {
     assert!(!plans[0].hits.iter().any(|h| h.target_id == ObjectId(4)));
 
     reg.record_impact_complete(id, expected_epicenter * 2.0, 3, 0);
-    assert!(reg.honesty_complete_ok(HostSuperweaponKind::CruiseMissile));
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::CruiseMissile));
+    assert!(
+        !reg.completed_of_kind(HostSuperweaponKind::CruiseMissile)
+            .is_empty()
+    );
     assert!(reg.radiation_fields().is_empty());
     assert!(reg.toxin_fields().is_empty());
     assert!(reg.orbit_fields().is_empty());
 }
 
 #[test]
-fn moab_flame_and_allies_residual_honesty() {
+fn moab_flame_and_allies() {
     // MOABFlameWeapon residual on DaisyCutter / CruiseMissile only.
     assert!(HostSuperweaponKind::DaisyCutter.spawns_moab_flame());
     assert!(HostSuperweaponKind::CruiseMissile.spawns_moab_flame());
@@ -1075,7 +1099,10 @@ fn spectre_gunship_impact_spawns_orbit_and_ticks_damage() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::SpectreGunship));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::SpectreGunship)
+            .is_empty()
+    );
     assert_eq!(reg.get(id).unwrap().impact_frame, 90);
 
     let objects = vec![
@@ -1095,9 +1122,11 @@ fn spectre_gunship_impact_spawns_orbit_and_ticks_damage() {
     assert!(plans[0].hits.is_empty());
 
     reg.record_impact_complete(id, 0.0, 0, 0);
-    assert!(reg.honesty_complete_ok(HostSuperweaponKind::SpectreGunship));
-    assert!(reg.honesty_orbit_ok());
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::SpectreGunship));
+    assert!(
+        !reg.completed_of_kind(HostSuperweaponKind::SpectreGunship)
+            .is_empty()
+    );
+    assert!(!reg.orbit_fields().is_empty());
     assert_eq!(reg.orbit_fields().len(), 1);
     assert_eq!(reg.orbit_fields()[0].parent_strike_id, id);
     assert!(reg.toxin_fields().is_empty());
@@ -1140,8 +1169,7 @@ fn spectre_gunship_impact_spawns_orbit_and_ticks_damage() {
         0,
         90,
     );
-    assert!(reg.honesty_orbit_damage_ok());
-    assert!(reg.honesty_gattling_ok());
+    assert!(reg.orbit_damage_applications_total() > 0);
     assert_eq!(reg.orbit_fields()[0].gattling_ticks, 1);
     assert_eq!(
         reg.orbit_fields()[0].next_tick_frame,
@@ -1230,7 +1258,10 @@ fn anthrax_bomb_impact_spawns_toxin_and_ticks_damage() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::AnthraxBomb));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::AnthraxBomb)
+            .is_empty()
+    );
     assert_eq!(reg.get(id).unwrap().impact_frame, 90);
 
     let objects = vec![
@@ -1262,9 +1293,11 @@ fn anthrax_bomb_impact_spawns_toxin_and_ticks_damage() {
     );
 
     reg.record_impact_complete(id, 400.0, 2, 0);
-    assert!(reg.honesty_complete_ok(HostSuperweaponKind::AnthraxBomb));
-    assert!(reg.honesty_toxin_ok());
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::AnthraxBomb));
+    assert!(
+        !reg.completed_of_kind(HostSuperweaponKind::AnthraxBomb)
+            .is_empty()
+    );
+    assert!(!reg.toxin_fields().is_empty());
     assert_eq!(reg.toxin_fields().len(), 1);
     assert_eq!(reg.toxin_fields()[0].parent_strike_id, id);
     assert!(reg.radiation_fields().is_empty());
@@ -1304,7 +1337,7 @@ fn anthrax_bomb_impact_spawns_toxin_and_ticks_damage() {
     );
 
     reg.record_toxin_tick_complete(tox_plans[0].field_id, 80.0, 2, 0, 90);
-    assert!(reg.honesty_toxin_damage_ok());
+    assert!(reg.toxin_damage_applications_total() > 0);
     assert_eq!(reg.toxin_fields()[0].next_tick_frame, 90 + 15);
 }
 
@@ -1318,7 +1351,10 @@ fn nuclear_missile_impact_spawns_radiation_and_ticks_damage() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::NuclearMissile));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::NuclearMissile)
+            .is_empty()
+    );
     assert_eq!(reg.get(id).unwrap().impact_frame, 180);
 
     let objects = vec![
@@ -1343,9 +1379,11 @@ fn nuclear_missile_impact_spawns_radiation_and_ticks_damage() {
     assert!((HostSuperweaponKind::NuclearMissile.max_damage() - 3500.0).abs() < 0.1);
 
     reg.record_impact_complete(id, 0.0, 0, 0);
-    assert!(reg.honesty_complete_ok(HostSuperweaponKind::NuclearMissile));
-    assert!(reg.honesty_radiation_ok());
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::NuclearMissile));
+    assert!(
+        !reg.completed_of_kind(HostSuperweaponKind::NuclearMissile)
+            .is_empty()
+    );
+    assert!(!reg.radiation_fields().is_empty());
     assert_eq!(reg.radiation_fields().len(), 1);
     assert_eq!(reg.radiation_fields()[0].parent_strike_id, id);
 
@@ -1361,7 +1399,7 @@ fn nuclear_missile_impact_spawns_radiation_and_ticks_damage() {
     assert!(rad_plans[0].hits.iter().any(|h| h.target_id == ObjectId(3)));
 
     reg.record_radiation_tick_complete(rad_plans[0].field_id, 50.0, 2, 0, 180);
-    assert!(reg.honesty_radiation_damage_ok());
+    assert!(reg.radiation_damage_applications_total() > 0);
     assert_eq!(reg.radiation_fields()[0].next_tick_frame, 180 + 23);
 }
 
@@ -1428,8 +1466,14 @@ fn queue_and_complete_daisy_cutter_damage_plan() {
         Vec3::new(100.0, 0.0, 100.0),
         0,
     );
-    assert!(reg.honesty_queue_ok(HostSuperweaponKind::DaisyCutter));
-    assert!(!reg.honesty_complete_ok(HostSuperweaponKind::DaisyCutter));
+    assert!(
+        !reg.pending_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty()
+    );
+    assert!(
+        reg.completed_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty()
+    );
 
     let strike = reg.get(id).expect("strike");
     assert_eq!(strike.impact_frame, 90);
@@ -1451,8 +1495,10 @@ fn queue_and_complete_daisy_cutter_damage_plan() {
     assert!((plans[0].hits[0].damage - (2000.0 + MOAB_FLAME_DAMAGE)).abs() < 0.01);
 
     reg.record_impact_complete(id, 2000.0 + MOAB_FLAME_DAMAGE, 1, 1);
-    assert!(reg.honesty_complete_ok(HostSuperweaponKind::DaisyCutter));
-    assert!(reg.honesty_host_path_ok(HostSuperweaponKind::DaisyCutter));
+    assert!(
+        !reg.completed_of_kind(HostSuperweaponKind::DaisyCutter)
+            .is_empty()
+    );
     assert_eq!(reg.get(id).unwrap().phase, HostStrikePhase::Completed);
 }
 
@@ -1762,8 +1808,8 @@ fn scud_storm_multi_missile_scatter_and_poison_residual() {
         assert!(reg.commit_plan_deliveries(plan));
         reg.record_impact_wave(id, 100.0, 1, 0, plan.wave_shell_count, plan.is_final_wave, &plan.epicenters);
     }
-    assert!(reg.honesty_complete_ok(kind));
-    assert!(reg.honesty_toxin_ok());
+    assert!(!reg.completed_of_kind(kind).is_empty());
+    assert!(!reg.toxin_fields().is_empty());
     assert!(
         reg.toxin_fields().len() > poison_after_first,
         "later Scud missiles must spawn additional LargePoisonField residual"
@@ -1881,7 +1927,7 @@ fn spectre_orbit_time_science_tier_residual() {
 }
 
 #[test]
-fn spectre_gattling_and_howitzer_residual_honesty() {
+fn spectre_gattling_and_howitzer() {
     assert_eq!(SPECTRE_HOWITZER_RADIUS, 25.0);
     assert_eq!(SPECTRE_HOWITZER_RANDOM_OFFSET, 20.0);
     assert_eq!(SPECTRE_GATTLING_DAMAGE, 90.0);
@@ -2022,7 +2068,7 @@ fn scud_storm_anthrax_upgrade_secondary_and_poison_residual() {
 }
 
 #[test]
-fn spectre_continuous_fire_rof_residual_honesty() {
+fn spectre_continuous_fire_rof() {
     // Interval residual: base 3; MEAN floor(3/2)=1; FAST floor(3/3)=1.
     assert_eq!(spectre_gattling_interval_frames(0), 3);
     assert_eq!(spectre_gattling_interval_frames(1), 3);
@@ -2080,7 +2126,6 @@ fn spectre_continuous_fire_rof_residual_honesty() {
         // Howitzer not due at +3 (next is spawn+9).
         assert_eq!(f.howitzer_consecutive, 0);
     }
-    assert!(reg.honesty_gattling_continuous_fire_ok());
 
     // Third gattling tick → FAST + VoiceRapidFire residual cue (WeaponBonus 300%).
     reg.record_orbit_tick_complete(field_id, 90.0, 1, 0, spawn + 4);
@@ -2092,12 +2137,10 @@ fn spectre_continuous_fire_rof_residual_honesty() {
         assert_eq!(f.gattling_rof_fast_applications, 1);
         assert!(f.rapid_fire_voice_cues >= 1);
     }
-    assert!(reg.honesty_voice_rapid_fire_ok());
     assert_eq!(
         SPECTRE_VOICE_RAPID_FIRE_AUDIO,
         "SpectreGunshipVoiceRapidFire"
     );
-    assert!(reg.honesty_model_condition_continuous_fire_ok());
     assert!(reg.orbit_fields()[0].model_condition_mean_sets >= 1);
     assert!(reg.orbit_fields()[0].model_condition_fast_sets >= 1);
     // Wind the strafe aim past HowitzerFollowLag (13 settled frames walk,
@@ -2128,7 +2171,6 @@ fn spectre_continuous_fire_rof_residual_honesty() {
         assert_eq!(f.howitzer_fire_level, 1);
         assert_eq!(f.next_tick_frame, spawn + 18 + 9);
     }
-    assert!(reg.honesty_howitzer_continuous_fire_ok());
 }
 
 #[test]
@@ -2178,7 +2220,6 @@ fn spectre_continuous_fire_coast_cooldown_residual() {
         assert!(f.gattling_coast_applications >= 1);
         // Howitzer may also cool if its coast was armed earlier.
     }
-    assert!(reg.honesty_continuous_fire_coast_ok());
 
     // After cool-down, next shot restarts at base interval residual.
     reg.record_orbit_tick_complete(field_id, 90.0, 1, 0, coast_until + 1);
@@ -2192,7 +2233,6 @@ fn spectre_continuous_fire_coast_cooldown_residual() {
         );
     }
     // MODELCONDITION_CONTINUOUS_FIRE_SLOW residual on coolDown.
-    assert!(reg.honesty_model_condition_slow_ok());
     assert!(
         reg.orbit_fields()[0].model_condition_slow_sets >= 1,
         "coolDown must set CONTINUOUS_FIRE_SLOW residual"
