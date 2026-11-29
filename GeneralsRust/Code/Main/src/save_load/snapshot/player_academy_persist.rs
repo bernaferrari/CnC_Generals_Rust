@@ -22,16 +22,14 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, world: &GameLogic) {
     bytes.extend_from_slice(MAGIC);
 }
 
-pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    let Some(footer_frame) = footers.get(MAGIC) else {
-        return Ok(());
-    };
-    let invalid = || SaveLoadError::Corrupted("invalid APRO Academy continuation".into());
-    if footer_frame.version != 1 {
-        return Err(invalid());
-    }
-    let payload = footer_frame.payload;
+fn invalid() -> SaveLoadError {
+    SaveLoadError::Corrupted("invalid APRO Academy continuation".into())
+}
+
+fn decode_payload(
+    payload: &[u8],
+    world: Option<&GameLogic>,
+) -> SaveLoadResult<Vec<(u32, AcademyStats)>> {
     let footer = payload.len();
     let mut cursor = 0usize;
     let read_u32 = |cursor: &mut usize| -> SaveLoadResult<u32> {
@@ -44,7 +42,9 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoa
         Ok(u32::from_le_bytes(raw.try_into().unwrap()))
     };
     let count = read_u32(&mut cursor)? as usize;
-    if count != world.get_players().len() {
+    if let Some(world) = world
+        && count != world.get_players().len()
+    {
         return Err(invalid());
     }
     let mut states = Vec::new();
@@ -56,7 +56,9 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoa
             .filter(|end| *end <= footer)
             .ok_or_else(invalid)?;
         let raw = &payload[cursor..end];
-        if world.get_player(id).is_none() || states.iter().any(|(existing, _)| *existing == id) {
+        if world.is_some_and(|world| world.get_player(id).is_none())
+            || states.iter().any(|(existing, _)| *existing == id)
+        {
             return Err(invalid());
         }
         let mut state = AcademyStats::new();
@@ -72,10 +74,63 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoa
     if cursor != footer {
         return Err(invalid());
     }
+    Ok(states)
+}
+
+/// Validate the schema-66 typed representation before restore. The payload
+/// remains the module-owned APRO row capsule; only the tag, length, and byte
+/// position are removed from wire state.
+pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
+    if frame_version != 1 {
+        return Err(invalid());
+    }
+    decode_payload(payload, None).map(|_| ())
+}
+
+fn apply_payload(payload: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
+    let states = decode_payload(payload, Some(world))?;
     for (id, state) in states {
         world.get_player_mut(id).unwrap().academy_stats = state;
     }
     Ok(())
+}
+
+pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer_frame) = footers.get(MAGIC) else {
+        return Ok(());
+    };
+    if footer_frame.version != 1 {
+        return Err(invalid());
+    }
+    apply_payload(footer_frame.payload, world)
+}
+
+/// Apply the schema-66 typed continuation when present. Legacy byte input is
+/// still accepted as a migration aid for detached/in-memory values, but both
+/// representations together are ambiguous and rejected before mutation.
+pub fn apply_from_snapshot(
+    snapshot: &super::WorldSnapshot,
+    world: &mut GameLogic,
+) -> SaveLoadResult<()> {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
+    let legacy = footers.get(MAGIC);
+    if let Some(typed) = snapshot.lifecycle_footers.player_academy.as_ref() {
+        if legacy.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed Player Academy footer".to_string(),
+            ));
+        }
+        super::lifecycle_footers::validate_player_academy(typed)?;
+        return apply_payload(&typed.payload, world);
+    }
+    let Some(footer_frame) = legacy else {
+        return Ok(());
+    };
+    if footer_frame.version != 1 {
+        return Err(invalid());
+    }
+    apply_payload(footer_frame.payload, world)
 }
 
 #[cfg(test)]

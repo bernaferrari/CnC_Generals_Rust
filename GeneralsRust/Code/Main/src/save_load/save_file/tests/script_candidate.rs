@@ -45,10 +45,17 @@ fn script_archive_rejects_corruption_and_preserves_ordered_named_continuation() 
     let archive = std::fs::read(saves.get_save_path("script_candidate")).unwrap();
     for (case, truncate_tail) in [("Truncated", true), ("Trailing", false)] {
         let mut corrupt = decode_versioned_archive(&archive);
+        let payload = &mut corrupt
+            .snapshot
+            .lifecycle_footers
+            .player_team_chunks
+            .as_mut()
+            .expect("typed PTSC continuation")
+            .payload;
         if truncate_tail {
-            corrupt.snapshot.lifecycle_tail.pop();
+            payload.pop();
         } else {
-            corrupt.snapshot.lifecycle_tail.push(0);
+            payload.push(0);
         }
         std::fs::write(
             saves.get_save_path(case),

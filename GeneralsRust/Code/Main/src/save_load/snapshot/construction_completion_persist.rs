@@ -27,27 +27,22 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, world: &GameLogic) {
     bytes.extend_from_slice(MAGIC);
 }
 
-pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    let Some(footer_frame) = footers.get(MAGIC) else {
-        // Historical saves do not prove admission. Never infer it from
-        // transient factory percent or invoke completion while loading.
-        for object in world.host_objects_mut().registered_values_mut() {
-            object.construction_power_admitted = false;
-        }
-        return Ok(());
-    };
-    let invalid = || SaveLoadError::Corrupted("invalid CPAD construction admission footer".into());
-    let version = footer_frame.version;
-    let length = footer_frame.payload.len();
-    if !matches!(version, 1 | 2) || length < 4 {
+fn invalid() -> SaveLoadError {
+    SaveLoadError::Corrupted("invalid CPAD construction admission footer".into())
+}
+
+fn decode_rows(
+    version: u32,
+    payload: &[u8],
+    world: Option<&GameLogic>,
+) -> SaveLoadResult<std::collections::BTreeMap<ObjectId, u32>> {
+    if !matches!(version, 1 | 2) || payload.len() < 4 {
         return Err(invalid());
     }
-    let tail = footer_frame.payload;
-    let read = |offset| u32::from_le_bytes(tail[offset..offset + 4].try_into().unwrap());
+    let read = |offset| u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap());
     let count = read(0) as usize;
     let stride = if version == 1 { 4 } else { 8 };
-    if length
+    if payload.len()
         != count
             .checked_mul(stride)
             .and_then(|value| value.checked_add(4))
@@ -55,16 +50,31 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoa
     {
         return Err(invalid());
     }
-    // Validate the complete capsule before touching any receiving Object.
     let mut rows = std::collections::BTreeMap::new();
     for index in 0..count {
         let offset = 4 + index * stride;
         let id = ObjectId(read(offset));
         let flags = if version == 1 { 1 } else { read(offset + 4) };
-        if flags & !7 != 0 || world.host_object(id).is_none() || rows.insert(id, flags).is_some() {
+        if flags & !7 != 0
+            || world.is_some_and(|world| world.host_object(id).is_none())
+            || rows.insert(id, flags).is_some()
+        {
             return Err(invalid());
         }
     }
+    Ok(rows)
+}
+
+/// Validate the schema-66 typed representation before restore. The payload
+/// remains the module-owned CPAD row capsule; only the tag, length, and byte
+/// position are removed from wire state.
+pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
+    decode_rows(frame_version, payload, None).map(|_| ())
+}
+
+fn apply_payload(version: u32, payload: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
+    // Validate the complete capsule before touching any receiving Object.
+    let rows = decode_rows(version, payload, Some(world))?;
     for object in world.host_objects_mut().registered_values_mut() {
         let flags = rows.get(&object.id).copied().unwrap_or(0);
         object.construction_power_admitted = flags & 1 != 0;
@@ -76,6 +86,51 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoa
         }
     }
     Ok(())
+}
+
+fn apply_absent(world: &mut GameLogic) -> SaveLoadResult<()> {
+    // Historical saves do not prove admission. Never infer it from
+    // transient factory percent or invoke completion while loading.
+    for object in world.host_objects_mut().registered_values_mut() {
+        object.construction_power_admitted = false;
+    }
+    Ok(())
+}
+
+pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer_frame) = footers.get(MAGIC) else {
+        return apply_absent(world);
+    };
+    apply_payload(footer_frame.version, footer_frame.payload, world)
+}
+
+/// Apply the schema-66 typed continuation when present. Legacy byte input is
+/// still accepted as a migration aid for detached/in-memory values, but both
+/// representations together are ambiguous and rejected before mutation.
+pub fn apply_from_snapshot(
+    snapshot: &super::WorldSnapshot,
+    world: &mut GameLogic,
+) -> SaveLoadResult<()> {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
+    let legacy = footers.get(MAGIC);
+    if let Some(typed) = snapshot
+        .lifecycle_footers
+        .construction_completion
+        .as_ref()
+    {
+        if legacy.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed construction completion footer".to_string(),
+            ));
+        }
+        super::lifecycle_footers::validate_construction_completion(typed)?;
+        return apply_payload(typed.frame_version, &typed.payload, world);
+    }
+    let Some(footer_frame) = legacy else {
+        return apply_absent(world);
+    };
+    apply_payload(footer_frame.version, footer_frame.payload, world)
 }
 
 #[cfg(test)]

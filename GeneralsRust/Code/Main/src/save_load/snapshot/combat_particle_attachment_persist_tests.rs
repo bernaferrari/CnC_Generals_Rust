@@ -73,18 +73,26 @@ fn combat_particle_attachment_native_and_serde_round_trip_preserve_exact_descrip
 #[test]
 fn combat_particle_attachment_absent_historical_capsule_keeps_unattached_semantics() {
     let (world, _, _) = fixture();
+    let mut legacy_tail = Vec::new();
+    append(&mut legacy_tail, &world).unwrap();
+    super::super::construction_completion_persist::append_to_lifecycle_tail(
+        &mut legacy_tail,
+        &world,
+    );
+    let range = {
+        let footers =
+            super::super::lifecycle_records::LifecycleFooters::parse(&legacy_tail).unwrap();
+        let footer = footers.get(super::MAGIC).expect("explicit legacy CPAT footer");
+        footer.start..footer.end
+    };
+    legacy_tail.drain(range);
+
     let mut snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let range = {
-        let footers = super::super::lifecycle_records::LifecycleFooters::parse(
-            &snapshot.lifecycle_tail,
-        )
-        .unwrap();
-        let footer = footers.get(super::MAGIC).expect("CPAT footer");
-        footer.start..footer.end
-    };
-    snapshot.lifecycle_tail.drain(range);
+    snapshot.lifecycle_footers.combat_particle_attachments = None;
+    snapshot.lifecycle_footers.construction_completion = None;
+    snapshot.lifecycle_tail = legacy_tail;
     assert!(decode_and_validate(&snapshot).unwrap().is_empty());
     assert!(
         super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
@@ -97,13 +105,17 @@ fn combat_particle_attachment_absent_historical_capsule_keeps_unattached_semanti
 #[test]
 fn combat_particle_attachment_rejects_malformed_keyed_descriptors_before_restore() {
     let (world, _, _) = fixture();
-    let baseline = SnapshotBuilder::new()
+    let mut baseline = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
+    let mut legacy_tail = Vec::new();
+    append(&mut legacy_tail, &world).unwrap();
+    baseline.lifecycle_footers.combat_particle_attachments = None;
+    baseline.lifecycle_tail = legacy_tail;
     let start = super::super::lifecycle_records::LifecycleFooters::parse(&baseline.lifecycle_tail)
         .unwrap()
         .get(super::MAGIC)
-        .expect("CPAT footer")
+        .expect("explicit legacy CPAT footer")
         .start;
     // Host id, owner id, nonfinite offset, invalid optional lifetime, nonfinite rotation.
     for (offset, value) in [
@@ -132,15 +144,21 @@ fn combat_particle_attachment_rejects_malformed_keyed_descriptors_before_restore
 #[test]
 fn combat_particle_attachment_rejects_duplicate_records_and_footer_corruption() {
     let (world, _, _) = fixture();
-    let baseline = SnapshotBuilder::new()
+    let mut baseline = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
+    let mut legacy_tail = Vec::new();
+    append(&mut legacy_tail, &world).unwrap();
+    baseline.lifecycle_footers.combat_particle_attachments = None;
+    baseline.lifecycle_tail = legacy_tail;
     let (start, footer) = {
         let footers = super::super::lifecycle_records::LifecycleFooters::parse(
             &baseline.lifecycle_tail,
         )
         .unwrap();
-        let frame = footers.get(super::MAGIC).expect("CPAT footer");
+        let frame = footers
+            .get(super::MAGIC)
+            .expect("explicit legacy CPAT footer");
         (frame.start, frame.end - 12)
     };
     let mut duplicate = copied_snapshot(&baseline);

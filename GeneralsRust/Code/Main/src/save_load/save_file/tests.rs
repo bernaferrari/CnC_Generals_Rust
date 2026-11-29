@@ -230,6 +230,134 @@ fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
+    let source = GameLogic::new();
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot.lifecycle_footers.clone();
+    for (name, present) in [
+        ("APRO", typed.player_academy.is_some()),
+        ("CPAT", typed.combat_particle_attachments.is_some()),
+        ("CPAD", typed.construction_completion.is_some()),
+        ("SLSR", typed.side_script_lists.is_some()),
+        ("PTSC", typed.player_team_chunks.is_some()),
+    ] {
+        assert!(present, "typed {name} continuation must be captured");
+    }
+    assert!(
+        snapshot.lifecycle_tail.is_empty(),
+        "schema-66 capture must drain every positional lifecycle footer"
+    );
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_footers, typed,
+        "typed schema-66 footer state must survive compressed archive encoding"
+    );
+    for tag in [b"NMLF", b"APRO", b"CPAT", b"CPAD", b"SLSR", b"PTSC", b"SINI"] {
+        assert!(
+            !archive
+                .snapshot
+                .lifecycle_tail
+                .windows(4)
+                .any(|window| window == tag),
+            "schema-66 lifecycle tail must not contain a legacy {} frame",
+            std::str::from_utf8(tag).unwrap()
+        );
+    }
+}
+
+#[test]
+fn schema66_typed_footer_validation_duplicates_and_legacy_migration() {
+    let source = GameLogic::new();
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let make_snapshot = || builder.create_world_snapshot(&source).unwrap();
+    let snapshot = make_snapshot();
+
+    // Malformed typed bodies are rejected by snapshot validation before any
+    // restore phase can mutate a receiver.
+    for corrupt in [
+        |bad: &mut WorldSnapshot| bad
+            .lifecycle_footers
+            .player_academy
+            .as_mut()
+            .unwrap()
+            .payload
+            .clear(),
+        |bad: &mut WorldSnapshot| bad
+            .lifecycle_footers
+            .combat_particle_attachments
+            .as_mut()
+            .unwrap()
+            .payload
+            .clear(),
+        |bad: &mut WorldSnapshot| bad
+            .lifecycle_footers
+            .construction_completion
+            .as_mut()
+            .unwrap()
+            .payload
+            .clear(),
+        |bad: &mut WorldSnapshot| bad
+            .lifecycle_footers
+            .side_script_lists
+            .as_mut()
+            .unwrap()
+            .payload
+            .clear(),
+        |bad: &mut WorldSnapshot| bad
+            .lifecycle_footers
+            .player_team_chunks
+            .as_mut()
+            .unwrap()
+            .payload
+            .clear(),
+    ] {
+        let mut bad = make_snapshot();
+        corrupt(&mut bad);
+        assert!(
+            crate::save_load::snapshot::validate_decoded_world_snapshot(&mut bad).is_err()
+        );
+    }
+
+    // A detached legacy APRO frame remains a migration aid: validation lifts
+    // exactly that frame back into typed state and drains the positional bytes.
+    let typed_academy = snapshot
+        .lifecycle_footers
+        .player_academy
+        .clone()
+        .expect("typed APRO continuation");
+    let mut legacy = make_snapshot();
+    legacy.lifecycle_footers.player_academy = None;
+    legacy.lifecycle_tail.extend_from_slice(&typed_academy.payload);
+    legacy.lifecycle_tail.extend_from_slice(&1u32.to_le_bytes());
+    legacy
+        .lifecycle_tail
+        .extend_from_slice(&(typed_academy.payload.len() as u32).to_le_bytes());
+    legacy.lifecycle_tail.extend_from_slice(b"APRO");
+    crate::save_load::snapshot::validate_decoded_world_snapshot(&mut legacy).unwrap();
+    assert_eq!(
+        legacy.lifecycle_footers.player_academy.as_ref(),
+        Some(&typed_academy)
+    );
+    assert!(legacy.lifecycle_tail.is_empty());
+
+    // The same frame in both representations is ambiguous and rejected.
+    let mut duplicate = make_snapshot();
+    duplicate.lifecycle_tail = b"APRO duplicate legacy frame".to_vec();
+    duplicate.lifecycle_tail.extend_from_slice(&typed_academy.payload);
+    duplicate.lifecycle_tail.extend_from_slice(&1u32.to_le_bytes());
+    duplicate
+        .lifecycle_tail
+        .extend_from_slice(&(typed_academy.payload.len() as u32).to_le_bytes());
+    duplicate.lifecycle_tail.extend_from_slice(b"APRO");
+    assert!(
+        crate::save_load::snapshot::validate_decoded_world_snapshot(&mut duplicate).is_err()
+    );
+}
+
+#[test]
 fn mission_save_round_trip_does_not_restore_or_require_gameplay_cash() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

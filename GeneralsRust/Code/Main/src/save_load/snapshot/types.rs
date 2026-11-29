@@ -70,8 +70,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version63 promotes the A10F flight registry footer to typed serde.
 /// Version64 promotes the BDRF Body rules footer to typed serde.
 /// Version65 promotes the GOTS original Garrison Team identity footer to typed serde.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 65;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 65;
+/// Version66 promotes the remaining NMLF/APRO/CPAT/CPAD/SLSR/PTSC/SINI footers to typed serde.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 66;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 66;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -274,8 +275,8 @@ pub struct WorldSnapshot {
     /// Footer-owned lifecycle capsules still awaiting typed promotion. Schema 61
     /// removed every independent prefix record into `lifecycle_records`; schema 62
     /// removes AIQF/AITQ into `lifecycle_footers`; schema 63 removes A10F;
-    /// schema 64 removes BDRF, and schema 65 removes GOTS, so this byte field
-    /// starts at APRO or a later footer.
+    /// schema 64 removes BDRF, schema 65 removes GOTS, and schema 66 removes
+    /// every remaining footer, so current writers leave this byte field empty.
     #[serde(default)]
     pub lifecycle_tail: Vec<u8>,
 

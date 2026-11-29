@@ -28,13 +28,33 @@ fn invalid(message: impl Into<String>) -> SaveLoadError {
 }
 
 fn admission_record(world: &WorldSnapshot) -> SaveLoadResult<Option<InitialAdmissionRecord>> {
-    super::lifecycle_records::LifecycleFooters::parse(&world.lifecycle_tail)?
-        .get(TAG)
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&world.lifecycle_tail)?;
+    let legacy = footers.get(TAG);
+    if let Some(typed) = snapshot_typed(world) {
+        if legacy.is_some() {
+            return Err(SaveLoadError::Serialization(
+                "duplicate legacy and typed initial Skirmish footer".to_string(),
+            ));
+        }
+        return decode_admission_bytes(&typed.payload).map(Some);
+    }
+    legacy
         .map(|footer| decode_admission(footer.payload))
         .transpose()
 }
 
-pub(super) fn decode_admission(payload: &[u8]) -> SaveLoadResult<InitialAdmissionRecord> {
+fn snapshot_typed(
+    world: &WorldSnapshot,
+) -> Option<&super::lifecycle_footers::InitialSkirmishFooterSnapshot> {
+    world.lifecycle_footers.initial_skirmish.as_ref()
+}
+
+/// Hex was positional-frame escaping, not owner state. Decode it only at the
+/// legacy migration boundary; typed schema-66 state stores the bincode body.
+pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<Vec<u8>> {
+    if payload.len() % 2 != 0 {
+        return Err(invalid("invalid initial Skirmish admission hex"));
+    }
     let mut decoded = Vec::with_capacity(payload.len() / 2);
     for pair in payload.chunks_exact(2) {
         let digit = |n| match n {
@@ -44,9 +64,13 @@ pub(super) fn decode_admission(payload: &[u8]) -> SaveLoadResult<InitialAdmissio
         };
         decoded.push((digit(pair[0])? << 4) | digit(pair[1])?);
     }
+    Ok(decoded)
+}
+
+fn decode_admission_bytes(decoded: &[u8]) -> SaveLoadResult<InitialAdmissionRecord> {
     let ((version, admission), consumed): ((u32, InitialAdmissionRecord), usize) =
         bincode::serde::decode_from_slice(
-            &decoded,
+            decoded,
             bincode::config::legacy().with_limit::<LIMIT>(),
         )
         .map_err(|e| invalid(format!("invalid initial Skirmish admission: {e}")))?;
@@ -60,6 +84,33 @@ pub(super) fn decode_admission(payload: &[u8]) -> SaveLoadResult<InitialAdmissio
     }
     admission.validate()?;
     Ok(admission)
+}
+
+/// Validate the schema-66 typed representation before restore.
+pub(super) fn validate_typed_capsule(payload: &[u8]) -> SaveLoadResult<()> {
+    decode_admission_bytes(payload).map(|_| ())
+}
+
+fn encode_admission_bytes(admission: &InitialAdmissionRecord) -> SaveLoadResult<Vec<u8>> {
+    admission.validate()?;
+    let encoded =
+        bincode_legacy::serialize(&(1u32, admission)).map_err(|e| invalid(e.to_string()))?;
+    if encoded.len() > LIMIT {
+        return Err(invalid("initial Skirmish admission exceeds 1 MiB"));
+    }
+    Ok(encoded)
+}
+
+pub(super) fn typed_capsule(
+    admission: &InitialAdmissionRecord,
+) -> SaveLoadResult<super::lifecycle_footers::InitialSkirmishFooterSnapshot> {
+    Ok(super::lifecycle_footers::InitialSkirmishFooterSnapshot {
+        payload: encode_admission_bytes(admission)?,
+    })
+}
+
+pub(super) fn decode_admission(payload: &[u8]) -> SaveLoadResult<InitialAdmissionRecord> {
+    decode_admission_bytes(&decode_legacy_payload(payload)?)
 }
 
 pub(crate) fn read(world: &WorldSnapshot) -> SaveLoadResult<Option<Box<SavedSkirmishAdmission>>> {
@@ -122,6 +173,36 @@ pub(crate) fn append(
     admission: &SavedSkirmishAdmission,
 ) -> SaveLoadResult<()> {
     append_record(bytes, &InitialAdmissionRecord::Native(admission.clone()))
+}
+
+/// Write the schema-66 typed representation, replacing any detached legacy
+/// capsule so the two forms cannot coexist in a current snapshot.
+pub(crate) fn append_to_world(
+    world: &mut WorldSnapshot,
+    admission: &SavedSkirmishAdmission,
+) -> SaveLoadResult<()> {
+    append_record_to_world(world, &InitialAdmissionRecord::Native(admission.clone()))
+}
+
+/// Write original unresolved metadata through the same typed boundary.
+pub(crate) fn append_original_to_world(
+    world: &mut WorldSnapshot,
+    source: game_engine::common::system::skirmish_game_info::SkirmishGameInfo,
+) -> SaveLoadResult<()> {
+    append_record_to_world(world, &InitialAdmissionRecord::Original(source))
+}
+
+pub(super) fn append_record_to_world(
+    world: &mut WorldSnapshot,
+    admission: &InitialAdmissionRecord,
+) -> SaveLoadResult<()> {
+    let typed = typed_capsule(admission)?;
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&world.lifecycle_tail)?;
+    if let Some(frame) = footers.get(TAG) {
+        world.lifecycle_tail.drain(frame.start..frame.end);
+    }
+    world.lifecycle_footers.initial_skirmish = Some(typed);
+    Ok(())
 }
 pub(super) fn append_record(
     bytes: &mut Vec<u8>,

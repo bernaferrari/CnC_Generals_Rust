@@ -111,10 +111,10 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
 
 #[test]
 #[cfg(feature = "game_client")]
-fn owned_control_groups_new_record_preserves_terminal_player_team_capsule() {
+fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "owned_control_groups_new_record_preserves_terminal_player_team_capsule",
+        "owned_control_groups_new_record_preserves_typed_player_team_capsule",
         || {
             let mut source = GameLogic::new();
             source.admit_new_game_starting_cash(None, 17_321);
@@ -133,7 +133,7 @@ fn owned_control_groups_new_record_preserves_terminal_player_team_capsule() {
             );
             let expected = player_team_chunks_from_world(&before).unwrap();
             assert!(expected.players.is_some() && expected.teams.is_some());
-            assert!(before.lifecycle_tail.ends_with(b"PTSC"));
+            assert!(before.lifecycle_footers.player_team_chunks.is_some());
             let directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(directory.path());
             let mut client = game_client::core::game_client::GameClient::new().unwrap();
@@ -156,7 +156,7 @@ fn owned_control_groups_new_record_preserves_terminal_player_team_capsule() {
             let crate::save_load::DecodedGameSave {
                 snapshot: loaded, ..
             } = saves.load_game_snapshot("owned_capsule").unwrap();
-            assert!(loaded.lifecycle_tail.ends_with(b"PTSC"));
+            assert!(loaded.lifecycle_footers.player_team_chunks.is_some());
             assert_eq!(player_team_chunks_from_world(&loaded).unwrap(), expected);
             assert_eq!(
                 read_control_groups(&loaded.lifecycle_tail)
