@@ -439,9 +439,9 @@ fn listening_outpost_residual_capacity_detect_and_payload() {
         game_logic.listening_outpost_residual_initial_payload_docks()
     );
     assert!(
-        game_logic.honesty_listening_outpost_initial_payload_ok()
+        game_logic.listening_outpost_residual_initial_payload_docks() >= 1
             || outpost.transport_count() == LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT,
-        "InitialPayload residual honesty"
+        "InitialPayload dock counter/state"
     );
     // Armed riders from payload upgrade weapon set residual.
     if outpost.transport_count() > 0 {
