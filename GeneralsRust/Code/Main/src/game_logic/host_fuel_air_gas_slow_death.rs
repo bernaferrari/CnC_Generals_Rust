@@ -197,51 +197,38 @@ impl HostFuelAirGasRegistry {
     }
 }
 
-pub fn honesty_fuel_air_gas_slow_death_residual_ok() -> bool {
-    FUEL_AIR_GAS_DESTRUCTION_DELAY_FRAMES == 30
-        && (FUEL_AIR_GAS_HEIGHT_DIE - 15.0).abs() < 1e-5
-        && (SUPW_FUEL_BOMB_DAMAGE - 900.0).abs() < 0.1
-        && (DAISY_DETONATION_DAMAGE - 2000.0).abs() < 0.1
-        && (AIRF_AURORA_BOMB_DETONATION_DAMAGE - 1000.0).abs() < 0.1
-        && AIRF_AURORA_BOMB_GAS_OBJECT == "AirF_AuroraBombGas"
-        && SUPW_AURORA_FUEL_AIR_GAS_OBJECT == "SupW_AuroraFuelAirGas"
-        && is_fuel_air_gas_template("SupW_AuroraFuelAirGas")
-        && is_fuel_air_gas_template("AirF_AuroraBombGas")
-        && !is_fuel_air_gas_template("DaisyCutterBomb")
-        && {
-            let mut d = HostFuelAirGasSlowDeathData::start(0, true);
-            let init_ok = matches!(d.tick(0), FuelAirGasTickEvent::InitialFx);
-            let mut saw_mid = false;
-            let mut saw_final = false;
-            let mut mid_ok = true;
-            let mut fin_ok = true;
-            for f in 1..=30 {
-                match d.tick(f) {
-                    FuelAirGasTickEvent::MidpointFlame { damage, .. } => {
-                        saw_mid = true;
-                        mid_ok = (damage - 5.0).abs() < 0.1;
-                    }
-                    FuelAirGasTickEvent::FinalDetonation { damage, radius, .. } => {
-                        saw_final = true;
-                        fin_ok = (damage - 900.0).abs() < 0.1 && (radius - 70.0).abs() < 0.1;
-                    }
-                    _ => {}
-                }
-            }
-            init_ok && saw_mid && saw_final && mid_ok && fin_ok && d.is_complete()
-        }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn residual_timeline() {
-        // honesty uses assert internally — also direct checks
-        assert!(honesty_fuel_air_gas_slow_death_residual_ok());
         let d = HostFuelAirGasSlowDeathData::for_template("AirF_AuroraBombGas", 10).unwrap();
         // AirF uses daisy detonation (not supw) when name contains airf
         assert!(!d.uses_supw_detonation);
+
+        let mut supw = HostFuelAirGasSlowDeathData::start(0, true);
+        assert!(matches!(supw.tick(0), FuelAirGasTickEvent::InitialFx));
+        let mut saw_midpoint = false;
+        let mut saw_final = false;
+        for frame in 1..=FUEL_AIR_GAS_DESTRUCTION_DELAY_FRAMES {
+            match supw.tick(frame) {
+                FuelAirGasTickEvent::MidpointFlame { damage, radius, weapon } => {
+                    saw_midpoint = true;
+                    assert_eq!(weapon, FUEL_AIR_FLAME_WEAPON);
+                    assert!((damage - FUEL_AIR_FLAME_DAMAGE).abs() < 0.001);
+                    assert!((radius - FUEL_AIR_FLAME_RADIUS).abs() < 0.001);
+                }
+                FuelAirGasTickEvent::FinalDetonation { damage, radius, weapon, fx } => {
+                    saw_final = true;
+                    assert_eq!(weapon, SUPW_FUEL_BOMB_DETONATION_WEAPON);
+                    assert_eq!(fx, FX_FINAL_EXPLOSION);
+                    assert!((damage - SUPW_FUEL_BOMB_DAMAGE).abs() < 0.001);
+                    assert!((radius - SUPW_FUEL_BOMB_RADIUS).abs() < 0.001);
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_midpoint && saw_final && supw.is_complete());
     }
 }

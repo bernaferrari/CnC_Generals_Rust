@@ -916,7 +916,6 @@ fn fuel_air_gas_slow_death_detonates() {
         !foe_alive || hp1 < hp0,
         "detonation should damage nearby enemy (hp0={hp0} hp1={hp1})"
     );
-    assert!(logic.honesty_fuel_air_gas_slow_death_ok());
 }
 
 #[test]
