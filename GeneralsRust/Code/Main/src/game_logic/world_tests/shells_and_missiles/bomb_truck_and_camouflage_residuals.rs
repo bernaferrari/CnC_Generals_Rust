@@ -50,7 +50,7 @@ fn bomb_truck_disguise_residual_applies_and_hides_from_disguise_team() {
         assert!(truck.is_kind_of(KindOf::Vehicle));
     }
 
-    assert!(!game_logic.honesty_bomb_truck_disguise_ok());
+    assert_eq!(game_logic.bomb_truck_disguise().disguises, 0);
 
     // Command path residual (also seeds pending when executor accepts).
     // player_id 2 → Team::GLA ownership residual (player_id 0 is USA).
@@ -116,12 +116,13 @@ fn bomb_truck_disguise_residual_applies_and_hides_from_disguise_team() {
         "China must still auto-target apparent USA unit"
     );
     assert!(
-        game_logic.honesty_bomb_truck_disguise_ok(),
-        "disguise residual honesty"
+        game_logic.bomb_truck_disguise().disguises >= 1,
+        "disguise residual counter must advance"
     );
-    assert!(
-        game_logic.honesty_bomb_truck_disguise_path_ok(),
-        "disguise host path honesty"
+    assert_eq!(
+        game_logic.bomb_truck_disguise().last_disguised_id,
+        Some(truck_id),
+        "disguise bookkeeping must retain the bomb truck id"
     );
 }
 
@@ -321,7 +322,7 @@ fn bomb_truck_disguise_residual_rejects_non_bomb_truck_caster() {
 
     let tank = game_logic.host_object(tank_id).expect("tank");
     assert!(!tank.status.disguised);
-    assert!(!game_logic.honesty_bomb_truck_disguise_ok());
+    assert_eq!(game_logic.bomb_truck_disguise().disguises, 0);
 }
 
 
