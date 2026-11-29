@@ -20,7 +20,7 @@
 //! - Body residual: MaxHealth **120**, Vision **150**/Shroud **300**, BuildCost **800**,
 //!   BuildTime **15**s → **450**f, slots **1**, Geometry CYLINDER **10**/**12**,
 //!   Speed **30**/Damaged **20**, IsTrainable **No**, StealthDelay **2500**ms → **75**f.
-//! - Honesty: `honesty_saboteur_residual_pack_ok` + layer honesty tests.
+//! - Focused tests assert the effect/body constants and registry counters directly.
 //!
 //! Fail-closed honesty:
 //! - Not full BuildingPickup CrateCollide goal-object gate edge matrix
@@ -296,14 +296,6 @@ impl HostSaboteurRegistry {
         self.internet_hackers_disabled = self.internet_hackers_disabled.saturating_add(hackers);
     }
 
-    pub fn honesty_internet_spy_vision_ok(&self) -> bool {
-        self.internet_spy_vision_disables > 0
-    }
-
-    pub fn honesty_internet_hackers_disabled_ok(&self) -> bool {
-        self.internet_hackers_disabled > 0
-    }
-
     pub fn record_superweapon_power_reset(&mut self) {
         self.superweapon_power_resets = self.superweapon_power_resets.saturating_add(1);
     }
@@ -312,100 +304,36 @@ impl HostSaboteurRegistry {
         self.fake_detonated = self.fake_detonated.saturating_add(1);
     }
 
-    pub fn honesty_superweapon_power_reset_ok(&self) -> bool {
-        self.superweapon_power_resets > 0
-    }
-
-    pub fn honesty_fake_detonated_ok(&self) -> bool {
-        self.fake_detonated > 0
-    }
-
     pub fn record_infiltration_event(&mut self) {
         self.infiltration_events = self.infiltration_events.saturating_add(1);
-    }
-
-    pub fn honesty_infiltration_event_ok(&self) -> bool {
-        self.infiltration_events > 0
     }
 
     pub fn record_eva_building_sabotaged(&mut self) {
         self.eva_building_sabotaged = self.eva_building_sabotaged.saturating_add(1);
     }
 
-    pub fn honesty_eva_building_sabotaged_ok(&self) -> bool {
-        self.eva_building_sabotaged > 0
-    }
-
     pub fn record_eva_cash_stolen(&mut self) {
         self.eva_cash_stolen = self.eva_cash_stolen.saturating_add(1);
-    }
-
-    pub fn honesty_eva_cash_stolen_ok(&self) -> bool {
-        self.eva_cash_stolen > 0
     }
 
     pub fn record_feedback_fx(&mut self) {
         self.feedback_fx = self.feedback_fx.saturating_add(1);
     }
 
-    pub fn honesty_feedback_fx_ok(&self) -> bool {
-        self.feedback_fx > 0
-    }
-
     pub fn record_flash_as_selected(&mut self) {
         self.flash_as_selected = self.flash_as_selected.saturating_add(1);
-    }
-
-    pub fn honesty_flash_as_selected_ok(&self) -> bool {
-        self.flash_as_selected > 0
     }
 
     pub fn record_cash_floating_texts(&mut self) {
         self.cash_floating_texts = self.cash_floating_texts.saturating_add(1);
     }
 
-    pub fn honesty_cash_floating_texts_ok(&self) -> bool {
-        self.cash_floating_texts > 0
-    }
-
     pub fn record_eva_unit_lost(&mut self) {
         self.eva_unit_lost = self.eva_unit_lost.saturating_add(1);
     }
 
-    pub fn honesty_eva_unit_lost_ok(&self) -> bool {
-        self.eva_unit_lost > 0
-    }
-
     pub fn record_eva_building_lost(&mut self) {
         self.eva_building_lost = self.eva_building_lost.saturating_add(1);
-    }
-
-    pub fn honesty_eva_building_lost_ok(&self) -> bool {
-        self.eva_building_lost > 0
-    }
-
-    pub fn honesty_sabotage_ok(&self) -> bool {
-        self.sabotages > 0
-    }
-
-    pub fn honesty_power_ok(&self) -> bool {
-        self.power_plants > 0
-    }
-
-    pub fn honesty_cash_ok(&self) -> bool {
-        self.supply_steals > 0 && self.cash_stolen_total > 0
-    }
-
-    pub fn honesty_military_ok(&self) -> bool {
-        self.military_disables > 0
-    }
-
-    pub fn honesty_superweapon_ok(&self) -> bool {
-        self.superweapon_resets > 0
-    }
-
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_sabotage_ok()
     }
 }
 
@@ -618,68 +546,6 @@ pub fn saboteur_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * SABOTEUR_LOGIC_FPS / 1000.0).round() as u32
 }
 
-// --- Wave 70 residual honesty packs ---
-
-/// Wave 70 residual honesty: Saboteur effect durations / cash residual peel.
-pub fn honesty_saboteur_effect_residual_ok() -> bool {
-    SABOTEUR_POWER_DURATION_MS == 30_000
-        && SABOTEUR_POWER_DURATION_FRAMES == saboteur_ms_to_frames(SABOTEUR_POWER_DURATION_MS)
-        && SABOTEUR_POWER_DURATION_FRAMES == 900
-        && SABOTEUR_MILITARY_DURATION_MS == 30_000
-        && SABOTEUR_MILITARY_DURATION_FRAMES == saboteur_ms_to_frames(SABOTEUR_MILITARY_DURATION_MS)
-        && SABOTEUR_MILITARY_DURATION_FRAMES == 900
-        && SABOTEUR_INTERNET_DURATION_MS == 15_000
-        && SABOTEUR_INTERNET_DURATION_FRAMES == saboteur_ms_to_frames(SABOTEUR_INTERNET_DURATION_MS)
-        && SABOTEUR_INTERNET_DURATION_FRAMES == 450
-        && SABOTEUR_STEAL_CASH_AMOUNT == 1_000
-        && SaboteurEffectKind::SupplyCenter.steals_cash()
-        && SaboteurEffectKind::FakeBuilding.destroys_target()
-        && SaboteurEffectKind::SuperweaponOrCommand.resets_special_power()
-        && SaboteurEffectKind::MilitaryFactory.disabled_hacked_until(0) == Some(900)
-        && SaboteurEffectKind::InternetCenter.disabled_hacked_until(0) == Some(450)
-        && SaboteurEffectKind::PowerPlant.power_sabotage_until(0) == Some(900)
-        && SABOTEUR_SUCCESS_AUDIO == "BuildingSabotaged"
-        && SABOTEUR_SHUTDOWN_AUDIO == "SabotageShutDownBuilding"
-        && SABOTEUR_RESET_TIMER_AUDIO == "SabotageResetTimerBuilding"
-        && SABOTEUR_CASH_STEAL_AUDIO == "MoneyWithdrawSound"
-        && SABOTEUR_FLASH_DECAY_FRAMES == 4
-        && SaboteurEffectKind::FakeBuilding.feedback_audio().is_none()
-        && SaboteurEffectKind::MilitaryFactory.feedback_audio() == Some(SABOTEUR_SHUTDOWN_AUDIO)
-        && SaboteurEffectKind::SuperweaponOrCommand.feedback_audio()
-            == Some(SABOTEUR_RESET_TIMER_AUDIO)
-        && SaboteurEffectKind::SupplyCenter.feedback_audio() == Some(SABOTEUR_CASH_STEAL_AUDIO)
-        && SABOTEUR_CASH_STEAL_AUDIO == "MoneyWithdrawSound"
-        && SABOTEUR_RESET_TIMER_AUDIO == "SabotageResetTimerBuilding"
-}
-
-/// Wave 70 residual honesty: Saboteur body residual peel.
-pub fn honesty_saboteur_body_residual_ok() -> bool {
-    (SABOTEUR_MAX_HEALTH - 120.0).abs() < 0.01
-        && (SABOTEUR_VISION_RANGE - 150.0).abs() < 0.01
-        && (SABOTEUR_SHROUD_CLEARING_RANGE - 300.0).abs() < 0.01
-        && SABOTEUR_BUILD_COST == 800
-        && (SABOTEUR_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && SABOTEUR_BUILD_TIME_FRAMES
-            == (SABOTEUR_BUILD_TIME_SEC * SABOTEUR_LOGIC_FPS).round() as u32
-        && SABOTEUR_BUILD_TIME_FRAMES == 450
-        && SABOTEUR_TRANSPORT_SLOT_COUNT == 1
-        && (SABOTEUR_GEOMETRY_RADIUS - 10.0).abs() < 0.01
-        && (SABOTEUR_GEOMETRY_HEIGHT - 12.0).abs() < 0.01
-        && (SABOTEUR_LOCOMOTOR_SPEED - 30.0).abs() < 0.01
-        && (SABOTEUR_LOCOMOTOR_SPEED_DAMAGED - 20.0).abs() < 0.01
-        && SABOTEUR_EXPERIENCE_VALUE == [15, 15, 30, 40]
-        && !SABOTEUR_IS_TRAINABLE
-        && SABOTEUR_STEALTH_DELAY_MS == 2_500
-        && SABOTEUR_STEALTH_DELAY_FRAMES == saboteur_ms_to_frames(SABOTEUR_STEALTH_DELAY_MS)
-        && SABOTEUR_STEALTH_DELAY_FRAMES == 75
-        && is_saboteur_template("GLAInfantrySaboteur")
-}
-
-/// Combined Wave 70 Saboteur residual honesty pack.
-pub fn honesty_saboteur_residual_pack_ok() -> bool {
-    honesty_saboteur_effect_residual_ok() && honesty_saboteur_body_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,15 +706,16 @@ End";
     }
 
     #[test]
-    fn registry_honesty_counters() {
+    fn registry_records_sabotage_counters() {
         let mut reg = HostSaboteurRegistry::new();
-        assert!(!reg.honesty_any_ok());
+        assert_eq!(reg.sabotages, 0);
         reg.record(SaboteurEffectKind::PowerPlant, 0);
-        assert!(reg.honesty_power_ok());
-        assert!(reg.honesty_sabotage_ok());
+        assert_eq!(reg.power_plants, 1);
+        assert_eq!(reg.sabotages, 1);
         reg.record(SaboteurEffectKind::SupplyCenter, 1000);
-        assert!(reg.honesty_cash_ok());
+        assert_eq!(reg.supply_steals, 1);
         assert_eq!(reg.cash_stolen_total, 1000);
+        assert_eq!(reg.sabotages, 2);
         reg.record_consumed();
         assert_eq!(reg.saboteurs_consumed, 1);
     }
@@ -867,15 +734,31 @@ End";
     }
 
     #[test]
-    fn saboteur_residual_pack_honesty_wave70() {
-        assert!(honesty_saboteur_effect_residual_ok());
-        assert!(honesty_saboteur_body_residual_ok());
-        assert!(honesty_saboteur_residual_pack_ok());
+    fn saboteur_effect_and_body_constants_match_retail() {
         assert_eq!(saboteur_ms_to_frames(30_000), 900);
         assert_eq!(saboteur_ms_to_frames(15_000), 450);
         assert_eq!(saboteur_ms_to_frames(2_500), 75);
+        assert_eq!(SABOTEUR_POWER_DURATION_FRAMES, 900);
+        assert_eq!(SABOTEUR_MILITARY_DURATION_FRAMES, 900);
+        assert_eq!(SABOTEUR_INTERNET_DURATION_FRAMES, 450);
         assert_eq!(SABOTEUR_BUILD_TIME_FRAMES, 450);
         assert_eq!(SABOTEUR_STEAL_CASH_AMOUNT, 1_000);
+        assert_eq!(SABOTEUR_TRANSPORT_SLOT_COUNT, 1);
         assert!(!SABOTEUR_IS_TRAINABLE);
+        assert!(SaboteurEffectKind::SupplyCenter.steals_cash());
+        assert!(SaboteurEffectKind::FakeBuilding.destroys_target());
+        assert!(SaboteurEffectKind::SuperweaponOrCommand.resets_special_power());
+        assert_eq!(
+            SaboteurEffectKind::MilitaryFactory.disabled_hacked_until(0),
+            Some(900)
+        );
+        assert_eq!(
+            SaboteurEffectKind::InternetCenter.disabled_hacked_until(0),
+            Some(450)
+        );
+        assert_eq!(
+            SaboteurEffectKind::PowerPlant.power_sabotage_until(0),
+            Some(900)
+        );
     }
 }

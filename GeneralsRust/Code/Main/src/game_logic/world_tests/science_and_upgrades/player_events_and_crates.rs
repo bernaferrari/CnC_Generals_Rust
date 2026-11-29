@@ -485,7 +485,7 @@ fn local_unit_death_queues_eva_unit_lost() {
         glam::Vec3::ZERO,
         Some(Team::GLA),
     );
-    assert!(logic.saboteur.honesty_eva_unit_lost_ok());
+    assert!(logic.saboteur.eva_unit_lost >= 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::UnitLost),
@@ -643,7 +643,7 @@ fn black_lotus_cash_steal_records_score_and_floating_text() {
         .find(|p| p.team == Team::China)
         .expect("china");
     assert!(china.statistics.money_earned() >= 1000);
-    assert!(logic.saboteur.honesty_cash_floating_texts_ok());
+    assert!(logic.saboteur.cash_floating_texts >= 1);
     let events = logic.take_eva_requests();
     assert!(events.iter().any(|e| *e == EvaEvent::CashStolen));
 }
@@ -684,7 +684,7 @@ fn sabotage_cash_steal_spawns_add_and_lose_floating_text() {
         )
         .expect("sab");
     logic.spawn_sabotage_cash_floating_texts(saboteur, victim, 1000);
-    assert!(logic.saboteur.honesty_cash_floating_texts_ok());
+    assert!(logic.saboteur.cash_floating_texts >= 1);
     let texts = &logic.host_money_crates().money_floating_texts;
     assert_eq!(texts.len(), 2, "add+lose pair");
     let add = texts
@@ -723,8 +723,8 @@ fn do_sabotage_feedback_fx_flash_and_audio_by_kind() {
         )
         .expect("wf");
     logic.do_sabotage_feedback_fx(id, SaboteurEffectKind::MilitaryFactory);
-    assert!(logic.saboteur.honesty_feedback_fx_ok());
-    assert!(logic.saboteur.honesty_flash_as_selected_ok());
+    assert!(logic.saboteur.feedback_fx >= 1);
+    assert!(logic.saboteur.flash_as_selected >= 1);
     let obj = logic.host_object(id).expect("obj");
     assert_eq!(obj.selection_flash_remaining, SABOTEUR_FLASH_DECAY_FRAMES);
     assert_eq!(
@@ -764,8 +764,8 @@ fn sabotage_queues_eva_building_sabotaged_for_local_victim() {
     assert!(logic.is_object_locally_controlled(factory));
     logic.try_eva_building_sabotaged(factory);
     assert!(
-        logic.saboteur.honesty_eva_building_sabotaged_ok(),
-        "EVA BuildingSabotaged honesty"
+        logic.saboteur.eva_building_sabotaged >= 1,
+        "EVA BuildingSabotaged counter"
     );
     let events = logic.take_eva_requests();
     assert!(
@@ -810,7 +810,7 @@ fn supply_center_cash_steal_queues_eva_cash_stolen() {
         )
         .expect("sc");
     logic.try_eva_cash_stolen(id);
-    assert!(logic.saboteur.honesty_eva_cash_stolen_ok());
+    assert!(logic.saboteur.eva_cash_stolen >= 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::CashStolen),
@@ -838,8 +838,8 @@ fn try_infiltration_event_queues_victim_radar() {
         .expect("pp");
     logic.try_infiltration_event(id);
     assert!(
-        logic.saboteur.honesty_infiltration_event_ok(),
-        "infiltration residual honesty"
+        logic.saboteur.infiltration_events >= 1,
+        "infiltration event counter"
     );
     assert!(
         logic
@@ -869,8 +869,8 @@ fn try_infiltration_event_ignores_ai_vs_ai() {
         )
         .expect("pp");
     logic.try_infiltration_event(id);
-    assert!(
-        !logic.saboteur.honesty_infiltration_event_ok(),
+    assert_eq!(
+        logic.saboteur.infiltration_events, 0,
         "AI-vs-AI must not warn the local player"
     );
     assert!(logic.last_radar_message_text().is_none());
@@ -958,7 +958,7 @@ fn superweapon_sabotage_recharges_special_power() {
     assert!(!o.special_power_ready);
     assert!((o.special_power_cooldown_remaining - 60.0).abs() < 0.01);
     logic.saboteur.record_superweapon_power_reset();
-    assert!(logic.saboteur.honesty_superweapon_power_reset_ok());
+    assert!(logic.saboteur.superweapon_power_resets >= 1);
 }
 
 #[test]
@@ -1205,8 +1205,8 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     logic
         .saboteur
         .record_internet_spy_vision_disable(centers, hackers);
-    assert!(logic.honesty_internet_center_spy_vision_ok());
-    assert!(logic.honesty_internet_center_hackers_disabled_ok());
+    assert!(logic.saboteur.internet_spy_vision_disables >= 1);
+    assert!(logic.saboteur.internet_hackers_disabled >= 1);
 }
 
 #[test]
