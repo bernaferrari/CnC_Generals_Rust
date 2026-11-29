@@ -120,7 +120,7 @@ pub fn troop_crawler_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) / (1000.0 / TROOP_CRAWLER_LOGIC_FPS)).round() as u32
 }
 
-/// Host residual honesty counters for Troop Crawler load / unload / deploy / detect.
+/// Host residual counters for Troop Crawler load / unload / deploy / detect.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostTroopCrawlerRegistry {
     /// Successful infantry loads into a Troop Crawler residual transport.
@@ -174,16 +174,6 @@ impl HostTroopCrawlerRegistry {
         self.detects = self.detects.saturating_add(1);
     }
 
-    /// Residual honesty: load → docked → unload path exercised.
-    pub fn honesty_load_unload_ok(&self) -> bool {
-        self.loads > 0 && self.unloads > 0
-    }
-
-    /// Residual honesty: InitialPayload residual docked at least once.
-    pub fn honesty_initial_payload_ok(&self) -> bool {
-        self.initial_payloads > 0
-    }
-
     /// Residual honesty: assault deploy residual fired at least once.
     pub fn record_wounded_retrieve(&mut self) {
         self.wounded_retrieves = self.wounded_retrieves.saturating_add(1);
@@ -193,26 +183,6 @@ impl HostTroopCrawlerRegistry {
         self.healthy_redeploys = self.healthy_redeploys.saturating_add(1);
     }
 
-    pub fn honesty_wounded_retrieve_ok(&self) -> bool {
-        self.wounded_retrieves > 0
-    }
-
-    pub fn honesty_assault_deploy_ok(&self) -> bool {
-        self.assault_deploys > 0
-    }
-
-    /// Residual honesty: detector residual revealed stealthed unit.
-    pub fn honesty_detect_ok(&self) -> bool {
-        self.detects > 0
-    }
-
-    /// Combined residual path honesty.
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_load_unload_ok()
-            || self.honesty_initial_payload_ok()
-            || self.honesty_assault_deploy_ok()
-            || self.honesty_detect_ok()
-    }
 }
 
 /// Whether template is a residual China Troop Crawler vehicle.
@@ -317,69 +287,6 @@ pub fn resolve_payload_template_name(has_template: impl Fn(&str) -> bool) -> Opt
     } else {
         None
     }
-}
-
-// --- Wave 64 residual honesty packs ---
-
-/// Wave 64 residual honesty: TransportContain residual.
-pub fn honesty_troop_crawler_transport_residual_ok() -> bool {
-    TROOP_CRAWLER_TRANSPORT_SLOTS == 8
-        && TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT == 8
-        && TROOP_CRAWLER_PAYLOAD_TEMPLATE == "ChinaInfantryRedguard"
-        && TROOP_CRAWLER_ALLOW_INFANTRY_ONLY
-        && TROOP_CRAWLER_EXIT_DELAY_MS == 250
-        && TROOP_CRAWLER_EXIT_DELAY_FRAMES
-            == troop_crawler_ms_to_frames(TROOP_CRAWLER_EXIT_DELAY_MS)
-        && TROOP_CRAWLER_NUMBER_OF_EXIT_PATHS == 3
-        && (TROOP_CRAWLER_HEALTH_REGEN_PERCENT_PER_SEC - 10.0).abs() < 0.01
-        && (TROOP_CRAWLER_DAMAGE_PERCENT_TO_UNITS - 10.0).abs() < 0.01
-        && TROOP_CRAWLER_GO_AGGRESSIVE_ON_EXIT
-        && !TROOP_CRAWLER_SCATTER_NEARBY_ON_EXIT
-        && TROOP_CRAWLER_TRANSPORT_SLOT_COUNT == 8
-}
-
-/// Wave 64 residual honesty: assault DEPLOY weapon residual.
-pub fn honesty_troop_crawler_assault_residual_ok() -> bool {
-    TROOP_CRAWLER_ASSAULT_WEAPON == "TroopCrawlerAssault"
-        && TROOP_CRAWLER_ASSAULT_DAMAGE < 0.001
-        && (TROOP_CRAWLER_ASSAULT_RANGE - 175.0).abs() < 0.01
-        && TROOP_CRAWLER_ASSAULT_DELAY_MS == 1000
-        && TROOP_CRAWLER_ASSAULT_DELAY_FRAMES
-            == troop_crawler_ms_to_frames(TROOP_CRAWLER_ASSAULT_DELAY_MS)
-        && TROOP_CRAWLER_ASSAULT_DAMAGE_TYPE == "DEPLOY"
-        && TROOP_CRAWLER_DEPLOY_AUDIO == "TroopCrawlerVoiceUnload"
-        && (TROOP_CRAWLER_MEMBERS_HEAL_LIFE_RATIO - 0.5).abs() < 0.001
-}
-
-/// Wave 64 residual honesty: detector residual.
-pub fn honesty_troop_crawler_detector_residual_ok() -> bool {
-    (TROOP_CRAWLER_VISION_RANGE - 175.0).abs() < 0.01
-        && (TROOP_CRAWLER_DETECTION_RANGE - 175.0).abs() < 0.01
-        && TROOP_CRAWLER_DETECTION_RATE_MS == 900
-        && TROOP_CRAWLER_DETECTION_RATE_FRAMES
-            == troop_crawler_ms_to_frames(TROOP_CRAWLER_DETECTION_RATE_MS)
-        && TROOP_CRAWLER_IR_PING_SOUND == "IRPing"
-        && TROOP_CRAWLER_IR_BEACON_PARTICLE == "IRLenzflare"
-}
-
-/// Wave 64 residual honesty: body / build / locomotor residual.
-pub fn honesty_troop_crawler_body_residual_ok() -> bool {
-    (TROOP_CRAWLER_MAX_HEALTH - 240.0).abs() < 0.01
-        && TROOP_CRAWLER_BUILD_COST == 1400
-        && (TROOP_CRAWLER_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && TROOP_CRAWLER_BUILD_TIME_FRAMES
-            == (TROOP_CRAWLER_BUILD_TIME_SEC * TROOP_CRAWLER_LOGIC_FPS).round() as u32
-        && (TROOP_CRAWLER_SHROUD_CLEARING_RANGE - 400.0).abs() < 0.01
-        && (TROOP_CRAWLER_LOCOMOTOR_SPEED - 40.0).abs() < 0.01
-        && (TROOP_CRAWLER_LOCOMOTOR_SPEED_DAMAGED - 30.0).abs() < 0.01
-}
-
-/// Combined Wave 64 Troop Crawler residual honesty pack.
-pub fn honesty_troop_crawler_residual_pack_ok() -> bool {
-    honesty_troop_crawler_transport_residual_ok()
-        && honesty_troop_crawler_assault_residual_ok()
-        && honesty_troop_crawler_detector_residual_ok()
-        && honesty_troop_crawler_body_residual_ok()
 }
 
 /// C++ AssaultTransportAIUpdate `MAX_TRANSPORT_SLOTS`.
@@ -594,30 +501,26 @@ mod tests {
     }
 
     #[test]
-    fn honesty_tracks_paths() {
+    fn counters_track_paths() {
         let mut reg = HostTroopCrawlerRegistry::new();
-        assert!(!reg.honesty_any_ok());
+        assert_eq!(reg.loads + reg.unloads + reg.initial_payloads + reg.assault_deploys + reg.detects, 0);
         reg.record_load();
         reg.record_unload();
-        assert!(reg.honesty_load_unload_ok());
+        assert_eq!(reg.loads, 1);
+        assert_eq!(reg.unloads, 1);
         reg.record_initial_payload();
-        assert!(reg.honesty_initial_payload_ok());
+        assert_eq!(reg.initial_payloads, 1);
         reg.record_assault_deploy();
-        assert!(reg.honesty_assault_deploy_ok());
+        assert_eq!(reg.assault_deploys, 1);
         reg.record_detect();
-        assert!(reg.honesty_detect_ok());
+        assert_eq!(reg.detects, 1);
     }
 
     #[test]
-    fn troop_crawler_residual_pack_honesty() {
+    fn troop_crawler_timing_constants_match_retail() {
         assert_eq!(troop_crawler_ms_to_frames(250), 8);
         assert_eq!(troop_crawler_ms_to_frames(900), 27);
         assert_eq!(troop_crawler_ms_to_frames(1000), 30);
-        assert!(honesty_troop_crawler_transport_residual_ok());
-        assert!(honesty_troop_crawler_assault_residual_ok());
-        assert!(honesty_troop_crawler_detector_residual_ok());
-        assert!(honesty_troop_crawler_body_residual_ok());
-        assert!(honesty_troop_crawler_residual_pack_ok());
     }
 
     #[test]

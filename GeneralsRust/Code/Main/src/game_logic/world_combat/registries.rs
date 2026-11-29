@@ -254,31 +254,6 @@ impl GameLogic {
         self.black_markets.cash_total()
     }
 
-    /// Residual Tech Oil Derrick honesty: at least one deposit or capture bonus.
-    /// Fail-closed: not full InGameUI GPU / STEALTHED local display gate.
-    pub fn honesty_oil_derrick_ok(&self) -> bool {
-        self.oil_derricks.honesty_ok()
-    }
-
-    /// Residual Oil Derrick periodic deposit honesty.
-    pub fn honesty_oil_derrick_deposit_ok(&self) -> bool {
-        self.oil_derricks.honesty_deposit_ok()
-    }
-
-    /// Residual Oil Derrick capture bonus honesty.
-    pub fn honesty_oil_derrick_capture_bonus_ok(&self) -> bool {
-        self.oil_derricks.honesty_capture_bonus_ok()
-    }
-
-    /// Residual Oil Derrick SupplyLines UpgradedBoost honesty.
-    pub fn honesty_oil_derrick_supply_lines_boost_ok(&self) -> bool {
-        self.oil_derricks.honesty_supply_lines_boost_ok()
-    }
-
-    /// Residual Oil Derrick floating cash text honesty.
-    pub fn honesty_oil_derrick_floating_text_ok(&self) -> bool {
-        self.oil_derricks.honesty_floating_text_ok()
-    }
 
     /// Residual Oil Derrick deposit count (observability).
     pub fn oil_derrick_residual_deposits(&self) -> u32 {

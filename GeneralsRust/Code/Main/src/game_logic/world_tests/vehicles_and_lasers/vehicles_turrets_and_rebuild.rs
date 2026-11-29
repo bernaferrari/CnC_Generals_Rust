@@ -1882,8 +1882,8 @@ fn hijack_airborne_eject_puts_in_america_parachute() {
         "chute must contain hijacker"
     );
     assert!(
-        logic.car_bomb.honesty_airborne_parachute_ok(),
-        "airborne PutInContainer honesty"
+        logic.car_bomb.airborne_parachute_puts >= 1,
+        "airborne PutInContainer counter"
     );
     assert!(logic.usa_pilot_residual().air_ejections >= 1);
 }

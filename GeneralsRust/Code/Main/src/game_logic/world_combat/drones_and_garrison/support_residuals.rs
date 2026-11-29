@@ -185,51 +185,13 @@ impl GameLogic {
         self.ecm_laser_beams_spawned > 0
     }
 
-    /// Host Microwave Tank residual registry (disable structure honesty).
+    /// Host Microwave Tank residual registry.
     pub fn microwave_residual(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
         &self.microwaves
-    }
-
-    /// Residual honesty: Microwave tank disabled an enemy structure at least once.
-    pub fn honesty_microwave_disable_ok(&self) -> bool {
-        self.microwaves.honesty_disable_ok()
-    }
-
-    /// Residual honesty: MicrowaveDisableStream laser spawned at least once.
-    pub fn honesty_microwave_laser_ok(&self) -> bool {
-        self.microwaves.honesty_laser_ok()
-    }
-
-    /// Residual honesty: emitter MICROWAVE field damaged at least once.
-    pub fn honesty_microwave_emitter_ok(&self) -> bool {
-        self.microwaves.honesty_emitter_ok()
-    }
-
-    /// Combined host path honesty for Microwave residual (disable).
-    /// Garrison clear honesty is tracked separately via `honesty_kill_garrisoned_ok`.
-    pub fn honesty_microwave_ok(&self) -> bool {
-        self.microwaves.honesty_disable_ok()
-            || self.microwaves.honesty_laser_ok()
-            || self.microwaves.honesty_emitter_ok()
     }
 
     /// Host EMP Pulse residual registry (activate + honesty).
     pub fn emp_pulses(&self) -> &crate::game_logic::host_emp_pulse::HostEmpPulseRegistry {
         &self.emp_pulses
-    }
-
-    /// Residual honesty: EmpPulse activated at least once.
-    pub fn honesty_emp_pulse_activate_ok(&self) -> bool {
-        self.emp_pulses.honesty_activate_ok()
-    }
-
-    /// Residual honesty: EmpPulse applied DISABLED_EMP at least once.
-    pub fn honesty_emp_pulse_disable_ok(&self) -> bool {
-        self.emp_pulses.honesty_disable_ok()
-    }
-
-    /// Combined host path honesty for EmpPulse residual.
-    pub fn honesty_emp_pulse_ok(&self) -> bool {
-        self.emp_pulses.honesty_host_path_ok()
     }
 }

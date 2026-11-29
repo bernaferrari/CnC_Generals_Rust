@@ -553,7 +553,7 @@ fn hijack_queues_eva_vehicle_stolen_for_local_victim() {
         )
         .expect("tank");
     logic.try_eva_vehicle_stolen(id);
-    assert!(logic.car_bomb.honesty_eva_vehicle_stolen_ok());
+    assert_eq!(logic.car_bomb.eva_vehicle_stolen, 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::VehicleStolen),
@@ -1421,8 +1421,8 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         h.health.current
     );
     assert!(
-        logic.car_bomb.honesty_airborne_parachute_free_fall_ok(),
-        "container FreeFallDamage honesty"
+        logic.car_bomb.airborne_parachute_free_falls >= 1,
+        "container FreeFallDamage counter"
     );
 }
 
@@ -1519,8 +1519,8 @@ fn america_parachute_land_releases_hijacker() {
         h.get_position().y
     );
     assert!(
-        logic.car_bomb.honesty_airborne_parachute_land_ok(),
-        "ParachuteContain onCollide land honesty"
+        logic.car_bomb.airborne_parachute_lands >= 1,
+        "ParachuteContain onCollide land counter"
     );
     // Chute destroyed after land.
     let chute_gone = logic

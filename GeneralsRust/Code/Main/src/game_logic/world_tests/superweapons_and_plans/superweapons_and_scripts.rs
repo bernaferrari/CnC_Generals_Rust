@@ -712,8 +712,8 @@ End
         "car bomb residual binds SuicideCarBomb weapon"
     );
     assert!(
-        game_logic.honesty_carbomb_convert_ok(),
-        "carbomb convert residual honesty"
+        game_logic.car_bomb_residual().conversions >= 1,
+        "carbomb convert counter"
     );
 
     let bomber = game_logic

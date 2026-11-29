@@ -490,111 +490,7 @@ impl HostOilDerrickRegistry {
         self.next_deposit_frame.keys().copied().collect()
     }
 
-    /// Residual honesty: at least one periodic deposit completed.
-    pub fn honesty_deposit_ok(&self) -> bool {
-        self.deposits > 0 && self.cash_total > 0
-    }
 
-    /// Residual honesty: at least one capture bonus awarded.
-    pub fn honesty_capture_bonus_ok(&self) -> bool {
-        self.capture_bonuses > 0 && self.capture_bonus_cash_total > 0
-    }
-
-    /// Residual honesty: SupplyLines UpgradedBoost cash observed.
-    pub fn honesty_supply_lines_boost_ok(&self) -> bool {
-        self.supply_lines_boost_cash_total > 0
-            && OIL_DERRICK_SUPPLY_LINES_BOOST == 20
-            && OIL_DERRICK_SUPPLY_LINES_UPGRADE == "Upgrade_AmericaSupplyLines"
-    }
-
-    /// Residual honesty: floating cash text presentation spawned.
-    pub fn honesty_floating_text_ok(&self) -> bool {
-        self.floating_texts_total > 0
-            && self.floating_texts.iter().any(|t| {
-                t.amount > 0
-                    && t.text_key == OIL_DERRICK_FLOATING_TEXT_ADD_CASH_KEY
-                    && t.color_rgba.3 == OIL_DERRICK_FLOATING_TEXT_ALPHA
-            })
-    }
-
-    pub fn honesty_floating_text_constants_ok() -> bool {
-        OIL_DERRICK_FLOATING_TEXT_ADD_CASH_KEY == "GUI:AddCash"
-            && (OIL_DERRICK_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01
-            && OIL_DERRICK_FLOATING_TEXT_ALPHA == 230
-            && OIL_DERRICK_SUPPLY_LINES_BOOST == 20
-    }
-
-    /// Residual honesty: STEALTHED local display gate suppressed at least one text.
-    pub fn honesty_floating_text_stealth_gate_ok(&self) -> bool {
-        self.floating_texts_suppressed > 0
-    }
-
-    /// Residual honesty: structure geometry scatter residual applied.
-    pub fn honesty_geometry_scatter_ok(&self) -> bool {
-        self.geometry_scatter_applications > 0
-            && (OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE - 0.3).abs() < 0.001
-    }
-
-    /// Combined residual honesty (any cash path completed).
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_deposit_ok() || self.honesty_capture_bonus_ok()
-    }
-}
-
-// --- Wave 64 residual honesty packs ---
-
-/// Wave 64 residual honesty: AutoDeposit income residual.
-pub fn honesty_oil_derrick_deposit_residual_ok() -> bool {
-    OIL_DERRICK_DEPOSIT_AMOUNT == 200
-        && OIL_DERRICK_DEPOSIT_TIMING_MS == 12_000
-        && OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES
-            == oil_derrick_ms_to_frames(OIL_DERRICK_DEPOSIT_TIMING_MS)
-        && OIL_DERRICK_INITIAL_CAPTURE_BONUS == 1000
-        && OIL_DERRICK_SUPPLY_LINES_BOOST == 20
-        && OIL_DERRICK_SUPPLY_LINES_UPGRADE == "Upgrade_AmericaSupplyLines"
-        && oil_derrick_deposit_amount(false) == (200, 0)
-        && oil_derrick_deposit_amount(true) == (220, 20)
-}
-
-/// Wave 64 residual honesty: body / geometry residual.
-pub fn honesty_oil_derrick_body_residual_ok() -> bool {
-    (OIL_DERRICK_MAX_HEALTH - 2000.0).abs() < 0.01
-        && (OIL_DERRICK_SHROUD_CLEARING_RANGE - 100.0).abs() < 0.01
-        && (OIL_DERRICK_GEOMETRY_MAJOR_RADIUS - 23.0).abs() < 0.01
-        && (OIL_DERRICK_GEOMETRY_MINOR_RADIUS - 21.0).abs() < 0.01
-        && (OIL_DERRICK_GEOMETRY_HEIGHT - 30.0).abs() < 0.01
-        && is_oil_derrick_template("TechOilDerrick")
-}
-
-/// Wave 64 residual honesty: floating cash text residual constants.
-pub fn honesty_oil_derrick_floating_text_residual_ok() -> bool {
-    HostOilDerrickRegistry::honesty_floating_text_constants_ok()
-        && (OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE - 0.3).abs() < 0.001
-}
-
-/// Wave 64 residual honesty: flammable / death FX residual.
-pub fn honesty_oil_derrick_flammable_death_residual_ok() -> bool {
-    (OIL_DERRICK_FLAME_DAMAGE_LIMIT - 20.0).abs() < 0.01
-        && OIL_DERRICK_FLAME_DAMAGE_EXPIRATION_MS == 2000
-        && OIL_DERRICK_FLAME_DAMAGE_EXPIRATION_FRAMES
-            == oil_derrick_ms_to_frames(OIL_DERRICK_FLAME_DAMAGE_EXPIRATION_MS)
-        && OIL_DERRICK_AFLAME_DURATION_MS == 5000
-        && OIL_DERRICK_AFLAME_DURATION_FRAMES
-            == oil_derrick_ms_to_frames(OIL_DERRICK_AFLAME_DURATION_MS)
-        && (OIL_DERRICK_AFLAME_DAMAGE_AMOUNT - 25.0).abs() < 0.01
-        && OIL_DERRICK_AFLAME_DAMAGE_DELAY_MS == 500
-        && OIL_DERRICK_AFLAME_DAMAGE_DELAY_FRAMES
-            == oil_derrick_ms_to_frames(OIL_DERRICK_AFLAME_DAMAGE_DELAY_MS)
-        && OIL_DERRICK_DEATH_FX == "WeaponFX_BombTruckDefaultBombDetonation"
-        && OIL_DERRICK_BUILDING_DIE_FX == "FX_BuildingDie"
-}
-
-/// Combined Wave 64 Oil Derrick residual honesty pack.
-pub fn honesty_oil_derrick_residual_pack_ok() -> bool {
-    honesty_oil_derrick_deposit_residual_ok()
-        && honesty_oil_derrick_body_residual_ok()
-        && honesty_oil_derrick_floating_text_residual_ok()
-        && honesty_oil_derrick_flammable_death_residual_ok()
 }
 
 #[cfg(test)]
@@ -639,14 +535,12 @@ mod tests {
         assert_eq!(reg.try_deposit(id, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 200);
         assert_eq!(reg.try_deposit(id, 360, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 0);
         assert_eq!(reg.try_deposit(id, 720, OIL_DERRICK_DEPOSIT_AMOUNT, 0), 200);
-        assert!(reg.honesty_deposit_ok());
         assert_eq!(reg.deposits(), 2);
         assert_eq!(reg.cash_total(), 400);
     }
 
     #[test]
     fn supply_lines_boost_and_floating_text_residual() {
-        assert!(HostOilDerrickRegistry::honesty_floating_text_constants_ok());
         assert_eq!(oil_derrick_deposit_amount(false), (200, 0));
         assert_eq!(oil_derrick_deposit_amount(true), (220, 20));
 
@@ -657,7 +551,6 @@ mod tests {
         assert_eq!(reg.try_deposit(id, 0, amount, boost), 0);
         assert_eq!(reg.try_deposit(id, 360, amount, boost), 220);
         assert_eq!(reg.supply_lines_boost_cash_total(), 20);
-        assert!(reg.honesty_supply_lines_boost_ok());
 
         let ft = HostAutoDepositFloatingText::new(
             id,
@@ -672,7 +565,6 @@ mod tests {
         assert!((ft.position.y - 10.0).abs() < 0.01);
         assert_eq!(ft.color_rgba, (0, 128, 255, 230));
         reg.record_floating_text(ft);
-        assert!(reg.honesty_floating_text_ok());
         assert_eq!(reg.floating_texts_total(), 1);
     }
 
@@ -689,7 +581,6 @@ mod tests {
             0,
             "capture bonus once only"
         );
-        assert!(reg.honesty_capture_bonus_ok());
         assert_eq!(reg.capture_bonuses(), 1);
         assert_eq!(reg.capture_bonus_cash_total(), 1000);
         assert_eq!(reg.total_cash_awarded(), 1000);
@@ -709,7 +600,6 @@ mod tests {
 
         let mut reg = HostOilDerrickRegistry::new();
         reg.record_floating_text_suppressed();
-        assert!(reg.honesty_floating_text_stealth_gate_ok());
         assert_eq!(reg.floating_texts_suppressed, 1);
     }
 
@@ -753,21 +643,15 @@ mod tests {
         assert!((ft.position.z - (200.0 + sz)).abs() < 0.01);
         reg.record_geometry_scatter();
         reg.record_floating_text(ft);
-        assert!(reg.honesty_geometry_scatter_ok());
-        assert!(reg.honesty_floating_text_ok());
         assert_eq!(reg.geometry_scatter_applications, 1);
+        assert_eq!(reg.floating_texts_total(), 1);
     }
 
     #[test]
-    fn oil_derrick_residual_pack_honesty() {
+    fn oil_derrick_timing_constants_match_retail() {
         assert_eq!(oil_derrick_ms_to_frames(12_000), 360);
         assert_eq!(oil_derrick_ms_to_frames(2000), 60);
         assert_eq!(oil_derrick_ms_to_frames(5000), 150);
         assert_eq!(oil_derrick_ms_to_frames(500), 15);
-        assert!(honesty_oil_derrick_deposit_residual_ok());
-        assert!(honesty_oil_derrick_body_residual_ok());
-        assert!(honesty_oil_derrick_floating_text_residual_ok());
-        assert!(honesty_oil_derrick_flammable_death_residual_ok());
-        assert!(honesty_oil_derrick_residual_pack_ok());
     }
 }

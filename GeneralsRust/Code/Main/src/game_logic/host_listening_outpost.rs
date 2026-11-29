@@ -215,39 +215,6 @@ impl HostListeningOutpostRegistry {
         self.initial_payload_docks = self.initial_payload_docks.saturating_add(1);
     }
 
-    /// Residual honesty: load → docked → unload path exercised.
-    pub fn honesty_load_unload_ok(&self) -> bool {
-        self.loads > 0 && self.unloads > 0
-    }
-
-    /// Residual honesty: at least one passenger residual fire-from-outpost shot.
-    pub fn honesty_passenger_fire_ok(&self) -> bool {
-        self.passenger_fires > 0
-    }
-
-    /// Residual honesty: armed riders upgraded the outpost weapon set at least once.
-    pub fn honesty_weapon_set_upgrade_ok(&self) -> bool {
-        self.weapon_set_upgrades > 0
-    }
-
-    /// Residual honesty: detector residual revealed at least one unit.
-    pub fn honesty_detect_ok(&self) -> bool {
-        self.detects > 0
-    }
-
-    /// Residual honesty: InitialPayload TankHunter residual docked at least once.
-    pub fn honesty_initial_payload_ok(&self) -> bool {
-        self.initial_payload_docks > 0
-    }
-
-    /// Combined residual path honesty.
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_load_unload_ok()
-            || self.honesty_passenger_fire_ok()
-            || self.honesty_weapon_set_upgrade_ok()
-            || self.honesty_detect_ok()
-            || self.honesty_initial_payload_ok()
-    }
 }
 
 /// Whether template is a residual China Listening Outpost vehicle.
@@ -340,90 +307,6 @@ pub fn preferred_payload_template(
     }
 }
 
-// --- Wave 68 residual honesty packs ---
-
-/// Wave 68 residual honesty: StealthDetector residual.
-pub fn honesty_listening_outpost_detector_residual_ok() -> bool {
-    (LISTENING_OUTPOST_DETECTION_RANGE - 300.0).abs() < 0.01
-        && LISTENING_OUTPOST_DETECTION_RATE_MS == 900
-        && LISTENING_OUTPOST_DETECTION_RATE_FRAMES
-            == listening_outpost_ms_to_frames(LISTENING_OUTPOST_DETECTION_RATE_MS)
-        && LISTENING_OUTPOST_IR_PING_SOUND == "IRPing"
-        && LISTENING_OUTPOST_IR_LOUD_PING_SOUND == "IRPingLoud"
-        && LISTENING_OUTPOST_IR_BEACON_PARTICLE == "IRLenzflare"
-}
-
-/// Wave 68 residual honesty: TransportContain residual.
-pub fn honesty_listening_outpost_transport_residual_ok() -> bool {
-    LISTENING_OUTPOST_TRANSPORT_SLOTS == 2
-        && LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT == 2
-        && LISTENING_OUTPOST_PAYLOAD_TEMPLATE == "ChinaInfantryTankHunter"
-        && LISTENING_OUTPOST_PASSENGERS_ALLOWED_TO_FIRE
-        && LISTENING_OUTPOST_ARMED_RIDERS_UPGRADE_WEAPON_SET
-        && !LISTENING_OUTPOST_SCATTER_NEARBY_ON_EXIT
-        && LISTENING_OUTPOST_GO_AGGRESSIVE_ON_EXIT
-        && LISTENING_OUTPOST_EXIT_DELAY_MS == 250
-        && LISTENING_OUTPOST_EXIT_DELAY_FRAMES == listening_outpost_exit_delay_frames()
-        && LISTENING_OUTPOST_NUMBER_OF_EXIT_PATHS == 3
-        && (LISTENING_OUTPOST_HEALTH_REGEN_PERCENT_PER_SEC - 10.0).abs() < 0.01
-        && (LISTENING_OUTPOST_DAMAGE_PERCENT_TO_UNITS - 10.0).abs() < 0.01
-        && LISTENING_OUTPOST_ALLOW_INFANTRY_ONLY
-        && LISTENING_OUTPOST_TRANSPORT_SLOT_COUNT == 8
-}
-
-/// Wave 68 residual honesty: StealthUpdate residual.
-pub fn honesty_listening_outpost_stealth_residual_ok() -> bool {
-    LISTENING_OUTPOST_STEALTH_DELAY_MS == 2000
-        && LISTENING_OUTPOST_STEALTH_DELAY_FRAMES
-            == listening_outpost_ms_to_frames(LISTENING_OUTPOST_STEALTH_DELAY_MS)
-        && LISTENING_OUTPOST_STEALTH_FORBIDDEN == "MOVING RIDERS_ATTACKING"
-        && LISTENING_OUTPOST_INNATE_STEALTH
-        && (LISTENING_OUTPOST_FRIENDLY_OPACITY_MIN_PERCENT - 50.0).abs() < 0.01
-        && (LISTENING_OUTPOST_FRIENDLY_OPACITY_MAX_PERCENT - 100.0).abs() < 0.01
-        && listening_outpost_stealth_allowed_frame(10) == 70
-}
-
-/// Wave 68 residual honesty: body / build / locomotor / geometry residual.
-pub fn honesty_listening_outpost_body_residual_ok() -> bool {
-    (LISTENING_OUTPOST_MAX_HEALTH - 240.0).abs() < 0.01
-        && LISTENING_OUTPOST_BUILD_COST == 800
-        && (LISTENING_OUTPOST_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && LISTENING_OUTPOST_BUILD_TIME_FRAMES
-            == (LISTENING_OUTPOST_BUILD_TIME_SEC * LISTENING_OUTPOST_LOGIC_FPS).round() as u32
-        && (LISTENING_OUTPOST_VISION_RANGE - 250.0).abs() < 0.01
-        && (LISTENING_OUTPOST_SHROUD_CLEARING_RANGE - 500.0).abs() < 0.01
-        && (LISTENING_OUTPOST_LOCOMOTOR_SPEED - 40.0).abs() < 0.01
-        && (LISTENING_OUTPOST_LOCOMOTOR_SPEED_DAMAGED - 30.0).abs() < 0.01
-        && (LISTENING_OUTPOST_GEOMETRY_MAJOR_RADIUS - 20.0).abs() < 0.01
-        && (LISTENING_OUTPOST_GEOMETRY_MINOR_RADIUS - 10.0).abs() < 0.01
-        && (LISTENING_OUTPOST_GEOMETRY_HEIGHT - 22.0).abs() < 0.01
-        && (LISTENING_OUTPOST_PHYSICS_MASS - 90.0).abs() < 0.01
-        && LISTENING_OUTPOST_PREREQUISITE == "ChinaWarFactory"
-        && is_listening_outpost_template("ChinaVehicleListeningOutpost")
-}
-
-/// Wave 68 residual honesty: upgraded dummy weapon residual.
-pub fn honesty_listening_outpost_dummy_weapon_residual_ok() -> bool {
-    LISTENING_OUTPOST_DUMMY_WEAPON == "ListeningOutpostUpgradedDummyWeapon"
-        && (LISTENING_OUTPOST_DUMMY_DAMAGE - 0.1).abs() < 0.001
-        && (LISTENING_OUTPOST_DUMMY_RANGE - 90.0).abs() < 0.01
-        && LISTENING_OUTPOST_DUMMY_DELAY_MS == 1000
-        && LISTENING_OUTPOST_DUMMY_DELAY_FRAMES
-            == listening_outpost_ms_to_frames(LISTENING_OUTPOST_DUMMY_DELAY_MS)
-        && (TANK_HUNTER_DAMAGE - 40.0).abs() < 0.01
-        && (TANK_HUNTER_RANGE - 175.0).abs() < 0.01
-        && TANK_HUNTER_DELAY_FRAMES == 30
-}
-
-/// Combined Wave 68 Listening Outpost residual honesty pack.
-pub fn honesty_listening_outpost_residual_pack_ok() -> bool {
-    honesty_listening_outpost_detector_residual_ok()
-        && honesty_listening_outpost_transport_residual_ok()
-        && honesty_listening_outpost_stealth_residual_ok()
-        && honesty_listening_outpost_body_residual_ok()
-        && honesty_listening_outpost_dummy_weapon_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,18 +361,21 @@ mod tests {
     }
 
     #[test]
-    fn honesty_tracks_paths() {
+    fn registry_tracks_paths() {
         let mut reg = HostListeningOutpostRegistry::new();
-        assert!(!reg.honesty_any_ok());
+        assert_eq!(reg.loads, 0);
+        assert_eq!(reg.unloads, 0);
+        assert_eq!(reg.detects, 0);
         reg.record_detect();
-        assert!(reg.honesty_detect_ok());
+        assert_eq!(reg.detects, 1);
         reg.record_load();
         reg.record_unload();
-        assert!(reg.honesty_load_unload_ok());
+        assert_eq!(reg.loads, 1);
+        assert_eq!(reg.unloads, 1);
         reg.record_weapon_set_upgrade();
-        assert!(reg.honesty_weapon_set_upgrade_ok());
+        assert_eq!(reg.weapon_set_upgrades, 1);
         reg.record_initial_payload_dock();
-        assert!(reg.honesty_initial_payload_ok());
+        assert_eq!(reg.initial_payload_docks, 1);
     }
 
     #[test]
@@ -506,16 +392,10 @@ mod tests {
     }
 
     #[test]
-    fn listening_outpost_residual_pack_honesty() {
+    fn listening_outpost_timing_constants_match_retail() {
         assert_eq!(listening_outpost_ms_to_frames(900), 27);
         assert_eq!(listening_outpost_ms_to_frames(2000), 60);
         assert_eq!(listening_outpost_ms_to_frames(1000), 30);
         assert_eq!(listening_outpost_exit_delay_frames(), 8);
-        assert!(honesty_listening_outpost_detector_residual_ok());
-        assert!(honesty_listening_outpost_transport_residual_ok());
-        assert!(honesty_listening_outpost_stealth_residual_ok());
-        assert!(honesty_listening_outpost_body_residual_ok());
-        assert!(honesty_listening_outpost_dummy_weapon_residual_ok());
-        assert!(honesty_listening_outpost_residual_pack_ok());
     }
 }

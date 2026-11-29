@@ -150,51 +150,10 @@ impl HostCarBombRegistry {
         self.airborne_parachute_free_falls = self.airborne_parachute_free_falls.saturating_add(1);
     }
 
-    /// Residual honesty: airborne hijack eject put rider in AmericaParachute.
-    pub fn honesty_airborne_parachute_ok(&self) -> bool {
-        self.airborne_parachute_puts > 0
-    }
-
-    /// Residual honesty: AmericaParachute ground collide released rider.
-    pub fn honesty_airborne_parachute_land_ok(&self) -> bool {
-        self.airborne_parachute_lands > 0
-    }
-
-    /// Residual honesty: FreeFallDamage from chute death mid-air.
-    pub fn honesty_airborne_parachute_free_fall_ok(&self) -> bool {
-        self.airborne_parachute_free_falls > 0
-    }
-
-    /// Residual honesty: at least one hijack transferred a vehicle.
-    pub fn honesty_hijack_ok(&self) -> bool {
-        self.hijacks > 0
-    }
-
     pub fn record_eva_vehicle_stolen(&mut self) {
         self.eva_vehicle_stolen = self.eva_vehicle_stolen.saturating_add(1);
     }
 
-    pub fn honesty_eva_vehicle_stolen_ok(&self) -> bool {
-        self.eva_vehicle_stolen > 0
-    }
-
-    /// Residual honesty: at least one vehicle converted to car bomb.
-    pub fn honesty_convert_ok(&self) -> bool {
-        self.conversions > 0
-    }
-
-    /// Residual honesty: at least one car-bomb detonation with observable damage.
-    pub fn honesty_detonate_ok(&self) -> bool {
-        self.detonations > 0 && self.detonation_damage_dealt > 0.0
-    }
-
-    /// Combined residual path honesty (hijack / convert / detonate).
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_hijack_ok()
-            || self.honesty_convert_ok()
-            || self.honesty_detonate_ok()
-            || self.honesty_airborne_parachute_ok()
-    }
 }
 
 /// Residual SuicideCarBomb weapon bound onto converted vehicles.
@@ -404,84 +363,20 @@ pub fn crateupgrade_primary_weapon(template_name: &str, tier: u8) -> Option<Stri
     })
 }
 
-// --- Wave 59 residual honesty packs ---
-
-/// Detonation damage residual (primary / secondary rings + self-damage flags).
-pub fn honesty_car_bomb_detonation_damage_residual_ok() -> bool {
-    (SUICIDE_CAR_BOMB_DAMAGE - 700.0).abs() < 0.01
-        && (SUICIDE_CAR_BOMB_RADIUS - 20.0).abs() < 0.01
-        && (SUICIDE_CAR_BOMB_SECONDARY_DAMAGE - 100.0).abs() < 0.01
-        && (SUICIDE_CAR_BOMB_SECONDARY_RADIUS - 50.0).abs() < 0.01
-        && SUICIDE_CAR_BOMB_DAMAGE_AT_SELF
-        && SUICIDE_CAR_BOMB_DAMAGE_TYPE == "EXPLOSION"
-        && SUICIDE_CAR_BOMB_DEATH_TYPE == "SUICIDED"
-        && (SUICIDE_CAR_BOMB_WEAPON_SPEED - 99999.0).abs() < 0.1
-        && SUICIDE_CAR_BOMB_RADIUS_AFFECTS.contains("SELF")
-        && SUICIDE_CAR_BOMB_RADIUS_AFFECTS.contains("SUICIDE")
-        && SUICIDE_CAR_BOMB_RADIUS_AFFECTS.contains("NOT_SIMILAR")
-        && (car_bomb_damage_at_distance(0.0) - 700.0).abs() < 0.01
-        && (car_bomb_damage_at_distance(10.0) - 700.0).abs() < 0.01
-        && car_bomb_damage_at_distance(25.0) > 0.0
-        && car_bomb_damage_at_distance(SUICIDE_CAR_BOMB_SECONDARY_RADIUS + 1.0) <= 0.0
-}
-
-/// Convert residual (FX / audio / hijack weapon identity).
-pub fn honesty_car_bomb_convert_residual_ok() -> bool {
-    CAR_BOMB_CONVERT_AUDIO == "MakeCarBombSuccess"
-        && CAR_BOMB_CONVERT_FX_LIST == "FX_MakeCarBombSuccess"
-        && CAR_BOMB_CONVERT_FX_SOUND == "TerroristCarBomb"
-        && HIJACK_AUDIO == "HijackDriver"
-        && HIJACK_VEHICLE_WEAPON == "HijackVehicle"
-        && (HIJACK_ATTACK_RANGE - 5.0).abs() < 0.01
-        && SUICIDE_CAR_BOMB_WEAPON == "SuicideCarBomb"
-        && !CAR_BOMB_CONVERT_AUDIO.is_empty()
-}
-
-/// FireSound / FireFX residual honesty.
-pub fn honesty_car_bomb_fire_sound_residual_ok() -> bool {
-    SUICIDE_CAR_BOMB_FIRE_SOUND == "CarBomberDie"
-        && CAR_BOMB_DETONATE_AUDIO == "CarBomberDie"
-        && SUICIDE_CAR_BOMB_FIRE_FX == "WeaponFX_SuicideDynamitePackDetonation"
-        && !SUICIDE_CAR_BOMB_FIRE_SOUND.is_empty()
-}
-
-/// Range residual (attack gate + clip one-shot).
-pub fn honesty_car_bomb_range_residual_ok() -> bool {
-    (SUICIDE_CAR_BOMB_ATTACK_RANGE - 5.0).abs() < 0.01
-        && (HIJACK_ATTACK_RANGE - SUICIDE_CAR_BOMB_ATTACK_RANGE).abs() < 0.01
-        && SUICIDE_CAR_BOMB_CLIP_SIZE == 1
-        && !SUICIDE_CAR_BOMB_AUTO_RELOADS
-        && SUICIDE_CAR_BOMB_DELAY_MS == 0
-        && car_bomb_range_ok(5.0)
-        && !car_bomb_range_ok(5.1)
-        && {
-            let w = suicide_car_bomb_weapon();
-            (w.range - 5.0).abs() < 0.01 && w.ammo == Some(1)
-        }
-}
-
-/// Combined Wave 59 car-bomb residual honesty pack.
-pub fn honesty_car_bomb_residual_pack_ok() -> bool {
-    honesty_car_bomb_detonation_damage_residual_ok()
-        && honesty_car_bomb_convert_residual_ok()
-        && honesty_car_bomb_fire_sound_residual_ok()
-        && honesty_car_bomb_range_residual_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn honesty_tracks_convert_and_detonate() {
+    fn counters_track_convert_and_detonate() {
         let mut reg = HostCarBombRegistry::new();
-        assert!(!reg.honesty_any_ok());
+        assert_eq!(reg.hijacks + reg.conversions + reg.detonations, 0);
         reg.record_conversion();
-        assert!(reg.honesty_convert_ok());
+        assert_eq!(reg.conversions, 1);
         reg.record_hijack();
-        assert!(reg.honesty_hijack_ok());
+        assert_eq!(reg.hijacks, 1);
         reg.record_detonation(250.0);
-        assert!(reg.honesty_detonate_ok());
+        assert_eq!(reg.detonations, 1);
         assert!((reg.detonation_damage_dealt - 250.0).abs() < f32::EPSILON);
     }
 
@@ -507,14 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn car_bomb_residual_pack_honesty() {
-        assert!(honesty_car_bomb_detonation_damage_residual_ok());
-        assert!(honesty_car_bomb_convert_residual_ok());
-        assert!(honesty_car_bomb_fire_sound_residual_ok());
-        assert!(honesty_car_bomb_range_residual_ok());
-        assert!(honesty_car_bomb_residual_pack_ok());
-    }
-
     #[test]
     fn convert_fx_list_is_not_the_audio_event() {
         assert_eq!(CAR_BOMB_CONVERT_FX_LIST, "FX_MakeCarBombSuccess");

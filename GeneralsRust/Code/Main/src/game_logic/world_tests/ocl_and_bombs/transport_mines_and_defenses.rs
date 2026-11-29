@@ -133,8 +133,8 @@ fn listening_outpost_residual_transport_load_unload() {
         "ListeningOutpostUpgradedDummyWeapon residual bind"
     );
     assert!(
-        game_logic.honesty_listening_outpost_weapon_set_upgrade_ok(),
-        "weapon-set upgrade residual honesty"
+        game_logic.listening_outpost_residual_weapon_set_upgrades() >= 1,
+        "weapon-set upgrade counter"
     );
 
     // Capacity full: third infantry rejected residual.
@@ -214,12 +214,9 @@ fn listening_outpost_residual_transport_load_unload() {
         "unload residual honesty counter"
     );
     assert!(
-        game_logic.honesty_listening_outpost_load_unload_ok(),
-        "load/unload residual honesty"
-    );
-    assert!(
-        game_logic.honesty_listening_outpost_ok(),
-        "listening outpost residual host path honesty"
+        game_logic.listening_outpost_residual_loads() == 2
+            && game_logic.listening_outpost_residual_unloads() >= 2,
+        "load/unload counters"
     );
 }
 

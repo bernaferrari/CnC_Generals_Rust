@@ -1202,7 +1202,7 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
         .templates
         .insert(EMP_PULSE_EFFECT_SPHEROID.into(), authored_spheroid);
     assert!(logic.apply_emp_pulse_at(0, Vec3::new(100.0, 0.0, 100.0), Some(caster)));
-    assert!(logic.emp_pulses().honesty_spheroid_ok());
+    assert!(logic.emp_pulses().spheroids_spawned >= 1);
     let sph = logic
         .host_objects()
         .registered_values()
@@ -1355,8 +1355,8 @@ fn emp_pulse_residual_disables_vehicles_in_radius() {
         .health
         .current;
 
-    assert!(!game_logic.honesty_emp_pulse_ok());
     assert_eq!(game_logic.emp_pulses().activation_count(), 0);
+    assert_eq!(game_logic.emp_pulses().disable_count(), 0);
 
     let impact = Vec3::new(0.0, 0.0, 0.0);
     game_logic.queue_command(GameCommand {
@@ -1376,22 +1376,14 @@ fn emp_pulse_residual_disables_vehicles_in_radius() {
     for f in 0..400 {
         game_logic.frame = f;
         game_logic.update_emp_pulse_flights();
-        if game_logic.honesty_emp_pulse_disable_ok() {
+        if game_logic.emp_pulses().disable_count() > 0 {
             break;
         }
     }
 
     assert!(
-        game_logic.honesty_emp_pulse_activate_ok(),
-        "EmpPulse residual must record activation honesty"
-    );
-    assert!(
-        game_logic.honesty_emp_pulse_disable_ok(),
-        "EmpPulse residual must record disable honesty"
-    );
-    assert!(
-        game_logic.honesty_emp_pulse_ok(),
-        "EmpPulse host residual path honesty"
+        game_logic.emp_pulses().disable_count() > 0,
+        "EmpPulse residual must apply at least one DISABLED_EMP"
     );
     assert_eq!(game_logic.emp_pulses().activation_count(), 1);
     assert!(
@@ -1556,14 +1548,14 @@ fn emp_pulse_does_not_queue_superweapon_strike() {
     for f in 0..400 {
         game_logic.frame = f;
         game_logic.update_emp_pulse_flights();
-        if game_logic.honesty_emp_pulse_activate_ok() {
+        if game_logic.emp_pulses().activation_count() > 0 {
             break;
         }
     }
     assert!(
-        game_logic.honesty_emp_pulse_activate_ok()
+        game_logic.emp_pulses().activation_count() >= 1
             || game_logic.emp_pulse_flight_reg.transports_spawned >= 1,
-        "EmpPulse residual must record activation honesty or cargo residual"
+        "EmpPulse activation counter or cargo residual"
     );
 }
 

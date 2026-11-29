@@ -2203,7 +2203,8 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
     // Neutral residual-skip.
     game_logic.frame = 0;
     game_logic.update_oil_derrick_deposits();
-    assert!(!game_logic.honesty_oil_derrick_ok());
+    assert_eq!(game_logic.oil_derricks().deposits(), 0);
+    assert_eq!(game_logic.oil_derricks().capture_bonuses(), 0);
     let mid = game_logic
         .get_player_mut_by_team(Team::USA)
         .map(|p| p.resources.supplies)
@@ -2234,12 +2235,12 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
         "capture must award residual ${OIL_DERRICK_INITIAL_CAPTURE_BONUS}"
     );
     assert!(
-        game_logic.honesty_oil_derrick_capture_bonus_ok(),
-        "oil derrick capture bonus residual honesty"
+        game_logic.oil_derricks().capture_bonuses() == 1,
+        "oil derrick capture bonus counter"
     );
     // Capture bonus floating text residual.
     assert!(
-        game_logic.honesty_oil_derrick_floating_text_ok(),
+        game_logic.oil_derricks().floating_texts_total() > 0,
         "capture bonus must spawn floating cash text residual"
     );
     let capture_ft = game_logic
@@ -2253,7 +2254,7 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
     assert_eq!(capture_ft.color_rgba, (0, 120, 255, 230));
     assert!((capture_ft.position.y - 10.0).abs() < 0.01);
     // Periodic deposit not yet due (rescheduled after capture).
-    assert!(!game_logic.honesty_oil_derrick_deposit_ok());
+    assert_eq!(game_logic.oil_derricks().deposits(), 0);
 
     // Second capture-bonus call residual-skip.
     game_logic.update_oil_derrick_deposits();
@@ -2276,8 +2277,8 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
         "oil derrick must deposit residual ${OIL_DERRICK_DEPOSIT_AMOUNT}"
     );
     assert!(
-        game_logic.honesty_oil_derrick_deposit_ok(),
-        "oil derrick deposit residual honesty"
+        game_logic.oil_derricks().deposits() >= 1,
+        "oil derrick deposit counter"
     );
     assert_eq!(game_logic.oil_derricks().deposits, 1);
     assert_eq!(
@@ -2316,7 +2317,7 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
         game_logic.oil_derrick_supply_lines_boost_cash_total(),
         OIL_DERRICK_SUPPLY_LINES_BOOST
     );
-    assert!(game_logic.honesty_oil_derrick_supply_lines_boost_ok());
+    assert!(game_logic.oil_derrick_supply_lines_boost_cash_total() > 0);
     let deposit_ft = game_logic
         .oil_derricks()
         .floating_texts
@@ -3198,7 +3199,8 @@ fn oil_derrick_residual_skips_under_construction() {
         cash_after, cash_before,
         "under-construction oil derrick must not deposit"
     );
-    assert!(!game_logic.honesty_oil_derrick_ok());
+    assert_eq!(game_logic.oil_derricks().deposits(), 0);
+    assert_eq!(game_logic.oil_derricks().capture_bonuses(), 0);
 }
 
 #[test]

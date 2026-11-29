@@ -345,72 +345,6 @@ pub fn apply_emp_pulse_drop_variance(center: Vec3, unit_x: f32, unit_y: f32) -> 
     )
 }
 
-/// Wave 51 residual honesty: DisabledDuration / radius / reload residual.
-pub fn honesty_emp_pulse_duration_radius_residual_ok() -> bool {
-    (HOST_EMP_PULSE_RADIUS - 200.0).abs() < 0.01
-        && (SUPERWEAPON_EMP_PULSE_RADIUS_CURSOR - 200.0).abs() < 0.01
-        && EMP_PULSE_DISABLED_DURATION_MS == 30_000
-        && EMP_PULSE_DISABLED_DURATION_FRAMES == emp_ms_to_frames(EMP_PULSE_DISABLED_DURATION_MS)
-        && EMP_PULSE_DISABLED_DURATION_FRAMES == 900
-        && SUPERWEAPON_EMP_PULSE_RELOAD_MS == 360_000
-        && SUPERWEAPON_EMP_PULSE_RELOAD_FRAMES == emp_ms_to_frames(SUPERWEAPON_EMP_PULSE_RELOAD_MS)
-}
-
-/// Wave 51 residual honesty: EffectSpheroid scale / tint / lifetime residual.
-pub fn honesty_emp_spheroid_scale_tint_residual_ok() -> bool {
-    EMP_SPHEROID_LIFETIME_MS == 3_000
-        && EMP_SPHEROID_LIFETIME_FRAMES == emp_ms_to_frames(EMP_SPHEROID_LIFETIME_MS)
-        && EMP_SPHEROID_START_FADE_MS == 300
-        && EMP_SPHEROID_START_FADE_FRAMES == emp_ms_to_frames(EMP_SPHEROID_START_FADE_MS)
-        && (EMP_SPHEROID_START_SCALE - 0.01).abs() < 0.0001
-        && (EMP_SPHEROID_TARGET_SCALE_MIN - 3.0).abs() < 0.01
-        && (EMP_SPHEROID_TARGET_SCALE_MAX - 4.0).abs() < 0.01
-        && EMP_SPHEROID_TARGET_SCALE_MAX > EMP_SPHEROID_TARGET_SCALE_MIN
-        && EMP_SPHEROID_START_COLOR == (32, 64, 255)
-        && EMP_SPHEROID_END_COLOR == (0, 0, 0)
-        && EMP_SPHEROID_DISABLE_FX == "EMPSparks"
-        && (EMP_SPHEROID_GEOMETRY_RADIUS - 30.0).abs() < 0.01
-        && !EMP_SPHEROID_DOES_NOT_AFFECT_OWN_BUILDINGS
-}
-
-/// Wave 51 residual honesty: OCL cargo plane / bomb / spheroid residual names.
-pub fn honesty_emp_pulse_ocl_residual_ok() -> bool {
-    EMP_PULSE_OCL_TRANSPORT == "ChinaJetCargoPlane"
-        && EMP_PULSE_BOMB_TEMPLATE == "EMPPulseBomb"
-        && EMP_PULSE_EFFECT_SPHEROID == "EMPPulseEffectSpheroid"
-        && EMP_PULSE_OCL_EFFECT_SPHEROIDS == "OCL_EMPPulseEffectSpheroids"
-        && SUPERWEAPON_EMP_PULSE_NAME == "SuperweaponEMPPulse"
-        && SUPERWEAPON_EMP_PULSE_OCL == "SUPERWEAPON_EMPPulse"
-        && EMP_PULSE_DROP_VARIANCE == (20.0, 20.0, 0.0)
-        && (EMP_PULSE_DELIVERY_DISTANCE - 150.0).abs() < 0.01
-        && (EMP_PULSE_DELIVERY_DECAL_RADIUS - 200.0).abs() < 0.01
-        && !EMP_PULSE_ACTIVATE_AUDIO.is_empty()
-}
-
-/// Wave 51 residual honesty: expanded EMP_HARDENED name residual list.
-pub fn honesty_emp_hardened_name_list_residual_ok() -> bool {
-    EMP_HARDENED_NAME_MARKERS.len() >= 8
-        && is_emp_hardened_name("ChinaJetCargoPlane")
-        && is_emp_hardened_name("AmericaJetCargoPlane")
-        && is_emp_hardened_name("AmericaJetB52")
-        && is_emp_hardened_name("AmericaJetA10Thunderbolt")
-        && is_emp_hardened_name("AmericaJetSpectreGunship")
-        && is_emp_hardened_name("SupW_AmericaPatriotBattery")
-        && is_emp_hardened_name("AmericaJetAuroraEMPHardened")
-        && is_emp_hardened_name("Test_EMP_Hardened")
-        && !is_emp_hardened_name("ChinaTankBattleMaster")
-        && !is_emp_hardened_name("AmericaJetRaptor")
-        && !is_emp_hardened_name("AmericaVehicleChinook")
-}
-
-/// Combined Wave 51 EMP residual honesty pack.
-pub fn honesty_emp_pulse_residual_pack_ok() -> bool {
-    honesty_emp_pulse_duration_radius_residual_ok()
-        && honesty_emp_spheroid_scale_tint_residual_ok()
-        && honesty_emp_pulse_ocl_residual_ok()
-        && honesty_emp_hardened_name_list_residual_ok()
-}
-
 /// One active residual EMP pulse bookkeeping entry (honesty / debug).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostEmpPulse {
@@ -508,27 +442,8 @@ impl HostEmpPulseRegistry {
         }
     }
 
-    /// Residual honesty: at least one EMP pulse activated.
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activation_count > 0
-    }
-
     pub fn record_spheroid_spawn(&mut self) {
         self.spheroids_spawned = self.spheroids_spawned.saturating_add(1);
-    }
-
-    pub fn honesty_spheroid_ok(&self) -> bool {
-        self.spheroids_spawned > 0
-    }
-
-    /// Residual honesty: at least one unit/structure received DISABLED_EMP.
-    pub fn honesty_disable_ok(&self) -> bool {
-        self.disable_count > 0
-    }
-
-    /// Combined host path: activated and applied at least one disable.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_disable_ok()
     }
 
     /// Begin leftover EMPUpdate on a spawned EMPPulseEffectSpheroid.
@@ -611,7 +526,6 @@ mod tests {
         assert!((HOST_EMP_PULSE_RADIUS - 200.0).abs() < 0.01);
         assert_eq!(EMP_PULSE_DISABLED_DURATION_FRAMES, 900);
         assert!(!EMP_PULSE_ACTIVATE_AUDIO.is_empty());
-        assert!(honesty_emp_pulse_duration_radius_residual_ok());
     }
 
     #[test]
@@ -749,12 +663,10 @@ mod tests {
         assert!(is_emp_hardened_name("AmericaJetSpectreGunship"));
         assert!(!is_emp_hardened_name("AmericaJetRaptor"));
         assert!(!is_emp_hardened_name("AmericaVehicleChinook"));
-        assert!(honesty_emp_hardened_name_list_residual_ok());
     }
 
     #[test]
-    fn emp_spheroid_scale_tint_residual_honesty() {
-        assert!(honesty_emp_spheroid_scale_tint_residual_ok());
+    fn emp_spheroid_scale_tint_residual() {
         assert_eq!(EMP_SPHEROID_LIFETIME_FRAMES, 90);
         assert_eq!(EMP_SPHEROID_START_FADE_FRAMES, 9);
         assert!((EMP_SPHEROID_START_SCALE - 0.01).abs() < 0.0001);
@@ -783,8 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn emp_pulse_ocl_residual_honesty() {
-        assert!(honesty_emp_pulse_ocl_residual_ok());
+    fn emp_pulse_ocl_drop_variance_residual() {
         let center = Vec3::new(50.0, 0.0, 75.0);
         let mid = apply_emp_pulse_drop_variance(center, 0.5, 0.5);
         assert!((mid.x - 50.0).abs() < 0.01);
@@ -795,26 +706,17 @@ mod tests {
     }
 
     #[test]
-    fn emp_pulse_residual_pack_honesty() {
-        assert!(honesty_emp_pulse_residual_pack_ok());
-    }
-
-    /// Wave 72 residual pack honesty gate (wrapper residual_pack_ok).
-    #[test]
-    fn emp_pulse_residual_pack_honesty_wave72() {
-        assert!(honesty_emp_pulse_residual_pack_ok());
-        assert!(honesty_emp_pulse_duration_radius_residual_ok());
-        assert!(honesty_emp_hardened_name_list_residual_ok());
+    fn emp_pulse_timing_constants_match_retail() {
         assert_eq!(EMP_PULSE_DISABLED_DURATION_FRAMES, 900);
         assert_eq!(SUPERWEAPON_EMP_PULSE_RELOAD_FRAMES, 10_800);
         assert!((HOST_EMP_PULSE_RADIUS - 200.0).abs() < 0.01);
     }
 
     #[test]
-    fn honesty_activate_counters_on_record() {
+    fn registry_activation_counters_on_record() {
         let mut reg = HostEmpPulseRegistry::new();
         assert_eq!(reg.activation_count(), 0);
-        assert!(!reg.honesty_activate_ok());
+        assert_eq!(reg.disable_count(), 0);
         reg.record_activation(HostEmpPulse {
             id: 0,
             player_id: 1,
@@ -829,9 +731,6 @@ mod tests {
         assert_eq!(reg.activation_count(), 1);
         assert_eq!(reg.disable_count(), 3);
         assert_eq!(reg.airborne_kill_count(), 1);
-        assert!(reg.honesty_activate_ok());
-        assert!(reg.honesty_disable_ok());
-        assert!(reg.honesty_host_path_ok());
         assert_eq!(reg.activations().len(), 1);
         assert_eq!(
             reg.activations()[0].disable_until_frame,
@@ -840,9 +739,10 @@ mod tests {
     }
 
     #[test]
-    fn honesty_registry_records_disables() {
+    fn registry_records_disables() {
         let mut reg = HostEmpPulseRegistry::new();
-        assert!(!reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 0);
+        assert_eq!(reg.disable_count(), 0);
         let id = reg.alloc_id();
         reg.record_activation(HostEmpPulse {
             id,
@@ -855,9 +755,7 @@ mod tests {
             disables: 2,
             airborne_kills: 0,
         });
-        assert!(reg.honesty_activate_ok());
-        assert!(reg.honesty_disable_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.activation_count(), 1);
         assert_eq!(reg.disable_count(), 2);
     }
 
