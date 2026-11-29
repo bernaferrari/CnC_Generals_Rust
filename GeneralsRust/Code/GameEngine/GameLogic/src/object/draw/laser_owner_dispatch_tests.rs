@@ -22,8 +22,11 @@ fn add_update(
     dirty: bool,
 ) -> DrawableModuleHandle {
     let data = ModuleDataHandle::new(LaserUpdateModuleData::default());
-    let mut update =
-        LaserUpdateModule::new_with_module_data(NameKeyGenerator::name_to_key(name), data.clone(), None);
+    let mut update = LaserUpdateModule::new_with_module_data(
+        NameKeyGenerator::name_to_key(name),
+        data.clone(),
+        None,
+    );
     update.update_mut().set_loaded_segment(start, end, dirty);
     drawable.add_module(mask, name.into(), name.into(), data, Box::new(update))
 }
@@ -407,5 +410,97 @@ fn laser_xfer_keeps_runtime_input_out_of_draw_payload_and_resets_after_load() {
     );
     assert_eq!(segments(&draw), vec![(start, changed, 4.0)]);
     assert!(!is_dirty(&update));
+    owner.clear_modules();
+}
+
+struct CaptureSceneLines {
+    submissions: std::sync::Mutex<Vec<game_engine::common::system::SceneLineDesc>>,
+}
+
+impl game_engine::common::system::SceneSubmission for CaptureSceneLines {
+    fn submit_line(
+        &self,
+        _drawable_id: u32,
+        desc: &game_engine::common::system::SceneLineDesc,
+    ) -> Option<game_engine::common::system::SceneLineId> {
+        self.submissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(desc.clone());
+        Some(1)
+    }
+    fn update_line(
+        &self,
+        _id: game_engine::common::system::SceneLineId,
+        _desc: &game_engine::common::system::SceneLineDesc,
+    ) {
+    }
+    fn remove_line(&self, _id: game_engine::common::system::SceneLineId) {}
+    fn submit_model(&self, _desc: game_engine::common::system::scene_submission::SceneModelDesc) {}
+    fn submit_projectile_stream(
+        &self,
+        _desc: game_engine::common::system::scene_submission::SceneProjectileStreamDesc,
+    ) {
+    }
+    fn begin_logic_frame(&self) {}
+    fn end_logic_frame(&self) {}
+}
+
+#[test]
+fn owner_aware_laser_draw_submits_line_to_bound_visual_world_not_active_world() {
+    let _serial = crate::test_sync::lock();
+    let foreign_engine = crate::system::engine_stores::new_for_world();
+    let foreign_scene = Arc::new(CaptureSceneLines {
+        submissions: std::sync::Mutex::new(Vec::new()),
+    });
+    *foreign_engine
+        .services()
+        .scene_submission()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
+    crate::system::engine_stores::install_active(foreign_engine);
+
+    let owner_world = crate::system::engine_stores::new_world_services();
+    let owner_scene = Arc::new(CaptureSceneLines {
+        submissions: std::sync::Mutex::new(Vec::new()),
+    });
+    *owner_world
+        .scene_submission()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
+
+    let start = Coord3D::new(1.0, 2.0, 3.0);
+    let end = Coord3D::new(4.0, 5.0, 6.0);
+    let mut owner = Drawable::new(93_799, INVALID_ID, "Laser".into(), DrawableType::Static);
+    owner.bind_visual_owner(
+        crate::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&owner_world)).downgrade(),
+    );
+    add_update(
+        &mut owner,
+        ModuleInterfaceType::CLIENT_UPDATE,
+        "LaserUpdate",
+        start,
+        end,
+        true,
+    );
+    add_draw(&mut owner, "Laser");
+    owner.draw(
+        None,
+        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
+    );
+
+    assert_eq!(
+        owner_scene
+            .submissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len(),
+        1
+    );
+    assert!(foreign_scene
+        .submissions
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_empty());
     owner.clear_modules();
 }
