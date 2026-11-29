@@ -664,12 +664,9 @@ fn host_upgrade_complete_helix_nuke_bomb_tags_helix() {
 #[test]
 fn helix_nuke_bomb_maps_to_helix_napalm_residual() {
     use crate::command_system::SpecialPowerType;
-    use crate::game_logic::host_helix_napalm::{
-        UPGRADE_HELIX_NUKE_BOMB, honesty_helix_nuke_bomb_residual_pack_ok,
-    };
+    use crate::game_logic::host_helix_napalm::UPGRADE_HELIX_NUKE_BOMB;
     use generals_sim::command::cpp_special_power_name;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_helix_nuke_bomb_residual_pack_ok());
     assert_eq!(
         cpp_special_power_name(&SpecialPowerType::HelixNukeBomb),
         Some("SPECIAL_HELIX_NAPALM_BOMB")

@@ -1292,21 +1292,9 @@ impl GameLogic {
         &self.helix_napalm
     }
 
-    pub fn honesty_helix_napalm_drop_ok(&self) -> bool {
-        self.helix_napalm.honesty_drop_ok()
-    }
 
-    pub fn honesty_helix_napalm_blast_ok(&self) -> bool {
-        self.helix_napalm.honesty_blast_ok()
-    }
 
-    pub fn honesty_helix_napalm_firestorm_ok(&self) -> bool {
-        self.helix_napalm.honesty_firestorm_ok()
-    }
 
-    pub fn honesty_helix_napalm_ok(&self) -> bool {
-        self.helix_napalm.honesty_host_path_ok()
-    }
 
     /// Activate Helix NapalmBomb residual at `target_position`.
     ///

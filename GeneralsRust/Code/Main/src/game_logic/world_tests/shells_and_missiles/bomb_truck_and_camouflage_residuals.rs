@@ -445,7 +445,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
     game_logic.process_commands();
     // Prefer DoSpecialPower residual path; fall back to direct activate when
     // command executor gates block (no controlling player residual, etc.).
-    if !game_logic.honesty_helix_napalm_drop_ok() {
+    if game_logic.helix_napalm().drops == 0 {
         assert!(
             game_logic
                 .activate_helix_napalm_bomb(helix_id, Vec3::new(100.0, 0.0, 0.0))
@@ -456,11 +456,11 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
     }
 
     assert!(
-        game_logic.honesty_helix_napalm_drop_ok(),
+        game_logic.helix_napalm().drops >= 1,
         "Helix Napalm drop honesty"
     );
     assert!(
-        game_logic.helix_napalm().honesty_projectile_ok()
+        game_logic.helix_napalm().projectile_spawns >= 1
             || game_logic
                 .objects
                 .registered_values()
@@ -514,7 +514,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
     let blast_dealt = hp_before - hp_after_blast;
     assert!(
         blast_dealt + 0.01 >= HELIX_NAPALM_PRIMARY_DAMAGE
-            || game_logic.honesty_helix_napalm_blast_ok(),
+            || (game_logic.helix_napalm().blast_hits >= 1 && game_logic.helix_napalm().blast_damage_dealt > 0.0),
         "primary blast residual ~{HELIX_NAPALM_PRIMARY_DAMAGE} (dealt={blast_dealt}) or firestorm path"
     );
     // Immediate firestorm tick on activation frame.
@@ -525,12 +525,19 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
         "enemy at impact must take napalm residual damage"
     );
     assert!(
-        game_logic.honesty_helix_napalm_firestorm_ok()
-            || game_logic.honesty_helix_napalm_blast_ok(),
+        (game_logic.helix_napalm().zones_spawned >= 1
+            && game_logic.helix_napalm().fire_damage_applications >= 1
+            && game_logic.helix_napalm().total_fire_damage_applied > 0.0)
+            || (game_logic.helix_napalm().blast_hits >= 1 && game_logic.helix_napalm().blast_damage_dealt > 0.0),
         "blast or firestorm honesty"
     );
     assert!(
-        game_logic.honesty_helix_napalm_ok(),
+        game_logic.helix_napalm().drops >= 1
+            && ((game_logic.helix_napalm().blast_hits >= 1
+                && game_logic.helix_napalm().blast_damage_dealt > 0.0)
+                || (game_logic.helix_napalm().zones_spawned >= 1
+                    && game_logic.helix_napalm().fire_damage_applications >= 1
+                    && game_logic.helix_napalm().total_fire_damage_applied > 0.0)),
         "combined Helix Napalm host path honesty"
     );
 
@@ -610,7 +617,7 @@ fn helix_napalm_bomb_requires_upgrade_on_production_helix() {
     game_logic.process_commands();
 
     assert!(
-        !game_logic.honesty_helix_napalm_drop_ok(),
+        game_logic.helix_napalm().drops == 0,
         "fail-closed: production Helix without napalm upgrade must not drop"
     );
     assert_eq!(game_logic.helix_napalm().active_count(), 0);

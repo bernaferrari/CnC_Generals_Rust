@@ -702,7 +702,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
         .expect("helix napalm activation")
         .expect("drop");
     let _ = zone;
-    assert!(logic.helix_napalm.honesty_projectile_ok());
+    assert!(logic.helix_napalm.projectile_spawns >= 1);
     let bomb_id = logic
         .objects
         .registered()
