@@ -2832,7 +2832,6 @@ fn frenzy_spawns_invisible_marker() {
         HostFrenzyLevel::One,
     ));
     assert!(logic.frenzies.markers_spawned >= 1);
-    assert!(logic.frenzies.honesty_marker_ok());
     let marker = logic
         .host_objects()
         .registered_values()

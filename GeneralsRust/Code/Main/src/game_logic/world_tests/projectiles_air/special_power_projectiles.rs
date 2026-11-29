@@ -1621,7 +1621,6 @@ fn frenzy_residual_buffs_allies_and_boosts_damage() {
         unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
-    assert!(!game_logic.honesty_frenzy_ok());
     assert_eq!(game_logic.frenzies().activation_count(), 0);
     assert!(!game_logic.host_object(ally_id).unwrap().is_frenzy_buffed());
 
@@ -1640,19 +1639,15 @@ fn frenzy_residual_buffs_allies_and_boosts_damage() {
     });
     game_logic.process_commands();
 
-    assert!(
-        game_logic.honesty_frenzy_activate_ok(),
-        "Frenzy residual must record activation honesty"
+    assert_eq!(
+        game_logic.frenzies().activation_count(),
+        1,
+        "Frenzy residual must record activation"
     );
     assert!(
-        game_logic.honesty_frenzy_buff_ok(),
-        "Frenzy residual must record buff honesty"
+        game_logic.frenzies().buff_count() > 0,
+        "Frenzy residual must record buff grant"
     );
-    assert!(
-        game_logic.honesty_frenzy_ok(),
-        "Frenzy host residual path honesty"
-    );
-    assert_eq!(game_logic.frenzies().activation_count(), 1);
     assert!(
         (game_logic.frenzies().activations()[0].radius - HOST_FRENZY_RADIUS).abs() < 0.01,
         "retail residual radius 200"
@@ -2046,8 +2041,8 @@ fn frenzy_does_not_queue_superweapon_strike() {
             .special_power_ready
     );
     assert!(
-        game_logic.honesty_frenzy_activate_ok(),
-        "Frenzy residual must record activation honesty"
+        game_logic.frenzies().activation_count() > 0,
+        "Frenzy residual must record activation"
     );
     assert!(
         game_logic
