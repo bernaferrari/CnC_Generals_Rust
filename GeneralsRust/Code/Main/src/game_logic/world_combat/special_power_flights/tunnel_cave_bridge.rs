@@ -45,25 +45,6 @@ impl GameLogic {
         self.tunnel_network.cross_exits
     }
 
-    /// Residual honesty: tunnel enter → exit path.
-    pub fn honesty_tunnel_network_enter_exit_ok(&self) -> bool {
-        self.tunnel_network.honesty_enter_exit_ok()
-    }
-
-    /// Residual honesty: cross-tunnel exit (enter A, exit B) exercised.
-    pub fn honesty_tunnel_network_cross_exit_ok(&self) -> bool {
-        self.tunnel_network.honesty_cross_exit_ok()
-    }
-
-    /// Residual honesty: any tunnel network residual path.
-    pub fn honesty_tunnel_network_ok(&self) -> bool {
-        self.tunnel_network.honesty_any_ok()
-    }
-
-    /// Residual honesty: TunnelNetworkGun auto-fire residual exercised.
-    pub fn honesty_tunnel_network_gun_ok(&self) -> bool {
-        self.tunnel_network.honesty_gun_fire_ok()
-    }
 
     /// Residual honesty counter: TunnelNetworkGun residual shots.
     pub fn tunnel_network_residual_gun_fires(&self) -> u32 {

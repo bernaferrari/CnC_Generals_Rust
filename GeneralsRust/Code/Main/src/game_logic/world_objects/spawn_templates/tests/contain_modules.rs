@@ -179,7 +179,7 @@ End
         after.contained_by.is_none(),
         "HealContain.cpp:97-101 auto-exits when done healing"
     );
-    assert!(logic.tunnel_network.honesty_heal_contain_auto_exit_ok());
+    assert!(logic.tunnel_network.heal_auto_exits > 0);
 
     let tunnel_id = logic
         .create_object_for_player("ProbeTunnelContain", 1, Vec3::new(40.0, 0.0, 0.0))
@@ -219,7 +219,7 @@ End
         after_tunnel > before_tunnel,
         "TunnelTracker::healObjects must sliver-heal, {before_tunnel} -> {after_tunnel}"
     );
-    assert!(logic.tunnel_network.honesty_heal_objects_ok());
+    assert!(logic.tunnel_network.heal_ticks > 0);
 }
 
 #[test]

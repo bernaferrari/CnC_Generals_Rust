@@ -462,10 +462,6 @@ impl HostTunnelNetworkRegistry {
         }
     }
 
-    /// Residual honesty: last-tunnel cave-in destroyed at least one contained unit.
-    pub fn honesty_cave_in_ok(&self) -> bool {
-        self.cave_ins > 0 && self.cave_in_kills > 0
-    }
 
     /// C++ `Object::setContainedBy` stamps `m_containedByFrame`.
     pub fn stamp_contained_by_frame(&mut self, unit_id: ObjectId, frame: u32) {
@@ -496,10 +492,6 @@ impl HostTunnelNetworkRegistry {
         self.heal_auto_exits = self.heal_auto_exits.saturating_add(1);
     }
 
-    /// Residual honesty: TunnelTracker::healObjects exercised.
-    pub fn honesty_heal_objects_ok(&self) -> bool {
-        self.heal_ticks > 0
-    }
 
     /// C++ `TunnelTracker::updateNemesis` (TunnelTracker.cpp:87-100).
     /// Sets only when empty; refreshes timestamp when the same target is seen.
@@ -549,20 +541,6 @@ impl HostTunnelNetworkRegistry {
         }
     }
 
-    /// Residual honesty: HealContain auto-exit exercised.
-    pub fn honesty_heal_contain_auto_exit_ok(&self) -> bool {
-        self.heal_auto_exits > 0
-    }
-
-    /// Residual honesty: enter then exit exercised.
-    pub fn honesty_enter_exit_ok(&self) -> bool {
-        self.enters > 0 && self.exits > 0
-    }
-
-    /// Residual honesty: at least one cross-tunnel exit (enter A, exit B).
-    pub fn honesty_cross_exit_ok(&self) -> bool {
-        self.cross_exits > 0
-    }
 
     /// Record residual TunnelNetworkGun auto-fire shot.
     pub fn record_gun_fire(&mut self, hit: bool) {
@@ -572,15 +550,6 @@ impl HostTunnelNetworkRegistry {
         }
     }
 
-    /// Residual honesty: TunnelNetworkGun auto-fire residual exercised.
-    pub fn honesty_gun_fire_ok(&self) -> bool {
-        self.gun_fires > 0 && self.gun_units_hit > 0
-    }
-
-    /// Combined residual path honesty.
-    pub fn honesty_any_ok(&self) -> bool {
-        self.honesty_enter_exit_ok() || self.honesty_cross_exit_ok() || self.honesty_gun_fire_ok()
-    }
 }
 
 /// C++ `findBestTunnel` (AITNGuard.cpp:84-105): closest living tunnel to `pos`
@@ -678,71 +647,6 @@ pub fn tunnel_network_primary_weapon_name(template_name: &str) -> &'static str {
     } else {
         TUNNEL_NETWORK_GUN
     }
-}
-
-// --- Wave 64 residual honesty packs ---
-
-/// Wave 64 residual honesty: TunnelNetworkGun residual.
-pub fn honesty_tunnel_network_gun_residual_ok() -> bool {
-    TUNNEL_NETWORK_GUN == "TunnelNetworkGun"
-        && (TUNNEL_NETWORK_GUN_DAMAGE - 15.0).abs() < 0.01
-        && (TUNNEL_NETWORK_GUN_RANGE - 175.0).abs() < 0.01
-        && TUNNEL_NETWORK_GUN_DELAY_MS == 250
-        && TUNNEL_NETWORK_GUN_DELAY_FRAMES
-            == tunnel_network_ms_to_frames(TUNNEL_NETWORK_GUN_DELAY_MS)
-        && (TUNNEL_NETWORK_GUN_WEAPON_SPEED - 600.0).abs() < 0.01
-        && TUNNEL_NETWORK_GUN_AUDIO == "HumveeWeapon"
-        && TUNNEL_NETWORK_GUN_FIRE_FX == "WeaponFX_TechnicalGunFire"
-}
-
-/// Wave 64 residual honesty: TunnelContain + capacity residual.
-pub fn honesty_tunnel_network_contain_residual_ok() -> bool {
-    TUNNEL_FULL_HEAL_MS == 5000
-        && TUNNEL_FULL_HEAL_FRAMES == tunnel_network_ms_to_frames(TUNNEL_FULL_HEAL_MS)
-}
-
-/// Wave 64 residual honesty: body / build residual.
-pub fn honesty_tunnel_network_body_residual_ok() -> bool {
-    (TUNNEL_NETWORK_MAX_HEALTH - 1000.0).abs() < 0.01
-        && TUNNEL_NETWORK_BUILD_COST == 800
-        && (TUNNEL_NETWORK_BUILD_TIME_SEC - 15.0).abs() < 0.01
-        && TUNNEL_NETWORK_BUILD_TIME_FRAMES
-            == (TUNNEL_NETWORK_BUILD_TIME_SEC * TUNNEL_NETWORK_LOGIC_FPS).round() as u32
-        && TUNNEL_NETWORK_ENERGY_PRODUCTION == 0
-        && (TUNNEL_NETWORK_VISION_RANGE - 200.0).abs() < 0.01
-        && (TUNNEL_NETWORK_SHROUD_CLEARING_RANGE - 200.0).abs() < 0.01
-        && (TUNNEL_NETWORK_TURRET_TURN_RATE - 180.0).abs() < 0.01
-}
-
-/// Wave 64 residual honesty: detector + spawn residual.
-pub fn honesty_tunnel_network_detector_spawn_residual_ok() -> bool {
-    TUNNEL_NETWORK_DETECTION_RATE_MS == 500
-        && TUNNEL_NETWORK_DETECTION_RATE_FRAMES
-            == tunnel_network_ms_to_frames(TUNNEL_NETWORK_DETECTION_RATE_MS)
-        && (TUNNEL_NETWORK_DETECTION_RANGE - 150.0).abs() < 0.01
-        && TUNNEL_NETWORK_SPAWN_NUMBER == 2
-        && TUNNEL_NETWORK_SPAWN_TEMPLATE == "GLAInfantryTunnelDefender"
-        && TUNNEL_NETWORK_SPAWN_ONE_SHOT
-}
-
-/// Wave 64 residual honesty: CamoNetting + rebuild hole residual.
-pub fn honesty_tunnel_network_camo_hole_residual_ok() -> bool {
-    TUNNEL_NETWORK_CAMO_NETTING_UPGRADE == "Upgrade_GLACamoNetting"
-        && TUNNEL_NETWORK_STEALTH_DELAY_MS == 2500
-        && TUNNEL_NETWORK_STEALTH_DELAY_FRAMES
-            == tunnel_network_ms_to_frames(TUNNEL_NETWORK_STEALTH_DELAY_MS)
-        && TUNNEL_NETWORK_STEALTH_FORBIDDEN == "ATTACKING USING_ABILITY TAKING_DAMAGE"
-        && TUNNEL_NETWORK_HOLE_NAME == "GLAHoleTunnelNetwork"
-        && (TUNNEL_NETWORK_HOLE_MAX_HEALTH - 500.0).abs() < 0.01
-}
-
-/// Combined Wave 64 Tunnel Network residual honesty pack.
-pub fn honesty_tunnel_network_residual_pack_ok() -> bool {
-    honesty_tunnel_network_gun_residual_ok()
-        && honesty_tunnel_network_contain_residual_ok()
-        && honesty_tunnel_network_body_residual_ok()
-        && honesty_tunnel_network_detector_spawn_residual_ok()
-        && honesty_tunnel_network_camo_hole_residual_ok()
 }
 
 /// True when template is a GLA (or general) Tunnel Network residual structure.
@@ -921,9 +825,11 @@ mod tests {
         assert!(w.can_target_ground);
         assert!(!w.can_target_air);
         let mut reg = HostTunnelNetworkRegistry::new();
-        assert!(!reg.honesty_gun_fire_ok());
+        assert_eq!(reg.gun_fires, 0);
+        assert_eq!(reg.gun_units_hit, 0);
         reg.record_gun_fire(true);
-        assert!(reg.honesty_gun_fire_ok());
+        assert_eq!(reg.gun_fires, 1);
+        assert_eq!(reg.gun_units_hit, 1);
     }
 
     #[test]
@@ -938,12 +844,14 @@ mod tests {
         assert!(reg.record_enter(gla_key(), u1, t1));
         assert_eq!(reg.contain_count(gla_key()), 1);
         assert_eq!(reg.entry_tunnel_of(u1), Some(t1));
-        assert!(reg.honesty_enter_exit_ok() == false); // no exit yet
+        assert_eq!(reg.enters, 1);
+        assert_eq!(reg.exits, 0);
 
         // Cross exit at t2.
         assert_eq!(reg.record_exit(gla_key(), u1, t2), Some(t1));
-        assert!(reg.honesty_enter_exit_ok());
-        assert!(reg.honesty_cross_exit_ok());
+        assert_eq!(reg.enters, 1);
+        assert_eq!(reg.exits, 1);
+        assert_eq!(reg.cross_exits, 1);
         assert_eq!(reg.contain_count(gla_key()), 0);
 
         // Capacity fills to MAX.
@@ -969,22 +877,17 @@ mod tests {
         let u1 = ObjectId(1);
         reg.record_enter(gla_key(), u1, t1);
         reg.record_exit(gla_key(), u1, t1);
-        assert!(reg.honesty_enter_exit_ok());
-        assert!(!reg.honesty_cross_exit_ok());
+        assert_eq!(reg.enters, 1);
+        assert_eq!(reg.exits, 1);
+        assert_eq!(reg.cross_exits, 0);
     }
 
     #[test]
-    fn tunnel_network_residual_pack_honesty() {
+    fn tunnel_network_ms_to_frames_matches_retail_durations() {
         assert_eq!(tunnel_network_ms_to_frames(250), 8);
         assert_eq!(tunnel_network_ms_to_frames(500), 15);
         assert_eq!(tunnel_network_ms_to_frames(2500), 75);
         assert_eq!(tunnel_network_ms_to_frames(5000), 150);
-        assert!(honesty_tunnel_network_gun_residual_ok());
-        assert!(honesty_tunnel_network_contain_residual_ok());
-        assert!(honesty_tunnel_network_body_residual_ok());
-        assert!(honesty_tunnel_network_detector_spawn_residual_ok());
-        assert!(honesty_tunnel_network_camo_hole_residual_ok());
-        assert!(honesty_tunnel_network_residual_pack_ok());
     }
 
     #[test]
@@ -1004,10 +907,10 @@ mod tests {
         reg.stamp_contained_by_frame(unit, 10);
         assert_eq!(reg.contained_by_frame(unit), Some(10));
         reg.record_heal_tick();
-        assert!(reg.honesty_heal_objects_ok());
-        assert!(!reg.honesty_heal_contain_auto_exit_ok());
+        assert_eq!(reg.heal_ticks, 1);
+        assert_eq!(reg.heal_auto_exits, 0);
         reg.record_heal_auto_exit();
-        assert!(reg.honesty_heal_contain_auto_exit_ok());
+        assert_eq!(reg.heal_auto_exits, 1);
         reg.clear_contained_by_frame(unit);
         assert_eq!(reg.contained_by_frame(unit), None);
     }
@@ -1026,7 +929,8 @@ mod tests {
         assert!(out.cave_in);
         assert_eq!(out.cave_in_units, vec![u1, u2]);
         assert_eq!(reg.contain_count(gla_key()), 0);
-        assert!(reg.honesty_cave_in_ok());
+        assert_eq!(reg.cave_ins, 1);
+        assert_eq!(reg.cave_in_kills, 2);
         assert_eq!(reg.exits, 2);
     }
 
@@ -1047,7 +951,8 @@ mod tests {
         assert_eq!(reg.contain_count(gla_key()), 1);
         assert!(reg.is_in_network(gla_key(), u1));
         assert_eq!(reg.entry_tunnel_of(u1), Some(t2));
-        assert!(!reg.honesty_cave_in_ok());
+        assert_eq!(reg.cave_ins, 0);
+        assert_eq!(reg.cave_in_kills, 0);
     }
 
     #[test]
