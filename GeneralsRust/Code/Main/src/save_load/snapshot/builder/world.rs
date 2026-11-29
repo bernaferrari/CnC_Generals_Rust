@@ -205,9 +205,9 @@ impl SnapshotBuilder {
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud: self.snapshot_shroud_state(game_logic)?,
             lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
+            camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
             lifecycle_tail: {
                 let mut bytes = Vec::new();
-                super::super::camera_continuation::append(&mut bytes, game_logic)?;
                 super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
                 super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
                 super::super::geometry_shape_persist::append(&mut bytes, game_logic)?;
@@ -619,7 +619,7 @@ impl SnapshotBuilder {
                 .map_err(crate::save_load::SaveLoadError::Corrupted)?;
         }
         let camera_continuation =
-            super::super::camera_continuation::decode(&snapshot.lifecycle_tail)?;
+            super::super::camera_continuation::decode(snapshot.camera_continuation.as_ref())?;
         if let Some(camera) = camera_continuation.as_ref() {
             game_logic
                 .validate_camera_continuation_admission(&camera.logic)

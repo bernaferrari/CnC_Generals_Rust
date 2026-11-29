@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 58 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 60 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -82,11 +82,17 @@ bincode must consume the payload exactly.
 ## lifecycle_tail migration
 
 `WorldSnapshot.lifecycle_tail` is the last positional capsule container.
-Its current layout, in write order:
+Two former regions are already promoted to typed `WorldSnapshot` fields:
+
+- `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
+  entity envelopes, contain/producer links, spawn rosters.
+- `WorldSnapshot.camera_continuation: Option<CameraContinuationSnapshot>`
+  (v60) — the CAMC hex-framed camera record (`logic` + `native` byte
+  payloads owned by their respective continuation codecs).
+
+The remaining blob layout, in write order:
 
 ```text
-[structural prefix: entity envelopes + contain/producer links + SBR4 rosters]
-[CAMC hex camera continuation record]
 [prefix records: tag4 + u32 ver + u32 len + bincode payload]   (~50 tags)
 [NMLF?]  (legacy/test only)
 [AIQF wrapping AITQ][A10F][BDRL][GOTS][ACAD][CPAT][CPAD][SLSR]  (footers)
@@ -96,7 +102,6 @@ Its current layout, in write order:
 
 Footer frames are `payload + u32 ver + u32 len + MAGIC` peeled from the end
 by a chained `suffix_start` delegation; prefix records are scanned forward by
-`LifecycleRecords::parse`. Migration target: a typed `LifecycleTail` struct
-(structured prefix fields + tag-keyed record maps) so ordering is explicit
-and the positional onion is deleted. Capsule payloads convert to typed serde
-fields module by module where behavior is proven.
+`LifecycleRecords::parse`. Migration target: promote each region to typed
+serde fields (or tag-keyed record maps) module by module where behavior is
+proven, until `lifecycle_tail` is empty and the field is deleted.

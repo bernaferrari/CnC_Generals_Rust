@@ -2641,7 +2641,7 @@ impl CnCGameEngine {
                     .map_err(|error| error.to_string())?;
             }
             let owns_camera = crate::save_load::snapshot::read_owned_session_camera(
-                &decoded.snapshot.lifecycle_tail,
+                &decoded.snapshot,
             )
             .map_err(|error| error.to_string())?;
             candidate.finish_saved_snapshot_admission()?;
@@ -2822,10 +2822,10 @@ impl CnCGameEngine {
         }
         // Decode all camera owner state before map staging can touch shared services.
         let camera_continuation =
-            crate::save_load::snapshot::read_native_camera_continuation(&snapshot.lifecycle_tail)
+            crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
                 .map_err(|err| format!("{err}"))?;
         let owns_session_camera =
-            crate::save_load::snapshot::read_owned_session_camera(&snapshot.lifecycle_tail)
+            crate::save_load::snapshot::read_owned_session_camera(&snapshot)
                 .map_err(|err| format!("{err}"))?;
         // Validate detached view data before map staging can touch shared services.
         if let Some(camera) = snapshot.persist_v18.camera() {

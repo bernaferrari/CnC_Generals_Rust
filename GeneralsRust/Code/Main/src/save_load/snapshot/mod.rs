@@ -64,6 +64,7 @@ mod battle_plan_persist;
 mod body_rules_persist;
 mod builder;
 mod camera_continuation;
+pub use camera_continuation::CameraContinuationSnapshot;
 pub(crate) use camera_continuation::{
     read_native_camera_continuation, read_owned_session_camera, write_native_camera_continuation,
 };

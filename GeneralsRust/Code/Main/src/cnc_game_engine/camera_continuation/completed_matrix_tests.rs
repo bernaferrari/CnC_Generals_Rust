@@ -127,7 +127,7 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     let builder = crate::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     crate::save_load::snapshot::write_native_camera_continuation(
-        &mut snapshot.lifecycle_tail,
+            &mut snapshot,
         &native,
     )
     .unwrap();
@@ -141,7 +141,7 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
     let received =
-        crate::save_load::snapshot::read_native_camera_continuation(&snapshot.lifecycle_tail)
+        crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
             .unwrap()
             .unwrap();
     assert_eq!(bits(received.completed_view()), bits(view));
@@ -230,15 +230,15 @@ fn full_matrix_pairing_detects_handedness_that_eye_forward_up_cannot() {
     let mut snapshot = crate::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&fixture_owner)
         .unwrap();
-    let before = snapshot.lifecycle_tail.clone();
+    let before = snapshot.camera_continuation.clone();
     assert!(
         crate::save_load::snapshot::write_native_camera_continuation(
-            &mut snapshot.lifecycle_tail,
+            &mut snapshot,
             &bytes
         )
         .is_err()
     );
-    assert_eq!(snapshot.lifecycle_tail, before);
+    assert_eq!(snapshot.camera_continuation, before);
     assert_eq!(source.capture_camera_continuation().unwrap(), source_before);
 }
 

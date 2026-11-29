@@ -293,17 +293,9 @@ fn encoded_missing_target_keeps_actual_missile_retirement_without_body_damage() 
 fn corrupt_present_projectile_frame_rejects_before_receiver_mutation() {
     let (original, _, _) = launch(0);
     let mut saved = encoded_snapshot(&original);
-    // The lifecycle_tail blob now starts at the camera continuation (CAMC)
-    // or the first record: step over CAMC to reach the projectile capsule.
-    let mut prefix = 0;
-    if &saved.lifecycle_tail[prefix..prefix + 4] == b"CAMC" {
-        let length = u32::from_le_bytes(
-            saved.lifecycle_tail[prefix + 8..prefix + 12].try_into().unwrap(),
-        ) as usize;
-        prefix += 12 + length;
-    }
-    assert_eq!(&saved.lifecycle_tail[prefix..prefix + 4], b"CPRJ");
-    saved.lifecycle_tail[prefix + 4..prefix + 8].copy_from_slice(&99_u32.to_le_bytes());
+    // The lifecycle_tail blob now begins directly with the CPRJ record.
+    assert_eq!(&saved.lifecycle_tail[0..4], b"CPRJ");
+    saved.lifecycle_tail[4..8].copy_from_slice(&99_u32.to_le_bytes());
     let (mut receiver, _, target) = launch(1000);
     let before = arena_bytes(&receiver);
     let frame = receiver.frame;

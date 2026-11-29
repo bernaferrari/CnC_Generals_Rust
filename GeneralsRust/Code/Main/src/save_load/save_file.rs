@@ -620,7 +620,7 @@ impl SaveFileManager {
         }
         if let Some(bytes) = state.camera_continuation.as_deref() {
             crate::save_load::snapshot::write_native_camera_continuation(
-                &mut world_snapshot.lifecycle_tail,
+                &mut world_snapshot,
                 bytes,
             )?;
         }

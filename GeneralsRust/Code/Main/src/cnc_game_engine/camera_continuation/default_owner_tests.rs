@@ -25,7 +25,7 @@ fn stale_native85_default_observations_do_not_override_receiving_world_defaults(
     let builder = crate::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     crate::save_load::snapshot::write_native_camera_continuation(
-        &mut snapshot.lifecycle_tail,
+            &mut snapshot,
         &bytes,
     )
     .unwrap();
@@ -34,7 +34,7 @@ fn stale_native85_default_observations_do_not_override_receiving_world_defaults(
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
     let restored =
-        crate::save_load::snapshot::read_native_camera_continuation(&snapshot.lifecycle_tail)
+        crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
             .unwrap()
             .unwrap();
     // This is the same field projection used by live native admission. Script

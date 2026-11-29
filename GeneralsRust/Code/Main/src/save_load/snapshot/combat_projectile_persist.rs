@@ -354,10 +354,10 @@ fn decode_exact<T: serde::de::DeserializeOwned>(payload: &[u8]) -> SaveLoadResul
     Ok(value)
 }
 
-// The blob begins at CAMC-or-records; prefix_len is the records-start
-// boundary (camera continuation end, or zero when CAMC is absent).
-pub(super) fn prefix_len(bytes: &[u8]) -> SaveLoadResult<usize> {
-    super::camera_continuation::prefix_len(bytes)
+// The blob begins at the records region; the structural prefix and the CAMC
+// camera continuation are typed WorldSnapshot fields now.
+pub(super) fn prefix_len(_bytes: &[u8]) -> SaveLoadResult<usize> {
+    Ok(0)
 }
 
 fn word(bytes: &[u8], offset: &mut usize) -> SaveLoadResult<u32> {

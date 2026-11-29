@@ -1,5 +1,6 @@
 //! Core snapshot trait, world snapshot, and shared utility types.
 
+use super::camera_continuation::CameraContinuationSnapshot;
 use super::lifecycle_tail::LifecycleTail;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
@@ -59,10 +60,11 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version56 requires the receiving Object for all authored DumbProjectile flights.
 /// Version57 preserves the active player-upgrade armor flag in WSFL.
 /// Version58 persists ordered drawable sub-object overrides.
-/// Version59 makes the structural lifecycle prefix a typed serde field
-/// (`lifecycle`); `lifecycle_tail` shrinks to [CAMC?][records][footers].
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 59;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 59;
+/// Version59 made the structural lifecycle prefix a typed serde field
+/// (`lifecycle`); Version60 lifts the CAMC camera continuation to a typed
+/// field, so `lifecycle_tail` shrinks to [records][footers].
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 60;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 60;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -246,7 +248,12 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub lifecycle: LifecycleTail,
 
-    /// Lifecycle capsule minus the typed prefix: `[CAMC?][tagged records]
+    /// v60 camera continuation (was the CAMC positional record heading
+    /// `lifecycle_tail`). None models a legacy save without a CAMC record.
+    #[serde(default)]
+    pub camera_continuation: Option<CameraContinuationSnapshot>,
+
+    /// Lifecycle capsule minus the typed prefix: `[tagged records]
     /// [footer onion]` — see `lifecycle_records` for record indexing and each
     /// `*_persist` module for record/footer ownership.
     #[serde(default)]
@@ -666,6 +673,7 @@ impl Default for WorldSnapshot {
             player_template_bindings: Vec::new(),
             shroud: ShroudSnapshot::default(),
             lifecycle: LifecycleTail::default(),
+            camera_continuation: None,
             // Metadata suffixes follow the lifecycle record, including when
             // that record contains no objects or links.
             lifecycle_tail: {

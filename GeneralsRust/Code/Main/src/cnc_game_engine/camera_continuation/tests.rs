@@ -368,11 +368,11 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
         snapshot: saved, ..
     } = saves.load_game_snapshot("native_a").unwrap();
     let saved_native =
-        crate::save_load::snapshot::read_native_camera_continuation(&saved.lifecycle_tail)
+        crate::save_load::snapshot::read_native_camera_continuation(&saved)
             .unwrap()
             .unwrap();
     let peer_native =
-        crate::save_load::snapshot::read_native_camera_continuation(&peer.lifecycle_tail)
+        crate::save_load::snapshot::read_native_camera_continuation(&peer)
             .unwrap()
             .unwrap();
     assert_eq!(

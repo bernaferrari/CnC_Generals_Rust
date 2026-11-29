@@ -70,17 +70,17 @@ fn mismatched_native_save_rejects_before_splicing_previously_captured_bytes() {
     let mut snapshot = crate::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    let before = snapshot.lifecycle_tail.clone();
+    let before = snapshot.camera_continuation.clone();
     native.0.camera_zoom = 2.;
     let bytes = codec().serialize(&native.0).unwrap();
     assert!(
         crate::save_load::snapshot::write_native_camera_continuation(
-            &mut snapshot.lifecycle_tail,
+            &mut snapshot,
             &bytes
         )
         .is_err()
     );
-    assert_eq!(snapshot.lifecycle_tail, before);
+    assert_eq!(snapshot.camera_continuation, before);
 }
 
 #[test]
@@ -91,15 +91,15 @@ fn matching_native_save_rechecks_pair_on_decode_and_detects_owned_record() {
         .unwrap();
     let bytes = codec().serialize(&native.0).unwrap();
     crate::save_load::snapshot::write_native_camera_continuation(
-        &mut snapshot.lifecycle_tail,
+            &mut snapshot,
         &bytes,
     )
     .unwrap();
     assert!(
-        crate::save_load::snapshot::read_owned_session_camera(&snapshot.lifecycle_tail).unwrap()
+        crate::save_load::snapshot::read_owned_session_camera(&snapshot).unwrap()
     );
     assert!(
-        crate::save_load::snapshot::read_native_camera_continuation(&snapshot.lifecycle_tail)
+        crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
             .unwrap()
             .is_some()
     );
@@ -168,12 +168,12 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(
-        crate::save_load::snapshot::read_native_camera_continuation(&snapshot.lifecycle_tail)
+        crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
             .unwrap()
             .is_none()
     );
     assert!(
-        crate::save_load::snapshot::read_owned_session_camera(&snapshot.lifecycle_tail).unwrap()
+        crate::save_load::snapshot::read_owned_session_camera(&snapshot).unwrap()
     );
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let snapshot: crate::save_load::WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
