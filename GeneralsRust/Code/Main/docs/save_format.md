@@ -46,7 +46,8 @@ Rules:
   admission order, schema 70 stores OLYR as typed ObjectId/current-layer rows
   plus GMSH/RDCK as typed ObjectId/geometry and ObjectId/repair-cache rows
   (exact f32 bits), and schema 71 stores TXEB as typed ObjectId/exit-busy-frame
-  rows, instead of their opaque byte vectors. SLSR/PTSC/SINI store their
+  rows and WLCH as typed ObjectId/primary/secondary leech-latch rows, instead
+  of their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -139,7 +140,8 @@ class) and the OLST payload from raw bytes into typed `ObjectId` order; schema 7
 changes the OLYR payload from raw fixed rows into typed (`ObjectId`, layer)
 rows; GMSH stores typed geometry class plus exact extent bits; RDCK stores
 typed owner/history ids plus exact duration/rate bits; schema 71 stores TXEB
-as typed owner/frame rows. Each is a deliberate break:
+as typed owner/frame rows and WLCH as typed owner/slot-latch rows. Each is
+a deliberate break:
 `validate_direct_world_snapshot_version` accepts exactly world schema 71 and
 rejects v70 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive

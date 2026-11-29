@@ -195,6 +195,7 @@ pub use lifecycle_tail::{
 pub use object::*;
 pub use object_layer_persist::ObjectLayerRecordSnapshot;
 pub use transport_exit_persist::TransportExitRecordSnapshot;
+pub use weapon_leech_persist::WeaponLeechRecordSnapshot;
 pub use particle_system_save::{
     CHUNK_PARTICLE_SYSTEM, ParticleSystemManagerArchive, capture_particle_system_archive,
     restore_particle_system_from_archive,
