@@ -98,3 +98,19 @@ daemon/*.log
 # Local present-frame / smoke screenshots (hq-x1j4u.9.6)
 /GeneralsRust/artifacts/
 /GeneralsRust/Data
+
+# Generated reports, logs, and local binaries
+/PORT_PROVENANCE_MANIFEST.json
+/PORT_PROVENANCE_REVIEW_QUEUE.json
+/GeneralsRust/Code/Main/generals
+/rs_files.txt
+/files.jsonl
+/graph.jsonl
+/mismatch_report.json
+/work_packages.json
+/verified_file_mapping.json
+/GeneralsRust/check_output.txt
+/GeneralsRust/Code/GameEngine/Common/check_output.txt
+/GeneralsRust/Code/GameEngine/GameLogic/gamelogic_check_output*.txt
+**/.beads/dolt-server.log
+**/.beads/dolt-config.log
