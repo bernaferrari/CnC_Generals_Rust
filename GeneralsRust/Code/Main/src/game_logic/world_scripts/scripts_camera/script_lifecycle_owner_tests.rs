@@ -354,6 +354,62 @@ fn team_kill_requires_the_exact_team_instance_not_only_the_prototype_name() {
 }
 
 #[test]
+fn team_kill_beacon_exception_uses_template_equivalence_not_exact_name() {
+    use crate::game_logic::PlayerTemplateIdentity;
+    use game_engine::common::ini::INILoadType;
+    use game_engine::common::rts::player_template::PlayerTemplateStore;
+
+    let (mut owner, beacon, _) = world();
+    let mut definitions = PlayerTemplateStore::new_owned();
+    definitions
+        .apply_source(
+            "PlayerTemplate LifecycleBeaconOwner
+ Side = America
+ BeaconName = OwnedNamedInfantry
+End
+",
+            INILoadType::Overwrite,
+        )
+        .unwrap();
+    owner
+        .admit_player_template_definitions(definitions)
+        .unwrap();
+    assert!(owner.bind_player_template_identity(
+        1,
+        PlayerTemplateIdentity {
+            template_name: "LifecycleBeaconOwner".into(),
+            template_index: None,
+        },
+    ));
+
+    let mut reskin = owner.templates.get("OwnedNamedInfantry").unwrap().clone();
+    reskin.name = "LifecycleBeaconReskin".into();
+    reskin.reskinned_from = Some("OwnedNamedInfantry".into());
+    owner.templates.insert(reskin.name.clone(), reskin);
+    owner.host_object_mut(beacon).unwrap().template_name = "LifecycleBeaconReskin".into();
+    roster(&mut owner, "OwnedBeaconLifecycle", &[beacon]);
+    owner
+        .host_object_mut(beacon)
+        .unwrap()
+        .status
+        .effectively_dead = true;
+    let before_hp = owner.host_object(beacon).unwrap().health.current;
+
+    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    execute(
+        &mut owner,
+        &engine,
+        ScriptActionType::TeamKill,
+        "OwnedBeaconLifecycle",
+    );
+
+    assert!(
+        owner.host_object(beacon).unwrap().health.current < before_hp,
+        "C++ keeps effectively-dead beacon candidates when isEquivalentTo matches; exact-name matching would filter this reskin out"
+    );
+}
+
+#[test]
 fn refresh_radar_script_action_targets_only_the_receiving_world() {
     let (mut owner, _, _) = world();
     let (mut peer, _, _) = world();
