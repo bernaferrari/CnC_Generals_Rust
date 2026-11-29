@@ -110,18 +110,6 @@ impl GameLogic {
         self.ecm_residual_jams = self.ecm_residual_jams.saturating_add(1);
     }
 
-    /// Residual honesty: ECM tank / jammer jammed enemy weapons at least once.
-    pub fn honesty_ecm_jam_ok(&self) -> bool {
-        self.ecm_residual_jams > 0
-            || self.ecm_missiles_jammed > 0
-            || self.ecm_laser_beams_spawned > 0
-    }
-
-    /// Residual honesty: ECMDisableStream laser spawned at least once.
-    pub fn honesty_ecm_laser_ok(&self) -> bool {
-        self.ecm_laser_beams_spawned > 0
-    }
-
     /// Host Microwave Tank residual registry.
     pub fn microwave_residual(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
         &self.microwaves

@@ -2262,7 +2262,7 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
 
     logic.frame = 30;
     logic.update_ecm_missile_jam();
-    assert!(logic.honesty_ecm_missile_jam_ok());
+    assert!(logic.ecm_missiles_jammed > 0);
     let o = logic.objects.get(&missile).expect("missile still exists");
     assert!(o.is_alive(), "jam must not explode the missile");
     assert!(
