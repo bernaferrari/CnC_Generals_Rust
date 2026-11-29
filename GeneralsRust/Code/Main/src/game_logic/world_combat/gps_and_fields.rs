@@ -1302,11 +1302,6 @@ impl GameLogic {
         &self.host_radar
     }
 
-    /// Residual honesty: player radar came online via CC / RadarVan ownership.
-    pub fn honesty_radar_provider_online_ok(&self) -> bool {
-        self.host_radar.honesty_online_ok()
-    }
-
 }
 
 #[cfg(test)]

@@ -312,12 +312,6 @@ impl GameLogic {
         &self.host_deliver_payloads
     }
 
-    /// Residual CommandCenter / RadarVan radar-online honesty.
-    /// Fail-closed: not full RadarUpgrade/RadarUpdate module matrix.
-    pub fn honesty_radar_online_ok(&self) -> bool {
-        self.host_radar.honesty_ok()
-    }
-
     /// Residual garrison honesty: successful structure enter count.
     pub fn garrison_residual_enters(&self) -> u32 {
         self.garrison_residual_enters
