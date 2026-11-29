@@ -225,7 +225,7 @@ fn skill_awards_use_cpp_real_to_int_ceil_at_integral_boundaries() {
 
     let mut player = Player::new(0, Team::USA, "General", true);
     let ranks = crate::game_logic::AuthoredRanks::retail_fixture();
-    let cap = gamelogic::player::DEFAULT_RANK_LEVEL_LIMIT;
+    let cap = generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT;
     player.skill_points_modifier = 2.0;
     player.add_skill_points(50, &ranks, cap);
     // BaseType.h's fast_float_ceil adds the largest f32 below one before
@@ -248,7 +248,7 @@ fn add_skill_points_modifier_cap_negative_and_reset_rank() {
     let mut p = crate::game_logic::Player::new(0, Team::USA, "U", true);
     p.apply_faction_intrinsic_sciences();
     // Fresh-world cap (C++ GameLogic.cpp:1140) passed explicitly by the owner.
-    let cap = gamelogic::player::DEFAULT_RANK_LEVEL_LIMIT;
+    let cap = generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT;
     let ranks = crate::game_logic::AuthoredRanks::retail_fixture();
     p.skill_points_modifier = 2.0;
     assert!(!p.add_skill_points(50, &ranks, cap));

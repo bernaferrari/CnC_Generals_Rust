@@ -1149,7 +1149,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
         {
             let fs = seed_fire_sound_for(seed.name);
             if !fs.is_empty() {
-                t.fire_sound = gamelogic::weapon::AudioEventRts::new(fs);
+                t.fire_sound = generals_sim::weapon::WeaponSound::new(fs);
             }
             let pname = seed_projectile_name_for(seed.name);
             if !pname.is_empty() {

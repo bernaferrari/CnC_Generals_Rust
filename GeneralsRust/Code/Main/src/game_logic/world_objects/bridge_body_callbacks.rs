@@ -4,7 +4,7 @@ use super::super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::object::{BridgeBodyCallbacks, DamageHitContext};
-use gamelogic::common::Region2D;
+use generals_sim::terrain::Region2D;
 use generals_sim::object::BodyDamageType;
 use glam::Vec3 as Coord3D;
 use generals_sim::pathfinding::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F};

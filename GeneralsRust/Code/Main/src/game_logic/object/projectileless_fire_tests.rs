@@ -126,7 +126,7 @@ fn fire_at_keeps_gattling_store_type() {
         let definition = store
             .find_weapon_template("GattlingTankGun")
             .expect("authored weapon");
-        assert_eq!(definition.damage_type, gamelogic::DamageType::Gattling);
+        assert_eq!(definition.damage_type, generals_sim::damage::DamageType::Gattling);
         assert!(definition.projectile_name.eq_ignore_ascii_case("NONE"));
         assert_eq!(definition.primary_damage, 15.0);
         assert_eq!(definition.attack_range, 150.0);

@@ -105,7 +105,7 @@ impl GameLogic {
         use crate::game_logic::partition_coi::{
             cells_touched_for_footprint_on_grid, mix_object_shroud_from_cells,
         };
-        use gamelogic::common::{types::ObjectShroudStatus};
+        use generals_sim::object::ObjectShroudStatus;
         use game_engine::common::game_common::Relationship;
 
         let origin = shroud_mgr.grid_world_origin().unwrap_or([0.0, 0.0]);

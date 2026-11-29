@@ -39,7 +39,7 @@ fn foreign_core(
     let mut factory = gamelogic::object::object_factory::ObjectFactory::new();
     let mut world = gamelogic::system::game_logic::GameLogic::new();
     let mut template = gamelogic::common::DefaultThingTemplate::new("ForeignScriptHero".into());
-    template.add_kind_of(gamelogic::common::KindOf::Hero);
+    template.add_kind_of(generals_sim::kind_of::classic::KindOf::Hero);
     let admitted = factory
         .prepare_object(
             &mut world,
@@ -69,7 +69,7 @@ fn assert_foreign_unchanged(object: &gamelogic::object::Object) {
     assert!(!object.test_script_status_bit(ObjectScriptStatusBit::ScriptDisabled));
     assert!(!object.test_script_status_bit(ObjectScriptStatusBit::ScriptUnderpowered));
     assert!(!object.test_status(generals_sim::object::ObjectStatusTypes::Masked));
-    assert!(object.is_kind_of(gamelogic::common::KindOf::Hero));
+    assert!(object.is_kind_of(generals_sim::kind_of::classic::KindOf::Hero));
 }
 
 #[test]

@@ -272,7 +272,7 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller_and_preserve_cor
                 .unwrap()
                 .lock()
                 .unwrap()
-                .set_damage_state(gamelogic::object::body::BodyDamageType::Damaged)
+                .set_damage_state(generals_sim::object::BodyDamageType::Damaged)
                 .unwrap();
             gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign);
             gamelogic::scripting::engine::get_named_object_tracker()

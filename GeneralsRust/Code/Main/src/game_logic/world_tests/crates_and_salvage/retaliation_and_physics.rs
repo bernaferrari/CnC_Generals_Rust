@@ -646,7 +646,7 @@ fn set_default_and_kind_priority_residual() {
                 assert!(engine.set_priority_thing("KindSet", "SpecInf", 10));
                 assert!(engine.set_priority_kind(
                     "KindSet",
-                    gamelogic::common::KindOf::Vehicle,
+                    generals_sim::kind_of::classic::KindOf::Vehicle,
                     40,
                 ));
                 let row = engine.shared_attack_info("KindSet").unwrap();

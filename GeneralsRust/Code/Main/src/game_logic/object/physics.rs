@@ -2103,7 +2103,7 @@ impl Object {
                         glam::Vec4::Y,
                         glam::Vec4::W,
                     );
-                    let source = gamelogic::common::build_transform_matrix(
+                    let source = generals_sim::combat::projectile_flight::build_transform_matrix(
                         basis.transform_point3(us),
                         basis.transform_vector3(actual),
                     );

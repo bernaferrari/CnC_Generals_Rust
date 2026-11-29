@@ -423,9 +423,9 @@ fn condition(
         .add_parameter(Parameter::with_int(ParameterType::Int, count))
         .unwrap();
     if kind == ConditionType::PlayerHasComparisonUnitKindInTriggerArea {
-        let index = gamelogic::common::ALL_KIND_OF
+        let index = generals_sim::kind_of::classic::ALL_KIND_OF
             .iter()
-            .position(|kind| *kind == gamelogic::common::KindOf::Infantry)
+            .position(|kind| *kind == generals_sim::kind_of::classic::KindOf::Infantry)
             .unwrap();
         condition
             .add_parameter(Parameter::with_int(
