@@ -5,9 +5,9 @@
 use super::control_bar::ControlBar;
 use super::{CommandOption, ControlBarContext};
 use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
-use gamelogic::commands::CommandType;
+use game_engine::common::message_stream::CommandType;
 use generals_sim::kind_of::classic::KindOf;
-use gamelogic::common::types::OBJECT_STATUS_SOLD;
+use generals_sim::object::ObjectStatusTypes;
 use gamelogic::object::registry::OBJECT_REGISTRY;
 
 /// Populate multi-select buttons by intersecting command-set names
@@ -85,7 +85,7 @@ pub(super) fn populate_multi_select_commands(
             continue;
         };
 
-        if object.is_kind_of(KindOf::IgnoredInGui) || object.test_status(OBJECT_STATUS_SOLD) {
+        if object.is_kind_of(KindOf::IgnoredInGui) || object.test_status(ObjectStatusTypes::Sold) {
             continue;
         }
 

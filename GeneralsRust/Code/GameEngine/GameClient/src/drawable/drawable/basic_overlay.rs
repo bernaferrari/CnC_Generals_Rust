@@ -20,7 +20,8 @@ use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
 use generals_presentation::draw::BoneOverrideState;
 use gamelogic::helpers::{ModelDrawState, TheGameClient, TheGameLogic};
-use gamelogic::scripting::{TFade, get_script_engine};
+use gamelogic::scripting::get_script_engine;
+use generals_sim::scripting::frame::TFade;
 
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use gamelogic::player::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS, Player};

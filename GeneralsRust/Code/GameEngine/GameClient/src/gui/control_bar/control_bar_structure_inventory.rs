@@ -5,7 +5,7 @@
 use super::control_bar::ControlBar;
 use super::{CommandButton, ControlBarContext};
 use game_engine::common::thing::thing_factory::get_thing_factory;
-use gamelogic::commands::CommandType;
+use game_engine::common::message_stream::CommandType;
 use game_engine::common::thing::update_module::DisabledType;
 use gamelogic::object::registry::OBJECT_REGISTRY;
 

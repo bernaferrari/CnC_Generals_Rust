@@ -60,7 +60,8 @@ use gamelogic::object::special_power_template::get_special_power_store;
 use gamelogic::object::update::special_power_update::SpecialPowerCommandOption;
 use gamelogic::player::{Player, player_list};
 use gamelogic::system::disguise_manager::get_disguise_manager;
-use gamelogic::system::shroud_manager::{ShroudState, get_shroud_manager};
+use gamelogic::system::shroud_manager::get_shroud_manager;
+use generals_sim::shroud::ShroudState;
 
 /// Re-export of the INI settings type from the Common crate's INI parser.
 /// C++: InGameUI fieldParseTable settings (InGameUI.cpp:752-856, ini_in_game_ui.rs)

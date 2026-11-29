@@ -1159,14 +1159,14 @@ impl ControlBar {
             return Ok(());
         };
 
-        if obj.test_status(OBJECT_STATUS_SOLD) {
+        if obj.test_status(generals_sim::object::ObjectStatusTypes::Sold) {
             drop(obj);
             context.current_state = ControlBarState::None;
             self.context = context;
             return Ok(());
         }
 
-        let under_construction = obj.test_status(OBJECT_STATUS_UNDER_CONSTRUCTION);
+        let under_construction = obj.test_status(generals_sim::object::ObjectStatusTypes::UnderConstruction);
 
         if under_construction {
             drop(obj);

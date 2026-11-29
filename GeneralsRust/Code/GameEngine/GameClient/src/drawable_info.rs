@@ -1,7 +1,7 @@
 // FILE: drawable_info.rs
 // Ported from C++ DrawableInfo.h
 
-use gamelogic::common::types::DrawableID;
+use generals_game_domain::primitives::DrawableId as DrawableID;
 use generals_game_domain::primitives::{INVALID_ID, ObjectID};
 
 /// Extra rendering flags for drawable rendering control.

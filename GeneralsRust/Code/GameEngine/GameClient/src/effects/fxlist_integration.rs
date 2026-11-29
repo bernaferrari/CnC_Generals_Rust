@@ -519,7 +519,7 @@ fn fx_pos_cell_is_clear(primary: Vec3, local_player_index: i32) -> bool {
     };
     matches!(
         shroud.get_shroud_state(local_player_index as u32, &position),
-        gamelogic::system::shroud_manager::ShroudState::Visible
+        generals_sim::shroud::ShroudState::Visible
     )
 }
 
@@ -1171,7 +1171,7 @@ mod tests {
         let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
         {
             let mut shroud = shroud_manager.lock().expect("shroud");
-            *shroud = gamelogic::system::shroud_manager::ShroudManager::new();
+            *shroud = generals_sim::shroud::ShroudManager::new();
             shroud.init_shroud_grid(500.0, 500.0);
             shroud.do_shroud_reveal(
                 &glam::Vec3 {
@@ -1197,7 +1197,7 @@ mod tests {
         nugget.do_fx_obj(None, None, None, &mut context);
 
         *shroud_manager.lock().expect("shroud") =
-            gamelogic::system::shroud_manager::ShroudManager::new();
+            generals_sim::shroud::ShroudManager::new();
 
         let positions = recorder.positions.lock().unwrap();
         assert_eq!(positions.len(), 3);
@@ -1221,7 +1221,7 @@ mod tests {
         let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
         {
             let mut shroud = shroud_manager.lock().expect("shroud");
-            *shroud = gamelogic::system::shroud_manager::ShroudManager::new();
+            *shroud = generals_sim::shroud::ShroudManager::new();
             shroud.init_shroud_grid(500.0, 500.0);
         }
 
@@ -1259,7 +1259,7 @@ mod tests {
         );
 
         *shroud_manager.lock().expect("shroud") =
-            gamelogic::system::shroud_manager::ShroudManager::new();
+            generals_sim::shroud::ShroudManager::new();
     }
 
     #[test]

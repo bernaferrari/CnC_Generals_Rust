@@ -119,12 +119,12 @@ impl From<generals_sim::object::ObjectShroudStatus> for ShroudStatus {
     }
 }
 
-impl From<gamelogic::system::shroud_manager::ShroudState> for ShroudStatus {
-    fn from(status: gamelogic::system::shroud_manager::ShroudState) -> Self {
+impl From<generals_sim::shroud::ShroudState> for ShroudStatus {
+    fn from(status: generals_sim::shroud::ShroudState) -> Self {
         match status {
-            gamelogic::system::shroud_manager::ShroudState::Visible => ShroudStatus::Clear,
-            gamelogic::system::shroud_manager::ShroudState::Explored => ShroudStatus::Fogged,
-            gamelogic::system::shroud_manager::ShroudState::Hidden => ShroudStatus::Shrouded,
+            generals_sim::shroud::ShroudState::Visible => ShroudStatus::Clear,
+            generals_sim::shroud::ShroudState::Explored => ShroudStatus::Fogged,
+            generals_sim::shroud::ShroudState::Hidden => ShroudStatus::Shrouded,
         }
     }
 }

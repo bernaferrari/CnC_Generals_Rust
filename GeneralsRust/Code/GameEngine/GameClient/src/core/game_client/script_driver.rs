@@ -32,12 +32,12 @@ struct ReceivingClientScriptDriver<'a, 'effects> {
 impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
     fn display(
         &mut self,
-        request: gamelogic::scripting::engine::ScriptDisplayRequest<'_>,
+        request: generals_sim::scripting::world::ScriptDisplayRequest<'_>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         let frame = self.world.get_frame();
         match request {
-            gamelogic::scripting::engine::ScriptDisplayRequest::Text(text)
-            | gamelogic::scripting::engine::ScriptDisplayRequest::Cinematic { text, .. } => {
+            generals_sim::scripting::world::ScriptDisplayRequest::Text(text)
+            | generals_sim::scripting::world::ScriptDisplayRequest::Cinematic { text, .. } => {
                 if !self.effects.has_ui() {
                     return Some(Err(generals_sim::GameLogicError::Configuration(
                         "display text requires receiving InGameUI".into(),
@@ -48,7 +48,7 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
                     .push_hud_message_at(text.to_owned(), frame);
                 Some(Ok(()))
             }
-            gamelogic::scripting::engine::ScriptDisplayRequest::MilitaryCaption {
+            generals_sim::scripting::world::ScriptDisplayRequest::MilitaryCaption {
                 text,
                 duration_ms,
             } => {
@@ -381,7 +381,7 @@ mod popup_owner_tests {
         client
             .with_receiving_core_script_driver(&mut bar, &mut world, |driver| {
                 driver
-                    .display(gamelogic::scripting::engine::ScriptDisplayRequest::Text(
+                    .display(generals_sim::scripting::world::ScriptDisplayRequest::Text(
                         "Owned text",
                     ))
                     .expect("receiving text action is implemented")

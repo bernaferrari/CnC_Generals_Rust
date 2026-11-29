@@ -280,7 +280,7 @@ use crate::message_stream::game_message::GameMessageType;
         let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
         {
             let mut shroud = shroud_manager.lock().expect("shroud manager lock");
-            *shroud = gamelogic::system::shroud_manager::ShroudManager::new();
+            *shroud = generals_sim::shroud::ShroudManager::new();
             shroud.init_shroud_grid(500.0, 500.0);
         }
 
@@ -325,7 +325,7 @@ use crate::message_stream::game_message::GameMessageType;
         );
 
         *shroud_manager.lock().expect("shroud manager lock") =
-            gamelogic::system::shroud_manager::ShroudManager::new();
+            generals_sim::shroud::ShroudManager::new();
     }
 
     fn read_utf16_z_end(bytes: &[u8], mut offset: usize) -> usize {

@@ -26,9 +26,9 @@ use std::sync::{Arc, Mutex, Weak};
 use crate::drawable::drawable_draw_pipeline::{DrawableDrawPipeline, MeshVertex};
 use gamelogic::helpers::{ModelDrawSourceIdentity, ModelDrawState};
 use generals_presentation::draw::ModelDrawWeaponBoneBindings;
-use gamelogic::object::w3d_ghost_object::{
-    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DGhostSnapshotCaptureSource,
-    W3DRenderObjectSnapshot,
+use gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCaptureSource;
+use generals_sim::w3d_ghost::{
+    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DRenderObjectSnapshot,
 };
 use generals_sim::w3d_ghost::{
     INVALID_DRAWABLE_ID, INVALID_OBJECT_ID, RenderObjectClass, RenderObjectState,
@@ -3528,7 +3528,7 @@ mod tests {
         use generals_sim::w3d_ghost::{
             Matrix3x4, ParentGeometrySnapshot, RenderObjectClass, RenderObjectState, W3DDrawableInfo,
         };
-        use gamelogic::object::w3d_ghost_object::W3DRenderObjectSnapshot;
+        use generals_sim::w3d_ghost::W3DRenderObjectSnapshot;
 
         let key = W3DGhostSnapshotKey {
             ghost_id: 9,

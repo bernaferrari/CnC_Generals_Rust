@@ -5,7 +5,8 @@ use game_engine::common::ini::{
     FieldParse, INI, INIError, INILoadType, INIResult, register_block_parser,
 };
 use gamelogic::common::audio::AudioEventRts;
-use gamelogic::helpers::{EvaEvent as LogicEvaEvent, TheAudio, TheEva as LogicEva};
+use gamelogic::helpers::{TheAudio, TheEva as LogicEva};
+use generals_sim::eva::EvaEvent as LogicEvaEvent;
 
 const EVA_MESSAGE_NAMES: [&str; 53] = [
     "LOWPOWER",

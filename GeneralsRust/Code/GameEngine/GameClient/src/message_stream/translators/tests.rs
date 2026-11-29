@@ -11,9 +11,9 @@ use generals_game_domain::primitives::{GAME_LAN, GAME_NONE, GAME_REPLAY, GAME_SI
 use gamelogic::system::game_logic::get_game_logic;
 use gamelogic::team::Team;
 use gamelogic::thing_template::ThingTemplate;
-use gamelogic::weapon::{
-    WeaponSetFlags as LogicWeaponSetFlags, WeaponSetType as LogicWeaponSetType, WeaponTemplate,
-    WeaponTemplateSet,
+use gamelogic::weapon::{WeaponTemplate, WeaponTemplateSet};
+use generals_sim::weapon::{
+    WeaponSetFlags as LogicWeaponSetFlags, WeaponSetType as LogicWeaponSetType,
 };
 use std::sync::{Mutex, MutexGuard, OnceLock};
 

@@ -567,7 +567,7 @@ fn fx_pos_cell_is_clear(primary: Option<&Coord3D>) -> bool {
     };
     matches!(
         shroud.get_shroud_state(player as u32, primary),
-        gamelogic::system::shroud_manager::ShroudState::Visible
+        generals_sim::shroud::ShroudState::Visible
     )
 }
 
@@ -2517,7 +2517,7 @@ if let Ok(mut players) = __arc_bind.write() {
         {
             let shroud_handle = gamelogic::system::shroud_manager::get_shroud_manager();
             let mut shroud = shroud_handle.lock().expect("shroud");
-            *shroud = gamelogic::system::shroud_manager::ShroudManager::new();
+            *shroud = generals_sim::shroud::ShroudManager::new();
             shroud.init_shroud_grid(500.0, 500.0);
         }
         if let Ok(mut players) = gamelogic::player::player_list().write() {
@@ -2633,7 +2633,7 @@ if let Ok(mut players) = __arc_bind.write() {
         }
         *gamelogic::system::shroud_manager::get_shroud_manager()
             .lock()
-            .expect("shroud") = gamelogic::system::shroud_manager::ShroudManager::new();
+            .expect("shroud") = generals_sim::shroud::ShroudManager::new();
     }
 
     #[test]

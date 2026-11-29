@@ -50,9 +50,12 @@ pub(in crate::message_stream::translators) use gamelogic::attack::{
 pub(in crate::message_stream::translators) use game_engine::common::message_stream::CommandType;
 pub(in crate::message_stream::translators) use gamelogic::commands::get_selection_manager;
 pub(in crate::message_stream::translators) use glam::Vec3 as LogicCoord3D;
-pub(in crate::message_stream::translators) use gamelogic::common::{
-    CommandSourceType, KindOf, ObjectShroudStatus,
-    ObjectStatusMaskType as LogicObjectStatusMaskType, Relationship,
+pub(in crate::message_stream::translators) use game_engine::common::game_common::{
+    CommandSourceType, Relationship,
+};
+pub(in crate::message_stream::translators) use generals_sim::kind_of::classic::KindOf;
+pub(in crate::message_stream::translators) use generals_sim::object::{
+    ObjectShroudStatus, ObjectStatusMaskType as LogicObjectStatusMaskType,
 };
 pub(in crate::message_stream::translators) use generals_sim::damage::DamageType;
 pub(in crate::message_stream::translators) use gamelogic::helpers::{
@@ -64,9 +67,8 @@ pub(in crate::message_stream::translators) use gamelogic::object::special_power_
 };
 pub(in crate::message_stream::translators) use generals_sim::pathfinding::SURFACE_CLIFF;
 pub(in crate::message_stream::translators) use gamelogic::player::player_list;
-pub(in crate::message_stream::translators) use gamelogic::system::shroud_manager::{
-    ShroudState, get_shroud_manager,
-};
+pub(in crate::message_stream::translators) use gamelogic::system::shroud_manager::get_shroud_manager;
+pub(in crate::message_stream::translators) use generals_sim::shroud::ShroudState;
 pub(in crate::message_stream::translators) use generals_sim::weapon::WeaponSlotType;
 pub(in crate::message_stream::translators) use log::{debug, info, warn};
 pub(in crate::message_stream::translators) use std::collections::{HashMap, HashSet};
