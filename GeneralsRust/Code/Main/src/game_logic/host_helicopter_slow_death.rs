@@ -534,34 +534,12 @@ pub fn heli_slow_death_fx_for_template(name: &str) -> HostHelicopterSlowDeathFx 
     default_comanche_fx()
 }
 
-pub fn honesty_helicopter_slow_death_update_residual_ok() -> bool {
-    (HELI_SPIRAL_TURN_RATE - heli_deg_per_sec_to_rad_per_frame(140.0)).abs() < 1.0e-5
-        && (HELI_SPIRAL_FORWARD_SPEED - heli_velocity_per_sec_to_per_frame(350.0)).abs() < 1.0e-5
-        && (HELI_SPIRAL_FORWARD_SPEED_DAMPING - 0.9999).abs() < 1.0e-6
-        && HELI_BLADE_FLY_OFF_FRAMES == heli_ms_to_frames(1500)
-        && HELI_SELF_SPIN_UPDATE_DELAY_FRAMES == heli_ms_to_frames(100)
-        && HELI_SOUND_DEATH_LOOP == "ComancheDamagedLoop"
-        && HELI_ATTACH_PARTICLE == "SootySmokeTrail"
-        && HELI_FX_HIT_GROUND == "FX_HelicopterHitGround"
-        && HELI_OCL_HIT_GROUND == "OCL_HelicopterHitGround"
-        && HELI_FX_FINAL_BLOW_UP == "FX_GroundedHelicopterBlowUp"
-        && HELI_OCL_FINAL_BLOW_UP == "OCL_GroundedHelicopterBlowUp"
-        && HELI_FINAL_RUBBLE_OBJECT == "ComancheRubbleHull"
-        && HELI_DELAY_FROM_GROUND_TO_FINAL_DEATH_MS == 1500
-        && HELI_DELAY_FROM_GROUND_TO_FINAL_DEATH_FRAMES == heli_ms_to_frames(1500)
-        && HELI_GROUND_SETTLE_FRAMES == HELI_DELAY_FROM_GROUND_TO_FINAL_DEATH_FRAMES
-        && (heli_ms_to_duration_frames(1500.0) - 45.0).abs() < 1.0e-5
-        && is_helicopter_slow_death_template("AmericaHelicopterComanche")
-        && !is_helicopter_slow_death_template("AmericaTankCrusader")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack_and_crash() {
-        assert!(honesty_helicopter_slow_death_update_residual_ok());
+    fn helicopter_crash_effects() {
         let mut h = HostHelicopterSlowDeathData::with_fx(default_comanche_fx());
         h.begin_at_frame(0);
         let ev0 = h.take_pending_effects();

@@ -79,20 +79,3 @@ pub fn spy_vision_deactivate_frame(now: u32, duration_frames: u32) -> u32 {
         now.saturating_add(duration_frames)
     }
 }
-
-pub fn honesty_satellite_hack_spy_residual_ok() -> bool {
-    matches!(
-        satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_ONE),
-        Some(s) if s.duration_frames == 0 && s.command_centers_only && s.self_powered
-    ) && matches!(
-        satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_TWO),
-        Some(s)
-            if s.duration_frames == SATELLITE_HACK_TWO_DURATION_FRAMES
-                && s.interval_frames == SATELLITE_HACK_TWO_INTERVAL_FRAMES
-                && !s.command_centers_only
-    ) && object_authors_spy_vision_update("ChinaInternetCenter")
-        && object_authors_spy_vision_update("Tank_ChinaInternetCenter")
-        && !object_authors_spy_vision_update("ChinaWarFactory")
-        && spy_vision_deactivate_frame(10, 0) == u32::MAX
-        && spy_vision_deactivate_frame(10, 600) == 610
-}

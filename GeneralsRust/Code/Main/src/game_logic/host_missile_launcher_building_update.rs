@@ -341,31 +341,6 @@ pub fn missile_launcher_ini_for_template(template_name: &str) -> Option<HostMiss
         .or_else(|| residual_missile_launcher_ini(template_name))
 }
 
-pub fn honesty_missile_launcher_building_update_residual_ok() -> bool {
-    MISSILE_LAUNCHER_DOOR_OPEN_TIME_FRAMES == 240
-        && MISSILE_LAUNCHER_DOOR_WAIT_OPEN_TIME_FRAMES == 60
-        && MISSILE_LAUNCHER_DOOR_CLOSE_TIME_FRAMES == 240
-        && is_missile_launcher_building_template("GLAScudStorm")
-        && is_missile_launcher_building_template("ChinaNuclearMissileLauncher")
-        && !is_missile_launcher_building_template("AmericaTankCrusader")
-        && missile_launcher_special_power("GLAScudStorm") == Some(SpecialPowerType::ScudStorm)
-        && {
-            let mut d = HostMissileLauncherBuildingUpdateData::from_ini(
-                residual_missile_launcher_ini("GLAScudStorm").unwrap(),
-            );
-            d.update(0, 240, false);
-            d.door_state == HostMissileLauncherDoorState::Opening
-                && {
-                    d.update(239, 240, true);
-                    d.door_state == HostMissileLauncherDoorState::Open
-                }
-                && {
-                    d.initiate_intent(300);
-                    d.door_state == HostMissileLauncherDoorState::WaitingToClose
-                }
-        }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

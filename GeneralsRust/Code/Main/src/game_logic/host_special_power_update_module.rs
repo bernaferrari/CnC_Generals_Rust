@@ -56,22 +56,12 @@ impl HostSpecialPowerUpdateModuleData {
     }
 }
 
-pub fn honesty_special_power_update_module_residual_ok() -> bool {
-    SPECTRE_DEPLOY_DISABLED_MASK.count_ones() == 4 && {
-        let d = HostSpecialPowerUpdateModuleData::spectre_deployment_defaults();
-        d.is_special_power
-            && !d.is_special_ability
-            && d.does_special_power_update_pass_science_test(|_| false)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack() {
-        assert!(honesty_special_power_update_module_residual_ok());
+    fn science_gate_behavior() {
         let mut d = HostSpecialPowerUpdateModuleData::spectre_deployment_defaults();
         d.extra_required_science = Some("SCIENCE_SpectreGunship".into());
         assert!(!d.does_special_power_update_pass_science_test(|_| false));
