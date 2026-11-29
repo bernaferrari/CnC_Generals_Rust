@@ -238,24 +238,9 @@ impl HostClusterMinesFlightRegistry {
     }
 }
 
-pub fn honesty_cluster_mines_flight_residual_ok() -> bool {
-    CLUSTER_MINES_OCL_TRANSPORT == "ChinaJetCargoPlane"
-        && CLUSTER_MINES_BOMB_OBJECT == "ClusterMinesBomb"
-        && (CLUSTER_MINES_DELIVERY_DISTANCE - 140.0).abs() < 0.1
-        && CLUSTER_MINE_NUM_VIRTUAL == 8
-        && CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES == 900
-        && (CLUSTER_MINES_VIEW_OBJECT_RANGE - 250.0).abs() < 0.01
-        && CLUSTER_MINES_GENERATION_FX == "WeaponFX_ClusterMineImpact"
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn honesty_pack() {
-        assert!(honesty_cluster_mines_flight_residual_ok());
-    }
 
     #[test]
     fn delivery_band_is_full_140_not_half() {

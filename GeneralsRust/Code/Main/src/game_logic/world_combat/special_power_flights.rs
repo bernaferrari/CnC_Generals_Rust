@@ -15,14 +15,6 @@ mod initial_transport_payload_owner_tests;
 mod initial_transport_disabled_mask_tests;
 
 impl GameLogic {
-    pub fn honesty_carpet_bomb_flight_ok(&self) -> bool {
-        crate::game_logic::host_carpet_bomb_flight::honesty_carpet_bomb_flight_residual_ok()
-    }
-
-    pub fn honesty_artillery_barrage_flight_ok(&self) -> bool {
-        crate::game_logic::host_artillery_barrage_flight::honesty_artillery_barrage_flight_residual_ok()
-    }
-
     pub fn honesty_a10_strike_flight_ok(&self) -> bool {
         crate::game_logic::host_a10_strike_flight::honesty_a10_strike_flight_residual_ok()
     }
@@ -33,10 +25,6 @@ impl GameLogic {
 
     pub fn honesty_anthrax_bomb_flight_ok(&self) -> bool {
         crate::game_logic::host_anthrax_bomb_flight::honesty_anthrax_bomb_flight_residual_ok()
-    }
-
-    pub fn honesty_cluster_mines_flight_ok(&self) -> bool {
-        crate::game_logic::host_cluster_mines_flight::honesty_cluster_mines_flight_residual_ok()
     }
 
     pub fn honesty_scud_storm_missile_flight_ok(&self) -> bool {

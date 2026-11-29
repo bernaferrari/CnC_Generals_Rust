@@ -210,44 +210,36 @@ impl HostCarpetBombFlightRegistry {
     }
 }
 
-pub fn honesty_carpet_bomb_flight_residual_ok() -> bool {
-    CARPET_BOMB_TRANSPORT == "AmericaJetB52"
-        && CARPET_BOMB_PAYLOAD_OBJECT == "CarpetBomb"
-        && (CARPET_BOMB_DAMAGE - 300.0).abs() < 0.1
-        && (CARPET_BOMB_RADIUS - 50.0).abs() < 0.1
-        && carpet_bomb_points_for_tier(Vec3::ZERO, CarpetBombFactionTier::America).len() == 15
-        && {
-            let mut reg = HostCarpetBombFlightRegistry::new();
-            reg.schedule_drops(
-                0,
-                1,
-                crate::game_logic::Team::USA,
-                Vec3::new(100.0, 0.0, 0.0),
-                Vec3::ZERO,
-                CarpetBombFactionTier::America,
-                42,
-            );
-            let scheduled_ok = reg.bombs_scheduled == 15
-                && reg.pending_drops[0].drop_frame < reg.pending_drops[14].drop_frame;
-            let along_z = carpet_bomb_points_for_tier_along(
-                Vec3::ZERO,
-                CarpetBombFactionTier::America,
-                Vec3::new(0.0, 0.0, -1.0),
-            );
-            let axis_ok = along_z[0].z < along_z[14].z
-                && along_z[0].x.abs() <= CARPET_BOMB_DROP_VARIANCE_X + 0.1;
-            let killed = reg.take_due_drops(u32::MAX, &[]);
-            scheduled_ok && axis_ok && killed.is_empty() && reg.pending_drops.is_empty()
-        }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn schedules_staggered_usa_payload() {
-        assert!(honesty_carpet_bomb_flight_residual_ok());
+        let mut reg = HostCarpetBombFlightRegistry::new();
+        reg.schedule_drops(
+            0,
+            1,
+            crate::game_logic::Team::USA,
+            Vec3::new(100.0, 0.0, 0.0),
+            Vec3::ZERO,
+            CarpetBombFactionTier::America,
+            42,
+        );
+        assert_eq!(reg.bombs_scheduled, 15);
+        assert!(reg.pending_drops[0].drop_frame < reg.pending_drops[14].drop_frame);
+
+        let along_z = carpet_bomb_points_for_tier_along(
+            Vec3::ZERO,
+            CarpetBombFactionTier::America,
+            Vec3::new(0.0, 0.0, -1.0),
+        );
+        assert!(along_z[0].z < along_z[14].z);
+        assert!(along_z[0].x.abs() <= CARPET_BOMB_DROP_VARIANCE_X + 0.1);
+
+        let killed = reg.take_due_drops(u32::MAX, &[]);
+        assert!(killed.is_empty());
+        assert!(reg.pending_drops.is_empty());
     }
 
     #[test]

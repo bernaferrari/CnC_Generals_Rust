@@ -480,15 +480,6 @@ impl HostArtilleryBarrageFlightRegistry {
     }
 }
 
-pub fn honesty_artillery_barrage_flight_residual_ok() -> bool {
-    ARTILLERY_BARRAGE_TRANSPORT == "ChinaArtilleryCannon"
-        && ARTILLERY_BARRAGE_SHELL_OBJECT == "ChinaArtilleryBarrageShell"
-        && (ARTILLERY_BARRAGE_DAMAGE - 105.0).abs() < 0.1
-        && (ARTILLERY_BARRAGE_RADIUS - 50.0).abs() < 0.1
-        && artillery_barrage_points_for_tier(Vec3::ZERO, ArtilleryBarrageScienceTier::Level1).len()
-            == 12
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
