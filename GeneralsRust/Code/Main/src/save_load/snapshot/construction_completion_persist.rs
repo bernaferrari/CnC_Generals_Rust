@@ -49,27 +49,22 @@ pub(super) fn own_suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
 }
 
 pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
-    let bytes = super::script_lists_persist::lifecycle_prefix(bytes)?;
-    if !bytes.ends_with(MAGIC) {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer_frame) = footers.get(MAGIC) else {
         // Historical saves do not prove admission. Never infer it from
         // transient factory percent or invoke completion while loading.
         for object in world.host_objects_mut().registered_values_mut() {
             object.construction_power_admitted = false;
         }
         return Ok(());
-    }
+    };
     let invalid = || SaveLoadError::Corrupted("invalid CPAD construction admission footer".into());
-    if bytes.len() < 16 {
-        return Err(invalid());
-    }
-    let footer = bytes.len() - 12;
-    let version = u32::from_le_bytes(bytes[footer..footer + 4].try_into().unwrap());
-    let length = u32::from_le_bytes(bytes[footer + 4..footer + 8].try_into().unwrap()) as usize;
-    let start = footer.checked_sub(length).ok_or_else(invalid)?;
+    let version = footer_frame.version;
+    let length = footer_frame.payload.len();
     if !matches!(version, 1 | 2) || length < 4 {
         return Err(invalid());
     }
-    let tail = &bytes[start..footer];
+    let tail = footer_frame.payload;
     let read = |offset| u32::from_le_bytes(tail[offset..offset + 4].try_into().unwrap());
     let count = read(0) as usize;
     let stride = if version == 1 { 4 } else { 8 };

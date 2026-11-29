@@ -30,16 +30,19 @@ pub(super) fn prepare(
     bytes: &[u8],
     world_version: u32,
 ) -> SaveLoadResult<Option<BodyDamagePolicy>> {
-    let (start, end) = frame(bytes)?;
-    if start == end {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer) = footers.get(MAGIC) else {
         if world_version >= 31 {
             return Err(corrupt("world31 requires receiving Body rules"));
         }
         // Versions23–30 did not save these rules. Their policy comes from the
         // receiving application/map content; custom continuation was not encoded.
         return Ok(None);
-    }
-    let payload = &bytes[start..end - 12];
+    };
+    decode_policy(footer.payload)
+}
+
+fn decode_policy(payload: &[u8]) -> SaveLoadResult<Option<BodyDamagePolicy>> {
     let damaged = f32::from_le_bytes(payload[1..5].try_into().unwrap());
     let really_damaged = f32::from_le_bytes(payload[5..9].try_into().unwrap());
     let rules = BodyDamageRules::from_thresholds(damaged, really_damaged)
@@ -55,7 +58,9 @@ pub(super) fn prepare(
 pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {
     let (start, end) = frame(bytes)?;
     if start != end {
-        prepare(bytes, 31)?;
+        // Eagerly validate the payload without re-entering the footer index:
+        // this function is itself part of the boundary chain.
+        let _ = decode_policy(&bytes[start..end - 12])?;
     }
     Ok(start)
 }

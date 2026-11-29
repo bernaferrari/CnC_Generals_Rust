@@ -52,48 +52,41 @@ pub(super) fn apply_from_lifecycle_tail(
 }
 
 pub(super) fn read_projection(bytes: &[u8]) -> SaveLoadResult<BTreeSet<String>> {
-    let end = super::ai_player_queue_persist::suffix_start(bytes)?;
-    let bytes = &bytes[..end];
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
     let mut names = BTreeSet::new();
-    if bytes.ends_with(MAGIC) {
-        let invalid = || SaveLoadError::Corrupted("invalid named unit lifetime history".into());
-        if bytes.len() < 16 {
+    let Some(footer) = footers.get(MAGIC) else {
+        return Ok(names);
+    };
+    let invalid = || SaveLoadError::Corrupted("invalid named unit lifetime history".into());
+    if footer.version != 1 {
+        return Err(invalid());
+    }
+    let mut rest = footer.payload;
+    let take_u32 = |rest: &mut &[u8]| -> SaveLoadResult<u32> {
+        if rest.len() < 4 {
             return Err(invalid());
         }
-        let footer = bytes.len() - 12;
-        let version = u32::from_le_bytes(bytes[footer..footer + 4].try_into().unwrap());
-        let length = u32::from_le_bytes(bytes[footer + 4..footer + 8].try_into().unwrap()) as usize;
-        let start = footer.checked_sub(length).ok_or_else(invalid)?;
-        if version != 1 {
+        let value = u32::from_le_bytes(rest[..4].try_into().unwrap());
+        *rest = &rest[4..];
+        Ok(value)
+    };
+    let count = take_u32(&mut rest)? as usize;
+    if count > 1_000_000 || count > rest.len() / 5 {
+        return Err(invalid());
+    }
+    for _ in 0..count {
+        let length = take_u32(&mut rest)? as usize;
+        if length == 0 || length > 1_048_576 || length > rest.len() {
             return Err(invalid());
         }
-        let mut rest = &bytes[start..footer];
-        let take_u32 = |rest: &mut &[u8]| -> SaveLoadResult<u32> {
-            if rest.len() < 4 {
-                return Err(invalid());
-            }
-            let value = u32::from_le_bytes(rest[..4].try_into().unwrap());
-            *rest = &rest[4..];
-            Ok(value)
-        };
-        let count = take_u32(&mut rest)? as usize;
-        if count > 1_000_000 || count > rest.len() / 5 {
+        let name = std::str::from_utf8(&rest[..length]).map_err(|_| invalid())?;
+        if name.contains('\0') || !names.insert(name.to_owned()) {
             return Err(invalid());
         }
-        for _ in 0..count {
-            let length = take_u32(&mut rest)? as usize;
-            if length == 0 || length > 1_048_576 || length > rest.len() {
-                return Err(invalid());
-            }
-            let name = std::str::from_utf8(&rest[..length]).map_err(|_| invalid())?;
-            if name.contains('\0') || !names.insert(name.to_owned()) {
-                return Err(invalid());
-            }
-            rest = &rest[length..];
-        }
-        if !rest.is_empty() {
-            return Err(invalid());
-        }
+        rest = &rest[length..];
+    }
+    if !rest.is_empty() {
+        return Err(invalid());
     }
     Ok(names)
 }

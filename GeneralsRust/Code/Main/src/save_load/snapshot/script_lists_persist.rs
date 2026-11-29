@@ -61,7 +61,8 @@ pub(super) fn prepare(
     bytes: &[u8],
     world: &GameLogic,
 ) -> SaveLoadResult<Option<SideScriptContinuation>> {
-    let Some(payload) = split(bytes)?.1 else {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(payload) = footers.get(MAGIC).map(|footer| footer.payload) else {
         return Ok(None);
     };
     let decoded = hex::decode(payload).map_err(invalid)?;

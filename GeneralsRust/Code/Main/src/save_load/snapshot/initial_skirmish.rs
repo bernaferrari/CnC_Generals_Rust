@@ -42,8 +42,13 @@ pub(super) fn split(bytes: &[u8]) -> SaveLoadResult<(&[u8], Option<InitialAdmiss
     let start = footer
         .checked_sub(size)
         .ok_or_else(|| invalid("truncated initial Skirmish admission"))?;
-    let mut decoded = Vec::with_capacity(size / 2);
-    for pair in bytes[start..footer].chunks_exact(2) {
+    let admission = decode_admission(&bytes[start..footer])?;
+    Ok((&bytes[..start], Some(admission)))
+}
+
+fn decode_admission(payload: &[u8]) -> SaveLoadResult<InitialAdmissionRecord> {
+    let mut decoded = Vec::with_capacity(payload.len() / 2);
+    for pair in payload.chunks_exact(2) {
         let digit = |n| match n {
             b'0'..=b'9' => Ok(n - b'0'),
             b'a'..=b'f' => Ok(n - b'a' + 10),
@@ -66,7 +71,7 @@ pub(super) fn split(bytes: &[u8]) -> SaveLoadResult<(&[u8], Option<InitialAdmiss
         )));
     }
     admission.validate()?;
-    Ok((&bytes[..start], Some(admission)))
+    Ok(admission)
 }
 
 pub(crate) fn read(world: &WorldSnapshot) -> SaveLoadResult<Option<Box<SavedSkirmishAdmission>>> {

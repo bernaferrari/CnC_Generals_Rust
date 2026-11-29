@@ -101,11 +101,12 @@ fn encode_capsule(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult
 pub(super) fn rows_from_lifecycle_tail(
     bytes: &[u8],
 ) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
-    let Some((start, footer)) = frame(bytes)? else {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(footer) = footers.get(MAGIC) else {
         return Ok(Vec::new());
     };
     let rows: Vec<ObjectGarrisonOriginalTeamSnapshot> =
-        bincode_legacy::deserialize(&bytes[start..footer]).map_err(|_| invalid())?;
+        bincode_legacy::deserialize(footer.payload).map_err(|_| invalid())?;
     let mut objects = HashSet::new();
     for row in &rows {
         if row.object_id == ObjectId(0)
@@ -126,7 +127,9 @@ pub(super) fn rows_from_lifecycle_tail(
 }
 
 pub(super) fn has_lifecycle_capsule(bytes: &[u8]) -> SaveLoadResult<bool> {
-    Ok(frame(bytes)?.is_some())
+    Ok(super::lifecycle_records::LifecycleFooters::parse(bytes)?
+        .get(MAGIC)
+        .is_some())
 }
 
 pub(super) fn suffix_start(bytes: &[u8]) -> SaveLoadResult<usize> {

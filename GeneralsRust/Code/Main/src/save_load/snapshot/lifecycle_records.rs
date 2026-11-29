@@ -199,6 +199,119 @@ fn corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
     ))
 }
 
+/// One end-anchored footer frame located by [`LifecycleFooters`].
+#[derive(Clone, Copy)]
+pub(super) struct LifecycleFooter<'a> {
+    /// Start of the complete frame span `payload + trailer` in the source blob.
+    pub(super) start: usize,
+    /// End of the complete frame span in the source blob.
+    pub(super) end: usize,
+    /// `u32` version for 12-byte trailers; `0` for the versionless SINI/PTSC
+    /// 8-byte trailers.
+    pub(super) version: u32,
+    pub(super) payload: &'a [u8],
+}
+
+/// Index the end-anchored footer frames so each owner reads its tag directly
+/// instead of peeling every later footer positionally.
+#[derive(Default)]
+pub(super) struct LifecycleFooters<'a> {
+    bytes: &'a [u8],
+    by_tag: HashMap<[u8; 4], LifecycleFooter<'a>>,
+}
+
+impl<'a> LifecycleFooters<'a> {
+    /// Boundary validation stays with the `suffix_start` chain so error
+    /// semantics are unchanged; this pass only labels the frames it peeled.
+    pub(super) fn parse(bytes: &'a [u8]) -> SaveLoadResult<Self> {
+        let end = super::named_unit_history_persist::suffix_start(bytes)?;
+        let mut footers = Self {
+            bytes,
+            by_tag: HashMap::new(),
+        };
+        let mut pos = bytes.len();
+        while pos > end {
+            let tag: [u8; 4] = bytes
+                .get(pos - 4..pos)
+                .filter(|_| pos - 4 >= end)
+                .map(|tag| tag.try_into().unwrap())
+                .ok_or_else(|| {
+                    SaveLoadError::Corrupted("lifecycle footer truncated tag".into())
+                })?;
+            if !is_footer_tag(&tag) {
+                return Err(footer_corrupted(tag, "unknown lifecycle footer"));
+            }
+            // SINI/PTSC trailers are `u32 len + tag`; the rest carry a version.
+            let trailer = if matches!(&tag, b"SINI" | b"PTSC") { 8 } else { 12 };
+            let trailer_start = pos
+                .checked_sub(trailer)
+                .filter(|start| *start >= end)
+                .ok_or_else(|| footer_corrupted(tag, "truncated footer trailer"))?;
+            let version = if trailer == 12 {
+                u32::from_le_bytes(
+                    bytes[trailer_start..trailer_start + 4]
+                        .try_into()
+                        .unwrap(),
+                )
+            } else {
+                0
+            };
+            let length = u32::from_le_bytes(
+                bytes[pos - 8..pos - 4].try_into().unwrap(),
+            ) as usize;
+            let payload_start = trailer_start
+                .checked_sub(length)
+                .filter(|start| *start >= end)
+                .ok_or_else(|| footer_corrupted(tag, "truncated footer payload"))?;
+            let footer = LifecycleFooter {
+                start: payload_start,
+                end: pos,
+                version,
+                payload: &bytes[payload_start..trailer_start],
+            };
+            if footers.by_tag.insert(tag, footer).is_some() {
+                return Err(footer_corrupted(tag, "duplicate lifecycle footer"));
+            }
+            pos = payload_start;
+        }
+        Ok(footers)
+    }
+
+    pub(super) fn get(&self, tag: &[u8; 4]) -> Option<LifecycleFooter<'a>> {
+        self.by_tag.get(tag).copied()
+    }
+
+    /// Everything before `footer`'s frame — the slice an earlier peel layer
+    /// would have forwarded.
+    pub(super) fn prefix_before(&self, footer: LifecycleFooter<'a>) -> &'a [u8] {
+        &self.bytes[..footer.start]
+    }
+}
+
+fn is_footer_tag(tag: &[u8; 4]) -> bool {
+    matches!(
+        tag,
+        b"NMLF"
+            | b"AIQF"
+            | b"A10F"
+            | b"BDRF"
+            | b"GOTS"
+            | b"APRO"
+            | b"CPAD"
+            | b"CPAT"
+            | b"SLSR"
+            | b"PTSC"
+            | b"SINI"
+    )
+}
+
+fn footer_corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
+    SaveLoadError::Corrupted(format!(
+        "{} lifecycle footer: {message}",
+        String::from_utf8_lossy(&tag)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

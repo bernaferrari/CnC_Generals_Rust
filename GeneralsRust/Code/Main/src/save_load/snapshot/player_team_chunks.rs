@@ -181,11 +181,10 @@ fn chunks_and_script_from_lifecycle_tail(
     PlayerTeamChunks,
     Option<generals_sim::scripting::continuation::ScriptContinuation>,
 )> {
-    let (bytes, _) = super::initial_skirmish::split(bytes)?;
-    let Some(start) = footer_start(bytes)? else {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let Some(encoded) = footers.get(MAGIC).map(|footer| footer.payload) else {
         return Ok((PlayerTeamChunks::default(), None));
     };
-    let encoded = &bytes[start..bytes.len() - 8];
     if encoded.len() > MAX_ENCODED_BYTES {
         return Err(SaveLoadError::Corrupted(
             "Players/teams capsule exceeds 64 MiB".into(),

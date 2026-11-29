@@ -96,10 +96,11 @@ pub(super) fn decode_and_validate(
     snapshot: &WorldSnapshot,
 ) -> SaveLoadResult<HashMap<u32, CombatParticleAttachment>> {
     let mut records = HashMap::new();
-    let Some((start, end)) = framing(&snapshot.lifecycle_tail)? else {
+    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
+    let Some(footer) = footers.get(MAGIC) else {
         return Ok(records);
     };
-    let payload = &snapshot.lifecycle_tail[start..end];
+    let payload = footer.payload;
     let read = |offset: usize| u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap());
     let count = read(0) as usize;
     if count

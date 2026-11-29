@@ -554,8 +554,28 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
 }
 
 pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    let Some(suffix) = find_aitq_suffix(bytes)? else {
-        return Ok(());
+    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
+    let suffix = if let Some(footer) = footers.get(FRAME_MAGIC) {
+        // The AIQF footer payload carries the embedded AITQ record.
+        let payload = footer.payload;
+        if payload.len() < 12 || !payload.starts_with(AITQ_MAGIC) {
+            return Err(SaveLoadError::Corrupted("invalid AI queue frame".into()));
+        }
+        let length = u32::from_le_bytes(payload[8..12].try_into().unwrap()) as usize;
+        if length.checked_add(12) != Some(payload.len()) {
+            return Err(SaveLoadError::Corrupted(
+                "invalid AI queue frame length".into(),
+            ));
+        }
+        &payload[4..]
+    } else {
+        // Detached and historical continuations can also use the ordinary
+        // tagged record sequence without an AIQF footer.
+        let records = super::lifecycle_records::LifecycleRecords::parse(bytes)?;
+        match records.get(AITQ_MAGIC) {
+            Some(record) => record.body(),
+            None => return Ok(()),
+        }
     };
     let mut rest = suffix;
     let version = take_u32(&mut rest)?;
