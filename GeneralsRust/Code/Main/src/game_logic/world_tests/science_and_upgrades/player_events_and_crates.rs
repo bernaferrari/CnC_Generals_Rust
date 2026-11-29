@@ -437,8 +437,8 @@ fn try_under_attack_event_base_eva_and_throttle() {
         )
         .expect("cc");
     assert!(logic.try_under_attack_event(id));
-    assert!(logic.honesty_under_attack_event_ok());
-    assert!(logic.honesty_eva_base_under_attack_ok());
+    assert!(logic.under_attack_events > 0);
+    assert!(logic.eva_base_under_attack_count() > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BaseUnderAttack),

@@ -371,18 +371,6 @@ impl GameLogic {
         true
     }
 
-    pub fn honesty_under_attack_event_ok(&self) -> bool {
-        self.under_attack_events > 0
-    }
-
-    pub fn honesty_eva_base_under_attack_ok(&self) -> bool {
-        self.eva_base_under_attack > 0
-    }
-
-    pub fn honesty_eva_ally_under_attack_ok(&self) -> bool {
-        self.eva_ally_under_attack > 0
-    }
-
     pub fn try_eva_on_local_object_death(
         &mut self,
         victim_id: ObjectId,
@@ -1395,7 +1383,7 @@ mod tests {
             )
             .expect("market");
         assert!(logic.try_under_attack_event(id));
-        assert!(logic.honesty_eva_base_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() > 0);
         let events = logic.take_eva_requests();
         assert!(
             events.iter().any(|e| *e == EvaEvent::BaseUnderAttack),
@@ -1420,7 +1408,7 @@ mod tests {
             )
             .expect("cc");
         assert!(logic.try_under_attack_event(id));
-        assert!(!logic.honesty_eva_base_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() == 0);
     }
 
     #[test]
@@ -1443,8 +1431,8 @@ mod tests {
             .create_object_for_player("AmericaCommandCenter", 1, glam::Vec3::new(10.0, 0.0, 20.0))
             .expect("ally cc");
         assert!(logic.try_under_attack_event(id));
-        assert!(!logic.honesty_eva_base_under_attack_ok());
-        assert!(logic.honesty_eva_ally_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() == 0);
+        assert!(logic.eva_ally_under_attack_count() > 0);
         let events = logic.take_eva_requests();
         assert!(
             events.iter().any(|e| *e == EvaEvent::AllyUnderAttack),
@@ -1472,7 +1460,7 @@ mod tests {
             !logic.try_under_attack_from_damage(victim),
             "AI-vs-AI damage must not warn the local player"
         );
-        assert!(!logic.honesty_under_attack_event_ok());
+        assert!(logic.under_attack_events == 0);
 
         let mut ranger_t = ThingTemplate::new("AmericaInfantryRanger");
         ranger_t.add_kind_of(KindOf::Infantry).set_health(100.0);
@@ -1483,7 +1471,7 @@ mod tests {
             .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("local ranger");
         assert!(logic.try_under_attack_from_damage(local));
-        assert!(logic.honesty_under_attack_event_ok());
+        assert!(logic.under_attack_events > 0);
     }
     #[test]
     fn campaign_player_allies_cc_fires_ally_under_attack() {
@@ -1504,8 +1492,8 @@ mod tests {
             .create_object_for_player("ChinaCommandCenter", 1, glam::Vec3::new(10.0, 0.0, 20.0))
             .expect("china cc");
         assert!(logic.try_under_attack_event(id));
-        assert!(!logic.honesty_eva_base_under_attack_ok());
-        assert!(logic.honesty_eva_ally_under_attack_ok());
+        assert!(logic.eva_base_under_attack_count() == 0);
+        assert!(logic.eva_ally_under_attack_count() > 0);
         let events = logic.take_eva_requests();
         assert!(
             events.iter().any(|e| *e == EvaEvent::AllyUnderAttack),

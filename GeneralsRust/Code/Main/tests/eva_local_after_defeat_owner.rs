@@ -60,8 +60,8 @@ fn defeated_local_owner_still_gets_base_under_attack_eva() {
 
     assert!(defeated.try_under_attack_event(defeated_cc));
     assert!(living_peer.try_under_attack_event(peer_cc));
-    assert!(defeated.honesty_eva_base_under_attack_ok());
-    assert!(living_peer.honesty_eva_base_under_attack_ok());
+    assert!(defeated.eva_base_under_attack_count() > 0);
+    assert!(living_peer.eva_base_under_attack_count() > 0);
 }
 
 #[test]
@@ -89,8 +89,8 @@ fn defeated_local_player_still_classifies_ally_under_attack_per_world() {
     assert_eq!(allied_center, enemy_center);
     assert!(allied.try_under_attack_event(allied_center));
     assert!(enemy.try_under_attack_event(enemy_center));
-    assert!(allied.honesty_eva_ally_under_attack_ok());
-    assert!(!enemy.honesty_eva_ally_under_attack_ok());
+    assert!(allied.eva_ally_under_attack_count() > 0);
+    assert!(enemy.eva_ally_under_attack_count() == 0);
 }
 
 #[test]
