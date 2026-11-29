@@ -83,20 +83,22 @@ pub(crate) struct NativeDieGate {
     required_status: u64,
 }
 impl NativeDieGate {
+    pub(crate) fn portable(&self) -> generals_sim::object_death::ObjectDeathDieMux {
+        generals_sim::object_death::ObjectDeathDieMux {
+            death_types: self.death_types,
+            veterancy_levels: self.veterancy_levels,
+            exempt_status: self.exempt_status,
+            required_status: self.required_status,
+        }
+    }
+
     pub(crate) fn allows(
         &self,
         object: &super::Object,
         death: super::host_usa_pilot::HostDeathType,
     ) -> bool {
-        HostFxListDieData {
-            death_types: self.death_types,
-            veterancy_levels: self.veterancy_levels,
-            exempt_status: self.exempt_status,
-            required_status: self.required_status,
-            ..Default::default()
-        }
-        .leftover_die_mux_allows(
-            death,
+        self.portable().allows(
+            death.ordinal(),
             object.experience.level,
             object.object_status_mask_for_queries(),
         )

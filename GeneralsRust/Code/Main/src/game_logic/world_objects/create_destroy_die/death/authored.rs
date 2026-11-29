@@ -3,12 +3,129 @@
 use super::*;
 use crate::game_logic::native_die_definition::{NativeDieCreate, NativeDieKind, NativeSlowFamily};
 use crate::game_logic::object::OnDieInput;
+use generals_sim::object_death::{
+    ObjectDeathDieModuleFacts, ObjectDeathDieModuleHost, ObjectDeathDieModuleInterface,
+};
 #[cfg(test)]
 #[path = "authored_credit_tests.rs"]
 mod credit_tests;
 #[cfg(test)]
 #[path = "authored_force_tests.rs"]
 mod force_tests;
+
+/// Host adapter for the sim-owned authored Die walk. All mutable module
+/// effects remain here; generals-sim owns the immutable slot ordering,
+/// per-slot fresh fact reads, DieMux admission, completion ordering, and
+/// stop-on-missing semantics.
+struct AuthoredDieModuleHost<'world, 'script, 'effects> {
+    world: &'world mut GameLogic,
+    id: ObjectId,
+    killer: Option<Team>,
+    input: OnDieInput,
+    interpreter: Option<crate::game_logic::ScriptExecution<'script>>,
+    presentation_effects: &'world mut crate::game_logic::ScriptPresentationEffects<'effects>,
+    declarations: Vec<crate::game_logic::native_die_definition::NativeDieDeclaration>,
+}
+
+impl<'world, 'script, 'effects> ObjectDeathDieModuleHost
+    for AuthoredDieModuleHost<'world, 'script, 'effects>
+{
+    fn object_death_die_module_count(
+        &mut self,
+        _object_id: generals_game_domain::primitives::ObjectID,
+    ) -> usize {
+        self.declarations.len()
+    }
+
+    fn object_death_die_module_facts(
+        &mut self,
+        _object_id: generals_game_domain::primitives::ObjectID,
+        ordinal: usize,
+    ) -> Option<ObjectDeathDieModuleFacts> {
+        let declaration = self.declarations.get(ordinal)?;
+        let object = self.world.objects.get(&self.id)?;
+        let interface = match &declaration.kind {
+            NativeDieKind::Slow {
+                family: NativeSlowFamily::Jet(_),
+                ..
+            } => ObjectDeathDieModuleInterface::JetSlowDeath,
+            NativeDieKind::Contain { .. }
+                if object.thing().template.contain_module.kind == ContainModuleKind::Parachute =>
+            {
+                ObjectDeathDieModuleInterface::ParachuteContainOverride
+            }
+            NativeDieKind::NeutronBlast(_) | NativeDieKind::TechBuilding => {
+                ObjectDeathDieModuleInterface::DirectImplementation
+            }
+            _ => ObjectDeathDieModuleInterface::DieMux,
+        };
+        let jet_grounded = matches!(
+            &declaration.kind,
+            NativeDieKind::Slow {
+                family: NativeSlowFamily::Jet(_),
+                ..
+            }
+        ) && self.world.authored_jet_dies_on_ground(object);
+        Some(ObjectDeathDieModuleFacts {
+            source_index: declaration.source_index,
+            interface,
+            gate: declaration.gate.portable(),
+            pending_create: object.native_die_runtime.pending_create
+                == Some(declaration.source_index),
+            completed: object
+                .native_die_runtime
+                .completed
+                .contains(&declaration.source_index),
+            jet_grounded,
+            veterancy_level: object.experience.level,
+            object_status_bits: object.object_status_mask_for_queries(),
+        })
+    }
+
+    fn execute_object_death_pending_create(
+        &mut self,
+        _object_id: generals_game_domain::primitives::ObjectID,
+        _ordinal: usize,
+    ) -> generals_sim::GameLogicResult<()> {
+        self.world
+            .apply_pending_create_object_die_with_interpreter_and_effects(
+                self.id,
+                self.interpreter,
+                &mut *self.presentation_effects,
+            )
+    }
+
+    fn mark_object_death_die_module_completed(
+        &mut self,
+        _object_id: generals_game_domain::primitives::ObjectID,
+        source_index: u32,
+    ) {
+        if let Some(object) = self.world.objects.get_mut(&self.id) {
+            object.native_die_runtime.completed.insert(source_index);
+        }
+    }
+
+    fn execute_object_death_die_module_effect(
+        &mut self,
+        _object_id: generals_game_domain::primitives::ObjectID,
+        ordinal: usize,
+        facts: ObjectDeathDieModuleFacts,
+    ) -> generals_sim::GameLogicResult<()> {
+        let Some(declaration) = self.declarations.get(ordinal) else {
+            return Ok(());
+        };
+        self.world.execute_authored_die_module_effect_with_effects(
+            self.id,
+            self.killer,
+            self.input,
+            self.interpreter,
+            declaration,
+            facts,
+            &self.declarations,
+            &mut *self.presentation_effects,
+        )
+    }
+}
 
 impl GameLogic {
     /// Run the authored object-overload OCL at its synchronous Die callback.
@@ -29,9 +146,15 @@ impl GameLogic {
             return Err(error);
         }
         if config.transfer_previous_health {
-            if let Some(first) = outcome.created.into_iter().find_map(|(id, (generation, epoch))| {
-                self.spawn_identity_matches(id, generation, epoch).then_some(id)
-            }) {
+            if let Some(first) =
+                outcome
+                    .created
+                    .into_iter()
+                    .find_map(|(id, (generation, epoch))| {
+                        self.spawn_identity_matches(id, generation, epoch)
+                            .then_some(id)
+                    })
+            {
                 // C++ create returns the first created object after every
                 // nugget has run. Re-read the dying Body after synchronous
                 // creation callbacks, then transfer only to that first Object.
@@ -90,285 +213,20 @@ impl GameLogic {
             .get(&id)
             .and_then(|object| object.thing().template.native_die_declarations.clone())
             .unwrap_or_default();
-        for declaration in declarations.iter() {
-            let Some(object) = self.objects.get(&id) else {
-                break;
-            };
-            if object.native_die_runtime.pending_create == Some(declaration.source_index) {
-                self.apply_pending_create_object_die_with_interpreter_and_effects(
-                    id,
-                    interpreter,
-                    presentation_effects,
-                )?;
-                continue;
-            }
-            let grounded_jet = match &declaration.kind {
-                NativeDieKind::Slow { family: NativeSlowFamily::Jet(jet), .. }
-                    if self.authored_jet_dies_on_ground(object) =>
-                {
-                    Some(jet.as_ref())
-                }
-                _ => None,
-            };
-            // Jet's ground override does not enter SlowDeath's applicability
-            // or AI guard; its own ground effects precede destruction.
-            // ParachuteContain overrides onDie outside inherited DieMux:
-            // airborne removal/falling damage precedes OpenContain's gate.
-            let parachute_override = matches!(&declaration.kind, NativeDieKind::Contain { .. })
-                && object.thing().template.contain_module.kind == ContainModuleKind::Parachute;
-            // NeutronBlastBehavior and TechBuildingBehavior implement Die
-            // directly, without DieMux.
-            if grounded_jet.is_none()
-                && !parachute_override
-                && !matches!(
-                    &declaration.kind,
-                    NativeDieKind::NeutronBlast(_) | NativeDieKind::TechBuilding
-                )
-                && !declaration.gate.allows(object, input.death_type)
-            {
-                continue;
-            }
-            if object
-                .native_die_runtime
-                .completed
-                .contains(&declaration.source_index)
-            {
-                continue;
-            }
-            if let Some(object) = self.objects.get_mut(&id) {
-                object
-                    .native_die_runtime
-                    .completed
-                    .insert(declaration.source_index);
-            }
-            match &declaration.kind {
-                NativeDieKind::Fx(fx) => self.run_authored_fx_die_with_effects(
-                    id,
-                    input.source,
-                    &mut fx.configuration(),
-                    presentation_effects,
-                ),
-                NativeDieKind::Create { config } => {
-                    if let Some(config) = config {
-                        self.execute_receiving_die_ocl_with_effects(
-                            id,
-                            config,
-                            interpreter,
-                            presentation_effects,
-                        )?;
-                    }
-                }
-                NativeDieKind::Crate { names } => self.drop_authored_crates_with_effects(
-                    id,
-                    input.source,
-                    names,
-                    interpreter,
-                    presentation_effects,
-                )?,
-                NativeDieKind::Crush => {
-                    let crusher = input
-                        .source
-                        .and_then(|source| self.objects.get(&source))
-                        .map(|source| {
-                            let p = source.get_position();
-                            (p.x, p.z)
-                        });
-                    if let Some(object) = self.objects.get_mut(&id) {
-                        object.fire_crush_die_from_input(input.damage_type, crusher);
-                    }
-                }
-                NativeDieKind::TechBuilding => {
-                    self.neutralize_dead_tech_building(id, presentation_effects)?;
-                }
-                // KeepObjectDie::onDie is an applicability-only no-op. It
-                // neither requests deletion nor prevents a later DestroyDie.
-                NativeDieKind::Keep => {}
-                // MinefieldBehavior::onDie requests direct deletion only;
-                // its damage callback already performed any virtual blasts.
-                NativeDieKind::Minefield => {
-                    self.destroy_object_with_effects(id, presentation_effects)?;
-                }
-                NativeDieKind::NeutronBlast(definition) => {
-                    self.run_authored_neutron_blast(id, *definition, presentation_effects)?;
-                }
-                NativeDieKind::Destroy => {
-                    self.request_object_destruction_with_effects(id, killer, presentation_effects)?;
-                }
-                NativeDieKind::Instant {
-                    config: ini,
-                    creations,
-                } => {
-                    let Some(object) = self.objects.get(&id) else {
-                        continue;
-                    };
-                    if ini.required_under_construction && !object.status.under_construction {
-                        continue;
-                    }
-                    if !self.admit_authored_death_ai(id) {
-                        continue;
-                    }
-                    // Select immediately before each effect: an earlier
-                    // callback may consume the same session random stream.
-                    if let Some(fx) = self.choose_authored_die_entry(&ini.fx) {
-                        self.run_authored_named_die_fx_with_effects(
-                            id,
-                            None,
-                            &fx,
-                            true,
-                            presentation_effects,
-                        );
-                    }
-                    if let Some(ocl) = self.choose_authored_die_entry(&ini.ocls) {
-                        if let Some(config) = ini
-                            .ocls
-                            .iter()
-                            .position(|name| name == &ocl)
-                            .and_then(|index| creations.get(index))
-                            .and_then(Option::as_ref)
-                        {
-                            self.execute_receiving_die_ocl_with_effects(
-                                id,
-                                config,
-                                interpreter,
-                                presentation_effects,
-                            )?;
-                        }
-                    }
-                    if let Some(weapon) = self.choose_authored_die_entry(&ini.weapons) {
-                        let spec = crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec {
-                            module_source_index: declaration.source_index as u32,
-                            weapon_template_name: weapon,
-                            weapon_slot: crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponSlot::Primary,
-                        };
-                        self.create_and_fire_temp_weapon_with_effects(
-                            id,
-                            &spec,
-                            presentation_effects,
-                        )?;
-                    }
-                    self.request_object_destruction_with_effects(id, killer, presentation_effects)?;
-                }
-                NativeDieKind::Slow { .. } => {
-                    if let Some(jet) = grounded_jet {
-                        self.run_authored_jet_ground_death(
-                            id, killer, jet, interpreter, presentation_effects,
-                        )?;
-                        continue;
-                    }
-                    if !self.admit_authored_death_ai(id) {
-                        continue;
-                    }
-                    let Some((source_index, family, config)) =
-                        self.choose_authored_slow_death(id, input, &declarations)
-                    else {
-                        continue;
-                    };
-                    if !self.begin_authored_slow_death_base(
-                        id, source_index, config, family.base(), interpreter, presentation_effects,
-                    )? {
-                        continue;
-                    }
-                    // Weighted dispatch calls beginSlowDeath on the selected slot.
-                    match family {
-                        NativeSlowFamily::Ordinary(_) => {}
-                        NativeSlowFamily::Jet(jet) => self.begin_authored_jet_slow_death(
-                            id, jet, interpreter, presentation_effects,
-                        )?,
-                        NativeSlowFamily::Helicopter(helicopter) => self
-                            .begin_authored_helicopter_slow_death(id, helicopter, presentation_effects)?,
-                    }
-                }
-                NativeDieKind::Topple | NativeDieKind::Collapse => {
-                    if let Some(object) = self.objects.get_mut(&id) {
-                        if object.has_ai_update_interface() {
-                            object.native_die_runtime.ai_dead = true;
-                        }
-                    }
-                    self.try_begin_structure_die_with_override_with_effects(
-                        id,
-                        input.source,
-                        interpreter,
-                        Some(matches!(&declaration.kind, NativeDieKind::Collapse)),
-                        presentation_effects,
-                    );
-                }
-                NativeDieKind::DeadWeapon => {
-                    self.execute_temporary_weapon_die_slot_with_effects(
-                        id,
-                        declaration.source_index as usize,
-                        input.death_type,
-                        presentation_effects,
-                    )?;
-                }
-                NativeDieKind::Production => {
-                    self.cancel_all_production(id);
-                }
-                NativeDieKind::Completion { .. } => {
-                    self.maybe_notify_special_power_completion(id, presentation_effects)
-                }
-                NativeDieKind::Dam => self.maybe_apply_dam_die(id),
-                NativeDieKind::Pilot { ground_creation_list, air_creation_list } => {
-                    self.run_receiving_eject_pilot_with_effects(
-                        id,
-                        ground_creation_list.as_deref(),
-                        air_creation_list.as_deref(),
-                        input.source,
-                        interpreter,
-                        presentation_effects,
-                    )?;
-                }
-                NativeDieKind::Spawn => {
-                    self.apply_spawned_require_spawner_on_die_with_effects(id, presentation_effects)?;
-                }
-                NativeDieKind::Upgrade { upgrade_to_remove } => {
-                    self.apply_authored_upgrade_die(id, upgrade_to_remove)
-                }
-                NativeDieKind::Rebuild => {
-                    let _ = self.maybe_spawn_rebuild_hole_with_effects(id, presentation_effects);
-                }
-                NativeDieKind::Contain { overlord } => {
-                    if *overlord {
-                        let redirected = self.redirected_containment_owner(id);
-                        if redirected != id {
-                            if let Some(object) = self.objects.get_mut(&id) {
-                                object.overlord_redirection_active = false;
-                            }
-                            self.apply_owned_kill_with_effects(
-                                redirected,
-                                crate::game_logic::combat::DamageType::Unresistable,
-                                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                                presentation_effects,
-                            )?;
-                            self.remove_direct_contained_child_with_effects(
-                                id,
-                                redirected,
-                                presentation_effects,
-                            )?;
-                        }
-                    }
-                    self.complete_installed_containment_death_with_effects(
-                        id,
-                        killer,
-                        Some(input),
-                        presentation_effects,
-                    )?;
-                }
-                NativeDieKind::Parking => {
-                    self.kill_all_parked_units_with_effects(id, presentation_effects)?;
-                }
-                NativeDieKind::Bridge => {
-                    let deletion_queued =
-                        self.objects_to_destroy.iter().any(|event| event.id == id);
-                    if let Some(object) = self.objects.get_mut(&id) {
-                        object.convert_bridge_to_rubble_husk_with_removal(
-                            self.frame,
-                            deletion_queued,
-                        );
-                    }
-                    self.apply_owned_bridge_death_links_with_effects(id, presentation_effects);
-                }
-            }
-        }
+        let mut host = AuthoredDieModuleHost {
+            world: self,
+            id,
+            killer,
+            input,
+            interpreter,
+            presentation_effects,
+            declarations: declarations.to_vec(),
+        };
+        generals_sim::object_death::execute_object_death_die_modules(
+            &mut host,
+            id.0,
+            input.death_type.ordinal(),
+        )?;
         // Object-owned postlude remains distinct from authored module effects.
         self.admit_object_drawable_deselection(id);
         self.assault_transport_give_final_orders(id);
@@ -384,6 +242,270 @@ impl GameLogic {
         }
         // Only explicit authored deletion owns removal. Keep/Slow alone do
         // not synthesize DestroyDie. Empty effective content is retained too.
+        Ok(())
+    }
+
+    /// Execute one admitted authored module. Admission and completion ordering
+    /// are owned by generals-sim; every effect inside the match remains a Main
+    /// host mutation because these modules interleave object lifecycle, FX,
+    /// scripts, weapons, AI state, randomness, physics, and presentation.
+    fn execute_authored_die_module_effect_with_effects(
+        &mut self,
+        id: ObjectId,
+        killer: Option<Team>,
+        input: OnDieInput,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        declaration: &crate::game_logic::native_die_definition::NativeDieDeclaration,
+        facts: ObjectDeathDieModuleFacts,
+        declarations: &[crate::game_logic::native_die_definition::NativeDieDeclaration],
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let grounded_jet = match &declaration.kind {
+            NativeDieKind::Slow {
+                family: NativeSlowFamily::Jet(jet),
+                ..
+            } if facts.jet_grounded => Some(jet.as_ref()),
+            _ => None,
+        };
+        match &declaration.kind {
+            NativeDieKind::Fx(fx) => self.run_authored_fx_die_with_effects(
+                id,
+                input.source,
+                &mut fx.configuration(),
+                presentation_effects,
+            ),
+            NativeDieKind::Create { config } => {
+                if let Some(config) = config {
+                    self.execute_receiving_die_ocl_with_effects(
+                        id,
+                        config,
+                        interpreter,
+                        presentation_effects,
+                    )?;
+                }
+            }
+            NativeDieKind::Crate { names } => self.drop_authored_crates_with_effects(
+                id,
+                input.source,
+                names,
+                interpreter,
+                presentation_effects,
+            )?,
+            NativeDieKind::Crush => {
+                let crusher = input
+                    .source
+                    .and_then(|source| self.objects.get(&source))
+                    .map(|source| {
+                        let p = source.get_position();
+                        (p.x, p.z)
+                    });
+                if let Some(object) = self.objects.get_mut(&id) {
+                    object.fire_crush_die_from_input(input.damage_type, crusher);
+                }
+            }
+            NativeDieKind::TechBuilding => {
+                self.neutralize_dead_tech_building(id, presentation_effects)?;
+            }
+            // KeepObjectDie::onDie is an applicability-only no-op. It
+            // neither requests deletion nor prevents a later DestroyDie.
+            NativeDieKind::Keep => {}
+            // MinefieldBehavior::onDie requests direct deletion only;
+            // its damage callback already performed any virtual blasts.
+            NativeDieKind::Minefield => {
+                self.destroy_object_with_effects(id, presentation_effects)?;
+            }
+            NativeDieKind::NeutronBlast(definition) => {
+                self.run_authored_neutron_blast(id, *definition, presentation_effects)?;
+            }
+            NativeDieKind::Destroy => {
+                self.request_object_destruction_with_effects(id, killer, presentation_effects)?;
+            }
+            NativeDieKind::Instant {
+                config: ini,
+                creations,
+            } => {
+                let Some(object) = self.objects.get(&id) else {
+                    return Ok(());
+                };
+                if ini.required_under_construction && !object.status.under_construction {
+                    return Ok(());
+                }
+                if !self.admit_authored_death_ai(id) {
+                    return Ok(());
+                }
+                // Select immediately before each effect: an earlier
+                // callback may consume the same session random stream.
+                if let Some(fx) = self.choose_authored_die_entry(&ini.fx) {
+                    self.run_authored_named_die_fx_with_effects(
+                        id,
+                        None,
+                        &fx,
+                        true,
+                        presentation_effects,
+                    );
+                }
+                if let Some(ocl) = self.choose_authored_die_entry(&ini.ocls) {
+                    if let Some(config) = ini
+                        .ocls
+                        .iter()
+                        .position(|name| name == &ocl)
+                        .and_then(|index| creations.get(index))
+                        .and_then(Option::as_ref)
+                    {
+                        self.execute_receiving_die_ocl_with_effects(
+                            id,
+                            config,
+                            interpreter,
+                            presentation_effects,
+                        )?;
+                    }
+                }
+                if let Some(weapon) = self.choose_authored_die_entry(&ini.weapons) {
+                    let spec = crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec {
+                            module_source_index: declaration.source_index as u32,
+                            weapon_template_name: weapon,
+                            weapon_slot: crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponSlot::Primary,
+                        };
+                    self.create_and_fire_temp_weapon_with_effects(id, &spec, presentation_effects)?;
+                }
+                self.request_object_destruction_with_effects(id, killer, presentation_effects)?;
+            }
+            NativeDieKind::Slow { .. } => {
+                if let Some(jet) = grounded_jet {
+                    self.run_authored_jet_ground_death(
+                        id,
+                        killer,
+                        jet,
+                        interpreter,
+                        presentation_effects,
+                    )?;
+                    return Ok(());
+                }
+                if !self.admit_authored_death_ai(id) {
+                    return Ok(());
+                }
+                let Some((source_index, family, config)) =
+                    self.choose_authored_slow_death(id, input, &declarations)
+                else {
+                    return Ok(());
+                };
+                if !self.begin_authored_slow_death_base(
+                    id,
+                    source_index,
+                    config,
+                    family.base(),
+                    interpreter,
+                    presentation_effects,
+                )? {
+                    return Ok(());
+                }
+                // Weighted dispatch calls beginSlowDeath on the selected slot.
+                match family {
+                    NativeSlowFamily::Ordinary(_) => {}
+                    NativeSlowFamily::Jet(jet) => self.begin_authored_jet_slow_death(
+                        id,
+                        jet,
+                        interpreter,
+                        presentation_effects,
+                    )?,
+                    NativeSlowFamily::Helicopter(helicopter) => self
+                        .begin_authored_helicopter_slow_death(
+                            id,
+                            helicopter,
+                            presentation_effects,
+                        )?,
+                }
+            }
+            NativeDieKind::Topple | NativeDieKind::Collapse => {
+                if let Some(object) = self.objects.get_mut(&id) {
+                    if object.has_ai_update_interface() {
+                        object.native_die_runtime.ai_dead = true;
+                    }
+                }
+                self.try_begin_structure_die_with_override_with_effects(
+                    id,
+                    input.source,
+                    interpreter,
+                    Some(matches!(&declaration.kind, NativeDieKind::Collapse)),
+                    presentation_effects,
+                );
+            }
+            NativeDieKind::DeadWeapon => {
+                self.execute_temporary_weapon_die_slot_with_effects(
+                    id,
+                    declaration.source_index as usize,
+                    input.death_type,
+                    presentation_effects,
+                )?;
+            }
+            NativeDieKind::Production => {
+                self.cancel_all_production(id);
+            }
+            NativeDieKind::Completion { .. } => {
+                self.maybe_notify_special_power_completion(id, presentation_effects)
+            }
+            NativeDieKind::Dam => self.maybe_apply_dam_die(id),
+            NativeDieKind::Pilot {
+                ground_creation_list,
+                air_creation_list,
+            } => {
+                self.run_receiving_eject_pilot_with_effects(
+                    id,
+                    ground_creation_list.as_deref(),
+                    air_creation_list.as_deref(),
+                    input.source,
+                    interpreter,
+                    presentation_effects,
+                )?;
+            }
+            NativeDieKind::Spawn => {
+                self.apply_spawned_require_spawner_on_die_with_effects(id, presentation_effects)?;
+            }
+            NativeDieKind::Upgrade { upgrade_to_remove } => {
+                self.apply_authored_upgrade_die(id, upgrade_to_remove)
+            }
+            NativeDieKind::Rebuild => {
+                let _ = self.maybe_spawn_rebuild_hole_with_effects(id, presentation_effects);
+            }
+            NativeDieKind::Contain { overlord } => {
+                if *overlord {
+                    let redirected = self.redirected_containment_owner(id);
+                    if redirected != id {
+                        if let Some(object) = self.objects.get_mut(&id) {
+                            object.overlord_redirection_active = false;
+                        }
+                        self.apply_owned_kill_with_effects(
+                            redirected,
+                            crate::game_logic::combat::DamageType::Unresistable,
+                            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                            presentation_effects,
+                        )?;
+                        self.remove_direct_contained_child_with_effects(
+                            id,
+                            redirected,
+                            presentation_effects,
+                        )?;
+                    }
+                }
+                self.complete_installed_containment_death_with_effects(
+                    id,
+                    killer,
+                    Some(input),
+                    presentation_effects,
+                )?;
+            }
+            NativeDieKind::Parking => {
+                self.kill_all_parked_units_with_effects(id, presentation_effects)?;
+            }
+            NativeDieKind::Bridge => {
+                let deletion_queued = self.objects_to_destroy.iter().any(|event| event.id == id);
+                if let Some(object) = self.objects.get_mut(&id) {
+                    object.convert_bridge_to_rubble_husk_with_removal(self.frame, deletion_queued);
+                }
+                self.apply_owned_bridge_death_links_with_effects(id, presentation_effects);
+            }
+        }
+
         Ok(())
     }
 
