@@ -546,30 +546,10 @@ impl GameLogic {
         &self.fire_walls
     }
 
-    /// Residual honesty: FireWall activated at least once.
-    pub fn honesty_firewall_activate_ok(&self) -> bool {
-        self.fire_walls.honesty_activate_ok()
-    }
 
-    /// Residual honesty: FireWall applied fire damage at least once.
-    pub fn honesty_firewall_damage_ok(&self) -> bool {
-        self.fire_walls.honesty_damage_ok()
-    }
 
-    /// Combined host path honesty for FireWall residual.
-    pub fn honesty_firewall_ok(&self) -> bool {
-        self.fire_walls.honesty_host_path_ok()
-    }
 
-    /// Residual honesty: BlackNapalm FireWall segment upgrade used at least once.
-    pub fn honesty_firewall_black_napalm_ok(&self) -> bool {
-        self.fire_walls.honesty_upgraded_ok() || self.dragon_tank_residual_black_napalm_upgrades > 0
-    }
 
-    /// Residual honesty: InchForward crawl applied at least once.
-    pub fn honesty_firewall_inch_forward_ok(&self) -> bool {
-        self.fire_walls.honesty_crawl_ok()
-    }
 
     /// Activate China FireWall residual: line of fire damage zones from caster
     /// toward `target_position` (retail DragonTankFireWallWeapon → OCL_FireWallSegment).

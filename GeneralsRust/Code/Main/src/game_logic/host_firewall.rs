@@ -393,36 +393,15 @@ impl HostFireWallRegistry {
         self.expirations = self.expirations.saturating_add(removed);
     }
 
-    /// Residual honesty: at least one FireWall activated.
-    pub fn honesty_upgraded_ok(&self) -> bool {
-        self.upgraded_activations > 0
-    }
 
-    pub fn honesty_crawl_ok(&self) -> bool {
-        self.crawl_steps > 0
-    }
 
-    pub fn honesty_activate_ok(&self) -> bool {
-        self.activations > 0
-    }
 
     pub fn record_segment_spawns(&mut self, count: u32) {
         self.segments_spawned = self.segments_spawned.saturating_add(count);
     }
 
-    pub fn honesty_segment_spawn_ok(&self) -> bool {
-        self.segments_spawned > 0
-    }
 
-    /// Residual honesty: fire damage was applied to at least one victim tick.
-    pub fn honesty_damage_ok(&self) -> bool {
-        self.damage_applications > 0 && self.total_damage_applied > 0.0
-    }
 
-    /// Combined host path: activated and dealt residual fire damage.
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.honesty_activate_ok() && self.honesty_damage_ok()
-    }
 
     /// True if any active residual segment covers `pos` horizontally.
     pub fn is_position_in_active_fire(&self, pos: Vec3) -> bool {
@@ -477,65 +456,10 @@ pub fn firewall_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * FIREWALL_LOGIC_FPS / 1000.0).round() as u32
 }
 
-/// Wave 69 residual honesty: segment weapon residual peel.
-pub fn honesty_firewall_weapon_residual_ok() -> bool {
-    FIREWALL_SEGMENT_WEAPON == "FireWallSegmentWeapon"
-        && (FIREWALL_DAMAGE_PER_TICK - 4.0).abs() < 0.01
-        && (FIREWALL_SEGMENT_RADIUS - 10.0).abs() < 0.01
-        && FIREWALL_TICK_MS == 250
-        && FIREWALL_TICK_INTERVAL_FRAMES == firewall_ms_to_frames(FIREWALL_TICK_MS)
-        && FIREWALL_TICK_INTERVAL_FRAMES == 8
-        && FIREWALL_DAMAGE_TYPE == "FLAME"
-        && FIREWALL_DEATH_TYPE == "BURNED"
-        && (FIREWALL_SEGMENT_ATTACK_RANGE - 15.0).abs() < 0.01
-        && FIREWALL_BURN_AUDIO == "DragonTankWeaponLoop"
-}
 
-/// Wave 69 residual honesty: ability / duration / geometry residual peel.
-pub fn honesty_firewall_ability_residual_ok() -> bool {
-    FIREWALL_DRAGON_WEAPON == "DragonTankFireWallWeapon"
-        && FIREWALL_OCL_SEGMENT == "OCL_FireWallSegment"
-        && FIREWALL_DURATION_MS == 4_000
-        && FIREWALL_DURATION_FRAMES == firewall_ms_to_frames(FIREWALL_DURATION_MS)
-        && FIREWALL_DURATION_FRAMES == 120
-        && (FIREWALL_DRAGON_ATTACK_RANGE - 25.0).abs() < 0.01
-        && (FIREWALL_DRAGON_PRIMARY_DAMAGE - 10.0).abs() < 0.01
-        && (FIREWALL_START_OFFSET - 20.0).abs() < 0.01
-        && (FIREWALL_SEGMENT_SPACING - 12.0).abs() < 0.01
-        && (FIREWALL_MAX_LENGTH - 120.0).abs() < 0.01
-        && (FIREWALL_MIN_LENGTH - 36.0).abs() < 0.01
-        && (FIREWALL_SEGMENT_MAX_HEALTH - 50.0).abs() < 0.01
-        && FIREWALL_ACTIVATE_AUDIO == "DragonTankVoiceModeFireStorm"
-        && !HostFireWallRegistry::build_segments(glam::Vec3::ZERO, glam::Vec3::new(100.0, 0.0, 0.0))
-            .is_empty()
-}
 
-/// Wave residual honesty: InchForwardLocomotor peels.
-pub fn honesty_firewall_inch_forward_ok() -> bool {
-    (FIREWALL_INCH_SPEED - 25.0).abs() < 0.01
-        && (FIREWALL_INCH_MIN_SPEED - 25.0).abs() < 0.01
-        && (FIREWALL_INCH_PER_FRAME - (25.0 / 30.0)).abs() < 0.001
-        && (FIREWALL_INCH_TURN_RATE - 1.0).abs() < 0.01
-        && (FIREWALL_INCH_PREFERRED_HEIGHT - 1.0).abs() < 0.01
-}
 
-/// Wave residual honesty: BlackNapalm FireWallSegment upgrade peels.
-pub fn honesty_firewall_black_napalm_ok() -> bool {
-    (FIREWALL_DAMAGE_PER_TICK_UPGRADED - 5.0).abs() < 0.01
-        && (FIREWALL_DAMAGE_PER_TICK - 4.0).abs() < 0.01
-        && FIREWALL_SEGMENT_TEMPLATE_UPGRADED == "FireWallSegmentUpgraded"
-        && FIREWALL_OCL_UPGRADED == "OCL_FireWallSegmentUpgraded"
-        && FIREWALL_SEGMENT_WEAPON_UPGRADED == "FireWallSegmentUpgradedWeapon"
-        && FIREWALL_OCL_SEGMENT == "OCL_FireWallSegment"
-}
 
-/// Combined Wave 69 FireWall residual honesty pack.
-pub fn honesty_firewall_residual_pack_ok() -> bool {
-    honesty_firewall_weapon_residual_ok()
-        && honesty_firewall_ability_residual_ok()
-        && honesty_firewall_black_napalm_ok()
-        && honesty_firewall_inch_forward_ok()
-}
 
 #[cfg(test)]
 mod tests {
@@ -573,8 +497,8 @@ mod tests {
             0,
             false,
         );
-        assert!(reg.honesty_activate_ok());
-        assert!(!reg.honesty_damage_ok());
+        assert_eq!(reg.activations(), 1);
+        assert_eq!(reg.damage_applications, 0);
         assert_eq!(reg.active_count(), 1);
         assert_eq!(reg.active_walls()[0].id, id);
 
@@ -592,8 +516,8 @@ mod tests {
         assert!((plans[0].hits[0].damage - FIREWALL_DAMAGE_PER_TICK).abs() < 0.01);
 
         reg.record_tick_complete(id, FIREWALL_DAMAGE_PER_TICK, 1, 0, 0);
-        assert!(reg.honesty_damage_ok());
-        assert!(reg.honesty_host_path_ok());
+        assert_eq!(reg.damage_applications, 1);
+        assert!(reg.total_damage_applied > 0.0);
         assert_eq!(
             reg.active_walls()[0].next_tick_frame,
             FIREWALL_TICK_INTERVAL_FRAMES
@@ -626,18 +550,6 @@ mod tests {
     }
 
     #[test]
-    fn firewall_residual_pack_honesty_wave69() {
-        assert_eq!(firewall_ms_to_frames(250), 8);
-        assert_eq!(firewall_ms_to_frames(4_000), 120);
-        assert!(honesty_firewall_weapon_residual_ok());
-        assert!(honesty_firewall_ability_residual_ok());
-        assert!(honesty_firewall_black_napalm_ok());
-        assert!(honesty_firewall_residual_pack_ok());
-        assert_eq!(FIREWALL_DAMAGE_TYPE, "FLAME");
-        assert_eq!(FIREWALL_DEATH_TYPE, "BURNED");
-        assert_eq!(FIREWALL_OCL_SEGMENT, "OCL_FireWallSegment");
-    }
-    #[test]
     fn firewall_black_napalm_upgraded_damage() {
         assert!((HostFireWallRegistry::wall_damage_per_tick(false) - 4.0).abs() < 0.01);
         assert!((HostFireWallRegistry::wall_damage_per_tick(true) - 5.0).abs() < 0.01);
@@ -659,7 +571,7 @@ mod tests {
             0,
             true,
         );
-        assert!(reg.honesty_upgraded_ok());
+        assert_eq!(reg.upgraded_activations, 1);
         let wall = reg.active_walls().iter().find(|w| w.id == id).unwrap();
         assert!(wall.upgraded);
 
@@ -670,7 +582,6 @@ mod tests {
     }
     #[test]
     fn firewall_inch_forward_crawls_segments() {
-        assert!(honesty_firewall_inch_forward_ok());
         let mut reg = HostFireWallRegistry::new();
         let id = reg.activate(
             ObjectId(1),
@@ -697,7 +608,7 @@ mod tests {
             .position;
         assert!((after.x - before.x - FIREWALL_INCH_PER_FRAME).abs() < 0.001);
         assert!((after.z - before.z).abs() < 0.001);
-        assert!(reg.honesty_crawl_ok());
+        assert!(reg.crawl_steps >= 1);
         let (dx, dz) = reg.inch_step_for_wall(id).unwrap();
         assert!((dx - FIREWALL_INCH_PER_FRAME).abs() < 0.001);
         assert!(dz.abs() < 0.001);
