@@ -43,8 +43,11 @@ fn roster(world: &mut GameLogic, name: &str, members: &[ObjectId]) {
             .unwrap();
         factory.create_team(name).unwrap()
     };
+    let team_id = team.read().unwrap().get_id();
     for id in members {
-        world.host_object_mut(*id).unwrap().team_instance_name = name.into();
+        let object = world.host_object_mut(*id).unwrap();
+        object.team_instance_name = name.into();
+        object.team_instance_id = Some(team_id);
         team.write().unwrap().add_member(id.0);
     }
     team.write().unwrap().set_active();
@@ -292,6 +295,62 @@ fn team_kill_uses_the_receiving_roster_and_isolates_same_id_peer() {
     assert!(owner.host_object(target).unwrap().status.effectively_dead);
     assert!(peer.host_object(peer_id).unwrap().is_alive());
     assert!(peer.host_object(peer_target).unwrap().is_alive());
+}
+
+#[test]
+fn team_kill_requires_the_exact_team_instance_not_only_the_prototype_name() {
+    let (mut owner, id, _) = world();
+    let (first, second) = {
+        let mut factory = owner.team_factory.lock().unwrap();
+        factory
+            .init_team_owned(
+                "SameNameLifecycle".into(),
+                "NamedOwner".into(),
+                false,
+                None,
+                Some(1),
+            )
+            .unwrap();
+        (
+            factory.create_team("SameNameLifecycle").unwrap(),
+            factory.create_team("SameNameLifecycle").unwrap(),
+        )
+    };
+    let first_id = first.read().unwrap().get_id();
+    let second_id = second.read().unwrap().get_id();
+    assert_ne!(first_id, second_id);
+    // New instances are prepended, so script resolution scans the second one.
+    second.write().unwrap().add_member(id.0);
+    {
+        let object = owner.host_object_mut(id).unwrap();
+        object.team_instance_name = "SameNameLifecycle".into();
+        // The roster scan starts at the newest instance, but the object backpointer
+        // is exact instance identity. Matching prototype names must not alias it.
+        object.team_instance_id = Some(first_id);
+    }
+    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    execute(
+        &mut owner,
+        &engine,
+        ScriptActionType::TeamKill,
+        "SameNameLifecycle",
+    );
+    assert!(
+        owner.host_object(id).unwrap().is_alive(),
+        "C++ obj->getTeam() == this is pointer identity, not team-name equality"
+    );
+
+    owner.host_object_mut(id).unwrap().team_instance_id = Some(second_id);
+    execute(
+        &mut owner,
+        &engine,
+        ScriptActionType::TeamKill,
+        "SameNameLifecycle",
+    );
+    assert!(
+        owner.host_object(id).unwrap().status.effectively_dead,
+        "the exact resident instance remains a positive kill control"
+    );
 }
 
 #[test]
