@@ -1,6 +1,67 @@
 //! CPP ScriptEngine5573 -> Player::updateTeamStates -> Team::updateState.
 use super::*;
 use generals_sim::scripting::team_scripts::{TeamStateObservation, TeamStateStep};
+use generals_sim::team_destruction::{
+    EmptyTeamInstanceFacts, EmptyTeamSweepHost, execute_empty_team_sweep,
+};
+
+/// Owning-world adapter for the sim-owned empty-team scan. Instance updates
+/// above remain host/script work; only the filter/restart/deletion order is
+/// extracted here.
+struct OwnedEmptyTeamSweepHost<'w, 'e> {
+    world: &'w mut GameLogic,
+    execution: crate::game_logic::ScriptExecution<'e>,
+}
+
+impl EmptyTeamSweepHost for OwnedEmptyTeamSweepHost<'_, '_> {
+    fn prototype_instance_order(&mut self, prototype: &str) -> Vec<u32> {
+        let factory = self
+            .world
+            .team_factory
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        factory
+            .find_team_instances(prototype)
+            .into_iter()
+            .map(|team| {
+                team.read()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get_id()
+            })
+            .collect()
+    }
+
+    fn empty_team_facts(&mut self, team_id: u32) -> Option<EmptyTeamInstanceFacts> {
+        let factory = self
+            .world
+            .team_factory
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let team = factory.find_team_by_id(team_id)?;
+        let (empty, active, controller) = {
+            let team = team.read().unwrap_or_else(|error| error.into_inner());
+            (
+                team.get_members().is_empty(),
+                team.is_active(),
+                team.get_controlling_player_id(),
+            )
+        };
+        drop(factory);
+        let controller_default =
+            controller.and_then(|player| self.world.host_default_team_id(player)) == Some(team_id);
+        Some(EmptyTeamInstanceFacts {
+            empty,
+            active,
+            controller_default,
+        })
+    }
+
+    fn delete_empty_team(&mut self, team: u32) -> generals_sim::GameLogicResult<bool> {
+        Ok(self
+            .world
+            .delete_canonical_ai_team_with_interpreter(team, self.execution.interpreter()))
+    }
+}
 
 impl GameLogic {
     /// Execute one Player::update generic Team-script phase with this match's
@@ -195,34 +256,11 @@ impl GameLogic {
                 }
                 // TeamPrototype::updateState removes empty active non-singletons,
                 // restarting after each synchronous deletion notification.
-                loop {
-                    let default = owner.and_then(|player| {
-                        self.get_player(player).map(|owner| {
-                            self.default_host_team_instance_name(Some(player), owner.team)
-                        })
-                    });
-                    let empty = {
-                        let factory = self
-                            .team_factory
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        let default = default
-                            .as_deref()
-                            .and_then(|name| factory.find_team_instances(name).first().cloned())
-                            .map(|team| {
-                                team.read()
-                                    .unwrap_or_else(|error| error.into_inner())
-                                    .get_id()
-                            });
-                        factory.empty_active_team_for_prototype(&name, default)
-                    };
-                    let Some(empty) = empty else {
-                        break;
-                    };
-                    if !self.delete_canonical_ai_team_with_interpreter(empty, engine.interpreter()) {
-                        break;
-                    }
-                }
+                let mut sweep = OwnedEmptyTeamSweepHost {
+                    world: &mut *self,
+                    execution: engine,
+                };
+                execute_empty_team_sweep(&name, prototype.is_singleton(), &mut sweep)?;
             }
         }
         Ok(())

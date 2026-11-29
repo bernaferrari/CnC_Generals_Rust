@@ -414,7 +414,7 @@ impl GameLogic {
 
     /// Object::setOrRestoreTeam calls the old controller after removing its
     /// membership, then the new controller after admitting its membership.
-    pub(super) fn adjust_object_team_energy(&mut self, id: ObjectId, incoming: bool) {
+    pub(crate) fn adjust_object_team_energy(&mut self, id: ObjectId, incoming: bool) {
         let Some((owner, energy)) = self.objects.get(&id).and_then(|object| {
             object.owner_player_id.zip(Self::team_membership_energy(object))
         }) else {

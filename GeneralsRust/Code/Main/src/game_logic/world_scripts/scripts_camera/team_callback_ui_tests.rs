@@ -216,9 +216,11 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
             use generals_sim::scripting::sequential_scripts::SequentialScript;
 
             let (mut owner, _, _) = world(120.);
+            let (mut second, _, _) = world(120.);
             prototype(&mut owner, "EmptyScriptTeam", true);
-            let team = {
-                let mut factory = owner.team_factory.lock().unwrap();
+            prototype(&mut second, "EmptyScriptTeam", true);
+            let empty_team = |world: &mut GameLogic| {
+                let mut factory = world.team_factory.lock().unwrap();
                 let (team, _) = factory
                     .create_inactive_team_with_owned_effects("EmptyScriptTeam")
                     .unwrap();
@@ -226,6 +228,12 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
                 team.set_active();
                 team.get_id()
             };
+            let team = empty_team(&mut owner);
+            let second_team = empty_team(&mut second);
+            assert_eq!(
+                team, second_team,
+                "both receiving worlds must mint the same numeric Team identity"
+            );
             let enqueue = |scripts: &ScriptEngine| {
                 let mut sequence = SequentialScript::new();
                 sequence.team_to_exec_on = Some(team);
@@ -260,6 +268,15 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
                     .sequential()
                     .has_team(team),
                 "deleting the running interpreter's team must preserve the installed interpreter's sequence"
+            );
+            assert!(
+                second
+                    .team_factory
+                    .lock()
+                    .unwrap()
+                    .find_team_by_id(second_team)
+                    .is_some(),
+                "the same numeric Team identity in the second world must survive"
             );
         },
     );
