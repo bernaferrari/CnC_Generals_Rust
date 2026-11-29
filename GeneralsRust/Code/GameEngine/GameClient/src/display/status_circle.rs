@@ -1,6 +1,6 @@
 //! C++ `W3DStatusCircle::Render` camera-fade overlay.
 
-use gamelogic::scripting::TFade;
+use generals_sim::scripting::frame::TFade;
 
 /// Fullscreen camera-fade overlay produced by `W3DStatusCircle::Render`.
 #[derive(Debug, Clone, Copy, PartialEq)]

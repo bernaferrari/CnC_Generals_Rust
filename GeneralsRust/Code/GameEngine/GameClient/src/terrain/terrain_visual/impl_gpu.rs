@@ -3077,11 +3077,11 @@ fn script_tree_breeze() -> crate::terrain::BreezeInfo {
             return tree_breeze_from_script(&engine.get_breeze_info());
         }
     }
-    tree_breeze_from_script(&gamelogic::scripting::engine::BreezeInfo::new())
+    tree_breeze_from_script(&generals_sim::scripting::frame::BreezeInfo::new())
 }
 
 fn tree_breeze_from_script(
-    info: &gamelogic::scripting::engine::BreezeInfo,
+    info: &generals_sim::scripting::frame::BreezeInfo,
 ) -> crate::terrain::BreezeInfo {
     crate::terrain::BreezeInfo {
         breeze_version: i32::from(info.breeze_version),

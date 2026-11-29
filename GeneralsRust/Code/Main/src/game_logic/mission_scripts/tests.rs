@@ -322,7 +322,7 @@ mod tests {
             module_path!(),
             "new_map_fade_starts_on_receiving_interpreter_only",
             || {
-                use gamelogic::scripting::engine::TFade;
+                use generals_sim::scripting::frame::TFade;
                 let mut owner = crate::game_logic::GameLogic::new();
                 let mut peer = crate::game_logic::GameLogic::new();
                 for world in [&mut owner, &mut peer] {
