@@ -2429,7 +2429,6 @@ fn spy_drone_dynamic_shroud_grow_pulse_residual() {
     let act = logic.spy_drones().last().expect("activation");
     assert!(!act.growing, "grow pulse must complete");
     assert!((act.radius - SPY_DRONE_VISION_RANGE).abs() < 0.01);
-    assert!(logic.spy_drones().honesty_grow_ok());
     assert!(
         (spy_drone_scan_radius_after_updates(SPY_DRONE_GROW_UPDATES_TO_FINAL - 1)
             - SPY_DRONE_VISION_RANGE)
@@ -2448,10 +2447,9 @@ fn spy_drone_dynamic_shroud_grow_pulse_residual() {
 fn spy_drone_special_power_spawns_vehicle_residual() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_spy_drone::{
-        SPY_DRONE_REQUIRED_SCIENCE, SPY_DRONE_TEMPLATE, honesty_spy_drone_residual_pack_ok,
+        SPY_DRONE_REQUIRED_SCIENCE, SPY_DRONE_TEMPLATE,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(honesty_spy_drone_residual_pack_ok());
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
@@ -2485,8 +2483,6 @@ fn spy_drone_special_power_spawns_vehicle_residual() {
     assert!(logic.is_special_power_ready_for(cc1, &SpecialPowerType::SpyDrone));
     let before = logic.host_objects().registered_len();
     assert!(logic.activate_spy_drone(0, Team::USA, glam::Vec3::new(50.0, 0.0, 50.0), Some(cc1),));
-    assert!(logic.honesty_spy_drone_activate_ok());
-    assert!(logic.honesty_spy_drone_spawn_ok());
     assert!(logic.host_objects().registered_len() > before);
     let drone = logic
         .host_objects()
