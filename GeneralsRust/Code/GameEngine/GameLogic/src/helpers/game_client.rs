@@ -932,6 +932,59 @@ impl ClientSelectionPort {
         Some(())
     }
 
+    /// C++ `InGameUI::selectNextIdleWorker` (`InGameUI.cpp:5481-5552`) cycles
+    /// through the receiving client's idle-worker list order. The list itself is
+    /// owned by the UI and crosses only as plain IDs; this port resolves the
+    /// current selection, contained-by substitution, position, and replacement
+    /// selection entirely in the world that owns this port. Missing players or
+    /// stale/missing objects fail closed rather than consulting the active world.
+    pub fn select_next_idle_worker(
+        &self,
+        player_id: Int,
+        idle_worker_ids: &[ObjectID],
+    ) -> Option<ClientSelectionCycleTarget> {
+        let first = *idle_worker_ids.first()?;
+        let current = self.selected_ids(player_id)?;
+        let worker_id = if current.len() == 1 {
+            let selected = current[0];
+            idle_worker_ids
+                .iter()
+                .position(|id| *id == selected)
+                .map(|index| idle_worker_ids[(index + 1) % idle_worker_ids.len()])
+                .unwrap_or(first)
+        } else {
+            first
+        };
+
+        let registry = self.stores.object_registry();
+        let (worker_position, contained_by) = registry.with_object(worker_id, |object| {
+            (*object.get_position(), object.get_contained_by())
+        })?;
+        let target = if let Some(container_id) = contained_by {
+            registry
+                .with_object(container_id, |container| ClientSelectionCycleTarget {
+                    object_id: container_id,
+                    position: *container.get_position(),
+                })
+                .unwrap_or(ClientSelectionCycleTarget {
+                    object_id: worker_id,
+                    position: worker_position,
+                })
+        } else {
+            ClientSelectionCycleTarget {
+                object_id: worker_id,
+                position: worker_position,
+            }
+        };
+
+        self.select_objects(
+            player_id,
+            vec![target.object_id],
+            crate::commands::selection::SelectionType::Replace,
+        )?;
+        Some(target)
+    }
+
     /// C++ `MSG_META_SELECT_NEXT/PREV_UNIT` (`CommandXlat.cpp:2346-2570`) cycles
     /// mobile, locally controlled, uncontained objects. The existing Rust
     /// compatibility path enumerates the object registry in ObjectID order
@@ -4321,6 +4374,124 @@ mod radius_cursor_port_tests {
         );
         assert_eq!(port.clear_selection(1), Some(()));
         assert_eq!(port.select_cycled_worker(1, false), None);
+    }
+
+    #[test]
+    fn selection_idle_worker_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C550;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_position = Coord3D::new(11.0, 21.0, 0.0);
+        admit_object(
+            &owner,
+            &selectable_owned_object(OBJECT_ID, 1, owner_position),
+        );
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(111.0, 221.0, 0.0)),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let target =
+            with_world_services(&foreign, || port.select_next_idle_worker(1, &[OBJECT_ID]))
+                .expect("owner-world idle-worker target");
+        assert_eq!(target.object_id, OBJECT_ID);
+        assert_eq!(target.position, owner_position);
+        assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn selection_idle_worker_empty_owner_world_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_C551;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(100.0, 100.0, 0.0)),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        assert!(
+            with_world_services(&foreign, || {
+                port.select_next_idle_worker(1, &[OBJECT_ID])
+            })
+            .is_none()
+        );
+        assert_eq!(port.selected_objects(1), Some(Vec::new()));
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn selection_idle_worker_cycles_in_ui_list_order_and_selects_container() {
+        const FIRST: ObjectID = 0x00A7_C552;
+        const SECOND: ObjectID = 0x00A7_C553;
+        const CONTAINER: ObjectID = 0x00A7_C554;
+        let owner = new_world_services();
+        let kinds = [KindOf::AlwaysVisible, KindOf::Selectable, KindOf::Dozer];
+        let first = cycling_object(FIRST, 1, Coord3D::new(10.0, 0.0, 0.0), &kinds);
+        let second = cycling_object(SECOND, 1, Coord3D::new(20.0, 0.0, 0.0), &kinds);
+        let container = selectable_owned_object(CONTAINER, 1, Coord3D::new(30.0, 0.0, 0.0));
+        admit_object(&owner, &first);
+        admit_object(&owner, &second);
+        admit_object(&owner, &container);
+        second
+            .write()
+            .unwrap()
+            .set_contained_by(Some(CONTAINER))
+            .unwrap();
+        owner.selection().write().unwrap().initialize_player(1);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let idle = [SECOND, FIRST];
+
+        // C++ starts at the first idle-list entry for an empty/unrelated selection.
+        let target = port
+            .select_next_idle_worker(1, &idle)
+            .expect("first idle target");
+        assert_eq!(target.object_id, CONTAINER);
+        assert_eq!(target.position, Coord3D::new(30.0, 0.0, 0.0));
+        assert_eq!(port.selected_objects(1), Some(vec![CONTAINER]));
+
+        // The container selection is not the worker's cycle identity, so the
+        // next click restarts at the idle-list head exactly as the C++ scan does.
+        let target = port
+            .select_next_idle_worker(1, &idle)
+            .expect("container restart target");
+        assert_eq!(target.object_id, CONTAINER);
+
+        // Selecting the worker identity itself advances one entry in UI list order.
+        assert_eq!(
+            port.select_objects(1, vec![SECOND], SelectionType::Replace),
+            Some(true)
+        );
+        let target = port
+            .select_next_idle_worker(1, &idle)
+            .expect("advanced idle target");
+        assert_eq!(target.object_id, FIRST);
+        assert_eq!(target.position, Coord3D::new(10.0, 0.0, 0.0));
+        assert_eq!(port.selected_objects(1), Some(vec![FIRST]));
     }
 
     #[test]

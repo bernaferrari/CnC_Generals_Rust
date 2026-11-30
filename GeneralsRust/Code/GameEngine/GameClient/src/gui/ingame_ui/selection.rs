@@ -643,10 +643,23 @@ impl InGameUI {
     }
 
     pub fn select_next_idle_worker(&self, player_index: u8) -> Option<ObjectID> {
-        self.idle_workers
+        let idle_worker_ids: Vec<ObjectID> = self
+            .idle_workers
             .iter()
-            .find(|w| w.player_index == player_index)
-            .map(|w| w.object_id)
+            .filter(|worker| worker.player_index == player_index)
+            .map(|worker| worker.object_id)
+            .collect();
+        if let Some(port) = self.bound_selection_port() {
+            // Exact-world receiving clients use the C++ selection-relative
+            // cycle, containment substitution, and replacement selection in
+            // the owning logic world.
+            return port
+                .select_next_idle_worker(player_index as i32, &idle_worker_ids)
+                .map(|target| target.object_id);
+        }
+        // Ownerless compatibility harness: preserve the legacy first-idle-worker
+        // behavior documented for this auxiliary InGameUI state.
+        idle_worker_ids.first().copied()
     }
 
     pub fn reset_idle_workers(&mut self) {

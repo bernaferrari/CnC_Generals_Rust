@@ -3,8 +3,10 @@
 //! This module contains callback functions for in-game UI elements
 //! such as chat, replay controls, diplomacy, etc.
 
+use crate::display::view::{Point3, with_tactical_view};
 use crate::game_text::GameText;
 use crate::gui::control_bar::publish_host_select_next_idle_worker;
+use crate::message_stream::{GameMessage, GameMessageType};
 use crate::gui::{
     GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled,
     write_input_focus_response,
@@ -1161,6 +1163,141 @@ pub fn replay_control_input_receiving(
 ) -> WindowMsgHandled {
     effects.with_ingame_ui(|owner| owner.replay.input(window, msg, data1, data2))
 }
+fn legacy_select_next_idle_worker(
+    idle_worker_ids: &[generals_game_domain::primitives::ObjectID],
+    local_player: i32,
+) -> Option<gamelogic::helpers::ClientSelectionCycleTarget> {
+    // Ownerless compatibility harness: preserve the documented process-active
+    // OBJECT_REGISTRY/get_selection_manager fallback. Bound receiving UIs never
+    // enter this path, even when their exact world is empty.
+    let first = *idle_worker_ids.first()?;
+    let selection_manager = gamelogic::commands::selection::get_selection_manager();
+    let current = selection_manager
+        .read()
+        .ok()
+        .and_then(|manager| {
+            manager
+                .get_player_selection_ref(local_player)
+                .map(|selection| selection.get_selected_objects())
+        })
+        .unwrap_or_default();
+    let worker_id = if current.len() == 1 {
+        let selected = current[0];
+        idle_worker_ids
+            .iter()
+            .position(|id| *id == selected)
+            .map(|index| idle_worker_ids[(index + 1) % idle_worker_ids.len()])
+            .unwrap_or(first)
+    } else {
+        first
+    };
+
+    let registry = &gamelogic::object::registry::OBJECT_REGISTRY;
+    let worker = registry.get_object(worker_id)?;
+    let (worker_position, contained_by) = worker
+        .read()
+        .ok()
+        .map(|object| (*object.get_position(), object.get_contained_by()))?;
+    let target = if let Some(container_id) = contained_by {
+        registry
+            .with_object(container_id, |container| {
+                gamelogic::helpers::ClientSelectionCycleTarget {
+                    object_id: container_id,
+                    position: *container.get_position(),
+                }
+            })
+            .unwrap_or(gamelogic::helpers::ClientSelectionCycleTarget {
+                object_id: worker_id,
+                position: worker_position,
+            })
+    } else {
+        gamelogic::helpers::ClientSelectionCycleTarget {
+            object_id: worker_id,
+            position: worker_position,
+        }
+    };
+
+    if let Ok(mut manager) = selection_manager.write() {
+        if let Some(selection) = manager.get_player_selection(local_player) {
+            selection.select_objects(
+                vec![target.object_id],
+                generals_game_domain::primitives::SelectionType::Replace,
+            );
+        }
+    }
+    Some(target)
+}
+
+/// Shared retail `InGameUI::selectNextIdleWorker` action for both idle-worker
+/// controls. Exact bound worlds resolve and mutate through ClientSelectionPort;
+/// ownerless harnesses use the documented process-active fallback above.
+pub(crate) fn select_next_idle_worker_receiving(
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+) -> bool {
+    let idle_worker_ids = effects.with_ingame_ui(|owner| owner.idle_worker.idle_workers.clone());
+    if idle_worker_ids.is_empty() {
+        return false;
+    }
+
+    let bound_world = effects.ui().logic_world();
+    let target = if let Some(world) = bound_world {
+        let handle = gamelogic::helpers::ClientVisualHandle::new(world);
+        let Some(player_id) = handle.player_status_port().local_player_index() else {
+            return false;
+        };
+        if player_id < 0 {
+            return false;
+        }
+        handle
+            .selection_port()
+            .select_next_idle_worker(player_id, &idle_worker_ids)
+    } else {
+        let Some(local) = ThePlayerList()
+            .read()
+            .ok()
+            .map(|list| list.get_local_player_index())
+        else {
+            return false;
+        };
+        legacy_select_next_idle_worker(&idle_worker_ids, local)
+    };
+    let Some(target) = target else {
+        return false;
+    };
+
+    // C++ both issues the selected-group message and centers the tactical view
+    // on the final object (the worker's container when contained).
+    effects
+        .emitted_messages
+        .push(GameMessage::new(GameMessageType::CreateSelectedGroup(
+            true,
+            vec![target.object_id],
+        )));
+    with_tactical_view(|view| {
+        view.look_at(&Point3::new(
+            target.position.x,
+            target.position.y,
+            target.position.z,
+        ));
+    });
+    true
+}
+
+fn idle_worker_local_player_index(
+    ui: &crate::core::subsystems::InGameUISubsystem,
+) -> Option<PlayerIndex> {
+    if let Some(world) = ui.logic_world() {
+        return gamelogic::helpers::ClientVisualHandle::new(world)
+            .player_status_port()
+            .local_player_index();
+    }
+    // Ownerless compatibility harness: preserve the legacy active-roster input.
+    ThePlayerList()
+        .read()
+        .ok()
+        .map(|list| list.get_local_player_index())
+}
+
 pub fn idle_worker_system_receiving(
     _window: &mut GameWindow,
     msg: WindowMessage,
@@ -1186,27 +1323,7 @@ pub fn idle_worker_system_receiving(
                         return WindowMsgHandled::Ignored;
                     }
                 } else {
-                    let object =
-                        effects.with_ingame_ui(|owner| owner.idle_worker.next_idle_worker());
-                    if let Some(object) = object {
-                        // No callback-owner loan crosses this old Core selection boundary.
-                        let local = ThePlayerList()
-                            .read()
-                            .ok()
-                            .map(|list| list.get_local_player_index());
-                        if let Some(local) = local {
-                            if let Ok(mut manager) =
-                                gamelogic::commands::selection::get_selection_manager().write()
-                            {
-                                if let Some(selection) = manager.get_player_selection(local) {
-                                    let _ = selection.select_objects(
-                                        vec![object],
-                                        generals_game_domain::primitives::SelectionType::Replace,
-                                    );
-                                }
-                            }
-                        }
-                    }
+                    select_next_idle_worker_receiving(effects);
                 }
             }
             WindowMsgHandled::Handled
@@ -1216,10 +1333,7 @@ pub fn idle_worker_system_receiving(
                 let world = effects.ui().logic_world();
                 let events =
                     gamelogic::helpers::TheInGameUI::take_idle_worker_events(world.as_deref());
-                let local = ThePlayerList()
-                    .read()
-                    .ok()
-                    .map(|list| list.get_local_player_index())
+                let local = idle_worker_local_player_index(effects.ui())
                     .unwrap_or(generals_game_domain::primitives::PLAYER_INDEX_INVALID);
                 let count = effects.with_ingame_ui(|owner| {
                     owner
