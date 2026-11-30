@@ -132,9 +132,6 @@ impl HostAnimationSteeringRegistry {
         }
         self.transitions = self.transitions.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.transitions > 0
-    }
 }
 
 #[cfg(test)]

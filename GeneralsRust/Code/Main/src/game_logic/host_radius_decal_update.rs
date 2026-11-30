@@ -646,9 +646,6 @@ impl HostRadiusDecalUpdateRegistry {
     pub fn record_update(&mut self) {
         self.updates = self.updates.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.creates > 0
-    }
 }
 
 pub fn honesty_radius_decal_update_residual_ok() -> bool {

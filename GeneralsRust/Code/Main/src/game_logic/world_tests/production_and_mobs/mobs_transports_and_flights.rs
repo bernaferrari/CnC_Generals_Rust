@@ -815,7 +815,6 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
             .unwrap_or(false)
     );
     assert!(logic.radius_decal_update_reg.attack_kills >= 1);
-    assert!(logic.honesty_radius_decal_update_ok());
 }
 
 #[test]
@@ -2103,7 +2102,7 @@ End
             .and_then(|a| a.active_condition.clone())),
         Some("RIGHT_TO_CENTER".to_string())
     );
-    assert!(logic.honesty_animation_steering_ok());
+    assert_eq!(logic.animation_steering_reg.transitions, 2);
 }
 
 #[test]

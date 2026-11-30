@@ -994,12 +994,6 @@ impl CombatSystem {
         self.historic_bonus.drain_pending_firestorms()
     }
 
-    pub(in crate::game_logic) fn historic_bonus_honesty(
-        &self,
-    ) -> crate::game_logic::host_historic_bonus::HostHistoricBonusHonesty {
-        self.historic_bonus.honesty_snapshot()
-    }
-
     /// Clear all projectiles
     pub fn clear(&mut self) {
         self.projectiles.clear();

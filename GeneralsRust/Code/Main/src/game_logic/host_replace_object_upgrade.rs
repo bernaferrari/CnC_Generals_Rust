@@ -131,12 +131,6 @@ impl HostReplaceGrantCommandUpgradeLog {
         self.command_set_count = self.command_set_count.saturating_add(1);
         self.last_command_set = cs.to_string();
     }
-    pub fn honesty_ok(&self) -> bool {
-        self.replace_count
-            .saturating_add(self.grant_science_count)
-            .saturating_add(self.command_set_count)
-            > 0
-    }
 }
 
 #[cfg(test)]

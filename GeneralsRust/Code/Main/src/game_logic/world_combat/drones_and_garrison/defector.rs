@@ -1,12 +1,6 @@
 use super::super::super::*;
 
 impl GameLogic {
-    /// Residual honesty: Baikonur launch door and/or detonation recorded.
-
-    pub fn honesty_defector_ok(&self) -> bool {
-        self.defector_special.honesty_ok()
-    }
-
     /// C++ DefectorSpecialPower::doSpecialPowerAtObject residual.
     /// ActionManager.cpp:1696-1710 rejects STRUCTURE and non-ENEMIES;
     /// Object.cpp:6111-6220 `defect` after those guards.

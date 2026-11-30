@@ -268,15 +268,6 @@ impl HostUpgradeModuleResidualLog {
         self.locomotor_set_applications = self.locomotor_set_applications.saturating_add(1);
         self.last_upgrade = upgrade.to_string();
     }
-    pub fn honesty_ok(&self) -> bool {
-        self.cost_modifier_applications
-            .saturating_add(self.unpause_applications)
-            .saturating_add(self.weapon_bonus_applications)
-            .saturating_add(self.weapon_set_applications)
-            .saturating_add(self.armor_set_applications)
-            .saturating_add(self.locomotor_set_applications)
-            > 0
-    }
 }
 
 /// Apply a modified build cost with C++ `ThingTemplate::calcCostToBuild`

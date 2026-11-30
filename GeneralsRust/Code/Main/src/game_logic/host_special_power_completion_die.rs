@@ -106,9 +106,6 @@ impl HostSpecialPowerCompletionLog {
     pub fn record_rods_complete(&mut self) {
         self.rods_extend_completes = self.rods_extend_completes.saturating_add(1);
     }
-    pub fn honesty_ok(&self) -> bool {
-        self.notifications > 0 || self.rods_extend_completes > 0
-    }
 }
 
 #[cfg(test)]
