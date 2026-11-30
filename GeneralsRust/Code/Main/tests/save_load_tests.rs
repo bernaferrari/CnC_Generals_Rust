@@ -391,7 +391,7 @@ fn test_player_snapshot_serialization() {
             unlocked_units: vec!["Tank".to_string()],
             unlocked_buildings: vec!["Barracks".to_string()],
             unlocked_upgrades: vec!["Armor1".to_string()],
-            research_progress: std::collections::HashMap::new(),
+            research_progress: std::collections::BTreeMap::new(),
         },
         upgrades: vec!["Upgrade1".to_string()],
         build_queue: Vec::new(),
