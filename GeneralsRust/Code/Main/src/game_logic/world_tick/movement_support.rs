@@ -1973,15 +1973,13 @@ impl GameLogic {
                             // C++ Locomotor.cpp:941-946 — far-from-goal IS_BRAKING
                             // clear is unconditional (NO_SLOW_DOWN only skips the
                             // appearance approach-brake, not this un-latch).
-                            let braking = obj.braking;
-                            if braking > 0.0 {
-                                let max_speed = obj.effective_max_speed();
-                                let dist_to_stop = (max_speed / braking) * max_speed / 2.0;
-                                let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-                                if on_path_dist > cell && on_path_dist > dist_to_stop {
-                                    obj.is_braking = false;
-                                    obj.braking_factor = 1.0;
-                                }
+                            if generals_sim::object::locomotor_motion::evaluate_far_braking_clear(
+                                on_path_dist,
+                                obj.effective_max_speed(),
+                                obj.braking,
+                            ) {
+                                obj.is_braking = false;
+                                obj.braking_factor = 1.0;
                             }
                             on_path_dist = obj.raise_on_path_dist_to_goal(dist, on_path_dist);
                             // C++ Locomotor.cpp:1047-1049 is after the :989 2× latch.
@@ -2268,25 +2266,13 @@ impl GameLogic {
                             }
                             // C++ moveTowardsPositionTreads/Legs/Climb angleCoeff
                             // (Locomotor.cpp:1170-1180, 1638-1646, 1760-1767).
-                            if matches!(
-                                obj.loco_appearance,
-                                LocomotorAppearance::Treads
-                                    | LocomotorAppearance::LegsTwo
-                                    | LocomotorAppearance::Climber
-                            ) {
-                                let mut angle_coeff = delta.abs() / std::f32::consts::FRAC_PI_4;
-                                if angle_coeff > 1.0 {
-                                    angle_coeff = 1.0;
-                                }
-                                speed = (1.0 - angle_coeff) * speed;
-                                // Treads-only near-goal tight pivot (Locomotor.cpp:1190-1192).
-                                if matches!(obj.loco_appearance, LocomotorAppearance::Treads) {
-                                    let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-                                    if dist < 2.0 * cell && angle_coeff > 0.05 {
-                                        speed = obj.forward_speed_2d() * 0.6;
-                                    }
-                                }
-                            }
+                            speed = generals_sim::object::locomotor_motion::evaluate_turn_scaled_speed(
+                                obj.loco_appearance.sim_motion(),
+                                speed,
+                                delta,
+                                dist,
+                                obj.forward_speed_2d(),
+                            );
                             let wheeled = matches!(
                                 obj.loco_appearance,
                                 LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
@@ -2307,52 +2293,44 @@ impl GameLogic {
                                 } else {
                                     obj.selection_radius.max(1.0)
                                 };
-                                let on_path = on_path_dist;
-                                if actual_stopped {
-                                    obj.moving_backwards = false;
-                                    if obj.can_move_backward
-                                        && delta.abs() > std::f32::consts::FRAC_PI_2
-                                    {
-                                        obj.moving_backwards = true;
-                                        obj.doing_three_point_turn = on_path > 5.0 * major;
-                                    }
-                                }
-                                if obj.moving_backwards {
-                                    if delta.abs() < std::f32::consts::FRAC_PI_2 {
-                                        obj.moving_backwards = false;
-                                    } else {
-                                        move_backwards = true;
-                                        // C++ Locomotor.cpp:1306-1310. Far goals keep
-                                        // facing the dest; nearby reverse mirrors it.
-                                        obj.doing_three_point_turn = on_path > 5.0 * major;
-                                        if !obj.doing_three_point_turn {
-                                            // Speed cap uses center heading + pi
-                                            // (Locomotor.cpp:1277, :1309). The reflected
-                                            // point is only the later pivot rotate.
-                                            reverse_aim = Some(Vec3::new(
-                                                current_pos.x - (flat_target.x - current_pos.x),
-                                                current_pos.y,
-                                                current_pos.z - (flat_target.z - current_pos.z),
-                                            ));
-                                            desired_angle += std::f32::consts::PI;
-                                            delta = desired_angle - current_angle;
-                                            while delta > std::f32::consts::PI {
-                                                delta -= std::f32::consts::TAU;
-                                            }
-                                            while delta < -std::f32::consts::PI {
-                                                delta += std::f32::consts::TAU;
-                                            }
-                                        }
-                                    }
+                                let reverse = generals_sim::object::locomotor_motion::evaluate_wheeled_reverse(
+                                    generals_sim::object::locomotor_motion::WheeledReverseFacts {
+                                        current_angle,
+                                        desired_angle,
+                                        angle_delta: delta,
+                                        on_path_dist,
+                                        major_radius: major,
+                                        can_move_backward: obj.can_move_backward,
+                                        actual_stopped,
+                                        moving_backwards: obj.moving_backwards,
+                                        doing_three_point_turn: obj.doing_three_point_turn,
+                                    },
+                                );
+                                obj.moving_backwards = reverse.moving_backwards;
+                                obj.doing_three_point_turn = reverse.doing_three_point_turn;
+                                move_backwards = reverse.move_backwards;
+                                desired_angle = reverse.desired_angle;
+                                delta = reverse.angle_delta;
+                                if reverse.use_reverse_aim {
+                                    // Speed cap uses center heading + pi
+                                    // (Locomotor.cpp:1277, :1309). The reflected
+                                    // point is only the later pivot rotate.
+                                    reverse_aim = Some(Vec3::new(
+                                        current_pos.x - (flat_target.x - current_pos.x),
+                                        current_pos.y,
+                                        current_pos.z - (flat_target.z - current_pos.z),
+                                    ));
                                 }
                                 // C++ Locomotor.cpp:1316-1323 SMALL_TURN cap on
                                 // desiredSpeed BEFORE approach-brake (:1393-1430).
                                 // Once IS_BRAKING latches, goalSpeed is actual-braking
                                 // and must not recap to turnSpeed (hq-7soel).
                                 let turn_speed = obj.wheeled_turn_speed_floor();
-                                if delta.abs() > std::f32::consts::PI / 20.0 && speed > turn_speed {
-                                    speed = turn_speed;
-                                }
+                                speed = generals_sim::object::locomotor_motion::evaluate_wheeled_turn_speed_cap(
+                                    speed,
+                                    turn_speed,
+                                    delta,
+                                );
                                 // C++ Locomotor.cpp:1340-1389 — 15° half-second
                                 // validMovementTerrain probe. Rotate-only + zero
                                 // motive when the projected arc is impassable.
@@ -2370,7 +2348,7 @@ impl GameLogic {
                                     generals_sim::pathfinding::SURFACE_GROUND
                                 };
                                 let grid = &self.pathfinding_system.grid;
-                                if gamelogic::locomotor::Locomotor::wheels_look_ahead_blocked(
+                                if generals_sim::object::locomotor_motion::wheels_look_ahead_blocked(
                                     loco_pos,
                                     current_angle,
                                     delta,
@@ -2487,19 +2465,14 @@ impl GameLogic {
                             if allow_2d_motive {
                                 // Leftover Other/Hover (move_ground.rs:511-531):
                                 // threshold = per-frame goalSpeed * parse_duration_real.
-                                let slide_other_or_hover = matches!(
-                                    obj.loco_appearance,
-                                    LocomotorAppearance::Other | LocomotorAppearance::Hover
+                                let sliding = generals_sim::object::locomotor_motion::evaluate_ultra_accurate_slide(
+                                    obj.loco_appearance.sim_motion(),
+                                    obj.ultra_accurate,
+                                    obj.ultra_accurate_slide_factor,
+                                    slide_goal_speed,
+                                    current_pos,
+                                    flat_target,
                                 );
-                                let frames =
-                                    game_engine::common::game_common::LOGICFRAMES_PER_SECOND as f32;
-                                let slide_thresh =
-                                    (slide_goal_speed / frames) * obj.ultra_accurate_slide_factor;
-                                let sliding = slide_other_or_hover
-                                    && obj.ultra_accurate
-                                    && obj.ultra_accurate_slide_factor > 0.0
-                                    && (flat_target.x - current_pos.x).abs() <= slide_thresh
-                                    && (flat_target.z - current_pos.z).abs() <= slide_thresh;
                                 // C++ Other caches its force direction before rotation
                                 // (Locomotor.cpp:2346), except the close slide override.
                                 // The close slide retains its existing scalar sampling.
@@ -2572,44 +2545,19 @@ impl GameLogic {
                                 let forward = legs_forward_speed
                                     .or(other_forward_speed)
                                     .unwrap_or_else(|| obj.movement.velocity.dot(heading));
-                                let speed_delta = signed_speed - forward;
-                                if speed_delta != 0.0 {
-                                    let brake_accel = if matches!(
-                                        obj.loco_appearance,
-                                        LocomotorAppearance::Treads
-                                            | LocomotorAppearance::WheelsFour
-                                            | LocomotorAppearance::Motorcycle
-                                    ) {
-                                        obj.braking_factor * obj.braking
-                                    } else {
-                                        obj.braking
-                                    };
-                                    // Wheels (Locomotor.cpp:1462-1472) and climb
-                                    // (:1786-1796): speedDelta < 0 speeds up
-                                    // backward with -maxAcceleration. Braking
-                                    // only slows a reverse that is already too
-                                    // fast. Climb uses plain braking, not
-                                    // brakingFactor. Treads do not flip.
-                                    let reverse_rate = move_backwards
-                                        && (wheeled
-                                            || matches!(
-                                                obj.loco_appearance,
-                                                LocomotorAppearance::Climber
-                                            ));
-                                    let speeding_up = if reverse_rate {
-                                        speed_delta < 0.0
-                                    } else {
-                                        speed_delta > 0.0
-                                    };
-                                    let rate = if speeding_up { accel } else { brake_accel };
-                                    let step = rate * dt;
-                                    let applied = if step.abs() > speed_delta.abs() {
-                                        speed_delta
-                                    } else if speed_delta > 0.0 {
-                                        step
-                                    } else {
-                                        -step
-                                    };
+                                let applied = generals_sim::object::locomotor_motion::evaluate_locomotor_force_step(
+                                    generals_sim::object::locomotor_motion::LocomotorForceFacts {
+                                        appearance: obj.loco_appearance.sim_motion(),
+                                        signed_goal_speed: signed_speed,
+                                        forward_speed: forward,
+                                        acceleration: accel,
+                                        braking: obj.braking,
+                                        braking_factor: obj.braking_factor,
+                                        move_backwards,
+                                        dt,
+                                    },
+                                );
+                                if applied != 0.0 {
                                     obj.movement.velocity += force_direction * applied;
                                 }
                                 obj.invalidate_velocity_magnitude();

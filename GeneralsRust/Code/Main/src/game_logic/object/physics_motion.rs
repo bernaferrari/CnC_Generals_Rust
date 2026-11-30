@@ -873,7 +873,11 @@ impl Object {
     /// C++ `getIsDownhillOnly` legs/other refuse (Locomotor.cpp:1596-1598).
     /// Host Y is C++ Z.
     pub fn downhill_only_blocks_goal(&self, current_y: f32, goal_y: f32) -> bool {
-        self.downhill_only && current_y < goal_y - 0.05
+        generals_sim::object::locomotor_motion::evaluate_downhill_only_blocks(
+            self.downhill_only,
+            current_y,
+            goal_y,
+        )
     }
 
     /// C++ `moveTowardsPositionClimb` FLAG_CLIMBING + backward-on-descent.
@@ -885,36 +889,24 @@ impl Object {
         goal: glam::Vec3,
         ground_ahead_y: f32,
     ) -> bool {
-        let dz = current.y - goal.y;
-        let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-        if dz * dz > cell * cell {
-            self.is_climbing = true;
-        }
-        if dz.abs() < 1.0 {
-            self.is_climbing = false;
-        }
-        let mut move_backwards = false;
-        if self.is_climbing && ground_ahead_y < current.y - 0.1 {
-            move_backwards = true;
-        }
-        self.moving_backwards = move_backwards;
-        move_backwards
+        let decision = generals_sim::object::locomotor_motion::evaluate_climber_continuation(
+            current,
+            goal,
+            ground_ahead_y,
+            self.is_climbing,
+        );
+        self.is_climbing = decision.is_climbing;
+        self.moving_backwards = decision.moving_backwards;
+        decision.moving_backwards
     }
 
     /// C++ climb slope divisor: `desiredSpeed /= groundSlope*4` when slope>1.
     pub fn climber_slope_speed_scale(&self, current_y: f32, ground_ahead_y: f32) -> f32 {
-        if !self.is_climbing {
-            return 1.0;
-        }
-        let mut ground_slope = (ground_ahead_y - current_y).abs();
-        if ground_slope < 1.0 {
-            ground_slope = 1.0;
-        }
-        if ground_slope > 1.0 {
-            1.0 / (ground_slope * 4.0)
-        } else {
-            1.0
-        }
+        generals_sim::object::locomotor_motion::evaluate_climber_slope_speed_scale(
+            self.is_climbing,
+            current_y,
+            ground_ahead_y,
+        )
     }
 
     /// C++ appearance-specific approach brake (not dest=0 `dist/dt` snap).
@@ -937,137 +929,25 @@ impl Object {
         desired_speed: f32,
         logic_frame: u32,
     ) -> f32 {
-        const MAX_BRAKING_FACTOR: f32 = 5.0;
-        const DONUT_DISTANCE: f32 = 4.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-        const FRAMES: f32 = game_engine::common::game_common::LOGICFRAMES_PER_SECOND as f32;
-        const DONUT_TIME_FRAMES: f32 = 2.5 * FRAMES;
-        let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-
-        if matches!(self.loco_appearance, LocomotorAppearance::Wings) {
-            // C++ Locomotor.cpp:1046-1050 clears IS_BRAKING for LOCO_WINGS,
-            // then moveTowardsPositionWings delegates to Other which still
-            // floors to minSpeed (Locomotor.cpp:2368-2374).
-            self.is_braking = false;
-        }
-        let actual_frame_speed = actual_speed / FRAMES;
-        let braking = self.braking / FRAMES / FRAMES;
-        // Far-from-goal IS_BRAKING clear (Locomotor.cpp:941-946) lives in
-        // locoUpdate *before* the 2× path-raise. Do not repeat it here on the
-        // already-raised on_path or the latch is killed the same frame.
-        let mut goal_speed = desired_speed;
-
-        match self.loco_appearance {
-            LocomotorAppearance::Treads => {
-                let slow_down_time = actual_frame_speed / braking;
-                let slow_down_dist = (actual_frame_speed / 1.5) * slow_down_time;
-                if on_path_dist < slow_down_dist
-                    && !self.is_braking
-                    && !self.no_slow_down_as_approaching_dest
-                {
-                    self.is_braking = true;
-                    self.braking_factor = 1.1;
-                }
-                // Original 2.0 is a double literal, including at overflow edges.
-                if on_path_dist > cell && f64::from(on_path_dist) > 2.0 * f64::from(slow_down_dist)
-                {
-                    self.is_braking = false;
-                }
-                if self.is_braking {
-                    self.braking_factor = slow_down_dist / on_path_dist;
-                    self.braking_factor *= self.braking_factor;
-                    if self.braking_factor > MAX_BRAKING_FACTOR {
-                        self.braking_factor = MAX_BRAKING_FACTOR;
-                    }
-                    if slow_down_dist > on_path_dist {
-                        let mut frame_goal = actual_frame_speed - braking;
-                        if frame_goal < 0.0 {
-                            frame_goal = 0.0;
-                        }
-                        goal_speed = frame_goal * FRAMES;
-                    } else if slow_down_dist > on_path_dist * 0.75 {
-                        let mut frame_goal = actual_frame_speed - braking / 2.0;
-                        if frame_goal < 0.0 {
-                            frame_goal = 0.0;
-                        }
-                        goal_speed = frame_goal * FRAMES;
-                    } else {
-                        goal_speed = actual_speed;
-                    }
-                }
-            }
-            LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle => {
-                let slow_down_time = actual_frame_speed / braking + 1.0;
-                let slow_down_dist =
-                    (actual_frame_speed / 1.5) * slow_down_time + actual_frame_speed;
-                let mut effective = slow_down_dist;
-                if effective < cell {
-                    effective = cell;
-                }
-                if on_path_dist < effective
-                    && !self.is_braking
-                    && !self.no_slow_down_as_approaching_dest
-                {
-                    self.is_braking = true;
-                    self.braking_factor = 1.1;
-                }
-                if on_path_dist > cell && f64::from(on_path_dist) > 2.0 * f64::from(slow_down_dist)
-                {
-                    self.is_braking = false;
-                }
-                if self.donut_timer == u32::MAX {
-                    // Retained host lifecycle adaptation: C++ initializes at
-                    // construction/startMove, not at the first approach call.
-                    self.donut_timer = (logic_frame as f32 + DONUT_TIME_FRAMES) as u32;
-                }
-                if on_path_dist > DONUT_DISTANCE {
-                    // C++ adds in float before conversion to UnsignedInt.
-                    // Rust saturates outside that conversion's defined C++
-                    // range; that fallback is not a portable parity claim.
-                    self.donut_timer = (logic_frame as f32 + DONUT_TIME_FRAMES) as u32;
-                } else if self.donut_timer < logic_frame {
-                    self.is_braking = true;
-                }
-                if self.is_braking {
-                    self.braking_factor = slow_down_dist / on_path_dist;
-                    self.braking_factor *= self.braking_factor;
-                    if self.braking_factor > MAX_BRAKING_FACTOR {
-                        self.braking_factor = MAX_BRAKING_FACTOR;
-                    }
-                    // C++ Locomotor.cpp:1420 overwrites braking_factor back to 1.0.
-                    self.braking_factor = 1.0;
-                    if slow_down_dist > on_path_dist {
-                        let mut frame_goal = actual_frame_speed - braking;
-                        if frame_goal < 0.0 {
-                            frame_goal = 0.0;
-                        }
-                        goal_speed = frame_goal * FRAMES;
-                    } else if slow_down_dist > on_path_dist * 0.75 {
-                        let mut frame_goal = actual_frame_speed - braking / 2.0;
-                        if frame_goal < 0.0 {
-                            frame_goal = 0.0;
-                        }
-                        goal_speed = frame_goal * FRAMES;
-                    } else {
-                        goal_speed = actual_speed;
-                    }
-                }
-            }
-            _ => {
-                // Legs / climber / hover / other / wings: desired = minSpeed.
-                // C++ never sets IS_BRAKING here (Locomotor.cpp:1648-1653, 2368-2374).
-                if !self.no_slow_down_as_approaching_dest {
-                    let slow = crate::game_logic::calc_slow_down_dist(
-                        actual_frame_speed,
-                        self.min_speed / FRAMES,
-                        braking,
-                    );
-                    if on_path_dist < slow {
-                        goal_speed = self.min_speed;
-                    }
-                }
-            }
-        }
-        goal_speed
+        let decision = generals_sim::object::locomotor_motion::evaluate_approach_brake(
+            generals_sim::object::locomotor_motion::ApproachBrakeFacts {
+                appearance: self.loco_appearance.sim_motion(),
+                on_path_dist,
+                actual_speed,
+                desired_speed,
+                logic_frame,
+                is_braking: self.is_braking,
+                braking_factor: self.braking_factor,
+                donut_timer: self.donut_timer,
+                no_slow_down_as_approaching_dest: self.no_slow_down_as_approaching_dest,
+                min_speed: self.min_speed,
+                braking: self.braking,
+            },
+        );
+        self.is_braking = decision.is_braking;
+        self.braking_factor = decision.braking_factor;
+        self.donut_timer = decision.donut_timer;
+        decision.goal_speed
     }
 
     /// C++ `locoUpdate_moveTowardsPosition` (Locomotor.cpp:980-992): one raise.
