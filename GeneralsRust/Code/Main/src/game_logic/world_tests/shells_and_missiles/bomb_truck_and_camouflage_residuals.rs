@@ -18,7 +18,7 @@ fn slave_drone_residual_rejects_non_master_attach() {
             .is_none(),
         "fail-closed: infantry cannot attach scout residual"
     );
-    assert!(!game_logic.honesty_scout_drone_attach_ok());
+    assert_eq!(game_logic.scout_drone_residual_attaches, 0);
 }
 
 /// Residual: DisguiseAsVehicle on bomb truck → DISGUISED + stealthed,

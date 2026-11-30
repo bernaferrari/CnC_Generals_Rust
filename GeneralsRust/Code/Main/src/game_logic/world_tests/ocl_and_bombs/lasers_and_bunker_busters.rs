@@ -732,15 +732,11 @@ fn point_defense_laser_residual_intercepts_missile() {
             .unwrap_or(false),
         "missile must start alive"
     );
-    assert!(!game_logic.honesty_point_defense_intercept_ok());
+    assert_eq!(game_logic.point_defense_residual_intercepts(), 0);
 
     game_logic.frame = 1;
     step_test_point_defense(&mut game_logic);
 
-    assert!(
-        game_logic.honesty_point_defense_intercept_ok(),
-        "PDL residual honesty must record intercept"
-    );
     assert!(
         game_logic.point_defense_residual_intercepts() > 0,
         "intercept counter must advance"
@@ -1004,8 +1000,9 @@ fn point_defense_laser_residual_skips_non_carrier() {
 
     game_logic.frame = 1;
     game_logic.update_point_defense_intercept().unwrap();
-    assert!(
-        !game_logic.honesty_point_defense_intercept_ok(),
+    assert_eq!(
+        game_logic.point_defense_residual_intercepts(),
+        0,
         "fail-closed: ordinary tank must not PDL-intercept"
     );
 }

@@ -241,7 +241,7 @@ fn technical_cannon_shell_scatters_vs_infantry() {
     let shell = logic
         .spawn_technical_cannon_shell_projectile(tech, from, aim, Some(inf))
         .expect("shell");
-    assert!(logic.honesty_technical_cannon_scatter_ok());
+    assert!(logic.technical_cannon_scatter_applied > 0 || logic.technical_cannon_scatter_misses > 0);
     let s_aim = logic
         .objects
         .get(&shell)
@@ -675,8 +675,7 @@ fn technical_cannon_scatter_misses_infantry_residual() {
     logic.apply_technical_residual_at(impact, Some(tech), Some(inf)).unwrap();
     assert!(
         logic.technical_cannon_scatter_applied > 0
-            || logic.technical_cannon_scatter_misses > 0
-            || logic.honesty_technical_cannon_scatter_ok(),
+            || logic.technical_cannon_scatter_misses > 0,
         "technical cannon scatter residual must peel vs infantry"
     );
     assert!((TECH_CANNON_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
@@ -1652,8 +1651,7 @@ fn rocket_buggy_scatter_misses_infantry_residual() {
     let _ = logic.apply_rocket_buggy_residual_at(impact, Some(bg), Some(inf));
     assert!(
         logic.rocket_buggy_scatter_applied > 0
-            || logic.rocket_buggy_residual_scatter_misses > 0
-            || logic.honesty_rocket_buggy_scatter_ok(),
+            || logic.rocket_buggy_residual_scatter_misses > 0,
         "rocket buggy scatter residual must peel vs infantry"
     );
     assert!((BUGGY_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01);

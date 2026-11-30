@@ -261,15 +261,11 @@ fn king_raptor_residual_laser_intercepts_missile() {
             "King Raptor must be a PDL carrier residual"
         );
     }
-    assert!(!game_logic.honesty_point_defense_intercept_ok());
+    assert_eq!(game_logic.point_defense_residual_intercepts(), 0);
 
     game_logic.frame = 1;
     step_test_point_defense(&mut game_logic);
 
-    assert!(
-        game_logic.honesty_point_defense_intercept_ok(),
-        "King Raptor PDL residual honesty must record intercept"
-    );
     assert!(
         game_logic.point_defense_residual_intercepts() > 0,
         "intercept counter must advance"
@@ -349,8 +345,9 @@ fn king_raptor_residual_skips_regular_raptor() {
 
     game_logic.frame = 1;
     game_logic.update_point_defense_intercept().unwrap();
-    assert!(
-        !game_logic.honesty_point_defense_intercept_ok(),
+    assert_eq!(
+        game_logic.point_defense_residual_intercepts(),
+        0,
         "fail-closed: regular Raptor must not PDL-intercept"
     );
 }
@@ -413,14 +410,10 @@ fn comanche_rocket_pods_primary_does_not_area_attack() {
     game_logic.set_current_frame(30);
     game_logic.update_combat(&[comanche_id, infantry_id], LOGIC_FRAME_TIMESTEP);
 
-    assert!(
-        !game_logic.honesty_comanche_rocket_pod_ok(),
-        "primary slot must not apply rocket pods area residual"
-    );
     assert_eq!(
         game_logic.comanche_rocket_pod_residual_area_attacks(),
         0,
-        "primary fire must not increment rocket pod area counter"
+        "primary slot must not apply rocket pods area residual"
     );
 }
 
@@ -1071,8 +1064,9 @@ fn combat_chinook_pdl_carrier_requires_authored_point_defense_module() {
     let mut without = combat_chinook_pdl_world(false);
     without.frame = 1;
     step_test_point_defense(&mut without);
-    assert!(
-        !without.honesty_point_defense_intercept_ok(),
+    assert_eq!(
+        without.point_defense_residual_intercepts(),
+        0,
         "AirF_AmericaVehicleChinook name without PointDefenseLaserUpdate must not intercept"
     );
 
@@ -1080,7 +1074,7 @@ fn combat_chinook_pdl_carrier_requires_authored_point_defense_module() {
     with.frame = 1;
     step_test_point_defense(&mut with);
     assert!(
-        with.honesty_point_defense_intercept_ok(),
+        with.point_defense_residual_intercepts() > 0,
         "authored PointDefenseLaserUpdate Combat Chinook must intercept"
     );
 }
