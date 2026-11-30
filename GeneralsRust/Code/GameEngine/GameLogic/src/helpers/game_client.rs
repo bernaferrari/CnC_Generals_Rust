@@ -3159,6 +3159,18 @@ mod radius_cursor_port_tests {
             player_id == 1 && object_id == self.id
         }
 
+        fn player_relationship_to_object(
+            &self,
+            player_id: Int,
+            object_id: ObjectID,
+        ) -> crate::common::Relationship {
+            if player_id == 1 && object_id == self.id {
+                crate::common::Relationship::Allies
+            } else {
+                crate::common::Relationship::Neutral
+            }
+        }
+
         fn set_object_selected(&self, _: ObjectID, _: bool) {}
     }
 

@@ -51,6 +51,17 @@ impl ObjectLookup for UnitLookup {
     fn can_player_control(&self, player: i32, id: ObjectID) -> bool {
         player == 0 && id == self.id
     }
+    fn player_relationship_to_object(
+        &self,
+        player: i32,
+        id: ObjectID,
+    ) -> crate::common::Relationship {
+        if player == 0 && id == self.id {
+            crate::common::Relationship::Allies
+        } else {
+            crate::common::Relationship::Neutral
+        }
+    }
     fn set_object_selected(&self, _: ObjectID, _: bool) {} // Selection itself is the canonical UI state.
 }
 
