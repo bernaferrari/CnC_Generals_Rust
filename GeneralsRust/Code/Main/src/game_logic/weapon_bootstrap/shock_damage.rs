@@ -25,14 +25,10 @@ pub fn compute_shock_wave_force(
     // host's Y-up vectors into C++ Z-up coordinates for the sim-owned decision.
     let to_cpp = |v: glam::Vec3| glam::Vec3::new(v.x, v.z, v.y);
     let cpp_to_host = |v: glam::Vec3| glam::Vec3::new(v.x, v.z, v.y);
-    let mut input = to_cpp(victim_pos) - to_cpp(source);
-    if amount > 0.0
-        && input.x.abs() < generals_sim::combat::damage_admission::WWMATH_EPSILON
-        && input.y.abs() < generals_sim::combat::damage_admission::WWMATH_EPSILON
-        && input.z.abs() < generals_sim::combat::damage_admission::WWMATH_EPSILON
-    {
-        input.z = 1.0;
-    }
+    let input = generals_sim::combat::damage_admission::build_shock_wave_vector(
+        to_cpp(victim_pos) - to_cpp(source),
+        amount,
+    );
     generals_sim::combat::damage_admission::evaluate_shockwave_force(
         input, amount, radius, taper_off,
     )
