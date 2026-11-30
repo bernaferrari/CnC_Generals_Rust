@@ -1574,7 +1574,6 @@ mod tests {
         assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
-
     #[test]
     fn schema86_detached_pdls_lifts_and_drains_exactly() {
         let mut source = crate::game_logic::GameLogic::new();
@@ -1595,14 +1594,13 @@ mod tests {
                 glam::Vec3::ZERO,
             )
             .unwrap();
-        source.host_object_mut(id).unwrap().point_defense_states = vec![
-            crate::game_logic::host_point_defense::PointDefenseState {
+        source.host_object_mut(id).unwrap().point_defense_states =
+            vec![crate::game_logic::host_point_defense::PointDefenseState {
                 target: Some(crate::game_logic::ObjectId(99)),
                 in_range: true,
                 next_scan: 4,
                 next_shot: 17,
-            },
-        ];
+            }];
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
@@ -1622,8 +1620,12 @@ mod tests {
     #[test]
     fn schema87_detached_mcrt_lifts_and_drains_exactly() {
         let mut source = crate::game_logic::GameLogic::new();
-        source.host_money_crates.register_supply_drop_crate(crate::game_logic::ObjectId(42));
-        source.host_money_crates.register_salvage_crate(crate::game_logic::ObjectId(43), 50);
+        source
+            .host_money_crates
+            .register_supply_drop_crate(crate::game_logic::ObjectId(42));
+        source
+            .host_money_crates
+            .register_salvage_crate(crate::game_logic::ObjectId(43), 50);
         source.host_money_crates.pickups = 2;
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
@@ -1644,20 +1646,22 @@ mod tests {
     #[test]
     fn schema88_detached_dscr_lifts_and_drains_exactly() {
         let mut source = crate::game_logic::GameLogic::new();
-        source.radar_scans.record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
-            id: 1,
-            player_id: 1,
-            player_mask: 2,
-            location: glam::Vec3::new(10.0, 0.0, 20.0),
-            radius: 150.0,
-            activate_frame: 50,
-            expires_frame: 350,
-            caster_id: Some(crate::game_logic::ObjectId(4)),
-            fow_reveal_ok: true,
-            dynamic_shroud_applied: true,
-            stealth_detector_applied: true,
-            last_applied_radius: 150.0,
-        });
+        source
+            .radar_scans
+            .record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
+                id: 1,
+                player_id: 1,
+                player_mask: 2,
+                location: glam::Vec3::new(10.0, 0.0, 20.0),
+                radius: 150.0,
+                activate_frame: 50,
+                expires_frame: 350,
+                caster_id: Some(crate::game_logic::ObjectId(4)),
+                fow_reveal_ok: true,
+                dynamic_shroud_applied: true,
+                stealth_detector_applied: true,
+                last_applied_radius: 150.0,
+            });
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
@@ -1673,7 +1677,6 @@ mod tests {
         );
         assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
-
 
     #[test]
     fn schema86_detached_pdls_v2_uses_snapshot_frame_for_absolute_migration() {
@@ -1720,7 +1723,6 @@ mod tests {
         assert!(snapshot.lifecycle_tail.is_empty());
     }
 
-
     fn assert_duplicate_typed_and_legacy_rejected(
         seed: impl FnOnce(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
     ) {
@@ -1741,7 +1743,10 @@ mod tests {
     fn schema86_duplicate_typed_and_legacy_pdls_is_rejected() {
         assert_duplicate_typed_and_legacy_rejected(|records| {
             records.point_defense = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::point_defense_rows(3, Vec::new()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::point_defense_rows(
+                    3,
+                    Vec::new(),
+                ),
             );
         });
     }
@@ -1750,7 +1755,10 @@ mod tests {
     fn schema87_duplicate_typed_and_legacy_mcrt_is_rejected() {
         assert_duplicate_typed_and_legacy_rejected(|records| {
             records.money_crates = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::money_crates(2, Default::default()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::money_crates(
+                    2,
+                    Default::default(),
+                ),
             );
         });
     }
@@ -1759,11 +1767,13 @@ mod tests {
     fn schema88_duplicate_typed_and_legacy_dscr_is_rejected() {
         assert_duplicate_typed_and_legacy_rejected(|records| {
             records.dynamic_shroud = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::dynamic_shroud(1, Default::default()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::dynamic_shroud(
+                    1,
+                    Default::default(),
+                ),
             );
         });
     }
-
 
     fn detached_records_after_migration(
         seed: impl FnOnce(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
@@ -1782,7 +1792,8 @@ mod tests {
         snapshot.lifecycle_records
     }
 
-    fn schema89_bppl_sample() -> crate::save_load::snapshot::battle_plan_persist::BattlePlanRecordSnapshot {
+    fn schema89_bppl_sample()
+    -> crate::save_load::snapshot::battle_plan_persist::BattlePlanRecordSnapshot {
         crate::save_load::snapshot::battle_plan_persist::BattlePlanRecordSnapshot {
             registry: crate::save_load::snapshot::battle_plan_persist::BattlePlanRegistrySnapshot {
                 next_id: 1,
@@ -1805,11 +1816,16 @@ mod tests {
         let sample = schema89_bppl_sample();
         let records = detached_records_after_migration(|records| {
             records.battle_plans = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(1, sample.clone()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(
+                    1,
+                    sample.clone(),
+                ),
             );
         });
         let typed = records.battle_plans.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::BattlePlans(payload) = &typed.payload else {
+        let crate::save_load::snapshot::LifecycleRecordPayload::BattlePlans(payload) =
+            &typed.payload
+        else {
             panic!("BPPL must lift to typed state");
         };
         assert_eq!(payload, &sample);
@@ -1819,26 +1835,38 @@ mod tests {
     fn schema89_duplicate_typed_and_legacy_bppl_is_rejected() {
         assert_duplicate_typed_and_legacy_rejected(|records| {
             records.battle_plans = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(1, schema89_bppl_sample()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(
+                    1,
+                    schema89_bppl_sample(),
+                ),
             );
         });
     }
 
-    fn schema90_dckq_sample() -> crate::save_load::snapshot::dock_queue_persist::DockQueueRecordSnapshot {
+    fn schema90_dckq_sample()
+    -> crate::save_load::snapshot::dock_queue_persist::DockQueueRecordSnapshot {
         crate::save_load::snapshot::dock_queue_persist::DockQueueRecordSnapshot {
-            queues: vec![crate::save_load::snapshot::dock_queue_persist::DockQueueSnapshot {
-                dock_id: crate::game_logic::ObjectId(9),
-                number_approach_positions: 2,
-                number_approach_position_bones: 1,
-                waiting_bones_bits: vec![[1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]],
-                owners: vec![Some(crate::game_logic::ObjectId(7)), None],
-                reached: vec![true, false],
-                wait_started: vec![(crate::game_logic::ObjectId(7), 44)],
-            }],
-            active: vec![crate::save_load::snapshot::dock_queue_persist::DockActiveSnapshot {
-                dock_id: crate::game_logic::ObjectId(9),
-                active_docker: Some(crate::game_logic::ObjectId(7)),
-            }],
+            queues: vec![
+                crate::save_load::snapshot::dock_queue_persist::DockQueueSnapshot {
+                    dock_id: crate::game_logic::ObjectId(9),
+                    number_approach_positions: 2,
+                    number_approach_position_bones: 1,
+                    waiting_bones_bits: vec![[
+                        1.0f32.to_bits(),
+                        2.0f32.to_bits(),
+                        3.0f32.to_bits(),
+                    ]],
+                    owners: vec![Some(crate::game_logic::ObjectId(7)), None],
+                    reached: vec![true, false],
+                    wait_started: vec![(crate::game_logic::ObjectId(7), 44)],
+                },
+            ],
+            active: vec![
+                crate::save_load::snapshot::dock_queue_persist::DockActiveSnapshot {
+                    dock_id: crate::game_logic::ObjectId(9),
+                    active_docker: Some(crate::game_logic::ObjectId(7)),
+                },
+            ],
         }
     }
 
@@ -1851,7 +1879,9 @@ mod tests {
             );
         });
         let typed = records.dock_queues.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::DockQueues(payload) = &typed.payload else {
+        let crate::save_load::snapshot::LifecycleRecordPayload::DockQueues(payload) =
+            &typed.payload
+        else {
             panic!("DCKQ must lift to typed state");
         };
         assert_eq!(payload, &sample);
@@ -1861,12 +1891,17 @@ mod tests {
     fn schema90_duplicate_typed_and_legacy_dckq_is_rejected() {
         assert_duplicate_typed_and_legacy_rejected(|records| {
             records.dock_queues = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(1, schema90_dckq_sample()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(
+                    1,
+                    schema90_dckq_sample(),
+                ),
             );
         });
     }
 
-    fn schema91_gfpt_sample() -> Vec<crate::save_load::snapshot::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot> {
+    fn schema91_gfpt_sample()
+    -> Vec<crate::save_load::snapshot::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot>
+    {
         vec![crate::save_load::snapshot::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot {
             object_id: crate::game_logic::ObjectId(9),
             garrison_points_initialized: true,
@@ -1885,11 +1920,16 @@ mod tests {
         let sample = schema91_gfpt_sample();
         let records = detached_records_after_migration(|records| {
             records.garrison_firepoint = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(1, sample.clone()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(
+                    1,
+                    sample.clone(),
+                ),
             );
         });
         let typed = records.garrison_firepoint.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::GarrisonFirepoints(payload) = &typed.payload else {
+        let crate::save_load::snapshot::LifecycleRecordPayload::GarrisonFirepoints(payload) =
+            &typed.payload
+        else {
             panic!("GFPT must lift to typed rows");
         };
         assert_eq!(payload, &sample);
@@ -1899,9 +1939,153 @@ mod tests {
     fn schema91_duplicate_typed_and_legacy_gfpt_is_rejected() {
         assert_duplicate_typed_and_legacy_rejected(|records| {
             records.garrison_firepoint = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(1, schema91_gfpt_sample()),
+                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(
+                    1,
+                    schema91_gfpt_sample(),
+                ),
             );
         });
     }
 
+    fn schema95_jtai_sample() -> crate::save_load::snapshot::jet_ai_persist::JetAiRecordSnapshot {
+        crate::save_load::snapshot::jet_ai_persist::JetAiRecordSnapshot {
+            objects: vec![
+                crate::save_load::snapshot::jet_ai_persist::JetAiObjectSnapshot {
+                    object_id: 7,
+                    jet_ai: crate::save_load::snapshot::jet_ai_persist::JetAiStateSnapshot {
+                        return_to_base_frame: 77,
+                        takeoff_max_lift_bits: (-0.0f32).to_bits(),
+                        engines_stopped: true,
+                        ..Default::default()
+                    },
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn schema95_detached_jtai_lifts_and_drains_exactly() {
+        let sample = schema95_jtai_sample();
+        let records = detached_records_after_migration(|records| {
+            records.jet_ai = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::jet_ais(4, sample.clone()),
+            );
+        });
+        let typed = records.jet_ai.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::JetAis(payload) = &typed.payload
+        else {
+            panic!("JTAI must lift to typed rows")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 4);
+    }
+
+    #[test]
+    fn schema95_duplicate_typed_and_legacy_jtai_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.jet_ai = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::jet_ais(
+                    4,
+                    schema95_jtai_sample(),
+                ),
+            );
+        });
+    }
+
+    fn schema96_chnk_sample()
+    -> crate::save_load::snapshot::chinook_ai_persist::ChinookAiRecordSnapshot {
+        crate::save_load::snapshot::chinook_ai_persist::ChinookAiRecordSnapshot {
+            objects: vec![
+                crate::save_load::snapshot::chinook_ai_persist::ChinookAiObjectSnapshot {
+                    object_id: 9,
+                    combat: true,
+                    ai: crate::save_load::snapshot::chinook_ai_persist::ChinookAiStateSnapshot {
+                        preferred_height_bits: (-0.0f32).to_bits(),
+                        combat_drop_target: Some(12),
+                        ..Default::default()
+                    },
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn schema96_detached_chnk_lifts_and_drains_exactly() {
+        let sample = schema96_chnk_sample();
+        let records = detached_records_after_migration(|records| {
+            records.chinook_ai = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::chinook_ais(3, sample.clone()),
+            );
+        });
+        let typed = records.chinook_ai.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::ChinookAis(payload) =
+            &typed.payload
+        else {
+            panic!("CHNK must lift to typed rows")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 3);
+    }
+
+    #[test]
+    fn schema96_duplicate_typed_and_legacy_chnk_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.chinook_ai = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::chinook_ais(
+                    3,
+                    schema96_chnk_sample(),
+                ),
+            );
+        });
+    }
+
+    fn schema97_hkin_sample()
+    -> crate::save_load::snapshot::hacker_income_persist::HackerIncomeRecordSnapshot {
+        crate::save_load::snapshot::hacker_income_persist::HackerIncomeRecordSnapshot {
+            registry:
+                crate::save_load::snapshot::hacker_income_persist::HackerIncomeRegistrySnapshot {
+                    deposits: 2,
+                    active_hackers: vec![crate::game_logic::ObjectId(7)],
+                    next_deposit_frame: vec![(crate::game_logic::ObjectId(7), 90)],
+                    pack_phase: vec![(
+                        crate::game_logic::ObjectId(7),
+                        crate::game_logic::host_hacker_income::HackerInternetPhase::Hacking,
+                    )],
+                    ..Default::default()
+                },
+        }
+    }
+
+    #[test]
+    fn schema97_detached_hkin_lifts_and_drains_exactly() {
+        let sample = schema97_hkin_sample();
+        let records = detached_records_after_migration(|records| {
+            records.hacker_income = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::hacker_income(
+                    2,
+                    sample.clone(),
+                ),
+            );
+        });
+        let typed = records.hacker_income.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::HackerIncome(payload) =
+            &typed.payload
+        else {
+            panic!("HKIN must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 2);
+    }
+
+    #[test]
+    fn schema97_duplicate_typed_and_legacy_hkin_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.hacker_income = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::hacker_income(
+                    2,
+                    schema97_hkin_sample(),
+                ),
+            );
+        });
+    }
 }
