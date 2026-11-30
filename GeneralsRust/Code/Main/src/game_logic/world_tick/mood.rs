@@ -1196,6 +1196,67 @@ impl GameLogic {
         }
     }
 
+    fn physical_slot_anti_mask(&self, source: &Object, slot: u8, weapon: &crate::game_logic::Weapon) -> u32 {
+        use generals_sim::weapon::WeaponAntiMask;
+        [
+            WeaponAntiMask::AIRBORNE_VEHICLE,
+            WeaponAntiMask::GROUND,
+            WeaponAntiMask::PROJECTILE,
+            WeaponAntiMask::SMALL_MISSILE,
+            WeaponAntiMask::MINE,
+            WeaponAntiMask::AIRBORNE_INFANTRY,
+            WeaponAntiMask::BALLISTIC_MISSILE,
+            WeaponAntiMask::PARACHUTE,
+        ]
+        .into_iter()
+        .filter(|mask| {
+            source.weapon_allows_target_anti_mask_for_services(
+                &self.world_services,
+                weapon,
+                Some(slot),
+                *mask,
+            )
+        })
+        .fold(0, |acc, mask| acc | mask)
+    }
+
+    fn physical_slot_damage_estimate(
+        &self,
+        source: &Object,
+        victim: &Object,
+        slot: u8,
+    ) -> Option<(generals_sim::damage::DamageType, f32)> {
+        use crate::game_logic::weapon_bootstrap::{damage_estimate_from_rule, host_estimate_named_weapon};
+
+        let estimate = if let Some(rule) = source.borrow_selected_native_weapon_rule(slot) {
+            Some((rule.damage_type, damage_estimate_from_rule(rule, rule.primary_damage)))
+        } else {
+            let name = source.weapon_name_for_slot(slot).unwrap_or("");
+            self.with_own_services(|| host_estimate_named_weapon(name))
+        }?;
+        let (damage_type, est) = estimate;
+        let contain_count = if victim.thing().template.contain_module.kind
+            == crate::game_logic::ContainModuleKind::None
+        {
+            0
+        } else {
+            self.objects
+                .registered_values()
+                .filter(|o| o.contained_by == Some(victim.id))
+                .count() as u32
+        };
+        let dt = crate::game_logic::armor::map_store_damage_type(damage_type);
+        let victim_est = crate::game_logic::weapon_bootstrap::host_estimate_victim_from_object(
+            victim,
+            contain_count,
+            crate::game_logic::armor::adjust_damage(victim, dt, 1.0),
+        );
+        Some((
+            damage_type,
+            generals_sim::weapon::estimate_weapon_template_damage(&est, Some(&victim_est)),
+        ))
+    }
+
     /// C++ WeaponSet::getAbleToUseWeaponAgainstTarget residual.
     pub fn get_able_to_use_weapon_against_target(
         &self,
@@ -1204,245 +1265,329 @@ impl GameLogic {
         pos: Option<glam::Vec3>,
         attack_type: AbleToAttackType,
     ) -> CanAttackResult {
-        use crate::game_logic::weapon_bootstrap::{damage_estimate_from_rule, host_estimate_named_weapon};
+        use game_engine::common::game_common::CommandSourceType;
+        use generals_sim::weapon::{
+            WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery,
+            WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts,
+            WeaponVictimEligibilityFacts,
+        };
+
+        fn eligibility_pos(pos: glam::Vec3) -> WeaponEligibilityPosition {
+            // Main uses XZ as its ground plane with Y-up; sim facts are x/y
+            // ground plus height so the same C++ 2D arithmetic applies.
+            WeaponEligibilityPosition::new(pos.x, pos.z, pos.y)
+        }
+
+        fn sim_attack_type(attack_type: AbleToAttackType) -> game_engine::common::game_common::AbleToAttackType {
+            match attack_type {
+                AbleToAttackType::NewTarget => game_engine::common::game_common::AbleToAttackType::NewTarget,
+                AbleToAttackType::NewTargetForced => game_engine::common::game_common::AbleToAttackType::NewTargetForced,
+                AbleToAttackType::ContinuedTarget => game_engine::common::game_common::AbleToAttackType::ContinuedTarget,
+                AbleToAttackType::ContinuedTargetForced => game_engine::common::game_common::AbleToAttackType::ContinuedTargetForced,
+                AbleToAttackType::TunnelNetworkGuard => game_engine::common::game_common::AbleToAttackType::TunnelNetworkGuard,
+            }
+        }
+
+        fn host_attack_type(attack_type: game_engine::common::game_common::AbleToAttackType) -> AbleToAttackType {
+            match attack_type {
+                game_engine::common::game_common::AbleToAttackType::NewTarget => AbleToAttackType::NewTarget,
+                game_engine::common::game_common::AbleToAttackType::NewTargetForced => AbleToAttackType::NewTargetForced,
+                game_engine::common::game_common::AbleToAttackType::ContinuedTarget => AbleToAttackType::ContinuedTarget,
+                game_engine::common::game_common::AbleToAttackType::ContinuedTargetForced => AbleToAttackType::ContinuedTargetForced,
+                game_engine::common::game_common::AbleToAttackType::TunnelNetworkGuard => AbleToAttackType::TunnelNetworkGuard,
+            }
+        }
+
+        fn victim_facts(victim: &Object) -> WeaponVictimEligibilityFacts {
+            WeaponVictimEligibilityFacts {
+                anti_mask: generals_sim::weapon::VictimAntiMaskFacts {
+                    small_missile: victim.is_kind_of(KindOf::SmallMissile),
+                    ballistic_missile: victim.is_kind_of(KindOf::BallisticMissile),
+                    projectile: victim.is_kind_of(KindOf::Projectile),
+                    mine: victim.is_kind_of(KindOf::Mine),
+                    demo_trap: victim.is_kind_of(KindOf::DemoTrap),
+                    airborne_target: victim.status.airborne_target,
+                    vehicle: victim.is_kind_of(KindOf::Vehicle),
+                    infantry: victim.is_kind_of(KindOf::Infantry),
+                    parachute: victim.is_kind_of(KindOf::Parachute),
+                },
+                position: eligibility_pos(victim.get_position()),
+                bounding_circle_radius: (*victim.geometry_info()).bounding_circle_radius(),
+                bridge: victim.is_kind_of(KindOf::Bridge),
+                structure: victim.is_kind_of(KindOf::Structure),
+            }
+        }
+
+        struct PhysicalHost<'a> {
+            logic: &'a GameLogic,
+            source_id: ObjectId,
+            victim_id: Option<ObjectId>,
+            pos: glam::Vec3,
+        }
+
+        impl WeaponEligibilityHost for PhysicalHost<'_> {
+            type MemberId = ObjectId;
+
+            fn enclosing_garrison_goal(&mut self) -> Option<Option<WeaponEligibilityPosition>> {
+                let source = self.logic.objects.get(&self.source_id)?;
+                let container = self.logic.objects.get(&source.contained_by?)?;
+                if !container.is_garrison_contain() || !container.is_enclosing_garrison_container() {
+                    return None;
+                }
+                Some(
+                    Object::enclosing_garrison_fire_goal(container, self.source_id, self.pos)
+                        .map(eligibility_pos),
+                )
+            }
+
+            fn bridge_attack_points(
+                &mut self,
+            ) -> Option<(WeaponEligibilityPosition, WeaponEligibilityPosition)> {
+                let victim = self.logic.objects.get(&self.victim_id?)?;
+                let pos = victim.get_position();
+                let half = victim.selection_radius.max(20.0);
+                Some((
+                    eligibility_pos(glam::Vec3::new(pos.x - half, pos.y, pos.z)),
+                    eligibility_pos(glam::Vec3::new(pos.x + half, pos.y, pos.z)),
+                ))
+            }
+
+            fn contact_collision(&mut self) -> bool {
+                let Some(source) = self.logic.objects.get(&self.source_id) else {
+                    return false;
+                };
+                let Some(victim) = self.victim_id.and_then(|id| self.logic.objects.get(&id)) else {
+                    return false;
+                };
+                source.contact_weapon_touches_structure(victim)
+            }
+
+            fn slot_within_target_pitch(&mut self, slot: generals_sim::weapon::WeaponSlotType) -> bool {
+                let Some(source) = self.logic.objects.get(&self.source_id) else {
+                    return false;
+                };
+                let Some(victim) = self.victim_id.and_then(|id| self.logic.objects.get(&id)) else {
+                    return false;
+                };
+                let slot = slot as u8;
+                if source.borrow_selected_native_weapon_rule(slot).is_none() {
+                    self.logic.with_own_services(|| {
+                        source.is_any_within_target_pitch_for_slots(victim, &[slot])
+                    })
+                } else {
+                    source.is_any_within_target_pitch_for_slots(victim, &[slot])
+                }
+            }
+
+            fn estimate_slot_damage(&mut self, slot: generals_sim::weapon::WeaponSlotType) -> f32 {
+                let Some(source) = self.logic.objects.get(&self.source_id) else {
+                    return 0.0;
+                };
+                let Some(victim) = self.victim_id.and_then(|id| self.logic.objects.get(&id)) else {
+                    return 0.0;
+                };
+                self.logic
+                    .physical_slot_damage_estimate(source, victim, slot as u8)
+                    .map(|(_, estimate)| estimate)
+                    .unwrap_or(0.0)
+            }
+
+            fn passenger_fire_members(&mut self) -> Option<Vec<ObjectId>> {
+                let owner_id = self.logic.redirected_containment_owner(self.source_id);
+                let owner = self.logic.objects.get(&owner_id)?;
+                if ((owner.is_overlord_style_container() || owner.is_helix_transport)
+                    && owner.contained_by.is_some())
+                    || owner.contained_by.and_then(|id| self.logic.objects.get(&id))
+                        .is_some_and(|outer| outer.is_overlord_style_container() && outer.contained_by.is_some())
+                {
+                    return None;
+                }
+                let ordinary = owner.passengers_allowed_to_fire
+                    || (owner.is_garrison_contain() && !owner.is_subdued());
+                let helix_rider = owner.is_helix_transport.then_some(owner.overlord_portable_occupant).flatten();
+                if !ordinary && helix_rider.is_none() {
+                    return None;
+                }
+                Some(
+                    owner
+                        .contained_units()
+                        .into_iter()
+                        .filter(|mid| ordinary || helix_rider == Some(*mid))
+                        .collect(),
+                )
+            }
+
+            fn passenger_member_can_attack(&mut self, member: ObjectId) -> bool {
+                let owner_id = self.logic.redirected_containment_owner(self.source_id);
+                self.logic.objects.get(&member).is_some_and(|m| {
+                    m.can_attack()
+                        || (m.contained_by == Some(owner_id) && m.is_alive()
+                            && !m.status.under_construction && !m.status.sold
+                            && !m.status.weapons_jammed && !m.has_disabled_type_except_held()
+                            && [0, 1, 2].into_iter().any(|slot| m.weapon_slot(slot).is_some()))
+                })
+            }
+
+            fn passenger_member_weapon_eligibility(
+                &mut self,
+                member: ObjectId,
+                attack_type: game_engine::common::game_common::AbleToAttackType,
+                _: CommandSourceType,
+            ) -> CanAttackResult {
+                self.logic.get_able_to_use_weapon_against_target(
+                    member,
+                    self.victim_id,
+                    Some(self.pos),
+                    host_attack_type(attack_type),
+                )
+            }
+
+            fn spawn_members(&mut self) -> Option<Vec<ObjectId>> {
+                let source = self.logic.objects.get(&self.source_id)?;
+                if !source.is_spawns_are_the_weapons() {
+                    return None;
+                }
+                Some(
+                    source
+                        .spawn_behavior_children()
+                        .into_iter()
+                        .filter(|(sid, birth)| {
+                            let still_same_child = self
+                                .logic
+                                .objects
+                                .get(&self.source_id)
+                                .zip(self.logic.objects.get(sid))
+                                .is_some_and(|(source, child)| {
+                                    source.spawn_behavior_child_birth_matches(*sid, birth, child)
+                                });
+                            still_same_child
+                                && self.logic.objects.get(sid).is_some_and(Object::can_attack)
+                        })
+                        .map(|(sid, _)| sid)
+                        .collect(),
+                )
+            }
+
+            fn spawn_member_weapon_eligibility(
+                &mut self,
+                member: ObjectId,
+                attack_type: game_engine::common::game_common::AbleToAttackType,
+                _: CommandSourceType,
+            ) -> CanAttackResult {
+                self.logic.get_able_to_use_weapon_against_target(
+                    member,
+                    self.victim_id,
+                    Some(self.pos),
+                    host_attack_type(attack_type),
+                )
+            }
+        }
 
         let Some(source) = self.objects.get(&unit_id) else {
             return CanAttackResult::NotPossible;
         };
-        // WeaponSet.cpp:681-712 considers all authored object-target slots
-        // for legality when unlocked. The subsequent choice filters sources.
-        // Compatibility objects retain their existing manual-slot fallback.
-        let candidate_slots: &[u8] = if source.is_weapon_locked() {
-            match source.weapon_lock_slot {
-                0 => &[0],
-                1 => &[1],
-                2 => &[2],
-                _ => &[],
-            }
-        } else if victim_id.is_some() && source.selected_authored_weapon_row().is_some() {
-            &[0, 1, 2]
-        } else if source.selected_weapon_slot() == Some(2) {
-            &[2]
-        } else {
-            &[0, 1]
-        };
-        let has_a_weapon = candidate_slots
-            .iter()
-            .copied()
-            .any(|slot| source.weapon_slot(slot).is_some());
-
-        let contained_by = source.contained_by;
-        let immobile_or_spawn =
-            source.is_kind_of(KindOf::Immobile) || source.is_spawns_are_the_weapons();
-
-        let (target_pos, has_legal_anti, has_legal_estimate, pitch_ok) = if let Some(vid) =
-            victim_id
-        {
-            let Some(v) = self.objects.get(&vid) else {
-                return CanAttackResult::NotPossible;
-            };
-            let target_anti_mask = v.weapon_target_anti_mask();
-            let kind_ok = |slot: u8, weapon: &crate::game_logic::Weapon| {
-                source.weapon_allows_target_anti_mask_for_services(
-                    &self.world_services,
-                    weapon,
-                    Some(slot),
-                    target_anti_mask,
-                )
-            };
-            let owner_relationship_known = self.has_object_ownership_provenance(source, v);
-            let allied = if owner_relationship_known {
-                self.object_relationship(source, v) == game_engine::common::game_common::Relationship::Allies
-            } else {
-                v.team == source.team
-            };
-            if v.is_effectively_stealthed() && !allied && !source.status.ignoring_stealth {
-                return CanAttackResult::NotPossible;
-            }
-            let contain_count = if v.thing().template.contain_module.kind
-                == crate::game_logic::ContainModuleKind::None
-            {
-                0
-            } else {
-                self.objects
-                    .registered_values()
-                    .filter(|o| o.contained_by == Some(v.id))
-                    .count() as u32
-            };
-            let current_is_primary = if source.is_weapon_locked() {
-                source.weapon_lock_slot == 0
-            } else {
-                source.active_weapon_slot == 0
-            };
-            // C++ WeaponSet.cpp:706 — skip DAMAGE_KILLPILOT on heroes while
-            // current is PRIMARY and no specific slot (rifle-mode Jarmen).
-            let skip_hero_kill_pilot = (source.is_kind_of(KindOf::Hero)
-                // Keyed on the authored rifle, not the template name (hq-2qedt.265).
-                || source.weapon_name_for_slot(0)
-                    == Some(crate::game_logic::host_jarmen_kell::JARMEN_KELL_RIFLE))
-                && current_is_primary
-                && !source.is_weapon_locked();
-            let has_legal_anti = candidate_slots.iter().copied().any(|slot| {
-                source
-                    .weapon_slot(slot)
-                    .is_some_and(|weapon| kind_ok(slot, weapon))
-            });
-            let has_legal_estimate = candidate_slots.iter().copied().any(|slot| {
-                source.weapon_slot(slot).is_some_and(|weapon| {
-                    if !kind_ok(slot, weapon) {
-                        return false;
-                    }
-                    let estimate = if let Some(rule) = source.borrow_selected_native_weapon_rule(slot) {
-                        Some((
-                            rule.damage_type,
-                            damage_estimate_from_rule(rule, rule.primary_damage),
-                        ))
-                    } else {
-                        let name = source.weapon_name_for_slot(slot).unwrap_or("");
-                        // Only hand-built slots can still bootstrap the legacy store.
-                        self.with_own_services(|| host_estimate_named_weapon(name))
-                    };
-                    let Some((damage_type, est)) = estimate else {
-                        return false;
-                    };
-                    if skip_hero_kill_pilot && damage_type == generals_sim::damage::DamageType::KillPilot {
-                        return false;
-                    }
-                    let dt = crate::game_logic::armor::map_store_damage_type(damage_type);
-                    let victim_est =
-                        crate::game_logic::weapon_bootstrap::host_estimate_victim_from_object(
-                            v,
-                            contain_count,
-                            crate::game_logic::armor::adjust_damage(
-                                v, dt, 1.0,
-                            ),
-                        );
-                    generals_sim::weapon::estimate_weapon_template_damage(
-                        &est,
-                        Some(&victim_est),
-                    ) > 0.0
-                })
-            });
-            // WeaponSet.cpp:406–419 checks the whole authored set for pitch.
-            // The damage estimate still honors the selected lock.
-            let pitch_slots: &[u8] = if source.selected_authored_weapon_row().is_some() {
-                &[0, 1, 2]
-            } else {
-                candidate_slots
-            };
-            let needs_legacy_pitch = pitch_slots.iter().copied().any(|slot| {
-                source.weapon_slot(slot).is_some()
-                    && source.borrow_selected_native_weapon_rule(slot).is_none()
-            });
-            let pitch_ok = if needs_legacy_pitch {
-                self.with_own_services(|| source.is_any_within_target_pitch_for_slots(v, pitch_slots))
-            } else {
-                source.is_any_within_target_pitch_for_slots(v, pitch_slots)
-            };
-            (
-                v.get_position(),
-                has_legal_anti,
-                has_legal_estimate,
-                pitch_ok,
-            )
-        } else if let Some(p) = pos {
-            let has_legal_anti = candidate_slots.iter().copied().any(|slot| {
-                source.weapon_slot(slot).is_some_and(|weapon| {
-                    source.weapon_allows_target_anti_mask_for_services(
-                        &self.world_services,
-                        weapon,
-                        Some(slot),
-                        generals_sim::weapon::WeaponAntiMask::GROUND,
-                    )
-                })
-            });
-            (p, has_legal_anti, has_legal_anti, true)
-        } else {
+        let victim = victim_id.and_then(|id| self.objects.get(&id));
+        if victim_id.is_some() && victim.is_none() {
+            return CanAttackResult::NotPossible;
+        }
+        let target_pos = victim.map(|v| v.get_position()).or(pos);
+        let Some(target_pos) = target_pos else {
             return CanAttackResult::NotPossible;
         };
 
-        // C++ WeaponSet.cpp:630-647 — enclosing garrison uses FIREPOINT goal pose.
-        let fire_goal = contained_by.and_then(|cid| {
-            self.objects
-                .get(&cid)
-                .and_then(|c| Object::enclosing_garrison_fire_goal(c, unit_id, target_pos))
-        });
-        // C++ WeaponSet.cpp:621-647 — range is always m_curWeapon, not any slot.
-        let range_slot = source.selected_weapon_slot();
         let solo_set = &self.solo_weapon_bonus_set;
-        let within = if let Some(goal) = fire_goal {
-            if let Some(vid) = victim_id {
-                let v = self.objects.get(&vid).unwrap();
-                range_slot.is_some_and(|slot| {
-                    source.is_within_attack_range_for_slot_from_goal_with_solo_set(
-                        slot, goal, v, solo_set,
-                    )
-                })
+        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
+        let mut slot_facts = [None, None, None];
+        let mut total_anti_mask = 0u32;
+        let mut has_damage_weapon = false;
+        for slot in 0u8..3 {
+            let Some(weapon) = source.weapon_slot(slot) else {
+                continue;
+            };
+            has_damage_weapon = true;
+            total_anti_mask |= self.physical_slot_anti_mask(source, slot, weapon);
+            let max_range = source.effective_weapon_range_for_slot_with_solo_set(
+                slot,
+                weapon.range,
+                solo_set,
+            );
+            let max_range = if source.leech_range_active_for_slot(slot) {
+                f32::MAX
             } else {
-                range_slot.is_some_and(|slot| {
-                    source.is_within_attack_range_pos_for_slot_from_goal_with_solo_set(
-                        slot, goal, target_pos, solo_set,
-                    )
-                })
-            }
-        } else if let Some(vid) = victim_id {
-            let v = self.objects.get(&vid).unwrap();
-            range_slot.is_some_and(|slot| {
-                source.is_within_attack_range_for_slot_with_solo_set(slot, v, solo_set)
-            })
+                (max_range - under).max(0.0) + 1e-3
+            };
+            let damage_type = victim
+                .and_then(|victim| self.physical_slot_damage_estimate(source, victim, slot))
+                .map(|(damage_type, _)| damage_type)
+                .unwrap_or(generals_sim::damage::DamageType::Explosion);
+            slot_facts[slot as usize] = Some(WeaponSlotEligibilityFacts {
+                attack_range: max_range,
+                minimum_attack_range: (weapon.min_range - under).max(0.0),
+                contact_weapon: source.is_slot_contact_weapon(slot),
+                damage_type,
+            });
+        }
+
+        let current_slot = if source.is_weapon_locked() {
+            source.weapon_lock_slot
         } else {
-            range_slot.is_some_and(|slot| {
-                source.is_within_attack_range_pos_for_slot_with_solo_set(slot, target_pos, solo_set)
-            })
+            source.active_weapon_slot
         };
-
-        // C++ WeaponSet.cpp:656-660 — immobile / spawn-weapons / contained
-        // with a bound weapon out of range is InvalidShot (not walk-there).
-        if (immobile_or_spawn || contained_by.is_some())
-            && has_a_weapon
-            && !within
-            && attack_type != AbleToAttackType::TunnelNetworkGuard
-        {
-            return CanAttackResult::InvalidShot;
-        }
-
-        let mut ok_result = if within {
-            CanAttackResult::Possible
-        } else {
-            CanAttackResult::PossibleAfterMoving
+        let current_slot = match current_slot {
+            0 => generals_sim::weapon::WeaponSlotType::Primary,
+            1 => generals_sim::weapon::WeaponSlotType::Secondary,
+            _ => generals_sim::weapon::WeaponSlotType::Tertiary,
         };
-
-        if has_a_weapon {
-            if !has_legal_anti {
-                return CanAttackResult::InvalidShot;
-            }
-            if victim_id.is_none() {
-                return ok_result;
-            }
-            if !pitch_ok {
-                return CanAttackResult::InvalidShot;
-            }
-            if has_legal_estimate {
-                return ok_result;
-            }
-        }
-
-        if let Some(r) = self.passenger_weapon_able_result(unit_id, victim_id, pos, attack_type) {
-            return r;
-        }
-
-        if self.spawn_slaves_possible_against(unit_id, victim_id, pos, attack_type) {
-            if self.objects.get(&unit_id).is_some_and(|s| {
-                s.is_kind_of(KindOf::Immobile)
-                    && s.is_spawns_are_the_weapons()
-                    && ok_result == CanAttackResult::PossibleAfterMoving
-            }) {
-                ok_result = CanAttackResult::Possible;
-            }
-            return ok_result;
-        }
-
-        CanAttackResult::InvalidShot
+        let query = WeaponEligibilityQuery {
+            attack_type: sim_attack_type(attack_type),
+            // This host entry point predates threading CommandSourceType through
+            // Main. The value is not inspected by the physical gates themselves;
+            // it is only forwarded to recursive passenger/spawn queries.
+            command_source: CommandSourceType::FromAi,
+            victim: victim.map(victim_facts),
+            position: eligibility_pos(target_pos),
+            source: WeaponSourceEligibilityFacts {
+                position: eligibility_pos(source.get_position()),
+                bounding_circle_radius: (*source.geometry_info()).bounding_circle_radius(),
+                immobile: source.is_kind_of(KindOf::Immobile),
+                spawns_are_the_weapons: source.is_spawns_are_the_weapons(),
+                contained: source.contained_by.is_some(),
+                hero: source.is_kind_of(KindOf::Hero),
+            },
+            weapon_set: WeaponSetEligibilityFacts {
+                current_slot,
+                current_weapon_locked: source.is_weapon_locked(),
+                specific_slot: None,
+                total_anti_mask,
+                has_damage_weapon,
+                // Main slot rules are template-backed; the per-slot pitch host
+                // fact itself treats unlimited weapons as passing, exactly like
+                // Weapon::isWithinTargetPitch. The set-level gate is required
+                // whenever any installed slot declares a limit.
+                has_pitch_limit: self.with_own_services(|| {
+                    [0u8, 1, 2].into_iter().any(|slot| {
+                        if source.weapon_slot(slot).is_none() {
+                            return false;
+                        }
+                        if let Some(rule) = source.borrow_selected_native_weapon_rule(slot) {
+                            return rule.min_target_pitch > -std::f32::consts::PI
+                                || rule.max_target_pitch < std::f32::consts::PI;
+                        }
+                        let name = source.authored_weapon_name_for_slot(slot).unwrap_or("");
+                        !crate::game_logic::weapon_bootstrap::host_target_pitch_limits_for_weapon_name(name)
+                            .is_unlimited()
+                    })
+                }),
+                weapons: slot_facts,
+            },
+        };
+        let mut host = PhysicalHost {
+            logic: self,
+            source_id: unit_id,
+            victim_id,
+            pos: target_pos,
+        };
+        generals_sim::weapon::evaluate_weapon_eligibility(query, &mut host)
     }
 
     /// C++ WeaponSet.cpp:716-737 — occupied container passenger recurse.
