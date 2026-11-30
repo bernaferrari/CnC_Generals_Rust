@@ -73,10 +73,17 @@ fn admit_smoke_objects(game_logic: &mut GameLogic) {
             " Behavior = AIUpdateInterface SmokeStructureAI\n End\n Behavior = SpecialAbility SmokeRadarPower\n SpecialPowerTemplate = SpecialPowerRadarVanScan\n End\n"
         } else if name == "SmokeSupplyDock" {
             " Behavior = SupplyWarehouseDockUpdate SmokeDock\n StartingBoxes = 400\n End\n"
+        } else if name == "SmokeBarracks" {
+            " Behavior = ProductionUpdate SmokeProduction\n End\n"
         } else {
             ""
         };
-        object_source.push_str(&format!("Object {name}\n KindOf = {kinds}\n VisionRange = 500\n BuildCost = {cost}\n BuildTime = 0.1\n Body = ActiveBody SmokeBody\n MaxHealth = {health}\n InitialHealth = {health}\n End\n{weapon_set}End\n"));
+        let energy = if name == "SmokePowerPlant" {
+            " EnergyProduction = 10\n"
+        } else {
+            ""
+        };
+        object_source.push_str(&format!("Object {name}\n KindOf = {kinds}\n VisionRange = 500\n BuildCost = {cost}\n BuildTime = 0.1\n{energy} Body = ActiveBody SmokeBody\n MaxHealth = {health}\n InitialHealth = {health}\n End\n{weapon_set}End\n"));
     }
     game_logic
         .admit_object_ini_sources([("SmokeObjects.ini".into(), object_source)])
@@ -153,7 +160,10 @@ fn install_smoke_templates(game_logic: &mut GameLogic) -> TempDir {
     ];
 
     for template in templates {
-        let admitted = game_logic.templates.get_mut(&template.name).unwrap();
+        let admitted = game_logic
+            .templates
+            .get_mut(&template.name)
+            .unwrap_or_else(|| panic!("smoke template {} should be admitted", template.name));
         admitted.kind_of = template.kind_of;
         admitted.max_health = template.max_health;
         admitted.build_cost = template.build_cost;
@@ -395,6 +405,11 @@ fn run_basic_faction_flow(human_team: Team) {
         "DozerConstruct must place SmokeBarracks under construction"
     );
 
+    assert_eq!(
+        game_logic.get_player(0).unwrap().power_produced,
+        10,
+        "the smoke power plant must author C++ EnergyProduction so construction runs at full power"
+    );
     assert!(
         run_until(&mut game_logic, 90, |game_logic| game_logic
             .get_objects()
@@ -783,6 +798,7 @@ fn mini_skirmish_playable_flow_smoke() {
         .expect("mini skirmish should save");
 
     let mut loaded_game_logic = GameLogic::new();
+    admit_smoke_objects(&mut loaded_game_logic);
     let _loaded_map = install_smoke_templates(&mut loaded_game_logic);
     loaded_game_logic
         .admit_player_template_definitions(loaded_definitions)
