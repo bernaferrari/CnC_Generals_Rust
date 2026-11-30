@@ -10,7 +10,7 @@
 //! power-plant rod rows and RHBH rebuild-hole rows; schema 75 adds TRAI
 //! turret-aim and STLG stealth-grant rows; schema 76 adds INFR inferno-fire
 //! rows; schema 77 adds GPSG GPS-scrambler rows; schema 78 adds AMOB
-//! angry-mob rows. Tags, positional
+//! angry-mob rows; schema 79 adds FWAL firewall rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -18,6 +18,7 @@
 use super::angry_mob_persist::AngryMobRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
+use super::firewall_persist::FireWallRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::gps_scrambler_persist::GpsScramblerRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
@@ -60,7 +61,8 @@ use std::ops::Range;
 /// decodes the Inferno fire-zone registry, with exact IEEE bits. Schema-77
 /// `GpsScramblers` decodes the GPS-scrambler registry, with exact IEEE bits.
 /// Schema-78 `AngryMobs` decodes the Angry Mob combat-cadence registry, with
-/// exact IEEE bits.
+/// exact IEEE bits. Schema-79 `FireWalls` decodes the FireWall registry,
+/// with exact IEEE bits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -114,6 +116,9 @@ pub enum LifecycleRecordPayload {
     /// Schema-78 typed Angry Mob registry state; positions/damage totals retain
     /// exact IEEE bits.
     AngryMobs(AngryMobRecordSnapshot),
+    /// Schema-79 typed FireWall registry state; positions/radii/damage retain
+    /// exact IEEE bits.
+    FireWalls(FireWallRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -268,6 +273,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn fire_walls(version: u32, payload: FireWallRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::FireWalls(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -291,7 +303,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::StealthGrants(_)
             | LifecycleRecordPayload::InfernoFires(_)
             | LifecycleRecordPayload::GpsScramblers(_)
-            | LifecycleRecordPayload::AngryMobs(_) => None,
+            | LifecycleRecordPayload::AngryMobs(_)
+            | LifecycleRecordPayload::FireWalls(_) => None,
         }
     }
 
@@ -316,7 +329,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::StealthGrants(_)
             | LifecycleRecordPayload::InfernoFires(_)
             | LifecycleRecordPayload::GpsScramblers(_)
-            | LifecycleRecordPayload::AngryMobs(_) => None,
+            | LifecycleRecordPayload::AngryMobs(_)
+            | LifecycleRecordPayload::FireWalls(_) => None,
         }
     }
 
@@ -515,6 +529,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::AngryMobs(record) => {
                 let payload = super::angry_mob_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::FireWalls(record) => {
+                let payload = super::firewall_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -976,6 +1000,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::angry_mob_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"FWAL" {
+                    LifecycleRecordSnapshot::fire_walls(
+                        record.version(),
+                        super::firewall_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1294,6 +1323,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::InfernoFires(_)
             | LifecycleRecordPayload::GpsScramblers(_)
             | LifecycleRecordPayload::AngryMobs(_)
+            | LifecycleRecordPayload::FireWalls(_)
     )
 }
 
@@ -1466,6 +1496,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::angry_mob_persist::validate_typed_payload,
         );
     }
+    if &tag == b"FWAL" {
+        return validate_promoted(
+            tag,
+            record,
+            "firewall",
+            |payload| match payload {
+                LifecycleRecordPayload::FireWalls(record) => Some(record),
+                _ => None,
+            },
+            super::firewall_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1561,7 +1603,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::StealthGrants(_)
             | LifecycleRecordPayload::InfernoFires(_)
             | LifecycleRecordPayload::GpsScramblers(_)
-            | LifecycleRecordPayload::AngryMobs(_),
+            | LifecycleRecordPayload::AngryMobs(_)
+            | LifecycleRecordPayload::FireWalls(_),
             _,
         ) => {
             unreachable!("handled above")

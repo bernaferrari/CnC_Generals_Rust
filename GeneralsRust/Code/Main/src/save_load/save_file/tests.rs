@@ -922,6 +922,63 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
+    let mut source = GameLogic::new();
+    source.fire_walls.activate(
+        ObjectId(1),
+        Team::China,
+        Vec3::ZERO,
+        Vec3::new(80.0, 0.0, 0.0),
+        5,
+        false,
+    );
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .firewall
+        .clone()
+        .expect("typed FWAL continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::FireWalls(payload) = &typed.payload
+    else {
+        panic!("typed FWAL payload expected");
+    };
+    assert_eq!(payload.active.len(), 1);
+    assert_eq!(payload.active[0].target_position_bits[0], 80.0f32.to_bits());
+    assert!(!payload.active[0].segments.is_empty());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.firewall.as_ref(),
+        Some(&typed),
+        "typed FWAL state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"FWAL"),
+        "schema-79 lifecycle tail must not contain a legacy FWAL frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed FWAL decode"
+    );
+
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    assert_eq!(restored.fire_walls.active_count(), 1);
+    let wall = &restored.fire_walls.active_walls()[0];
+    assert_eq!(wall.target_position.x.to_bits(), 80.0f32.to_bits());
+    assert_eq!(wall.expires_frame, 125);
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
     let mut source = GameLogic::new();
     source.angry_mobs.sync_mobs(

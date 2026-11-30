@@ -1021,6 +1021,58 @@ mod tests {
         );
     }
 
+    fn typed_firewall_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.fire_walls.activate(
+            crate::game_logic::ObjectId(1),
+            crate::game_logic::Team::China,
+            glam::Vec3::ZERO,
+            glam::Vec3::new(80.0, 0.0, 0.0),
+            5,
+            false,
+        );
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_firewall_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_firewall_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .firewall
+            .clone()
+            .expect("typed FWAL record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.firewall.as_ref(),
+            Some(&typed),
+            "legacy FWAL bytes must lift into schema-79 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_firewall_record_is_rejected_before_migration() {
+        let mut snapshot = typed_firewall_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
     fn typed_angry_mob_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
         source.angry_mobs.sync_mobs(
