@@ -651,11 +651,19 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
     advance_battle_plan_door_to_active(&mut logic);
     assert!(logic.host_object(sc_id).unwrap().weapon.is_some());
 
-    // Ready weapon.
+    // Ready weapon in the same idle state as the authored Bombardment fire regression.
+    // Runtime-created objects otherwise remain in their entrance state, where
+    // Object::isAbleToAttack cannot acquire a mood target.
+    let ready_frame = logic.frame;
     if let Some(o) = logic.objects.get_mut(&sc_id) {
         if let Some(w) = o.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
+        o.set_ai_state(
+            AIState::Idle,
+            ready_frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
     }
 
     for _ in 0..90 {
@@ -664,6 +672,7 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
         logic
             .tick_battle_plan_door_residuals()
             .expect("valid battle-plan test state");
+        step_authored_combat(&mut logic, &[sc_id, inf]);
         if logic.strategy_center_gun_scatter_applied > 0
             || logic.strategy_center_gun_scatter_misses > 0
         {
