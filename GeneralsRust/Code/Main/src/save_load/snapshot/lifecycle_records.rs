@@ -43,6 +43,7 @@ use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::chinook_ai_persist::ChinookAiRecordSnapshot;
 use super::combat_projectile_persist::CombatProjectileRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
+use super::deliver_payload_persist::DeliverPayloadRecordSnapshot;
 use super::dock_queue_persist::DockQueueRecordSnapshot;
 use super::dynamic_shroud_persist::DynamicShroudRegistrySnapshot;
 use super::firewall_persist::FireWallRecordSnapshot;
@@ -221,6 +222,8 @@ pub enum LifecycleRecordPayload {
     WeaponSets(WeaponSetRecordSnapshot),
     /// Schema-106 typed ability/hijack rows; exact IEEE bits.
     AbilityHijacks(AbilityHijackRecordSnapshot),
+    /// Schema-107 typed deliver-payload mission state; exact IEEE bits.
+    DeliverPayloads(DeliverPayloadRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -301,6 +304,13 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::AbilityHijacks(payload),
+        }
+    }
+
+    pub fn deliver_payloads(version: u32, payload: DeliverPayloadRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::DeliverPayloads(payload),
         }
     }
 
@@ -634,7 +644,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::HotkeySquads(_)
             | LifecycleRecordPayload::BoobyTraps(_)
             | LifecycleRecordPayload::WeaponSets(_)
-            | LifecycleRecordPayload::AbilityHijacks(_) => None,
+            | LifecycleRecordPayload::AbilityHijacks(_)
+            | LifecycleRecordPayload::DeliverPayloads(_) => None,
         }
     }
 
@@ -687,7 +698,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::HotkeySquads(_)
             | LifecycleRecordPayload::BoobyTraps(_)
             | LifecycleRecordPayload::WeaponSets(_)
-            | LifecycleRecordPayload::AbilityHijacks(_) => None,
+            | LifecycleRecordPayload::AbilityHijacks(_)
+            | LifecycleRecordPayload::DeliverPayloads(_) => None,
         }
     }
 
@@ -1172,6 +1184,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::AbilityHijacks(record) => {
                 let payload = super::ability_hijack_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::DeliverPayloads(record) => {
+                let payload = super::deliver_payload_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1814,6 +1836,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::rebuild_hole_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"DPLS" {
+                    LifecycleRecordSnapshot::deliver_payloads(
+                        record.version(),
+                        super::deliver_payload_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -2153,6 +2180,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::BoobyTraps(_)
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
+            | LifecycleRecordPayload::DeliverPayloads(_)
     )
 }
 
@@ -2227,6 +2255,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::ability_hijack_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"DPLS" {
+        return validate_promoted(
+            tag,
+            record,
+            "deliver-payload",
+            |payload| match payload {
+                LifecycleRecordPayload::DeliverPayloads(record) => Some(record),
+                _ => None,
+            },
+            |row| super::deliver_payload_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"CPRJ" {
@@ -2784,7 +2824,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::HotkeySquads(_)
             | LifecycleRecordPayload::BoobyTraps(_)
             | LifecycleRecordPayload::WeaponSets(_)
-            | LifecycleRecordPayload::AbilityHijacks(_),
+            | LifecycleRecordPayload::AbilityHijacks(_)
+            | LifecycleRecordPayload::DeliverPayloads(_),
             _,
         ) => {
             unreachable!("handled above")

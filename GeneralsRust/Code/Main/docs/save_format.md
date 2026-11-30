@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 106 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 107 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -95,7 +95,8 @@ Rules:
   schema 103 stores HSQD as typed hotkey-squad rows; schema 104 stores BTRY
   booby-trap rows with exact finite IEEE bits; schema 105 stores WSFL
   weapon-set rows; schema 106 stores SABL ability/hijack rows with exact finite
-  IEEE bits, instead of
+  IEEE bits; schema 107 stores DPLS deliver-payload paradrop/leaflet/sneak
+  state with exact finite IEEE bits, instead of
   their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
@@ -215,7 +216,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break: `validate_direct_world_snapshot_version` accepts exactly world schema 106
+break: `validate_direct_world_snapshot_version` accepts exactly world schema 107
 and rejects v99 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
@@ -264,6 +265,6 @@ is not part of typed schema-100 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN, TRAI, STLG, INFR, GPSG, AMOB, FWAL, FSGM, CBPD, NMSD, SUBD, OCLT, PGNM, PDLS, MCRT, DSCR, BPPL, DCKQ, GFPT, PJST, ADPS, ODIS, JTAI, CHNK, HKIN, CPRJ, PCOI, NLFC, NDIE, SPCD and HSQD, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN, TRAI, STLG, INFR, GPSG, AMOB, FWAL, FSGM, CBPD, NMSD, SUBD, OCLT, PGNM, PDLS, MCRT, DSCR, BPPL, DCKQ, GFPT, PJST, ADPS, ODIS, JTAI, CHNK, HKIN, CPRJ, PCOI, NLFC, NDIE, SPCD, HSQD and DPLS, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

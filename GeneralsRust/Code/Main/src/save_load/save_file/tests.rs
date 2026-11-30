@@ -3268,3 +3268,198 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
             .hijacked
     );
 }
+
+
+#[test]
+fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
+    use crate::game_logic::host_leaflet_drop::HostLeafletDropKind;
+    use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_RESIDUAL_TEMPLATE};
+    use crate::game_logic::host_sneak_attack::{
+        GLA_SNEAK_TUNNEL_TEMPLATE, HostSneakAttackKind, PendingSneakShockwave,
+    };
+
+    let mut source = GameLogic::new();
+    let paradrop_id = source.host_paradrops.queue(
+        HostParadropKind::AmericaParadrop,
+        ObjectId(9),
+        Team::USA,
+        Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42f32),
+        10,
+        PARADROP_RESIDUAL_TEMPLATE,
+    );
+    source.host_paradrops.transports_spawned = 1;
+    let leaflet_id = source.host_leaflet_drops.queue(
+        HostLeafletDropKind::UsaLeafletDrop,
+        ObjectId(8),
+        Team::USA,
+        Vec3::new(1.0e-42f32, -0.0, f32::MIN_POSITIVE),
+        20,
+    );
+    source.host_leaflet_drops.transports_spawned = 1;
+    let sneak_id = source.host_sneak_attacks.queue(
+        HostSneakAttackKind::GLASneakAttack,
+        ObjectId(7),
+        Team::GLA,
+        Vec3::new(f32::MIN_POSITIVE, 1.0e-42f32, -0.0),
+        30,
+        GLA_SNEAK_TUNNEL_TEMPLATE,
+    );
+    {
+        let sneak = source
+            .host_sneak_attacks
+            .get_mut(sneak_id)
+            .expect("seeded sneak mission");
+        sneak.placement_angle = -0.0;
+        sneak.shockwave_damage_total = f32::MIN_POSITIVE;
+    }
+    source
+        .host_sneak_attacks
+        .pending_shockwaves
+        .push(PendingSneakShockwave {
+            mission_id: sneak_id,
+            source_object: ObjectId(7),
+            source_team: Team::GLA,
+            source_owner_player_id: None,
+            target_position: Vec3::new(-0.0, 1.0e-42f32, f32::MIN_POSITIVE),
+            apply_frame: 31,
+            damage: f32::MIN_POSITIVE,
+            radius: 1.0e-42f32,
+            weapon_name: "SneakAttackShockwaveWeaponSmall".to_string(),
+            pulse_index: 0,
+        });
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .deliver_payloads
+        .clone()
+        .expect("typed DPLS record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::DeliverPayloads(dpls) = &typed.payload
+    else {
+        panic!("DPLS must emit typed state")
+    };
+    assert_eq!(dpls.paradrop_missions.len(), 1);
+    assert_eq!(dpls.paradrop_missions[0].id, paradrop_id);
+    assert_eq!(
+        dpls.paradrop_missions[0].target_position_bits,
+        [
+            (-0.0f32).to_bits(),
+            f32::MIN_POSITIVE.to_bits(),
+            1.0e-42f32.to_bits(),
+        ]
+    );
+    assert_eq!(dpls.leaflet_missions.len(), 1);
+    assert_eq!(dpls.leaflet_missions[0].id, leaflet_id);
+    assert_eq!(
+        dpls.leaflet_missions[0].target_position_bits,
+        [
+            1.0e-42f32.to_bits(),
+            (-0.0f32).to_bits(),
+            f32::MIN_POSITIVE.to_bits(),
+        ]
+    );
+    assert_eq!(dpls.sneak_missions.len(), 1);
+    assert_eq!(dpls.sneak_missions[0].id, sneak_id);
+    assert_eq!(
+        dpls.sneak_missions[0].target_position_bits,
+        [
+            f32::MIN_POSITIVE.to_bits(),
+            1.0e-42f32.to_bits(),
+            (-0.0f32).to_bits(),
+        ]
+    );
+    assert_eq!(
+        dpls.sneak_missions[0].placement_angle_bits,
+        (-0.0f32).to_bits()
+    );
+    assert_eq!(
+        dpls.sneak_missions[0].shockwave_damage_total_bits,
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(dpls.sneak_pending_shockwaves.len(), 1);
+    assert_eq!(
+        dpls.sneak_pending_shockwaves[0].target_position_bits,
+        [
+            (-0.0f32).to_bits(),
+            1.0e-42f32.to_bits(),
+            f32::MIN_POSITIVE.to_bits(),
+        ]
+    );
+    assert_eq!(
+        dpls.sneak_pending_shockwaves[0].damage_bits,
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(
+        dpls.sneak_pending_shockwaves[0].radius_bits,
+        1.0e-42f32.to_bits()
+    );
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"DPLS"),
+        "typed-only current emission must drain DPLS from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.deliver_payloads,
+        snapshot.lifecycle_records.deliver_payloads
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed DPLS decode"
+    );
+
+    let mut receiving = GameLogic::new();
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    assert_eq!(receiving.host_paradrops.pending_count(), 1);
+    let paradrop = receiving
+        .host_paradrops
+        .get(paradrop_id)
+        .expect("restored paradrop");
+    assert_eq!(paradrop.target_position.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        paradrop.target_position.y.to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(
+        paradrop.target_position.z.to_bits(),
+        1.0e-42f32.to_bits()
+    );
+    assert_eq!(receiving.host_paradrops.transports_spawned, 1);
+    assert_eq!(receiving.host_leaflet_drops.pending_count(), 1);
+    let leaflet = receiving
+        .host_leaflet_drops
+        .get(leaflet_id)
+        .expect("restored leaflet");
+    assert_eq!(
+        leaflet.target_position.x.to_bits(),
+        1.0e-42f32.to_bits()
+    );
+    assert_eq!(leaflet.target_position.y.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        leaflet.target_position.z.to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(receiving.host_sneak_attacks.pending_count(), 1);
+    let sneak = receiving
+        .host_sneak_attacks
+        .get(sneak_id)
+        .expect("restored sneak");
+    assert_eq!(sneak.placement_angle.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        sneak.shockwave_damage_total.to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    let pending = &receiving.host_sneak_attacks.pending_shockwaves;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].damage.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(pending[0].radius.to_bits(), 1.0e-42f32.to_bits());
+}
