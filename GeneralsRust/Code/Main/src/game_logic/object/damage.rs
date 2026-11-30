@@ -7,6 +7,45 @@ pub(in crate::game_logic) use application::{
     BridgeBodyCallbacks, DamageApplication, KillPilotAction, KillPilotContinuation,
 };
 
+impl generals_sim::object::body_damage::ActiveBodySpecialDamageHostFacts for Object {
+    fn kill_pilot_victim_is_vehicle(&mut self) -> bool {
+        self.is_kind_of(crate::game_logic::KindOf::Vehicle)
+    }
+
+    fn kill_pilot_rider_change_contain(&mut self) -> bool {
+        self.is_combat_cycle_transport
+            || self.thing.template.contain_module.kind
+                == crate::game_logic::ContainModuleKind::RiderChange
+    }
+
+    fn kill_pilot_rider_change_moving(&mut self) -> bool {
+        self.status.moving
+    }
+
+    fn kill_garrisoned_contain_count(&mut self) -> usize {
+        self.building_data
+            .as_ref()
+            .map(|building| building.garrisoned_units.len())
+            .unwrap_or(0)
+    }
+
+    fn kill_garrisoned_is_garrisonable(&mut self) -> bool {
+        self.is_garrison_contain()
+    }
+
+    fn kill_garrisoned_immune_to_clear_building_attacks(&mut self) -> bool {
+        self.is_immune_to_clear_building_attacks()
+    }
+
+    fn subdual_body_facts(&mut self) -> generals_sim::object::body_damage::SubdualBodyFacts {
+        generals_sim::object::body_damage::SubdualBodyFacts {
+            subdual_damage_cap: self.subdual_damage_cap,
+            current_subdual_damage: self.subdual_damage,
+            maximum_health: self.health.maximum,
+        }
+    }
+}
+
 impl Object {
     pub fn take_damage_from(
         &mut self,
@@ -410,20 +449,49 @@ impl Object {
             let _ = (source, death_type, damage);
             return DamageApplication::Complete(false);
         }
+        // C++ ActiveBody.cpp:353-488 type dispatch is sim-owned. Main supplies
+        // lazy object facts; the branches below execute only the returned effect.
+        let type_branch_amount = crate::game_logic::armor::adjust_damage(self, damage_type, damage);
+        let type_continuation = if direct_healing
+            && matches!(damage_type, crate::game_logic::combat::DamageType::Healing)
+        {
+            None
+        } else {
+            match generals_sim::object::body_damage::evaluate_active_body_damage_type_branch(
+                damage_type.to_store(),
+                damage,
+                type_branch_amount,
+                context.is_kill(),
+                self,
+            ) {
+                generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::DelegateToHealing => None,
+                generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::ReturnNoEffect => {
+                    return DamageApplication::Complete(false);
+                }
+                generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::Continue(cont) => Some(cont),
+            }
+        };
+
         // C++ DAMAGE_KILL_GARRISONED residual: structure HP untouched; occupants
         // cleared by GameLogic using pending kill count = floor(amount).
         if matches!(
             damage_type,
             crate::game_logic::combat::DamageType::KillGarrisoned
         ) {
-            let amount = crate::game_logic::armor::adjust_damage(
-                self,
-                damage_type,
-                damage,
-            );
-            let kills = damage.max(0.0).floor() as u32;
-            self.status.pending_kill_garrisoned =
-                self.status.pending_kill_garrisoned.saturating_add(kills);
+            let amount = type_branch_amount;
+            let Some(
+                generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::KillGarrisoned(
+                    decision,
+                ),
+            ) = type_continuation.as_ref().map(|cont| cont.effect)
+            else {
+                unreachable!("sim dispatch must select kill-garrisoned for its damage type")
+            };
+            if decision.clearing_admitted {
+                let kills = decision.kills_to_make.max(0) as u32;
+                self.status.pending_kill_garrisoned =
+                    self.status.pending_kill_garrisoned.saturating_add(kills);
+            }
             if amount > 0.0 || context.is_kill() {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
@@ -477,11 +545,7 @@ impl Object {
             }
             let old_state = self.body_damage_state;
             let before_hp = self.health.current;
-            let amount = crate::game_logic::armor::adjust_damage(
-                self,
-                damage_type,
-                damage,
-            );
+            let amount = crate::game_logic::armor::adjust_damage(self, damage_type, damage);
             if amount > 0.0 {
                 let was_rubble = self.status.keep_as_rubble;
                 let was_destroyed = self.status.destroyed;
@@ -551,18 +615,27 @@ impl Object {
             damage_type,
             crate::game_logic::combat::DamageType::KillPilot
         ) {
-            let amount = crate::game_logic::armor::adjust_damage(
-                self,
-                damage_type,
-                damage,
-            );
+            let amount = type_branch_amount;
             let fx_type = fx_override.unwrap_or(damage_type);
-            if self.is_kind_of(crate::game_logic::KindOf::Vehicle) {
-                let rider_change = self.is_combat_cycle_transport
-                    || self.thing.template.contain_module.kind
-                        == crate::game_logic::ContainModuleKind::RiderChange;
+            let Some(generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::KillPilot(
+                pilot_decision,
+            )) = type_continuation.as_ref().map(|cont| cont.effect)
+            else {
+                unreachable!("sim dispatch must select kill-pilot for its damage type")
+            };
+            if pilot_decision.action
+                != generals_sim::object::body_damage::KillPilotActionDecision::NoVehicle
+            {
+                let rider_change = matches!(
+                    pilot_decision.action,
+                    generals_sim::object::body_damage::KillPilotActionDecision::KillMovingRiderChangeVehicle
+                        | generals_sim::object::body_damage::KillPilotActionDecision::EvacuateAndKillRider
+                );
                 if rider_change {
-                    if self.status.moving {
+                    if matches!(
+                        pilot_decision.action,
+                        generals_sim::object::body_damage::KillPilotActionDecision::KillMovingRiderChangeVehicle
+                    ) {
                         self.health.current = 0.0;
                         self.status.effectively_dead = true;
                         self.status.destroyed = true;
@@ -631,7 +704,7 @@ impl Object {
                         },
                         context.source(),
                     );
-                    if self.is_kind_of(crate::game_logic::KindOf::Vehicle) {
+                    if pilot_decision.record_vehicle_sniped {
                         player_effects(BodyPlayerEffect::NeutralVehicleSniped);
                     }
                     return DamageApplication::Complete(false);
@@ -713,11 +786,7 @@ impl Object {
             if !self.can_be_subdued() {
                 return DamageApplication::Complete(false);
             }
-            let typed = crate::game_logic::armor::adjust_damage(
-                self,
-                damage_type,
-                damage,
-            );
+            let typed = type_branch_amount;
             self.apply_subdual_damage(
                 typed,
                 health_events,
@@ -751,12 +820,14 @@ impl Object {
         }
         // C++ DAMAGE_STATUS residual: amount is duration msec, not hitpoints.
         if matches!(damage_type, crate::game_logic::combat::DamageType::Status) {
-            let amount = crate::game_logic::armor::adjust_damage(
-                self,
-                damage_type,
-                damage,
-            );
-            let frames = ((amount.max(0.0) * 30.0) / 1000.0).ceil() as u32;
+            let amount = type_branch_amount;
+            let Some(generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::Status(
+                status_decision,
+            )) = type_continuation.as_ref().map(|cont| cont.effect)
+            else {
+                unreachable!("sim dispatch must select status for its damage type")
+            };
+            let frames = status_decision.frames_to_status_for.max(0) as u32;
             if frames > 0 {
                 // C++ ActiveBody.cpp:460-464 doStatusDamage(m_damageStatusType).
                 // Default OBJECT_STATUS_NONE: no paint. Avenger authors FAERIE_FIRE.
@@ -968,11 +1039,7 @@ impl Object {
         // C++ ActiveBody::attemptDamage: ArmorTemplate::adjustDamage, then
         // m_damageScalar only for non-UNRESISTABLE (ActiveBody.cpp:351, 490-497).
         // No invented armor/(armor+100) extra mitigation.
-        let typed = crate::game_logic::armor::adjust_damage(
-            self,
-            damage_type,
-            incoming,
-        );
+        let typed = crate::game_logic::armor::adjust_damage(self, damage_type, incoming);
         let battle_plan_armor = self.battle_plan_armor_damage_scalar();
         // CPP ActiveBody497–515 owns scalar treatment, kill substitution, and
         // ordinary-hit admission. ArmorTemplate is a lazy host fact. Main has no
@@ -986,6 +1053,10 @@ impl Object {
                 ),
                 armor_adjusted_amount: typed,
                 damage_scalar: battle_plan_armor,
+                // Only ordinary types reach this kernel; special-type handled/modifier
+                // flags are consumed by their branches before this point.
+                allow_modifier: true,
+                already_handled: false,
                 kill: context.is_kill(),
                 current_health: self.health.current,
                 indestructible: self.indestructible,
@@ -993,7 +1064,9 @@ impl Object {
             },
         );
         let ordinary_plan = match ordinary_decision {
-            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan) => Some(plan),
+            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan) => {
+                Some(plan)
+            }
             _ => None,
         };
         let actual_damage = ordinary_plan.map_or(0.0, |plan| plan.amount);
@@ -1003,7 +1076,11 @@ impl Object {
         // inside internalChangeHealth (ImmortalBody.cpp:31-37), so it clips the
         // resulting HP without rewriting actualDamageDealt.
         let old_body_state = if let Some(plan) = ordinary_plan {
-            self.internal_change_health_with_body_fx(plan.health_delta, body_fx)
+            if plan.apply_health_change {
+                self.internal_change_health_with_body_fx(plan.health_delta, body_fx)
+            } else {
+                self.body_damage_state
+            }
         } else {
             self.body_damage_state
         };
@@ -1086,8 +1163,8 @@ impl Object {
         {
             // C++ FlammableUpdate.cpp:88-91 gates accumulation on the
             // Object's status bits after the expiration reset + timestamp.
-            let can_accumulate = !self.has_object_status_bit("AFLAME")
-                && !self.has_object_status_bit("BURNED");
+            let can_accumulate =
+                !self.has_object_status_bit("AFLAME") && !self.has_object_status_bit("BURNED");
             if let Some(fs) = self.fire_spread.as_mut() {
                 if fs.apply_flame_damage_before_ignite(actual_damage, frame, can_accumulate) {
                     self.apply_flammable_ignite_visuals_with_body_fx(
@@ -1142,9 +1219,7 @@ impl Object {
     fn is_host_bridge_member(&self) -> bool {
         self.is_kind_of(KindOf::Bridge)
             || self.is_kind_of(KindOf::BridgeTower)
-            || generals_sim::bridge_behavior::is_bridge_or_tower_template(
-                &self.template_name,
-            )
+            || generals_sim::bridge_behavior::is_bridge_or_tower_template(&self.template_name)
     }
 
     /// C++ KeepObjectDie-style husk so rubble spans/towers stay repairable.
@@ -1690,8 +1765,11 @@ mod tests {
         let mut health_events = crate::game_logic::HostHealthEvents::default();
 
         // C++ ActiveBody::attemptHealing (ActiveBody.cpp:801) + Armor.cpp:43-55.
-        let armor_definitions =
-            coeff_armor("HealHalfArmor", generals_sim::damage::DamageType::Healing, 0.5);
+        let armor_definitions = coeff_armor(
+            "HealHalfArmor",
+            generals_sim::damage::DamageType::Healing,
+            0.5,
+        );
         let mut tmpl = ThingTemplate::new("HealHalf");
         tmpl.armor_definitions = Some(armor_definitions);
         tmpl.set_health(100.0);
@@ -1794,8 +1872,8 @@ mod tests {
         o.health.current = 100.0;
         o.health.maximum = 100.0;
         let frame = 37; // Explicit standalone STATUS impact frame.
-        // 2000 msec * 0.5 armor = 1000 msec → 30 frames @ 30 FPS.
-        // Avenger-shaped STATUS weapon authors FAERIE_FIRE.
+                        // 2000 msec * 0.5 armor = 1000 msec → 30 frames @ 30 FPS.
+                        // Avenger-shaped STATUS weapon authors FAERIE_FIRE.
         let context =
             DamageHitContext::with_status(generals_sim::object::ObjectStatusTypes::FaerieFire);
         assert!(!o.take_damage_with_context(
@@ -2000,35 +2078,35 @@ mod tests {
         let stream = game_engine::common::random_value::SessionRandom::default();
         stream.fix_int(0, 99, 0);
         game_engine::common::random_value::with_session_random(&stream, || {
-        let mut receiver = |object: &mut Object,
-                            effect,
-                            source: Option<
-            &crate::game_logic::host_transition_damage_fx::HostDamageFxVictim,
-        >| {
-            match effect {
-                BodyStateFx::VoiceFear(request) => audio.push(request),
-                effect => Object::standalone_body_fx(object, effect, source),
-            }
-        };
-        let application = ranger.begin_damage_with_context_and_effects(
-            20.0,
-            Some(ObjectId(77)),
-            DamageType::Unresistable,
-            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-            None,
-            0,
-            &DamageHitContext::default(),
-            &mut health_events,
-            None,
-            |_| {},
-            &mut receiver,
-        );
-        assert!(!application.finish_standalone_with_body_fx(
-            &mut ranger,
-            None,
-            &false,
-            &mut receiver
-        ));
+            let mut receiver = |object: &mut Object,
+                                effect,
+                                source: Option<
+                &crate::game_logic::host_transition_damage_fx::HostDamageFxVictim,
+            >| {
+                match effect {
+                    BodyStateFx::VoiceFear(request) => audio.push(request),
+                    effect => Object::standalone_body_fx(object, effect, source),
+                }
+            };
+            let application = ranger.begin_damage_with_context_and_effects(
+                20.0,
+                Some(ObjectId(77)),
+                DamageType::Unresistable,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                None,
+                0,
+                &DamageHitContext::default(),
+                &mut health_events,
+                None,
+                |_| {},
+                &mut receiver,
+            );
+            assert!(!application.finish_standalone_with_body_fx(
+                &mut ranger,
+                None,
+                &false,
+                &mut receiver
+            ));
         });
         assert_eq!(ranger.health.current, 20.0);
         assert_eq!(audio.len(), 1);
@@ -2036,12 +2114,10 @@ mod tests {
         assert_eq!(audio[0].object_id, None);
         assert_eq!(audio[0].position, Some(glam::Vec3::new(120.0, 4.0, 80.0)));
         assert_eq!(audio[0].player_index, Some(1));
-        assert!(
-            ranger
-                .take_pending_transition_damage_fx()
-                .iter()
-                .all(|event| event.audio_name.as_deref() != Some("RangerVoiceFear"))
-        );
+        assert!(ranger
+            .take_pending_transition_damage_fx()
+            .iter()
+            .all(|event| event.audio_name.as_deref() != Some("RangerVoiceFear")));
     }
 
     #[test]
@@ -2376,8 +2452,8 @@ mod tests {
         let mut health_events = crate::game_logic::HostHealthEvents::default();
 
         use crate::game_logic::host_base_defense::{
-            HostHiveDamageClass, hive_damage_class_for_type, init_stinger_hive_slave_roster,
-            sync_hive_slave_mirrors,
+            hive_damage_class_for_type, init_stinger_hive_slave_roster, sync_hive_slave_mirrors,
+            HostHiveDamageClass,
         };
         assert_eq!(
             hive_damage_class_for_type(DamageType::Bullet),
@@ -2448,7 +2524,9 @@ mod tests {
         let mut health_events = crate::game_logic::HostHealthEvents::default();
 
         use crate::game_logic::host_battle_bus::BATTLE_BUS_SECOND_LIFE_MAX_HEALTH;
-        use crate::game_logic::host_enum_table_residual::{MC_BIT_DAMAGED, MC_BIT_REALLYDAMAGED, MC_BIT_RUBBLE};
+        use crate::game_logic::host_enum_table_residual::{
+            MC_BIT_DAMAGED, MC_BIT_REALLYDAMAGED, MC_BIT_RUBBLE,
+        };
         use generals_sim::object::BodyDamageType;
         // C++ UndeadBody:68–85 returns from ActiveBody then fully heals the
         // second life. ActiveBody:1206–1220 recalculates body/model immediately.
@@ -2535,8 +2613,11 @@ mod tests {
 
         // C++ UndeadBody.cpp:58-64 compares damageInfo->in.m_amount PRE-armor.
         // Flame 0.1 vs 50 HP: raw 200 intercepts even though 20 post-armor would not kill.
-        let armor_definitions =
-            coeff_armor("BusFlameArmor", generals_sim::damage::DamageType::Flame, 0.1);
+        let armor_definitions = coeff_armor(
+            "BusFlameArmor",
+            generals_sim::damage::DamageType::Flame,
+            0.1,
+        );
         let mut bus = vehicle("GLAVehicleBattleBus", 91, 50.0);
         bus.thing.template.armor_definitions = Some(armor_definitions);
         bus.install_battle_bus_transport();
@@ -2596,8 +2677,11 @@ mod tests {
 
         // C++ HighlanderBody.cpp:33-36: min(raw, health-1) then ActiveBody armor.
         // 999 raw → 49, * 0.25 flame = 12.25, HP 37.75. Post-armor clamp would leave 1.
-        let armor_definitions =
-            coeff_armor("TreeFlameArmor", generals_sim::damage::DamageType::Flame, 0.25);
+        let armor_definitions = coeff_armor(
+            "TreeFlameArmor",
+            generals_sim::damage::DamageType::Flame,
+            0.25,
+        );
         let mut tree = vehicle("Tree01", 93, 50.0);
         tree.thing.template.armor_definitions = Some(armor_definitions);
         tree.install_highlander_body();

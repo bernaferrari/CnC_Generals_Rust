@@ -13,6 +13,305 @@
 //! callbacks, scoring, onDie, audio, FX, and all mutable object state.
 
 use super::{body::classify_body_damage, BodyDamageType};
+use crate::damage::{is_subdual_damage, DamageType};
+use game_engine::common::game_common::convert_duration_from_msecs_to_frames;
+
+/// Lazy victim/body facts needed by the special damage-type branches of
+/// `ActiveBody::attemptDamage`. Each method is called at the same point as the
+/// corresponding object/contain read in C++; in particular, implementors must
+/// not precompute moving or garrison facts for damage types that never ask.
+pub trait ActiveBodySpecialDamageHostFacts {
+    /// `obj->isKindOf(KINDOF_VEHICLE)` at ActiveBody.cpp:369.
+    fn kill_pilot_victim_is_vehicle(&mut self) -> bool;
+    /// `contain && contain->isRiderChangeContain()` at ActiveBody.cpp:374-375.
+    /// This is queried only for a vehicle.
+    fn kill_pilot_rider_change_contain(&mut self) -> bool;
+    /// `ai->isMoving()` at ActiveBody.cpp:378-380. This is queried only for a
+    /// rider-change vehicle; hosts own the concrete AI object and its legacy
+    /// non-null invariant.
+    fn kill_pilot_rider_change_moving(&mut self) -> bool;
+    /// `contain->getContainCount()` at ActiveBody.cpp:431-432. A missing
+    /// contain module is represented as zero, which fails the same gate.
+    fn kill_garrisoned_contain_count(&mut self) -> usize;
+    /// `contain->isGarrisonable()` at ActiveBody.cpp:432, queried only when
+    /// the count is nonzero.
+    fn kill_garrisoned_is_garrisonable(&mut self) -> bool;
+    /// `contain->isImmuneToClearBuildingAttacks()` at ActiveBody.cpp:432,
+    /// queried only after the count and garrisonable gates pass.
+    fn kill_garrisoned_immune_to_clear_building_attacks(&mut self) -> bool;
+    /// Body-owned subdual state read at ActiveBody.cpp:473-478 and 1232-1245.
+    fn subdual_body_facts(&mut self) -> SubdualBodyFacts;
+}
+
+/// C++ kill-pilot victim classification. Hosts execute evacuation, unmanned
+/// state, object death, scoring, team transfer, and academy statistics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KillPilotActionDecision {
+    /// Non-vehicles perform no victim action, but the damage type is still
+    /// alreadyHandled and suppresses the modifier at ActiveBody.cpp:416-417.
+    NoVehicle,
+    /// Ordinary vehicles become unmanned and transfer to neutral
+    /// (ActiveBody.cpp:399-410).
+    UnmanVehicle,
+    /// A moving rider-change vehicle is killed outright
+    /// (ActiveBody.cpp:380-386).
+    KillMovingRiderChangeVehicle,
+    /// A stationary rider-change vehicle evacuates and kills its first rider
+    /// (ActiveBody.cpp:387-397).
+    EvacuateAndKillRider,
+}
+
+/// Kill-pilot action plus the vehicle-statistic gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KillPilotDecision {
+    pub action: KillPilotActionDecision,
+    /// ActiveBody.cpp:412-414 records the neutral-player statistic only when
+    /// the victim passed the vehicle gate.
+    pub record_vehicle_sniped: bool,
+}
+
+/// Garrison-clearing admission decided from the raw DamageInfo amount and the
+/// lazy contain gates in ActiveBody.cpp:430-432.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KillGarrisonedDecision {
+    /// `REAL_TO_INT_FLOOR(damageInfo->in.m_amount)`. This deliberately uses
+    /// the raw input amount, not the armor-adjusted local `amount`.
+    pub kills_to_make: i32,
+    /// Whether the contain gate admits iteration over occupants at all.
+    pub clearing_admitted: bool,
+}
+
+/// Occupant-loop decision for ActiveBody.cpp:440-444. The loop-limit test is
+/// evaluated before the occupant's effective-death fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GarrisonedOccupantKillAdmission {
+    Complete,
+    SkipDead,
+    Kill,
+}
+
+pub fn evaluate_garrisoned_occupant_kill(
+    kills_to_make: i32,
+    kills_made: i32,
+    occupant_effectively_dead: bool,
+) -> GarrisonedOccupantKillAdmission {
+    if kills_made >= kills_to_make {
+        return GarrisonedOccupantKillAdmission::Complete;
+    }
+    if occupant_effectively_dead {
+        return GarrisonedOccupantKillAdmission::SkipDead;
+    }
+    GarrisonedOccupantKillAdmission::Kill
+}
+
+/// Status-damage duration conversion in ActiveBody.cpp:460-464. The armor-
+/// adjusted amount is a duration in milliseconds, not hit points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StatusDamageDecision {
+    pub armor_adjusted_amount: f32,
+    pub real_frames_to_status_for: f32,
+    /// `REAL_TO_INT_CEIL(realFramesToStatusFor)` before it is passed back to
+    /// `Object::doStatusDamage` as a Real.
+    pub frames_to_status_for: i32,
+}
+
+/// Body state consumed by subdual arithmetic. `subdual_damage_cap` is module
+/// data; the other two fields are mutable body state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubdualBodyFacts {
+    pub subdual_damage_cap: f32,
+    pub current_subdual_damage: f32,
+    pub maximum_health: f32,
+}
+
+/// C++ `canBeSubdued` (ActiveBody.cpp:1242-1245).
+pub fn active_body_can_be_subdued(subdual_damage_cap: f32) -> bool {
+    subdual_damage_cap > 0.0
+}
+
+/// C++ `isSubdued` (ActiveBody.cpp:1292-1295). This is an exact <= comparison
+/// against maximum health; it is not cap-relative and has no epsilon.
+pub fn active_body_is_subdued(maximum_health: f32, current_subdual_damage: f32) -> bool {
+    maximum_health <= current_subdual_damage
+}
+
+/// Arithmetic for one accepted subdual hit. Hosts execute the mutation,
+/// disabled-state/module notification, and projectile jam effect.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubdualDamagePlan {
+    pub armor_adjusted_amount: f32,
+    pub previous_subdual_damage: f32,
+    pub new_subdual_damage: f32,
+    pub cap_clamped: bool,
+    pub was_subdued: bool,
+    pub now_subdued: bool,
+    pub subdual_state_changed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SubdualDamageDecision {
+    /// ActiveBody.cpp:473-474 returns from attemptDamage before history or FX.
+    Immune,
+    /// ActiveBody.cpp:476-487 accepts and applies subdual arithmetic.
+    Apply(SubdualDamagePlan),
+}
+
+pub fn evaluate_subdual_damage(
+    armor_adjusted_amount: f32,
+    facts: SubdualBodyFacts,
+) -> SubdualDamageDecision {
+    if !active_body_can_be_subdued(facts.subdual_damage_cap) {
+        return SubdualDamageDecision::Immune;
+    }
+    let was_subdued = active_body_is_subdued(facts.maximum_health, facts.current_subdual_damage);
+    let unclamped = facts.current_subdual_damage + armor_adjusted_amount;
+    let new_subdual_damage = if unclamped > facts.subdual_damage_cap {
+        facts.subdual_damage_cap
+    } else {
+        unclamped
+    };
+    let now_subdued = active_body_is_subdued(facts.maximum_health, new_subdual_damage);
+    SubdualDamageDecision::Apply(SubdualDamagePlan {
+        armor_adjusted_amount,
+        previous_subdual_damage: facts.current_subdual_damage,
+        new_subdual_damage,
+        cap_clamped: new_subdual_damage != unclamped,
+        was_subdued,
+        now_subdued,
+        subdual_state_changed: was_subdued != now_subdued,
+    })
+}
+
+/// Host-effect instruction selected by the ActiveBody damage-type switch and
+/// the following subdual branch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ActiveBodyDamageTypeEffect {
+    Ordinary,
+    KillPilot(KillPilotDecision),
+    KillGarrisoned(KillGarrisonedDecision),
+    Status(StatusDamageDecision),
+    Subdual(SubdualDamagePlan),
+}
+
+/// Damage-type handling flags consumed by the common amount kernel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActiveBodyDamageTypeContinuation {
+    /// C++ `alreadyHandled`: suppresses internalChangeHealth but not the
+    /// amount>0/kill history-and-output block.
+    pub already_handled: bool,
+    /// C++ `allowModifier`: gates m_damageScalar before unresistable logic.
+    pub allow_modifier: bool,
+    pub effect: ActiveBodyDamageTypeEffect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ActiveBodyDamageTypeDecision {
+    /// Non-kill DAMAGE_HEALING delegates to attemptHealing and returns
+    /// (ActiveBody.cpp:355-362).
+    DelegateToHealing,
+    /// The type branch returns from attemptDamage without reaching the common
+    /// history/FX tail: kill-flagged healing or immune subdual.
+    ReturnNoEffect,
+    Continue(ActiveBodyDamageTypeContinuation),
+}
+
+fn ordinary_type_continuation() -> ActiveBodyDamageTypeContinuation {
+    ActiveBodyDamageTypeContinuation {
+        already_handled: false,
+        allow_modifier: true,
+        effect: ActiveBodyDamageTypeEffect::Ordinary,
+    }
+}
+
+fn handled_type_continuation(
+    effect: ActiveBodyDamageTypeEffect,
+) -> ActiveBodyDamageTypeContinuation {
+    ActiveBodyDamageTypeContinuation {
+        already_handled: true,
+        allow_modifier: false,
+        effect,
+    }
+}
+
+/// Evaluate the special-type dispatch in ActiveBody.cpp:353-488. Armor
+/// adjustment itself remains a host content lookup and has already happened;
+/// all object facts are pulled lazily through `facts` in C++ short-circuit
+/// order. The returned effect is a decision only: hosts perform every object,
+/// contain, AI, score, audio, death, and status mutation it names.
+pub fn evaluate_active_body_damage_type_branch<F>(
+    damage_type: DamageType,
+    raw_amount: f32,
+    armor_adjusted_amount: f32,
+    kill: bool,
+    facts: &mut F,
+) -> ActiveBodyDamageTypeDecision
+where
+    F: ActiveBodySpecialDamageHostFacts + ?Sized,
+{
+    match damage_type {
+        DamageType::Healing => {
+            return if kill {
+                ActiveBodyDamageTypeDecision::ReturnNoEffect
+            } else {
+                ActiveBodyDamageTypeDecision::DelegateToHealing
+            };
+        }
+        DamageType::KillPilot => {
+            let action = if !facts.kill_pilot_victim_is_vehicle() {
+                KillPilotActionDecision::NoVehicle
+            } else if facts.kill_pilot_rider_change_contain() {
+                if facts.kill_pilot_rider_change_moving() {
+                    KillPilotActionDecision::KillMovingRiderChangeVehicle
+                } else {
+                    KillPilotActionDecision::EvacuateAndKillRider
+                }
+            } else {
+                KillPilotActionDecision::UnmanVehicle
+            };
+            return ActiveBodyDamageTypeDecision::Continue(handled_type_continuation(
+                ActiveBodyDamageTypeEffect::KillPilot(KillPilotDecision {
+                    action,
+                    record_vehicle_sniped: action != KillPilotActionDecision::NoVehicle,
+                }),
+            ));
+        }
+        DamageType::KillGarrisoned => {
+            let kills_to_make = raw_amount.floor() as i32;
+            let clearing_admitted = facts.kill_garrisoned_contain_count() > 0
+                && facts.kill_garrisoned_is_garrisonable()
+                && !facts.kill_garrisoned_immune_to_clear_building_attacks();
+            return ActiveBodyDamageTypeDecision::Continue(handled_type_continuation(
+                ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
+                    kills_to_make,
+                    clearing_admitted,
+                }),
+            ));
+        }
+        DamageType::Status => {
+            let real_frames_to_status_for =
+                convert_duration_from_msecs_to_frames(armor_adjusted_amount);
+            return ActiveBodyDamageTypeDecision::Continue(handled_type_continuation(
+                ActiveBodyDamageTypeEffect::Status(StatusDamageDecision {
+                    armor_adjusted_amount,
+                    real_frames_to_status_for,
+                    frames_to_status_for: real_frames_to_status_for.ceil() as i32,
+                }),
+            ));
+        }
+        _ => {}
+    }
+
+    if is_subdual_damage(damage_type) {
+        return match evaluate_subdual_damage(armor_adjusted_amount, facts.subdual_body_facts()) {
+            SubdualDamageDecision::Immune => ActiveBodyDamageTypeDecision::ReturnNoEffect,
+            SubdualDamageDecision::Apply(plan) => ActiveBodyDamageTypeDecision::Continue(
+                handled_type_continuation(ActiveBodyDamageTypeEffect::Subdual(plan)),
+            ),
+        };
+    }
+
+    ActiveBodyDamageTypeDecision::Continue(ordinary_type_continuation())
+}
 
 /// Facts needed by the ordinary health-damaging portion of
 /// `ActiveBody::attemptDamage`. `armor_adjusted_amount` is already the result
@@ -25,6 +324,12 @@ pub struct OrdinaryBodyDamageFacts {
     pub unresistable: bool,
     pub armor_adjusted_amount: f32,
     pub damage_scalar: f32,
+    /// C++ `allowModifier` after the damage-type switch. Special branches
+    /// suppress the scalar even for a resistable type.
+    pub allow_modifier: bool,
+    /// C++ `alreadyHandled`: amount/history output still runs, but
+    /// internalChangeHealth is not invoked.
+    pub already_handled: bool,
     pub kill: bool,
     pub current_health: f32,
     pub indestructible: bool,
@@ -57,6 +362,9 @@ pub struct OrdinaryBodyDamagePlan {
     pub scaled_amount: f32,
     pub kill_replaced_amount: bool,
     pub amount: f32,
+    /// Whether C++ reaches `internalChangeHealth(-amount)`. Special branches
+    /// keep the signed delta visible here but set this flag false.
+    pub apply_health_change: bool,
     pub health_delta: f32,
 }
 
@@ -73,7 +381,7 @@ pub fn evaluate_ordinary_body_damage(facts: OrdinaryBodyDamageFacts) -> Ordinary
     }
 
     let armor_adjusted_amount = facts.armor_adjusted_amount;
-    let damage_scalar_applied = !facts.unresistable;
+    let damage_scalar_applied = facts.allow_modifier && !facts.unresistable;
     let mut amount = if damage_scalar_applied {
         armor_adjusted_amount * facts.damage_scalar
     } else {
@@ -92,6 +400,7 @@ pub fn evaluate_ordinary_body_damage(facts: OrdinaryBodyDamageFacts) -> Ordinary
             scaled_amount,
             kill_replaced_amount,
             amount,
+            apply_health_change: !facts.already_handled,
             health_delta: -amount,
         })
     } else {
@@ -231,6 +540,8 @@ mod tests {
             unresistable: false,
             armor_adjusted_amount: amount,
             damage_scalar: 1.0,
+            allow_modifier: true,
+            already_handled: false,
             kill: false,
             current_health: 100.0,
             indestructible: false,
@@ -353,5 +664,319 @@ mod tests {
 
         facts.is_structure = false;
         assert!(!evaluate_internal_health_change(facts).structure_rubble_effects_required);
+    }
+
+    #[derive(Debug)]
+    struct SpecialFacts {
+        vehicle: bool,
+        rider_change: bool,
+        moving: bool,
+        contain_count: usize,
+        garrisonable: bool,
+        immune: bool,
+        subdual: SubdualBodyFacts,
+        queries: Vec<&'static str>,
+    }
+
+    impl Default for SpecialFacts {
+        fn default() -> Self {
+            Self {
+                vehicle: false,
+                rider_change: false,
+                moving: false,
+                contain_count: 0,
+                garrisonable: false,
+                immune: false,
+                subdual: SubdualBodyFacts {
+                    subdual_damage_cap: 0.0,
+                    current_subdual_damage: 0.0,
+                    maximum_health: 100.0,
+                },
+                queries: Vec::new(),
+            }
+        }
+    }
+
+    impl ActiveBodySpecialDamageHostFacts for SpecialFacts {
+        fn kill_pilot_victim_is_vehicle(&mut self) -> bool {
+            self.queries.push("vehicle");
+            self.vehicle
+        }
+        fn kill_pilot_rider_change_contain(&mut self) -> bool {
+            self.queries.push("rider-change");
+            self.rider_change
+        }
+        fn kill_pilot_rider_change_moving(&mut self) -> bool {
+            self.queries.push("moving");
+            self.moving
+        }
+        fn kill_garrisoned_contain_count(&mut self) -> usize {
+            self.queries.push("count");
+            self.contain_count
+        }
+        fn kill_garrisoned_is_garrisonable(&mut self) -> bool {
+            self.queries.push("garrisonable");
+            self.garrisonable
+        }
+        fn kill_garrisoned_immune_to_clear_building_attacks(&mut self) -> bool {
+            self.queries.push("immune");
+            self.immune
+        }
+        fn subdual_body_facts(&mut self) -> SubdualBodyFacts {
+            self.queries.push("subdual");
+            self.subdual
+        }
+    }
+
+    fn type_decision(
+        damage_type: DamageType,
+        facts: &mut SpecialFacts,
+    ) -> ActiveBodyDamageTypeDecision {
+        evaluate_active_body_damage_type_branch(damage_type, 3.0, 2.0, false, facts)
+    }
+
+    #[test]
+    fn healing_type_branch_delegates_unless_kill_flagged() {
+        let mut facts = SpecialFacts::default();
+        assert_eq!(
+            type_decision(DamageType::Healing, &mut facts),
+            ActiveBodyDamageTypeDecision::DelegateToHealing
+        );
+        assert_eq!(
+            evaluate_active_body_damage_type_branch(
+                DamageType::Healing,
+                3.0,
+                2.0,
+                true,
+                &mut facts,
+            ),
+            ActiveBodyDamageTypeDecision::ReturnNoEffect
+        );
+        assert!(facts.queries.is_empty());
+    }
+
+    #[test]
+    fn kill_pilot_type_branch_classifies_vehicle_and_rider_change_lazily() {
+        let mut facts = SpecialFacts::default();
+        let ActiveBodyDamageTypeDecision::Continue(cont) =
+            type_decision(DamageType::KillPilot, &mut facts)
+        else {
+            panic!("kill pilot continues through amount accounting")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillPilot(KillPilotDecision {
+                action: KillPilotActionDecision::NoVehicle,
+                record_vehicle_sniped: false,
+            })
+        );
+        assert!(cont.already_handled && !cont.allow_modifier);
+        assert_eq!(facts.queries, ["vehicle"]);
+
+        let mut facts = SpecialFacts {
+            vehicle: true,
+            ..SpecialFacts::default()
+        };
+        let ActiveBodyDamageTypeDecision::Continue(cont) =
+            type_decision(DamageType::KillPilot, &mut facts)
+        else {
+            panic!("kill pilot continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillPilot(KillPilotDecision {
+                action: KillPilotActionDecision::UnmanVehicle,
+                record_vehicle_sniped: true,
+            })
+        );
+        assert_eq!(facts.queries, ["vehicle", "rider-change"]);
+
+        facts.rider_change = true;
+        facts.queries.clear();
+        let ActiveBodyDamageTypeDecision::Continue(cont) =
+            type_decision(DamageType::KillPilot, &mut facts)
+        else {
+            panic!("kill pilot continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillPilot(KillPilotDecision {
+                action: KillPilotActionDecision::EvacuateAndKillRider,
+                record_vehicle_sniped: true,
+            })
+        );
+        assert_eq!(facts.queries, ["vehicle", "rider-change", "moving"]);
+
+        facts.moving = true;
+        let ActiveBodyDamageTypeDecision::Continue(cont) =
+            type_decision(DamageType::KillPilot, &mut facts)
+        else {
+            panic!("kill pilot continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillPilot(KillPilotDecision {
+                action: KillPilotActionDecision::KillMovingRiderChangeVehicle,
+                record_vehicle_sniped: true,
+            })
+        );
+    }
+
+    #[test]
+    fn kill_garrisoned_uses_raw_floor_and_cpp_gate_order() {
+        let mut facts = SpecialFacts::default();
+        let ActiveBodyDamageTypeDecision::Continue(cont) = evaluate_active_body_damage_type_branch(
+            DamageType::KillGarrisoned,
+            2.75,
+            999.0,
+            false,
+            &mut facts,
+        ) else {
+            panic!("kill garrisoned continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
+                kills_to_make: 2,
+                clearing_admitted: false,
+            })
+        );
+        assert_eq!(facts.queries, ["count"]);
+
+        facts.contain_count = 3;
+        facts.garrisonable = false;
+        facts.queries.clear();
+        let ActiveBodyDamageTypeDecision::Continue(cont) =
+            type_decision(DamageType::KillGarrisoned, &mut facts)
+        else {
+            panic!("kill garrisoned continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
+                kills_to_make: 3,
+                clearing_admitted: false,
+            })
+        );
+        assert_eq!(facts.queries, ["count", "garrisonable"]);
+
+        facts.garrisonable = true;
+        facts.immune = true;
+        facts.queries.clear();
+        let ActiveBodyDamageTypeDecision::Continue(cont) =
+            type_decision(DamageType::KillGarrisoned, &mut facts)
+        else {
+            panic!("kill garrisoned continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
+                kills_to_make: 3,
+                clearing_admitted: false,
+            })
+        );
+        assert_eq!(facts.queries, ["count", "garrisonable", "immune"]);
+
+        facts.immune = false;
+        let ActiveBodyDamageTypeDecision::Continue(cont) =
+            type_decision(DamageType::KillGarrisoned, &mut facts)
+        else {
+            panic!("kill garrisoned continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
+                kills_to_make: 3,
+                clearing_admitted: true,
+            })
+        );
+
+        assert_eq!(
+            evaluate_garrisoned_occupant_kill(2, 2, false),
+            GarrisonedOccupantKillAdmission::Complete
+        );
+        assert_eq!(
+            evaluate_garrisoned_occupant_kill(2, 1, true),
+            GarrisonedOccupantKillAdmission::SkipDead
+        );
+        assert_eq!(
+            evaluate_garrisoned_occupant_kill(2, 1, false),
+            GarrisonedOccupantKillAdmission::Kill
+        );
+    }
+
+    #[test]
+    fn status_type_branch_uses_msec_to_logic_frame_ceil() {
+        let mut facts = SpecialFacts::default();
+        let ActiveBodyDamageTypeDecision::Continue(cont) = evaluate_active_body_damage_type_branch(
+            DamageType::Status,
+            1000.0,
+            1000.0,
+            false,
+            &mut facts,
+        ) else {
+            panic!("status continues")
+        };
+        let ActiveBodyDamageTypeEffect::Status(status) = cont.effect else {
+            panic!("status effect")
+        };
+        assert_eq!(status.frames_to_status_for, 30);
+        assert!(cont.already_handled && !cont.allow_modifier);
+        assert!(facts.queries.is_empty());
+    }
+
+    #[test]
+    fn subdual_branch_uses_cap_for_immunity_and_max_health_for_threshold() {
+        let mut facts = SpecialFacts::default();
+        facts.subdual.subdual_damage_cap = 0.0;
+        assert_eq!(
+            type_decision(DamageType::SubdualMissile, &mut facts),
+            ActiveBodyDamageTypeDecision::ReturnNoEffect
+        );
+        assert_eq!(facts.queries, ["subdual"]);
+
+        facts.subdual = SubdualBodyFacts {
+            subdual_damage_cap: 100.0,
+            current_subdual_damage: 75.0,
+            maximum_health: 100.0,
+        };
+        facts.queries.clear();
+        let ActiveBodyDamageTypeDecision::Continue(cont) = evaluate_active_body_damage_type_branch(
+            DamageType::SubdualVehicle,
+            50.0,
+            50.0,
+            false,
+            &mut facts,
+        ) else {
+            panic!("subdual continues")
+        };
+        assert_eq!(
+            cont.effect,
+            ActiveBodyDamageTypeEffect::Subdual(SubdualDamagePlan {
+                armor_adjusted_amount: 50.0,
+                previous_subdual_damage: 75.0,
+                new_subdual_damage: 100.0,
+                cap_clamped: true,
+                was_subdued: false,
+                now_subdued: true,
+                subdual_state_changed: true,
+            })
+        );
+        assert!(cont.already_handled && !cont.allow_modifier);
+    }
+
+    #[test]
+    fn type_continuation_feeds_scalar_and_health_change_flags_to_amount_kernel() {
+        let mut facts = ordinary_facts(40.0);
+        facts.damage_scalar = 0.5;
+        facts.allow_modifier = false;
+        facts.already_handled = true;
+        let OrdinaryBodyDamageDecision::Apply(plan) = evaluate_ordinary_body_damage(facts) else {
+            panic!("special-type amount accounting still applies")
+        };
+        assert_eq!(plan.scaled_amount, 40.0);
+        assert!(!plan.damage_scalar_applied);
+        assert!(!plan.apply_health_change);
+        assert_eq!(plan.health_delta, -40.0);
     }
 }

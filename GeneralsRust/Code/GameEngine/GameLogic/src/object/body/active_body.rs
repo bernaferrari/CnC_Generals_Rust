@@ -8,37 +8,37 @@ use super::body_module::{
     BodyResult, DamageInfo, DamageInfoInput, DamageType, MaxHealthChangeType, ObjectId,
     PendingBodyHealing, VeterancyLevel,
 };
-use crate::ai::{CommandSourceType, the_ai};
+use crate::ai::{the_ai, CommandSourceType};
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::common::types::ThingTemplate;
 use crate::common::{
-    AsciiString, DefaultThingTemplate, FROM_BOUNDING_SPHERE_2D, INVALID_ID, KindOf,
-    ObjectStatusTypes, PlayerMaskType, Relationship,
+    AsciiString, DefaultThingTemplate, KindOf, ObjectStatusTypes, PlayerMaskType, Relationship,
+    FROM_BOUNDING_SPHERE_2D, INVALID_ID,
 };
-use crate::damage::{DamageInfoOutput, DeathType, is_subdual_damage};
+use crate::damage::{is_subdual_damage, DamageInfoOutput, DeathType};
 use crate::helpers::{
-    TheAudio, TheParticleSystemManager, ThePartitionManager, TheThingFactory,
-    get_game_logic_random_value,
+    get_game_logic_random_value, TheAudio, TheParticleSystemManager, ThePartitionManager,
+    TheThingFactory,
 };
 use crate::modules::AIUpdateInterfaceExt;
-use crate::object::Object;
-use crate::object::armor::{Armor, ArmorTemplate, find_armor_for_body};
 #[cfg(test)]
 use crate::object::armor::TheArmorStore;
+use crate::object::armor::{find_armor_for_body, Armor, ArmorTemplate};
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::player::{PlayerType, player_list};
-use crate::system::engine_stores::{WorldServices, try_active_services};
+use crate::object::Object;
+use crate::player::{player_list, PlayerType};
+use crate::system::engine_stores::{try_active_services, WorldServices};
 use crate::system::game_logic::current_frame;
-use game_engine::common::bit_flags::{ArmorSetBitFlags, ArmorSetFlags, create_armor_set_flags};
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
+use game_engine::common::bit_flags::{create_armor_set_flags, ArmorSetBitFlags, ArmorSetFlags};
 use game_engine::common::game_common::convert_duration_from_msecs_to_frames;
 use game_engine::common::global_data;
 use game_engine::common::ini::ini_damage_fx::{
-    DamageFX, DamageType as IniDamageType, Object as DamageFxObjectTrait, get_damage_fx_store,
-    get_damage_fx_store_mut, init_global_damage_fx_store,
+    get_damage_fx_store, get_damage_fx_store_mut, init_global_damage_fx_store, DamageFX,
+    DamageType as IniDamageType, Object as DamageFxObjectTrait,
 };
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{FieldParse, INIError, INI};
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
+use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
 use std::borrow::Cow;
 use std::sync::{Arc, RwLock, Weak};
 
@@ -219,6 +219,75 @@ pub(crate) fn retaliate_nearby_friends(
                 command.int_value = crate::weapon::NO_MAX_SHOTS_LIMIT;
                 let _ = ai.execute_command_with_aim_target(&command, target);
             }
+        }
+    }
+}
+
+/// Lazy object/body facts supplied to the sim-owned ActiveBody damage-type
+/// branch. A borrowed recipient is preferred because it is the exact object
+/// whose body is running; the registry handle is only the legacy fallback.
+struct ActiveBodyDamageTypeFacts<'a> {
+    body: &'a ActiveBody,
+    recipient: Option<&'a Object>,
+    owner: Option<Arc<RwLock<Object>>>,
+}
+
+impl<'a> ActiveBodyDamageTypeFacts<'a> {
+    fn object_fact<R>(&self, fact: impl FnOnce(&Object) -> R) -> Option<R> {
+        if let Some(recipient) = self.recipient {
+            return Some(fact(recipient));
+        }
+        self.owner.as_ref()?.read().ok().map(|guard| fact(&guard))
+    }
+
+    fn contain_fact<R>(
+        &self,
+        fact: impl FnOnce(&dyn crate::modules::ContainModuleInterface) -> R,
+    ) -> Option<R> {
+        self.object_fact(|obj| {
+            obj.get_contain()
+                .and_then(|contain| contain.lock().ok().map(|guard| fact(&*guard)))
+        })?
+    }
+}
+
+impl<'a> generals_sim::object::body_damage::ActiveBodySpecialDamageHostFacts
+    for ActiveBodyDamageTypeFacts<'a>
+{
+    fn kill_pilot_victim_is_vehicle(&mut self) -> bool {
+        self.object_fact(|obj| obj.is_kind_of(crate::common::KindOf::Vehicle))
+            .unwrap_or(false)
+    }
+
+    fn kill_pilot_rider_change_contain(&mut self) -> bool {
+        self.contain_fact(|contain| contain.is_rider_change_contain())
+            .unwrap_or(false)
+    }
+
+    fn kill_pilot_rider_change_moving(&mut self) -> bool {
+        self.object_fact(|obj| obj.is_moving()).unwrap_or(false)
+    }
+
+    fn kill_garrisoned_contain_count(&mut self) -> usize {
+        self.contain_fact(|contain| contain.get_contained_count())
+            .unwrap_or(0)
+    }
+
+    fn kill_garrisoned_is_garrisonable(&mut self) -> bool {
+        self.contain_fact(|contain| contain.is_garrisonable())
+            .unwrap_or(false)
+    }
+
+    fn kill_garrisoned_immune_to_clear_building_attacks(&mut self) -> bool {
+        self.contain_fact(|contain| contain.is_immune_to_clear_building_attacks())
+            .unwrap_or(true)
+    }
+
+    fn subdual_body_facts(&mut self) -> generals_sim::object::body_damage::SubdualBodyFacts {
+        generals_sim::object::body_damage::SubdualBodyFacts {
+            subdual_damage_cap: self.body.with_module_data(|data| data.subdual_damage_cap),
+            current_subdual_damage: self.body.state.current_subdual_damage,
+            maximum_health: self.body.state.max_health,
         }
     }
 }
@@ -727,9 +796,18 @@ impl ActiveBody {
     pub fn bind_module_data(&mut self, data: ModuleDataHandle) {
         fn project(data: &dyn ModuleData) -> &ActiveBodyModuleData {
             data.downcast_ref::<ActiveBodyModuleData>()
-                .or_else(|| data.downcast_ref::<super::structure_body::StructureBodyModuleData>().map(|d| &d.base))
-                .or_else(|| data.downcast_ref::<super::hive_structure_body::HiveStructureBodyModuleData>().map(|d| &d.base.base))
-                .or_else(|| data.downcast_ref::<super::undead_body::UndeadBodyModuleData>().map(|d| &d.base))
+                .or_else(|| {
+                    data.downcast_ref::<super::structure_body::StructureBodyModuleData>()
+                        .map(|d| &d.base)
+                })
+                .or_else(|| {
+                    data.downcast_ref::<super::hive_structure_body::HiveStructureBodyModuleData>()
+                        .map(|d| &d.base.base)
+                })
+                .or_else(|| {
+                    data.downcast_ref::<super::undead_body::UndeadBodyModuleData>()
+                        .map(|d| &d.base)
+                })
                 .expect("active body module data has an incompatible type")
         }
         let view = ModuleDataView::new(data, project);
@@ -843,10 +921,7 @@ impl ActiveBody {
     /// C++ ActiveBody.cpp:158-163 resolves the constructing Object's authored
     /// ArmorSet before the next module constructor or onObjectCreated callback.
     /// Installation lends the exact definition; no numeric owner lookup occurs.
-    fn bind_object_template(
-        &mut self,
-        template: Arc<dyn ThingTemplate>,
-    ) -> BodyResult<()> {
+    fn bind_object_template(&mut self, template: Arc<dyn ThingTemplate>) -> BodyResult<()> {
         self.engine_template = Some(template);
         self.state.armor_flags_dirty = true;
         self.validate_armor_and_damage_fx()?;
@@ -858,7 +933,10 @@ impl ActiveBody {
         template: Arc<dyn ThingTemplate>,
         world: Option<Arc<WorldServices>>,
     ) -> BodyResult<()> {
-        self.armor_world = world.or_else(try_active_services).as_ref().map(Arc::downgrade);
+        self.armor_world = world
+            .or_else(try_active_services)
+            .as_ref()
+            .map(Arc::downgrade);
         self.bind_object_template(template)
     }
 
@@ -919,7 +997,9 @@ impl ActiveBody {
         really_damaged_thresh: f32,
     ) -> BodyDamageType {
         generals_sim::object::body::classify_body_damage(
-            health, max_health, (damaged_thresh, really_damaged_thresh),
+            health,
+            max_health,
+            (damaged_thresh, really_damaged_thresh),
         )
     }
 
@@ -969,11 +1049,13 @@ impl ActiveBody {
         // Retain the exact selected flags for cache publication, but only on
         // the dirty path that actually resolves a new armor choice.
         let flags = self.state.armor_set_flags.clone();
-        let (desired_armor_name, damage_fx_name) = self.with_module_data(|data| Self::resolve_armor_choice(
-            self.engine_template.as_ref(),
-            &flags,
-            data.default_armor_template.as_ref(),
-        ));
+        let (desired_armor_name, damage_fx_name) = self.with_module_data(|data| {
+            Self::resolve_armor_choice(
+                self.engine_template.as_ref(),
+                &flags,
+                data.default_armor_template.as_ref(),
+            )
+        });
 
         self.apply_named_armor(desired_armor_name)?;
 
@@ -1037,11 +1119,13 @@ impl ActiveBody {
         if !self.state.armor_flags_dirty && self.armor.template().is_some() {
             return Ok(Cow::Borrowed(&self.armor));
         }
-        let (name, _) = self.with_module_data(|data| Self::resolve_armor_choice(
-            self.engine_template.as_ref(),
-            &self.state.armor_set_flags,
-            data.default_armor_template.as_ref(),
-        ));
+        let (name, _) = self.with_module_data(|data| {
+            Self::resolve_armor_choice(
+                self.engine_template.as_ref(),
+                &self.state.armor_set_flags,
+                data.default_armor_template.as_ref(),
+            )
+        });
         match name {
             Some(armor_name) => {
                 let template = self
@@ -1381,9 +1465,7 @@ impl ActiveBody {
         {
             let state = &mut self.state;
             state.current_subdual_damage += delta;
-            state.current_subdual_damage = state
-                .current_subdual_damage
-                .min(cap);
+            state.current_subdual_damage = state.current_subdual_damage.min(cap);
             Ok(())
         }
     }
@@ -1446,7 +1528,8 @@ impl ActiveBody {
 
         for i in 0..target_count {
             let slot_hi = (target_count - i - 1) as i32;
-            let pick = crate::system::engine_stores::active_services().client_random_value(0, slot_hi) as usize;
+            let pick = crate::system::engine_stores::active_services()
+                .client_random_value(0, slot_hi) as usize;
 
             let mut selected_index = None;
             let mut free_count = 0usize;
@@ -1487,14 +1570,19 @@ impl ActiveBody {
 
     /// Check if this body can be subdued
     pub fn can_be_subdued(&self) -> bool {
-        self.with_module_data(|data| data.subdual_damage_cap > 0.0)
+        generals_sim::object::body_damage::active_body_can_be_subdued(
+            self.with_module_data(|data| data.subdual_damage_cap),
+        )
     }
 
     /// Check if this body is currently subdued
     pub fn is_subdued(&self) -> bool {
         {
             let state = &self.state;
-            state.max_health <= state.current_subdual_damage
+            generals_sim::object::body_damage::active_body_is_subdued(
+                state.max_health,
+                state.current_subdual_damage,
+            )
         }
     }
 
@@ -1648,77 +1736,79 @@ impl ActiveBody {
             }
         }
 
-        let mut already_handled = false;
-        let mut allow_modifier = true;
         let mut amount =
             self.adjust_damage_by_armor(damage_info.input.damage_type, damage_info.input.amount);
 
-        // Handle special damage types
-        match damage_info.input.damage_type {
-            DamageType::Healing => {
-                if !damage_info.input.kill {
+        // C++ ActiveBody.cpp:353-488: the damage-type branch, including its
+        // lazily read object/contain facts, is owned by generals-sim. The
+        // effects below only execute the returned plan.
+        let type_continuation = {
+            let owner = self.get_owner();
+            let mut facts = ActiveBodyDamageTypeFacts {
+                body: self,
+                recipient,
+                owner,
+            };
+            match generals_sim::object::body_damage::evaluate_active_body_damage_type_branch(
+                damage_info.input.damage_type,
+                damage_info.input.amount,
+                amount,
+                damage_info.input.kill,
+                &mut facts,
+            ) {
+                generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::DelegateToHealing => {
                     return self.attempt_healing(damage_info);
                 }
-                return Ok(());
+                generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::ReturnNoEffect => {
+                    return Ok(());
+                }
+                generals_sim::object::body_damage::ActiveBodyDamageTypeDecision::Continue(cont) => cont,
             }
-            DamageType::KillPilot => {
-                // C++ ActiveBody.cpp:365-418 DAMAGE_KILLPILOT.
-                // Vehicles only. RiderChangeContain (combat bike) splits on
-                // AI::isMoving: a moving bike is scored+killed outright; a
-                // stationary bike evacuates then kills the rider so the bike
-                // scuttles. Ordinary vehicles become DISABLED_UNMANNED and
-                // transfer to the neutral team. Hull HP is never applied.
+        };
+
+        match type_continuation.effect {
+            generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::Ordinary => {}
+            generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::KillPilot(decision) => {
+                let source_id = damage_info.input.source_id;
                 if let Some(owner) = self.get_owner() {
                     let owner_id = owner
                         .read()
                         .ok()
                         .map(|obj| obj.get_id())
                         .unwrap_or(INVALID_ID);
-                    let source_id = damage_info.input.source_id;
-                    let mut kill_vehicle = false;
-                    let mut kill_rider: Option<ObjectId> = None;
-                    let mut evacuate = false;
-                    if let Ok(mut obj) = owner.write() {
-                        if obj.is_kind_of(crate::common::KindOf::Vehicle) {
-                            let rider_change = obj
-                                .get_contain()
-                                .and_then(|contain| {
-                                    contain.lock().ok().map(|g| g.is_rider_change_contain())
-                                })
-                                .unwrap_or(false);
-                            if rider_change {
-                                if obj.is_moving() {
-                                    kill_vehicle = true;
-                                } else {
-                                    kill_rider = obj.get_contain().and_then(|contain| {
-                                        contain.lock().ok().and_then(|g| {
-                                            g.get_contained_objects().first().copied()
-                                        })
-                                    });
-                                    evacuate = true;
-                                }
-                            } else {
+                    match decision.action {
+                        generals_sim::object::body_damage::KillPilotActionDecision::NoVehicle => {}
+                        generals_sim::object::body_damage::KillPilotActionDecision::UnmanVehicle => {
+                            if let Ok(mut obj) = owner.write() {
                                 obj.set_disabled_unmanned();
                                 obj.deselect_all();
                                 obj.ai_idle();
                                 obj.set_team_to_neutral();
                             }
-                            record_neutral_vehicle_sniped();
                         }
-                    }
-                    if kill_vehicle {
-                        if source_id != INVALID_ID {
-                            let _ = OBJECT_REGISTRY.with_object_mut(source_id, |damager| {
-                                let _ = OBJECT_REGISTRY.with_object(owner_id, |victim| {
-                                    damager.score_the_kill(victim);
+                        generals_sim::object::body_damage::KillPilotActionDecision::KillMovingRiderChangeVehicle => {
+                            if source_id != INVALID_ID {
+                                let _ = OBJECT_REGISTRY.with_object_mut(source_id, |damager| {
+                                    let _ = OBJECT_REGISTRY.with_object(owner_id, |victim| {
+                                        damager.score_the_kill(victim);
+                                    });
                                 });
+                            }
+                            let _ = OBJECT_REGISTRY.with_object_mut(owner_id, |vehicle| {
+                                vehicle.kill(None, None);
                             });
                         }
-                        let _ = OBJECT_REGISTRY.with_object_mut(owner_id, |vehicle| {
-                            vehicle.kill(None, None);
-                        });
-                    } else {
-                        if evacuate {
+                        generals_sim::object::body_damage::KillPilotActionDecision::EvacuateAndKillRider => {
+                            let kill_rider = owner
+                                .read()
+                                .ok()
+                                .and_then(|obj| {
+                                    obj.get_contain().and_then(|contain| {
+                                        contain.lock().ok().and_then(|guard| {
+                                            guard.get_contained_objects().first().copied()
+                                        })
+                                    })
+                                });
                             if let Ok(obj) = owner.read() {
                                 if let Some(ai) = obj.get_ai() {
                                     if let Ok(mut ai_guard) = ai.lock() {
@@ -1731,49 +1821,53 @@ impl ActiveBody {
                                     }
                                 }
                             }
-                        }
-                        if let Some(rider_id) = kill_rider {
-                            if source_id != INVALID_ID {
-                                let _ = OBJECT_REGISTRY.with_object_mut(source_id, |damager| {
-                                    let _ = OBJECT_REGISTRY.with_object(rider_id, |rider| {
-                                        damager.score_the_kill(rider);
+                            if let Some(rider_id) = kill_rider {
+                                if source_id != INVALID_ID {
+                                    let _ = OBJECT_REGISTRY.with_object_mut(source_id, |damager| {
+                                        let _ = OBJECT_REGISTRY.with_object(rider_id, |rider| {
+                                            damager.score_the_kill(rider);
+                                        });
                                     });
+                                }
+                                let _ = OBJECT_REGISTRY.with_object_mut(rider_id, |rider| {
+                                    rider.kill(None, None);
                                 });
                             }
-                            let _ = OBJECT_REGISTRY.with_object_mut(rider_id, |rider| {
-                                rider.kill(None, None);
-                            });
                         }
                     }
                 }
-                already_handled = true;
-                allow_modifier = false;
+                if decision.record_vehicle_sniped {
+                    record_neutral_vehicle_sniped();
+                }
             }
-
-            DamageType::KillGarrisoned => {
-                // C++ parity: only garrisonable, non-immune containers are affected.
-                if let Some(owner) = self.get_owner() {
-                    if let Ok(obj) = owner.write() {
-                        if let Some(contain) = obj.get_contain() {
-                            if let Ok(mut cont) = contain.lock() {
-                                if cont.get_contained_count() > 0
-                                    && cont.is_garrisonable()
-                                    && !cont.is_immune_to_clear_building_attacks()
-                                {
-                                    let kills_to_make = damage_info.input.amount.floor() as i32;
+            generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::KillGarrisoned(
+                decision,
+            ) => {
+                if decision.clearing_admitted {
+                    if let Some(owner) = self.get_owner() {
+                        if let Ok(obj) = owner.write() {
+                            if let Some(contain) = obj.get_contain() {
+                                if let Ok(cont) = contain.lock() {
                                     let ids: Vec<ObjectId> =
                                         cont.get_contained_objects().into_owned();
-                                    let mut kills_made = 0;
+                                    drop(cont);
+                                    let mut kills_made = 0i32;
                                     for id in ids {
-                                        if kills_made >= kills_to_make {
-                                            break;
+                                        let occupant_dead = OBJECT_REGISTRY
+                                            .with_object(id, |victim| victim.is_effectively_dead())
+                                            .unwrap_or(true);
+                                        match generals_sim::object::body_damage::evaluate_garrisoned_occupant_kill(
+                                            decision.kills_to_make,
+                                            kills_made,
+                                            occupant_dead,
+                                        ) {
+                                            generals_sim::object::body_damage::GarrisonedOccupantKillAdmission::Complete => break,
+                                            generals_sim::object::body_damage::GarrisonedOccupantKillAdmission::SkipDead => continue,
+                                            generals_sim::object::body_damage::GarrisonedOccupantKillAdmission::Kill => {}
                                         }
                                         let source_id = damage_info.input.source_id;
                                         if OBJECT_REGISTRY
                                             .with_object_mut(id, |victim| {
-                                                if victim.is_effectively_dead() {
-                                                    return false;
-                                                }
                                                 let _ = OBJECT_REGISTRY.with_object_mut(
                                                     source_id,
                                                     |dam| {
@@ -1782,9 +1876,8 @@ impl ActiveBody {
                                                 );
                                                 record_cleared_garrison_for_object(victim);
                                                 victim.kill(None, None);
-                                                true
                                             })
-                                            .unwrap_or(false)
+                                            .is_some()
                                         {
                                             kills_made += 1;
                                         }
@@ -1794,42 +1887,26 @@ impl ActiveBody {
                         }
                     }
                 }
-                already_handled = true;
-                allow_modifier = false;
             }
-            DamageType::Status => {
-                // Apply status effect duration.
+            generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::Status(decision) => {
                 if let Some(owner) = self.get_owner() {
                     if let Ok(mut obj) = owner.write() {
-                        let duration_frames = convert_duration_from_msecs_to_frames(amount).ceil();
-                        obj.do_status_damage(damage_info.input.damage_status_type, duration_frames);
+                        obj.do_status_damage(
+                            damage_info.input.damage_status_type,
+                            decision.frames_to_status_for as f32,
+                        );
                     }
                 }
-                already_handled = true;
-                allow_modifier = false;
             }
-            _ => {}
-        }
-
-        // Handle subdual damage
-        if is_subdual_damage(damage_info.input.damage_type) {
-            if !self.can_be_subdued() {
-                return Ok(());
-            }
-
-            let was_subdued = self.is_subdued();
-            self.internal_add_subdual_damage(amount)?;
-            let now_subdued = self.is_subdued();
-            already_handled = true;
-            allow_modifier = false;
-
-            if was_subdued != now_subdued {
-                let _ = self.on_subdual_change(now_subdued);
-            }
-
-            if let Some(owner) = self.get_owner() {
-                if let Ok(mut obj) = owner.write() {
-                    obj.notify_subdual_damage(amount);
+            generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::Subdual(plan) => {
+                self.state.current_subdual_damage = plan.new_subdual_damage;
+                if plan.subdual_state_changed {
+                    let _ = self.on_subdual_change(plan.now_subdued);
+                }
+                if let Some(owner) = self.get_owner() {
+                    if let Ok(mut obj) = owner.write() {
+                        obj.notify_subdual_damage(plan.armor_adjusted_amount);
+                    }
                 }
             }
         }
@@ -1840,14 +1917,18 @@ impl ActiveBody {
             generals_sim::object::body_damage::OrdinaryBodyDamageFacts {
                 unresistable: damage_info.input.damage_type == DamageType::Unresistable,
                 armor_adjusted_amount: amount,
-                damage_scalar: if allow_modifier { self.get_damage_scalar() } else { 1.0 },
+                damage_scalar: self.get_damage_scalar(),
+                allow_modifier: type_continuation.allow_modifier,
+                already_handled: type_continuation.already_handled,
                 kill: damage_info.input.kill,
                 current_health: self.get_health(),
                 indestructible: false,
                 effectively_dead: false,
             },
         ) {
-            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan) => Some(plan),
+            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan) => {
+                Some(plan)
+            }
             _ => None,
         };
 
@@ -1856,7 +1937,7 @@ impl ActiveBody {
             let old_state = self.get_damage_state();
 
             // Do the actual damage
-            if !already_handled {
+            if plan.apply_health_change {
                 self.internal_change_health(plan.health_delta)?;
             }
 
@@ -1925,7 +2006,9 @@ impl ActiveBody {
                     } else if let Some(registry) = registry {
                         registry.with_object(last_source_id, player_index).flatten()
                     } else if recipient.owner_world.is_none() {
-                        OBJECT_REGISTRY.with_object(last_source_id, player_index).flatten()
+                        OBJECT_REGISTRY
+                            .with_object(last_source_id, player_index)
+                            .flatten()
                     } else {
                         None
                     };
@@ -1937,7 +2020,9 @@ impl ActiveBody {
                 } else if let Some(owner) = self.get_owner() {
                     if let Ok(owner_guard) = owner.try_read() {
                         let source_index = owner_guard.with_controlling_player(|_| {
-                            OBJECT_REGISTRY.with_object(last_source_id, player_index).flatten()
+                            OBJECT_REGISTRY
+                                .with_object(last_source_id, player_index)
+                                .flatten()
                         });
                         if let Some(Some(source_index)) = source_index {
                             owner_guard.with_controlling_player_mut(|player| {
@@ -2063,11 +2148,13 @@ impl BodyModuleInterface for ActiveBody {
         if !self.state.armor_flags_dirty && self.armor.template().is_some() {
             return Ok(());
         }
-        let (name, _) = self.with_module_data(|data| Self::resolve_armor_choice(
-            self.engine_template.as_ref(),
-            &self.state.armor_set_flags,
-            data.default_armor_template.as_ref(),
-        ));
+        let (name, _) = self.with_module_data(|data| {
+            Self::resolve_armor_choice(
+                self.engine_template.as_ref(),
+                &self.state.armor_set_flags,
+                data.default_armor_template.as_ref(),
+            )
+        });
         if name.is_none() {
             Ok(())
         } else {
@@ -2204,7 +2291,9 @@ impl BodyModuleInterface for ActiveBody {
         };
 
         let desired_health = generals_sim::object::body::health_for_body_damage_state(
-            self.get_max_health(), new_state, (damaged_thresh, really_damaged_thresh),
+            self.get_max_health(),
+            new_state,
+            (damaged_thresh, really_damaged_thresh),
         );
         let current_health = self.get_health();
         let delta = desired_health - current_health;
@@ -2594,7 +2683,12 @@ impl PendingBodyHealing {
         if let Some(old_state) = self.old_state {
             let new_state = body.lock().ok().map(|body| body.get_damage_state());
             if let Some(new_state) = new_state.filter(|state| *state != old_state) {
-                ActiveBody::notify_damage_state_for_owner(owner, healing_info, old_state, new_state);
+                ActiveBody::notify_damage_state_for_owner(
+                    owner,
+                    healing_info,
+                    old_state,
+                    new_state,
+                );
             }
         }
         if let Ok(mut body) = body.lock() {
@@ -2665,7 +2759,10 @@ impl ActiveBody {
 
             let healed = current_health > previous_health;
             if scheduled {
-                return Ok(Some(PendingBodyHealing { healed, old_state: Some(old_state) }));
+                return Ok(Some(PendingBodyHealing {
+                    healed,
+                    old_state: Some(old_state),
+                }));
             }
             if healed {
                 self.notify_damage_modules_on_healing(healing_info);
@@ -2679,14 +2776,21 @@ impl ActiveBody {
         }
 
         if scheduled {
-            return Ok(Some(PendingBodyHealing { healed: false, old_state: None }));
+            return Ok(Some(PendingBodyHealing {
+                healed: false,
+                old_state: None,
+            }));
         }
         // Do damage FX. A failed FX call must not undo or retry the heal.
         let _ = self.do_damage_fx(healing_info);
         Ok(None)
     }
 
-    fn change_health_with_loading_state(&mut self, delta: f32, loading_map: Option<bool>) -> BodyResult<()> {
+    fn change_health_with_loading_state(
+        &mut self,
+        delta: f32,
+        loading_map: Option<bool>,
+    ) -> BodyResult<()> {
         let is_structure = self.is_structure_for_damage_state();
         let transition = self.change_health_for_borrowed_owner(delta, is_structure)?;
         if transition.changed_state {
@@ -2724,7 +2828,10 @@ impl ActiveBody {
         Ok(())
     }
 
-    fn evaluate_visual_condition_with_loading_state(&mut self, loading_map: Option<bool>) -> BodyResult<()> {
+    fn evaluate_visual_condition_with_loading_state(
+        &mut self,
+        loading_map: Option<bool>,
+    ) -> BodyResult<()> {
         // C++ ActiveBody::evaluateVisualCondition:
         //   Drawable* draw = getObject()->getDrawable();
         //   if (draw) draw->reactToBodyDamageStateChange(m_curDamageState);
@@ -2948,11 +3055,12 @@ mod owned_state_xfer_tests {
             let mut data = handle.write();
             (&mut *data as &mut dyn std::any::Any)
                 .downcast_mut::<super::super::structure_body::StructureBodyModuleData>()
-                .unwrap().base.subdual_damage_cap = 25.0;
+                .unwrap()
+                .base
+                .subdual_damage_cap = 25.0;
         }
         assert!(body.can_be_subdued());
     }
-
 
     #[test]
     fn body_definitions_and_state_are_independent_for_equal_owner_ids() {
@@ -3085,7 +3193,11 @@ fn compatibility_body_needs_armor_definitions_only_for_named_armor() {
         });
         assert_eq!(body.get_health(), 75.0);
         assert!(body.current_armor_template_name().is_none());
-        assert!(receiving.services().armor_defaults_initialized().get().is_none());
+        assert!(receiving
+            .services()
+            .armor_defaults_initialized()
+            .get()
+            .is_none());
 
         let name = AsciiString::from("ReceivingArmor");
         let mut armor = ArmorTemplate::new();
@@ -3093,8 +3205,15 @@ fn compatibility_body_needs_armor_definitions_only_for_named_armor() {
         TheArmorStore::register_template(&name, armor);
         body.set_armor_by_name(name.clone()).unwrap();
         assert_eq!(body.current_armor_template_name(), Some(name));
-        assert_eq!(body.adjust_damage_by_armor(DamageType::SmallArms, 20.0), 5.0);
-        assert!(receiving.services().armor_defaults_initialized().get().is_some());
+        assert_eq!(
+            body.adjust_damage_by_armor(DamageType::SmallArms, 20.0),
+            5.0
+        );
+        assert!(receiving
+            .services()
+            .armor_defaults_initialized()
+            .get()
+            .is_some());
     });
     assert!(peer.services().armor_defaults_initialized().get().is_none());
 }
@@ -3182,18 +3301,16 @@ mod tests {
         assert_eq!(body.get_health(), 50.0);
 
         // Increase max health preserving ratio
-        assert!(
-            body.set_max_health(200.0, MaxHealthChangeType::PreserveRatio)
-                .is_ok()
-        );
+        assert!(body
+            .set_max_health(200.0, MaxHealthChangeType::PreserveRatio)
+            .is_ok());
         assert_eq!(body.get_max_health(), 200.0);
         assert_eq!(body.get_health(), 100.0); // Should be 50% of 200
 
         // Test full heal
-        assert!(
-            body.set_max_health(150.0, MaxHealthChangeType::FullyHeal)
-                .is_ok()
-        );
+        assert!(body
+            .set_max_health(150.0, MaxHealthChangeType::FullyHeal)
+            .is_ok());
         assert_eq!(body.get_max_health(), 150.0);
         assert_eq!(body.get_health(), 150.0);
     }
@@ -3527,7 +3644,7 @@ mod death_flooded_tests {
         {
             return;
         }
-        use crate::player::{Player, PlayerType, player_list};
+        use crate::player::{player_list, Player, PlayerType};
         use crate::team::Team;
         use std::sync::{Arc, RwLock};
         let common = Arc::new(game_engine::common::common_services::CommonServices::new());
@@ -3621,7 +3738,7 @@ mod death_flooded_tests {
         let common =
             std::sync::Arc::new(game_engine::common::common_services::CommonServices::new());
         game_engine::common::common_services::with_common_services(&common, || {
-            use crate::system::engine_stores::{EngineStores, with_active_stores};
+            use crate::system::engine_stores::{with_active_stores, EngineStores};
             let a = std::sync::Arc::new(EngineStores::new_for_world());
             let b = std::sync::Arc::new(EngineStores::new_for_world());
             let veh_a = with_active_stores(&a, || vehicle_with_contain(901, false, false, vec![]));
@@ -3636,12 +3753,10 @@ mod death_flooded_tests {
                 );
                 body.attempt_damage(&mut info).expect("killpilot");
             });
-            assert!(
-                veh_a
-                    .read()
-                    .unwrap()
-                    .is_disabled_by_type(crate::common::DisabledType::DisabledUnmanned)
-            );
+            assert!(veh_a
+                .read()
+                .unwrap()
+                .is_disabled_by_type(crate::common::DisabledType::DisabledUnmanned));
             assert!(
                 !veh_b
                     .read()
@@ -3749,10 +3864,9 @@ mod death_flooded_tests {
         assert!(body.internal_change_health(-50.0).is_ok());
         assert_eq!(body.get_health(), 50.0);
 
-        assert!(
-            body.set_max_health(10.0, MaxHealthChangeType::AddCurrentHealthToo)
-                .is_ok()
-        );
+        assert!(body
+            .set_max_health(10.0, MaxHealthChangeType::AddCurrentHealthToo)
+            .is_ok());
         assert_eq!(body.get_max_health(), 10.0);
         assert_eq!(
             body.get_health(),
@@ -3766,10 +3880,9 @@ mod death_flooded_tests {
         let mut body = ActiveBody::new(module_data);
         assert!(body.internal_change_health(-90.0).is_ok());
         assert_eq!(body.get_damage_state(), BodyDamageType::ReallyDamaged);
-        assert!(
-            body.set_max_health(25.0, MaxHealthChangeType::FullyHeal)
-                .is_ok()
-        );
+        assert!(body
+            .set_max_health(25.0, MaxHealthChangeType::FullyHeal)
+            .is_ok());
         assert_eq!(body.get_health(), 25.0);
         assert_eq!(body.get_previous_health(), 10.0);
         assert_eq!(body.get_damage_state(), BodyDamageType::Pristine);

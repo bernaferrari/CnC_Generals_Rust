@@ -91,11 +91,13 @@ fn deploy_hack_surrender_kill_garrisoned_damage_residuals() {
     assert!(!ranger.is_surrendered);
     assert!(!ranger.is_alive());
 
-    // KILL_GARRISONED: structure HP untouched; pending count = floor(amount).
+    // KILL_GARRISONED: structure HP untouched. ActiveBody.cpp:430-432 admits
+    // occupant clearing only through a nonempty, garrisonable, non-immune
+    // contain; a bare structure records no pending clear count.
     let mut st = ThingTemplate::new("Bunker");
     st.set_health(500.0);
     st.add_kind_of(KindOf::Structure);
-    let mut bunker = Object::new(st, ObjectId(4), Team::GLA);
+    let mut bunker = Object::new(st.clone(), ObjectId(4), Team::GLA);
     bunker.health.current = 500.0;
     assert!(!bunker.take_damage_from_typed(
         3.7,
@@ -105,7 +107,30 @@ fn deploy_hack_surrender_kill_garrisoned_damage_residuals() {
         &mut health_events
     ));
     assert!((bunker.health.current - 500.0).abs() < 1e-3);
-    assert_eq!(bunker.take_pending_kill_garrisoned(), 3);
+    assert_eq!(bunker.take_pending_kill_garrisoned(), 0);
+
+    st.contain_module.kind = crate::game_logic::ContainModuleKind::Garrison;
+    st.contain_module.immune_to_clear_building_attacks = false;
+    let mut occupied = Object::new(st, ObjectId(41), Team::GLA);
+    occupied.health.current = 500.0;
+    occupied.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+        crate::game_logic::buildings::BuildingType::Bunker,
+    ));
+    occupied
+        .building_data
+        .as_mut()
+        .unwrap()
+        .garrisoned_units
+        .push(ObjectId(77));
+    assert!(!occupied.take_damage_from_typed(
+        3.7,
+        None,
+        DamageType::KillGarrisoned,
+        0,
+        &mut health_events
+    ));
+    assert!((occupied.health.current - 500.0).abs() < 1e-3);
+    assert_eq!(occupied.take_pending_kill_garrisoned(), 3);
 
     // PENALTY: normal HP path.
     let mut pt = ThingTemplate::new("Tank");
