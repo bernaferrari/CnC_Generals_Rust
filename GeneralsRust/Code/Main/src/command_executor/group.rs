@@ -141,45 +141,13 @@ impl<'a> CommandExecutor<'a> {
             .count()
     }
 
-    /// C++ AIGroup::getSpeed / recompute residual —
-    /// slowest non-held, non-immobile locomotor among members whose body
-    /// damage state is BETTER than MovementPenaltyDamageState (REALLYDAMAGED).
-    /// Heavily damaged units do not drag the whole group down.
+    /// Host adapter for the sim-owned `AIGroup::getSpeed` / `recompute`
+    /// slowest-valid-member decision (AIGroup.cpp:121-127, :391-428).
+    /// Object fact normalization stays here; filtering and scalar selection
+    /// are in `generals_sim::object::group_movement`.
     pub(crate) fn group_speed(&self, units: &[ObjectId]) -> f32 {
-        use generals_sim::object::BodyDamageType;
-        let mut best = f32::INFINITY;
-        let mut saw = false;
-        for &id in units {
-            let Some(o) = self.game_logic.host_object(id) else {
-                continue;
-            };
-            if !o.is_alive() || !o.can_move() {
-                continue;
-            }
-            if o.is_kind_of(crate::game_logic::KindOf::Immobile)
-                || o.is_kind_of(crate::game_logic::KindOf::Structure)
-            {
-                continue;
-            }
-            if o.contained_by.is_some() {
-                continue; // HELD residual — skip riders
-            }
-            // AIGroup.cpp:418 reads Body::getDamageState. SAME_CURRENTHEALTH
-            // changes maximum health without recalculating that state, so the
-            // current ratio must not become a second authority here.
-            if matches!(
-                o.body_damage_state,
-                BodyDamageType::ReallyDamaged | BodyDamageType::Rubble
-            ) {
-                continue;
-            };
-            let spd = o.effective_max_speed().max(0.0);
-            if spd > 0.0 && spd < best {
-                best = spd;
-                saw = true;
-            }
-        }
-        if saw { best } else { 0.0 }
+        let facts = self.group_movement_facts(units);
+        generals_sim::object::group_movement::evaluate_group_speed(&facts)
     }
 
     /// C++ `AIMoveToState::onEnter` / team-column follow: `setDesiredSpeed(group->getSpeed())`
@@ -192,7 +160,10 @@ impl<'a> CommandExecutor<'a> {
                     .host_object_mut(id)
                     .filter(|o| !o.refuses_ai_orders())
                 {
-                    o.group_speed_factor = 1.0;
+                    o.group_speed_factor =
+                        generals_sim::object::group_movement::evaluate_group_speed_factor(
+                            false, 0.0, 0.0,
+                        );
                 }
             }
             return;
@@ -204,12 +175,12 @@ impl<'a> CommandExecutor<'a> {
                 .host_object_mut(id)
                 .filter(|o| !o.refuses_ai_orders())
             {
-                let max = o.effective_max_speed();
-                o.group_speed_factor = if gs > 0.0 && max > 1.0e-4 {
-                    (gs / max).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
+                o.group_speed_factor =
+                    generals_sim::object::group_movement::evaluate_group_speed_factor(
+                        true,
+                        gs,
+                        o.effective_max_speed(),
+                    );
             }
         }
     }
@@ -259,50 +230,15 @@ impl<'a> CommandExecutor<'a> {
             .line_passable_for_surfaces(from, center, surfaces)
     }
 
-    /// C++ AIGroup::getMinMaxAndCenter residual (XZ plane; skip held).
-    /// Returns (min_xz, max_xz, center) or None if empty.
+    /// Host adapter for sim-owned `AIGroup::getMinMaxAndCenter`
+    /// (AIGroup.cpp:335-362, XZ plane; skip held/no-AI members).
     pub(crate) fn group_min_max_and_center(
         &self,
         units: &[ObjectId],
     ) -> Option<(glam::Vec2, glam::Vec2, Vec3)> {
-        let mut min_x = f32::INFINITY;
-        let mut max_x = f32::NEG_INFINITY;
-        let mut min_z = f32::INFINITY;
-        let mut max_z = f32::NEG_INFINITY;
-        let mut cx = 0.0f32;
-        let mut cy = 0.0f32;
-        let mut cz = 0.0f32;
-        let mut count = 0u32;
-        for &id in units {
-            let Some(o) = self.game_logic.host_object(id) else {
-                continue;
-            };
-            // C++ AIGroup.cpp:335-362 — skip DISABLED_HELD and members with no AI.
-            if !o.is_alive() || o.contained_by.is_some() || o.status.disabled_held {
-                continue;
-            }
-            if !Self::member_has_ai_update(o) {
-                continue;
-            }
-            let p = o.get_position();
-            min_x = min_x.min(p.x);
-            max_x = max_x.max(p.x);
-            min_z = min_z.min(p.z);
-            max_z = max_z.max(p.z);
-            cx += p.x;
-            cy += p.y;
-            cz += p.z;
-            count += 1;
-        }
-        if count == 0 {
-            return None;
-        }
-        let n = count as f32;
-        Some((
-            glam::Vec2::new(min_x, min_z),
-            glam::Vec2::new(max_x, max_z),
-            Vec3::new(cx / n, cy / n, cz / n),
-        ))
+        let facts = self.group_movement_facts(units);
+        generals_sim::object::group_movement::evaluate_group_bounds_center(&facts)
+            .map(|bounds| (bounds.min, bounds.max, bounds.center))
     }
 
     /// C++ AIGroup::friend_computeGroundPath residual (simplified).
