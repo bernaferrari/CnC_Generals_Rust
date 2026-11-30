@@ -293,8 +293,9 @@ impl SnapshotBuilder {
             );
             super::super::script_lists_persist::append(&mut bytes, game_logic)?;
             let (records, prefix_len) =
-                super::super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(
+                super::super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes_at_frame(
                     &bytes,
+                    game_logic.get_current_frame() as u32,
                 )?;
             bytes.drain(..prefix_len);
             let mut footers = crate::save_load::snapshot::LifecycleFooterSnapshots::default();

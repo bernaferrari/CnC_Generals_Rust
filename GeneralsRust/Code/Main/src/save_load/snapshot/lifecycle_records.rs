@@ -14,7 +14,9 @@
 //! Helix-napalm rows; schema 81 adds CBPD
 //! carpet-bomb rows; schema 82 adds NMSD neutron-slow-death rows;
 //! schema 83 adds SUBD subdual rows; schema 84 adds OCLT supply-drop rows;
-//! schema 85 adds PGNM player-general-name rows. Tags, positional
+//! schema 85 adds PGNM player-general-name rows; schema 86 adds PDLS
+//! point-defense rows; schema 87 adds MCRT money-crate registry state; schema 88
+//! adds DSCR dynamic-shroud registry state. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -23,13 +25,16 @@ use super::angry_mob_persist::AngryMobRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
+use super::dynamic_shroud_persist::DynamicShroudRegistrySnapshot;
 use super::firewall_persist::FireWallRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::gps_scrambler_persist::GpsScramblerRecordSnapshot;
 use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
+use super::money_crate_persist::MoneyCrateRegistrySnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
+use super::point_defense_persist::PointDefenseRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
@@ -145,6 +150,12 @@ pub enum LifecycleRecordPayload {
     SupplyDropZones(SupplyDropZoneRegistrySnapshot),
     /// Schema-85 typed player general display-name rows.
     PlayerGeneralNames(Vec<PlayerGeneralNameSnapshot>),
+    /// Schema-86 typed point-defense module rows.
+    PointDefenseRows(Vec<PointDefenseRecordSnapshot>),
+    /// Schema-87 typed money/salvage crate registry state; exact IEEE bits.
+    MoneyCrates(MoneyCrateRegistrySnapshot),
+    /// Schema-88 typed DynamicShroud registry state; exact IEEE bits.
+    DynamicShroud(DynamicShroudRegistrySnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -348,6 +359,27 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn point_defense_rows(version: u32, payload: Vec<PointDefenseRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::PointDefenseRows(payload),
+        }
+    }
+
+    pub fn money_crates(version: u32, payload: MoneyCrateRegistrySnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::MoneyCrates(payload),
+        }
+    }
+
+    pub fn dynamic_shroud(version: u32, payload: DynamicShroudRegistrySnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::DynamicShroud(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -378,7 +410,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::NeutronSlowDeaths(_)
             | LifecycleRecordPayload::SubdualRows(_)
             | LifecycleRecordPayload::SupplyDropZones(_)
-            | LifecycleRecordPayload::PlayerGeneralNames(_) => None,
+            | LifecycleRecordPayload::PlayerGeneralNames(_)
+            | LifecycleRecordPayload::PointDefenseRows(_)
+            | LifecycleRecordPayload::MoneyCrates(_)
+            | LifecycleRecordPayload::DynamicShroud(_) => None,
         }
     }
 
@@ -410,7 +445,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::NeutronSlowDeaths(_)
             | LifecycleRecordPayload::SubdualRows(_)
             | LifecycleRecordPayload::SupplyDropZones(_)
-            | LifecycleRecordPayload::PlayerGeneralNames(_) => None,
+            | LifecycleRecordPayload::PlayerGeneralNames(_)
+            | LifecycleRecordPayload::PointDefenseRows(_)
+            | LifecycleRecordPayload::MoneyCrates(_)
+            | LifecycleRecordPayload::DynamicShroud(_) => None,
         }
     }
 
@@ -680,6 +718,36 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::PlayerGeneralNames(records) => {
                 let payload =
                     super::special_power_cooldown_persist::encode_player_general_names(records);
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::PointDefenseRows(records) => {
+                let payload = super::point_defense_persist::encode_typed_payload(records)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::MoneyCrates(record) => {
+                let payload = super::money_crate_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::DynamicShroud(record) => {
+                let payload = super::dynamic_shroud_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1047,6 +1115,15 @@ impl LifecycleRecordSnapshots {
     /// length is the byte prefix to remove from the legacy blob; footer-owned
     /// bytes (including the AIQF-embedded AITQ record) are untouched.
     pub(super) fn from_legacy_bytes(bytes: &[u8]) -> SaveLoadResult<(Self, usize)> {
+        Self::from_legacy_bytes_at_frame(bytes, 0)
+    }
+
+    /// Convert legacy bytes with the receiving frame needed only by Rust-native
+    /// PDLS v1/v2 absolute-frame migration. All other families ignore it.
+    pub(super) fn from_legacy_bytes_at_frame(
+        bytes: &[u8],
+        point_defense_receiving_frame: u32,
+    ) -> SaveLoadResult<(Self, usize)> {
         let records = LifecycleRecords::parse(bytes)?;
         let mut typed = Self::default();
         for tag in TYPED_RECORD_TAGS {
@@ -1177,6 +1254,25 @@ impl LifecycleRecordSnapshots {
                         super::special_power_cooldown_persist::decode_player_general_names(
                             record.payload(),
                         )?,
+                    )
+                } else if **tag == *b"PDLS" {
+                    LifecycleRecordSnapshot::point_defense_rows(
+                        super::point_defense_persist::PDLS_VERSION,
+                        super::point_defense_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                            point_defense_receiving_frame,
+                        )?,
+                    )
+                } else if **tag == *b"MCRT" {
+                    LifecycleRecordSnapshot::money_crates(
+                        record.version(),
+                        super::money_crate_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"DSCR" {
+                    LifecycleRecordSnapshot::dynamic_shroud(
+                        record.version(),
+                        super::dynamic_shroud_persist::decode_legacy_payload(record.payload())?,
                     )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
@@ -1503,6 +1599,9 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::SubdualRows(_)
             | LifecycleRecordPayload::SupplyDropZones(_)
             | LifecycleRecordPayload::PlayerGeneralNames(_)
+            | LifecycleRecordPayload::PointDefenseRows(_)
+            | LifecycleRecordPayload::MoneyCrates(_)
+            | LifecycleRecordPayload::DynamicShroud(_)
     )
 }
 
@@ -1759,6 +1858,42 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::special_power_cooldown_persist::validate_player_general_names,
         );
     }
+    if &tag == b"PDLS" {
+        return validate_promoted(
+            tag,
+            record,
+            "point-defense",
+            |payload| match payload {
+                LifecycleRecordPayload::PointDefenseRows(records) => Some(records),
+                _ => None,
+            },
+            super::point_defense_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"MCRT" {
+        return validate_promoted(
+            tag,
+            record,
+            "money-crate",
+            |payload| match payload {
+                LifecycleRecordPayload::MoneyCrates(record) => Some(record),
+                _ => None,
+            },
+            super::money_crate_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"DSCR" {
+        return validate_promoted(
+            tag,
+            record,
+            "dynamic-shroud",
+            |payload| match payload {
+                LifecycleRecordPayload::DynamicShroud(record) => Some(record),
+                _ => None,
+            },
+            super::dynamic_shroud_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1861,7 +1996,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::NeutronSlowDeaths(_)
             | LifecycleRecordPayload::SubdualRows(_)
             | LifecycleRecordPayload::SupplyDropZones(_)
-            | LifecycleRecordPayload::PlayerGeneralNames(_),
+            | LifecycleRecordPayload::PlayerGeneralNames(_)
+            | LifecycleRecordPayload::PointDefenseRows(_)
+            | LifecycleRecordPayload::MoneyCrates(_)
+            | LifecycleRecordPayload::DynamicShroud(_),
             _,
         ) => {
             unreachable!("handled above")

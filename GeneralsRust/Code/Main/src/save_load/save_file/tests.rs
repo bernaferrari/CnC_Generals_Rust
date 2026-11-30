@@ -1644,3 +1644,201 @@ fn player_general_name_archive_round_trip_uses_typed_pgnm_without_legacy_frame()
         .unwrap();
     assert_eq!(receiving.get_player(0).unwrap().general_name, "将軍");
 }
+
+#[test]
+fn point_defense_archive_round_trip_uses_typed_pdls_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "PointDefenseOwner".into(),
+        crate::game_logic::ThingTemplate::new("PointDefenseOwner"),
+    );
+    source.add_player(crate::game_logic::Player::new(0, Team::USA, "USA", true));
+    let id = source
+        .create_object("PointDefenseOwner", Team::USA, Vec3::ZERO)
+        .unwrap();
+    source.host_object_mut(id).unwrap().point_defense_states = vec![
+        crate::game_logic::host_point_defense::PointDefenseState {
+            target: Some(ObjectId(99)),
+            in_range: true,
+            next_scan: 4,
+            next_shot: 17,
+        },
+    ];
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.point_defense.is_some());
+    assert!(!snapshot.lifecycle_tail.windows(4).any(|window| window == b"PDLS"));
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.point_defense,
+        snapshot.lifecycle_records.point_defense
+    );
+    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+
+    let mut receiving = GameLogic::new();
+    receiving.templates = source.templates.clone();
+    receiving.add_player(crate::game_logic::Player::new(0, Team::USA, "USA", true));
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    let states = &receiving.host_object(id).unwrap().point_defense_states;
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0].next_scan, 4);
+    assert_eq!(states[0].next_shot, 17);
+    assert_eq!(states[0].target, Some(ObjectId(99)));
+    assert!(states[0].in_range);
+}
+
+#[test]
+fn money_crate_archive_round_trip_uses_typed_mcrt_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source.host_money_crates.register_supply_drop_crate(ObjectId(42));
+    source.host_money_crates.register_salvage_crate(ObjectId(43), 50);
+    source.host_money_crates.pickups = 2;
+    source.host_money_crates.cash_total = 300;
+    source.host_money_crates.unit_pickups = 1;
+    source.host_money_crates.building_pickups = 1;
+    source.host_money_crates.supply_lines_boost_cash_total = 25;
+    source.host_money_crates.record_money_pickup_anim(
+        crate::game_logic::host_money_crate::HostMoneyPickUpAnim {
+            template: "MoneyPickUp".into(),
+            position: Vec3::new(1.0, 2.0, 3.0),
+            display_time_seconds: 4.0,
+            z_rise_per_second: 15.0,
+            fades: true,
+            spawn_frame: 9,
+            crate_id: ObjectId(42),
+            picker_id: ObjectId(7),
+        },
+    );
+    source.host_money_crates.record_money_floating_text(
+        crate::game_logic::host_money_crate::HostMoneyFloatingText {
+            text: "+$250".into(),
+            text_key: "GUI:AddCash".into(),
+            position: Vec3::new(4.0, 5.0, 6.0),
+            color_rgba: (0, 255, 0, 255),
+            amount: 250,
+            spawn_frame: 9,
+            crate_id: ObjectId(42),
+            picker_id: ObjectId(7),
+        },
+    );
+    source.host_money_crates.record_above_terrain_unit_reject();
+    source.host_money_crates.record_forbidden_kindof_reject();
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.money_crates.is_some());
+    assert!(!snapshot.lifecycle_tail.windows(4).any(|window| window == b"MCRT"));
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.money_crates,
+        snapshot.lifecycle_records.money_crates
+    );
+    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+
+    let mut receiving = GameLogic::new();
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    assert_eq!(receiving.host_money_crates.crate_count(), 2);
+    assert_eq!(receiving.host_money_crates.pickups, 2);
+    assert_eq!(receiving.host_money_crates.cash_total, 300);
+    assert_eq!(
+        receiving.host_money_crates.get(ObjectId(43)).unwrap().money_provided,
+        50
+    );
+    assert_eq!(receiving.host_money_crates.unit_pickups, 1);
+    assert_eq!(receiving.host_money_crates.building_pickups, 1);
+    assert_eq!(receiving.host_money_crates.supply_lines_boost_cash_total, 25);
+    assert_eq!(receiving.host_money_crates.money_pickup_animation_history.len(), 1);
+    assert_eq!(
+        receiving.host_money_crates.money_pickup_animation_history[0].position.z.to_bits(),
+        3.0f32.to_bits()
+    );
+    assert_eq!(receiving.host_money_crates.money_floating_texts.len(), 1);
+    assert_eq!(receiving.host_money_crates.money_floating_texts[0].color_rgba, (0, 255, 0, 255));
+    assert_eq!(receiving.host_money_crates.above_terrain_unit_rejects, 1);
+    assert_eq!(receiving.host_money_crates.forbidden_kindof_rejects, 1);
+}
+
+#[test]
+fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source.radar_scans.record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
+        id: 1,
+        player_id: 1,
+        player_mask: 2,
+        location: Vec3::new(10.0, 0.0, 20.0),
+        radius: 150.0,
+        activate_frame: 50,
+        expires_frame: 350,
+        caster_id: Some(ObjectId(4)),
+        fow_reveal_ok: true,
+        dynamic_shroud_applied: true,
+        stealth_detector_applied: true,
+        last_applied_radius: 150.0,
+    });
+    source.spy_satellites.record_activation(crate::game_logic::host_spy_satellite::HostSpySatellite {
+        id: 2,
+        player_id: 1,
+        player_mask: 2,
+        location: Vec3::new(30.0, 0.0, 40.0),
+        radius: 300.0,
+        activate_frame: 60,
+        expires_frame: 450,
+        caster_id: Some(ObjectId(5)),
+        fow_reveal_ok: true,
+        dynamic_shroud_applied: true,
+        stealth_detector_applied: true,
+        last_applied_radius: 250.0,
+    });
+    source.spy_drones.record_activation(crate::game_logic::host_spy_drone::HostSpyDrone {
+        id: 3,
+        player_id: 1,
+        player_mask: 2,
+        location: Vec3::new(50.0, 0.0, 60.0),
+        radius: 125.0,
+        activate_frame: 70,
+        expires_frame: 520,
+        caster_id: Some(ObjectId(6)),
+        spawned_id: Some(ObjectId(8)),
+        fow_reveal_ok: true,
+        spawn_ok: true,
+        dynamic_shroud_applied: true,
+        stealth_detector_applied: true,
+        grow_index: 7,
+        growing: true,
+    });
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.dynamic_shroud.is_some());
+    assert!(!snapshot.lifecycle_tail.windows(4).any(|window| window == b"DSCR"));
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.dynamic_shroud,
+        snapshot.lifecycle_records.dynamic_shroud
+    );
+    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+
+    let mut receiving = GameLogic::new();
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    assert_eq!(receiving.radar_scans.active_count(), 1);
+    let scan = &receiving.radar_scans.active_scans()[0];
+    assert_eq!(scan.activate_frame, 50);
+    assert_eq!(scan.expires_frame, 350);
+    assert_eq!(scan.last_applied_radius.to_bits(), 150.0f32.to_bits());
+    assert_eq!(receiving.spy_satellites.active_count(), 1);
+    assert_eq!(
+        receiving.spy_satellites.active_scans()[0].last_applied_radius.to_bits(),
+        250.0f32.to_bits()
+    );
+    let drone = receiving.spy_drones.last().unwrap();
+    assert_eq!(drone.grow_index, 7);
+    assert!(drone.growing);
+    assert_eq!(drone.spawned_id, Some(ObjectId(8)));
+}
