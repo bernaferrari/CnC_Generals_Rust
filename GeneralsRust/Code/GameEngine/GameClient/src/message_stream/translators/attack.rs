@@ -437,7 +437,7 @@ pub(super) fn pending_command_selection_valid(
 ) -> bool {
     match pending.command_type {
         CommandType::DoAttackObject | CommandType::DoWeaponAtObject => {
-            pending_fire_weapon_can_target_object(pending, local_player, selection, target_id)
+            pending_fire_weapon_can_target_object(pending, local_player, selection, target_id, ui)
         }
         CommandType::DoSpecialPower | CommandType::DoSpecialPowerAtObject => {
             pending_special_power_can_target_object(pending, local_player, selection, target_id, ui)
@@ -475,6 +475,7 @@ pub(super) fn pending_command_position_valid(
             selection,
             position,
             object_in_way,
+            ui,
         ),
         CommandType::DoSpecialPower | CommandType::DoSpecialPowerAtLocation => {
             pending_special_power_can_target_position(

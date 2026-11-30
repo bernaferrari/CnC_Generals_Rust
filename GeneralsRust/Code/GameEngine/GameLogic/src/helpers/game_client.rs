@@ -1169,6 +1169,241 @@ impl ClientSelectionPort {
         Some(player.get_relationship_with_team(&team))
     }
 
+    /// Validate whether any locally controlled selected object can fire its
+    /// weapon at a target object, without lending either object to GameClient.
+    ///
+    /// C++ `InGameUI::canSelectedObjectsEffectivelyUseWeapon` iterates the
+    /// selected drawables and dispatches to
+    /// `ActionManager::canFireWeaponAtObject` (`InGameUI.cpp:4584`,
+    /// `ActionManager.cpp:1929`). This port performs the object lookup,
+    /// ownership filter, and ActionManager evaluation in the owning logic
+    /// world. `false` therefore means validation failed; it is not an
+    /// absence-of-metadata result. With no locally controlled selected object,
+    /// the inherited CommandXlat predicate remains permissive (`true`), just
+    /// like the legacy ownerless fallback.
+    pub fn pending_fire_weapon_can_target_object(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+        slot: crate::weapon::WeaponSlotType,
+    ) -> bool {
+        let registry = self.stores.object_registry();
+        let Some(target_arc) = registry.get_object(target_id) else {
+            return false;
+        };
+        let Ok(target_guard) = target_arc.read() else {
+            return false;
+        };
+
+        let mut saw_owned_source = false;
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            saw_owned_source = true;
+            if crate::action_manager::ActionManager::can_fire_weapon_at_object(
+                &selected_guard,
+                &target_guard,
+                crate::ai::CommandSourceType::FromPlayer,
+                slot,
+            ) {
+                return true;
+            }
+        }
+        !saw_owned_source
+    }
+
+    /// Position form of [`Self::pending_fire_weapon_can_target_object`], for
+    /// C++ `ActionManager::canFireWeaponAtLocation` (`InGameUI.cpp:4596`,
+    /// `ActionManager.cpp:1910`). Object-in-way lookup is also confined to the
+    /// owning registry; a missing object-in-way degrades to `None`, matching
+    /// the legacy compatibility path.
+    pub fn pending_fire_weapon_can_target_position(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        position: &Coord3D,
+        object_in_way_id: Option<ObjectID>,
+        slot: crate::weapon::WeaponSlotType,
+    ) -> bool {
+        let registry = self.stores.object_registry();
+        let object_in_way_arc = object_in_way_id.and_then(|id| registry.get_object(id));
+        let object_in_way_guard = object_in_way_arc
+            .as_ref()
+            .and_then(|object| object.read().ok());
+
+        let mut saw_owned_source = false;
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            saw_owned_source = true;
+            if crate::action_manager::ActionManager::can_fire_weapon_at_location(
+                &selected_guard,
+                position,
+                crate::ai::CommandSourceType::FromPlayer,
+                slot,
+                object_in_way_guard.as_deref(),
+            ) {
+                return true;
+            }
+        }
+        !saw_owned_source
+    }
+
+    /// Validate whether any locally controlled selected object can use the
+    /// pending special power on a target object.
+    ///
+    /// C++ `InGameUI::canSelectedObjectsEffectivelyUseSpecialPower` iterates
+    /// the selected drawables and dispatches to
+    /// `ActionManager::canDoSpecialPowerAtObject` (`InGameUI.cpp:4465`,
+    /// `ActionManager.cpp:1558`). The special-power template is read from this
+    /// world's store and the object validation is evaluated in this world's
+    /// registry. `None` means this world does not have the template metadata,
+    /// the documented legacy no-metadata case for which GameClient keeps its
+    /// permissive fallback.
+    pub fn pending_special_power_can_target_object(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+        power_id: UnsignedInt,
+        source_object_id: ObjectID,
+        options: UnsignedInt,
+    ) -> Option<bool> {
+        let template = self
+            .stores
+            .special_power_store()
+            .read()
+            .ok()?
+            .find_special_power_template_by_id(power_id)?
+            .clone();
+        let registry = self.stores.object_registry();
+        let Some(target_arc) = registry.get_object(target_id) else {
+            return Some(false);
+        };
+        let Ok(target_guard) = target_arc.read() else {
+            return Some(false);
+        };
+
+        let mut saw_owned_source = false;
+        for selected_id in selection {
+            if source_object_id != INVALID_ID && *selected_id != source_object_id {
+                continue;
+            }
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            saw_owned_source = true;
+            if crate::action_manager::ActionManager::can_do_special_power_at_object(
+                &selected_guard,
+                &target_guard,
+                crate::ai::CommandSourceType::FromPlayer,
+                &template,
+                options,
+                true,
+            ) {
+                return Some(true);
+            }
+        }
+        Some(!saw_owned_source)
+    }
+
+    /// Position form of [`Self::pending_special_power_can_target_object`], for
+    /// C++ `ActionManager::canDoSpecialPowerAtLocation` (`InGameUI.cpp:4477`,
+    /// `ActionManager.cpp:1436`). Unlike the ambient compatibility path, the
+    /// underwater, shroud, and map-extent queries are evaluated against this
+    /// world's own terrain and owning partition manager.
+    pub fn pending_special_power_can_target_position(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        position: &Coord3D,
+        power_id: UnsignedInt,
+        source_object_id: ObjectID,
+        object_in_way_id: Option<ObjectID>,
+        options: UnsignedInt,
+    ) -> Option<bool> {
+        let template = self
+            .stores
+            .special_power_store()
+            .read()
+            .ok()?
+            .find_special_power_template_by_id(power_id)?
+            .clone();
+        let registry = self.stores.object_registry();
+        let object_in_way_arc = object_in_way_id.and_then(|id| registry.get_object(id));
+        let object_in_way_guard = object_in_way_arc
+            .as_ref()
+            .and_then(|object| object.read().ok());
+        let Ok(terrain_guard) = self.stores.terrain().read() else {
+            return Some(false);
+        };
+        let partition_arc = registry.owning_partition();
+        let partition_guard = partition_arc
+            .as_ref()
+            .and_then(|partition| partition.read().ok());
+        let partition = partition_guard.as_deref();
+
+        let mut saw_owned_source = false;
+        for selected_id in selection {
+            if source_object_id != INVALID_ID && *selected_id != source_object_id {
+                continue;
+            }
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            saw_owned_source = true;
+            if crate::action_manager::ActionManager::can_do_special_power_at_location_in_world(
+                &selected_guard,
+                position,
+                crate::ai::CommandSourceType::FromPlayer,
+                &template,
+                object_in_way_guard.as_deref(),
+                options,
+                true,
+                &terrain_guard,
+                partition,
+            ) {
+                return Some(true);
+            }
+        }
+        Some(!saw_owned_source)
+    }
+
     /// First supplied object controlled by `player_id` in exactly this world.
     /// The input order is the caller's compatibility order; only the chosen ID
     /// crosses the client boundary.
@@ -3863,6 +4098,316 @@ mod radius_cursor_port_tests {
         with_world_services(world, || {
             crate::helpers::TheGameLogic::register_object(Arc::clone(object)).unwrap();
         });
+    }
+
+    fn controlled_test_object(id: ObjectID, controller: UnsignedInt) -> crate::object::Object {
+        let mut object = crate::object::Object::new_test(id, 100.0);
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("PendingValidationTeam{id}").into(),
+            id.wrapping_add(1),
+        )));
+        team.write()
+            .unwrap()
+            .set_controlling_player_id(Some(controller));
+        object.set_team(Some(team)).unwrap();
+        object
+    }
+
+    fn weapon_validation_source(
+        id: ObjectID,
+        controller: UnsignedInt,
+        armed: bool,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let mut object = controlled_test_object(id, controller);
+        if armed {
+            let mut template = crate::weapon::WeaponTemplate::new(format!("PendingWeapon{id}"));
+            template.primary_damage = 10.0;
+            template.attack_range = 100.0;
+            let mut set = crate::weapon::WeaponTemplateSet::new();
+            set.set_weapon_template(crate::weapon::WeaponSlotType::Primary, Arc::new(template));
+            object.weapon_set.add_weapon_template_set(set);
+            object
+                .refresh_weapon_set()
+                .expect("install pending-validation weapon");
+        }
+        Arc::new(RwLock::new(object))
+    }
+
+    struct PendingReadyPowerModule {
+        power_type: crate::object::special_power_types::SpecialPowerType,
+        template: crate::object::special_power_template::SpecialPowerTemplate,
+    }
+
+    impl crate::modules::SpecialPowerModuleInterface for PendingReadyPowerModule {
+        fn activate(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Ok(())
+        }
+        fn can_activate(&self) -> bool {
+            true
+        }
+        fn get_power_type(&self) -> u32 {
+            self.power_type as u32
+        }
+        fn get_ready_frame(&self) -> u32 {
+            0
+        }
+        fn is_ready(&self) -> bool {
+            true
+        }
+        fn get_special_power_template(&self) -> Option<Arc<dyn std::any::Any>> {
+            None
+        }
+        fn is_module_for_power(
+            &self,
+            template: &crate::object::special_power_template::SpecialPowerTemplate,
+        ) -> bool {
+            template.get_special_power_type() == self.power_type
+        }
+        fn get_power_name(&self) -> String {
+            self.template.get_name().to_string()
+        }
+        fn get_percent_ready(&self) -> f32 {
+            1.0
+        }
+        fn pause_countdown(&mut self, _pause: bool) {}
+        fn mark_special_power_triggered(&mut self, _location: Option<&Coord3D>) {}
+    }
+
+    struct PendingReadyPowerBehavior {
+        module: PendingReadyPowerModule,
+    }
+
+    impl crate::modules::BehaviorModuleInterface for PendingReadyPowerBehavior {
+        fn get_special_power(
+            &mut self,
+        ) -> Option<&mut dyn crate::modules::SpecialPowerModuleInterface> {
+            Some(&mut self.module)
+        }
+        fn get_special_power_module_interface(
+            &mut self,
+        ) -> Option<&mut dyn crate::modules::SpecialPowerModuleInterface> {
+            Some(&mut self.module)
+        }
+        fn get_special_power_module_interface_const(
+            &self,
+        ) -> Option<&dyn crate::modules::SpecialPowerModuleInterface> {
+            Some(&self.module)
+        }
+    }
+
+    fn special_power_validation_source(
+        id: ObjectID,
+        controller: UnsignedInt,
+        power_type: crate::object::special_power_types::SpecialPowerType,
+        ready: bool,
+    ) -> (
+        Arc<RwLock<crate::object::Object>>,
+        crate::object::special_power_template::SpecialPowerTemplate,
+    ) {
+        let mut object = controlled_test_object(id, controller);
+        let template = crate::object::special_power_template::SpecialPowerTemplate::new(
+            format!("PendingValidationPower{power_type:?}"),
+            9_700,
+        )
+        .with_power_type(power_type);
+        if ready {
+            object.set_special_power_available(power_type, true);
+            let behavior: Arc<Mutex<dyn crate::modules::BehaviorModuleInterface>> =
+                Arc::new(Mutex::new(PendingReadyPowerBehavior {
+                    module: PendingReadyPowerModule {
+                        power_type,
+                        template: template.clone(),
+                    },
+                }));
+            object.push_behavior_module_for_test(behavior);
+        }
+        (Arc::new(RwLock::new(object)), template)
+    }
+
+    fn cash_hack_target_object(id: ObjectID) -> Arc<RwLock<crate::object::Object>> {
+        let mut template = DefaultThingTemplate::new(format!("PendingValidationTarget{id}"));
+        template.add_kind_of(KindOf::AlwaysVisible);
+        template.add_kind_of(KindOf::Structure);
+        template.add_kind_of(KindOf::Capturable);
+        template.add_kind_of(KindOf::CashGenerator);
+        let mut object = crate::object::Object::new_test(id, 100.0);
+        object.set_template_for_test(Arc::new(template));
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("PendingValidationTargetTeam{id}").into(),
+            id.wrapping_add(2),
+        )));
+        object.set_team(Some(team)).unwrap();
+        Arc::new(RwLock::new(object))
+    }
+
+    fn mark_enemy_relationship(
+        source: &Arc<RwLock<crate::object::Object>>,
+        target: &Arc<RwLock<crate::object::Object>>,
+    ) {
+        let (Some(source_team), Some(target_team)) = (
+            source.read().unwrap().get_team(),
+            target.read().unwrap().get_team(),
+        ) else {
+            panic!("validation objects must have teams");
+        };
+        let target_team_id = target_team.read().unwrap().get_id();
+        source_team
+            .write()
+            .unwrap()
+            .set_override_team_relationship(target_team_id, Relationship::Enemies);
+    }
+
+    #[test]
+    fn pending_target_validation_weapon_position_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00A7_C590;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(&owner, &weapon_validation_source(SOURCE_ID, 1, true));
+        admit_object(&foreign, &weapon_validation_source(SOURCE_ID, 1, false));
+        let selection = HashSet::from([SOURCE_ID]);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+
+        let valid = with_world_services(&foreign, || {
+            port.pending_fire_weapon_can_target_position(
+                Some(1),
+                &selection,
+                &Coord3D::ZERO,
+                None,
+                crate::weapon::WeaponSlotType::Primary,
+            )
+        });
+        assert!(valid);
+    }
+
+    #[test]
+    fn pending_target_validation_weapon_object_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00A7_C596;
+        const TARGET_ID: ObjectID = 0x00A7_C597;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_source = weapon_validation_source(SOURCE_ID, 1, true);
+        let foreign_source = weapon_validation_source(SOURCE_ID, 1, false);
+        let owner_target = cash_hack_target_object(TARGET_ID);
+        mark_enemy_relationship(&owner_source, &owner_target);
+        admit_object(&owner, &owner_source);
+        admit_object(&owner, &owner_target);
+        admit_object(&foreign, &foreign_source);
+        admit_object(&foreign, &cash_hack_target_object(TARGET_ID));
+        let selection = HashSet::from([SOURCE_ID]);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+
+        let valid = with_world_services(&foreign, || {
+            port.pending_fire_weapon_can_target_object(
+                Some(1),
+                &selection,
+                TARGET_ID,
+                crate::weapon::WeaponSlotType::Primary,
+            )
+        });
+        assert!(valid);
+    }
+
+    #[test]
+    fn pending_target_validation_special_power_object_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00A7_C591;
+        const TARGET_ID: ObjectID = 0x00A7_C592;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let power_type = crate::object::special_power_types::SpecialPowerType::CashHack;
+        let (owner_source, template) =
+            special_power_validation_source(SOURCE_ID, 1, power_type, true);
+        let (foreign_source, _) = special_power_validation_source(SOURCE_ID, 1, power_type, false);
+        owner
+            .special_power_store()
+            .write()
+            .unwrap()
+            .add_template(template.clone());
+        let owner_target = cash_hack_target_object(TARGET_ID);
+        mark_enemy_relationship(&owner_source, &owner_target);
+        admit_object(&owner, &owner_source);
+        admit_object(&owner, &owner_target);
+        admit_object(&foreign, &foreign_source);
+        admit_object(&foreign, &cash_hack_target_object(TARGET_ID));
+        let selection = HashSet::from([SOURCE_ID]);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let valid = with_world_services(&foreign, || {
+            port.pending_special_power_can_target_object(
+                Some(1),
+                &selection,
+                TARGET_ID,
+                template.get_id(),
+                INVALID_ID,
+                0,
+            )
+        });
+        assert_eq!(valid, Some(true));
+    }
+
+    #[test]
+    fn pending_target_validation_special_power_position_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00A7_C593;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let power_type = crate::object::special_power_types::SpecialPowerType::SpySatellite;
+        let (owner_source, template) =
+            special_power_validation_source(SOURCE_ID, 1, power_type, true);
+        let (foreign_source, _) = special_power_validation_source(SOURCE_ID, 1, power_type, false);
+        owner
+            .special_power_store()
+            .write()
+            .unwrap()
+            .add_template(template.clone());
+        admit_object(&owner, &owner_source);
+        admit_object(&foreign, &foreign_source);
+        let selection = HashSet::from([SOURCE_ID]);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+
+        let valid = with_world_services(&foreign, || {
+            port.pending_special_power_can_target_position(
+                Some(1),
+                &selection,
+                &Coord3D::ZERO,
+                template.get_id(),
+                INVALID_ID,
+                None,
+                0,
+            )
+        });
+        assert_eq!(valid, Some(true));
+    }
+
+    #[test]
+    fn pending_target_validation_special_power_object_empty_owner_world_fails_closed() {
+        const SOURCE_ID: ObjectID = 0x00A7_C594;
+        const TARGET_ID: ObjectID = 0x00A7_C595;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let power_type = crate::object::special_power_types::SpecialPowerType::CashHack;
+        let (foreign_source, template) =
+            special_power_validation_source(SOURCE_ID, 1, power_type, true);
+        owner
+            .special_power_store()
+            .write()
+            .unwrap()
+            .add_template(template.clone());
+        let foreign_target = cash_hack_target_object(TARGET_ID);
+        mark_enemy_relationship(&foreign_source, &foreign_target);
+        admit_object(&foreign, &foreign_source);
+        admit_object(&foreign, &foreign_target);
+        let selection = HashSet::from([SOURCE_ID]);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+
+        let valid = with_world_services(&foreign, || {
+            port.pending_special_power_can_target_object(
+                Some(1),
+                &selection,
+                TARGET_ID,
+                template.get_id(),
+                INVALID_ID,
+                0,
+            )
+        });
+        assert_eq!(valid, Some(false));
     }
 
     #[test]
