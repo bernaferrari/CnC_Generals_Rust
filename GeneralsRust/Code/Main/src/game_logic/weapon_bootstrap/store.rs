@@ -1327,6 +1327,21 @@ pub(super) fn seed_known_host_weapons() -> usize {
         if seed.name == STINGER_SECONDARY_WEAPON {
             t.primary_damage_radius = 10.0;
         }
+        // Retail Weapon.ini Lazr Patriot rows author fire-time FX. Seed the
+        // base row into every veterancy slot, matching parseAllVetLevelsFXList.
+        if seed.name == LAZR_PATRIOT_PRIMARY_WEAPON
+            || seed.name == LAZR_PATRIOT_SECONDARY_WEAPON
+            || seed.name == crate::game_logic::host_base_defense::LAZR_PATRIOT_ASSIST_WEAPON
+        {
+            let fx_name = if seed.name == LAZR_PATRIOT_PRIMARY_WEAPON {
+                "Lazr_WeaponFX_LaserCrusader"
+            } else {
+                "Lazr_WeaponFX_Laser"
+            };
+            t.fire_fx = std::array::from_fn(|_| {
+                Some(generals_sim::weapon::WeaponFxName::new(fx_name))
+            });
+        }
         if seed.name == RANGER_PRIMARY_WEAPON {
             seed_ranger_drone_spotting_extra(&mut t);
         }
