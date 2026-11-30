@@ -1507,9 +1507,14 @@ fn player_attack_command_uses_weaponset_target_legality_before_stamping_target()
     );
     assert_eq!(logic.objects[&attacker_id].target, Some(target_id));
 
-    // A locked slot is the actual C++ WeaponSet choice.  PRIMARY cannot use
-    // SECONDARY's ground capability just to obtain a targeting cursor; once
-    // unlocked the same object may use SECONDARY normally.
+    // Literal C++ chain for a locked mismatched slot: admission aggregates
+    // the set-wide anti-mask (m_totalAntiMask, WeaponSet.cpp:670) and
+    // estimates damage with no per-slot anti-mask gate (:698-712), so even a
+    // locked air-only PRIMARY is admitted against a ground target. The
+    // per-slot gate exists only in chooseBestWeaponForTarget (:839), which
+    // returns TRUE by fiat when a weapon is locked (:782-783). No firing-path
+    // anti-mask check exists anywhere in C++: weapon locks trust INI authors
+    // not to author mismatched configurations.
     let attacker = logic.objects.get_mut(&attacker_id).unwrap();
     attacker.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     // Re-author the set: air-only PRIMARY, ground SECONDARY.
@@ -1535,12 +1540,19 @@ fn player_attack_command_uses_weaponset_target_legality_before_stamping_target()
     );
     assert!(attacker.set_weapon_lock(0, WeaponLockType::LockedPermanently));
     drop(attacker);
+    // Per the literal C++ chain documented above, the locked mismatched
+    // attack is ADMITTED at the command boundary and the target is stamped.
     assert!(
-        !logic
+        logic
             .unit_command_attack(attacker_id, target_id)
             .expect("valid attack command fixture")
     );
-    assert_eq!(logic.objects[&attacker_id].target, None);
+    assert_eq!(logic.objects[&attacker_id].target, Some(target_id));
+    logic
+        .objects
+        .get_mut(&attacker_id)
+        .unwrap()
+        .clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     logic
         .objects
         .get_mut(&attacker_id)

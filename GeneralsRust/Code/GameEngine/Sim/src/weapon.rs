@@ -4,6 +4,7 @@ use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 
 mod catalog;
 mod definition;
+mod eligibility;
 mod estimate;
 mod ini;
 mod selection;
@@ -15,6 +16,13 @@ mod targeting;
 pub use crate::object::WeaponDamageStatus;
 pub use catalog::{WeaponCatalog, WeaponCatalogError};
 pub use definition::{Coord2D, WeaponDefinition, WeaponFxName, WeaponSound};
+pub use eligibility::{
+    WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery,
+    WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts,
+    WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results, boundary_distance_squared_2d,
+    evaluate_weapon_eligibility, goal_position_within_attack_range, position_within_attack_range,
+    victim_within_attack_range,
+};
 pub use estimate::{DamageEstimateTarget, WeaponDamageEstimate, estimate_weapon_template_damage};
 pub use generals_game_domain::weapon::{WeaponFireStatus, WeaponLockType, WeaponSlotType};
 pub use ini::{
