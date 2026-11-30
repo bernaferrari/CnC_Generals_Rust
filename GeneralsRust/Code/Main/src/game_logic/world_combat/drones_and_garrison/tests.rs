@@ -2065,6 +2065,11 @@ fn garrison_residual_fire_skips_undetected_stealth() {
 #[test]
 fn garrison_residual_fire_uses_garrisoned_133_range() {
     let mut logic = GameLogic::new();
+    logic
+        .admit_combat_bonus_ini_sources([
+            "GameData\n WeaponBonus = GARRISONED RANGE 133%\nEnd\n",
+        ])
+        .unwrap();
     logic.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
@@ -2105,13 +2110,18 @@ fn garrison_residual_fire_uses_garrisoned_133_range() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert!(
-            (r.effective_weapon_range(100.0) - 133.0).abs() < 0.01,
-            "Garrisoned infantry must receive RANGE 133%"
-        );
     }
     assert!(logic.host_object_mut(bunker).unwrap().add_occupant(ranger));
     logic.apply_garrison_contain_on_enter(bunker, ranger);
+    assert!(
+        (logic
+            .receiving_weapon_bonus_fields_for_slot(logic.host_object(ranger).unwrap(), 0)
+            .1
+            - 1.33)
+            .abs()
+            < 0.01,
+        "Garrisoned infantry must receive RANGE 133%"
+    );
 
     let hp_before = logic.host_object(enemy).unwrap().health.current;
     logic.set_current_frame(30);
