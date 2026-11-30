@@ -2248,14 +2248,14 @@ impl GameLogic {
         let missile_calls_on_die = projectile
             .is_some_and(|p| p.missile_motion.is_some() && p.die_on_detonate);
         let self_damage_on_detonation = detonate_calls_kill || missile_calls_on_die;
+        // MissileAIUpdate.cpp:413-430 owns the KILL_SELF retirement choice in
+        // the flight lifecycle, independent of launch kinematics. Main executes
+        // only the resulting Object::kill/destroy effect.
         let kill_at_missile_retirement = projectile.is_some_and(|projectile| {
-            projectile.missile_motion.is_some()
-                && projectile.is_missile_kill_self_holding()
-                && self
-                    .projectile_definitions
-                    .get(&projectile.projectile_object_name)
-                    .and_then(|definition| definition.missile_launch)
-                    .is_some_and(|policy| policy.detonate_calls_kill)
+            matches!(
+                projectile.missile_kill_self_retirement_action(),
+                Some(generals_sim::combat::projectile::MissileKillSelfRetirementAction::KillWithNormalDeath)
+            )
         });
         if let Some(birth) = birth {
             if !self.spawn_identity_matches(id, birth.0, birth.1) {

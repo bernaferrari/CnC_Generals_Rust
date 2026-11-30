@@ -728,6 +728,13 @@ fn missile_detonate_calls_kill_retirement_uses_kill_not_destroy() {
 
         launch(&mut world, source, target);
         let missile_id = world.combat_system.projectiles_snapshot()[0].id;
+        assert_eq!(
+            world.combat_system.projectiles_snapshot()[0]
+                .projectile_lifecycle
+                .is_some_and(|lifecycle| lifecycle.kill_self_retirement_calls_kill()),
+            detonate_calls_kill,
+            "sim lifecycle owns the authored KILL_SELF retirement choice",
+        );
         let born_ids = |world: &GameLogic| -> Vec<ObjectId> {
             world
                 .objects

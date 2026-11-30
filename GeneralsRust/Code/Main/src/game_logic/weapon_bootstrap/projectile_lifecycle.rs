@@ -30,6 +30,7 @@ mod tests {
                 try_to_follow_target: false,
                 fuel_lifetime_frames: 11,
                 detonate_on_no_fuel: true,
+                detonate_calls_kill: false,
                 kill_self_delay_frames: 3,
             })
         );
@@ -41,6 +42,7 @@ mod tests {
                 try_to_follow_target: true,
                 fuel_lifetime_frames: 300,
                 detonate_on_no_fuel: false,
+                detonate_calls_kill: false,
                 kill_self_delay_frames: 3,
             })
         );

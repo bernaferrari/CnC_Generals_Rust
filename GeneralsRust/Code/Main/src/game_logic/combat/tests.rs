@@ -395,6 +395,7 @@ pub(in crate::game_logic) mod tests {
                 try_to_follow_target: false,
                 fuel_lifetime_frames: 0,
                 detonate_on_no_fuel: false,
+                detonate_calls_kill: false,
                 kill_self_delay_frames: 3,
             },
         ));
@@ -3335,6 +3336,7 @@ pub(in crate::game_logic) mod tests {
                 try_to_follow_target: true,
                 fuel_lifetime_frames: 1,
                 detonate_on_no_fuel,
+                detonate_calls_kill: false,
                 kill_self_delay_frames: 3,
             }));
             missile.bind_authored_flight(Vec3::ZERO, missile.target_position, 30.0, |_, _| None);
@@ -3399,7 +3401,7 @@ pub(in crate::game_logic) mod tests {
             missile.flight = Some(HostProjectileFlight::Missile(HostMissileFlight::default()));
             missile.set_projectile_lifecycle(Some(HostProjectileLifecycle::Missile {
                 try_to_follow_target: follows, fuel_lifetime_frames: 0,
-                detonate_on_no_fuel: false, kill_self_delay_frames: 3,
+                detonate_on_no_fuel: false, detonate_calls_kill: false, kill_self_delay_frames: 3,
             }));
             missile.bind_authored_flight(missile.position, missile.target_position, 30.0, |_, _| None);
             // Production reporting now happens synchronously when the projectile

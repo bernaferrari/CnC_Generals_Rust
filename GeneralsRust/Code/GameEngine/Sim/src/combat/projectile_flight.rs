@@ -516,6 +516,7 @@ impl ProjectileFlightState {
                 try_to_follow_target: _,
                 fuel_lifetime_frames: _,
                 detonate_on_no_fuel,
+                detonate_calls_kill: _,
                 kill_self_delay_frames,
             } => {
                 if let Some(kill_started) = *hold_started {
