@@ -137,7 +137,6 @@ fn missile_defender_laser_guided_spawns_laser_beam_object() {
         .unwrap();
 
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
-    assert!(logic.honesty_missile_defender_laser_beam_ok());
     assert!(logic.missile_defender_laser_beams_spawned >= 1);
     let beam = logic
         .host_objects()

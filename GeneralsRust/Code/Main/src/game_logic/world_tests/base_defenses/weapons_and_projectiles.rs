@@ -691,7 +691,7 @@ fn tomahawk_missile_projectile_lobs_and_impacts() {
         assert!(m.tomahawk_missile_projectile);
         assert!(m.tomahawk_missile_fuel_expires_frame.is_some());
     }
-    assert!(logic.honesty_tomahawk_missile_projectile_ok());
+    assert!(logic.tomahawk_missiles_spawned > 0);
 
     let mut hit = false;
     for _ in 0..(TOMAHAWK_FUEL_LIFETIME_FRAMES + 40) {
@@ -878,7 +878,7 @@ fn fire_base_shell_scale_speed_lob_and_blast() {
         assert!(s.fire_base_shell_projectile);
         assert_eq!(s.fire_base_shell_flight_frames, frames);
     }
-    assert!(logic.honesty_fire_base_shell_projectile_ok());
+    assert!(logic.fire_base_shells_spawned > 0);
 
     for _ in 0..(frames + 5) {
         logic.frame = logic.frame.saturating_add(1);
@@ -960,7 +960,7 @@ fn technical_cannon_shell_projectile_flies_and_impacts() {
     let mid = logic
         .spawn_technical_cannon_shell_projectile(tech, from, aim, Some(enemy))
         .expect("spawn shell");
-    assert!(logic.honesty_technical_cannon_shell_projectile_ok());
+    assert!(logic.technical_cannon_shells_spawned > 0);
     assert_eq!(
         logic.host_object(mid).map(|o| o.template_name.as_str()),
         Some(TECH_CANNON_SHELL_PROJECTILE)

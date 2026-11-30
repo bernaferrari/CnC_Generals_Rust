@@ -233,10 +233,6 @@ impl GameLogic {
         true
     }
 
-    pub fn honesty_overlord_shell_projectile_ok(&self) -> bool {
-        self.overlord_shells_spawned > 0
-    }
-
     pub fn apply_overlord_gun_residual_at(
         &mut self,
         impact: Vec3,
@@ -469,15 +465,6 @@ impl GameLogic {
             .saturating_add(1);
         self.refresh_battlemaster_weapon(object_id);
         true
-    }
-
-    pub fn honesty_usa_tank_shell_projectile_ok(&self) -> bool {
-        self.usa_tank_shells_spawned > 0 || self.usa_tank_scatter_applied > 0
-    }
-
-    /// Residual honesty: USA tank ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_usa_tank_scatter_ok(&self) -> bool {
-        self.usa_tank_scatter_applied > 0 || self.usa_tank_scatter_misses > 0
     }
 
     /// Apply USA Crusader/Paladin tank gun splash residual at impact.
