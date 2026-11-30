@@ -61,44 +61,42 @@ fn fxlist_particle_nugget_trait_apply_spawns_and_honors_delay_and_orient() {
 
 #[test]
 fn fxlist_light_pulse_nugget_creates_display_pulse() {
-    use game_client_rust::effects::fxlist_integration::LightPulseFXNugget;
-    use game_client_rust::fx_list::{drain_display_light_pulses, DisplayLightScene};
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
+    let mut catalog = game_client_rust::fx_list::FXListStore::new();
+    catalog
+        .apply_source(
+            "FXList FX_OwnedLightPulse\n LightPulse\n Color = R:204 G:25 B:0\n Radius = 60\n IncreaseTime = 133\n DecreaseTime = 400\n End\nEnd\n",
+        )
+        .expect("authored light-pulse FXList parses");
 
-    let mut scene = DisplayLightScene::default();
-    let _ = drain_display_light_pulses(&mut scene);
-    let nugget = LightPulseFXNugget {
-        color: [0.8, 0.1, 0.1],
-        radius: 60.0,
-        bounding_circle_pct: 0.0,
-        increase_frames: 4,
-        decrease_frames: 12,
-    };
-    let mut manager = ParticleSystemManager::new();
-    let mut ctx = FXContext {
-        particle_manager: &mut manager,
-        ray_effect_manager: None,
-        decal_manager: None,
-        bone_query: None,
-        current_frame: 0,
-        local_player_index: 0,
-        shroud_visibility: None,
-        tracer_ray_stores: None,
-        client_random: &mut Default::default(),
-    };
-    FXNugget::do_fx_pos(
-        &nugget,
-        Vec3::new(1.0, 2.0, 3.0),
-        None,
-        0.0,
-        None,
-        0.0,
-        &mut ctx,
-    );
-    let pulses = drain_display_light_pulses(&mut scene);
+    let rules = game_engine::common::global_data::GlobalData::default();
+    let mut view = game_client_rust::display::view::View::new();
+    let mut lights = game_client_rust::fx_list::DisplayLightScene::default();
+    with_owned_fx_execution(&catalog, &rules, &mut view, &mut lights, |fx| {
+        fx.execute_named(
+            "FX_OwnedLightPulse",
+            &game_client_rust::fx_list::FxInvocation::at_position(
+                Some(generals_game_domain::primitives::Coord3D::new(
+                    1.0, 2.0, 3.0,
+                )),
+                None,
+                0.0,
+                None,
+                0.0,
+                true,
+            ),
+        )
+        .expect("light-pulse FX executes");
+    });
+
+    let pulses = lights.drain_pulses();
     assert_eq!(pulses.len(), 1);
     assert_eq!(pulses[0].inner_radius, 1.0);
     assert_eq!(pulses[0].outer_radius, 60.0);
     assert_eq!(pulses[0].pos, [1.0, 2.0, 3.0]);
+    assert_eq!(pulses[0].color, [204.0 / 255.0, 25.0 / 255.0, 0.0]);
+    assert_eq!(pulses[0].increase_frames, 4);
+    assert_eq!(pulses[0].decay_frames, 12);
 }
 
 /// The actual receiving GameLOD owner, including its per-particle skip state.
@@ -129,8 +127,74 @@ fn with_published_terrain_visual<R>(f: impl FnOnce() -> R) -> R {
     })
 }
 
+struct AllPlayersActive;
+impl game_engine::common::audio::game_audio::AudioLocalityResolver for AllPlayersActive {
+    fn get_local_player_index(&self) -> Option<i32> {
+        Some(0)
+    }
+    fn is_player_active(&self, _: i32) -> bool {
+        true
+    }
+    fn player_exists(&self, _: i32) -> bool {
+        true
+    }
+    fn has_default_team(&self, _: i32) -> bool {
+        true
+    }
+    fn get_relationship_to_local_team(
+        &self,
+        _: i32,
+        _: i32,
+    ) -> game_engine::common::audio::game_audio::AudioLocalityRelationship {
+        game_engine::common::audio::game_audio::AudioLocalityRelationship::Allies
+    }
+}
+
+/// Run one authored FXList through the receiving-owner execution path used by
+/// the live client. This avoids the ownerless compatibility singletons whose
+/// `cfg(test)` state is not compiled into dependency crates.
+fn with_owned_fx_execution<R>(
+    catalog: &game_client_rust::fx_list::FXListStore,
+    rules: &game_engine::common::global_data::GlobalData,
+    view: &mut game_client_rust::display::view::View,
+    lights: &mut game_client_rust::fx_list::DisplayLightScene,
+    f: impl FnOnce(&mut game_client_rust::fx_list::FxExecution<'_>) -> R,
+) -> R {
+    use game_engine::common::audio::AudioInstance;
+    use game_engine::common::audio::game_audio::AudioManager;
+    use game_engine::common::random_value::RandomState;
+
+    let mut particles = ParticleSystemManager::new();
+    let mut audio = AudioManager::new();
+    let mut logic_random = RandomState::default();
+    let mut audio_random = RandomState::default();
+    let mut client_random = RandomState::default();
+    let mut scorches = game_client_rust::terrain::scorch_mesh::TerrainScorchBuffer::new();
+    let mut ground_height = |_| Some(0.0);
+    let audio_instance = AudioInstance::default();
+    let mut fx = game_client_rust::fx_list::FxExecution {
+        catalog,
+        particles: &mut particles,
+        audio: &mut audio,
+        audio_instance: &audio_instance,
+        audio_locality: &AllPlayersActive,
+        logic_random: &mut logic_random,
+        audio_random: &mut audio_random,
+        client_random: &mut client_random,
+        ground_height: &mut ground_height,
+        view,
+        rules,
+        scorches: &mut scorches,
+        lights,
+        drawables: None,
+        frame: 0,
+    };
+    f(&mut fx)
+}
+
 #[test]
 fn particle_manager_create_respects_lod_priority_floor() {
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
     let mut manager = ParticleSystemManager::new();
     let preset = particle_presets::get_preset_by_name("Fire").expect("Fire preset");
     assert_eq!(preset.info().priority, ParticlePriorityType::Constant);
@@ -172,6 +236,7 @@ fn particle_manager_create_respects_lod_priority_floor() {
 
 #[test]
 fn finite_lifetime_last_burst_survives_same_tick_create_particle_commit() {
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
     use game_client_rust::effects::particle_manager::{
         GameClientRandomVariable, ParticleSystemTemplate,
     };
@@ -228,6 +293,7 @@ fn finite_lifetime_last_burst_survives_same_tick_create_particle_commit() {
 
 #[test]
 fn particle_gpu_mesh_bake_matches_live_particle_positions() {
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
     use game_client_rust::effects::bake_particle_system_gpu_mesh;
 
     let mut manager = ParticleSystemManager::new();
@@ -417,11 +483,11 @@ fn fxlist_terrain_scorch_nugget_does_not_invent_decal_quad() {
 
 #[test]
 fn fxlist_tracer_nugget_sets_parms_transform_and_ceil_expiration() {
+    use game_client_rust::effects::TracerRayEffectStores;
     use game_client_rust::effects::fxlist_integration::{FXContext, FXNugget, TracerFXNugget};
     use game_client_rust::effects::tracer_fx::{
         bake_tracer_gpu_mesh, build_tracer_transform, tracer_distance, tracer_expiration_frames,
     };
-    use game_client_rust::effects::TracerRayEffectStores;
     use glam::Vec3;
 
     let effect_stores = TracerRayEffectStores::default();
@@ -493,73 +559,60 @@ fn fxlist_tracer_nugget_sets_parms_transform_and_ceil_expiration() {
 
 #[test]
 fn fxlist_view_shake_nugget_uses_tactical_view_cpp_falloff() {
-    use game_client_rust::display::view::{
-        Point3 as ViewPoint3, with_tactical_view, with_tactical_view_ref,
-    };
-    use game_client_rust::effects::fxlist_integration::{
-        FXContext, FXNugget, ShakeType, ViewShakeFXNugget,
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
+    let mut catalog = game_client_rust::fx_list::FXListStore::new();
+    catalog
+        .apply_source("FXList FX_OwnedViewShake\n ViewShake\n Type = SUBTLE\n End\nEnd\n")
+        .expect("authored view-shake FXList parses");
+
+    let rules = game_engine::common::global_data::GlobalData::default();
+    let mut view = game_client_rust::display::view::View::new();
+    view.set_position(&game_client_rust::display::view::Point3::new(0.0, 0.0, 0.0));
+    let mut lights = game_client_rust::fx_list::DisplayLightScene::default();
+    let shake_at = |fx: &mut game_client_rust::fx_list::FxExecution<'_>, x: f32| {
+        fx.execute_named(
+            "FX_OwnedViewShake",
+            &game_client_rust::fx_list::FxInvocation::at_position(
+                Some(generals_game_domain::primitives::Coord3D::new(x, 0.0, 0.0)),
+                None,
+                0.0,
+                None,
+                0.0,
+                true,
+            ),
+        )
+        .expect("view-shake FX executes");
     };
 
-    with_tactical_view(|view| {
-        view.set_position(&ViewPoint3::new(0.0, 0.0, 0.0));
-        view.reset_camera_shake();
+    with_owned_fx_execution(&catalog, &rules, &mut view, &mut lights, |fx| {
+        shake_at(fx, 75.0);
     });
-
-    let nugget = ViewShakeFXNugget {
-        shake_type: ShakeType::Subtle,
-    };
-    let mut manager = ParticleSystemManager::new();
-    let mut ctx = FXContext {
-        particle_manager: &mut manager,
-        ray_effect_manager: None,
-        decal_manager: None,
-        bone_query: None,
-        current_frame: 0,
-        local_player_index: 0,
-        shroud_visibility: None,
-        tracer_ray_stores: None,
-        client_random: &mut Default::default(),
-    };
-    FXNugget::do_fx_pos(
-        &nugget,
-        Vec3::new(75.0, 0.0, 0.0),
-        None,
-        0.0,
-        None,
-        0.0,
-        &mut ctx,
-    );
-
-    let intensity = with_tactical_view_ref(|view| view.camera_shake_intensity());
-    let data = game_engine::common::global_data::read();
-    let expected = data.shake_subtle_intensity * (1.0 - 75.0 / data.max_shake_range);
+    let expected = rules.shake_subtle_intensity * (1.0 - 75.0 / rules.max_shake_range);
     assert!(
-        (intensity - expected).abs() < 1e-4,
-        "got {intensity} expected {expected}"
+        (view.camera_shake_intensity() - expected).abs() < 1e-4,
+        "got {} expected {expected}",
+        view.camera_shake_intensity()
     );
 
-    with_tactical_view(|view| view.reset_camera_shake());
-    FXNugget::do_fx_pos(
-        &nugget,
-        Vec3::new(data.max_shake_range + 10.0, 0.0, 0.0),
-        None,
+    view.reset_camera_shake();
+    with_owned_fx_execution(&catalog, &rules, &mut view, &mut lights, |fx| {
+        shake_at(fx, rules.max_shake_range + 10.0);
+    });
+    assert_eq!(
+        view.camera_shake_intensity(),
         0.0,
-        None,
-        0.0,
-        &mut ctx,
+        "beyond maxShakeRange is a no-op"
     );
-    let after = with_tactical_view_ref(|view| view.camera_shake_intensity());
-    assert_eq!(after, 0.0, "beyond maxShakeRange is a no-op");
 }
 
 #[test]
 fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
+    use game_client_rust::effects::TracerRayEffectStores;
     use game_client_rust::effects::fxlist_integration::{FXContext, FXNugget, RayEffectFXNugget};
     use game_client_rust::effects::ray_effect_system::{
         MAX_RAY_EFFECTS, bake_ray_effect_gpu_endpoints, create_ray_effect_by_template_in_state,
         ray_effect_midpoint,
     };
-    use game_client_rust::effects::TracerRayEffectStores;
 
     let effect_stores = TracerRayEffectStores::default();
     let mut nugget = RayEffectFXNugget::new("GenericLaser".to_string());
@@ -601,17 +654,31 @@ fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
     assert_eq!(b_end, end);
     assert_eq!(b_mid, rays[0].midpoint);
 
-    assert!(create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), start, end, "").is_none());
+    assert!(
+        create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), start, end, "")
+            .is_none()
+    );
 
     effect_stores.clear();
     for i in 0..MAX_RAY_EFFECTS {
         assert!(
-            create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), [i as f32, 0.0, 0.0], [i as f32, 1.0, 0.0], "Laser")
-                .is_some()
+            create_ray_effect_by_template_in_state(
+                &mut effect_stores.lock_rays(),
+                [i as f32, 0.0, 0.0],
+                [i as f32, 1.0, 0.0],
+                "Laser"
+            )
+            .is_some()
         );
     }
     assert!(
-        create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], "Laser").is_none(),
+        create_ray_effect_by_template_in_state(
+            &mut effect_stores.lock_rays(),
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            "Laser"
+        )
+        .is_none(),
         "C++ MAX_RAY_EFFECTS=128 rejects overflow"
     );
     effect_stores.clear();
@@ -619,10 +686,10 @@ fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
 
 #[test]
 fn fxlist_ray_effect_expires_after_max_intensity_plus_fade() {
+    use game_client_rust::effects::TracerRayEffectStores;
     use game_client_rust::effects::ray_effect_system::{
         create_ray_effect_by_template_in_state, update_ray_effects_in_state,
     };
-    use game_client_rust::effects::TracerRayEffectStores;
 
     let effect_stores = TracerRayEffectStores::default();
     update_ray_effects_in_state(&mut effect_stores.lock_rays(), 10);
