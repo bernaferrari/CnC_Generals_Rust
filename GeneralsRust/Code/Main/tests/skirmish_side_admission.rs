@@ -58,6 +58,24 @@ fn skirmish_map_admits_generated_slot_names_before_relationships() {
         config.slots.push(slot);
     }
     let mut world = GameLogic::new();
+    // C++ GameLogic::startNewGame runs with the template factory and player
+    // templates already loaded; the per-world port requires both admitted
+    // before the skirmish config validates its selected template pairs.
+    world
+        .admit_object_ini_sources(std::iter::empty::<(String, String)>())
+        .expect("admit empty object roster");
+    let mut definitions = game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
+    definitions
+        .apply_source(
+            "PlayerTemplate FactionAmerica\n Side = America\n BaseSide = America\n StartingBuilding = AmericaCommandCenter\nEnd\n\
+             PlayerTemplate FactionGLA\n Side = GLA\n BaseSide = GLA\n StartingBuilding = GLACommandCenter\nEnd\n\
+             PlayerTemplate FactionCivilian\n Side = Civilian\n BaseSide = Civilian\nEnd\n",
+            game_engine::common::ini::INILoadType::Overwrite,
+        )
+        .expect("parse owned player templates");
+    world
+        .admit_player_template_definitions(definitions)
+        .expect("admit player templates");
     apply_skirmish_config(&mut world, &config).unwrap();
     let slot_state = |world: &GameLogic| {
         [0, 1, 2, 3].map(|id| {
