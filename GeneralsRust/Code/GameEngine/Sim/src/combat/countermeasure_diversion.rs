@@ -58,6 +58,12 @@ impl Projectile {
         self.target_id = Some(flare_id);
         self.target_position = flare_position;
         self.flight_runtime.original_target_pos = flare_position;
+        // MissileAIUpdate.cpp:650-653 both installs the flare as the goal
+        // object and stores its current position as the state machine's goal
+        // position. If that goal object later disappears, AIStates.cpp:2101-
+        // 2110 must resume from this machine goal rather than the pre-decoy
+        // victim position.
+        self.flight_runtime.path_end = flare_position;
         self.is_homing = true;
         if let Some(motion) = &mut self.missile_motion {
             motion.restart_move();
@@ -200,6 +206,7 @@ mod tests {
         assert_eq!(projectile.target_id, Some(ObjectId(8)));
         assert_eq!(projectile.target_position, flare_pos);
         assert_eq!(projectile.flight_runtime.original_target_pos, flare_pos);
+        assert_eq!(projectile.flight_runtime.path_end, flare_pos);
         assert!(projectile.is_homing);
         assert!(projectile.no_damage);
         assert_eq!(world.victim_queries, 1);
