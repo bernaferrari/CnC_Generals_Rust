@@ -441,6 +441,163 @@ impl ClientObjectFxPort {
     }
 }
 
+/// Frozen owner inputs consumed by GameClient radius decals.
+///
+/// C++ `RadiusDecalTemplate::createRadiusDecal` reads exactly these two facts
+/// from the owning `Player*` at creation time: `getPlayerIndex()` for the
+/// visibility gate and `getPlayerColor()` when the template color is zero. It
+/// never re-reads the mutable player after creation, so the client boundary
+/// carries the frozen pair rather than lending a live `Player`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerOwnershipFacts {
+    pub player_index: crate::player::PlayerIndex,
+    pub player_color: Color,
+}
+
+/// Narrow radius-cursor lookup input exposed to GameClient UI for one admitted
+/// logic world.
+///
+/// Every object/template lookup enters through this world's services. The port
+/// returns only IDs, radii, and frozen owner facts; no mutable object or player
+/// crosses the client boundary. A missing or expired fact fails closed rather
+/// than consulting whichever world is active.
+#[derive(Clone)]
+pub struct ClientRadiusCursorPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientRadiusCursorPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    fn with_object<R>(&self, id: ObjectID, f: impl FnOnce(&crate::object::Object) -> R) -> Option<R> {
+        self.stores.object_registry().with_object(id, f)
+    }
+
+    /// First object ID in this world's selection for the supplied player.
+    /// The ordering intentionally mirrors the legacy `get_selection()` reader:
+    /// the selection container itself is unordered, so this does not invent a
+    /// new ordering while the broader selection migration remains outstanding.
+    pub fn first_selected_object(&self, player_id: Int) -> Option<ObjectID> {
+        self.stores
+            .selection()
+            .read()
+            .ok()?
+            .get_player_selection_ref(player_id)?
+            .get_selected_objects()
+            .into_iter()
+            .next()
+    }
+
+    /// C++ `Player::findMostReadyShortcutSpecialPowerOfType` object identity,
+    /// resolved entirely inside this world. The existing Rust scan order is
+    /// preserved (ascending object ID); the ownership predicate is now the
+    /// exact world roster's local-player index rather than the active roster
+    /// consulted by `Object::is_locally_controlled`.
+    pub fn most_ready_shortcut_object(&self, power_id: UnsignedInt) -> Option<ObjectID> {
+        let template_name = {
+            let store = self.stores.special_power_store().read().ok()?;
+            store
+                .find_special_power_template_by_id(power_id)
+                .map(|template| template.get_name().to_string())
+        }?;
+        let local_index = self
+            .stores
+            .players()
+            .read()
+            .ok()
+            .map(|players| players.get_local_player_index())?;
+        if local_index < 0 {
+            return None;
+        }
+        let local_id = local_index as UnsignedInt;
+        let mut best: Option<(ObjectID, UnsignedInt)> = None;
+        for object in self.stores.object_registry().get_all_objects() {
+            let Ok(guard) = object.read() else {
+                continue;
+            };
+            if guard.get_controlling_player_id() != Some(local_id) {
+                continue;
+            }
+            let Some(ready_frame) = guard
+                .with_special_power_module_interface_by_name(&template_name, |power| {
+                    power.get_ready_frame()
+                })
+            else {
+                continue;
+            };
+            match best {
+                None => best = Some((guard.get_id(), ready_frame)),
+                Some((_, best_frame)) if ready_frame < best_frame => {
+                    best = Some((guard.get_id(), ready_frame));
+                }
+                _ => {}
+            }
+        }
+        best.map(|(id, _)| id)
+    }
+
+    /// Frozen owner index/color of exactly this world's object controller.
+    pub fn owner_facts(&self, id: ObjectID) -> Option<PlayerOwnershipFacts> {
+        let object = self.stores.object_registry().get_object(id)?;
+        let guard = object.read().ok()?;
+        guard.with_controlling_player(|player| PlayerOwnershipFacts {
+            player_index: player.get_player_index(),
+            player_color: player.get_player_color(),
+        })
+    }
+
+    /// Primary-weapon damage radius for exactly this world's object.
+    pub fn primary_damage_radius(&self, id: ObjectID) -> Option<Real> {
+        self.with_object(id, |object| {
+            object
+                .get_weapon_in_weapon_slot(generals_sim::weapon::WeaponSlotType::Primary)
+                .map(|weapon| weapon.get_primary_damage_radius(id))
+        })
+        .flatten()
+    }
+
+    /// Primary-weapon scatter radius plus target scalar for exactly this world's object.
+    pub fn scatter_radius(&self, id: ObjectID) -> Option<Real> {
+        self.with_object(id, |object| {
+            object
+                .get_weapon_in_weapon_slot(generals_sim::weapon::WeaponSlotType::Primary)
+                .map(|weapon| weapon.get_scatter_radius() + weapon.get_scatter_target_scalar())
+        })
+        .flatten()
+    }
+
+    /// Primary-weapon continue-attack range for exactly this world's object.
+    pub fn continue_attack_range(&self, id: ObjectID) -> Option<Real> {
+        self.with_object(id, |object| {
+            object
+                .get_weapon_in_weapon_slot(generals_sim::weapon::WeaponSlotType::Primary)
+                .map(|weapon| weapon.get_continue_attack_range())
+        })
+        .flatten()
+    }
+
+    /// Guard radius. The object identity is exact-world at this boundary; the
+    /// legacy AI vision adjustment behind this value is still process ambient
+    /// and remains in the broader ownership inventory.
+    pub fn guard_radius(&self, id: ObjectID) -> Option<Real> {
+        self.with_object(id, |_| {
+            crate::ai::guard::AIGuardMachine::get_std_guard_range(id)
+        })
+    }
+
+    /// Radius-cursor radius from this world's special-power template store.
+    pub fn special_power_radius(&self, power_id: UnsignedInt) -> Option<Real> {
+        self.stores
+            .special_power_store()
+            .read()
+            .ok()?
+            .find_special_power_template_by_id(power_id)
+            .map(|template| template.get_radius_cursor_radius())
+    }
+}
+
 /// Narrow local/observer player status input exposed to GameClient UI for one
 /// admitted logic world.
 ///
@@ -953,6 +1110,11 @@ impl ClientVisualHandle {
     /// Narrow object-form FX resolution input pinned to the captured world.
     pub fn object_fx_port(&self) -> ClientObjectFxPort {
         ClientObjectFxPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow radius-cursor lookup input pinned to the captured world.
+    pub fn radius_cursor_port(&self) -> ClientRadiusCursorPort {
+        ClientRadiusCursorPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow local/observer player status input pinned to the captured world.
@@ -2589,6 +2751,161 @@ mod model_draw_bridge_tests {
         assert_eq!(pose.1, 1.25);
         assert_eq!(pose.2, 1.0);
         assert!(client.drawable_pose_for_tree(INVALID_ID).is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod radius_cursor_port_tests {
+    use super::*;
+    use crate::commands::selection::{ObjectInfo, ObjectKind, ObjectLookup, SelectionType};
+    use crate::common::{DefaultThingTemplate, KindOf};
+    use crate::system::engine_stores::{new_world_services, with_world_services};
+
+    fn add_roster_player(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        index: crate::player::PlayerIndex,
+        color: Color,
+    ) {
+        let mut player = crate::player::Player::new_for_world(index, world);
+        player.set_colors(color, color);
+        world
+            .players()
+            .write()
+            .unwrap()
+            .add_player(Arc::new(RwLock::new(player)));
+    }
+
+    fn owned_object(id: ObjectID, controller: UnsignedInt) -> Arc<RwLock<crate::object::Object>> {
+        let mut template = DefaultThingTemplate::new("RadiusCursorPortObject".into());
+        template.add_kind_of(KindOf::AlwaysVisible);
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(template),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("RadiusCursorPortTeam{id}").into(),
+            id.wrapping_add(1),
+        )));
+        team.write()
+            .unwrap()
+            .set_controlling_player_id(Some(controller));
+        object.write().unwrap().set_team(Some(team)).unwrap();
+        object
+    }
+
+    fn admit_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        object: &Arc<RwLock<crate::object::Object>>,
+    ) {
+        with_world_services(world, || {
+            crate::helpers::TheGameLogic::register_object(Arc::clone(object)).unwrap();
+        });
+    }
+
+    #[test]
+    fn owner_facts_use_the_port_world_with_same_id_in_a_foreign_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_C501;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_color = Color::new(0x11, 0x22, 0x33, 0xff);
+        let foreign_color = Color::new(0xdd, 0xcc, 0xbb, 0xff);
+        add_roster_player(&owner, 1, owner_color);
+        add_roster_player(&foreign, 1, foreign_color);
+
+        admit_object(&owner, &owned_object(OBJECT_ID, 1));
+        admit_object(&foreign, &owned_object(OBJECT_ID, 1));
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
+        let facts = with_world_services(&foreign, || {
+            port.owner_facts(OBJECT_ID)
+                .expect("owner object controller facts")
+        });
+        assert_eq!(facts.player_index, 1);
+        assert_eq!(facts.player_color, owner_color);
+    }
+
+    struct SelectedLookup {
+        id: ObjectID,
+    }
+
+    impl ObjectLookup for SelectedLookup {
+        fn get_object_info(&self, id: ObjectID) -> Option<ObjectInfo> {
+            (id == self.id).then(|| ObjectInfo {
+                id,
+                drawable_id: None,
+                position: Coord3D::new(0.0, 0.0, 0.0),
+                owner_id: 1,
+                kind: ObjectKind::Vehicle,
+                is_alive: true,
+                is_selectable: true,
+                is_controllable: true,
+                is_crate: false,
+                is_garrisonable_building: false,
+            })
+        }
+
+        fn get_objects_in_region(&self, _: &crate::common::IRegion2D) -> Vec<ObjectID> {
+            vec![self.id]
+        }
+
+        fn get_all_objects(&self) -> Vec<ObjectID> {
+            vec![self.id]
+        }
+
+        fn get_object_position(&self, id: ObjectID) -> Option<Coord3D> {
+            (id == self.id).then(|| Coord3D::new(0.0, 0.0, 0.0))
+        }
+
+        fn is_object_alive(&self, id: ObjectID) -> bool {
+            id == self.id
+        }
+
+        fn is_object_visible_to_player(&self, _: Int, object_id: ObjectID) -> bool {
+            object_id == self.id
+        }
+
+        fn is_object_detected_by_player(&self, _: Int, object_id: ObjectID) -> bool {
+            object_id == self.id
+        }
+
+        fn get_object_owner(&self, id: ObjectID) -> Option<Int> {
+            (id == self.id).then_some(1)
+        }
+
+        fn get_object_kind(&self, id: ObjectID) -> Option<ObjectKind> {
+            (id == self.id).then_some(ObjectKind::Vehicle)
+        }
+
+        fn can_player_control(&self, player_id: Int, object_id: ObjectID) -> bool {
+            player_id == 1 && object_id == self.id
+        }
+
+        fn set_object_selected(&self, _: ObjectID, _: bool) {}
+    }
+
+    #[test]
+    fn first_selection_uses_the_port_world_with_a_foreign_world_active() {
+        const OWNER_OBJECT: ObjectID = 0x00A7_C502;
+        const FOREIGN_OBJECT: ObjectID = 0x00A7_C503;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+
+        for (world, id) in [(&owner, OWNER_OBJECT), (&foreign, FOREIGN_OBJECT)] {
+            let mut selection = world.selection().write().unwrap();
+            selection.set_object_lookup(Arc::new(SelectedLookup { id }));
+            selection.initialize_player(1);
+            assert!(selection
+                .get_player_selection(1)
+                .unwrap()
+                .select_objects(vec![id], SelectionType::Replace));
+        }
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
+        let selected = with_world_services(&foreign, || port.first_selected_object(1));
+        assert_eq!(selected, Some(OWNER_OBJECT));
     }
 }
 

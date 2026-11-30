@@ -12,7 +12,7 @@ use generals_game_domain::primitives::{Bool, LOGICFRAMES_PER_SECOND, Real, Unsig
 use game_engine::common::thing::radius_decal_data::{
     SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL, SHADOW_NAMES,
 };
-use gamelogic::helpers::{ClientPlayerStatusPort, TheGameLogic};
+use gamelogic::helpers::{ClientPlayerStatusPort, PlayerOwnershipFacts, TheGameLogic};
 use gamelogic::player::{Player, ThePlayerList};
 use glam::Vec3;
 use parking_lot::Mutex;
@@ -25,32 +25,6 @@ fn real_to_int(value: Real) -> i32 {
 /// C++ `GameMakeColor` (`Color.h:37-39`): `(A << 24) | (R << 16) | (G << 8) | B`.
 fn game_make_color(color: generals_game_domain::primitives::Color) -> u32 {
     ((color.a as u32) << 24) | ((color.r as u32) << 16) | ((color.g as u32) << 8) | (color.b as u32)
-}
-
-fn player_color_argb_with_port(
-    player: &Player,
-    player_port: Option<&ClientPlayerStatusPort>,
-) -> u32 {
-    let color = player.get_player_color();
-    if color.r != 0 || color.g != 0 || color.b != 0 || color.a != 0 {
-        return game_make_color(color);
-    }
-    if let Some(port) = player_port {
-        return port
-            .player_color(player.get_player_index())
-            .map(game_make_color)
-            .unwrap_or(0);
-    }
-    ThePlayerList()
-        .read()
-        .ok()
-        .and_then(|list| list.get_player(player.get_player_index()).cloned())
-        .and_then(|real| {
-            real.read()
-                .ok()
-                .map(|p| game_make_color(p.get_player_color()))
-        })
-        .unwrap_or(0)
 }
 
 fn argb_u32_to_rgba(color: u32, opacity: Real) -> [f32; 4] {
@@ -574,6 +548,10 @@ impl RadiusDecalTemplate {
         template
     }
 
+    /// Ownerless compatibility entry point mirroring the C++ `Player*` API.
+    /// Production radius cursors use [`create_radius_decal_with_facts`]; this
+    /// adapter freezes the live owner immediately and keeps the documented
+    /// active-roster color fallback for detached harness players.
     pub fn create_radius_decal(
         &self,
         pos: &Coord3D,
@@ -584,9 +562,10 @@ impl RadiusDecalTemplate {
         self.create_radius_decal_with_port(pos, radius, owning_player, None, result);
     }
 
-    /// Create the decal with roster facts pinned to one admitted logic world.
-    /// The port supplies only plain player index/color values; ownerless
-    /// callers pass `None` and keep the documented active-roster fallback.
+    /// Ownerless/world-pinned adapter retained for compatibility harnesses.
+    /// It freezes the legacy live-player input before delegating to the frozen
+    /// creation path; production callers should construct facts through the
+    /// exact-world radius-cursor port instead.
     pub fn create_radius_decal_with_port(
         &self,
         pos: &Coord3D,
@@ -595,9 +574,37 @@ impl RadiusDecalTemplate {
         player_port: Option<&ClientPlayerStatusPort>,
         result: &mut RadiusDecal,
     ) {
+        let owner_facts = owning_player
+            .as_ref()
+            .and_then(|owner| legacy_owner_facts(owner, player_port));
+        let local_index = if let Some(port) = player_port {
+            port.local_player_index()
+        } else {
+            ThePlayerList()
+                .read()
+                .ok()
+                .map(|list| list.get_local_player_index())
+        };
+        self.create_radius_decal_with_facts(pos, radius, owner_facts, local_index, result);
+    }
+
+    /// Create the decal from facts frozen at this creation call.
+    ///
+    /// This is the complete production input surface of C++
+    /// `RadiusDecalTemplate::createRadiusDecal`: owner index for the visibility
+    /// comparison and owner color when the template color is zero. Neither fact
+    /// is re-read later, and no mutable gameplay object crosses this boundary.
+    pub fn create_radius_decal_with_facts(
+        &self,
+        pos: &Coord3D,
+        radius: Real,
+        owner_facts: Option<PlayerOwnershipFacts>,
+        local_index: Option<gamelogic::player::PlayerIndex>,
+        result: &mut RadiusDecal,
+    ) {
         result.clear();
 
-        let Some(owner) = owning_player else {
+        let Some(owner) = owner_facts else {
             log::error!("RadiusDecalTemplate::create_radius_decal requires owning player");
             return;
         };
@@ -608,15 +615,7 @@ impl RadiusDecalTemplate {
 
         result.empty = false;
 
-        let owner_index = owner.read().ok().map(|player| player.get_player_index());
-        let local_index = if let Some(port) = player_port {
-            port.local_player_index()
-        } else {
-            ThePlayerList()
-                .read()
-                .ok()
-                .map(|list| list.get_local_player_index())
-        };
+        let owner_index = Some(owner.player_index);
 
         let allow_decal = if self.only_visible_to_owning_player {
             matches!((local_index, owner_index), (Some(local), Some(owner)) if local == owner)
@@ -644,11 +643,7 @@ impl RadiusDecalTemplate {
             if let Some(handle) = decal {
                 handle.set_angle(0.0);
                 let color = if self.color == 0 {
-                    owner
-                        .read()
-                        .ok()
-                        .map(|player| player_color_argb_with_port(&player, player_port))
-                        .unwrap_or(0)
+                    game_make_color(owner.player_color)
                 } else {
                     self.color
                 };
@@ -671,6 +666,31 @@ impl RadiusDecalTemplate {
     ) -> INIResult<()> {
         ini.init_from_ini_with_fields(template, RADIUS_DECAL_FIELD_PARSE_TABLE)
     }
+}
+
+fn legacy_owner_facts(
+    owner: &Arc<StdRwLock<Player>>,
+    player_port: Option<&ClientPlayerStatusPort>,
+) -> Option<PlayerOwnershipFacts> {
+    let player = owner.read().ok()?;
+    let mut color = player.get_player_color();
+    if color.r == 0 && color.g == 0 && color.b == 0 && color.a == 0 {
+        color = if let Some(port) = player_port {
+            port.player_color(player.get_player_index())
+                .unwrap_or(color)
+        } else {
+            ThePlayerList()
+                .read()
+                .ok()
+                .and_then(|list| list.get_player(player.get_player_index()).cloned())
+                .and_then(|real| real.read().ok().map(|p| p.get_player_color()))
+                .unwrap_or(color)
+        };
+    }
+    Some(PlayerOwnershipFacts {
+        player_index: player.get_player_index(),
+        player_color: color,
+    })
 }
 
 fn parse_texture(
@@ -1010,6 +1030,41 @@ mod tests {
             .as_ref()
             .expect("matching local indices must admit the decal");
         assert_eq!(decal.0.lock().color, 0xFF12_3456);
+        decal.release();
+    }
+
+    #[test]
+    fn create_radius_decal_uses_only_the_frozen_facts_supplied_at_creation() {
+        crate::test_support::ensure_ambient_host();
+        let template = RadiusDecalTemplate::with_texture("EXFrozenPlayerFacts");
+        let owner_facts = PlayerOwnershipFacts {
+            player_index: 1,
+            player_color: generals_game_domain::primitives::Color::new(0x21, 0x43, 0x65, 0xFF),
+        };
+
+        let mut hidden = RadiusDecal::default();
+        template.create_radius_decal_with_facts(
+            &Coord3D::new(0.0, 0.0, 0.0),
+            10.0,
+            Some(owner_facts),
+            Some(2),
+            &mut hidden,
+        );
+        assert!(
+            hidden.decal.is_none(),
+            "the explicit frozen local index must control visibility"
+        );
+
+        let mut visible = RadiusDecal::default();
+        template.create_radius_decal_with_facts(
+            &Coord3D::new(1.0, 2.0, 3.0),
+            10.0,
+            Some(owner_facts),
+            Some(1),
+            &mut visible,
+        );
+        let decal = visible.decal.as_ref().expect("matching frozen indices");
+        assert_eq!(decal.0.lock().color, 0xFF21_4365);
         decal.release();
     }
 
