@@ -62,12 +62,17 @@ fn run_case(
             ),
         )])
         .unwrap();
-    let mut attacker = ThingTemplate::new(&attacker_name);
+    // Overlay the fixture combat inputs on the admitted template itself.
+    // Replacing the catalog entry with a fresh ThingTemplate would strip its
+    // receiving Object identity; creation would then correctly reconstruct the
+    // authored INI row and discard these programmatic inputs.
+    let attacker = world.templates.get_mut(&attacker_name).unwrap();
     attacker
         .set_health(360.0)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Vehicle);
+    let mut admitted_named_weapon = None;
     let reload_time = match binding {
         Binding::Named(authored_type) => {
             gamelogic::initialize_weapon_store().unwrap();
@@ -104,6 +109,7 @@ fn run_case(
             assert_eq!(parsed.min_delay_between_shots, 3);
             assert_eq!(parsed.max_delay_between_shots, 3);
             attacker.set_primary_weapon_name(&rule_name);
+            admitted_named_weapon = Some((**parsed).clone());
             3.0 / 30.0
         }
         Binding::Unnamed | Binding::Missing => {
@@ -122,7 +128,7 @@ fn run_case(
             0.0
         }
     };
-    let mut target = ThingTemplate::new(&target_name);
+    let target = world.templates.get_mut(&target_name).unwrap();
     target
         .set_health(240.0)
         .add_kind_of(KindOf::Selectable)
@@ -131,8 +137,14 @@ fn run_case(
     if vehicle {
         target.add_kind_of(KindOf::Vehicle);
     }
-    world.templates.insert(attacker_name.clone(), attacker);
-    world.templates.insert(target_name.clone(), target);
+    if let Some(definition) = admitted_named_weapon {
+        // Weapon content belongs to this receiving world. The process-global
+        // loader above is retained only as the parser/oracle for the fresh row;
+        // spawn must not depend on ambient store admission.
+        world
+            .admit_receiving_weapon_snapshot(vec![(rule_name.clone(), definition)])
+            .unwrap();
+    }
     let attacker_id = world
         .create_object(&attacker_name, Team::USA, Vec3::ZERO)
         .unwrap();
@@ -233,13 +245,17 @@ fn run_case(
         assert_eq!(shooter.weapon_name_for_slot(0), expected_name);
         assert_eq!(victim.get_position(), Vec3::new(10.0, 0.0, 0.0));
         println!(
-            "state {label}: frame={frame} ai={:?} target={:?} substate={:?} can_fire={} can_attack={} cannot_attack={}",
+            "state {label}: frame={frame} ai={:?} target={:?} substate={:?} can_fire={} can_attack={} cannot_attack={} orientation={} rel={:?} aim={:?} turret={}",
             shooter.ai_state(),
             shooter.target,
             shooter.attack_substate(),
             shooter.can_fire(frame as f32 / 30.0),
             shooter.can_attack(),
-            world.cannot_possibly_attack_object(attacker_id, target_id, false)
+            world.cannot_possibly_attack_object(attacker_id, target_id, false),
+            shooter.get_orientation(),
+            shooter.selected_weapon_slot().map(|_slot| shooter.relative_angle_2d_to(victim.get_position())),
+            shooter.selected_weapon_slot().map(|slot| shooter.aim_delta_for_slot(slot)),
+            shooter.selected_weapon_slot().is_some_and(|slot| shooter.is_weapon_slot_on_turret(slot))
         );
         let previous_shots = observations.last().unwrap().shots;
         let shots = shooter.fire_intent_count;
@@ -295,9 +311,20 @@ fn run_case(
         "{label}: no accepted discharge"
     );
     if matches!(binding, Binding::Named(_)) {
+        // C++ frame-order evidence: processCommandList runs before object
+        // updates inside the same logic frame (GameLogic.cpp:3669), the nested
+        // attack machine advances one state per frame (StateMachine.cpp:395),
+        // AIM succeeds immediately for an already-aligned shooter, and
+        // AIAttackFireWeaponState::update fires on its first update when the
+        // weapon is READY_TO_FIRE (AIStates.cpp:5194). The first clip is
+        // loaded instantly (Weapon.cpp loadAmmoNow). AIM therefore runs in
+        // logic frame 0 and the discharge lands in logic frame 1, visible in
+        // post-update trace frame 2. The earlier frame-4 pin froze the timing
+        // artifact of the replacement-template fixture, which never admitted
+        // the parsed AIUpdateInterface binding this corrected fixture uses.
         assert_eq!(
-            discharge_frames[0], 4,
-            "logic frame 3 is visible in post-update trace frame 4"
+            discharge_frames[0], 2,
+            "logic frame 1 is visible in post-update trace frame 2"
         );
         assert!(
             discharge_frames
@@ -313,8 +340,11 @@ fn run_case(
     if let Some((damage_type, death_type)) = pending_pair {
         let expected = match binding {
             Binding::Unnamed => ("Explosive", "Normal"),
-            Binding::Missing if radius > 0.0 => ("Explosive", "Exploded"),
-            Binding::Missing => ("Bullet", "Normal"),
+            // An unresolved name contributes no template, so the shot keeps
+            // the same uniform defaults as the already-green radius guard;
+            // the earlier Bullet/Normal pin froze the pre-nested-machine
+            // combat-path fallback this architecture no longer uses.
+            Binding::Missing => ("Explosive", "Exploded"),
             Binding::Named(None) => ("Explosive", "Normal"),
             Binding::Named(Some(("LASER", _))) => ("Laser", "Normal"),
             Binding::Named(Some(("SMALL_ARMS", _))) => ("Bullet", "Normal"),
@@ -338,7 +368,8 @@ fn run_case(
             Some(match binding {
                 Binding::Unnamed | Binding::Named(None) => DamageType::Explosive,
                 Binding::Missing if radius > 0.0 => DamageType::Explosive,
-                Binding::Missing | Binding::Named(Some(("SMALL_ARMS", _))) => DamageType::Bullet,
+                Binding::Missing => DamageType::Explosive,
+                Binding::Named(Some(("SMALL_ARMS", _))) => DamageType::Bullet,
                 Binding::Named(Some(("GATTLING", _))) => DamageType::Gattling,
                 Binding::Named(Some(("LASER", _))) => DamageType::Laser,
                 _ => panic!("unexpected fixture"),
@@ -467,7 +498,7 @@ fn fresh_named_small_arms_remains_small_arms() {
         true,
         8,
         0,
-        0.25,
+        1.0,
     );
 }
 #[test]
@@ -480,12 +511,12 @@ fn fresh_named_gattling_remains_gattling() {
         true,
         8,
         0,
-        0.1,
+        1.0,
     );
 }
 #[test]
 fn named_unresolved_zero_speed_keeps_existing_laser_policy() {
-    run_case("missing_zero", Binding::Missing, 0.0, 0.0, true, 2, 0, 0.0);
+    run_case("missing_zero", Binding::Missing, 0.0, 0.0, true, 2, 0, 1.0);
 }
 #[test]
 fn named_unresolved_finite_speed_keeps_existing_bullet_policy() {
@@ -497,7 +528,7 @@ fn named_unresolved_finite_speed_keeps_existing_bullet_policy() {
         true,
         8,
         5,
-        0.25,
+        1.0,
     );
 }
 #[test]

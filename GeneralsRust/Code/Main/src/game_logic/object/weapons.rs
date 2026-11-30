@@ -1615,7 +1615,28 @@ impl Object {
         let Some((damage_type, est)) =
             crate::game_logic::weapon_bootstrap::host_estimate_named_weapon(name)
         else {
-            return 0.0;
+            // Programmatic compatibility weapons already carry instantiated
+            // stats. With no WeaponTemplate row their C++ default damage type is
+            // EXPLOSION, so they remain eligible rather than estimating as zero.
+            let Some(weapon) = self.weapon_slot(slot) else {
+                return 0.0;
+            };
+            let est = generals_sim::weapon::WeaponDamageEstimate {
+                primary_damage: weapon.damage,
+                ..Default::default()
+            };
+            let victim = crate::game_logic::weapon_bootstrap::host_estimate_victim_from_object(
+                target,
+                target.garrison_count() as u32,
+                crate::game_logic::armor::adjust_damage(
+                    target,
+                    crate::game_logic::armor::map_store_damage_type(
+                        generals_sim::damage::DamageType::Explosion,
+                    ),
+                    1.0,
+                ),
+            );
+            return generals_sim::weapon::estimate_weapon_template_damage(&est, Some(&victim));
         };
         let dt = crate::game_logic::armor::map_store_damage_type(damage_type);
         let victim = crate::game_logic::weapon_bootstrap::host_estimate_victim_from_object(

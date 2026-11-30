@@ -890,7 +890,15 @@ impl Object {
         let native_rule = self.selected_native_weapon_rule(slot);
         let weapon_dtype = native_rule.as_ref()
             .map(|rule| crate::game_logic::armor::map_store_damage_type(rule.damage_type))
-            .or_else(|| name.and_then(crate::game_logic::armor::host_damage_type_for_weapon_name))?;
+            .or_else(|| name.and_then(crate::game_logic::armor::host_damage_type_for_weapon_name))
+            // C++ WeaponTemplate ctor: m_damageType = DAMAGE_EXPLOSION. A
+            // programmatic compatibility weapon with no template name carries
+            // that same default rather than failing to fire at all.
+            .unwrap_or_else(|| {
+                crate::game_logic::armor::map_store_damage_type(
+                    generals_sim::damage::DamageType::Explosion,
+                )
+            });
         let template_damage = native_rule
             .as_ref()
             .map(|rule| rule.primary_damage)

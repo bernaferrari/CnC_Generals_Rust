@@ -1256,6 +1256,21 @@ impl GameLogic {
         } else {
             let name = source.weapon_name_for_slot(slot).unwrap_or("");
             self.with_own_services(|| host_estimate_named_weapon(name))
+                .or_else(|| {
+                    // Programmatic compatibility weapons carry their instantiated
+                    // stats directly rather than a WeaponTemplate name. Keep their
+                    // C++ EXPLOSION default estimable instead of treating them as
+                    // zero-damage content during WeaponSet admission.
+                    source.weapon_slot(slot).map(|weapon| {
+                        (
+                            generals_sim::damage::DamageType::Explosion,
+                            generals_sim::weapon::WeaponDamageEstimate {
+                                primary_damage: weapon.damage,
+                                ..Default::default()
+                            },
+                        )
+                    })
+                })
         }?;
         let (damage_type, est) = estimate;
         let contain_count = if victim.thing().template.contain_module.kind
