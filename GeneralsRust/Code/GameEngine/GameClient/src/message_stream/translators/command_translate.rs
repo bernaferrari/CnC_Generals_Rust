@@ -160,32 +160,56 @@ impl CommandTranslator {
                 return GameMessageDisposition::DestroyMessage;
             }
             GameMessageType::MetaSelectNextUnit => {
+                let exact_selection_port =
+                    crate::gui::ingame_ui::InGameUI::selection_port(ui);
                 return {
-                    for msg in handle_select_next_or_prev_unit(true, ui.local_player_id()) {
+                    for msg in handle_select_next_or_prev_unit(
+                        true,
+                        ui.local_player_id(),
+                        exact_selection_port.as_ref(),
+                    ) {
                         dispatch_translated_message(&msg);
                     }
                     GameMessageDisposition::DestroyMessage
                 };
             }
             GameMessageType::MetaSelectPrevUnit => {
+                let exact_selection_port =
+                    crate::gui::ingame_ui::InGameUI::selection_port(ui);
                 return {
-                    for msg in handle_select_next_or_prev_unit(false, ui.local_player_id()) {
+                    for msg in handle_select_next_or_prev_unit(
+                        false,
+                        ui.local_player_id(),
+                        exact_selection_port.as_ref(),
+                    ) {
                         dispatch_translated_message(&msg);
                     }
                     GameMessageDisposition::DestroyMessage
                 };
             }
             GameMessageType::MetaSelectNextWorker => {
+                let exact_selection_port =
+                    crate::gui::ingame_ui::InGameUI::selection_port(ui);
                 return {
-                    for msg in handle_select_next_or_prev_worker(true, ui.local_player_id()) {
+                    for msg in handle_select_next_or_prev_worker(
+                        true,
+                        ui.local_player_id(),
+                        exact_selection_port.as_ref(),
+                    ) {
                         dispatch_translated_message(&msg);
                     }
                     GameMessageDisposition::DestroyMessage
                 };
             }
             GameMessageType::MetaSelectPrevWorker => {
+                let exact_selection_port =
+                    crate::gui::ingame_ui::InGameUI::selection_port(ui);
                 return {
-                    for msg in handle_select_next_or_prev_worker(false, ui.local_player_id()) {
+                    for msg in handle_select_next_or_prev_worker(
+                        false,
+                        ui.local_player_id(),
+                        exact_selection_port.as_ref(),
+                    ) {
                         dispatch_translated_message(&msg);
                     }
                     GameMessageDisposition::DestroyMessage

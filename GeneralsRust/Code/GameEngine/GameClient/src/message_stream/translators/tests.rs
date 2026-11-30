@@ -1364,7 +1364,7 @@ fn select_next_worker_is_dozer_only_and_looks_at() {
         register_test_object(78_081, vec![KindOf::Selectable, KindOf::Harvester], team);
     set_test_object_position(&dozer, 40.0, 10.0, 0.0);
 
-    let messages = handle_select_next_or_prev_worker(true, 0);
+    let messages = handle_select_next_or_prev_worker(true, 0, None);
     assert_eq!(messages.len(), 1);
     match &messages[0] {
         GameMessageType::CreateSelectedGroup(true, ids) => {
