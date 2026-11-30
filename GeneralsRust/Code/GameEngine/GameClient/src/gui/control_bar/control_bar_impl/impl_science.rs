@@ -667,12 +667,55 @@ impl ControlBar {
             self.update_context_purchase_science(receiving_manager);
             return;
         }
+        // A complete exact-world evaluation outranks the partial frozen science-ID
+        // compatibility input below; that input cannot reconstruct rank rows by itself.
+        // Exact-world path: C++ ControlBar::populatePurchaseScience resolves
+        // the local Player, its PlayerTemplate rank command sets, and
+        // TheScienceStore. With a bound logic world those facts are evaluated
+        // there and cross only as strings/scalars; a missing owner fact fails
+        // closed rather than falling through to the process-active world.
+        if let Some(port) = self.control_bar_roster_port() {
+            self.science_state.rank1_buttons.clear();
+            self.science_state.rank3_buttons.clear();
+            self.science_state.rank8_buttons.clear();
+            let Some(rank) = port.local_player_rank_experience() else {
+                return;
+            };
+            let Some(presentation) = port.purchase_science_presentation() else {
+                return;
+            };
+            self.science_state.available_points = presentation.available_points;
+            self.science_state.rank_level = rank.rank_level;
+            self.science_state.experience_progress = 0.0;
+            self.science_state.rank_title_label = format!("SCIENCE:Rank{}", rank.rank_level);
+            let convert = |rows: Vec<gamelogic::helpers::ClientPurchaseScienceButton>| {
+                rows.into_iter()
+                    .map(|row| ScienceButtonState {
+                        command_name: row.command_name,
+                        science_type: row.science_type,
+                        is_hidden: row.is_hidden,
+                        is_enabled: row.is_enabled,
+                        is_purchased: row.is_purchased,
+                    })
+                    .collect()
+            };
+            self.science_state.rank1_buttons = convert(presentation.rank1_buttons);
+            self.science_state.rank3_buttons = convert(presentation.rank3_buttons);
+            self.science_state.rank8_buttons = convert(presentation.rank8_buttons);
+            self.update_context_purchase_science(receiving_manager);
+            return;
+        }
+
         if self.receiving_upgrade_catalog.is_some() || self.presentation_science_ids.is_some() {
             self.science_state.rank1_buttons.clear();
             self.science_state.rank3_buttons.clear();
             self.science_state.rank8_buttons.clear();
             return;
         }
+
+        // Ownerless compatibility harness fallback. This legacy path remains
+        // only for fixtures that construct a ControlBar without binding a logic
+        // world; production exact-world clients never use it.
         let player_arc = logic_player_list()
             .read()
             .ok()
@@ -842,6 +885,18 @@ impl ControlBar {
             leftover_set_progress(GEN_EXP_PROGRESS, progress, receiving_manager);
             return;
         }
+        if let Some(port) = self.control_bar_roster_port() {
+            let Some(rank) = port.local_player_rank_experience() else {
+                return;
+            };
+            self.science_state.available_points = rank.science_purchase_points;
+            let progress = rank.progress_percent;
+            self.science_state.experience_progress = (progress as f32 / 100.0).clamp(0.0, 1.0);
+            leftover_set_progress(GEN_EXP_PROGRESS, progress, receiving_manager);
+            return;
+        }
+        // Ownerless compatibility harness fallback; bound exact-world clients
+        // return above rather than consulting the process-active player list.
         let player_arc = logic_player_list()
             .read()
             .ok()
@@ -1295,7 +1350,16 @@ impl ControlBar {
     // C++ ControlBar.cpp:2726-2824
     // ---------------------------------------------------------------------------
 
-    fn local_player_side_name() -> String {
+    fn local_player_side_name(&self) -> String {
+        if let Some(port) = self.control_bar_roster_port() {
+            // Exact-world C++ Player::getSide. Keep the legacy empty-side
+            // presentation default, but never substitute another world's side.
+            return port
+                .local_player_side_name()
+                .filter(|side| !side.is_empty())
+                .unwrap_or_else(|| "Observer".to_string());
+        }
+        // Ownerless compatibility harness fallback.
         logic_player_list()
             .read()
             .ok()
@@ -1583,7 +1647,7 @@ impl ControlBar {
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
         self.apply_control_bar_scheme_for_side(
-            &Self::local_player_side_name(),
+            &self.local_player_side_name(),
             receiving_manager,
             effects,
         );
@@ -1680,12 +1744,19 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         ui: &mut crate::core::subsystems::InGameUISubsystem,
     ) {
-        let current_points = logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned())
-            .and_then(|p| p.read().ok().map(|g| g.get_science_purchase_points()))
-            .unwrap_or(0);
+        let current_points = if let Some(port) = self.control_bar_roster_port() {
+            port.local_player_rank_experience()
+                .map(|rank| rank.science_purchase_points)
+                .unwrap_or(0)
+        } else {
+            // Ownerless compatibility harness fallback.
+            logic_player_list()
+                .read()
+                .ok()
+                .and_then(|list| list.get_local_player().cloned())
+                .and_then(|p| p.read().ok().map(|g| g.get_science_purchase_points()))
+                .unwrap_or(0)
+        };
         if self.last_flashed_at_point_value > current_points {
             return;
         }
@@ -1783,7 +1854,20 @@ impl ControlBar {
                 return;
             }
             (snapshot.button_count, snapshot.layout.clone())
+        } else if let Some(port) = self.control_bar_roster_port() {
+            // C++ initSpecialPowerShortcutBar reads the local player's active
+            // bit and PlayerTemplate shortcut layout. In a bound client both
+            // facts come from that client's owning world; missing owner facts
+            // fail closed.
+            if !port.local_player_is_active().unwrap_or(false) {
+                return;
+            }
+            let Some((button_count, win_name)) = port.local_shortcut_layout() else {
+                return;
+            };
+            (button_count, win_name)
         } else {
+            // Ownerless compatibility harness fallback.
             let player_arc = logic_player_list()
                 .read()
                 .ok()
@@ -2601,7 +2685,12 @@ impl ControlBar {
         // is purchased). The old port revealed the parent unconditionally.
         let has_power = if let Some(snapshot) = &self.receiving_shortcuts {
             snapshot.has_any_power
+        } else if let Some(port) = self.control_bar_roster_port() {
+            // C++ showSpecialPowerShortcut gates on the local Player's roster
+            // scan; evaluate that scan in the owning world when one is bound.
+            port.has_any_shortcut_special_power().unwrap_or(false)
         } else {
+            // Ownerless compatibility harness fallback.
             logic_player_list()
                 .read()
                 .ok()
@@ -2833,6 +2922,14 @@ impl ControlBar {
             if let Some(ids) = &self.presentation_science_ids {
                 return ids.contains(&science);
             }
+            if let Some(port) = self.control_bar_roster_port() {
+                // Keep the legacy get_player(player_id).or_else(local_player)
+                // precedence, but evaluate both branches in the owning world.
+                return port
+                    .player_or_local_has_science(player_id as PlayerIndex, science)
+                    .unwrap_or(false);
+            }
+            // Ownerless compatibility harness fallback.
             logic_player_list()
                 .read()
                 .ok()
