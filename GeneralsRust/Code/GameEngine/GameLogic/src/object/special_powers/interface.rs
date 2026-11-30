@@ -178,6 +178,20 @@ macro_rules! impl_special_power_subclass {
                 $crate::modules::SpecialPowerModuleInterface::get_ready_frame(&self.base_module)
             }
 
+            fn get_ready_frame_with_owner_state(
+                &self,
+                owner_is_disabled: bool,
+                current_frame: u32,
+                shared_ready_frame: Option<u32>,
+            ) -> u32 {
+                $crate::modules::SpecialPowerModuleInterface::get_ready_frame_with_owner_state(
+                    &self.base_module,
+                    owner_is_disabled,
+                    current_frame,
+                    shared_ready_frame,
+                )
+            }
+
             fn is_ready(&self) -> bool {
                 $crate::modules::SpecialPowerModuleInterface::is_ready(&self.base_module)
             }

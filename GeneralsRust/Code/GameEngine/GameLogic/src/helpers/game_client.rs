@@ -863,6 +863,37 @@ impl ClientControlBarRosterPort {
         Some(f(&player))
     }
 
+    fn shortcut_ready_frame(
+        object: &crate::object::Object,
+        power: &dyn crate::modules::SpecialPowerModuleInterface,
+        current_frame: UnsignedInt,
+    ) -> UnsignedInt {
+        let shared_ready_frame = power
+            .get_special_power_template_full()
+            .filter(|template| template.is_shared_n_sync())
+            .and_then(|template| {
+                object.with_controlling_player_mut(|player| {
+                    player.get_or_start_special_power_ready_frame(&template)
+                })
+            });
+        let mut ready_frame = power.get_ready_frame_with_owner_state(
+            object.is_disabled(),
+            current_frame,
+            shared_ready_frame,
+        );
+        #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
+        if TheGlobalData::get()
+            .map(|global| !global.get_special_power_uses_delay())
+            .unwrap_or(false)
+        {
+            ready_frame = 0;
+        }
+        if object.is_disabled() {
+            ready_frame = UnsignedInt::MAX - 10;
+        }
+        ready_frame
+    }
+
     /// Whether this world's local player exists and is active.
     pub fn local_player_is_active(&self) -> Option<bool> {
         self.with_local_player(|player| player.is_player_active())
@@ -909,9 +940,18 @@ impl ClientControlBarRosterPort {
             {
                 return;
             }
-            if object
-                .find_any_shortcut_special_power_module_interface()
-                .is_some()
+            let mut handle = match object.find_any_shortcut_special_power_module_interface() {
+                Some(handle) => handle,
+                None => return,
+            };
+            let mut lease = match handle.access() {
+                Ok(lease) => lease,
+                Err(_) => return,
+            };
+            if lease
+                .get_special_power_module_interface_const()
+                .map(|power| !power.is_script_only())
+                .unwrap_or(false)
             {
                 found = true;
             }
@@ -956,14 +996,12 @@ impl ClientControlBarRosterPort {
                 .get_special_power_template_full()
                 .map(|template| template.is_shared_n_sync())
                 .unwrap_or(false);
-            if is_shared_n_sync {
-                let controlled_by_local = object
-                    .with_controlling_player(|player| player.get_player_index() == index)
-                    .unwrap_or(false);
-                if controlled_by_local && power.get_ready_frame() < current_frame {
-                    count += 1;
-                }
-            } else if power.is_ready() && power.get_ready_frame() < current_frame {
+            // C++ doCountSpecialPowersReady caps shared-N-sync powers after
+            // the first ready one; they do not stack on the shortcut button.
+            if is_shared_n_sync && count == 1 {
+                return;
+            }
+            if Self::shortcut_ready_frame(object, power, current_frame) < current_frame {
                 count += 1;
             }
         })?;
@@ -971,15 +1009,15 @@ impl ClientControlBarRosterPort {
     }
 
     /// C++ `Player::findMostReadyShortcutSpecialPowerOfType`, exact-world form.
-    /// This deliberately preserves the existing Rust radius-port readiness
-    /// convention (`readyFrame == 0` is immediately selectable) rather than
-    /// inventing a second interpretation in the control bar.
+    /// The first object whose ready frame is before this world's logic frame
+    /// wins immediately; otherwise the lowest future ready frame wins.
     pub fn most_ready_shortcut_object(
         &self,
         power_type: crate::object::special_power_types::SpecialPowerType,
     ) -> Option<ObjectID> {
         let index = self.local_player_index()?;
         let roster = self.stores.player_roster();
+        let current_frame = self.stores.logic_frame();
         let mut best: Option<(ObjectID, UnsignedInt)> = None;
         let mut found_ready_now = false;
         roster.iterate_player_objects_in_cpp_order(index, |id, object| {
@@ -1007,12 +1045,8 @@ impl ClientControlBarRosterPort {
             if power.is_script_only() {
                 return;
             }
-            let ready_frame = if object.is_disabled() {
-                UnsignedInt::MAX - 10
-            } else {
-                power.get_ready_frame()
-            };
-            if ready_frame == 0 {
+            let ready_frame = Self::shortcut_ready_frame(object, power, current_frame);
+            if ready_frame < current_frame {
                 best = Some((id, ready_frame));
                 found_ready_now = true;
             } else if best
@@ -1031,6 +1065,7 @@ impl ClientControlBarRosterPort {
     /// the logic world.
     pub fn local_player_has_object_template(&self, template_name: &str) -> Option<bool> {
         let index = self.local_player_index()?;
+        let template = TheThingFactory::find_template_in(self.stores.common(), template_name)?;
         let roster = self.stores.player_roster();
         let mut found = false;
         roster.iterate_player_objects_in_cpp_order(index, |_id, object| {
@@ -1041,7 +1076,7 @@ impl ClientControlBarRosterPort {
             {
                 return;
             }
-            if object.get_template_name() == template_name {
+            if object.get_template().is_equivalent_to(template.as_ref()) {
                 found = true;
             }
         })?;
@@ -1057,10 +1092,11 @@ impl ClientControlBarRosterPort {
         template_name: &str,
     ) -> Option<Vec<ObjectID>> {
         let index = self.local_player_index()?;
+        let template = TheThingFactory::find_template_in(self.stores.common(), template_name)?;
         let roster = self.stores.player_roster();
         let mut ids = Vec::new();
         roster.iterate_player_objects_in_cpp_order(index, |id, object| {
-            if object.get_template_name() == template_name {
+            if object.get_template().is_equivalent_to(template.as_ref()) {
                 ids.push(id);
             }
         })?;
@@ -6121,7 +6157,8 @@ mod radius_cursor_port_tests {
                 "RadiusCursorShortcutPower".into(),
                 SHORTCUT_TEMPLATE_ID,
             )
-            .with_power_type(SHORTCUT_POWER_TYPE),
+            .with_power_type(SHORTCUT_POWER_TYPE)
+            .with_shortcut_power(true),
         )
     }
 
@@ -7338,6 +7375,176 @@ mod radius_cursor_port_tests {
         });
 
         assert_eq!(observed, None);
+    }
+
+    fn named_template_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+        template_name: &str,
+    ) {
+        {
+            let mut factory_guard = world.common().thing_factory.lock();
+            if factory_guard.is_none() {
+                *factory_guard = Some(
+                    game_engine::common::thing::thing_factory::ThingFactory::new(),
+                );
+            }
+            if let Some(factory) = factory_guard.as_mut() {
+                if factory.find_template(template_name, false).is_none() {
+                    factory.new_template(template_name);
+                }
+            }
+        }
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(DefaultThingTemplate::new(template_name.into())),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        admit_object(world, &object);
+    }
+
+    #[test]
+    fn control_bar_roster_template_query_uses_owner_world_with_same_id_foreign_active() {
+        const ROSTER_FIRST: ObjectID = 0x00C8_A001;
+        const ROSTER_SECOND: ObjectID = 0x00C8_A002;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        prepare_shortcut_world(&owner, &[ROSTER_FIRST, ROSTER_SECOND]);
+        prepare_shortcut_world(&foreign, &[ROSTER_SECOND, ROSTER_FIRST]);
+        named_template_object(&owner, ROSTER_FIRST, "ControlBarOwnerTemplate");
+        named_template_object(&owner, ROSTER_SECOND, "ControlBarOwnerTemplate");
+        named_template_object(&foreign, ROSTER_FIRST, "ControlBarOwnerTemplate");
+        named_template_object(&foreign, ROSTER_SECOND, "ControlBarOwnerTemplate");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (has_template, ids) = with_world_services(&foreign, || {
+            (
+                port.local_player_has_object_template("ControlBarOwnerTemplate"),
+                port.local_player_object_ids_with_template("ControlBarOwnerTemplate"),
+            )
+        });
+
+        assert_eq!(has_template, Some(true));
+        assert_eq!(ids, Some(vec![ROSTER_FIRST, ROSTER_SECOND]));
+    }
+
+    #[test]
+    fn control_bar_roster_shortcut_power_uses_owner_world_with_same_id_foreign_active() {
+        const ROSTER_FIRST: ObjectID = 0x00C8_A101;
+        const ROSTER_SECOND: ObjectID = 0x00C8_A102;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_template = prepare_shortcut_world(&owner, &[ROSTER_FIRST, ROSTER_SECOND]);
+        let foreign_template = prepare_shortcut_world(&foreign, &[ROSTER_SECOND, ROSTER_FIRST]);
+        for (world, template) in [(&owner, owner_template), (&foreign, foreign_template)] {
+            shortcut_object(
+                world,
+                ROSTER_FIRST,
+                &template,
+                0,
+                false,
+                crate::common::ObjectStatusMaskType::empty(),
+            );
+            shortcut_object(
+                world,
+                ROSTER_SECOND,
+                &template,
+                0,
+                false,
+                crate::common::ObjectStatusMaskType::empty(),
+            );
+        }
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (has_power, most_ready) = with_world_services(&foreign, || {
+            (
+                port.has_any_shortcut_special_power(),
+                port.most_ready_shortcut_object(SHORTCUT_POWER_TYPE),
+            )
+        });
+
+        assert_eq!(has_power, Some(true));
+        assert_eq!(most_ready, Some(ROSTER_FIRST));
+    }
+
+    #[test]
+    fn control_bar_roster_ready_scan_uses_owner_logic_frame_for_order_and_count() {
+        const FUTURE_FIRST: ObjectID = 0x00C8_A301;
+        const READY_SECOND: ObjectID = 0x00C8_A302;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_template = prepare_shortcut_world(&owner, &[FUTURE_FIRST, READY_SECOND]);
+        prepare_shortcut_world(&foreign, &[READY_SECOND, FUTURE_FIRST]);
+        owner
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(11, std::sync::atomic::Ordering::Relaxed);
+        shortcut_object(
+            &owner,
+            FUTURE_FIRST,
+            &owner_template,
+            50,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
+        shortcut_object(
+            &owner,
+            READY_SECOND,
+            &owner_template,
+            5,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
+
+        assert_eq!(owner.logic_frame(), 10);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (most_ready, ready_count) = with_world_services(&foreign, || {
+            (
+                port.most_ready_shortcut_object(SHORTCUT_POWER_TYPE),
+                port.count_ready_shortcut_special_powers(SHORTCUT_POWER_TYPE),
+            )
+        });
+        assert_eq!(most_ready, Some(READY_SECOND));
+        assert_eq!(ready_count, Some(1));
+    }
+
+    #[test]
+    fn control_bar_roster_empty_owner_never_uses_foreign_active_world() {
+        const FOREIGN_TEMPLATE_OBJECT: ObjectID = 0x00C8_A201;
+        const FOREIGN_POWER_OBJECT: ObjectID = 0x00C8_A202;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        prepare_shortcut_world(&owner, &[]);
+        named_template_object(&owner, 0x00C8_A299, "ControlBarOwnerTemplate");
+        let foreign_template = prepare_shortcut_world(
+            &foreign,
+            &[FOREIGN_TEMPLATE_OBJECT, FOREIGN_POWER_OBJECT],
+        );
+        named_template_object(&foreign, FOREIGN_TEMPLATE_OBJECT, "ControlBarOwnerTemplate");
+        shortcut_object(
+            &foreign,
+            FOREIGN_POWER_OBJECT,
+            &foreign_template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (has_template, ids, has_power, most_ready) = with_world_services(&foreign, || {
+            (
+                port.local_player_has_object_template("ControlBarOwnerTemplate"),
+                port.local_player_object_ids_with_template("ControlBarOwnerTemplate"),
+                port.has_any_shortcut_special_power(),
+                port.most_ready_shortcut_object(SHORTCUT_POWER_TYPE),
+            )
+        });
+
+        assert_eq!(has_template, Some(false));
+        assert_eq!(ids, Some(Vec::new()));
+        assert_eq!(has_power, Some(false));
+        assert_eq!(most_ready, None);
     }
 }
 

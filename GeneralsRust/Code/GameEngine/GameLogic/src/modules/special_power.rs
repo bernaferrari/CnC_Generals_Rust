@@ -17,6 +17,23 @@ pub trait SpecialPowerModuleInterface: Send + Sync {
     }
     /// Get the frame when this power will be ready
     fn get_ready_frame(&self) -> u32;
+
+    /// Ready frame evaluated with owner/world facts supplied by the caller.
+    ///
+    /// The legacy zero-argument `get_ready_frame` consults the process-active
+    /// object registry and logic clock while object ownership is being
+    /// migrated. Exact-world callers supply the owner disabled state, the
+    /// owning world's logic frame, and any shared-N-sync player ready frame.
+    /// Implementations that cannot evaluate that context retain the legacy
+    /// result through this default.
+    fn get_ready_frame_with_owner_state(
+        &self,
+        _owner_is_disabled: bool,
+        _current_frame: u32,
+        _shared_ready_frame: Option<u32>,
+    ) -> u32 {
+        self.get_ready_frame()
+    }
     /// Check if the power is ready to fire
     fn is_ready(&self) -> bool;
     /// Get the special power template associated with this module
