@@ -20,25 +20,23 @@ pub fn compute_shock_wave_force(
     radius: f32,
     taper_off: f32,
 ) -> Option<glam::Vec3> {
-    if amount <= 0.0 || radius <= 0.0 {
-        return None;
+    // Weapon.cpp:1385-1430 builds the shock input before Body damage;
+    // Object.cpp:1811-1822 owns this arithmetic after Body damage. Convert the
+    // host's Y-up vectors into C++ Z-up coordinates for the sim-owned decision.
+    let to_cpp = |v: glam::Vec3| glam::Vec3::new(v.x, v.z, v.y);
+    let cpp_to_host = |v: glam::Vec3| glam::Vec3::new(v.x, v.z, v.y);
+    let mut input = to_cpp(victim_pos) - to_cpp(source);
+    if amount > 0.0
+        && input.x.abs() < generals_sim::combat::damage_admission::WWMATH_EPSILON
+        && input.y.abs() < generals_sim::combat::damage_admission::WWMATH_EPSILON
+        && input.z.abs() < generals_sim::combat::damage_admission::WWMATH_EPSILON
+    {
+        input.z = 1.0;
     }
-    let mut v = victim_pos - source;
-    // Weapon.cpp uses a strict per-component epsilon before Object.cpp
-    // computes distance taper. Host Y corresponds to C++ Z (up).
-    if v.x.abs() < 0.0001 && v.y.abs() < 0.0001 && v.z.abs() < 0.0001 {
-        v.y = 1.0;
-    }
-    let dist = v.length();
-    let distance_from_center = (dist / radius).min(1.0);
-    let taper = taper_off.clamp(0.0, 1.0);
-    let distance_taper = distance_from_center * (1.0 - taper);
-    let shock_taper_mult = 1.0 - distance_taper;
-    let dir = v / dist;
-    let mut force = dir * (amount * shock_taper_mult);
-    // C++: z (host Y) = length of the scaled vector for dramatic lift.
-    force.y = force.length();
-    Some(force)
+    generals_sim::combat::damage_admission::evaluate_shockwave_force(
+        input, amount, radius, taper_off,
+    )
+    .map(cpp_to_host)
 }
 
 pub fn host_shock_wave_amount_for_weapon_name(name: &str) -> f32 {

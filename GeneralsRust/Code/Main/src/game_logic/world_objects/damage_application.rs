@@ -2643,25 +2643,23 @@ impl GameLogic {
                 continue;
             };
             let before = victim.health.current;
-            let result = if damage > 0.0 {
-                let context =
-                    DamageHitContext::new(self.objects.get(shooter_id), None, *damage_type)
-                        .with_damage_status(*damage_status_type)
-                        .with_shock_wave_force(shock)
-                        .with_source_player_mask(source_player_mask);
-                self.apply_owned_damage_with_effects(
-                    victim_id,
-                    damage,
-                    (shooter_id.0 != gamelogic::common::INVALID_ID).then_some(*shooter_id),
-                    *damage_type,
-                    *death_type,
-                    None,
-                    &context,
-                    effects,
-                )?
-            } else {
-                None
-            };
+            // Weapon.cpp:1470 attempts every admitted victim, including a
+            // zero-damage hit. ActiveBody/Object decide whether that input has
+            // no health effect while preserving DamageFX and object callbacks.
+            let context = DamageHitContext::new(self.objects.get(shooter_id), None, *damage_type)
+                .with_damage_status(*damage_status_type)
+                .with_shock_wave_force(shock)
+                .with_source_player_mask(source_player_mask);
+            let result = self.apply_owned_damage_with_effects(
+                victim_id,
+                damage,
+                (shooter_id.0 != gamelogic::common::INVALID_ID).then_some(*shooter_id),
+                *damage_type,
+                *death_type,
+                None,
+                &context,
+                effects,
+            )?;
             // C++ Object.cpp:1794–1860: body (including XP/onDie/FX), shock,
             // then under-attack accounting. No victim borrow crosses completion.
             if let Some(victim) = self.objects.get_mut(&victim_id) {

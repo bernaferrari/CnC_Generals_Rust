@@ -30,13 +30,18 @@ impl WeaponHistories {
         self.rows.last_mut().unwrap()
     }
     pub(super) fn trim(&mut self, template: &WeaponTemplate, frame: u32, limit: u32) {
-        let expiry = frame.wrapping_sub(limit);
         let row = self.row_mut(template);
-        while row.hits.front().is_some_and(|hit| hit.frame <= expiry) {
+        while row.hits.front().is_some_and(|hit| {
+            !generals_sim::combat::damage_admission::historic_sample_retained(
+                hit.frame, frame, limit,
+            )
+        }) {
             row.hits.pop_front();
         }
     }
     /// True requests a synchronous bonus fire. Clear only after that callback.
+    /// Weapon.cpp:1216-1251 threshold/count/record ordering is sim-owned; this
+    /// row is only the receiving match's mutable sample list.
     pub(super) fn observe(
         &mut self,
         template: &WeaponTemplate,
@@ -46,27 +51,34 @@ impl WeaponHistories {
         bonus_is_self: bool,
     ) -> bool {
         self.trim(template, frame, limit);
-        if template.historic_bonus_count <= 0 || bonus_is_self {
-            return false;
-        }
-        let oldest = frame.wrapping_sub(template.historic_bonus_time);
-        let radius = template.historic_bonus_radius * template.historic_bonus_radius;
+        let active = template.historic_bonus_count > 0 && !bonus_is_self;
         let row = self.row_mut(template);
-        let count = row
-            .hits
-            .iter()
-            .filter(|hit| {
-                let dx = hit.location.x - position.x;
-                let dy = hit.location.y - position.y;
-                hit.frame >= oldest && dx * dx + dy * dy <= radius
-            })
-            .count() as i32;
-        if count >= template.historic_bonus_count - 1 {
-            true
-        } else {
-            row.hits
-                .push_back(HistoricWeaponDamageInfo::new(frame, *position));
-            false
+        let samples = row.hits.iter().map(|hit| {
+            generals_sim::combat::damage_admission::HistoricDamageSample {
+                frame: hit.frame,
+                ground_x: hit.location.x,
+                ground_y: hit.location.y,
+            }
+        });
+        match generals_sim::combat::damage_admission::evaluate_historic_bonus(
+            active,
+            template.historic_bonus_count,
+            template.historic_bonus_time,
+            template.historic_bonus_radius,
+            frame,
+            position.x,
+            position.y,
+            samples,
+        ) {
+            generals_sim::combat::damage_admission::HistoricDamageDecision::FireBonusAndClear => {
+                true
+            }
+            generals_sim::combat::damage_admission::HistoricDamageDecision::RecordSample => {
+                row.hits
+                    .push_back(HistoricWeaponDamageInfo::new(frame, *position));
+                false
+            }
+            generals_sim::combat::damage_admission::HistoricDamageDecision::Inactive => false,
         }
     }
     pub(super) fn clear(&mut self, template: &WeaponTemplate) {
