@@ -2,10 +2,10 @@
 //! The one-shot budget is the C++ Weapon max-shot-count admission.
 use super::*;
 
-use crate::fixture_content::{retail_base_w3d_archive, retail_content_root};
+use crate::fixture_content::{retail_base_w3d_archive, retail_zero_hour_big_archive};
 
 pub(in crate::game_logic) fn base_ini(name: &str) -> String {
-    let archive = retail_content_root().join("Command & Conquer Generals Zero Hour/Data/INIZH.big");
+    let archive = retail_zero_hour_big_archive("INIZH.big");
     let mut files = crate::assets::ArchiveFileSystem::new();
     files.set_local_search_roots(Vec::new());
     futures::executor::block_on(files.load_big_file(archive)).expect("retail INI archive");
@@ -98,7 +98,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
         futures::executor::block_on(assets.archive_file_system_mut().load_big_file(base_archive))
             .expect("mount genuine base-game W3D.big");
     }
-    let archive = retail_content_root().join("Command & Conquer Generals Zero Hour/Data/W3DZH.big");
+    let archive = retail_zero_hour_big_archive("W3DZH.big");
     futures::executor::block_on(assets.archive_file_system_mut().load_big_file(archive))
         .expect("mount genuine Zero Hour W3DZH.big");
     let mut world = GameLogic::new();

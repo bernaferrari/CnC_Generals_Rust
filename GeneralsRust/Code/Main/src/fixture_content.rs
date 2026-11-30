@@ -23,6 +23,60 @@ pub(crate) fn retail_content_root() -> std::path::PathBuf {
         })
 }
 
+fn push_unique_dir(dirs: &mut Vec<std::path::PathBuf>, dir: std::path::PathBuf) {
+    let key = dir.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    if dirs
+        .iter()
+        .any(|existing| existing.to_string_lossy().replace('\\', "/").to_ascii_lowercase() == key)
+    {
+        return;
+    }
+    dirs.push(dir);
+}
+
+fn push_install_and_data(dirs: &mut Vec<std::path::PathBuf>, install: std::path::PathBuf) {
+    push_unique_dir(dirs, install.clone());
+    push_unique_dir(dirs, install.join("Data"));
+}
+
+fn zero_hour_install_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(install) = crate::parallel_harness::explicit_retail_install(&retail_content_root()) {
+        push_install_and_data(&mut dirs, install);
+    }
+    for install in game_engine::common::system::install_layout::zh_install_roots() {
+        push_install_and_data(&mut dirs, install);
+    }
+    if let Some(root) = crate::map_frame_scenario::find_lone_eagle_retail_install() {
+        if let Ok(install) = crate::parallel_harness::explicit_retail_install(&root) {
+            push_install_and_data(&mut dirs, install);
+        }
+    }
+    dirs
+}
+
+/// Resolve one archive in the selected/discovered Zero Hour installation.
+/// Retail layouts place `.big` files either directly in the install directory
+/// or under its `Data` directory; `install_layout` owns that discovery.
+pub(crate) fn retail_zero_hour_big_archive(file_name: &str) -> std::path::PathBuf {
+    use game_engine::common::system::install_layout::find_file_case_insensitive;
+
+    let dirs = zero_hour_install_dirs();
+    for dir in &dirs {
+        if let Some(path) = find_file_case_insensitive(dir, file_name) {
+            return path;
+        }
+    }
+    let searched = dirs
+        .iter()
+        .map(|dir| dir.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    panic!(
+        "retail Zero Hour archive {file_name} not found; set GENERALS_RETAIL_CONTENT_ROOT to a retail install or parent (searched: {searched})"
+    );
+}
+
 /// Mount the selected Zero Hour installation through the game archive reader.
 pub(crate) fn retail_archive() -> crate::assets::ArchiveFileSystem {
     let mut files = crate::assets::ArchiveFileSystem::new();
@@ -47,19 +101,26 @@ pub(crate) fn retail_ini_text(relative: &str) -> String {
 }
 
 pub(crate) fn retail_base_w3d_archive() -> std::path::PathBuf {
+    use game_engine::common::system::install_layout::find_file_case_insensitive;
+
     let explicit = std::env::var_os("GENERALS_BASE_W3D_BIG").map(std::path::PathBuf::from);
     let root = retail_content_root();
-    [
-        explicit,
-        Some(root.join("Command & Conquer Generals/W3D.big")),
-        Some(root.join("Command & Conquer Generals/Data/W3D.big")),
-        Some(root.join("Command and Conquer Generals/W3D.big")),
-        Some(root.join("Command and Conquer Generals/Data/W3D.big")),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|path| path.metadata().is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
-    .expect("retail Patriot needs the original Generals W3D.big; set GENERALS_BASE_W3D_BIG")
+    let mut candidates: Vec<std::path::PathBuf> = explicit.into_iter().collect();
+    candidates.extend([
+        root.join("Command & Conquer Generals/W3D.big"),
+        root.join("Command & Conquer Generals/Data/W3D.big"),
+        root.join("Command and Conquer Generals/W3D.big"),
+        root.join("Command and Conquer Generals/Data/W3D.big"),
+    ]);
+    for dir in crate::assets::archive::base_generals_mount_dirs() {
+        if let Some(path) = find_file_case_insensitive(&dir, "W3D.big") {
+            candidates.push(path);
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|path| path.metadata().is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
+        .expect("retail Patriot needs the original Generals W3D.big; set GENERALS_BASE_W3D_BIG")
 }
 
 // WeaponObjects.ini RemoteC4Charge and Weapon.ini BurtonC4ChargeWeapon.
