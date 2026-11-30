@@ -17,12 +17,12 @@
 
 use super::lifecycle_records::LifecycleRecords;
 use generals_sim::combat::projectile_stream::ProjectileStreamRegistry;
-use crate::game_logic::GameLogic;
+use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
 const PJST_MAGIC: &[u8; 4] = b"PJST";
-const PJST_VERSION: u32 = 2;
+pub(crate) const PJST_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct ProjectileStreamPersistPayload {
@@ -74,6 +74,130 @@ pub(super) fn apply(
         }
     }
     Ok(())
+}
+
+/// Schema-92 typed projectile-stream row. Positional HashMap/bincode framing
+/// is not wire state; every point and target position keeps exact IEEE bits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectileStreamRecordSnapshot {
+    pub shooter: ObjectId,
+    pub slot: u8,
+    pub stream_name: String,
+    pub points_bits: Vec<[u32; 3]>,
+    pub target_id: Option<ObjectId>,
+    pub target_pos_bits: Option<[u32; 3]>,
+    pub last_frame: u32,
+}
+
+pub(crate) fn encode_typed_payload(
+    rows: &[ProjectileStreamRecordSnapshot],
+) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(rows)?;
+    let mut streams = std::collections::HashMap::new();
+    for row in rows {
+        streams.insert(
+            generals_sim::combat::projectile_stream::ProjectileStreamKey::new(row.shooter, row.slot),
+            generals_sim::combat::projectile_stream::ProjectileStreamState {
+                stream_name: row.stream_name.clone(),
+                points: row.points_bits.iter().map(|p| bits_to_vec3(*p)).collect(),
+                target_id: row.target_id,
+                target_pos: row.target_pos_bits.map(bits_to_vec3),
+                last_frame: row.last_frame,
+            },
+        );
+    }
+    let mut registry = ProjectileStreamRegistry::new();
+    registry.restore(streams);
+    bincode_legacy::serialize(&ProjectileStreamPersistPayload { registry }).map_err(corrupted)
+}
+
+pub(crate) fn decode_legacy_payload(
+    version: u32,
+    bytes: &[u8],
+) -> SaveLoadResult<Vec<ProjectileStreamRecordSnapshot>> {
+    match version {
+        1 => {
+            #[derive(Deserialize)]
+            struct V1Payload {
+                registry: generals_sim::combat::projectile_stream::ProjectileStreamRegistryV1Compat,
+            }
+            let (payload, used): (V1Payload, usize) =
+                bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
+            if used != bytes.len() {
+                return Err(corrupted("trailing payload or duplicate frame"));
+            }
+            let mut registry = ProjectileStreamRegistry::new();
+            registry.restore_from_v1_shooter_map(payload.registry.into_shooter_map());
+            registry_to_rows(&registry)
+        }
+        PJST_VERSION => {
+            let (payload, used): (ProjectileStreamPersistPayload, usize) =
+                bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
+            if used != bytes.len() {
+                return Err(corrupted("trailing payload or duplicate frame"));
+            }
+            registry_to_rows(&payload.registry)
+        }
+        other => Err(corrupted(format!("unknown PJST suffix version {other}"))),
+    }
+}
+
+fn registry_to_rows(
+    registry: &ProjectileStreamRegistry,
+) -> SaveLoadResult<Vec<ProjectileStreamRecordSnapshot>> {
+    let rows = registry
+        .snapshot()
+        .into_iter()
+        .map(|(key, state)| ProjectileStreamRecordSnapshot {
+            shooter: key.shooter,
+            slot: key.slot,
+            stream_name: state.stream_name.clone(),
+            points_bits: state.points.iter().map(|p| vec3_to_bits(*p)).collect(),
+            target_id: state.target_id,
+            target_pos_bits: state.target_pos.map(vec3_to_bits),
+            last_frame: state.last_frame,
+        })
+        .collect::<Vec<_>>();
+    validate_typed_payload(&rows)?;
+    Ok(rows)
+}
+
+pub(crate) fn validate_typed_payload(rows: &[ProjectileStreamRecordSnapshot]) -> SaveLoadResult<()> {
+    let mut keys = std::collections::HashSet::new();
+    for row in rows {
+        if row.shooter.0 == 0
+            || row.stream_name.is_empty()
+            || row.points_bits.len() > generals_sim::combat::projectile_stream::MAX_PROJECTILE_STREAM
+            || row.target_id.is_some_and(|id| id.0 == 0)
+            || !keys.insert((row.shooter, row.slot))
+        {
+            return Err(corrupted("invalid or duplicate projectile-stream row"));
+        }
+        for point in &row.points_bits {
+            if point.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
+                return Err(corrupted("non-finite projectile-stream point"));
+            }
+        }
+        if row
+            .target_pos_bits
+            .is_some_and(|point| point.iter().any(|bits| !f32::from_bits(*bits).is_finite()))
+        {
+            return Err(corrupted("non-finite projectile-stream target"));
+        }
+    }
+    Ok(())
+}
+
+fn vec3_to_bits(point: glam::Vec3) -> [u32; 3] {
+    [point.x.to_bits(), point.y.to_bits(), point.z.to_bits()]
+}
+
+fn bits_to_vec3(bits: [u32; 3]) -> glam::Vec3 {
+    glam::Vec3::new(f32::from_bits(bits[0]), f32::from_bits(bits[1]), f32::from_bits(bits[2]))
+}
+
+fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
+    SaveLoadError::Corrupted(format!("projectile-stream lifecycle record: {error}"))
 }
 
 fn capture(game_logic: &GameLogic) -> ProjectileStreamPersistPayload {
@@ -180,5 +304,80 @@ mod tests {
         );
         apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
         assert!(logic.projectile_streams.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod typed_record_tests {
+    use super::*;
+
+    fn rows() -> Vec<ProjectileStreamRecordSnapshot> {
+        vec![ProjectileStreamRecordSnapshot {
+            shooter: ObjectId(7),
+            slot: 2,
+            stream_name: "DragonTankFlameStream".into(),
+            points_bits: vec![
+                [1.5f32.to_bits(), (-2.25f32).to_bits(), 4.0f32.to_bits()],
+                [0.0f32.to_bits(), (-0.0f32).to_bits(), 8.5f32.to_bits()],
+            ],
+            target_id: Some(ObjectId(9)),
+            target_pos_bits: None,
+            last_frame: 77,
+        }]
+    }
+
+    #[test]
+    fn typed_payload_reencodes_exact_legacy_shape_and_ieee_bits() {
+        let rows = rows();
+        let encoded = encode_typed_payload(&rows).unwrap();
+        assert_eq!(decode_legacy_payload(PJST_VERSION, &encoded).unwrap(), rows);
+        assert_eq!(encode_typed_payload(&rows).unwrap(), encoded);
+    }
+
+    #[test]
+    fn trailing_and_duplicate_rows_reject_before_receiver_mutation() {
+        let rows = rows();
+        let mut encoded = encode_typed_payload(&rows).unwrap();
+        encoded.push(0);
+        assert!(decode_legacy_payload(PJST_VERSION, &encoded).is_err());
+        let mut duplicate = rows.clone();
+        duplicate.push(rows[0].clone());
+        assert!(validate_typed_payload(&duplicate).is_err());
+        let mut malformed = rows;
+        malformed[0].points_bits[0][1] = f32::NAN.to_bits();
+        assert!(validate_typed_payload(&malformed).is_err());
+    }
+
+    #[test]
+    fn legacy_v1_lifts_to_slot_zero_once() {
+        let mut source = GameLogic::new();
+        source.projectile_streams.add_projectile(
+            ObjectId(3),
+            0,
+            "Stream",
+            glam::Vec3::new(1.0, 2.0, 3.0),
+            None,
+            None,
+            9,
+        );
+        let mut map = std::collections::HashMap::new();
+        for (key, state) in source.projectile_streams.snapshot() {
+            map.insert(key.shooter, state.clone());
+        }
+        #[derive(Serialize)]
+        struct V1Mirror {
+            registry: std::collections::BTreeMap<
+                ObjectId,
+                generals_sim::combat::projectile_stream::ProjectileStreamState,
+            >,
+        }
+        let bytes = bincode_legacy::serialize(&V1Mirror {
+            registry: map.into_iter().collect(),
+        })
+        .unwrap();
+        let rows = decode_legacy_payload(1, &bytes).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].slot, 0);
+        assert_eq!(rows[0].shooter, ObjectId(3));
     }
 }

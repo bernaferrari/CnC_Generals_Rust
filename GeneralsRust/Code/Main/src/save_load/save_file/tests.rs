@@ -1997,3 +1997,4 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
     assert_eq!(bd.garrison_station_points[0].z.to_bits(), 10.0f32.to_bits());
     assert_eq!(bd.garrison_guns.get(1).map(|gun| gun.last_effect_frame), Some(77));
 }
+

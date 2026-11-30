@@ -103,8 +103,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version89 decodes the BPPL battle-plan registry and object bonus rows.
 /// Version90 decodes the DCKQ dock approach queues and active docker rows.
 /// Version91 decodes the GFPT garrison firepoint rows into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 91;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 91;
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 94;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 94;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
