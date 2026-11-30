@@ -113,6 +113,7 @@ impl ControlBar {
             if let Some(scan) = port.control_bar_production_scan(obj_id) {
                 return (0, scan.has_production_interface);
             }
+            return (0, false);
         }
         // Wave 1029: dual-world peels catalog production residual when registry empty.
         if OBJECT_REGISTRY.get_object(obj_id).is_none() {
@@ -179,6 +180,7 @@ impl ControlBar {
                 }
                 return None;
             }
+            return None;
         }
         // Wave 1029: dual-world peels catalog production_progress residual.
         if OBJECT_REGISTRY.get_object(obj_id).is_none() {
@@ -252,6 +254,7 @@ impl ControlBar {
             if let Some(scan) = port.control_bar_production_scan(obj_id) {
                 return scan.has_production_interface;
             }
+            return false;
         }
         // Wave 249/997/1009/1046: presentation residual above; dual-world peels selected
         // producer command-set / construction / catalog factory KindOf residual.

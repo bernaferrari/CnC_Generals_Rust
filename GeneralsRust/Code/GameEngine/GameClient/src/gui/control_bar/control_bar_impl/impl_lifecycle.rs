@@ -873,6 +873,7 @@ impl ControlBar {
             if let Some(scan) = port.control_bar_object_scan(obj_id) {
                 return scan.locally_controlled;
             }
+            return self.presentation_selection_controllable;
         }
         if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
             if let Ok(obj) = obj_arc.read() {
@@ -929,6 +930,7 @@ impl ControlBar {
                         && scan.neutral_to_local_player
                 });
             }
+            return false;
         }
         if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
             if let Ok(obj) = obj_arc.read() {
