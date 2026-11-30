@@ -239,6 +239,10 @@ fn lazr_patriot_residual_laser_dual_slot() {
     game_logic.frame = 30;
     for _ in 0..30 {
         game_logic.try_base_defense_residual_fire(pat_id);
+        game_logic.apply_owned_projectileless_delayed_damage().unwrap();
+        let _ = game_logic
+            .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
+            .unwrap();
         let hp_now = game_logic.host_object(enemy_id).unwrap().health.current;
         if hp_now < hp_before || game_logic.base_defense_residual_fires() > 0 {
             break;
@@ -283,6 +287,10 @@ fn lazr_patriot_residual_laser_dual_slot() {
     game_logic.frame = 90;
     for _ in 0..30 {
         game_logic.try_base_defense_residual_fire(pat_id);
+        game_logic.apply_owned_projectileless_delayed_damage().unwrap();
+        let _ = game_logic
+            .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
+            .unwrap();
         let hp_now = game_logic.host_object(air_id).unwrap().health.current;
         if hp_now < air_hp_before {
             break;
