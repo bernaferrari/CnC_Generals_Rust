@@ -4,8 +4,12 @@ use super::*;
 use gamelogic::scripting::engine::ScriptEngine;
 
 impl GameLogic {
-    /// Resolve Player::getCurrentEnemy against this world's skirmish controllers.
-    pub(crate) fn query_owned_ai_enemy(&mut self, player: u32) -> Option<u32> {
+    /// Resolve `Player::getCurrentEnemy` against this world's skirmish controllers.
+    ///
+    /// This is the C++ query site, not a passive cache read: at the receiving
+    /// controller's deadline it runs `AISkirmishPlayer::acquireEnemy` and advances
+    /// `m_frameToCheckEnemy` by five seconds of logic frames.
+    pub fn query_owned_ai_enemy(&mut self, player: u32) -> Option<u32> {
         if !self.get_player(player).is_some_and(|p| p.map_side.is_skirmish_ai) {
             return None;
         }
