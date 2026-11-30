@@ -27,7 +27,7 @@
 //! adds NDIE native die receipts, schema 102 adds SPCD special-power cooldown
 //! tables, and schema 103 adds HSQD hotkey-squad rows. Schema 104 adds
 //! BTRY booby-trap rows, schema 105 adds WSFL weapon-set rows, and schema 106
-//! adds SABL ability/hijack rows.
+//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
@@ -56,6 +56,9 @@ use super::hotkey_squad_persist::HotkeySquadRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
 use super::money_crate_persist::MoneyCrateRegistrySnapshot;
+use super::module_runtime_persist::ModuleRuntimeRecordSnapshot;
+use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
+use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
 use super::native_die_persist::NativeDieRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
@@ -224,6 +227,12 @@ pub enum LifecycleRecordPayload {
     AbilityHijacks(AbilityHijackRecordSnapshot),
     /// Schema-107 typed deliver-payload mission state; exact IEEE bits.
     DeliverPayloads(DeliverPayloadRecordSnapshot),
+    /// Schema-108 typed module runtime state; exact IEEE bits.
+    ModuleRuntimes(ModuleRuntimeRecordSnapshot),
+    /// Schema-109 typed score-keeper rows.
+    ScoreKeepers(ScoreKeeperRecordSnapshot),
+    /// Schema-110 typed bridge-behavior state; exact IEEE bits.
+    BridgeBehavior(BridgeBehaviorRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -311,6 +320,27 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::DeliverPayloads(payload),
+        }
+    }
+
+    pub fn module_runtimes(version: u32, payload: ModuleRuntimeRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::ModuleRuntimes(payload),
+        }
+    }
+
+    pub fn score_keepers(version: u32, payload: ScoreKeeperRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::ScoreKeepers(payload),
+        }
+    }
+
+    pub fn bridge_behavior(version: u32, payload: BridgeBehaviorRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::BridgeBehavior(payload),
         }
     }
 
@@ -645,7 +675,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::BoobyTraps(_)
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
-            | LifecycleRecordPayload::DeliverPayloads(_) => None,
+            | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::ModuleRuntimes(_)
+            | LifecycleRecordPayload::ScoreKeepers(_)
+            | LifecycleRecordPayload::BridgeBehavior(_) => None,
         }
     }
 
@@ -699,7 +732,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::BoobyTraps(_)
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
-            | LifecycleRecordPayload::DeliverPayloads(_) => None,
+            | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::ModuleRuntimes(_)
+            | LifecycleRecordPayload::ScoreKeepers(_)
+            | LifecycleRecordPayload::BridgeBehavior(_) => None,
         }
     }
 
@@ -1194,6 +1230,36 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::DeliverPayloads(record) => {
                 let payload = super::deliver_payload_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::ModuleRuntimes(record) => {
+                let payload = super::module_runtime_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::ScoreKeepers(record) => {
+                let payload = super::score_keeper_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::BridgeBehavior(record) => {
+                let payload = super::bridge_behavior_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1841,6 +1907,21 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::deliver_payload_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"MSRT" {
+                    LifecycleRecordSnapshot::module_runtimes(
+                        record.version(),
+                        super::module_runtime_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"SCKP" {
+                    LifecycleRecordSnapshot::score_keepers(
+                        record.version(),
+                        super::score_keeper_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"BRBH" {
+                    LifecycleRecordSnapshot::bridge_behavior(
+                        record.version(),
+                        super::bridge_behavior_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else {
                     LifecycleRecordSnapshot::length_prefixed(
                         record.version(),
@@ -2181,6 +2262,9 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::ModuleRuntimes(_)
+            | LifecycleRecordPayload::ScoreKeepers(_)
+            | LifecycleRecordPayload::BridgeBehavior(_)
     )
 }
 
@@ -2267,6 +2351,42 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::deliver_payload_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"MSRT" {
+        return validate_promoted(
+            tag,
+            record,
+            "module-runtime",
+            |payload| match payload {
+                LifecycleRecordPayload::ModuleRuntimes(record) => Some(record),
+                _ => None,
+            },
+            |row| super::module_runtime_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"SCKP" {
+        return validate_promoted(
+            tag,
+            record,
+            "score-keeper",
+            |payload| match payload {
+                LifecycleRecordPayload::ScoreKeepers(record) => Some(record),
+                _ => None,
+            },
+            |row| super::score_keeper_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"BRBH" {
+        return validate_promoted(
+            tag,
+            record,
+            "bridge-behavior",
+            |payload| match payload {
+                LifecycleRecordPayload::BridgeBehavior(record) => Some(record),
+                _ => None,
+            },
+            |row| super::bridge_behavior_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"CPRJ" {
@@ -2825,7 +2945,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::BoobyTraps(_)
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
-            | LifecycleRecordPayload::DeliverPayloads(_),
+            | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::ModuleRuntimes(_)
+            | LifecycleRecordPayload::ScoreKeepers(_)
+            | LifecycleRecordPayload::BridgeBehavior(_),
             _,
         ) => {
             unreachable!("handled above")

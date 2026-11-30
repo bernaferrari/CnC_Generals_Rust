@@ -3463,3 +3463,222 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(pending[0].damage.to_bits(), f32::MIN_POSITIVE.to_bits());
     assert_eq!(pending[0].radius.to_bits(), 1.0e-42f32.to_bits());
 }
+
+#[test]
+fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
+    use crate::game_logic::host_checkpoint_update::{
+        CheckpointDoorAnim, HostCheckpointUpdateData,
+    };
+    use crate::game_logic::host_countermeasures::{
+        HostCountermeasuresState, PendingCountermeasureFlareSpawn,
+    };
+    use crate::game_logic::host_enemy_near::HostEnemyNearData;
+
+    let mut source = GameLogic::new();
+    for name in ["ArchiveJet", "ArchiveCheckpoint", "ArchiveWall"] {
+        source.templates.insert(name.into(), ThingTemplate::new(name));
+    }
+    let mut player = Player::new(0, Team::USA, "USA", true);
+    player.add_money_earned(500);
+    player.record_resources_spent(125);
+    player.record_unit_destroyed();
+    player.record_test_self_destroyed(false);
+    source.add_player(player);
+    let jet = source
+        .create_object("ArchiveJet", Team::USA, Vec3::new(1.0, 2.0, 3.0))
+        .expect("jet");
+    let gate = source
+        .create_object("ArchiveCheckpoint", Team::USA, Vec3::new(4.0, 0.0, 3.0))
+        .expect("gate");
+    let wall = source
+        .create_object("ArchiveWall", Team::USA, Vec3::new(8.0, 0.0, 3.0))
+        .expect("wall");
+    let mut flares = HostCountermeasuresState::full_load();
+    flares.available = 12;
+    flares.active = 4;
+    flares.reaction_frame = 44;
+    flares.reaction_armed = true;
+    source.countermeasures.restore_state(jet, flares);
+    source.countermeasures.restore_pending_flare_spawns(vec![
+        PendingCountermeasureFlareSpawn { aircraft_id: jet, frame: 40, volley_index: 1 },
+    ]);
+    {
+        let object = source.host_object_mut(gate).expect("gate");
+        let mut data = object.checkpoint_update.clone().unwrap_or_else(HostCheckpointUpdateData::default);
+        data.ally_near = true;
+        data.scan_delay = 17;
+        data.open = true;
+        data.door_anim = CheckpointDoorAnim::Opening;
+        data.max_minor_radius = -0.0;
+        data.path_radius = 1.0e-42;
+        data.vision_range = f32::MIN_POSITIVE;
+        object.checkpoint_update = Some(data);
+    }
+    {
+        let object = source.host_object_mut(wall).expect("wall");
+        let mut data = object.enemy_near.clone().unwrap_or_else(HostEnemyNearData::default);
+        data.enemy_near = true;
+        data.model_enemy_near = true;
+        data.scan_delay = 11;
+        data.vision_range = -0.0;
+        object.enemy_near = Some(data);
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot.lifecycle_records.module_runtimes.clone().expect("typed MSRT record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::ModuleRuntimes(msrt) = &typed.payload else {
+        panic!("MSRT must emit typed state")
+    };
+    let checkpoint = msrt.checkpoints.iter().find(|row| row.object_id == gate).expect("checkpoint row");
+    assert_eq!(checkpoint.max_minor_radius_bits, (-0.0f32).to_bits());
+    assert_eq!(checkpoint.path_radius_bits, 1.0e-42f32.to_bits());
+    assert_eq!(checkpoint.vision_range_bits, f32::MIN_POSITIVE.to_bits());
+    let typed = snapshot.lifecycle_records.score_keeper.clone().expect("typed SCKP record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::ScoreKeepers(sckp) = &typed.payload else {
+        panic!("SCKP must emit typed state")
+    };
+    assert_eq!(sckp.players.len(), 1);
+    assert_eq!(sckp.players[0].money_earned, 500);
+    assert_eq!(sckp.players[0].units_destroyed, 2);
+    for tag in [b"MSRT", b"SCKP"] {
+        assert!(
+            !snapshot.lifecycle_tail.windows(4).any(|window| window == tag),
+            "typed-only current emission must drain {tag:?} from lifecycle_tail"
+        );
+    }
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(decoded.snapshot.lifecycle_records.module_runtimes, snapshot.lifecycle_records.module_runtimes);
+    assert_eq!(decoded.snapshot.lifecycle_records.score_keeper, snapshot.lifecycle_records.score_keeper);
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed MSRT/SCKP decode"
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    let loaded_flares = receiving.countermeasures.get(jet).expect("restored flares");
+    assert_eq!(loaded_flares.available, 12);
+    assert_eq!(loaded_flares.active, 4);
+    assert_eq!(loaded_flares.reaction_frame, 44);
+    assert!(loaded_flares.reaction_armed);
+    assert_eq!(receiving.countermeasures.pending_flare_spawns().len(), 1);
+    let checkpoint = receiving.host_object(gate).expect("gate").checkpoint_update.as_ref().expect("checkpoint");
+    assert_eq!(checkpoint.max_minor_radius.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(checkpoint.path_radius.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(checkpoint.vision_range.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(checkpoint.door_anim, CheckpointDoorAnim::Opening);
+    let enemy = receiving.host_object(wall).expect("wall").enemy_near.as_ref().expect("enemy near");
+    assert!(enemy.enemy_near);
+    assert_eq!(enemy.vision_range.to_bits(), (-0.0f32).to_bits());
+    let player = receiving.get_player(0).expect("player");
+    assert_eq!(player.statistics.money_earned(), 500);
+    assert_eq!(player.statistics.resources_spent(), 125);
+    assert_eq!(player.statistics.units_destroyed(), 2);
+    assert_eq!(player.statistics.units_destroyed_self(), 1);
+}
+
+#[test]
+fn named_chunk_save_info_derives_cpp_display_label_from_description() {
+    let source = GameLogic::new();
+    let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        .create_world_snapshot(&source)
+        .expect("snapshot");
+    let mut info = fixture_save_info();
+    info.display_name = "Authored row label that C++ never saved".into();
+    info.description = "Player-entered save description".into();
+    let archive = encode_snapshot_archive(&snapshot, &info);
+    let parsed = parse_named_chunk_save_info(&archive).expect("parse save info");
+    assert_eq!(parsed.display_name, "Player-entered save description");
+
+    info.description.clear();
+    info.map_name = "Maps/Naval/NavalExample.map".into();
+    let archive = encode_snapshot_archive(&snapshot, &info);
+    let parsed = parse_named_chunk_save_info(&archive).expect("parse fallback save info");
+    assert_eq!(parsed.display_name, "NavalExample.map");
+}
+
+#[test]
+fn brbh_archive_round_trip_uses_typed_record_without_legacy_frame() {
+    use generals_sim::bridge_behavior::{HostScaffoldAnim, HostScaffoldMotion};
+
+    let mut source = GameLogic::new();
+    let span = ObjectId(20);
+    source.bridge_behavior.register_span(
+        span,
+        Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42),
+        Vec3::new(16.0, 0.0, -4.0),
+        Vec3::new(-16.0, 0.0, 4.0),
+        Vec3::new(16.0, 0.0, 4.0),
+    );
+    source.bridge_behavior.bind_towers(
+        span,
+        [ObjectId(21), ObjectId(22), ObjectId(23), ObjectId(24)],
+    );
+    assert!(source.bridge_behavior.create_scaffolding(span));
+    if let Some(live) = source.bridge_behavior.span_mut(span) {
+        live.death_frame = 90;
+        live.scaffold_ids = vec![ObjectId(30)];
+        live.scaffold_motion_frames = 12;
+        live.scaffold_anims = vec![HostScaffoldAnim {
+            id: ObjectId(30),
+            create_pos: Vec3::new(0.0, -24.0, 0.0),
+            rise_to: Vec3::new(1.0e-42, -0.0, f32::MIN_POSITIVE),
+            build_pos: Vec3::new(8.0, 0.0, 0.0),
+            motion: HostScaffoldMotion::Rise,
+            lateral_speed: 1.0e-42,
+            vertical_speed: -0.0,
+            last_pos: Vec3::new(0.0, -8.0, 0.0),
+        }];
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot.lifecycle_records.bridge_behavior.clone().expect("typed BRBH record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::BridgeBehavior(brbh) = &typed.payload else {
+        panic!("BRBH must emit typed state")
+    };
+    assert_eq!(brbh.registry.spans.len(), 1);
+    let row = &brbh.registry.spans[0].span;
+    assert_eq!(row.from_left_bits[0], (-0.0f32).to_bits());
+    assert_eq!(row.from_left_bits[1], f32::MIN_POSITIVE.to_bits());
+    assert_eq!(row.from_left_bits[2], 1.0e-42f32.to_bits());
+    assert_eq!(row.scaffold_anims[0].rise_to_bits[0], 1.0e-42f32.to_bits());
+    assert_eq!(row.scaffold_anims[0].rise_to_bits[1], (-0.0f32).to_bits());
+    assert_eq!(row.scaffold_anims[0].vertical_speed_bits, (-0.0f32).to_bits());
+    assert!(
+        !snapshot.lifecycle_tail.windows(4).any(|window| window == b"BRBH"),
+        "typed-only current emission must drain BRBH from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(decoded.snapshot.lifecycle_records.bridge_behavior, snapshot.lifecycle_records.bridge_behavior);
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed BRBH decode"
+    );
+
+    let mut receiving = GameLogic::new();
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    let restored = receiving.bridge_behavior.span(span).expect("restored span");
+    assert_eq!(restored.from_left.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored.from_left.y.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(restored.from_left.z.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(restored.death_frame, 90);
+    assert_eq!(restored.scaffold_motion_frames, 12);
+    assert_eq!(restored.scaffold_anims.len(), 1);
+    let anim = &restored.scaffold_anims[0];
+    assert_eq!(anim.rise_to.x.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(anim.rise_to.y.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(anim.vertical_speed.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(receiving.bridge_behavior.span_id_for(ObjectId(21)), Some(span));
+}

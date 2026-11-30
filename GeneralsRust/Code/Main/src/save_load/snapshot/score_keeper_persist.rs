@@ -3,7 +3,7 @@
 //! receiving value. This capsule is a Rust lifecycle extension, not evidence
 //! that the original C++ archive importer is complete.
 
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, Player};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::rts::score_keeper::ScoreKeeper;
@@ -35,12 +35,139 @@ struct ScoreKeeperPersist {
     current_score: i32,
 }
 
+
+/// Schema-109 typed SCKP continuation. `leftover_bytes` is the nested C++
+/// ScoreKeeper xfer payload owned by Common; the SCKP row itself is typed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ScoreKeeperRecordSnapshot {
+    pub players: Vec<ScoreKeeperPlayerSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ScoreKeeperPlayerSnapshot {
+    pub player_id: u32,
+    pub leftover_bytes: Vec<u8>,
+    pub money_earned: u32,
+    pub money_spent: u32,
+    pub units_destroyed: u32,
+    pub units_destroyed_self: u32,
+    pub units_built: u32,
+    pub units_lost: u32,
+    pub structures_destroyed: u32,
+    pub structures_destroyed_self: u32,
+    pub structures_built: u32,
+    pub structures_lost: u32,
+    pub objects_captured: u32,
+    pub current_score: i32,
+}
+
+fn player_to_typed(row: &ScoreKeeperPersist) -> ScoreKeeperPlayerSnapshot {
+    ScoreKeeperPlayerSnapshot {
+        player_id: row.player_id,
+        leftover_bytes: row.leftover_bytes.clone(),
+        money_earned: row.money_earned,
+        money_spent: row.money_spent,
+        units_destroyed: row.units_destroyed,
+        units_destroyed_self: row.units_destroyed_self,
+        units_built: row.units_built,
+        units_lost: row.units_lost,
+        structures_destroyed: row.structures_destroyed,
+        structures_destroyed_self: row.structures_destroyed_self,
+        structures_built: row.structures_built,
+        structures_lost: row.structures_lost,
+        objects_captured: row.objects_captured,
+        current_score: row.current_score,
+    }
+}
+
+fn player_to_legacy(row: &ScoreKeeperPlayerSnapshot) -> ScoreKeeperPersist {
+    ScoreKeeperPersist {
+        player_id: row.player_id,
+        leftover_bytes: row.leftover_bytes.clone(),
+        money_earned: row.money_earned,
+        money_spent: row.money_spent,
+        units_destroyed: row.units_destroyed,
+        units_destroyed_self: row.units_destroyed_self,
+        units_built: row.units_built,
+        units_lost: row.units_lost,
+        structures_destroyed: row.structures_destroyed,
+        structures_destroyed_self: row.structures_destroyed_self,
+        structures_built: row.structures_built,
+        structures_lost: row.structures_lost,
+        objects_captured: row.objects_captured,
+        current_score: row.current_score,
+    }
+}
+
+fn legacy_to_typed(payload: ScoreKeeperPersistPayload) -> ScoreKeeperRecordSnapshot {
+    ScoreKeeperRecordSnapshot {
+        players: payload.players.iter().map(player_to_typed).collect(),
+    }
+}
+
+fn typed_to_legacy(payload: &ScoreKeeperRecordSnapshot) -> ScoreKeeperPersistPayload {
+    ScoreKeeperPersistPayload {
+        players: payload.players.iter().map(player_to_legacy).collect(),
+    }
+}
+
+/// Re-encode the exact legacy SCKP bincode payload.
+pub(crate) fn encode_typed_payload(
+    payload: &ScoreKeeperRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_rows(payload)?;
+    bincode_legacy::serialize(&typed_to_legacy(payload)).map_err(corrupted)
+}
+
+/// Decode exact legacy SCKP bytes; trailing bytes cannot belong to this record.
+pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<ScoreKeeperRecordSnapshot> {
+    let (legacy, used): (ScoreKeeperPersistPayload, usize) =
+        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
+    if used != bytes.len() {
+        return Err(corrupted("trailing payload or duplicate frame"));
+    }
+    let typed = legacy_to_typed(legacy);
+    validate_rows(&typed)?;
+    Ok(typed)
+}
+
+pub(crate) fn validate_typed_payload(
+    version: u32,
+    payload: &ScoreKeeperRecordSnapshot,
+) -> SaveLoadResult<()> {
+    if version != SCKP_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown SCKP suffix version {version}"
+        )));
+    }
+    validate_rows(payload)
+}
+
+fn validate_rows(payload: &ScoreKeeperRecordSnapshot) -> SaveLoadResult<()> {
+    let mut ids = std::collections::HashSet::new();
+    for row in &payload.players {
+        if !ids.insert(row.player_id) {
+            return Err(corrupted("duplicate ScoreKeeper player"));
+        }
+        let keeper = ScoreKeeper::deserialize(&row.leftover_bytes)
+            .map_err(|e| corrupted(format!("ScoreKeeper history: {e}")))?;
+        if keeper.player_index() != row.player_id as i32 {
+            return Err(corrupted("ScoreKeeper player identity mismatch"));
+        }
+    }
+    Ok(())
+}
+
+fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
+    SaveLoadError::Corrupted(format!("score-keeper continuation: {error}"))
+}
+
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.players.is_empty() {
         return;
     }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
+    let Ok(encoded) = encode_typed_payload(&payload) else {
         return;
     };
     bytes.extend_from_slice(SCKP_MAGIC);
@@ -57,17 +184,29 @@ pub(super) fn apply(
         reset_score_counters(game_logic);
         return Ok(());
     };
-    apply_payload(game_logic, record.decode(SCKP_VERSION)?)
+    if record.version() != SCKP_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown SCKP suffix version {}",
+            record.version()
+        )));
+    }
+    let typed = match record.typed_payload() {
+        Some(LifecycleRecordPayload::ScoreKeepers(payload)) => payload.clone(),
+        Some(_) => return Err(corrupted("invalid typed score-keeper representation")),
+        None => decode_legacy_payload(record.payload())?,
+    };
+    validate_typed_payload(record.version(), &typed)?;
+    apply_payload(game_logic, typed_to_legacy(&typed))
 }
 
-fn capture(game_logic: &GameLogic) -> ScoreKeeperPersistPayload {
+fn capture(game_logic: &GameLogic) -> ScoreKeeperRecordSnapshot {
     let mut players: Vec<ScoreKeeperPersist> = game_logic
         .get_players()
         .values()
         .filter_map(capture_player)
         .collect();
     players.sort_by_key(|entry| entry.player_id);
-    ScoreKeeperPersistPayload { players }
+    ScoreKeeperRecordSnapshot { players: players.iter().map(player_to_typed).collect() }
 }
 
 fn capture_player(player: &Player) -> Option<ScoreKeeperPersist> {
@@ -356,5 +495,44 @@ mod receiving_history_frame_tests {
                 .serialize(),
             before
         );
+    }
+}
+
+#[cfg(test)]
+mod typed_wire_tests {
+    use super::*;
+    use crate::game_logic::Team;
+
+    fn sample() -> ScoreKeeperRecordSnapshot {
+        let player = Player::new(0, Team::USA, "USA", true);
+        ScoreKeeperRecordSnapshot {
+            players: vec![ScoreKeeperPlayerSnapshot {
+                player_id: 0,
+                leftover_bytes: player.statistics.score_keeper().serialize(),
+                money_earned: 10,
+                ..Default::default()
+            }],
+        }
+    }
+
+    #[test]
+    fn typed_payload_reencodes_exactly_and_rejects_bad_shapes() {
+        let sample = sample();
+        let encoded = encode_typed_payload(&sample).unwrap();
+        assert_eq!(decode_legacy_payload(&encoded).unwrap(), sample);
+        assert_eq!(encode_typed_payload(&decode_legacy_payload(&encoded).unwrap()).unwrap(), encoded);
+
+        let mut trailing = encoded.clone();
+        trailing.push(0);
+        assert!(decode_legacy_payload(&trailing).is_err());
+
+        let mut duplicate = sample.clone();
+        duplicate.players.push(duplicate.players[0].clone());
+        assert!(validate_typed_payload(SCKP_VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(SCKP_VERSION + 1, &sample).is_err());
+
+        let mut malformed = sample;
+        malformed.players[0].leftover_bytes.push(0);
+        assert!(validate_typed_payload(SCKP_VERSION, &malformed).is_err());
     }
 }
