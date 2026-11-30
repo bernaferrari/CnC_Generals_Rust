@@ -1,4 +1,6 @@
 //! UI-owner contracts only: this is not a completed-gameplay parity claim.
+mod support;
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::core::subsystems::InGameUISubsystem;
 use game_client_rust::gui::callbacks::score_screen::*;
@@ -109,6 +111,8 @@ fn scene(client: &mut GameClient, end_frame: Option<u32>) -> ScoreScene {
 
 #[test]
 fn native_score_rows_use_the_receiving_roster_and_relationships() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     use game_engine::common::game_common::Relationship;
 
     fn player(
@@ -249,6 +253,8 @@ fn native_score_rows_use_the_receiving_roster_and_relationships() {
 
 #[test]
 fn score_widgets_flags_and_residuals_stay_with_the_receiving_client() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     let mut a = client();
     let mut b = client();
     a.with_window_event_effects(None, |effects| set_dont_show_main_menu(effects, true));
@@ -315,6 +321,7 @@ fn score_widgets_flags_and_residuals_stay_with_the_receiving_client() {
 
 #[test]
 fn native_score_admission_distinguishes_missing_frame_from_bound_zero() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let missing = scene(&mut a, None);
@@ -498,6 +505,8 @@ fn score_text(scene: &ScoreScene, name: &str) -> String {
 
 #[test]
 fn multiplayer_score_map_replaces_adjusted_collision_and_hides_from_input_count() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     use game_engine::common::game_common::Relationship;
     let mut client = client();
     let scene = scene(&mut client, None);
@@ -568,6 +577,8 @@ fn multiplayer_score_map_replaces_adjusted_collision_and_hides_from_input_count(
 
 #[test]
 fn single_player_rows_order_all_faction_friends_before_enemies() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     use game_engine::common::game_common::Relationship;
     let mut client = client();
     let scene = scene(&mut client, None);
@@ -628,6 +639,8 @@ fn single_player_rows_order_all_faction_friends_before_enemies() {
 
 #[test]
 fn observer_single_player_score_uses_first_human_for_exclusion() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     use game_engine::common::game_common::Relationship;
     let mut client = client();
     let scene = scene(&mut client, None);
@@ -690,6 +703,7 @@ fn observer_single_player_score_uses_first_human_for_exclusion() {
 
 #[test]
 fn replay_popup_selection_and_shutdown_use_only_the_receiving_windows() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let first = replay_scene(&mut a);

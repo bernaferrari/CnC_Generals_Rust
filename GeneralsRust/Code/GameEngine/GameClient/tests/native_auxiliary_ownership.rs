@@ -1,6 +1,7 @@
 //! Actual receiving CPU constructors/receipts. No GPU/original archive parity claim.
 //! Authored Model=NONE is a genuine objectless Drawable; distinct installed module tags
 //! verify receiving template selection without inventing unavailable W3D asset files.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{
     ClientInputAuthority, GameClient, NativeAuxiliaryMutation, NativeAuxiliaryReceipt,
     NativeDrawCandidate, NativeDrawableBirthContext, ReceivingDrawablePolicy,
@@ -91,6 +92,7 @@ fn installed_module_tag(client: &GameClient, receipt: &NativeAuxiliaryReceipt) -
 
 #[test]
 fn equal_native_ids_keep_actual_modules_pose_and_retirement_in_the_receiving_owner() {
+    let _common_services = CommonServicesScope::new();
     let mut first = client();
     let mut peer = client();
     let first_receipt = create(&mut first, "ArrowA", 0.5);
@@ -178,6 +180,7 @@ fn saved_drawable_count(bytes: &[u8]) -> u16 {
 }
 #[test]
 fn rust_save_excludes_only_exact_claimed_auxiliary_receipts() {
+    let _common_services = CommonServicesScope::new();
     let mut first = client();
     let mut peer = client();
     let claimed = create(&mut first, "ArrowA", 0.5);
@@ -211,6 +214,7 @@ fn rust_save_excludes_only_exact_claimed_auxiliary_receipts() {
 
 #[test]
 fn failed_actual_constructor_unlinks_only_its_receiving_node_before_resuming_panic() {
+    let _common_services = CommonServicesScope::new();
     let mut first = client();
     let mut peer = client();
     let peer_receipt = create(&mut peer, "PeerArrow", 0.5);

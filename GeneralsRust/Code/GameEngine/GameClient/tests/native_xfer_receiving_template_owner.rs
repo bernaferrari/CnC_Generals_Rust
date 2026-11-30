@@ -1,3 +1,5 @@
+mod support;
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{GameClient, ReceivingDrawablePolicy};
 use game_client_rust::drawable::BasicDrawable;
 use game_engine::common::{
@@ -135,6 +137,8 @@ fn public_xfer_restore_uses_each_receiving_map_override_and_module_factory() {
 
 #[test]
 fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_registry_drawable() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::EngineStoresScope::new();
     // Both source fixtures temporarily install the compatibility ThingFactory.
     // Keep them in one test process without a shared test lock.
     public_xfer_restore_uses_each_receiving_map_override_and_module_factory();

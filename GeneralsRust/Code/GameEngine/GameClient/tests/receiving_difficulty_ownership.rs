@@ -1,4 +1,5 @@
 //! Campaign-popup ownership and callback order, not full campaign-playability acceptance.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::gui::callbacks::difficulty_select::*;
 use game_client_rust::gui::campaign_launch_host_bridge::MenuWorldFacts;
@@ -105,6 +106,7 @@ fn observed_difficulty(c: &mut GameClient) -> u8 {
 }
 #[test]
 fn same_ids_select_independently_without_global_state() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let sa = scene(&mut a, Default::default());
@@ -122,6 +124,7 @@ fn same_ids_select_independently_without_global_state() {
 }
 #[test]
 fn cancel_retires_original_layout_after_source_loan_and_before_return() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let events = Rc::new(RefCell::new(Vec::new()));

@@ -1,4 +1,5 @@
 //! Receiving menu/definition ownership, not complete Challenge campaign acceptance.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::gui::callbacks::challenge_menu::*;
 use game_client_rust::gui::challenge_generals::ChallengeGenerals;
@@ -114,6 +115,7 @@ fn checked(window: &Window) -> bool {
 }
 #[test]
 fn equal_id_challenge_menus_keep_selection_widgets_and_catalogs_independent() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client("Owner");
     let mut b = client("Peer");
     let first = scene(&mut a);
@@ -173,6 +175,7 @@ fn equal_id_challenge_menus_keep_selection_widgets_and_catalogs_independent() {
 }
 #[test]
 fn challenge_runtime_difficulty_and_template_belong_to_campaign_not_persona_definitions() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::gui::campaign_manager::GameDifficulty;
     use game_client_rust::gui::challenge_generals::{
         simulate_challenge_generals_set_difficulty, simulate_challenge_generals_set_template_num,

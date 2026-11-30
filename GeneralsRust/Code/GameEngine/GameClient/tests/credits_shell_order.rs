@@ -1,8 +1,10 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::gui::game_window::WindowMessage;
 
 #[test]
 fn credits_reveals_main_only_after_the_shell_push_boundary() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::gui::campaign_launch_host_bridge::MenuWorldFacts;
     use game_client_rust::gui::shell::main_menu::{
         simulate_main_menu_options_button_gadget_selected, tick_main_menu_transitions,

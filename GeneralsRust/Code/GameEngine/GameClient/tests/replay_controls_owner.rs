@@ -1,4 +1,5 @@
 //! Replay recorder controls are applied to the receiving client's WND tree.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::gui::GameWindow;
 use game_client_rust::gui::menu_audio::SilentMenuAudio;
@@ -28,6 +29,7 @@ fn deliver_visibility(client: &mut GameClient, hidden: bool) {
 
 #[test]
 fn load_screen_replay_controls_visibility_stays_with_same_id_client() {
+    let _common_services = CommonServicesScope::new();
     let mut receiving = GameClient::new().expect("receiving client");
     let mut peer = GameClient::new().expect("peer client");
     let receiving_window = replay_control_window(&mut receiving);

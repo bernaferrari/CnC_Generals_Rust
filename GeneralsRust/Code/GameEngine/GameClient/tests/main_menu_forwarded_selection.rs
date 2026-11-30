@@ -1,8 +1,10 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::gui::game_window::WindowMessage;
 
 #[test]
 fn nested_parent_selection_updates_the_receiving_menu_before_returning() {
+    let _common_services = CommonServicesScope::new();
     let fixture = tempfile::tempdir().unwrap();
     let path = fixture.path().join("MainMenu.wnd");
     std::fs::write(
@@ -99,6 +101,7 @@ END
 
 #[test]
 fn load_replay_transition_preserves_other_receiving_dropdowns() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::gui::shell::main_menu::{
         simulate_main_menu_options_button_gadget_selected, tick_main_menu_transitions,
     };
@@ -186,6 +189,7 @@ END
 
 #[test]
 fn back_and_multiplayer_transitions_only_unhide_the_destination() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::gui::campaign_launch_host_bridge::MenuWorldFacts;
     use game_client_rust::gui::shell::main_menu::{
         simulate_main_menu_options_button_gadget_selected, tick_main_menu_transitions,
