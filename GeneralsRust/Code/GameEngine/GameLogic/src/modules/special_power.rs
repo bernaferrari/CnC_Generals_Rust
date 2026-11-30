@@ -22,6 +22,15 @@ pub trait SpecialPowerModuleInterface: Send + Sync {
     /// Get the special power template associated with this module
     fn get_special_power_template(&self) -> Option<Arc<dyn std::any::Any>>;
 
+    /// Whether this power can only be triggered by scripts.
+    ///
+    /// C++ exposes this on `SpecialPowerModuleInterface` and shortcut-power
+    /// roster scans use it to reject script-only modules before considering
+    /// readiness. Powers that do not carry module data default to false.
+    fn is_script_only(&self) -> bool {
+        false
+    }
+
     /// Get the special power template as a concrete type when possible.
     fn get_special_power_template_full(&self) -> Option<Arc<SpecialPowerTemplate>> {
         None

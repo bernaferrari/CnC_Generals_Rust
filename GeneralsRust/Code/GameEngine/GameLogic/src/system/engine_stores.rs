@@ -552,6 +552,19 @@ impl WorldServices {
     pub fn team_factory(&self) -> &crate::team::TeamFactoryHandle {
         &self.team_factory
     }
+
+    /// Exact-world Player/Team roster traversal for this world.
+    ///
+    /// This is a narrow borrowed-owner view: it clones only the world's
+    /// service handles, publishes nothing, and returns object identities rather
+    /// than lending mutable gameplay state across subsystems.
+    pub(crate) fn player_roster(self: &Arc<Self>) -> crate::player::ExactWorldPlayerRoster {
+        crate::player::ExactWorldPlayerRoster::new(
+            Arc::clone(&self.players),
+            self.team_factory.clone(),
+            Arc::clone(&self.object_registry),
+        )
+    }
     pub(crate) fn player_money(
         &self,
     ) -> &Arc<RwLock<crate::special_power_module::player_money::PlayerMoneyManager>> {
