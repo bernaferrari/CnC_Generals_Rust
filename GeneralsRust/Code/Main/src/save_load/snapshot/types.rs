@@ -88,8 +88,11 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// into typed rows.
 /// Version76 decodes the INFR inferno-fire record payload into typed rows.
 /// Version77 decodes the GPSG GPS-scrambler record payload into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 77;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 77;
+/// Version78 decodes the AMOB angry-mob record payload into typed rows.
+/// Version79 decodes the FWAL firewall record payload into typed rows.
+/// Version80 decodes the FSGM helix-napalm record payload into typed rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 80;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 80;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
