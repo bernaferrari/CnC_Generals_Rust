@@ -430,10 +430,8 @@ fn init_single_player(effects: &mut WindowEventEffects<'_>) {
     effects.with_manager(|manager, effects| {
         let state = effects.score_screen_mut();
         grab_single_player_info(state, manager);
-        // C++ covers these controls with BlankWindow until initialization
-        // and its synchronous checkpoint or movie have finished.
-        hide_window(&state.button_ok, true, manager);
-        hide_window(&state.button_continue, true, manager);
+        // C++ initSinglePlayer covers these controls with BlankWindow; it does
+        // not hide ButtonOk/ButtonContinue themselves (ScoreScreen.cpp:732-744).
     });
     {
         let value = true;
