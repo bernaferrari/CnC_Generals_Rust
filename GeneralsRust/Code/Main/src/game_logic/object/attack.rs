@@ -1737,8 +1737,10 @@ impl Object {
         self.set_status_force_attack(false);
         self.pre_attack_target = None;
         self.pre_attack_ready_at = 0.0;
-        self.consecutive_shot_target = None;
-        self.consecutive_shots_at_target = 0;
+        // C++ attack exit clears the AI victim and weapon status, not the
+        // independent FiringTracker (AIStates.cpp:5668-5691). FiringTracker
+        // victim/count restart only in coolDown (FiringTracker.cpp:319-321),
+        // whether reached by demotion or coast timeout.
         self.clear_leech_range_mode_for_all_weapons();
         self.status.attacking = false;
         self.set_status_aiming_weapon(false);
