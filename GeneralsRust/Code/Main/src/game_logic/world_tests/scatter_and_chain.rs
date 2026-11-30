@@ -415,7 +415,26 @@ fn stinger_scatter_misses_infantry_residual() {
     // install the projectile profile first so locomotor admission binds it.
     logic.projectile_definitions =
         crate::game_logic::projectile_definitions::fixture_projectile_definitions();
-    logic.admit_default_locomotors_if_unadmitted();
+    let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
+    locomotors
+        .apply_source(
+            r#"
+Locomotor StingerMissileLocomotor
+  Surfaces = AIR
+  Speed = 400
+  MinSpeed = 120
+  Acceleration = 900
+  Braking = 0
+  TurnRate = 625
+  MaxThrustAngle = 60
+  AllowAirborneMotiveForce = Yes
+  Appearance = THRUST
+  CloseEnoughDist3D = No
+End
+"#,
+        )
+        .unwrap();
+    logic.admit_locomotor_definitions(locomotors).unwrap();
     let mut stinger_tpl = ThingTemplate::new("GLAStingerSite");
     stinger_tpl
         .add_kind_of(KindOf::Structure)
