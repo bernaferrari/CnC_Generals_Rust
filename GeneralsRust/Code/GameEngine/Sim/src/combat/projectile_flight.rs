@@ -1,5 +1,6 @@
 //! Authored projectile flight and the receiving per-shot flight state.
 
+use super::missile_goal::missile_goal_coordinate_update;
 use super::projectile_lifecycle::{
     ProjectileLifecycle, optional_bool, optional_duration_frames, optional_int, optional_percent,
     optional_real, optional_string, optional_velocity_per_frame,
@@ -606,16 +607,27 @@ impl ProjectileFlightState {
                 // goal, not the MoveTo state's height-adjusted movement goal.
                 self.path_end
             };
-            if missile_was_armed
+            let entering_kill = missile_was_armed
                 && self.missile_phase != MissilePhase::Kill
                 && missile_inside_lock_distance(
                     kinematics.position,
                     lock_goal,
                     missile.lock_distance,
                     kinematics.homing,
-                )
-            {
+                );
+            if entering_kill {
                 self.missile_phase = MissilePhase::Kill;
+                if !kinematics.homing {
+                    // MissileAIUpdate.cpp:522-525 calls aiMoveToPosition with
+                    // m_originalTargetPos before returning from ATTACK. The
+                    // MoveTo update in AIUpdateInterface then reapplies
+                    // AIStates.cpp:2101-2110 on this same frame. doKillState
+                    // still does not run until the next callback, so `was_kill`
+                    // continues to select the non-braking virtual movement below.
+                    self.path_end = self.original_target_pos;
+                    kinematics.goal =
+                        missile_goal_coordinate_update(self.path_end, kinematics.position);
+                }
             }
             if was_kill {
                 let goal = kinematics.goal;

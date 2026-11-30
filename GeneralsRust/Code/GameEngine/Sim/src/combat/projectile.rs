@@ -839,7 +839,6 @@ impl Projectile {
             speed: self.speed,
             homing: self.is_homing,
         };
-        let virtual_was_kill = self.flight_runtime.missile_phase == MissilePhase::Kill;
         let step = self.flight_runtime.advance_virtual(
             self.flight.as_ref(),
             &mut kinematics,
@@ -848,15 +847,7 @@ impl Projectile {
         );
         self.position = kinematics.position;
         self.velocity = kinematics.velocity;
-        if !virtual_was_kill
-            && self.flight_runtime.missile_phase == MissilePhase::Kill
-            && !self.is_homing
-            && matches!(&self.flight, Some(ProjectileFlight::Missile(_)))
-        {
-            // Virtual shots have no receiving object, but their continuation
-            // still carries the same machine-goal reset for subsequent frames.
-            self.flight_runtime.path_end = self.flight_runtime.original_target_pos;
-        }
+        self.target_position = kinematics.goal;
         match step {
             VirtualFlightStep::Advanced => self.finish_flight_step(world, homing_goal_target),
             VirtualFlightStep::PathExhausted => ProjectileStep::DETONATE,
@@ -923,5 +914,109 @@ impl Projectile {
             secondary_radius: self.secondary_damage_radius,
             affects: WeaponAffectsMask::new(self.radius_damage_affects),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::combat::projectile_flight::MissileFlight;
+
+    struct VirtualWorld;
+
+    impl ProjectileFlightWorld for VirtualWorld {
+        fn missile_kinematics(&self) -> Option<(Vec3, Vec3)> {
+            None
+        }
+
+        fn missile_transform(&self) -> Option<Mat4> {
+            None
+        }
+
+        fn missile_max_speed(&self) -> f32 {
+            0.0
+        }
+
+        fn missile_close_enough_distance(&self) -> f32 {
+            1.0
+        }
+
+        fn set_missile_position(&mut self, _: Vec3, _: u32) {
+            panic!("virtual missile has no receiving object")
+        }
+
+        fn advance_missile(
+            &mut self,
+            _: &mut MissileMotion,
+            _: Vec3,
+            _: bool,
+            _: bool,
+            _: MissileSteering,
+            _: u32,
+        ) -> bool {
+            panic!("virtual missile has no receiving object")
+        }
+
+        fn advance_held_missile(&mut self, _: &mut MissileMotion, _: Vec3, _: u32) -> bool {
+            panic!("virtual missile has no receiving object")
+        }
+
+        fn bridge_deck(&self, position: Vec3, _: u8, _: bool) -> (Vec3, u8) {
+            (position, 1)
+        }
+
+        fn publish_pose(&mut self, _: &Projectile) {}
+
+        fn ignition_fx(&mut self, _: &str, _: &Projectile) {}
+
+        fn attach_exhaust(&mut self, _: &Projectile) -> Option<u32> {
+            None
+        }
+    }
+
+    #[test]
+    fn missile_goal_virtual_kill_transition_resets_coordinate_goal_before_move_update() {
+        let start = Vec3::new(70.0, 10.0, 0.0);
+        let target = Vec3::new(100.0, 20.0, 0.0);
+        let mut projectile = Projectile::new(
+            ObjectId(77),
+            start,
+            target,
+            10.0,
+            CombatDamage::Explosive,
+            ObjectId(1),
+            None,
+        );
+        projectile.speed = 30.0;
+        projectile.velocity = Vec3::new(30.0, 3.0, 0.0);
+        projectile.flight = Some(ProjectileFlight::Missile(MissileFlight {
+            lock_distance: 75.0,
+            ..MissileFlight::default()
+        }));
+        assert!(projectile.bind_authored_flight(start, target, 30.0, |_, _| None));
+        projectile.flight_runtime.arm();
+        assert_eq!(
+            projectile.flight_runtime.path_end,
+            Vec3::new(100.0, 30.0, 0.0)
+        );
+
+        let initial_velocity = projectile.velocity;
+        let mut world = VirtualWorld;
+        let step =
+            projectile.advance_flight(LOGIC_FRAME_TIMESTEP, true, None, None, None, &mut world);
+
+        assert_eq!(step, ProjectileStep::Alive);
+        assert_eq!(projectile.flight_runtime.missile_phase, MissilePhase::Kill);
+        assert_eq!(projectile.flight_runtime.path_end, target);
+        assert_eq!(
+            projectile.target_position,
+            Vec3::new(100.0, 30.0, 0.0),
+            "AIStates.cpp:2101-2110 reapplies the height delta to the reset original machine goal"
+        );
+        assert_eq!(
+            projectile.position,
+            start + initial_velocity * LOGIC_FRAME_TIMESTEP,
+            "MissileAIUpdate.cpp:520-527 enters KILL without running doKillState braking until the next update"
+        );
     }
 }
