@@ -445,8 +445,8 @@ fn base_defense_residual_gattling_auto_fires_without_attack_object() {
         "Gattling residual auto-fire must damage nearby enemy without AttackObject (before={enemy_hp_before}, after={enemy_hp_after})"
     );
     assert!(
-        game_logic.honesty_base_defense_fire_ok(),
-        "base-defense residual honesty"
+        game_logic.base_defense_residual_fires() > 0,
+        "base-defense residual fire counter must record auto-fire"
     );
 }
 
@@ -670,9 +670,10 @@ fn base_defense_residual_barracks_does_not_auto_fire() {
         enemy_hp_after, enemy_hp_before,
         "non-defense structure must not residual auto-fire without AttackObject"
     );
-    assert!(
-        !game_logic.honesty_base_defense_fire_ok(),
-        "fail-closed: barracks must not set base-defense residual honesty"
+    assert_eq!(
+        game_logic.base_defense_residual_fires(),
+        0,
+        "fail-closed: barracks must not record a base-defense residual fire"
     );
 }
 

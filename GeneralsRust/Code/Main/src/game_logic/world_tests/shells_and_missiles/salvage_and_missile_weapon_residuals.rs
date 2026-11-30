@@ -353,7 +353,7 @@ fn fire_base_residual_howitzer() {
         "fire base residual fire honesty"
     );
     assert!(
-        game_logic.honesty_base_defense_fire_ok(),
+        game_logic.base_defense_residual_fires() > 0,
         "fire base should also count as base-defense residual fire"
     );
     let enemy_hp_after = game_logic
