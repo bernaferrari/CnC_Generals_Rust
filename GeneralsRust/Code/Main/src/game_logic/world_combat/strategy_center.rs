@@ -1967,11 +1967,6 @@ impl GameLogic {
         self.neutron_shell_residual_vehicles_unmanned
     }
 
-    /// Residual honesty: Comanche rocket-pod area attack residual fired.
-    pub fn honesty_comanche_rocket_pod_ok(&self) -> bool {
-        self.comanche_rocket_pod_residual_area_attacks > 0
-    }
-
     /// Residual honesty counter: rocket-pod area attacks.
     pub fn comanche_rocket_pod_residual_area_attacks(&self) -> u32 {
         self.comanche_rocket_pod_residual_area_attacks
@@ -1997,18 +1992,6 @@ impl GameLogic {
         self.pathfinder_residual_detects
     }
 
-    /// Residual honesty: Rocket Buggy long-range rocket residual fired.
-    pub fn honesty_rocket_buggy_ok(&self) -> bool {
-        self.rocket_buggy_residual_fires > 0
-            || self.rocket_buggy_missiles_spawned > 0
-            || self.rocket_buggy_scatter_applied > 0
-    }
-
-    /// Residual honesty: Rocket Buggy ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_rocket_buggy_scatter_ok(&self) -> bool {
-        self.rocket_buggy_scatter_applied > 0 || self.rocket_buggy_residual_scatter_misses > 0
-    }
-
     pub fn rocket_buggy_residual_fires(&self) -> u32 {
         self.rocket_buggy_residual_fires
     }
@@ -2019,15 +2002,6 @@ impl GameLogic {
 
     pub fn rocket_buggy_residual_scatter_misses(&self) -> u32 {
         self.rocket_buggy_residual_scatter_misses
-    }
-
-    /// Residual honesty: Quad Cannon ground or AA residual fired.
-    pub fn honesty_quad_cannon_ok(&self) -> bool {
-        self.quad_cannon_residual_ground_fires > 0 || self.quad_cannon_residual_aa_fires > 0
-    }
-
-    pub fn honesty_quad_cannon_aa_ok(&self) -> bool {
-        self.quad_cannon_residual_aa_fires > 0
     }
 
     pub fn quad_cannon_residual_ground_fires(&self) -> u32 {
@@ -2047,28 +2021,6 @@ impl GameLogic {
         &self,
     ) -> &crate::game_logic::host_scud_launcher::HostScudPoisonRegistry {
         &self.scud_poison_zones
-    }
-
-    /// Residual honesty: Technical MG/cannon/RPG residual fired.
-    pub fn honesty_technical_ok(&self) -> bool {
-        self.technical_residual_fires > 0
-            || self.technical_residual_weapon_upgrades > 0
-            || (self.technical_residual_loads > 0 && self.technical_residual_unloads > 0)
-            || self.technical_cannon_shells_spawned > 0
-            || self.technical_cannon_scatter_applied > 0
-    }
-
-    /// Residual honesty: Technical cannon ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_technical_cannon_scatter_ok(&self) -> bool {
-        self.technical_cannon_scatter_applied > 0 || self.technical_cannon_scatter_misses > 0
-    }
-
-    pub fn honesty_technical_weapon_upgrade_ok(&self) -> bool {
-        self.technical_residual_weapon_upgrades > 0
-    }
-
-    pub fn honesty_technical_transport_ok(&self) -> bool {
-        self.technical_residual_loads > 0 && self.technical_residual_unloads > 0
     }
 
     pub fn technical_residual_fires(&self) -> u32 {

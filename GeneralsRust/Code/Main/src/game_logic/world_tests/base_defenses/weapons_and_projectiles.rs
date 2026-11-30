@@ -410,14 +410,10 @@ fn comanche_rocket_pods_primary_does_not_area_attack() {
     game_logic.set_current_frame(30);
     game_logic.update_combat(&[comanche_id, infantry_id], LOGIC_FRAME_TIMESTEP);
 
-    assert!(
-        !game_logic.honesty_comanche_rocket_pod_ok(),
-        "primary slot must not apply rocket pods area residual"
-    );
     assert_eq!(
         game_logic.comanche_rocket_pod_residual_area_attacks(),
         0,
-        "primary fire must not increment rocket pod area counter"
+        "primary slot must not apply rocket pods area residual"
     );
 }
 
