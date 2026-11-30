@@ -143,7 +143,7 @@ fn garrison_named_range_admits_exact_native_bonus_boundary() {
         logic.objects[&victim].health.current, 87.0,
         "one admitted native-boundary shot"
     );
-    assert!(logic.honesty_garrison_fire_ok());
+    assert!(logic.garrison_residual_fires() > 0);
     assert_eq!(logic.objects[&source].ai_state(), AIState::Garrisoned);
 }
 
@@ -155,7 +155,7 @@ fn garrison_named_range_rejects_beyond_native_bonus_boundary() {
         logic.objects[&victim].health.current, 100.0,
         "raw100 * RANGE1.33 cannot admit beyond native130.5"
     );
-    assert!(!logic.honesty_garrison_fire_ok());
+    assert_eq!(logic.garrison_residual_fires(), 0);
     assert_eq!(logic.objects[&source].ai_state(), AIState::Garrisoned);
 }
 

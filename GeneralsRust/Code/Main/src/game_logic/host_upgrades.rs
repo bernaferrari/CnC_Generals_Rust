@@ -1101,48 +1101,6 @@ impl HostUpgradeRegistry {
         }
         true
     }
-
-    // --- Honesty flags (host residual; do not claim full retail parity) ---
-
-    pub fn honesty_queue_ok(&self, kind: HostUpgradeKind) -> bool {
-        !self.pending_of_kind(kind).is_empty()
-    }
-
-    pub fn honesty_complete_ok(&self, kind: HostUpgradeKind) -> bool {
-        self.completed_of_kind(kind)
-            .iter()
-            .any(|e| e.phase == HostUpgradePhase::Completed)
-    }
-
-    /// Host path honesty: completed research with at least one observable unlock
-    /// (units_affected > 0) **or** CaptureBuilding (ability unlock is player-flag only).
-    pub fn honesty_host_path_ok(&self, kind: HostUpgradeKind) -> bool {
-        self.completed_of_kind(kind).iter().any(|e| {
-            e.phase == HostUpgradePhase::Completed
-                && (e.units_affected > 0
-                    || kind == HostUpgradeKind::CaptureBuilding
-                    || kind == HostUpgradeKind::SupplyLines
-                    || kind == HostUpgradeKind::Other)
-        })
-    }
-
-    /// True if any completed FlashBang research equipped at least one unit.
-    pub fn honesty_flashbang_equipped_ok(&self) -> bool {
-        self.completed_of_kind(HostUpgradeKind::FlashBangGrenade)
-            .iter()
-            .any(|e| e.units_affected > 0)
-    }
-
-    /// True if Capture research completed (player unlock flag is the ability gate).
-    pub fn honesty_capture_unlock_ok(&self) -> bool {
-        self.honesty_complete_ok(HostUpgradeKind::CaptureBuilding)
-    }
-
-    /// True if Supply Lines research completed (tag residual; economy boost is
-    /// tracked on GameLogic via `honesty_supply_lines_economy_ok`).
-    pub fn honesty_supply_lines_complete_ok(&self) -> bool {
-        self.honesty_complete_ok(HostUpgradeKind::SupplyLines)
-    }
 }
 
 #[cfg(test)]
@@ -1215,35 +1173,38 @@ mod tests {
             10,
             Some(ObjectId(5)),
         );
-        assert!(reg.honesty_queue_ok(HostUpgradeKind::FlashBangGrenade));
-        assert!(!reg.honesty_complete_ok(HostUpgradeKind::FlashBangGrenade));
+        assert!(!reg.pending_of_kind(HostUpgradeKind::FlashBangGrenade).is_empty());
+        assert!(reg.completed_of_kind(HostUpgradeKind::FlashBangGrenade).is_empty());
         assert_eq!(reg.get(id).unwrap().phase, HostUpgradePhase::Queued);
 
         reg.record_complete(UPGRADE_AMERICA_FLASHBANG, 0, 11, 2);
-        assert!(!reg.honesty_queue_ok(HostUpgradeKind::FlashBangGrenade));
-        assert!(reg.honesty_complete_ok(HostUpgradeKind::FlashBangGrenade));
-        assert!(reg.honesty_flashbang_equipped_ok());
-        assert!(reg.honesty_host_path_ok(HostUpgradeKind::FlashBangGrenade));
+        assert!(reg.pending_of_kind(HostUpgradeKind::FlashBangGrenade).is_empty());
+        assert!(!reg.completed_of_kind(HostUpgradeKind::FlashBangGrenade).is_empty());
+        assert!(reg
+            .completed_of_kind(HostUpgradeKind::FlashBangGrenade)
+            .iter()
+            .any(|entry| entry.units_affected > 0));
         assert_eq!(reg.get(id).unwrap().units_affected, 2);
         assert_eq!(reg.get(id).unwrap().phase, HostUpgradePhase::Completed);
     }
 
     #[test]
-    fn capture_complete_honesty_without_unit_tags() {
+    fn capture_complete_without_unit_tags() {
         let mut reg = HostUpgradeRegistry::new();
         reg.record_queue(UPGRADE_INFANTRY_CAPTURE, Team::USA, 0, 1, None);
         reg.record_complete(UPGRADE_INFANTRY_CAPTURE, 0, 2, 0);
-        assert!(reg.honesty_capture_unlock_ok());
-        assert!(reg.honesty_host_path_ok(HostUpgradeKind::CaptureBuilding));
+        let completed = reg.completed_of_kind(HostUpgradeKind::CaptureBuilding);
+        assert_eq!(completed.len(), 1);
+        assert_eq!(completed[0].units_affected, 0);
     }
 
     #[test]
     fn cancel_clears_pending() {
         let mut reg = HostUpgradeRegistry::new();
         reg.record_queue(UPGRADE_AMERICA_SUPPLY_LINES, Team::USA, 0, 1, None);
-        assert!(reg.honesty_queue_ok(HostUpgradeKind::SupplyLines));
+        assert!(!reg.pending_of_kind(HostUpgradeKind::SupplyLines).is_empty());
         assert!(reg.record_cancel(UPGRADE_AMERICA_SUPPLY_LINES, 0));
-        assert!(!reg.honesty_queue_ok(HostUpgradeKind::SupplyLines));
+        assert!(reg.pending_of_kind(HostUpgradeKind::SupplyLines).is_empty());
     }
 
     #[test]
@@ -1279,12 +1240,12 @@ mod tests {
         assert_eq!(e.queue_frame, 10);
         assert_eq!(e.source_object, Some(ObjectId(7)));
         assert_eq!(loaded.next_id(), next);
-        assert!(loaded.honesty_queue_ok(HostUpgradeKind::CaptureBuilding));
+        assert!(!loaded.pending_of_kind(HostUpgradeKind::CaptureBuilding).is_empty());
 
         // Completing via restored pending_index must work.
         loaded.record_complete(UPGRADE_INFANTRY_CAPTURE, 0, 11, 1);
-        assert!(!loaded.honesty_queue_ok(HostUpgradeKind::CaptureBuilding));
-        assert!(loaded.honesty_complete_ok(HostUpgradeKind::CaptureBuilding));
+        assert!(loaded.pending_of_kind(HostUpgradeKind::CaptureBuilding).is_empty());
+        assert!(!loaded.completed_of_kind(HostUpgradeKind::CaptureBuilding).is_empty());
         assert_eq!(loaded.get(id).unwrap().units_affected, 1);
     }
 

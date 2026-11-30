@@ -191,8 +191,6 @@ pub use game_logic::*;
 pub(crate) use game_logic::{
     NativeCommandAction, NativeCommandCompletion, NativeTickContinuation, NativeTickProgress,
 };
-pub use locomotor_bootstrap::honesty_locomotor_residual_expand_wave92;
-pub use locomotor_bootstrap::honesty_locomotor_residual_expand_wave103;
 pub use locomotor_bootstrap::{
     BASIC_HUMAN_LOCOMOTOR, BATTLE_MASTER_LOCOMOTOR, CRUSADER_LOCOMOTOR, HUMVEE_LOCOMOTOR,
     REDGUARD_LOCOMOTOR, SCORPION_LOCOMOTOR, TECHNICAL_LOCOMOTOR, locomotor_name_for_unit,

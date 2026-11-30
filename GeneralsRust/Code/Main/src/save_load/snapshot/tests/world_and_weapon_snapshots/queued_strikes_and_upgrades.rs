@@ -538,9 +538,10 @@ fn host_upgrade_capture_mid_flight_save_load_completes_unlock() {
     );
     assert_eq!(source.host_upgrades().pending_count(), 1);
     assert!(
-        source
+        !source
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::CaptureBuilding),
+            .pending_of_kind(HostUpgradeKind::CaptureBuilding)
+            .is_empty(),
         "host residual must record pending Capture research"
     );
 
@@ -582,9 +583,10 @@ fn host_upgrade_capture_mid_flight_save_load_completes_unlock() {
     assert_eq!(restored.get_current_frame(), 20);
     assert_eq!(restored.host_upgrades().pending_count(), 1);
     assert!(
-        restored
+        !restored
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::CaptureBuilding),
+            .pending_of_kind(HostUpgradeKind::CaptureBuilding)
+            .is_empty(),
         "host registry pending Capture must survive load"
     );
     assert!(
@@ -624,20 +626,11 @@ fn host_upgrade_capture_mid_flight_save_load_completes_unlock() {
         "capture unlock must complete after mid-flight load"
     );
     assert!(
-        restored
+        !restored
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::CaptureBuilding),
+            .completed_of_kind(HostUpgradeKind::CaptureBuilding)
+            .is_empty(),
         "registry must record Capture complete after load"
-    );
-    assert!(
-        restored.host_upgrades().honesty_capture_unlock_ok(),
-        "capture unlock honesty after load"
-    );
-    assert!(
-        restored
-            .host_upgrades()
-            .honesty_host_path_ok(HostUpgradeKind::CaptureBuilding),
-        "host path honesty for Capture after load"
     );
     // The 900-frame research interval intentionally advances the simulation
     // far beyond the original test's one-frame window.  Re-establish the
@@ -783,9 +776,10 @@ fn save_file_roundtrip_preserves_pending_host_upgrade() {
     assert_eq!(loaded.get_current_frame(), 5);
     assert_eq!(loaded.host_upgrades().pending_count(), 1);
     assert!(
-        loaded
+        !loaded
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::CaptureBuilding)
+            .pending_of_kind(HostUpgradeKind::CaptureBuilding)
+            .is_empty()
     );
     for _ in 0..900 {
         loaded.update();
@@ -798,9 +792,10 @@ fn save_file_roundtrip_preserves_pending_host_upgrade() {
         "file-loaded pending upgrade must complete"
     );
     assert!(
-        loaded
+        !loaded
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::CaptureBuilding),
+            .completed_of_kind(HostUpgradeKind::CaptureBuilding)
+            .is_empty(),
         "file-loaded registry must record complete"
     );
 }

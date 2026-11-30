@@ -205,9 +205,6 @@ impl HostCarpetBombFlightRegistry {
     pub fn record_impact(&mut self) {
         self.impacts = self.impacts.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.transports_spawned > 0 || self.bombs_scheduled > 0 || self.impacts > 0
-    }
 }
 
 #[cfg(test)]

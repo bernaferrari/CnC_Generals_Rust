@@ -232,13 +232,6 @@ impl GameLogic {
         &mut self.host_upgrades
     }
 
-    /// Residual Supply Lines economy honesty: at least one boosted drop-off credited.
-    /// Fail-closed: does not claim full Chinook/Worker INI boost matrix parity.
-    pub fn honesty_supply_lines_economy_ok(&self) -> bool {
-        self.supply_lines_bonus_cash_total > 0
-            && self.host_upgrades.honesty_supply_lines_complete_ok()
-    }
-
     /// Total residual cash credited from Supply Lines drop-off boost (observability).
     pub fn supply_lines_bonus_cash_total(&self) -> u32 {
         self.supply_lines_bonus_cash_total
@@ -317,12 +310,6 @@ impl GameLogic {
         &self,
     ) -> &crate::game_logic::host_deliver_payload::HostDeliverPayloadRegistry {
         &self.host_deliver_payloads
-    }
-
-    /// Residual CommandCenter / RadarVan radar-online honesty.
-    /// Fail-closed: not full RadarUpgrade/RadarUpdate module matrix.
-    pub fn honesty_radar_online_ok(&self) -> bool {
-        self.host_radar.honesty_ok()
     }
 
     /// Residual garrison honesty: successful structure enter count.

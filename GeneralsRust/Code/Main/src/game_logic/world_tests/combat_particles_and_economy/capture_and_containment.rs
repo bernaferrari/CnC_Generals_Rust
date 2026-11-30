@@ -164,9 +164,10 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
         "must not unlock before research completes"
     );
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::CaptureBuilding),
+            .pending_of_kind(HostUpgradeKind::CaptureBuilding)
+            .is_empty(),
         "host residual must record pending Capture research"
     );
 
@@ -200,20 +201,11 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
         "player unlock flag must be set"
     );
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::CaptureBuilding),
+            .completed_of_kind(HostUpgradeKind::CaptureBuilding)
+            .is_empty(),
         "registry must record Capture complete"
-    );
-    assert!(
-        game_logic.host_upgrades().honesty_capture_unlock_ok(),
-        "capture unlock honesty"
-    );
-    assert!(
-        game_logic
-            .host_upgrades()
-            .honesty_host_path_ok(HostUpgradeKind::CaptureBuilding),
-        "host path honesty for Capture"
     );
 
     // Infantry should carry upgrade tag after complete.
@@ -580,9 +572,10 @@ fn supply_lines_upgrade_queue_complete_tags_supply_center() {
     });
     game_logic.process_commands();
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::SupplyLines)
+            .pending_of_kind(HostUpgradeKind::SupplyLines)
+            .is_empty()
     );
     // ProductionUpdate.cpp:687-702 increments once per logic frame.
     for _ in 0..899 {
@@ -609,9 +602,10 @@ fn supply_lines_upgrade_queue_complete_tags_supply_center() {
             .has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES)
     );
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_host_path_ok(HostUpgradeKind::SupplyLines)
+            .completed_of_kind(HostUpgradeKind::SupplyLines)
+            .is_empty()
     );
     let sc = game_logic.host_object(producer_id).expect("sc after");
     assert!(
@@ -1268,9 +1262,10 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
                 "Supply Lines must unlock before boosted deposit"
             );
             assert!(
-                game_logic
+                !game_logic
                     .host_upgrades()
-                    .honesty_complete_ok(HostUpgradeKind::SupplyLines)
+                    .completed_of_kind(HostUpgradeKind::SupplyLines)
+                    .is_empty()
             );
         }
 
@@ -1307,7 +1302,10 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
         let cash_after = game_logic.get_player(0).unwrap().resources.supplies;
         let gained = cash_after.saturating_sub(cash_before);
         let bonus = game_logic.supply_lines_bonus_cash_total();
-        let honesty = game_logic.honesty_supply_lines_economy_ok();
+        let upgrade_complete = !game_logic
+            .host_upgrades()
+            .completed_of_kind(HostUpgradeKind::SupplyLines)
+            .is_empty();
 
         let remaining = game_logic
             .host_object(chinook_id)
@@ -1327,21 +1325,22 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
         assert_eq!(bonus, expected_boost);
 
         let pure_deposit = CARGO.saturating_add(bonus);
-        (gained, pure_deposit, bonus, honesty)
+        (gained, pure_deposit, bonus, upgrade_complete)
     }
 
-    let (without_gained, without_pure, without_bonus, without_honesty) = run_one_drop_off(false);
-    let (with_gained, with_pure, with_bonus, with_honesty) = run_one_drop_off(true);
+    let (without_gained, without_pure, without_bonus, without_upgrade_complete) =
+        run_one_drop_off(false);
+    let (with_gained, with_pure, with_bonus, with_upgrade_complete) = run_one_drop_off(true);
 
     assert_eq!(without_bonus, 0, "no economy boost without Supply Lines");
     assert!(
-        !without_honesty,
-        "economy honesty fail-closed without upgrade"
+        !without_upgrade_complete,
+        "Supply Lines completion must be absent without upgrade research"
     );
     assert_eq!(with_bonus, REGULAR_CHINOOK_UPGRADED_SUPPLY_BOOST);
     assert!(
-        with_honesty,
-        "Supply Lines economy residual honesty after boosted drop-off"
+        with_upgrade_complete,
+        "Supply Lines completion must be present after boosted drop-off research"
     );
     assert!(
         with_pure > without_pure,
@@ -1431,9 +1430,10 @@ fn supply_lines_does_not_boost_non_chinook_collector() {
     assert!(!player.has_queued_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
     assert!(player.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::SupplyLines)
+            .completed_of_kind(HostUpgradeKind::SupplyLines)
+            .is_empty()
     );
 
     const CARGO: u32 = 400;
@@ -1841,10 +1841,6 @@ fn garrison_residual_exit_frees_unit_and_capacity() {
     assert!(infantry.target.is_none());
     assert!(infantry.can_move(), "exited unit must be free to move");
     assert_eq!(game_logic.garrison_residual_exits(), 1);
-    assert!(
-        game_logic.honesty_garrison_enter_exit_ok(),
-        "enter+exit residual honesty"
-    );
 }
 
 #[test]
@@ -2215,8 +2211,8 @@ fn garrison_residual_fire_from_garrison_damages_nearby_enemy() {
         "garrison residual fire must damage nearby enemy (before={enemy_hp_before}, after={enemy_hp_after})"
     );
     assert!(
-        game_logic.honesty_garrison_fire_ok(),
-        "fire-from-garrison residual honesty"
+        game_logic.garrison_residual_fires() > 0,
+        "fire-from-garrison residual counter must advance"
     );
     assert_eq!(
         game_logic.host_object(infantry_id).unwrap().ai_state(),
@@ -2421,10 +2417,6 @@ fn transport_residual_load_two_unload_both_free() {
     }
 
     assert_eq!(game_logic.transport_residual_unloads(), 2);
-    assert!(
-        game_logic.honesty_transport_load_unload_ok(),
-        "load+unload residual honesty"
-    );
     assert_eq!(
         game_logic.garrison_residual_exits(),
         0,
@@ -2909,10 +2901,6 @@ fn overlord_bunker_residual_load_two_unload_both_free() {
     }
 
     assert_eq!(game_logic.overlord_bunker_residual_exits(), 2);
-    assert!(
-        game_logic.honesty_overlord_bunker_enter_exit_ok(),
-        "enter+exit residual honesty"
-    );
     assert_eq!(
         game_logic.transport_residual_unloads(),
         0,

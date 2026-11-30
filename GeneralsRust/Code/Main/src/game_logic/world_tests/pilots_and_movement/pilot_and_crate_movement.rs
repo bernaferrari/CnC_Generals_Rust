@@ -136,9 +136,10 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
     });
     game_logic.process_commands();
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::WorkerShoes)
+            .pending_of_kind(HostUpgradeKind::WorkerShoes)
+            .is_empty()
     );
 
     // Retail Upgrade_GLAWorkerShoes BuildTime 10.0s (retail_build_time_secs)
@@ -150,9 +151,10 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
     }
 
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::WorkerShoes)
+            .completed_of_kind(HostUpgradeKind::WorkerShoes)
+            .is_empty()
     );
     assert!(
         game_logic
@@ -1921,7 +1923,8 @@ fn command_center_radar_residual_enables_player_has_radar() {
         .map(|p| p.has_radar())
         .unwrap_or(true);
     assert!(!before, "player must not have radar without CommandCenter");
-    assert!(!game_logic.honesty_radar_online_ok());
+    assert_eq!(game_logic.host_radar().online_transitions, 0);
+    assert!(!game_logic.host_radar().any_player_online);
 
     let cc_id = game_logic
         .create_object("TestCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -1941,13 +1944,15 @@ fn command_center_radar_residual_enables_player_has_radar() {
         "player radar state must become true when CC present"
     );
     assert!(after.1 >= 1, "radar_count must reflect CC provider");
-    assert!(
-        game_logic.honesty_radar_online_ok(),
-        "radar online residual honesty"
+    assert_eq!(
+        game_logic.host_radar().online_transitions,
+        1,
+        "radar online transition must be recorded"
     );
+    assert!(game_logic.host_radar().any_player_online);
     assert!(
         game_logic.host_radar().max_provider_count >= 1,
-        "provider honesty"
+        "provider count must be recorded"
     );
 
     // UI: forced off + script radar not hidden + local has_radar → radar online.
@@ -1968,6 +1973,7 @@ fn command_center_radar_residual_enables_player_has_radar() {
         .map(|p| p.has_radar())
         .unwrap_or(true);
     assert!(!offline, "radar offline when CC destroyed");
+    assert_eq!(game_logic.host_radar().offline_transitions, 1);
     let ui_off = game_logic.update_ui_state(0);
     assert!(
         !ui_off.radar_enabled,

@@ -172,7 +172,7 @@ pub fn host_time_of_day_is_night() -> bool {
         .unwrap_or(false)
 }
 
-/// Host residual honesty + radar-online bookkeeping.
+/// Host radar-online bookkeeping.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostRadarRegistry {
     #[serde(skip)]
@@ -220,21 +220,6 @@ impl HostRadarRegistry {
             self.offline_transitions = self.offline_transitions.saturating_add(1);
         }
         (came_online, went_offline)
-    }
-
-    /// Residual honesty: at least one player radar came online via residual path.
-    pub fn honesty_online_ok(&self) -> bool {
-        self.online_transitions > 0 && self.any_player_online
-    }
-
-    /// Residual honesty: provider count was observed positive.
-    pub fn honesty_provider_ok(&self) -> bool {
-        self.max_provider_count > 0
-    }
-
-    /// Combined residual honesty (provider + online transition).
-    pub fn honesty_ok(&self) -> bool {
-        self.honesty_provider_ok() && self.honesty_online_ok()
     }
 }
 
@@ -289,13 +274,15 @@ mod tests {
     #[test]
     fn registry_records_online_transition() {
         let mut reg = HostRadarRegistry::new();
-        assert!(!reg.honesty_ok());
+        assert_eq!(reg.online_transitions, 0);
+        assert_eq!(reg.max_provider_count, 0);
+        assert!(!reg.any_player_online);
         let (on, off) = reg.record_player_radar(1, false, true);
         assert!(on);
         assert!(!off);
-        assert!(reg.honesty_online_ok());
-        assert!(reg.honesty_provider_ok());
-        assert!(reg.honesty_ok());
+        assert_eq!(reg.online_transitions, 1);
+        assert_eq!(reg.max_provider_count, 1);
+        assert!(reg.any_player_online);
         let (on2, off2) = reg.record_player_radar(0, true, false);
         assert!(!on2);
         assert!(off2);

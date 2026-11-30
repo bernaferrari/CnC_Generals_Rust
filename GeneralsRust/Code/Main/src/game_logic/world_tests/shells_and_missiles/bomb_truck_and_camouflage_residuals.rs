@@ -702,9 +702,10 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
     });
     game_logic.process_commands();
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_queue_ok(HostUpgradeKind::Camouflage)
+            .pending_of_kind(HostUpgradeKind::Camouflage)
+            .is_empty()
     );
 
     // Retail Upgrade_GLACamouflage BuildTime 60.0s (retail_build_time_secs)
@@ -716,14 +717,17 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
     }
 
     assert!(
-        game_logic
+        !game_logic
             .host_upgrades()
-            .honesty_complete_ok(HostUpgradeKind::Camouflage)
+            .completed_of_kind(HostUpgradeKind::Camouflage)
+            .is_empty()
     );
     assert!(
         game_logic
             .host_upgrades()
-            .honesty_host_path_ok(HostUpgradeKind::Camouflage),
+            .completed_of_kind(HostUpgradeKind::Camouflage)
+            .iter()
+            .any(|entry| entry.units_affected > 0),
         "Camouflage complete must affect at least one unit"
     );
 
