@@ -116,6 +116,19 @@ fn particle_lod(
     lod
 }
 
+/// Run `f` with the receiving world's terrain visual published, matching the
+/// production route used by `W3DGameClient::addScorch`.
+fn with_published_terrain_visual<R>(f: impl FnOnce() -> R) -> R {
+    use game_client_rust::terrain::terrain_visual::init_terrain_visual;
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+
+    let world = new_world_services();
+    with_world_services(&world, || {
+        init_terrain_visual().expect("publish receiving terrain visual");
+        f()
+    })
+}
+
 #[test]
 fn particle_manager_create_respects_lod_priority_floor() {
     let mut manager = ParticleSystemManager::new();
@@ -281,41 +294,40 @@ fn terrain_scorch_gpu_bake_drapes_height_and_type_uv() {
     use game_client_rust::terrain::height_map::HeightMap;
     use game_client_rust::terrain::scorch_mesh::{
         SCORCH_FLOAT_AMOUNT, SCORCH_PER_ROW, add_terrain_scorch, bake_terrain_scorch_gpu_mesh,
-        clear_terrain_scorches,
     };
     use generals_sim::terrain::MAP_XY_FACTOR;
 
-    clear_terrain_scorches();
-    let mut height = HeightMap::new(16, 16, 80.0, MAP_XY_FACTOR);
-    height.set_height_at_index(5, 5, 1.0);
-    let loc = [5.0 * MAP_XY_FACTOR, 5.0 * MAP_XY_FACTOR, 0.0];
-    assert!(add_terrain_scorch(loc, 20.0, 4));
-    let mesh = bake_terrain_scorch_gpu_mesh(&height, 0xFF112233);
-    assert!(!mesh.vertices.is_empty());
-    assert_eq!(mesh.indices.len() % 6, 0);
-    assert!(!mesh.indices.is_empty());
+    with_published_terrain_visual(|| {
+        let mut height = HeightMap::new(16, 16, 80.0, MAP_XY_FACTOR);
+        height.set_height_at_index(5, 5, 1.0);
+        let loc = [5.0 * MAP_XY_FACTOR, 5.0 * MAP_XY_FACTOR, 0.0];
+        assert!(add_terrain_scorch(loc, 20.0, 4));
+        let mesh = bake_terrain_scorch_gpu_mesh(&height, 0xFF112233);
+        assert!(!mesh.vertices.is_empty());
+        assert_eq!(mesh.indices.len() % 6, 0);
+        assert!(!mesh.indices.is_empty());
 
-    let center = mesh
-        .vertices
-        .iter()
-        .find(|v| (v.x - loc[0]).abs() < 0.01 && (v.y - loc[1]).abs() < 0.01)
-        .expect("grid sample at scorch center");
-    let expected_z = SCORCH_FLOAT_AMOUNT + height.world_height_at_index(5, 5);
-    assert!(
-        (center.z - expected_z).abs() < 0.001,
-        "z {} vs expected {}",
-        center.z,
-        expected_z
-    );
-    assert_eq!(center.diffuse, 0xFF112233);
+        let center = mesh
+            .vertices
+            .iter()
+            .find(|v| (v.x - loc[0]).abs() < 0.01 && (v.y - loc[1]).abs() < 0.01)
+            .expect("grid sample at scorch center");
+        let expected_z = SCORCH_FLOAT_AMOUNT + height.world_height_at_index(5, 5);
+        assert!(
+            (center.z - expected_z).abs() < 0.001,
+            "z {} vs expected {}",
+            center.z,
+            expected_z
+        );
+        assert_eq!(center.diffuse, 0xFF112233);
 
-    let u_offset = (4 % SCORCH_PER_ROW) as f32 * 1.5;
-    let v_offset = (4 / SCORCH_PER_ROW) as f32 * 1.5;
-    let expected_u = (u_offset + 0.5) / (SCORCH_PER_ROW as f32 + 1.0);
-    let expected_v = (v_offset + 0.5) / (SCORCH_PER_ROW as f32 + 1.0);
-    assert!((center.u1 - expected_u).abs() < 0.001);
-    assert!((center.v1 - expected_v).abs() < 0.001);
-    clear_terrain_scorches();
+        let u_offset = (4 % SCORCH_PER_ROW) as f32 * 1.5;
+        let v_offset = (4 / SCORCH_PER_ROW) as f32 * 1.5;
+        let expected_u = (u_offset + 0.5) / (SCORCH_PER_ROW as f32 + 1.0);
+        let expected_v = (v_offset + 0.5) / (SCORCH_PER_ROW as f32 + 1.0);
+        assert!((center.u1 - expected_u).abs() < 0.001);
+        assert!((center.v1 - expected_v).abs() < 0.001);
+    });
 }
 
 #[test]
@@ -323,40 +335,40 @@ fn fxlist_terrain_scorch_nugget_calls_add_scorch_with_type_and_radius() {
     use game_client_rust::effects::fxlist_integration::{
         FXContext, FXNugget, ScorchType, TerrainScorchFXNugget,
     };
-    use game_client_rust::terrain::scorch_mesh::{clear_terrain_scorches, terrain_scorch_marks};
+    use game_client_rust::terrain::scorch_mesh::terrain_scorch_marks;
 
-    clear_terrain_scorches();
-    let nugget = TerrainScorchFXNugget {
-        scorch_type: ScorchType::Scorch3,
-        radius: 25.0,
-    };
-    let mut manager = ParticleSystemManager::new();
-    let mut ctx = FXContext {
-        particle_manager: &mut manager,
-        ray_effect_manager: None,
-        decal_manager: None,
-        bone_query: None,
-        current_frame: 12,
-        local_player_index: 0,
-        shroud_visibility: None,
-        tracer_ray_stores: None,
-        client_random: &mut Default::default(),
-    };
-    FXNugget::do_fx_pos(
-        &nugget,
-        Vec3::new(40.0, 50.0, 6.0),
-        None,
-        0.0,
-        None,
-        0.0,
-        &mut ctx,
-    );
-    let marks = terrain_scorch_marks();
-    assert_eq!(marks.len(), 1);
-    assert_eq!(marks[0].location, [40.0, 50.0, 6.0]);
-    assert_eq!(marks[0].radius, 25.0);
-    assert_eq!(marks[0].scorch_type, 2);
-    clear_terrain_scorches();
+    with_published_terrain_visual(|| {
+        let nugget = TerrainScorchFXNugget {
+            scorch_type: ScorchType::Scorch3,
+            radius: 25.0,
+        };
+        let mut manager = ParticleSystemManager::new();
+        let mut ctx = FXContext {
+            particle_manager: &mut manager,
+            ray_effect_manager: None,
+            decal_manager: None,
+            bone_query: None,
+            current_frame: 12,
+            local_player_index: 0,
+            shroud_visibility: None,
+            tracer_ray_stores: None,
+            client_random: &mut Default::default(),
+        };
+        FXNugget::do_fx_pos(
+            &nugget,
+            Vec3::new(40.0, 50.0, 6.0),
+            None,
+            0.0,
+            None,
+            0.0,
+            &mut ctx,
+        );
+        let marks = terrain_scorch_marks();
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].location, [40.0, 50.0, 6.0]);
+        assert_eq!(marks[0].radius, 25.0);
+        assert_eq!(marks[0].scorch_type, 2);
+    });
 }
 
 #[test]
@@ -365,42 +377,42 @@ fn fxlist_terrain_scorch_nugget_does_not_invent_decal_quad() {
     use game_client_rust::effects::fxlist_integration::{
         FXContext, FXNugget, ScorchType, TerrainScorchFXNugget,
     };
-    use game_client_rust::terrain::scorch_mesh::{clear_terrain_scorches, terrain_scorch_marks};
+    use game_client_rust::terrain::scorch_mesh::terrain_scorch_marks;
 
-    clear_terrain_scorches();
-    let nugget = TerrainScorchFXNugget {
-        scorch_type: ScorchType::Scorch1,
-        radius: 12.0,
-    };
-    let mut manager = ParticleSystemManager::new();
-    let mut decals = DecalManager::new();
-    let mut ctx = FXContext {
-        particle_manager: &mut manager,
-        ray_effect_manager: None,
-        decal_manager: Some(&mut decals),
-        bone_query: None,
-        current_frame: 1,
-        local_player_index: 0,
-        shroud_visibility: None,
-        tracer_ray_stores: None,
-        client_random: &mut Default::default(),
-    };
-    FXNugget::do_fx_pos(
-        &nugget,
-        Vec3::new(8.0, 9.0, 1.0),
-        None,
-        0.0,
-        None,
-        0.0,
-        &mut ctx,
-    );
-    assert_eq!(terrain_scorch_marks().len(), 1);
-    assert_eq!(
-        decals.active_decal_count(),
-        0,
-        "C++ TerrainScorchFXNugget never creates a timed decal quad"
-    );
-    clear_terrain_scorches();
+    with_published_terrain_visual(|| {
+        let nugget = TerrainScorchFXNugget {
+            scorch_type: ScorchType::Scorch1,
+            radius: 12.0,
+        };
+        let mut manager = ParticleSystemManager::new();
+        let mut decals = DecalManager::new();
+        let mut ctx = FXContext {
+            particle_manager: &mut manager,
+            ray_effect_manager: None,
+            decal_manager: Some(&mut decals),
+            bone_query: None,
+            current_frame: 1,
+            local_player_index: 0,
+            shroud_visibility: None,
+            tracer_ray_stores: None,
+            client_random: &mut Default::default(),
+        };
+        FXNugget::do_fx_pos(
+            &nugget,
+            Vec3::new(8.0, 9.0, 1.0),
+            None,
+            0.0,
+            None,
+            0.0,
+            &mut ctx,
+        );
+        assert_eq!(terrain_scorch_marks().len(), 1);
+        assert_eq!(
+            decals.active_decal_count(),
+            0,
+            "C++ TerrainScorchFXNugget never creates a timed decal quad"
+        );
+    });
 }
 
 #[test]
