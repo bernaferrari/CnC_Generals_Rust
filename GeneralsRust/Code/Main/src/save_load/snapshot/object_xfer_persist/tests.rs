@@ -24,6 +24,7 @@ fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
     });
     let wire = ObjectXferPersistWire {
         prior: payload,
+        wire_version: OXOB_VERSION,
         flags: vec![ObjectFlagsPersist {
             object_id: id.0,
             nationalism: false,
@@ -81,6 +82,7 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
     payload.structures[0].matrix[0] = f32::NAN;
     let wire = ObjectXferPersistWire {
         prior: payload,
+        wire_version: OXOB_VERSION,
         flags: vec![ObjectFlagsPersist {
             object_id: id.0,
             nationalism: false,
@@ -355,15 +357,17 @@ fn v27_snapshot_recreates_selectability_from_the_receiving_template() {
         .unwrap();
     let builder = super::super::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let old_payload =
-        bincode_legacy::serialize(&(capture(&source), vec![(id.0, true, false)])).unwrap();
+    let old_typed = ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27 {
+        prior: capture(&source),
+        morale: vec![(id.0, true, false)],
+    });
     *snapshot
         .lifecycle_records
         .object_xfer
         .as_mut()
-        .unwrap() = crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(
+        .unwrap() = crate::save_load::snapshot::LifecycleRecordSnapshot::object_xfer(
         OXOB_VERSION_WITHOUT_SELECTABILITY,
-        old_payload,
+        old_typed,
     );
 
     let mut restored = GameLogic::new();
@@ -761,4 +765,113 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
     assert!((loaded.wander_angle_offset - 0.7).abs() < 0.001);
     assert!((loaded.wander_offset_increment - 0.15).abs() < 0.001);
     assert!(loaded.wander_offset_increasing);
+}
+
+
+#[test]
+fn oxob_typed_payload_reencodes_exact_v27_and_v28_legacy_shapes() {
+    let empty = GameLogic::new();
+    let v27 = ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27 {
+        prior: capture(&empty),
+        morale: vec![(7, true, false)],
+    });
+    let expected_v27 = bincode_legacy::serialize(&(capture(&empty), vec![(7, true, false)]))
+        .unwrap();
+    assert_eq!(
+        encode_typed_payload(OXOB_VERSION_WITHOUT_SELECTABILITY, &v27).unwrap(),
+        expected_v27
+    );
+    assert_eq!(
+        decode_legacy_payload(OXOB_VERSION_WITHOUT_SELECTABILITY, &expected_v27).unwrap(),
+        v27
+    );
+
+    let mut object = ObjectXferPersist::default();
+    object.object_id = 3;
+    object.vision_range = -0.0;
+    object.close_enough_dist = Some(f32::MIN_POSITIVE);
+    object.health_box_offset = [1.0e-42, -0.0, 2.5];
+    let v28 = ObjectXferRecordSnapshot::V28(ObjectXferPersistWire {
+        prior: ObjectXferPersistPayload {
+            objects: vec![object],
+            ..Default::default()
+        },
+        flags: vec![ObjectFlagsPersist {
+            object_id: 3,
+            nationalism: true,
+            fanaticism: false,
+            selectable: Some(true),
+        }],
+        wire_version: OXOB_VERSION,
+    });
+    let encoded_v28 = encode_typed_payload(OXOB_VERSION, &v28).unwrap();
+    assert_eq!(
+        decode_legacy_payload(OXOB_VERSION, &encoded_v28).unwrap(),
+        v28,
+        "v28 typed equality is exact serde-bit equality, preserving -0.0/subnormals"
+    );
+    let decoded_wire: ObjectXferPersistWire = bincode_legacy::deserialize(&encoded_v28).unwrap();
+    assert_eq!(decoded_wire.prior.objects[0].vision_range.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        decoded_wire.prior.objects[0].close_enough_dist.unwrap().to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(
+        decoded_wire.prior.objects[0].health_box_offset[0].to_bits(),
+        1.0e-42f32.to_bits()
+    );
+}
+
+#[test]
+fn oxob_rejects_unknown_wrong_shape_trailing_nonfinite_and_duplicate_rows() {
+    let v27 = ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27::default());
+    let v28 = ObjectXferRecordSnapshot::V28(ObjectXferPersistWire::default());
+    assert!(validate_typed_payload(OXOB_VERSION + 1, &v28).is_err());
+    assert!(validate_typed_payload(OXOB_VERSION, &v27).is_err());
+    assert!(validate_typed_payload(OXOB_VERSION_WITHOUT_SELECTABILITY, &v28).is_err());
+
+    let mut bytes = encode_typed_payload(OXOB_VERSION, &v28).unwrap();
+    bytes.push(0);
+    assert!(decode_legacy_payload(OXOB_VERSION, &bytes).is_err());
+
+    let mut missing_selectable = ObjectXferPersistWire::default();
+    missing_selectable.flags.push(ObjectFlagsPersist {
+        object_id: 1,
+        nationalism: false,
+        fanaticism: false,
+        selectable: None,
+    });
+    assert!(validate_typed_payload(
+        OXOB_VERSION,
+        &ObjectXferRecordSnapshot::V28(missing_selectable)
+    )
+    .is_err());
+
+    let mut object = ObjectXferPersist::default();
+    object.object_id = 1;
+    object.vision_range = f32::NAN;
+    let nonfinite = ObjectXferRecordSnapshot::V28(ObjectXferPersistWire {
+        prior: ObjectXferPersistPayload {
+            objects: vec![object],
+            ..Default::default()
+        },
+        flags: Vec::new(),
+        wire_version: OXOB_VERSION,
+    });
+    assert!(validate_typed_payload(OXOB_VERSION, &nonfinite).is_err());
+
+    let object = ObjectXferPersist {
+        object_id: 1,
+        vision_range: 1.0,
+        ..Default::default()
+    };
+    let duplicate = ObjectXferRecordSnapshot::V28(ObjectXferPersistWire {
+        prior: ObjectXferPersistPayload {
+            objects: vec![object.clone(), object],
+            ..Default::default()
+        },
+        flags: Vec::new(),
+        wire_version: OXOB_VERSION,
+    });
+    assert!(validate_typed_payload(OXOB_VERSION, &duplicate).is_err());
 }

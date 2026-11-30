@@ -106,9 +106,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version92 decodes PJST projectile-stream rows; version93 decodes ADPS
 /// AutoDeposit registry state; version94 decodes ODIS original-disabled rows.
 /// Version95 decodes JTAI JetAI rows; version96 decodes CHNK ChinookAI rows;
-/// version97 decodes HKIN hacker-income registry state; version98 decodes CPRJ combat projectiles; version99 decodes PCOI partition continuation; version100 decodes NLFC native lifecycle rows. Version101 decodes NDIE native die rows; version102 decodes SPCD special-power cooldown tables; version103 decodes HSQD hotkey-squad rows; version104 decodes BTRY booby-trap rows; version105 decodes WSFL weapon-set rows; version106 decodes SABL ability/hijack rows; version107 decodes DPLS deliver-payload mission rows; version108 decodes MSRT module-runtime rows; version109 decodes SCKP score-keeper rows; version110 decodes BRBH bridge-behavior rows; version111 decodes TMAI AI/team/order/path runtime rows; version112 decodes OXFR object-module xfer rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 112;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 112;
+/// version97 decodes HKIN hacker-income registry state; version98 decodes CPRJ combat projectiles; version99 decodes PCOI partition continuation; version100 decodes NLFC native lifecycle rows. Version101 decodes NDIE native die rows; version102 decodes SPCD special-power cooldown tables; version103 decodes HSQD hotkey-squad rows; version104 decodes BTRY booby-trap rows; version105 decodes WSFL weapon-set rows; version106 decodes SABL ability/hijack rows; version107 decodes DPLS deliver-payload mission rows; version108 decodes MSRT module-runtime rows; version109 decodes SCKP score-keeper rows; version110 decodes BRBH bridge-behavior rows; version111 decodes TMAI AI/team/order/path runtime rows; version112 decodes OXFR object-module xfer rows; version113 decodes OXOB object residual xfer rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 113;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 113;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 

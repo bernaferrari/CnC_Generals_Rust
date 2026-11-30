@@ -3885,3 +3885,96 @@ fn oxfr_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(body.throw_vz.to_bits(), (-0.0f32).to_bits());
     assert_eq!(body.ground_check_frame, 77);
 }
+
+#[test]
+fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "ArchiveOxobInfantry".into(),
+        ThingTemplate::new("ArchiveOxobInfantry"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let object_id = source
+        .create_object("ArchiveOxobInfantry", Team::USA, Vec3::new(4.0, 0.0, 6.0))
+        .expect("object");
+    {
+        let object = source.host_object_mut(object_id).expect("object");
+        object.vision_range = -0.0;
+        object.shroud_range = f32::MIN_POSITIVE;
+        object.pre_attack_ready_at = 1.0e-42;
+        object.cheer_timer = -0.0;
+        object.health_box_offset = [-0.0, f32::MIN_POSITIVE, 1.0e-42];
+        object.braking = -0.0;
+        object.loco_preferred_height_damping = f32::MIN_POSITIVE;
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .object_xfer
+        .clone()
+        .expect("typed OXOB record");
+    assert_eq!(typed.version, 28);
+    assert!(matches!(
+        typed.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::ObjectXfer(
+            crate::save_load::snapshot::ObjectXferRecordSnapshot::V28(_)
+        )
+    ));
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"OXOB"),
+        "typed-only current emission must drain OXOB from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.object_xfer,
+        snapshot.lifecycle_records.object_xfer
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed OXOB decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored.templates.insert(
+        "ArchiveOxobInfantry".into(),
+        ThingTemplate::new("ArchiveOxobInfantry"),
+    );
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&snapshot, &mut restored)
+        .unwrap();
+    let restored_object = restored.host_object(object_id).expect("restored object");
+    assert_eq!(restored_object.vision_range.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        restored_object.shroud_range.to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(
+        restored_object.pre_attack_ready_at.to_bits(),
+        1.0e-42f32.to_bits()
+    );
+    assert_eq!(restored_object.cheer_timer.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored_object.health_box_offset[0].to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        restored_object.health_box_offset[1].to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(
+        restored_object.health_box_offset[2].to_bits(),
+        1.0e-42f32.to_bits()
+    );
+    assert_eq!(restored_object.braking.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        restored_object.loco_preferred_height_damping.to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+}

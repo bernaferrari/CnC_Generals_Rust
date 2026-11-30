@@ -33,7 +33,8 @@ use crate::game_logic::HUNT_CMD_FROM_AI;
 use crate::game_logic::object::TurretSubState;
 use crate::game_logic::{GameLogic, KindOf, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use serde::{Deserialize, Serialize};
+use super::lifecycle_records::LifecycleRecordPayload;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 const OXOB_MAGIC: &[u8; 4] = b"OXOB";
 /// v28 saves Object::m_isSelectable alongside other per-object flags.
@@ -41,11 +42,202 @@ const OXOB_VERSION: u32 = 28;
 /// v27 has the same object payload and omits selectability from the flags.
 const OXOB_VERSION_WITHOUT_SELECTABILITY: u32 = 27;
 
+/// Typed OXOB payload indexed by its exact legacy positional body shape.
+/// v27 stores the object payload plus a compact morale table without
+/// selectability; v28 stores the same payload plus full object flags.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ObjectXferRecordSnapshot {
+    V27(ObjectXferPersistPayloadV27),
+    V28(ObjectXferPersistWire),
+}
+
+// Lifecycle equality is bit equality, not partial floating-point equality.
+// Compare exact serde encodings so -0.0 and subnormals remain distinct.
+impl PartialEq for ObjectXferRecordSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        bincode_legacy::serialize(self).ok() == bincode_legacy::serialize(other).ok()
+    }
+}
+impl Eq for ObjectXferRecordSnapshot {}
+
+fn decode_exact<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> SaveLoadResult<T> {
+    use bincode_legacy::Options;
+    let value: T = bincode_legacy::DefaultOptions::new()
+        .deserialize(bytes)
+        .map_err(|error| SaveLoadError::Corrupted(format!("invalid OXOB payload: {error}")))?;
+    let encoded = bincode_legacy::serialize(&value)
+        .map_err(|error| SaveLoadError::Corrupted(format!("encoding OXOB payload: {error}")))?;
+    if encoded != bytes {
+        return Err(SaveLoadError::Corrupted(
+            "trailing bytes after OXOB payload".into(),
+        ));
+    }
+    Ok(value)
+}
+
+fn validate_version(version: u32) -> SaveLoadResult<()> {
+    if matches!(version, OXOB_VERSION_WITHOUT_SELECTABILITY | OXOB_VERSION) {
+        Ok(())
+    } else {
+        Err(SaveLoadError::Corrupted(format!(
+            "unknown OXOB suffix version {version}"
+        )))
+    }
+}
+
+fn correct_shape(version: u32, snapshot: &ObjectXferRecordSnapshot) -> bool {
+    match version {
+        OXOB_VERSION_WITHOUT_SELECTABILITY => {
+            matches!(snapshot, ObjectXferRecordSnapshot::V27(_))
+        }
+        OXOB_VERSION => matches!(snapshot, ObjectXferRecordSnapshot::V28(_)),
+        _ => false,
+    }
+}
+
+pub(super) fn decode_legacy_payload(
+    version: u32,
+    bytes: &[u8],
+) -> SaveLoadResult<ObjectXferRecordSnapshot> {
+    validate_version(version)?;
+    let snapshot = match version {
+        OXOB_VERSION_WITHOUT_SELECTABILITY => {
+            let (prior, morale): (ObjectXferPersistPayload, Vec<(u32, bool, bool)>) =
+                decode_exact(bytes)?;
+            ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27 { prior, morale })
+        }
+        OXOB_VERSION => ObjectXferRecordSnapshot::V28(decode_exact(bytes)?),
+        _ => unreachable!("validated OXOB version"),
+    };
+    validate_typed_payload(version, &snapshot)?;
+    Ok(snapshot)
+}
+
+pub(super) fn validate_typed_payload(
+    version: u32,
+    snapshot: &ObjectXferRecordSnapshot,
+) -> SaveLoadResult<()> {
+    validate_version(version)?;
+    if !correct_shape(version, snapshot) {
+        return Err(SaveLoadError::Corrupted(
+            "wrong OXOB payload shape for record version".into(),
+        ));
+    }
+    if version == OXOB_VERSION
+        && match snapshot {
+            ObjectXferRecordSnapshot::V28(wire) => {
+                wire.flags.iter().any(|flags| flags.selectable.is_none())
+            }
+            ObjectXferRecordSnapshot::V27(_) => unreachable!("shape checked"),
+        }
+    {
+        return Err(SaveLoadError::Corrupted(
+            "missing saved object selectability".into(),
+        ));
+    }
+    validate_finite_wire(&typed_to_canonical_wire(version, snapshot))
+}
+
+pub(super) fn encode_typed_payload(
+    version: u32,
+    snapshot: &ObjectXferRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(version, snapshot)?;
+    let result = match snapshot {
+        ObjectXferRecordSnapshot::V27(payload) => bincode_legacy::serialize(payload),
+        ObjectXferRecordSnapshot::V28(wire) => bincode_legacy::serialize(wire),
+    };
+    result.map_err(|error| SaveLoadError::Corrupted(format!("encoding OXOB payload: {error}")))
+}
+
+fn typed_to_canonical_wire(
+    version: u32,
+    snapshot: &ObjectXferRecordSnapshot,
+) -> ObjectXferPersistWire {
+    match snapshot {
+        ObjectXferRecordSnapshot::V27(payload) => ObjectXferPersistWire {
+            prior: payload.prior.clone(),
+            flags: payload
+                .morale
+                .iter()
+                .map(|(object_id, nationalism, fanaticism)| ObjectFlagsPersist {
+                    object_id: *object_id,
+                    nationalism: *nationalism,
+                    fanaticism: *fanaticism,
+                    selectable: None,
+                })
+                .collect(),
+            wire_version: version,
+        },
+        ObjectXferRecordSnapshot::V28(wire) => {
+            let mut wire = wire.clone();
+            wire.wire_version = version;
+            wire
+        }
+    }
+}
+
+fn validate_finite_wire(wire: &ObjectXferPersistWire) -> SaveLoadResult<()> {
+    let payload = &wire.prior;
+    let finite_objects = payload.objects.iter().all(|row| {
+        [
+            row.vision_range,
+            row.shroud_clearing_range,
+            row.shroud_range,
+            row.pre_attack_ready_at,
+            row.turret_angle_deg,
+            row.turret_pitch_deg,
+            row.turret_idle_scan_desired_angle_deg,
+            row.cheer_timer,
+            row.braking,
+            row.max_lift,
+            row.braking_factor,
+            row.preferred_height,
+            row.preferred_height_damping,
+            row.wander_angle_offset,
+            row.wander_offset_increment,
+        ]
+        .into_iter()
+        .all(f32::is_finite)
+            && row.health_box_offset.iter().all(|value| value.is_finite())
+            && row.final_position.iter().all(|value| value.is_finite())
+            && row
+                .close_enough_dist
+                .is_none_or(|value| value.is_finite())
+            && row
+                .maintain_pos
+                .is_none_or(|value| value.iter().all(|value| value.is_finite()))
+            && row.turret_substate <= TurretSubState::Recenter.ordinal()
+    });
+    if !finite_objects {
+        return Err(SaveLoadError::Corrupted(
+            "non-finite runtime scalar in OXOB payload".into(),
+        ));
+    }
+
+    // Nested table owners, finite transport/structure/body values, and roster
+    // completeness already have receiver-specific pre-mutation validation with
+    // legacy error wording. The core object/flag rows do not, so reject exact
+    // duplicates here before any receiver state is touched.
+    for ids in [
+        wire.flags.iter().map(|row| row.object_id).collect::<Vec<_>>(),
+        payload.objects.iter().map(|row| row.object_id).collect::<Vec<_>>(),
+    ] {
+        let mut seen = std::collections::HashSet::new();
+        if !ids.into_iter().all(|id| seen.insert(id)) {
+            return Err(SaveLoadError::Corrupted(
+                "duplicate owner row in OXOB payload".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ObjectXferPersistPayload {
+pub(crate) struct ObjectXferPersistPayload {
     objects: Vec<ObjectXferPersist>,
     script_status: Vec<ObjectScriptStatusPersist>,
     structures: Vec<StructureTopplePersist>,
@@ -61,10 +253,18 @@ struct ObjectXferPersistPayload {
     cleared_last_attackers: Vec<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct ObjectXferPersistWire {
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ObjectXferPersistPayloadV27 {
+    prior: ObjectXferPersistPayload,
+    morale: Vec<(u32, bool, bool)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ObjectXferPersistWire {
     prior: ObjectXferPersistPayload,
     flags: Vec<ObjectFlagsPersist>,
+    #[serde(skip)]
+    wire_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,7 +308,7 @@ struct ObjectScriptStatusPersist {
     masked: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ObjectXferPersist {
     object_id: u32,
     pilot_find_vehicle: Option<crate::game_logic::PilotFindVehicleState>,
@@ -217,7 +417,11 @@ pub(super) fn append_to_lifecycle_tail(
             selectable: Some(object.selectable),
         })
         .collect();
-    let payload = ObjectXferPersistWire { prior, flags };
+    let payload = ObjectXferPersistWire {
+        prior,
+        flags,
+        wire_version: OXOB_VERSION,
+    };
     let encoded = bincode_legacy::serialize(&payload)
         .map_err(|error| SaveLoadError::Serialization(format!("OXOB payload encode: {error}")))?;
     let length = u32::try_from(encoded.len())
@@ -235,27 +439,16 @@ pub(super) fn prepare(
     let Some(record) = records.get(OXOB_MAGIC) else {
         return Ok(None);
     };
-    if record.version() == OXOB_VERSION_WITHOUT_SELECTABILITY {
-        let (prior, morale): (ObjectXferPersistPayload, Vec<(u32, bool, bool)>) =
-            record.decode(OXOB_VERSION_WITHOUT_SELECTABILITY)?;
-        let flags = morale
-            .into_iter()
-            .map(|(object_id, nationalism, fanaticism)| ObjectFlagsPersist {
-                object_id,
-                nationalism,
-                fanaticism,
-                selectable: None,
-            })
-            .collect();
-        return Ok(Some(ObjectXferPersistWire { prior, flags }));
-    }
-    let wire: ObjectXferPersistWire = record.decode(OXOB_VERSION)?;
-    if wire.flags.iter().any(|flags| flags.selectable.is_none()) {
-        return Err(SaveLoadError::Corrupted(
-            "missing saved object selectability".into(),
-        ));
-    }
-    Ok(Some(wire))
+    let version = record.version();
+    let snapshot = if let Some(LifecycleRecordPayload::ObjectXfer(snapshot)) =
+        record.typed_payload()
+    {
+        validate_typed_payload(version, snapshot)?;
+        snapshot.clone()
+    } else {
+        decode_legacy_payload(version, record.payload())?
+    };
+    Ok(Some(typed_to_canonical_wire(version, &snapshot)))
 }
 
 #[cfg(test)]
@@ -386,6 +579,7 @@ pub(super) fn apply(
     let Some(ObjectXferPersistWire {
         prior: payload,
         flags,
+        ..
     }) = wire
     else {
         reset_object_xfer(game_logic);

@@ -2768,4 +2768,59 @@ mod tests {
     }
 
 
+    fn schema113_oxob_sample(
+        version: u32,
+    ) -> crate::save_load::snapshot::ObjectXferRecordSnapshot {
+        use crate::save_load::snapshot::ObjectXferRecordSnapshot as Snapshot;
+        match version {
+            27 => Snapshot::V27(Default::default()),
+            28 => Snapshot::V28(Default::default()),
+            _ => panic!("unsupported accepted OXOB test version"),
+        }
+    }
+
+    #[test]
+    fn schema113_detached_oxob_lifts_and_drains_exactly_preserving_record_versions() {
+        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+
+        for version in [27, 28] {
+            let sample = schema113_oxob_sample(version);
+            let expected =
+                crate::save_load::snapshot::object_xfer_persist::encode_typed_payload(
+                    version, &sample,
+                )
+                .unwrap();
+            let records = detached_records_after_migration(|records| {
+                records.object_xfer = Some(
+                    LifecycleRecordSnapshot::object_xfer(version, sample.clone()),
+                );
+            });
+            let typed = records.object_xfer.as_ref().unwrap();
+            assert_eq!(typed.version, version);
+            let LifecycleRecordPayload::ObjectXfer(payload) = &typed.payload else {
+                panic!("OXOB must lift to typed state")
+            };
+            assert_eq!(
+                crate::save_load::snapshot::object_xfer_persist::encode_typed_payload(
+                    version, payload,
+                )
+                .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn schema113_duplicate_typed_and_legacy_oxob_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.object_xfer = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::object_xfer(
+                    28,
+                    schema113_oxob_sample(28),
+                ),
+            );
+        });
+    }
+
+
 }

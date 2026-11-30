@@ -159,6 +159,7 @@ mod tests;
 pub use ai::*;
 pub use ai_team_persist::AiTeamRecordSnapshot;
 pub use object_module_xfer_persist::ObjectModuleXferRecordSnapshot;
+pub use object_xfer_persist::ObjectXferRecordSnapshot;
 pub use angry_mob_persist::{AngryMobRecordSnapshot, AngryMobSnapshot};
 pub use firewall_persist::{FireWallRecordSnapshot, FireWallSegmentSnapshot, FireWallSnapshot};
 pub use helix_napalm_persist::{HelixFirestormSnapshot, HelixNapalmRecordSnapshot};

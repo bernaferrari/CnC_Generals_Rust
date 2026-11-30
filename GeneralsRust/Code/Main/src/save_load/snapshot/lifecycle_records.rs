@@ -27,7 +27,7 @@
 //! adds NDIE native die receipts, schema 102 adds SPCD special-power cooldown
 //! tables, and schema 103 adds HSQD hotkey-squad rows. Schema 104 adds
 //! BTRY booby-trap rows, schema 105 adds WSFL weapon-set rows, and schema 106
-//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows; schema 111 adds TMAI AI/team/order/path runtime rows; schema 112 adds OXFR object-module xfer rows.
+//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows; schema 111 adds TMAI AI/team/order/path runtime rows; schema 112 adds OXFR object-module xfer rows; schema 113 adds OXOB object residual xfer rows.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
@@ -59,6 +59,7 @@ use super::money_crate_persist::MoneyCrateRegistrySnapshot;
 use super::module_runtime_persist::ModuleRuntimeRecordSnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
 use super::object_module_xfer_persist::ObjectModuleXferRecordSnapshot;
+use super::object_xfer_persist::ObjectXferRecordSnapshot;
 use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
@@ -239,6 +240,8 @@ pub enum LifecycleRecordPayload {
     AiTeams(AiTeamRecordSnapshot),
     /// Schema-112 typed OXFR object-module xfer state; exact IEEE bits.
     ObjectModuleXfer(ObjectModuleXferRecordSnapshot),
+    /// Schema-113 typed OXOB object residual xfer state; exact IEEE bits.
+    ObjectXfer(ObjectXferRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -364,6 +367,13 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::ObjectModuleXfer(payload),
+        }
+    }
+
+    pub fn object_xfer(version: u32, payload: ObjectXferRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::ObjectXfer(payload),
         }
     }
 
@@ -701,6 +711,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ObjectModuleXfer(_)
+            | LifecycleRecordPayload::ObjectXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_) => None,
@@ -760,6 +771,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ObjectModuleXfer(_)
+            | LifecycleRecordPayload::ObjectXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_) => None,
@@ -1277,6 +1289,18 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::ObjectModuleXfer(record) => {
                 let payload = super::object_module_xfer_persist::encode_typed_payload(
+                    self.version, record,
+                )?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::ObjectXfer(record) => {
+                let payload = super::object_xfer_persist::encode_typed_payload(
                     self.version, record,
                 )?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
@@ -1972,6 +1996,14 @@ impl LifecycleRecordSnapshots {
                             record.payload(),
                         )?,
                     )
+                } else if **tag == *b"OXOB" {
+                    LifecycleRecordSnapshot::object_xfer(
+                        record.version(),
+                        super::object_xfer_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
                 } else if **tag == *b"MSRT" {
                     LifecycleRecordSnapshot::module_runtimes(
                         record.version(),
@@ -2333,6 +2365,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ObjectModuleXfer(_)
+            | LifecycleRecordPayload::ObjectXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_)
@@ -2446,6 +2479,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::object_module_xfer_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"OXOB" {
+        return validate_promoted(
+            tag,
+            record,
+            "object-xfer",
+            |payload| match payload {
+                LifecycleRecordPayload::ObjectXfer(record) => Some(record),
+                _ => None,
+            },
+            |row| super::object_xfer_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"MSRT" {
@@ -3043,6 +3088,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ObjectModuleXfer(_)
+            | LifecycleRecordPayload::ObjectXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_),

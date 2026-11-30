@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 112 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 113 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -107,7 +107,9 @@ Rules:
   object-module death/radar/upgrade/completion/Particle Cannon/off-map runtime
   rows as typed v4-v9/v13 shapes with exact finite IEEE bits, preserving the
   v9+ OXFE locator only in legacy compatibility bytes, instead of their opaque
-  byte vectors. SLSR/PTSC/SINI store their
+  byte vectors; and schema 113 stores OXOB object/weapon/contain/stealth/damage/
+  transport/AI-update residual rows as typed v27/v28 shapes with exact finite
+  IEEE bits, including exact selectability presence by version. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -226,14 +228,14 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break: `validate_direct_world_snapshot_version` accepts exactly world schema 112
-and rejects v99 and older with `VersionMismatch` before body decode. The archive
+break: `validate_direct_world_snapshot_version` accepts exactly world schema 113
+and rejects v112 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
 recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
 index once, strips each redundant length prefix while lifting records into
-schema-112 `lifecycle_records`, and drains exactly the parsed prefix,
+schema-113 `lifecycle_records`, and drains exactly the parsed prefix,
 preserving footer bytes. It also recognizes a legacy AIQF footer, validates
 its embedded AITQ length, strips the redundant AIQF/AITQ tags, lifts the
 frame version plus AITQ record body into `lifecycle_footers.ai_player_queue`,
@@ -252,7 +254,7 @@ Each migration rejects duplicate legacy plus typed state. These are migration
 aids, not dual wire compatibility: current writers never emit tagged prefix
 records or any lifecycle footer frame in `lifecycle_tail`.
 
-A schema-112 writer leaves `lifecycle_tail` empty. The historical positional
+A schema-113 writer leaves `lifecycle_tail` empty. The historical positional
 layout, retained only as a migration aid for detached/in-memory values, was:
 
 ```text
@@ -271,11 +273,10 @@ validation lifts each recognized frame exactly once into the corresponding
 `lifecycle_footers` field, validates the typed body, drains exactly that byte
 range, preserves the order of any remaining bytes, and rejects duplicate
 legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
-is not part of typed schema-112 state. Restore still prepares/applies module
+is not part of typed schema-113 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next
-deeper inventory is semantic decoding of the still-opaque OXOB
-record payload byte vector, footer capsule bodies other than BDRF,
+deeper inventory is semantic decoding of footer capsule bodies other than BDRF,
 opaque entity/module payload bytes, the direct-Xfer positional compatibility
 mirror, and legacy in-memory migration paths.
