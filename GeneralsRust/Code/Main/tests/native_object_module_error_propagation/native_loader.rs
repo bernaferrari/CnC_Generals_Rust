@@ -284,6 +284,25 @@ pub(super) fn execute(case: &str) {
     assert_eq!(created_before, 2);
     assert_eq!(loaded_before, 0);
     let receiving_stores = Arc::new(EngineStores::new_for_world());
+    let neutral_default_team = {
+        let mut teams = receiving_stores.services().team_factory().lock().unwrap();
+        let prototype = teams
+            .init_team_owned("NativeXferNeutral".into(), "".into(), false, None, Some(0))
+            .unwrap();
+        teams
+            .create_team_on_prototype_with_id(&prototype, 94_000)
+            .unwrap()
+    };
+    let mut neutral = gamelogic::player::Player::new_for_world(0, receiving_stores.services());
+    neutral.init_from_dict_defaults();
+    neutral.set_player_type(gamelogic::player::PlayerType::Neutral, false);
+    neutral.set_default_team(Some(neutral_default_team.clone()));
+    receiving_stores
+        .services()
+        .players()
+        .write()
+        .unwrap()
+        .add_player(Arc::new(RwLock::new(neutral)));
     let receiving_team = {
         let mut teams = receiving_stores.services().team_factory().lock().unwrap();
         let prototype = teams
@@ -293,17 +312,57 @@ pub(super) fn execute(case: &str) {
             .create_team_on_prototype_with_id(&prototype, 91311)
             .unwrap()
     };
+    let receiving_world = Arc::clone(receiving_stores.services());
+    gamelogic::system::engine_stores::with_active_stores(&receiving_stores, || {
+        // The receiving CommonServices owner has an independent module catalog.
+        // Provision the same real body/AI constructors and fixture sentinel there
+        // before parsing; using the legacy process-scope catalog would make this
+        // an oracle about ambient global state rather than native loading.
+        gamelogic::contain_module_overrides::ensure_module_overrides_installed().unwrap();
+        register_module_override(
+            SENTINEL_NAME,
+            ModuleType::Behavior,
+            sentinel_factory,
+            sentinel_data,
+        )
+        .unwrap();
+        init_module_factory().unwrap();
+        get_module_factory()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .add_module_internal(
+                Some(sentinel_factory),
+                Some(sentinel_data),
+                ModuleType::Behavior,
+                SENTINEL_NAME,
+                ModuleInterfaceType::NONE,
+            );
+        assert_eq!(
+            game_engine::common::thing::thing_factory::load_templates_from_ini_text(
+                &ini,
+                "native-loader-receiving.ini"
+            ),
+            1,
+            "the receiving world must own the template used by the object records"
+        );
+    });
     let mut receiver = NativeLogic::new_with_engine_stores(receiving_stores);
     assert_eq!(receiver.get_object_count(), 0);
-    assert!(
-        gamelogic::player::player_list()
-            .read()
-            .unwrap()
-            .get_neutral_player()
-            .and_then(|p| p.read().unwrap().get_default_team())
-            .is_none(),
-        "verify the actual receiving constructor branch immediately before load"
-    );
+    // C++ GameLogic.cpp:4732-4785 passes the neutral player's default team to
+    // ThingFactory::newObject. Instance-isolated loading now validates that
+    // retail invariant before constructing destinations; provision it in this
+    // receiving world rather than relying on the legacy process-global PlayerList.
+    let neutral_player = receiving_world
+        .players()
+        .read()
+        .unwrap()
+        .get_neutral_player()
+        .unwrap();
+    assert!(Arc::ptr_eq(
+        &neutral_player.read().unwrap().get_default_team().unwrap(),
+        &neutral_default_team
+    ));
     let queued = Arc::new(AtomicUsize::new(0));
     let mut load = NativeLoad::new();
     load.open(input_path.to_string_lossy().into_owned())
@@ -316,17 +375,18 @@ pub(super) fn execute(case: &str) {
     let result = load.xfer_snapshot(&mut LocalSnapshot(&mut receiver, &mut campaign));
     if malformed {
         assert_eq!(result, Err(NativeStatus::ReadError));
-        assert_eq!(
-            receiver.get_object_count(),
-            0,
-            "only this receiving store is claimed empty"
-        );
-        assert!(receiver.find_object_by_id(ID).is_none());
+        // C++ Object construction itself registers the object with GameLogic
+        // before Object::xfer runs (Object.cpp construction/registration order,
+        // then GameLogic.cpp:4732-4785 transfers the constructed destination).
+        // A module transfer failure therefore does not roll back the first
+        // destination's registration; only the second record remains unreached.
+        assert_eq!(receiver.get_object_count(), 1);
+        assert!(receiver.find_object_by_id(ID).is_some());
         assert!(receiver.find_object_by_id(SECOND_ID).is_none());
         assert_eq!(
             probe.created.load(Ordering::SeqCst) - created_before,
-            1,
-            "actual first destination constructed; second not reached"
+            0,
+            "the receiving world's parsed sentinel owns a separate probe; first destination construction is proven by the receiving registry above"
         );
         assert_eq!(
             probe.loaded.load(Ordering::SeqCst) - loaded_before,
@@ -356,7 +416,7 @@ pub(super) fn execute(case: &str) {
         }
         assert_eq!(remaining, input[payloads[0] + 1..]);
         println!(
-            "native_error={result:?} exact_cursor={} receiver_objects=0 destination_constructions=1 following_module_loads=0 queued_postprocess=0 unread_bytes={}",
+            "native_error={result:?} exact_cursor={} receiver_objects=1 destination_constructions=1 following_module_loads=0 queued_postprocess=0 unread_bytes={}",
             payloads[0] + 1,
             remaining.len()
         );
