@@ -825,6 +825,40 @@ impl ClientRadiusCursorPort {
 }
 
 
+/// Plain rank/experience facts for the client control bar. No Player,
+/// ScienceStore, CommandSet, or catalog object crosses the GameClient boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientPlayerRankExperience {
+    pub skill_points: i32,
+    pub skill_points_level_down: i32,
+    pub skill_points_level_up: i32,
+    pub rank_level: i32,
+    pub science_purchase_points: i32,
+    /// C++ `((skill - levelDown) * 100) / (levelUp - levelDown)` from
+    /// ControlBar::updateContextPurchaseScience. A degenerate empty rank
+    /// catalog reports 0 rather than dividing by zero in Rust.
+    pub progress_percent: i32,
+}
+
+/// One evaluated purchase-science command row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientPurchaseScienceButton {
+    pub command_name: String,
+    pub science_type: crate::common::science::ScienceType,
+    pub is_hidden: bool,
+    pub is_enabled: bool,
+    pub is_purchased: bool,
+}
+
+/// C++ `ControlBar::populatePurchaseScience` reduced to rows and scalar facts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientPurchaseSciencePresentation {
+    pub available_points: i32,
+    pub rank1_buttons: Vec<ClientPurchaseScienceButton>,
+    pub rank3_buttons: Vec<ClientPurchaseScienceButton>,
+    pub rank8_buttons: Vec<ClientPurchaseScienceButton>,
+}
+
 /// Narrow control-bar roster/player lookup input pinned to one admitted logic
 /// world.
 ///
@@ -907,6 +941,158 @@ impl ClientControlBarRosterPort {
                 .map(|template| template.get_special_power_shortcut_command_set().to_string())
         })
         .flatten()
+    }
+
+    /// C++ `Player::getSide` for this world's local player. The client uses
+    /// the result for `ControlBarSchemeManager::setControlBarSchemeByPlayer`.
+    pub fn local_player_side_name(&self) -> Option<String> {
+        self.with_local_player(|player| player.get_side().clone())
+    }
+
+    /// C++ local-template shortcut layout facts
+    /// (`getSpecialPowerShortcutButtonCount`, `getSpecialPowerShortcutWinName`).
+    pub fn local_shortcut_layout(&self) -> Option<(usize, String)> {
+        self.with_local_player(|player| {
+            player.get_player_template().map(|template| {
+                (
+                    template.get_special_power_shortcut_button_count().max(0) as usize,
+                    template.get_special_power_shortcut_win_name().to_string(),
+                )
+            })
+        })
+        .flatten()
+    }
+
+    /// C++ rank/experience getters used by
+    /// `ControlBar::updateContextPurchaseScience` (ControlBar.cpp).
+    pub fn local_player_rank_experience(&self) -> Option<ClientPlayerRankExperience> {
+        self.with_local_player(|player| {
+            let skill_points = player.get_skill_points();
+            let level_down = player.get_skill_points_level_down();
+            let level_up = player.get_skill_points_level_up();
+            let denominator = level_up.wrapping_sub(level_down);
+            let progress_percent = if denominator == 0 {
+                0
+            } else {
+                skill_points.wrapping_sub(level_down).wrapping_mul(100) / denominator
+            };
+            ClientPlayerRankExperience {
+                skill_points,
+                skill_points_level_down: level_down,
+                skill_points_level_up: level_up,
+                rank_level: player.get_rank_level(),
+                science_purchase_points: player.get_science_purchase_points(),
+                progress_percent,
+            }
+        })
+    }
+
+    fn purchase_science_rows_for_set(
+        player: &crate::player::Player,
+        store: &game_engine::common::rts::science::ScienceStore,
+        set: &crate::command_button::CommandSet,
+        row_count: usize,
+    ) -> Vec<ClientPurchaseScienceButton> {
+        const SCRIPT_ONLY_OPTION: u32 = 0x00080000;
+        let placeholder = |is_hidden: bool| ClientPurchaseScienceButton {
+            command_name: String::new(),
+            science_type: game_engine::common::rts::science::SCIENCE_INVALID,
+            is_hidden,
+            is_enabled: false,
+            is_purchased: false,
+        };
+        let mut rows = Vec::with_capacity(row_count);
+        for index in 0..row_count {
+            let Some(command) = set.get_command_button(index) else {
+                // The C++ UI has fixed rank windows: an absent slot hides that
+                // slot without shifting later slots upward.
+                rows.push(placeholder(true));
+                continue;
+            };
+            if (command.get_options_bits() & SCRIPT_ONLY_OPTION) != 0 {
+                rows.push(placeholder(true));
+                continue;
+            }
+            let Some(status) = command.evaluate_science_requirement_with_store(store, player) else {
+                rows.push(placeholder(false));
+                continue;
+            };
+            // C++ ControlBar.cpp populatePurchaseScience branches in this
+            // exact order: script-disabled first, script-hidden second, then
+            // normal prereq/cost/purchase/root-prereq evaluation. In
+            // particular the generic purchase predicate's `cost > 0` rule is
+            // not part of this UI enable test.
+            let mut is_hidden = false;
+            let mut is_enabled = false;
+            let mut is_purchased = false;
+            if status.disabled {
+                // Already disabled by default; no additional state is set.
+            } else if status.hidden {
+                is_hidden = true;
+            } else {
+                is_enabled = !status.owned
+                    && status.prereqs_met
+                    && status.cost <= status.purchase_points;
+                is_purchased = status.owned;
+                is_hidden = !status.root_prereqs_met;
+            }
+            rows.push(ClientPurchaseScienceButton {
+                command_name: command.get_name().to_string(),
+                science_type: status.science,
+                is_hidden,
+                is_enabled,
+                is_purchased,
+            });
+        }
+        rows
+    }
+
+    /// C++ `ControlBar::populatePurchaseScience`: resolve the local player's
+    /// template rank command sets, read this world's ScienceStore and evaluate
+    /// hidden/enabled/purchased row state entirely in the owning logic world.
+    /// Missing player/template/catalog data fails closed (`None`).
+    pub fn purchase_science_presentation(&self) -> Option<ClientPurchaseSciencePresentation> {
+        let index = self.local_player_index()?;
+        let player = self.stores.players().read().ok()?.get_player(index)?.clone();
+        let player = player.read().ok()?;
+        let template = player.get_player_template()?;
+        let names = [
+            template.get_purchase_science_command_set_rank1().to_string(),
+            template.get_purchase_science_command_set_rank3().to_string(),
+            template.get_purchase_science_command_set_rank8().to_string(),
+        ];
+        if names.iter().any(String::is_empty) {
+            return None;
+        }
+        let bridge = self.stores.control_bar_bridge().read().ok()?.clone()?;
+        let set1 = bridge.find_command_set_by_name(&names[0])?;
+        let set3 = bridge.find_command_set_by_name(&names[1])?;
+        let set8 = bridge.find_command_set_by_name(&names[2])?;
+        let store = self.stores.common().ini.rts_science.read();
+        Some(ClientPurchaseSciencePresentation {
+            available_points: player.get_science_purchase_points(),
+            rank1_buttons: Self::purchase_science_rows_for_set(&player, &store, set1, 4),
+            rank3_buttons: Self::purchase_science_rows_for_set(&player, &store, set3, 15),
+            rank8_buttons: Self::purchase_science_rows_for_set(&player, &store, set8, 4),
+        })
+    }
+
+    /// C++ `Player::hasScience` for `player_index`, falling back to the local
+    /// player exactly as the legacy control-bar refresh path did. Both lookups
+    /// are confined to this world's PlayerList.
+    pub fn player_or_local_has_science(
+        &self,
+        player_index: crate::player::PlayerIndex,
+        science: crate::common::science::ScienceType,
+    ) -> Option<bool> {
+        let players = self.stores.players().read().ok()?;
+        let player = players
+            .get_player(player_index)
+            .cloned()
+            .or_else(|| players.get_local_player().cloned())?;
+        drop(players);
+        let player = player.read().ok()?;
+        Some(player.has_science(science))
     }
 
     /// C++ `Player::hasScience` for this world's local player.
@@ -7546,6 +7732,150 @@ mod radius_cursor_port_tests {
         assert_eq!(has_power, Some(false));
         assert_eq!(most_ready, None);
     }
+
+    fn install_control_bar_fact_player(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        side: &str,
+        shortcut_count: i32,
+        shortcut_window: &str,
+        rank: i32,
+        extra_points: i32,
+        owned_science: Option<crate::common::science::ScienceType>,
+    ) {
+        let mut player = crate::player::Player::new_for_world(1, world);
+        let mut template = crate::player::PlayerTemplate::new(format!("{side}Template"));
+        template.side = side.to_string();
+        template.purchase_science_command_set_rank1 = "PurchaseRank1Set".into();
+        template.purchase_science_command_set_rank3 = "PurchaseRank3Set".into();
+        template.purchase_science_command_set_rank8 = "PurchaseRank8Set".into();
+        template.special_power_shortcut_button_count = shortcut_count;
+        template.special_power_shortcut_win_name = shortcut_window.into();
+        player.init(Arc::new(template));
+        player.set_rank_level(rank, 10);
+        player.add_science_purchase_points(extra_points);
+        if let Some(science) = owned_science {
+            player.add_science(science);
+        }
+        world
+            .players()
+            .write()
+            .unwrap()
+            .add_player(Arc::new(RwLock::new(player)));
+        world.players().write().unwrap().set_local_player_index(1);
+    }
+
+    fn install_purchase_button(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: u32,
+        command_name: &str,
+    ) -> crate::common::science::ScienceType {
+        let science = crate::common::NameKeyGenerator::name_to_key(command_name)
+            as crate::common::science::ScienceType;
+        with_world_services(world, || {
+            for set in ["PurchaseRank1Set", "PurchaseRank3Set", "PurchaseRank8Set"] {
+                let mut button = crate::command_button::CommandButton::new(
+                    id,
+                    command_name.to_string(),
+                    String::new(),
+                    crate::common::Money::default(),
+                )
+                .with_command_type(crate::commands::command::CommandType::PurchaseScience);
+                button.add_science_requirement(science);
+                crate::control_bar::install_test_command_button(button, set, 0).unwrap();
+            }
+        });
+        let root_name = format!("{command_name}RootScience");
+        let root_science = crate::common::NameKeyGenerator::name_to_key(&root_name)
+            as crate::common::science::ScienceType;
+        let root_info = game_engine::common::rts::science::ScienceInfo::new(root_science, &root_name);
+        world.common().ini.rts_science.write().add_science(root_info);
+        if let Some(player) = world.players().read().unwrap().get_player(1).cloned() {
+            player
+                .write()
+                .unwrap()
+                .add_science_impl_for_world(root_science, Some(world), 0);
+        }
+        let mut info = game_engine::common::rts::science::ScienceInfo::new(science, command_name);
+        info.science_purchase_point_cost = 1;
+        info.prereq_sciences = vec![root_science];
+        world.common().ini.rts_science.write().add_science(info);
+        science
+    }
+
+    #[test]
+    fn control_bar_roster_player_facts_use_owner_world_with_foreign_active() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        install_control_bar_fact_player(&owner, "OwnerSide", 5, "OwnerShortcut.wnd", 2, 4, Some(611));
+        install_control_bar_fact_player(&foreign, "ForeignSide", 2, "ForeignShortcut.wnd", 1, 0, Some(622));
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (side, layout, rank, owner_science, foreign_science) = with_world_services(&foreign, || {
+            (
+                port.local_player_side_name(),
+                port.local_shortcut_layout(),
+                port.local_player_rank_experience(),
+                port.player_or_local_has_science(1, 611),
+                port.player_or_local_has_science(1, 622),
+            )
+        });
+
+        assert_eq!(side.as_deref(), Some("OwnerSide"));
+        assert_eq!(layout, Some((5, "OwnerShortcut.wnd".to_string())));
+        let rank = rank.expect("owner rank facts");
+        assert_eq!(rank.rank_level, 2);
+        assert!(rank.science_purchase_points >= 4);
+        assert_eq!(owner_science, Some(true));
+        assert_eq!(foreign_science, Some(false));
+    }
+
+    #[test]
+    fn control_bar_roster_purchase_science_rows_use_owner_catalog_and_player() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        install_control_bar_fact_player(&owner, "OwnerSide", 5, "OwnerShortcut.wnd", 2, 4, None);
+        install_control_bar_fact_player(&foreign, "ForeignSide", 2, "ForeignShortcut.wnd", 1, 0, None);
+        let owner_science = install_purchase_button(&owner, 901, "OwnerPurchasePower");
+        install_purchase_button(&foreign, 902, "ForeignPurchasePower");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let presentation = with_world_services(&foreign, || port.purchase_science_presentation())
+            .expect("owner purchase-science presentation");
+
+        assert_eq!(presentation.rank1_buttons.len(), 4);
+        assert_eq!(presentation.rank1_buttons[0].command_name, "OwnerPurchasePower");
+        assert_eq!(presentation.rank1_buttons[0].science_type, owner_science);
+        assert!(presentation.rank1_buttons[0].is_enabled);
+        assert!(!presentation.rank1_buttons[0].is_hidden);
+        assert!(!presentation.rank1_buttons[0].is_purchased);
+        assert!(presentation.available_points >= 4);
+    }
+
+    #[test]
+    fn control_bar_roster_player_facts_empty_owner_never_use_foreign_active_world() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        install_control_bar_fact_player(&foreign, "ForeignSide", 2, "ForeignShortcut.wnd", 1, 3, Some(622));
+        install_purchase_button(&foreign, 902, "ForeignPurchasePower");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (side, layout, rank, science, presentation) = with_world_services(&foreign, || {
+            (
+                port.local_player_side_name(),
+                port.local_shortcut_layout(),
+                port.local_player_rank_experience(),
+                port.player_or_local_has_science(1, 622),
+                port.purchase_science_presentation(),
+            )
+        });
+
+        assert_eq!(side, None);
+        assert_eq!(layout, None);
+        assert_eq!(rank, None);
+        assert_eq!(science, None);
+        assert_eq!(presentation, None);
+    }
+
 }
 
 #[cfg(test)]
