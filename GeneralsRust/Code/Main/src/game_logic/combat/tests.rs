@@ -3402,6 +3402,14 @@ pub(in crate::game_logic) mod tests {
                 detonate_on_no_fuel: false, kill_self_delay_frames: 3,
             }));
             missile.bind_authored_flight(missile.position, missile.target_position, 30.0, |_, _| None);
+            // Production reporting now happens synchronously when the projectile
+            // materializes. This update-only fixture models the already-launched
+            // missile state that follows an admitted report.
+            assert!(report_missile_for_countermeasures(
+                &mut registry, aircraft, shot_id, report_frame, true,
+            ));
+            missile.frames_till_decoyed = report_frame + MISSILE_DECOY_DELAY_FRAMES;
+            missile.cm_reported = true;
             let mut health = crate::game_logic::HostHealthEvents::default();
             let mut ownership = crate::game_logic::host_owner_log::OwnershipEvents::default();
             combat.update_projectiles_with_countermeasures(1.0 / 30.0, &mut objects,

@@ -1810,41 +1810,54 @@ impl Weapon {
     }
 }
 
-/// C++ Weapon.cpp:1144-1155 — SMALL_MISSILE vs non-supersonic countermeasure jets.
+/// C++ Weapon.cpp:1144-1155 — SMALL_MISSILE vs non-supersonic countermeasure victims.
+/// generals-sim owns admission; this host only reads object facts and executes
+/// the admitted report effect at the same synchronous launch point.
 fn report_missile_for_countermeasures(projectile_id: ObjectId, victim_id: Option<ObjectId>) {
-    let Some(victim_id) = victim_id else {
-        return;
-    };
-    let Some(proj_arc) = TheGameLogic::find_object_by_id(projectile_id) else {
-        return;
-    };
-    let Ok(proj_guard) = proj_arc.read() else {
-        return;
-    };
-    if !proj_guard.is_kind_of(KindOf::SmallMissile) {
-        return;
-    }
-    drop(proj_guard);
-
-    let Some(victim_arc) = TheGameLogic::find_object_by_id(victim_id) else {
-        return;
-    };
-    let Ok(victim_guard) = victim_arc.read() else {
-        return;
-    };
-    if !victim_guard.has_countermeasures() {
-        return;
-    }
-    let supersonic = victim_guard
-        .get_ai()
-        .and_then(|ai| {
-            ai.lock().ok().map(|ai_guard| {
-                ai_guard.get_cur_locomotor_set_type() == LocomotorSetType::Supersonic
-            })
+    let projectile_is_small_missile = TheGameLogic::find_object_by_id(projectile_id)
+        .and_then(|proj_arc| {
+            proj_arc
+                .read()
+                .ok()
+                .map(|proj_guard| proj_guard.is_kind_of(KindOf::SmallMissile))
         })
         .unwrap_or(false);
-    if supersonic {
+
+    let victim_facts = victim_id.and_then(|victim_id| {
+        let victim_arc = TheGameLogic::find_object_by_id(victim_id)?;
+        let victim_guard = victim_arc.read().ok()?;
+        let (has_ai, locomotor_is_supersonic) = match victim_guard.get_ai() {
+            Some(ai) => (
+                true,
+                ai.lock()
+                    .ok()
+                    .map(|ai_guard| {
+                        ai_guard.get_cur_locomotor_set_type() == LocomotorSetType::Supersonic
+                    })
+                    .unwrap_or(false),
+            ),
+            None => (false, false),
+        };
+        let facts = generals_sim::weapon::CountermeasureVictimReportFacts {
+            has_active_countermeasures: victim_guard.has_countermeasures(),
+            has_ai,
+            locomotor_is_supersonic,
+        };
+        drop(victim_guard);
+        Some((victim_arc, facts))
+    });
+
+    let decision = generals_sim::weapon::evaluate_countermeasure_report_at_launch(
+        projectile_is_small_missile,
+        victim_facts.as_ref().map(|(_, facts)| *facts),
+    );
+    if decision != generals_sim::weapon::CountermeasureReportDecision::ReportAtLaunch {
         return;
     }
-    victim_guard.report_missile_for_countermeasures(projectile_id);
+    let Some((victim_arc, _)) = victim_facts else {
+        return;
+    };
+    if let Ok(victim_guard) = victim_arc.read() {
+        victim_guard.report_missile_for_countermeasures(projectile_id);
+    }
 }

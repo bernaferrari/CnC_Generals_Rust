@@ -1972,6 +1972,7 @@ impl GameLogic {
         let accepted = crate::game_logic::combat::materialize_accepted_projectile(
             &mut self.combat_system,
             self.objects.read(),
+            Some(&mut self.countermeasures),
             self.frame,
             pending,
             stream_binding,

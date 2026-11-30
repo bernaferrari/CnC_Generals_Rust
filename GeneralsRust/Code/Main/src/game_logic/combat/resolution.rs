@@ -1000,48 +1000,16 @@ impl CombatSystem {
     }
 }
 
-/// C++ Weapon.cpp:1144-1155 report at launch; MissileAIUpdate decoy when the timer expires.
+/// Weapon.cpp:1144-1155 reporting is complete at launch. This update half is
+/// only MissileAIUpdate.cpp:638-660: when the decoy timer expires, choose a flare.
 fn apply_countermeasure_report_and_decoy(
     projectile: &mut Projectile,
-    proj_id: ObjectId,
+    _proj_id: ObjectId,
     objects: HostObjectRead<'_>,
-    reg: &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+    _reg: &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
     frame: u32,
 ) {
-    use crate::game_logic::host_countermeasures::{
-        MISSILE_DECOY_DELAY_FRAMES, aircraft_has_countermeasures_upgrade,
-        calculate_countermeasure_to_divert_to, report_missile_for_countermeasures_named,
-        victim_locomotor_is_supersonic,
-    };
-
-    if !projectile.cm_reported {
-        projectile.cm_reported = true;
-        if projectile.is_small_missile {
-            if let Some(tid) = projectile.target_id {
-                if let Some(target) = objects.lookup(&tid) {
-                    let has_cm = aircraft_has_countermeasures_upgrade(&target.applied_upgrades);
-                    let airborne =
-                        target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target;
-                    let supersonic =
-                        victim_locomotor_is_supersonic(target.get_cur_locomotor_set_token());
-                    if has_cm && airborne && !supersonic {
-                        let tmpl = target.template_name.clone();
-                        if report_missile_for_countermeasures_named(
-                            reg,
-                            tid,
-                            proj_id,
-                            frame,
-                            true,
-                            Some(tmpl.as_str()),
-                        ) {
-                            projectile.frames_till_decoyed =
-                                frame.saturating_add(MISSILE_DECOY_DELAY_FRAMES);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    use crate::game_logic::host_countermeasures::calculate_countermeasure_to_divert_to;
 
     if projectile.frames_till_decoyed > 0 && projectile.frames_till_decoyed <= frame {
         projectile.frames_till_decoyed = 0;
@@ -1065,7 +1033,7 @@ fn apply_countermeasure_report_and_decoy(
                     })
                     .collect();
                 if let Some(fid) =
-                    calculate_countermeasure_to_divert_to(reg, victim_id, axz, &flare_xz)
+                    calculate_countermeasure_to_divert_to(_reg, victim_id, axz, &flare_xz)
                 {
                     projectile.target_id = Some(fid);
                     projectile.is_homing = true;
