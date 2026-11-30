@@ -495,7 +495,17 @@ pub fn control_bar_observer_system(
                     false,
                     receiving_manager,
                 );
-                populate_observer_list(receiving_manager);
+                let (exact_bound, exact_roster) =
+                    exact_observer_roster_for_ui(effects.ui.as_deref());
+                if exact_bound {
+                    if let Some(roster) = exact_roster.as_ref() {
+                        refresh_observer_windows_in_manager(receiving_manager, roster, None);
+                    } else {
+                        refresh_observer_windows_empty(receiving_manager);
+                    }
+                } else {
+                    populate_observer_list(receiving_manager);
+                }
                 return WindowMsgHandled::Handled;
             }
             for i in 0..MAX_OBSERVER_BUTTONS {
@@ -522,7 +532,22 @@ pub fn control_bar_observer_system(
                         true,
                         receiving_manager,
                     );
-                    populate_observer_info_window(receiving_manager);
+                    let (exact_bound, exact_roster) =
+                        exact_observer_roster_for_ui(effects.ui.as_deref());
+                    if exact_bound {
+                        if let Some(roster) = exact_roster.as_ref() {
+                            refresh_observer_windows_in_manager(
+                                receiving_manager,
+                                roster,
+                                Some(index),
+                            );
+                            populate_observer_info_from_roster(roster, index, receiving_manager);
+                        } else {
+                            refresh_observer_windows_empty(receiving_manager);
+                        }
+                    } else {
+                        populate_observer_info_window(receiving_manager);
+                    }
                 }
                 return WindowMsgHandled::Handled;
             }
@@ -614,6 +639,93 @@ impl NativeObserverRoster {
     }
     pub fn contains_target(&self, index: i32) -> bool {
         self.players.iter().any(|p| p.index == index && !p.observer)
+    }
+}
+
+/// Convert the exact logic-world observer scan into the same immutable
+/// presentation roster used by native Main admission. No Player, Object,
+/// roster, or world handle crosses into GameClient.
+pub(crate) fn native_roster_from_exact_scan(
+    scan: &gamelogic::helpers::ClientControlBarObserverRosterScan,
+) -> NativeObserverRoster {
+    NativeObserverRoster {
+        players: scan
+            .players
+            .iter()
+            .map(|player| NativeObserverPlayer {
+                index: player.index,
+                slot_index: player.index,
+                team_key: None,
+                observer: player.observer,
+                human: player.human,
+                display_name: player.display_name.clone(),
+                color_rgba: pack_rgba(
+                    player.color.r,
+                    player.color.g,
+                    player.color.b,
+                    player.color.a,
+                ),
+                enabled_image: player.enabled_image.clone(),
+                flag_water_mark: player.flag_water_mark.clone(),
+                money: player.money,
+                power_produced: player.power_produced,
+                power_consumed: player.power_consumed,
+                num_units: player.num_units,
+                num_buildings: player.num_buildings,
+                units_killed: player.units_killed,
+                units_lost: player.units_lost,
+            })
+            .collect(),
+        multiplayer: scan.multiplayer,
+        frame: scan.frame,
+    }
+}
+
+/// Exact observer roster for a receiving UI's bound world. The boolean is
+/// true whenever a world is bound, including when its scan fails closed;
+/// ownerless callers use the documented legacy process-active fallback.
+pub(crate) fn exact_observer_roster_for_ui(
+    ui: Option<&crate::core::subsystems::InGameUISubsystem>,
+) -> (bool, Option<NativeObserverRoster>) {
+    let Some(world) = ui.and_then(|ui| ui.logic_world()) else {
+        return (false, None);
+    };
+    let scan = gamelogic::helpers::ClientVisualHandle::new(world)
+        .control_bar_roster_port()
+        .control_bar_observer_roster_scan();
+    (true, scan.as_ref().map(native_roster_from_exact_scan))
+}
+
+pub(crate) fn refresh_observer_windows_empty(
+    receiving_manager: &mut crate::gui::window_manager::WindowManager,
+) {
+    let empty = NativeObserverRoster {
+        players: Vec::new(),
+        multiplayer: false,
+        frame: 0,
+    };
+    refresh_observer_windows_in_manager(receiving_manager, &empty, None);
+}
+
+/// Show the observer list using an exact/native roster rather than enumerating
+/// the process-active legacy player list.
+pub(crate) fn reveal_observer_list_window_from_roster(
+    receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    roster: Option<&NativeObserverRoster>,
+) {
+    hide_named("ControlBar.wnd:ControlBarParent", false, receiving_manager);
+    hide_named("ControlBar.wnd:CommandWindow", true, receiving_manager);
+    hide_named(
+        "ControlBar.wnd:UnderConstructionWindow",
+        true,
+        receiving_manager,
+    );
+    hide_named("ControlBar.wnd:OCLTimerWindow", true, receiving_manager);
+    hide_named("ControlBar.wnd:BeaconWindow", true, receiving_manager);
+    if let Some(roster) = roster {
+        refresh_observer_windows_in_manager(receiving_manager, roster, None);
+    } else {
+        refresh_observer_windows_empty(receiving_manager);
     }
 }
 pub(crate) fn refresh_observer_windows_in_manager(

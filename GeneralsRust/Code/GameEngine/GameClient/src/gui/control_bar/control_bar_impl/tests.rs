@@ -1413,4 +1413,95 @@ if let Ok(mut list) = __arc_bind.write() {
         );
     }
 
+    fn observer_test_player(
+        world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+        name: &str,
+    ) {
+        let mut player = gamelogic::player::Player::new_for_world(1, world);
+        player.set_display_name(name);
+        player.set_player_type(gamelogic::player::PlayerType::Human, false);
+        world
+            .players()
+            .write()
+            .unwrap()
+            .add_player(std::sync::Arc::new(std::sync::RwLock::new(player)));
+    }
+
+    fn observer_test_windows() -> crate::gui::window_manager::WindowManager {
+        let mut wm = crate::gui::window_manager::WindowManager::new();
+        for name in [
+            "ControlBar.wnd:ObserverPlayerInfoWindow",
+            "ControlBar.wnd:ObserverPlayerListWindow",
+            "ControlBar.wnd:ButtonPlayer0",
+            "ControlBar.wnd:StaticTextPlayer0",
+        ] {
+            let win = wm.test_create_window(None, 0, 0, 32, 16).expect("observer test window");
+            win.borrow_mut().set_name(name);
+            let _ = win.borrow_mut().hide(false, &mut wm);
+        }
+        wm
+    }
+
+    /// Two-world observer wiring: owner-bound control-bar observer refresh uses
+    /// the owner roster even when a foreign world is process-active.
+    #[test]
+    fn control_bar_observer_roster_reads_the_bound_world_players() {
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        observer_test_player(&owner, "OwnerObserver");
+        observer_test_player(&foreign, "ForeignObserver");
+        owner
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(31, std::sync::atomic::Ordering::Relaxed);
+
+        let mut bar = ControlBar::new();
+        bar.bind_logic_world(Some(&owner));
+        let mut wm = observer_test_windows();
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            bar.update_context_observer_preserving_target(None, &mut wm).unwrap();
+        });
+        let text = wm
+            .find_window_by_name("ControlBar.wnd:StaticTextPlayer0")
+            .unwrap()
+            .borrow()
+            .get_text()
+            .to_string();
+        assert_eq!(text, "OwnerObserver");
+    }
+
+    /// Empty-owner observer fail-closed wiring: foreign players never populate
+    /// a bar bound to an owner world with no roster rows.
+    #[test]
+    fn control_bar_observer_roster_empty_owner_never_uses_foreign_players() {
+        crate::test_support::ensure_ambient_host();
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        observer_test_player(&foreign, "ForeignObserver");
+        owner
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(31, std::sync::atomic::Ordering::Relaxed);
+
+        let mut bar = ControlBar::new();
+        bar.bind_logic_world(Some(&owner));
+        let mut wm = observer_test_windows();
+        {
+            let text = wm
+                .find_window_by_name("ControlBar.wnd:StaticTextPlayer0")
+                .unwrap();
+            text.borrow_mut().set_text("STALE").unwrap();
+        }
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            bar.update_context_observer_preserving_target(None, &mut wm).unwrap();
+        });
+        let text = wm
+            .find_window_by_name("ControlBar.wnd:StaticTextPlayer0")
+            .unwrap();
+        assert!(text.borrow().is_hidden());
+        assert_ne!(text.borrow().get_text(), "ForeignObserver");
+    }
+
+
 }

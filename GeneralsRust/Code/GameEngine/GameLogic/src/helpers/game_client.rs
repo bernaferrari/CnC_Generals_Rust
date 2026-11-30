@@ -1006,6 +1006,45 @@ pub struct ClientPurchaseSciencePresentation {
     pub rank8_buttons: Vec<ClientPurchaseScienceButton>,
 }
 
+/// One observer-roster player scanned inside one admitted logic world.
+///
+/// C++ `ControlBar::populateObserverList` and
+/// `ControlBar::populateObserverInfoWindow` read Player display/template,
+/// money/energy, ScoreKeeper, and `Player::countObjects` values directly
+/// (`ControlBarObserver.cpp:186-319`). This scan keeps Player and Object
+/// access inside the owning world; only plain presentation values cross into
+/// GameClient.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientControlBarObserverPlayerScan {
+    pub index: crate::player::PlayerIndex,
+    pub observer: bool,
+    pub human: bool,
+    pub display_name: String,
+    pub color: Color,
+    pub enabled_image: String,
+    pub flag_water_mark: String,
+    pub money: Int,
+    pub power_produced: Int,
+    pub power_consumed: Int,
+    pub num_units: Int,
+    pub num_buildings: Int,
+    pub units_killed: Int,
+    pub units_lost: Int,
+}
+
+/// Observer roster/plain scalar input scanned from one admitted logic world.
+///
+/// `multiplayer` preserves the legacy Rust fallback's `GameLogic` game-mode
+/// input for ownerless/headless clients. The fully admitted native Main path
+/// separately supplies Recorder/GameInfo metadata through its receiving
+/// roster; no such metadata is invented here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientControlBarObserverRosterScan {
+    pub players: Vec<ClientControlBarObserverPlayerScan>,
+    pub multiplayer: bool,
+    pub frame: UnsignedInt,
+}
+
 /// Narrow control-bar roster/player lookup input pinned to one admitted logic
 /// world.
 ///
@@ -2524,6 +2563,96 @@ impl ClientControlBarRosterPort {
             _ => ClientControlBarCommandAvailability::Available,
         };
         Some(plain(result))
+    }
+
+    fn control_bar_observer_object_counts(
+        &self,
+        player_index: crate::player::PlayerIndex,
+    ) -> Option<(Int, Int)> {
+        const KINDOF_SCORE: u128 = 1u128 << 35;
+        const KINDOF_STRUCTURE: u128 = 1u128 << 7;
+        const KINDOF_SCORE_CREATE: u128 = 1u128 << 36;
+        const KINDOF_SCORE_DESTROY: u128 = 1u128 << 37;
+        let roster = self.stores.player_roster();
+        let mut units = 0;
+        let mut buildings = 0;
+        roster.iterate_player_objects_in_cpp_order(player_index, |_id, object| {
+            if object.is_kind_of_multi(KINDOF_SCORE, KINDOF_STRUCTURE) {
+                units += 1;
+            }
+            for required in [
+                KINDOF_SCORE | KINDOF_STRUCTURE,
+                KINDOF_SCORE_CREATE | KINDOF_STRUCTURE,
+                KINDOF_SCORE_DESTROY | KINDOF_STRUCTURE,
+            ] {
+                if object.is_kind_of_multi(required, 0) {
+                    buildings += 1;
+                }
+            }
+        })?;
+        Some((units, buildings))
+    }
+
+    /// C++ `ControlBar::populateObserverList` /
+    /// `ControlBar::populateObserverInfoWindow` roster input, evaluated wholly
+    /// in this owning world (`ControlBarObserver.cpp:186-319`). Player object
+    /// counts follow C++ `Player::countObjects` through the same
+    /// team-prototype/team/member roster traversal used by
+    /// `Player::iterateObjects` (`Player.cpp:1766-1817`), never the
+    /// process-active object registry. Missing players/locks fail closed as
+    /// `None`; an empty owner is an authoritative empty roster.
+    pub fn control_bar_observer_roster_scan(
+        &self,
+    ) -> Option<ClientControlBarObserverRosterScan> {
+        let player_handles = self
+            .stores
+            .players()
+            .read()
+            .ok()?
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>();
+        let multiplayer = self.is_multiplayer_game().unwrap_or(false);
+        let frame = self.logic_frame();
+        let mut players = Vec::with_capacity(player_handles.len());
+        for handle in player_handles {
+            let mut scan = {
+                let player = handle.read().ok()?;
+                let energy = player.get_energy();
+                let score_keeper = player.get_score_keeper();
+                ClientControlBarObserverPlayerScan {
+                    index: player.get_player_index(),
+                    observer: player.is_player_observer(),
+                    human: player.get_player_type() == crate::player::PlayerType::Human,
+                    display_name: player.get_player_display_name().clone(),
+                    color: player.get_player_color(),
+                    enabled_image: player
+                        .get_player_template()
+                        .map(|template| template.get_enabled_image().to_string())
+                        .unwrap_or_default(),
+                    flag_water_mark: player
+                        .get_player_template()
+                        .map(|template| template.get_flag_water_mark().to_string())
+                        .unwrap_or_default(),
+                    money: player.get_money().count_money() as Int,
+                    power_produced: energy.production(),
+                    power_consumed: energy.consumption(),
+                    num_units: 0,
+                    num_buildings: 0,
+                    units_killed: score_keeper.get_total_units_destroyed(),
+                    units_lost: score_keeper.get_total_units_lost(),
+                }
+            };
+            let (units, buildings) = self.control_bar_observer_object_counts(scan.index)?;
+            scan.num_units = units;
+            scan.num_buildings = buildings;
+            players.push(scan);
+        }
+        Some(ClientControlBarObserverRosterScan {
+            players,
+            multiplayer,
+            frame,
+        })
     }
 
     /// Evaluate C++ `ControlBar::getCommandAvailability` wholly inside this
@@ -10206,4 +10335,136 @@ mod script_action_port_tests {
         }));
         assert!(foreign_fx.positions.lock().unwrap().is_empty());
     }
+
+    fn admit_observer_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        object: &Arc<RwLock<crate::object::Object>>,
+    ) {
+        with_world_services(world, || {
+            crate::helpers::TheGameLogic::register_object(Arc::clone(object)).unwrap();
+        });
+    }
+
+    fn prepare_observer_roster(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        members: &[ObjectID],
+    ) {
+        let player = crate::player::Player::new_for_world(1, world);
+        world
+            .players()
+            .write()
+            .unwrap()
+            .add_player(Arc::new(RwLock::new(player)));
+        world.players().write().unwrap().set_local_player_index(1);
+        let prototype = world
+            .team_factory()
+            .lock()
+            .unwrap()
+            .init_team_owned("ObserverRoster".into(), "Owner".into(), false, None, Some(1))
+            .unwrap();
+        {
+            let players = world.players().read().unwrap();
+            let player = players.get_player(1).unwrap();
+            player.write().unwrap().add_team_to_list(prototype);
+        }
+        let team = world
+            .team_factory()
+            .lock()
+            .unwrap()
+            .restore_owned_team_instance("ObserverRoster", 77, Some(1))
+            .unwrap();
+        team.write().unwrap().restore_owned_members(members);
+    }
+
+    fn observer_kind_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+        kinds: &[KindOf],
+    ) {
+        let mut template = DefaultThingTemplate::new(format!("ObserverKindObject{id}").into());
+        for kind in kinds {
+            template.add_kind_of(*kind);
+        }
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(template),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        admit_observer_object(world, &object);
+    }
+
+    fn prepare_observer_scan_world(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        display_name: &str,
+        foreign_shape: bool,
+    ) {
+        const FIRST: ObjectID = 0x00B5_0001;
+        const SECOND: ObjectID = 0x00B5_0002;
+        prepare_observer_roster(world, &[FIRST, SECOND]);
+        if let Some(player) = world.players().read().unwrap().get_player(1).cloned() {
+            let mut player = player.write().unwrap();
+            player.set_display_name(display_name);
+            player.set_player_type(crate::player::PlayerType::Human, false);
+        }
+        if foreign_shape {
+            observer_kind_object(world, FIRST, &[KindOf::Score, KindOf::Structure]);
+            observer_kind_object(world, SECOND, &[KindOf::Score, KindOf::Structure]);
+        } else {
+            observer_kind_object(world, FIRST, &[KindOf::Score]);
+            observer_kind_object(world, SECOND, &[KindOf::Score, KindOf::Structure]);
+        }
+    }
+
+    #[test]
+    fn control_bar_observer_roster_uses_owner_world_with_same_id_foreign_active() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        prepare_observer_scan_world(&owner, "OwnerObserverPlayer", false);
+        prepare_observer_scan_world(&foreign, "ForeignObserverPlayer", true);
+        owner
+            .game_logic_mutex()
+            .lock()
+            .unwrap()
+            .set_game_mode(crate::system::game_logic::GAME_LAN);
+        foreign
+            .game_logic_mutex()
+            .lock()
+            .unwrap()
+            .set_game_mode(crate::system::game_logic::GAME_SINGLE_PLAYER);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let scan = with_world_services(&foreign, || port.control_bar_observer_roster_scan())
+            .expect("owner observer scan");
+        let player = scan
+            .players
+            .iter()
+            .find(|player| player.index == 1)
+            .expect("owner player");
+
+        assert!(scan.multiplayer);
+        assert_eq!(player.display_name, "OwnerObserverPlayer");
+        assert_eq!(player.num_units, 1);
+        assert_eq!(player.num_buildings, 1);
+    }
+
+    #[test]
+    fn control_bar_observer_roster_empty_owner_never_uses_foreign_active_world() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        prepare_observer_scan_world(&foreign, "ForeignObserverPlayer", true);
+        foreign
+            .game_logic_mutex()
+            .lock()
+            .unwrap()
+            .set_game_mode(crate::system::game_logic::GAME_LAN);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let scan = with_world_services(&foreign, || port.control_bar_observer_roster_scan())
+            .expect("empty owner scan is authoritative");
+
+        assert!(scan.players.is_empty());
+        assert!(!scan.multiplayer);
+    }
+
 }

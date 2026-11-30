@@ -53,7 +53,15 @@ impl ControlBar {
         }
         if new_state == ControlBarState::Observer {
             super::control_bar_observer::init_observer_controls(receiving_manager);
-            super::control_bar_observer::reveal_observer_list_window(receiving_manager);
+            let (exact_bound, exact_roster) = self.exact_control_bar_observer_roster();
+            if exact_bound {
+                super::control_bar_observer::reveal_observer_list_window_from_roster(
+                    receiving_manager,
+                    exact_roster.as_ref(),
+                );
+            } else {
+                super::control_bar_observer::reveal_observer_list_window(receiving_manager);
+            }
         } else if new_state == ControlBarState::OclTimer {
             // C++ ControlBar.cpp:2293-2295 CB_CONTEXT_OCL_TIMER hides both
             // observer parents and lets the OCL lane own CP_OCL_TIMER.
