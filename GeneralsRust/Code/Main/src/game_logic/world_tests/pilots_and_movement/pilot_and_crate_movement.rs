@@ -3517,10 +3517,20 @@ fn authored_charge_replaces_previous_when_not_persistent() {
         )
         .expect("non-persistent cap replaces, it does not fail");
     assert_ne!(first, second);
+    let replaced = world
+        .host_object(first)
+        .expect("C++ destroyObject queues physical removal for end-of-frame processing");
     assert!(
-        world.host_object(first).is_none(),
-        "the previous charge is destroyed outright, not left dead or ticking",
+        replaced.status.destroyed,
+        "the previous charge is destroy-latched outright, not left dead or ticking",
     );
+    assert_eq!(
+        modded_charges(&world).len(),
+        2,
+        "C++ keeps the object list stable until processDestroyList",
+    );
+    world.process_destroy_list();
+    assert!(world.host_object(first).is_none());
     assert_eq!(modded_charges(&world), vec![(second, "ModdedCharge".to_string())]);
 }
 
