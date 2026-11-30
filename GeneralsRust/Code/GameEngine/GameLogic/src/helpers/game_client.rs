@@ -824,6 +824,249 @@ impl ClientRadiusCursorPort {
     }
 }
 
+
+/// Narrow control-bar roster/player lookup input pinned to one admitted logic
+/// world.
+///
+/// C++ ControlBar shortcut and select-all paths read the local Player and then
+/// scan that Player's team-member objects (`ControlBar.cpp`,
+/// `ControlBarCommandProcessing.cpp`). This port keeps every Player, Team, and
+/// Object lookup inside the captured world. Only booleans, counts, template
+/// names, upgrade-mask bits, and object IDs cross into GameClient. Missing
+/// local-player or roster data fails closed rather than consulting the
+/// process-active player list.
+#[derive(Clone)]
+pub struct ClientControlBarRosterPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientControlBarRosterPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    fn local_player_index(&self) -> Option<crate::player::PlayerIndex> {
+        let index = self
+            .stores
+            .players()
+            .read()
+            .ok()?
+            .get_local_player_index();
+        (index >= 0).then_some(index)
+    }
+
+    fn with_local_player<R>(&self, f: impl FnOnce(&crate::player::Player) -> R) -> Option<R> {
+        let index = self.local_player_index()?;
+        let player = self.stores.players().read().ok()?.get_player(index)?.clone();
+        let player = player.read().ok()?;
+        Some(f(&player))
+    }
+
+    /// Whether this world's local player exists and is active.
+    pub fn local_player_is_active(&self) -> Option<bool> {
+        self.with_local_player(|player| player.is_player_active())
+    }
+
+    /// The shortcut command-set name of this world's local player template.
+    pub fn local_shortcut_command_set(&self) -> Option<String> {
+        self.with_local_player(|player| {
+            player
+                .get_player_template()
+                .map(|template| template.get_special_power_shortcut_command_set().to_string())
+        })
+        .flatten()
+    }
+
+    /// C++ `Player::hasScience` for this world's local player.
+    pub fn local_player_has_science(&self, science: crate::common::science::ScienceType) -> Option<bool> {
+        self.with_local_player(|player| player.has_science(science))
+    }
+
+    /// C++ `Player::hasUpgradeComplete` reduced to plain mask bits before it
+    /// crosses the client boundary. GameClient supplies the bits of the
+    /// catalog template it already holds; no UpgradeTemplate object crosses.
+    pub fn local_player_has_completed_upgrade_mask(&self, mask_bits: u128) -> Option<bool> {
+        self.with_local_player(|player| {
+            (player.get_completed_upgrade_mask().bits() & mask_bits) != 0
+        })
+    }
+
+    /// C++ `Player::hasAnyShortcutSpecialPower`, evaluated in C++
+    /// `Player::iterateObjects` roster order for this world's local player.
+    /// Order does not affect this boolean, but using the roster is what makes
+    /// ownership exact when several same-index worlds are live.
+    pub fn has_any_shortcut_special_power(&self) -> Option<bool> {
+        let index = self.local_player_index()?;
+        let roster = self.stores.player_roster();
+        let mut found = false;
+        roster.iterate_player_objects_in_cpp_order(index, |_id, object| {
+            if found
+                || object.test_status(crate::common::ObjectStatusTypes::UnderConstruction)
+                || object.test_status(crate::common::ObjectStatusTypes::Sold)
+                || object.is_effectively_dead()
+                || !object.has_any_special_power()
+            {
+                return;
+            }
+            if object
+                .find_any_shortcut_special_power_module_interface()
+                .is_some()
+            {
+                found = true;
+            }
+        })?;
+        Some(found)
+    }
+
+    /// C++ `Player::countReadyShortcutSpecialPowersOfType` for this world's
+    /// local player. The scan follows exact roster/team/member order and the
+    /// C++ shared-N-sync branch; only the count crosses the client boundary.
+    pub fn count_ready_shortcut_special_powers(
+        &self,
+        power_type: crate::object::special_power_types::SpecialPowerType,
+    ) -> Option<Int> {
+        let index = self.local_player_index()?;
+        let roster = self.stores.player_roster();
+        let current_frame = self.stores.logic_frame();
+        let mut count = 0;
+        roster.iterate_player_objects_in_cpp_order(index, |_id, object| {
+            if object.test_status(crate::common::ObjectStatusTypes::UnderConstruction)
+                || object.test_status(crate::common::ObjectStatusTypes::Sold)
+                || object.is_effectively_dead()
+                || !object.has_special_power(power_type)
+            {
+                return;
+            }
+            let mut handle = match object.find_special_power_module_interface(power_type) {
+                Some(handle) => handle,
+                None => return,
+            };
+            let mut lease = match handle.access() {
+                Ok(lease) => lease,
+                Err(_) => return,
+            };
+            let Some(power) = lease.get_special_power_module_interface_const() else {
+                return;
+            };
+            if power.is_script_only() {
+                return;
+            }
+            let is_shared_n_sync = power
+                .get_special_power_template_full()
+                .map(|template| template.is_shared_n_sync())
+                .unwrap_or(false);
+            if is_shared_n_sync {
+                let controlled_by_local = object
+                    .with_controlling_player(|player| player.get_player_index() == index)
+                    .unwrap_or(false);
+                if controlled_by_local && power.get_ready_frame() < current_frame {
+                    count += 1;
+                }
+            } else if power.is_ready() && power.get_ready_frame() < current_frame {
+                count += 1;
+            }
+        })?;
+        Some(count)
+    }
+
+    /// C++ `Player::findMostReadyShortcutSpecialPowerOfType`, exact-world form.
+    /// This deliberately preserves the existing Rust radius-port readiness
+    /// convention (`readyFrame == 0` is immediately selectable) rather than
+    /// inventing a second interpretation in the control bar.
+    pub fn most_ready_shortcut_object(
+        &self,
+        power_type: crate::object::special_power_types::SpecialPowerType,
+    ) -> Option<ObjectID> {
+        let index = self.local_player_index()?;
+        let roster = self.stores.player_roster();
+        let mut best: Option<(ObjectID, UnsignedInt)> = None;
+        let mut found_ready_now = false;
+        roster.iterate_player_objects_in_cpp_order(index, |id, object| {
+            if found_ready_now {
+                return;
+            }
+            if object.test_status(crate::common::ObjectStatusTypes::UnderConstruction)
+                || object.test_status(crate::common::ObjectStatusTypes::Sold)
+                || object.is_effectively_dead()
+                || !object.has_special_power(power_type)
+            {
+                return;
+            }
+            let mut handle = match object.find_special_power_module_interface(power_type) {
+                Some(handle) => handle,
+                None => return,
+            };
+            let mut lease = match handle.access() {
+                Ok(lease) => lease,
+                Err(_) => return,
+            };
+            let Some(power) = lease.get_special_power_module_interface_const() else {
+                return;
+            };
+            if power.is_script_only() {
+                return;
+            }
+            let ready_frame = if object.is_disabled() {
+                UnsignedInt::MAX - 10
+            } else {
+                power.get_ready_frame()
+            };
+            if ready_frame == 0 {
+                best = Some((id, ready_frame));
+                found_ready_now = true;
+            } else if best
+                .as_ref()
+                .is_none_or(|(_, best_frame)| ready_frame < *best_frame)
+            {
+                best = Some((id, ready_frame));
+            }
+        })?;
+        best.map(|(id, _)| id)
+    }
+
+    /// C++ `Player::findAnyExistingObjectWithThingTemplate` for this world's
+    /// local player. Equivalence is the template-name equivalence used by the
+    /// Rust ThingTemplate implementation; object/template handles stay inside
+    /// the logic world.
+    pub fn local_player_has_object_template(&self, template_name: &str) -> Option<bool> {
+        let index = self.local_player_index()?;
+        let roster = self.stores.player_roster();
+        let mut found = false;
+        roster.iterate_player_objects_in_cpp_order(index, |_id, object| {
+            if found
+                || object.test_status(crate::common::ObjectStatusTypes::UnderConstruction)
+                || object.test_status(crate::common::ObjectStatusTypes::Sold)
+                || object.is_effectively_dead()
+            {
+                return;
+            }
+            if object.get_template_name() == template_name {
+                found = true;
+            }
+        })?;
+        Some(found)
+    }
+
+    /// Object IDs used by C++ `GUI_COMMAND_SELECT_ALL_UNITS_OF_TYPE`, in exact
+    /// C++ player/team/member visitation order. C++ accepts any member whose
+    /// template is equivalent; it intentionally does not apply the dead /
+    /// under-construction / sold filters used by availability scans.
+    pub fn local_player_object_ids_with_template(
+        &self,
+        template_name: &str,
+    ) -> Option<Vec<ObjectID>> {
+        let index = self.local_player_index()?;
+        let roster = self.stores.player_roster();
+        let mut ids = Vec::new();
+        roster.iterate_player_objects_in_cpp_order(index, |id, object| {
+            if object.get_template_name() == template_name {
+                ids.push(id);
+            }
+        })?;
+        Some(ids)
+    }
+}
+
 /// Plain result of a C++ matching-unit enumeration in one logic world.
 ///
 /// `has_local_seed` distinguishes C++'s `-1` result (no locally controlled
@@ -3341,6 +3584,11 @@ impl ClientVisualHandle {
     /// Narrow radius-cursor lookup input pinned to the captured world.
     pub fn radius_cursor_port(&self) -> ClientRadiusCursorPort {
         ClientRadiusCursorPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow control-bar local-player/roster input pinned to the captured world.
+    pub fn control_bar_roster_port(&self) -> ClientControlBarRosterPort {
+        ClientControlBarRosterPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow selection-state operations pinned to the captured world.
