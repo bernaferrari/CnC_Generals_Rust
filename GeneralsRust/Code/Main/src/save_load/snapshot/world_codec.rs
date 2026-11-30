@@ -2455,4 +2455,61 @@ mod tests {
         });
     }
 
+    #[test]
+    fn schema107_detached_dpls_lifts_and_drains_exactly() {
+        use crate::game_logic::host_paradrop::{HostParadropKind, HostParadropPhase};
+        use crate::game_logic::{ObjectId, Team};
+        use crate::save_load::snapshot::deliver_payload_persist::{
+            DeliverPayloadRecordSnapshot, ParadropMissionSnapshot,
+        };
+        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+        let sample = DeliverPayloadRecordSnapshot {
+            paradrop_next_id: 1,
+            paradrop_missions: vec![ParadropMissionSnapshot {
+                id: 0,
+                kind: HostParadropKind::AmericaParadrop,
+                source_object: ObjectId(7),
+                source_team: Team::USA,
+                source_owner_player_id: Some(0),
+                target_position_bits: [
+                    (-0.0f32).to_bits(),
+                    f32::MIN_POSITIVE.to_bits(),
+                    1.0e-42f32.to_bits(),
+                ],
+                activate_frame: 10,
+                drop_frame: 20,
+                phase: HostParadropPhase::Queued,
+                unit_template: "TestInfantry".into(),
+                unit_count: 5,
+                spawned_unit_ids: vec![ObjectId(8)],
+            }],
+            paradrop_transports_spawned: 1,
+            ..Default::default()
+        };
+        let records = detached_records_after_migration(|records| {
+            records.deliver_payloads = Some(LifecycleRecordSnapshot::deliver_payloads(
+                1,
+                sample.clone(),
+            ));
+        });
+        let typed = records.deliver_payloads.as_ref().unwrap();
+        let LifecycleRecordPayload::DeliverPayloads(payload) = &typed.payload else {
+            panic!("DPLS must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 1);
+    }
+
+    #[test]
+    fn schema107_duplicate_typed_and_legacy_dpls_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.deliver_payloads = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::deliver_payloads(
+                    1,
+                    Default::default(),
+                ),
+            );
+        });
+    }
+
 }
