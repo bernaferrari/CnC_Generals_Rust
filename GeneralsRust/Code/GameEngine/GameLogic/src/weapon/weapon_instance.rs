@@ -638,49 +638,42 @@ impl Weapon {
 
     pub(crate) fn apply_post_fire_state(
         &mut self,
-        source: ObjectId,
+        _source: ObjectId,
         current_frame: u32,
         bonus: &WeaponBonus,
     ) -> bool {
-        // C++ Weapon.cpp:2617-2625. The pre-shot wrap already ran in
-        // private_fire_weapon. After the shot only the counters move.
-        self.last_fire_frame = current_frame;
-        if self.ammo_in_clip > 0 {
-            self.ammo_in_clip -= 1;
+        // C++ Weapon.cpp:2617-2669. Sim owns the post-fire mutation, including
+        // exactly when DelayBetweenShots randomness is consumed.
+        let facts = generals_sim::weapon::WeaponPostFireFacts {
+            current_frame,
+            ammo_in_clip: self.ammo_in_clip.min(i32::MAX as u32) as i32,
+            max_shot_count: self.max_shot_count,
+            current_barrel: self.current_barrel,
+            num_shots_for_current_barrel: self.num_shots_for_current_barrel,
+            shots_per_barrel: self.template.shots_per_barrel,
+            clip_size: self.template.clip_size,
+            auto_reloads_clip: self.template.get_auto_reloads_clip(),
+            min_delay_between_shots: self.template.min_delay_between_shots,
+            max_delay_between_shots: self.template.max_delay_between_shots,
+            clip_reload_time: self.template.clip_reload_time,
+            rate_of_fire: bonus.get_field(WeaponBonusField::RateOfFire),
+            reload_time_shared: self.shares_reload_time,
+        };
+        let decision =
+            generals_sim::weapon::evaluate_weapon_post_fire(facts, get_game_logic_random_value);
+        self.last_fire_frame = decision.last_fire_frame;
+        self.ammo_in_clip = decision.ammo_in_clip.max(0) as u32;
+        self.max_shot_count = decision.max_shot_count;
+        self.current_barrel = decision.current_barrel;
+        self.num_shots_for_current_barrel = decision.num_shots_for_current_barrel;
+        self.when_last_reload_started = decision.when_last_reload_started;
+        self.when_we_can_fire_again = decision.when_we_can_fire_again;
+        self.store_status(decision.status);
+        if decision.rebuild_scatter_targets {
+            self.rebuild_scatter_targets();
         }
-        self.max_shot_count -= 1;
-        self.num_shots_for_current_barrel -= 1;
-        if self.num_shots_for_current_barrel <= 0 {
-            self.current_barrel += 1;
-            self.num_shots_for_current_barrel = self.template.shots_per_barrel;
-        }
-
-        if self.ammo_in_clip == 0 {
-            if self.template.get_auto_reloads_clip() {
-                // C++ Weapon.cpp:2629-2632 — empty clip + auto-reload starts
-                // reloadWithBonus immediately (ammo refill + RELOADING_CLIP).
-                let _ = self.reload_with_bonus_at(source, bonus, false, current_frame);
-                return true;
-            }
-            // C++ Weapon.cpp:2634-2637, 2672 — no-auto-reload stays empty
-            // and reports reloaded=false so Object.cpp:1466 does not release
-            // LOCKED_TEMPORARILY.
-            self.store_status(WeaponStatus::OutOfAmmo);
-            self.when_we_can_fire_again = 0x7fffffff;
-            return false;
-        }
-
-        let delay = self.template.get_delay_between_shots(bonus);
-        self.when_last_reload_started = current_frame;
-        self.when_we_can_fire_again = current_frame + (delay as u32);
-        self.store_status(WeaponStatus::BetweenFiringShots);
-        // C++ Weapon.cpp:2664 uses BETWEEN_FIRING_SHOTS. The fire path already
-        // holds this weapon via mem::take, so try_write would hit an empty set.
-        self.shared_fire_sync = Some((
-            self.when_we_can_fire_again,
-            WeaponStatus::BetweenFiringShots,
-        ));
-        false
+        self.shared_fire_sync = decision.shared_reload_sync;
+        decision.auto_reloaded_clip
     }
 
     /// Pre-fire weapon (for weapons with pre-attack delay)
@@ -735,10 +728,24 @@ impl Weapon {
     }
 
     fn begin_pre_fire_delay_at(&mut self, delay: i32, frame: u32) -> GameLogicResult<()> {
-        if delay > 0 {
+        // C++ Weapon::preFireWeapon (Weapon.cpp:2677-2688).
+        let facts = generals_sim::weapon::WeaponPreFireFacts {
+            prefire_type: self.template.prefire_type,
+            pre_attack_delay: delay,
+            pre_attack_multiplier: 1.0,
+            clip_size: 0,
+            ammo_in_clip: i32::MAX,
+            consecutive_shots_at_target: 0,
+            leech_range_weapon: self.template.leech_range_weapon,
+        };
+        if let generals_sim::weapon::WeaponPreFireDecision::BeginPreAttack {
+            finish_frame,
+            activate_leech_range,
+        } = generals_sim::weapon::evaluate_weapon_pre_fire(facts, frame)
+        {
             self.store_status(WeaponStatus::PreAttack);
-            self.when_pre_attack_finished = frame.wrapping_add(delay as u32);
-            if self.template.leech_range_weapon {
+            self.when_pre_attack_finished = finish_frame;
+            if activate_leech_range {
                 self.leech_weapon_range_active = true;
             }
         }
@@ -773,7 +780,9 @@ impl Weapon {
     ) -> f32 {
         // C++ Weapon.cpp:2376-2379 — reloading is fine; out of ammo with no
         // autoreload estimates as zero.
-        if self.peek_status_at(TheGameLogic::get_frame()) == WeaponStatus::OutOfAmmo && !self.template.get_auto_reloads_clip() {
+        if self.peek_status_at(TheGameLogic::get_frame()) == WeaponStatus::OutOfAmmo
+            && !self.template.get_auto_reloads_clip()
+        {
             return 0.0;
         }
         let bonus = self.compute_bonus(source_obj, WeaponBonusConditionFlags::new());
@@ -1235,17 +1244,18 @@ impl Weapon {
         consecutive_shots: i32,
         bonus: &WeaponBonus,
     ) -> i32 {
-        match self.template.prefire_type {
-            WeaponPrefireType::PrefirePerClip => {
-                if self.template.clip_size > 0 && self.ammo_in_clip < self.template.clip_size as u32
-                {
-                    return 0;
-                }
-            }
-            WeaponPrefireType::PrefirePerAttack if consecutive_shots > 0 => return 0,
-            _ => {}
+        // C++ Weapon.cpp:2820-2839 and WeaponTemplate.cpp-equivalent
+        // multiplication at Weapon.cpp:501-503 are owned by sim.
+        generals_sim::weapon::WeaponPreFireFacts {
+            prefire_type: self.template.prefire_type,
+            pre_attack_delay: self.template.pre_attack_delay,
+            pre_attack_multiplier: bonus.get_field(WeaponBonusField::PreAttack),
+            clip_size: self.template.clip_size,
+            ammo_in_clip: self.ammo_in_clip.min(i32::MAX as u32) as i32,
+            consecutive_shots_at_target: consecutive_shots,
+            leech_range_weapon: self.template.leech_range_weapon,
         }
-        self.template.get_pre_attack_delay(bonus)
+        .evaluate_delay()
     }
     /// Check if this is a damage weapon.
     ///
@@ -1979,15 +1989,22 @@ impl Weapon {
                 ),
             )
         };
-        let veterancy = self.caller_veterancy.or_else(|| {
-            if let Some(source) = borrowed_source.filter(|source| source.get_id() == source_id) {
-                Some(source.get_veterancy_level())
-            } else {
-                OBJECT_REGISTRY
-                    .get_object(source_id)
-                    .and_then(|source| source.try_read().ok().map(|source| source.get_veterancy_level()))
-            }
-        }).unwrap_or(crate::common::VeterancyLevel::Regular);
+        let veterancy = self
+            .caller_veterancy
+            .or_else(|| {
+                if let Some(source) = borrowed_source.filter(|source| source.get_id() == source_id)
+                {
+                    Some(source.get_veterancy_level())
+                } else {
+                    OBJECT_REGISTRY.get_object(source_id).and_then(|source| {
+                        source
+                            .try_read()
+                            .ok()
+                            .map(|source| source.get_veterancy_level())
+                    })
+                }
+            })
+            .unwrap_or(crate::common::VeterancyLevel::Regular);
         let play_disarm_fx = || {
             let Some(fx) = self.template.get_fire_fx(veterancy) else {
                 return;
@@ -1998,20 +2015,30 @@ impl Weapon {
             let position = *object.get_position();
             let transform = object.get_transform_matrix();
             drop(object);
-            let _ = crate::effects::FXList::new(fx.name())
-                .do_fx_pos(&position, Some(&transform), 0.0, Some(&position), 0.0);
+            let _ = crate::effects::FXList::new(fx.name()).do_fx_pos(
+                &position,
+                Some(&transform),
+                0.0,
+                Some(&position),
+                0.0,
+            );
         };
 
         let mut found = false;
         if let Some(entry) = installed.filter(|entry| {
-            entry.with_module_downcast::<MinefieldBehaviorModule, _, _>(|_| ()).is_some()
+            entry
+                .with_module_downcast::<MinefieldBehaviorModule, _, _>(|_| ())
+                .is_some()
         }) {
             play_disarm_fx();
             MinefieldBehaviorModule::disarm_installed(&entry, &victim, on_damage);
             found = true;
         } else {
             // Keep the standalone LandMineInterface adapter on its existing path.
-            let behaviors = victim.read().map(|object| object.get_behavior_modules()).unwrap_or_default();
+            let behaviors = victim
+                .read()
+                .map(|object| object.get_behavior_modules())
+                .unwrap_or_default();
             for mut behavior in behaviors {
                 if let Ok(mut guard) = behavior.access() {
                     if let Some(land_mine) = guard.get_land_mine_interface() {
@@ -2027,7 +2054,10 @@ impl Weapon {
         // C++ Weapon.cpp:2528 — BOOBY_TRAP and DEMOTRAP always reach this branch.
         if (!found && kinds.0) || kinds.1 || kinds.2 {
             play_disarm_fx();
-            let world = victim.read().ok().and_then(|object| object.owning_world_services());
+            let world = victim
+                .read()
+                .ok()
+                .and_then(|object| object.owning_world_services());
             let _ = match world {
                 Some(world) => world.destroy_logic_object(victim_id),
                 None => TheGameLogic::destroy_object_by_id(victim_id),
@@ -2209,10 +2239,14 @@ impl Weapon {
                     .flatten()
                     .unwrap_or(1);
             }
-            if self.current_barrel >= self.barrel_count {
-                self.current_barrel = 0;
-                self.num_shots_for_current_barrel = self.template.shots_per_barrel;
-            }
+            let validation = generals_sim::weapon::validate_fire_barrel(
+                self.current_barrel,
+                self.barrel_count,
+                self.template.shots_per_barrel,
+                self.num_shots_for_current_barrel,
+            );
+            self.current_barrel = validation.barrel_to_use;
+            self.num_shots_for_current_barrel = validation.shots_for_current_barrel;
         }
         let target_geometry = victim_id.and_then(|id| {
             if let Some(target) = borrowed_source

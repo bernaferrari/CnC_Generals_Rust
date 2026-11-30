@@ -4,8 +4,7 @@ use gamelogic::common::TurretType;
 use generals_sim::weapon::{
     WeaponBonus, WeaponBonusField, WeaponChoiceCriteria, WeaponSelectionDecision,
     WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,
-    WeaponSlotSelectionFacts, WeaponSlotType, evaluate_weapon_selection,
-    weapon_damage_is_eligible,
+    WeaponSlotSelectionFacts, WeaponSlotType, evaluate_weapon_selection, weapon_damage_is_eligible,
 };
 
 struct MainWeaponSelectionHost<'a, F> {
@@ -20,10 +19,7 @@ impl<F> MainWeaponSelectionHost<'_, F>
 where
     F: Fn(&generals_sim::weapon::WeaponDefinition) -> (f32, f32, f32, f32, f32),
 {
-    fn rule(
-        &self,
-        slot: WeaponSlotType,
-    ) -> Option<&generals_sim::weapon::WeaponDefinition> {
+    fn rule(&self, slot: WeaponSlotType) -> Option<&generals_sim::weapon::WeaponDefinition> {
         self.source.borrow_selected_native_weapon_rule(slot as u8)
     }
 
@@ -62,12 +58,16 @@ where
     }
 
     fn slot_within_target_pitch(&mut self, slot: WeaponSlotType) -> bool {
-        self.rule(slot)
-            .is_some_and(|rule| self.source.is_native_weapon_within_target_pitch(rule, self.target))
+        self.rule(slot).is_some_and(|rule| {
+            self.source
+                .is_native_weapon_within_target_pitch(rule, self.target)
+        })
     }
 
     fn estimate_slot_damage(&mut self, slot: WeaponSlotType) -> f32 {
-        let Some(rule) = self.rule(slot) else { return 0.0 };
+        let Some(rule) = self.rule(slot) else {
+            return 0.0;
+        };
         Object::estimate_native_weapon_damage(
             rule,
             self.target,
@@ -87,7 +87,9 @@ where
     }
 }
 
-fn main_command_source_type(command_source: u32) -> game_engine::common::game_common::CommandSourceType {
+fn main_command_source_type(
+    command_source: u32,
+) -> game_engine::common::game_common::CommandSourceType {
     use game_engine::common::game_common::CommandSourceType;
     match command_source {
         0 => CommandSourceType::FromPlayer,
@@ -165,20 +167,15 @@ impl Object {
         slot: Option<u8>,
         target_anti_mask: u32,
     ) -> bool {
-        self.weapon_allows_target_anti_mask_with_lookup(
-            weapon,
-            slot,
-            target_anti_mask,
-            |name| {
-                gamelogic::weapon::with_weapon_store(|store| {
-                    store
-                        .find_weapon_template(name)
-                        .map(|template| template.get_anti_mask())
-                })
-                .ok()
-                .flatten()
-            },
-        )
+        self.weapon_allows_target_anti_mask_with_lookup(weapon, slot, target_anti_mask, |name| {
+            gamelogic::weapon::with_weapon_store(|store| {
+                store
+                    .find_weapon_template(name)
+                    .map(|template| template.get_anti_mask())
+            })
+            .ok()
+            .flatten()
+        })
     }
 
     /// Same C++ WeaponSet anti-mask check, explicitly borrowing the receiving
@@ -190,12 +187,9 @@ impl Object {
         slot: Option<u8>,
         target_anti_mask: u32,
     ) -> bool {
-        self.weapon_allows_target_anti_mask_with_lookup(
-            weapon,
-            slot,
-            target_anti_mask,
-            |name| gamelogic::weapon::weapon_anti_mask_for_services(services, name),
-        )
+        self.weapon_allows_target_anti_mask_with_lookup(weapon, slot, target_anti_mask, |name| {
+            gamelogic::weapon::weapon_anti_mask_for_services(services, name)
+        })
     }
 
     fn weapon_allows_target_anti_mask_with_lookup(
@@ -306,11 +300,12 @@ impl Object {
     /// replacing the template-name carrier sniff (hq-2qedt.290).
     pub(in crate::game_logic) fn authors_stealth_jet_missile_weapon(&self) -> bool {
         (0u8..3).any(|slot| {
-            self.authored_weapon_name_for_slot(slot).is_some_and(|name| {
-                name.eq_ignore_ascii_case(
-                    crate::game_logic::host_bunker_buster::STEALTH_JET_MISSILE_WEAPON,
-                )
-            })
+            self.authored_weapon_name_for_slot(slot)
+                .is_some_and(|name| {
+                    name.eq_ignore_ascii_case(
+                        crate::game_logic::host_bunker_buster::STEALTH_JET_MISSILE_WEAPON,
+                    )
+                })
         })
     }
 
@@ -441,17 +436,23 @@ impl Object {
         if weapon.frame_clock_active {
             let frame = (current_time * 30.0).round() as u32;
             if self.pre_attack_ready_at > current_time
-                || weapon.frame_status_at(frame) == WeaponFireStatus::OutOfAmmo {
+                || weapon.frame_status_at(frame) == WeaponFireStatus::OutOfAmmo
+            {
                 return 0.0;
             }
-            if frame >= weapon.next_fire_frame { return 1.0; }
-            let total = weapon.next_fire_frame.wrapping_sub(weapon.reload_started_frame);
-            if total == 0 { return 1.0; }
+            if frame >= weapon.next_fire_frame {
+                return 1.0;
+            }
+            let total = weapon
+                .next_fire_frame
+                .wrapping_sub(weapon.reload_started_frame);
+            if total == 0 {
+                return 1.0;
+            }
             return frame.wrapping_sub(weapon.reload_started_frame) as f32 / total as f32;
         }
-        let reload_interval = || {
-            (weapon.reload_time / self.weapon_bonus_fields_with_solo_set(solo_set).2).max(0.0)
-        };
+        let reload_interval =
+            || (weapon.reload_time / self.weapon_bonus_fields_with_solo_set(solo_set).2).max(0.0);
         // Prefer live WeaponFireStatus when this is the active slot.
         let status = if slot == self.active_weapon_slot {
             self.weapon_fire_status
@@ -506,7 +507,8 @@ impl Object {
             if self.weapon_slot(slot).is_none() {
                 continue;
             }
-            let pct = (self.weapon_slot_percent_ready_to_fire(slot, current_time, solo_set) * 100.0) as u32;
+            let pct = (self.weapon_slot_percent_ready_to_fire(slot, current_time, solo_set) * 100.0)
+                as u32;
             if pct > most {
                 most = pct;
             }
@@ -771,7 +773,10 @@ impl Object {
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         owned_rof: Option<&[f32; 3]>,
     ) {
-        if self.weapon_slot(self.active_weapon_slot).is_some_and(|weapon| weapon.frame_clock_active) {
+        if self
+            .weapon_slot(self.active_weapon_slot)
+            .is_some_and(|weapon| weapon.frame_clock_active)
+        {
             let rates = owned_rof.copied().unwrap_or([1.0; 3]);
             self.refresh_weapon_fire_status_at_frame((current_time * 30.0).round() as u32, &rates);
             return;
@@ -831,8 +836,13 @@ impl Object {
 
     /// Authored getStatus observes the owned deadline, never a derived interval.
     pub(crate) fn refresh_weapon_fire_status_at_frame(&mut self, frame: u32, rates: &[f32; 3]) {
-        if self.weapon_slot(self.active_weapon_slot).is_some_and(|weapon| !weapon.frame_clock_active)
-            && self.selected_native_weapon_rule(self.active_weapon_slot).is_none() {
+        if self
+            .weapon_slot(self.active_weapon_slot)
+            .is_some_and(|weapon| !weapon.frame_clock_active)
+            && self
+                .selected_native_weapon_rule(self.active_weapon_slot)
+                .is_none()
+        {
             self.refresh_weapon_fire_status_with_owned_rof(frame as f32 / 30.0, rates);
             return;
         }
@@ -840,7 +850,8 @@ impl Object {
             if let Some(weapon) = self.weapon_slot_mut(slot) {
                 if weapon.frame_clock_active {
                     weapon.frame_clock_status = weapon.frame_status_at(frame);
-                    weapon.reloading_clip = weapon.frame_clock_status == WeaponFireStatus::ReloadingClip;
+                    weapon.reloading_clip =
+                        weapon.frame_clock_status == WeaponFireStatus::ReloadingClip;
                 }
             }
         }
@@ -949,12 +960,23 @@ impl Object {
         self.can_fire_slot_with_rate(slot, current_time, || rof)
     }
 
-    pub(crate) fn can_fire_slot_at_frame_with_owned_rof(&self, slot: u8, frame: u32, rof: f32) -> bool {
-        if self.status.weapons_jammed || self.is_disabled() || self.is_shock_stunned()
-            || self.status.under_construction || self.status.sold {
+    pub(crate) fn can_fire_slot_at_frame_with_owned_rof(
+        &self,
+        slot: u8,
+        frame: u32,
+        rof: f32,
+    ) -> bool {
+        if self.status.weapons_jammed
+            || self.is_disabled()
+            || self.is_shock_stunned()
+            || self.status.under_construction
+            || self.status.sold
+        {
             return false;
         }
-        let Some(weapon) = self.weapon_slot(slot) else { return false };
+        let Some(weapon) = self.weapon_slot(slot) else {
+            return false;
+        };
         let rule = self.selected_native_weapon_rule(slot);
         if rule.is_some() || weapon.frame_clock_active {
             Self::weapon_ready_at_frame(weapon, frame)
@@ -1050,7 +1072,11 @@ impl Object {
         }
         if let Some(row) = self.selected_authored_weapon_row() {
             return self.select_authored_combat_weapon_slot(
-                row, target, current_time, command_source, bonus_fields,
+                row,
+                target,
+                current_time,
+                command_source,
+                bonus_fields,
             );
         }
         self.select_legacy_combat_weapon_slot(target, current_time, solo_set)
@@ -1179,8 +1205,7 @@ impl Object {
             );
 
         // Quad Cannon residual: airborne targets prefer AA secondary slot.
-        let quad_prefer_aa =
-            self.authors_quad_cannon_gun() && target_is_air;
+        let quad_prefer_aa = self.authors_quad_cannon_gun() && target_is_air;
 
         // Avenger residual: airborne targets prefer the authored air-laser
         // SECONDARY (WeaponSet SECONDARY AvengerAirLaserDummy), keyed on the
@@ -1200,9 +1225,9 @@ impl Object {
                 && (self.weapon_name_for_slot(1).is_some_and(|w| {
                     w.eq_ignore_ascii_case(HUMVEE_MISSILE_WEAPON)
                         || w.eq_ignore_ascii_case(HUMVEE_MISSILE_WEAPON_AIR)
-                }) || self.weapon_name_for_slot(2).is_some_and(|w| {
-                    w.eq_ignore_ascii_case(HUMVEE_MISSILE_WEAPON_AIR)
-                }))
+                }) || self
+                    .weapon_name_for_slot(2)
+                    .is_some_and(|w| w.eq_ignore_ascii_case(HUMVEE_MISSILE_WEAPON_AIR)))
         };
 
         if secondary_ok {
@@ -1470,7 +1495,8 @@ impl Object {
         // Pitch belongs to this concrete WeaponSet entry. The legacy
         // secondary-name fallback is not an authored SECONDARY declaration.
         let name = self.authored_weapon_name_for_slot(slot).unwrap_or("");
-        let limits = crate::game_logic::weapon_bootstrap::host_target_pitch_limits_for_weapon_name(name);
+        let limits =
+            crate::game_logic::weapon_bootstrap::host_target_pitch_limits_for_weapon_name(name);
         self.is_within_target_pitch_limits(victim, limits)
     }
 
@@ -1586,7 +1612,9 @@ impl Object {
             return Self::estimate_native_weapon_damage(rule, target, rule.primary_damage);
         }
         let name = self.weapon_name_for_slot(slot).unwrap_or("");
-        let Some((damage_type, est)) = crate::game_logic::weapon_bootstrap::host_estimate_named_weapon(name) else {
+        let Some((damage_type, est)) =
+            crate::game_logic::weapon_bootstrap::host_estimate_named_weapon(name)
+        else {
             return 0.0;
         };
         let dt = crate::game_logic::armor::map_store_damage_type(damage_type);
@@ -1603,9 +1631,8 @@ impl Object {
         target: &Object,
         primary_damage: f32,
     ) -> f32 {
-        let est = crate::game_logic::weapon_bootstrap::damage_estimate_from_rule(
-            rule, primary_damage,
-        );
+        let est =
+            crate::game_logic::weapon_bootstrap::damage_estimate_from_rule(rule, primary_damage);
         let victim = crate::game_logic::weapon_bootstrap::host_estimate_victim_from_object(
             target,
             target.garrison_count() as u32,
@@ -1615,10 +1642,7 @@ impl Object {
                 1.0,
             ),
         );
-        generals_sim::weapon::estimate_weapon_template_damage(
-            &est,
-            Some(&victim),
-        )
+        generals_sim::weapon::estimate_weapon_template_damage(&est, Some(&victim))
     }
 
     /// Residual seconds-only adapter for ShareWeaponReloadTime. Authored
@@ -1644,7 +1668,10 @@ impl Object {
         }
         // Authored commits copy from their explicit firing slot before tracker
         // bookkeeping. Never infer the source from timestamps or recopy here.
-        if (0..3).any(|slot| self.weapon_slot(slot).is_some_and(|weapon| weapon.frame_clock_active)) {
+        if (0..3).any(|slot| {
+            self.weapon_slot(slot)
+                .is_some_and(|weapon| weapon.frame_clock_active)
+        }) {
             return;
         }
         let rates = owned_rof.copied().unwrap_or_else(|| {
@@ -1708,8 +1735,12 @@ impl Object {
     }
 
     pub(super) fn copy_authored_weapon_deadline(&mut self, source_slot: u8, reloading: bool) {
-        if !self.thing.template.share_weapon_reload_time { return; }
-        let Some(source) = self.weapon_slot(source_slot) else { return };
+        if !self.thing.template.share_weapon_reload_time {
+            return;
+        }
+        let Some(source) = self.weapon_slot(source_slot) else {
+            return;
+        };
         let deadline = source.next_fire_frame;
         for slot in 0..3 {
             if let Some(weapon) = self.weapon_slot_mut(slot) {
@@ -1727,18 +1758,28 @@ impl Object {
 
     /// Run the WeaponSet callback immediately after one condition bit changes.
     pub(crate) fn on_owned_weapon_bonus_change(
-        &mut self, frame: u32, rates: &[f32; 3],
+        &mut self,
+        frame: u32,
+        rates: &[f32; 3],
         random: &game_engine::common::random_value::SessionRandom,
     ) {
         let current_time = frame as f32 / 30.0;
         for slot in [0u8, 1, 2] {
             if let Some(rule) = self.selected_native_weapon_rule(slot) {
-                let Some(weapon) = self.weapon_slot(slot) else { continue };
+                let Some(weapon) = self.weapon_slot(slot) else {
+                    continue;
+                };
                 let status = weapon.frame_status_at(frame);
-                let waiting = matches!(status, WeaponFireStatus::BetweenFiringShots | WeaponFireStatus::ReloadingClip);
+                let waiting = matches!(
+                    status,
+                    WeaponFireStatus::BetweenFiringShots | WeaponFireStatus::ReloadingClip
+                );
                 if waiting {
                     let delay = Self::authored_weapon_delay_frames(
-                        &rule, status == WeaponFireStatus::ReloadingClip, rates[slot as usize], Some(random),
+                        &rule,
+                        status == WeaponFireStatus::ReloadingClip,
+                        rates[slot as usize],
+                        Some(random),
                     );
                     self.weapon_slot_mut(slot).unwrap().next_fire_frame = frame.wrapping_add(delay);
                     self.weapon_slot_mut(slot).unwrap().reload_started_frame = frame;
@@ -1752,21 +1793,34 @@ impl Object {
                 weapon.last_bonus_rof = rates[slot as usize];
                 continue;
             }
-            let Some(weapon) = self.weapon_slot(slot) else { continue };
-            let previous = if weapon.last_bonus_rof > 0.0 { weapon.last_bonus_rof } else { 1.0 };
+            let Some(weapon) = self.weapon_slot(slot) else {
+                continue;
+            };
+            let previous = if weapon.last_bonus_rof > 0.0 {
+                weapon.last_bonus_rof
+            } else {
+                1.0
+            };
             let waiting = self.slot_waiting_on_bonus_delay(
-                weapon, self.weapon_name_for_slot(slot), current_time, previous,
+                weapon,
+                self.weapon_name_for_slot(slot),
+                current_time,
+                previous,
             );
             if waiting {
                 let interval = self.live_reload_interval(
-                    weapon, self.weapon_name_for_slot(slot), rates[slot as usize],
+                    weapon,
+                    self.weapon_name_for_slot(slot),
+                    rates[slot as usize],
                 );
                 if self.thing.template.share_weapon_reload_time {
                     let next_ready = current_time + interval;
                     let stamps: [Option<f32>; 3] = std::array::from_fn(|index| {
                         let sibling = self.weapon_slot(index as u8)?;
                         let sibling_interval = self.live_reload_interval(
-                            sibling, self.weapon_name_for_slot(index as u8), rates[index],
+                            sibling,
+                            self.weapon_name_for_slot(index as u8),
+                            rates[index],
                         );
                         Some(crate::game_logic::weapon_bootstrap::last_fire_time_matching_shared_ready(
                             next_ready, sibling_interval,
@@ -1867,7 +1921,10 @@ impl Object {
             }
         }
         for slot in [0u8, 1, 2] {
-            if self.weapon_slot(slot).is_some_and(|weapon| weapon.frame_clock_active) {
+            if self
+                .weapon_slot(slot)
+                .is_some_and(|weapon| weapon.frame_clock_active)
+            {
                 continue;
             }
             if let Some(weapon) = self.weapon_slot_mut(slot) {
@@ -2015,7 +2072,8 @@ impl Object {
 
     /// C++ TurretAI::isTryingToAimAtTarget residual.
     pub fn is_trying_to_aim_at_target(&self, victim: ObjectId) -> bool {
-        self.turret_ai.turret_substate == TurretSubState::Aim && self.turret_ai.turret_target_id == Some(victim)
+        self.turret_ai.turret_substate == TurretSubState::Aim
+            && self.turret_ai.turret_target_id == Some(victim)
     }
 
     pub fn relative_angle_2d_to(&self, target_pos: Vec3) -> f32 {
@@ -2097,22 +2155,32 @@ impl Object {
         if pre_delay <= 0.0 {
             return false;
         }
-        match prefire {
-            HostPrefireType::PerShot => true,
-            HostPrefireType::PerAttack => {
-                // Only the first shot of an engagement against this victim.
-                !(self.consecutive_shot_target == Some(target_id)
-                    && self.consecutive_shots_at_target > 0)
-            }
-            HostPrefireType::PerClip => match self.weapon_slot(slot) {
-                Some(w) if w.clip_size > 0 => {
-                    let ammo = w.ammo.unwrap_or(w.clip_size);
-                    ammo >= w.clip_size
-                }
-                // Unlimited clip residual: treat like per-shot.
-                _ => true,
+        let prefire_type = match prefire {
+            HostPrefireType::PerShot => generals_sim::weapon::WeaponPrefireType::PrefirePerShot,
+            HostPrefireType::PerAttack => generals_sim::weapon::WeaponPrefireType::PrefirePerAttack,
+            HostPrefireType::PerClip => generals_sim::weapon::WeaponPrefireType::PrefirePerClip,
+        };
+        let weapon = self.weapon_slot(slot);
+        generals_sim::weapon::WeaponPreFireFacts {
+            prefire_type,
+            // The caller already converted the authored/bonused positive delay
+            // into seconds. Use one frame only as the nonzero marker; sim owns
+            // whether the prefire class suppresses it.
+            pre_attack_delay: 1,
+            pre_attack_multiplier: 1.0,
+            clip_size: weapon.map_or(0, |weapon| weapon.clip_size as i32),
+            ammo_in_clip: weapon.map_or(i32::MAX, |weapon| {
+                weapon.ammo.unwrap_or(weapon.clip_size).min(i32::MAX as u32) as i32
+            }),
+            consecutive_shots_at_target: if self.consecutive_shot_target == Some(target_id) {
+                self.consecutive_shots_at_target.min(i32::MAX as u32) as i32
+            } else {
+                0
             },
+            leech_range_weapon: false,
         }
+        .evaluate_delay()
+            > 0
     }
 
     /// Authored weapons expose their committed deadline. Only bare residual
@@ -2172,7 +2240,10 @@ impl Object {
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         owned_rof: Option<&[f32; 3]>,
     ) -> u32 {
-        if let Some(weapon) = self.weapon_slot(slot).filter(|weapon| weapon.frame_clock_active) {
+        if let Some(weapon) = self
+            .weapon_slot(slot)
+            .filter(|weapon| weapon.frame_clock_active)
+        {
             return weapon.next_fire_frame;
         }
         let delay = self.weapon_slot(slot).map_or(0.0, |weapon| {
@@ -2428,7 +2499,9 @@ impl Object {
         let shared = self.thing.template.share_weapon_reload_time;
         for slot in [0u8, 1u8, 2u8] {
             if let Some(rule) = self.selected_native_weapon_rule(slot) {
-                let Some(weapon) = self.weapon_slot_mut(slot) else { continue };
+                let Some(weapon) = self.weapon_slot_mut(slot) else {
+                    continue;
+                };
                 if weapon.clip_size > 0 && weapon.ammo == Some(weapon.clip_size) && !shared {
                     continue;
                 }
