@@ -1,3 +1,4 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::gui::campaign_launch_host_bridge::MenuWorldFacts;
 use game_client_rust::gui::{mark_host_match_start, tick_main_menu_transitions};
@@ -16,6 +17,7 @@ fn world_facts() -> MenuWorldFacts {
 
 #[test]
 fn host_match_shutdown_does_not_enqueue_a_campaign_start() {
+    let _common_services = CommonServicesScope::new();
     let mut owner = GameClient::new().unwrap();
     let mut peer = GameClient::new().unwrap();
 

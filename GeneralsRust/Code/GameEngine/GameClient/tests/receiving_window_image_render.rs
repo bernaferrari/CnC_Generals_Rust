@@ -1,3 +1,5 @@
+mod support;
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::display::image::{Image as MappedImage, ImageCollection};
 use game_client_rust::gui::{
     game_window::{Image, WIN_COLOR_UNDEFINED},
@@ -135,6 +137,8 @@ fn render_with_facts(
 
 #[test]
 fn receiving_window_images_use_their_own_gpu_textures() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::LowPower,
@@ -282,6 +286,7 @@ fn receiving_window_images_use_their_own_gpu_textures() {
 
 #[test]
 fn admitted_image_cache_preserves_source_atlas_metadata() {
+    let _common_services = CommonServicesScope::new();
     use game_engine::common::ini::ini_mapped_image::{
         ICoord2D, Image, ImageCollection as SourceImages, ImageStatus, OwnedMappedImages, Region2D,
     };
@@ -325,6 +330,7 @@ fn admitted_image_cache_preserves_source_atlas_metadata() {
 
 #[test]
 fn native_clients_draw_their_own_same_named_image() {
+    let _common_services = CommonServicesScope::new();
     use game_engine::common::ini::ini_mapped_image::{
         ICoord2D, Image as SourceImage, ImageCollection as SourceImages, OwnedMappedImages,
     };

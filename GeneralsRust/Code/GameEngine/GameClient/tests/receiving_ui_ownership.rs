@@ -1,4 +1,6 @@
 //! Actual client ownership and original UI/Radar snapshot field continuations.
+mod support;
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::core::subsystems::{InGameUISubsystem, RadarPingEvent, RadarPingKind};
 use game_client_rust::helpers::PendingCommand;
@@ -18,6 +20,7 @@ fn client(template: &str, message: &str) -> GameClient {
 
 #[test]
 fn clients_keep_pending_input_and_messages_across_peer_reset_and_drop() {
+    let _common_services = CommonServicesScope::new();
     let mut first = client("OwnerFactory", "owner");
     let mut peer = client("PeerFactory", "peer");
     first
@@ -74,6 +77,7 @@ fn clients_keep_pending_input_and_messages_across_peer_reset_and_drop() {
 
 #[test]
 fn ui_and_radar_snapshots_restore_only_the_borrowed_client_and_continue() {
+    let _common_services = CommonServicesScope::new();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("receiving-ui.bin");
     let path = path.to_string_lossy().into_owned();
@@ -168,6 +172,7 @@ fn ui_and_radar_snapshots_restore_only_the_borrowed_client_and_continue() {
 
 #[test]
 fn presentation_caption_deadlines_survive_peer_reset_without_rearming_owner() {
+    let _common_services = CommonServicesScope::new();
     let mut owner = client("OwnerFactory", "owner");
     let mut peer = client("PeerFactory", "peer");
     owner.apply_presentation_military_caption(Some("Owner caption"), Some(2500), 200);
@@ -203,6 +208,8 @@ fn presentation_caption_deadlines_survive_peer_reset_without_rearming_owner() {
 
 #[test]
 fn native_translator_pipeline_does_not_repeat_main_camera_input() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     use game_client_rust::core::game_client::{ClientInputAuthority, NativeWindowInputDriver};
     use game_client_rust::message_stream::{GameMessage, GameMessageType};
     use game_engine::common::message_stream::{WindowInputDispatch, WindowInputDispatchResult};
@@ -244,6 +251,7 @@ fn native_translator_pipeline_does_not_repeat_main_camera_input() {
 
 #[test]
 fn radar_draw_receipts_only_change_the_supplied_event_owner() {
+    let _common_services = CommonServicesScope::new();
     use game_engine::common::system::radar::{Coord3D, RadarEventType, RadarSystem};
     use std::sync::Arc;
     let mut first = RadarSystem::new();
@@ -285,6 +293,7 @@ mod control_bar_owner {
     }
     #[test]
     fn client_callback_actions_are_independent() {
+        let _common_services = CommonServicesScope::new();
         let mut a = GameClient::new().unwrap();
         let mut b = GameClient::new().unwrap();
         let mut bar = ControlBar::new();
@@ -347,6 +356,8 @@ mod control_bar_owner {
 
     #[test]
     fn empty_callback_does_not_advance_the_control_bar_animation_phase() {
+        let _common_services = CommonServicesScope::new();
+        let _world_services = support::WorldServicesScope::new();
         let mut client = GameClient::new().unwrap();
         client.with_window_event_effects(None, |effects| {
             let mut window = GameWindow::new();
@@ -360,6 +371,7 @@ mod control_bar_owner {
 
 #[test]
 fn chat_requests_change_only_the_receiving_client() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::gui::callbacks::ingame_callbacks::*;
     let mut first = client("A", "A");
     let mut peer = client("B", "B");
@@ -389,6 +401,7 @@ fn chat_requests_change_only_the_receiving_client() {
 
 #[test]
 fn native_callback_transport_survives_peer_reset_and_drop() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::core::game_client::ClientInputAuthority;
     use game_client_rust::gui::callbacks::ingame_callbacks::idle_worker_system_receiving;
     use game_client_rust::gui::control_bar::{
@@ -432,6 +445,7 @@ fn native_callback_transport_survives_peer_reset_and_drop() {
 
 #[test]
 fn briefing_history_reset_and_peer_drop_use_only_the_receiving_owner() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::gui::callbacks::diplomacy::{
         get_briefing_text_list, reset_diplomacy, update_diplomacy_briefing_text,
     };
@@ -473,6 +487,7 @@ fn briefing_history_reset_and_peer_drop_use_only_the_receiving_owner() {
 }
 #[test]
 fn control_bar_events_survive_peer_reset_without_consuming_peer_events() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::core::game_client::ClientInputAuthority;
     use game_client_rust::helpers::{TheControlBar, drain_live_control_bar_events};
     let make = || {
@@ -514,6 +529,7 @@ fn control_bar_events_survive_peer_reset_without_consuming_peer_events() {
 
 #[test]
 fn selected_chat_and_diplomacy_dispatch_uses_receiving_lookup_without_reborrowing() {
+    let _common_services = CommonServicesScope::new();
     use game_client_rust::gui::callbacks::diplomacy::diplomacy_input_receiving;
     use game_client_rust::gui::callbacks::ingame_callbacks::in_game_chat_input_receiving;
     use game_client_rust::gui::{WindowMessage, WindowMsgHandled};

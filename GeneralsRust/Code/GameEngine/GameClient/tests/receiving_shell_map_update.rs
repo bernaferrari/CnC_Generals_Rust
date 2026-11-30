@@ -1,4 +1,5 @@
 //! Public shell update ownership regression with an authored WND fixture.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::gui::campaign_launch_host_bridge::{MenuWorldFacts, ShellMapSettings};
 use std::path::PathBuf;
@@ -55,6 +56,7 @@ fn prepare_client() -> GameClient {
 
 #[test]
 fn shell_update_destroys_only_the_enabled_receiving_clients_background() {
+    let _common_services = CommonServicesScope::new();
     let original_dir = std::env::current_dir().expect("current directory");
     let _restore_dir = RestoreCurrentDir(original_dir);
     let fixture = tempfile::tempdir().expect("temporary WND asset root");

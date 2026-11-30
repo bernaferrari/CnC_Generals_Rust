@@ -1,3 +1,4 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{GameClient, ReceivingDrawablePolicy};
 use game_client_rust::drawable::drawable::BasicDrawable;
 use game_client_rust::drawable::drawable::DrawableId;
@@ -17,6 +18,7 @@ fn roster(client: &GameClient) -> Vec<DrawableId> {
 
 #[test]
 fn xfer_follows_the_client_list_and_rebuilds_it_by_constructor_prepend() {
+    let _common_services = CommonServicesScope::new();
     let mut source = GameClient::new().unwrap();
     for _ in 0..3 {
         source

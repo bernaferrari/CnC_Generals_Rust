@@ -1,3 +1,4 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::gui::callbacks::message_box::*;
 use game_client_rust::gui::{WindowMessage, WindowMsgHandled};
@@ -9,6 +10,7 @@ fn client() -> GameClient {
 }
 #[test]
 fn nested_confirmation_preserves_same_id_replacement_and_peer() {
+    let _common_services = CommonServicesScope::new();
     let mut owner = client();
     let mut peer = client();
     let events = Rc::new(RefCell::new(Vec::new()));
@@ -85,6 +87,7 @@ fn nested_confirmation_preserves_same_id_replacement_and_peer() {
 }
 #[test]
 fn extended_keep_open_runs_before_dispatch_returns() {
+    let _common_services = CommonServicesScope::new();
     let mut owner = client();
     let calls = Rc::new(RefCell::new(0));
     let seen = calls.clone();

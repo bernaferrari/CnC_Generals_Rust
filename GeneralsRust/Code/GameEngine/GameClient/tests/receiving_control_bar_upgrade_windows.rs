@@ -1,3 +1,4 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::gui::control_bar::ControlBar;
 use game_engine::common::ini::{
     INI,
@@ -7,6 +8,7 @@ use game_engine::common::system::upgrade::UpgradeCenter;
 
 #[test]
 fn each_bar_applies_sparse_upgrade_cameos_to_its_own_windows() {
+    let _common_services = CommonServicesScope::new();
     let mut catalog = UpgradeCenter::new();
     catalog.new_upgrade("Upgrade_WindowSecond".into());
     let mut ini = INI::new();

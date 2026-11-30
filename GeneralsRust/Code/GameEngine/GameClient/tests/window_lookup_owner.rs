@@ -1,4 +1,5 @@
 //! Depth-first lookup keeps exact receiving-window identity through reentry.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use std::rc::Rc;
 
@@ -11,6 +12,7 @@ fn client() -> GameClient {
 
 #[test]
 fn selected_parent_duplicate_names_and_teardown_keep_lookup_order() {
+    let _common_services = CommonServicesScope::new();
     let mut owner = client();
     let mut peer = client();
     owner.with_window_and_control_bar_effects(None, |effects, _| {
@@ -87,6 +89,7 @@ fn selected_parent_duplicate_names_and_teardown_keep_lookup_order() {
 #[test]
 #[ignore = "manual window lookup benchmark"]
 fn benchmark_missing_nested_window_lookup() {
+    let _common_services = CommonServicesScope::new();
     let mut owner = client();
     owner.with_window_and_control_bar_effects(None, |effects, _| {
         effects.with_manager(|manager, effects| {

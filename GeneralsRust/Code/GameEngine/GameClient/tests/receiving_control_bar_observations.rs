@@ -1,4 +1,6 @@
 //! Receiving callback observations, not full C++ gameplay or hardware-device evidence.
+mod support;
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::core::subsystems::InGameUISubsystem;
 use game_client_rust::gui::callbacks::control_bar_callbacks::{
@@ -121,6 +123,7 @@ fn idle(
 }
 #[test]
 fn game_ending_is_receiving_and_native_missing_observation_is_unavailable() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let wa = window(&mut a);
@@ -145,6 +148,7 @@ fn game_ending_is_receiving_and_native_missing_observation_is_unavailable() {
 }
 #[test]
 fn middle_and_alternate_mouse_facts_never_come_from_peer_input() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let wa = window(&mut a);
@@ -201,6 +205,7 @@ fn middle_and_alternate_mouse_facts_never_come_from_peer_input() {
 }
 #[test]
 fn beacon_predicates_and_escape_capture_the_actual_local_recipient() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let wa = window(&mut a);
@@ -247,6 +252,8 @@ fn beacon_predicates_and_escape_capture_the_actual_local_recipient() {
 
 #[test]
 fn control_bar_scheme_uses_the_receiving_session_player_side() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     let mut a = client();
     let mut b = client();
     let _parent_a = control_bar_parent(&mut a);
@@ -274,6 +281,8 @@ fn control_bar_scheme_uses_the_receiving_session_player_side() {
 
 #[test]
 fn native_show_without_observation_ignores_conflicting_global_side() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     set_legacy_global_side("PeerGlobalSide");
     let mut native = client();
     let _parent = control_bar_parent(&mut native);
@@ -292,6 +301,8 @@ fn native_show_without_observation_ignores_conflicting_global_side() {
 
 #[test]
 fn scheme_side_requires_a_local_player_and_normalizes_an_empty_side() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     set_legacy_global_side("PeerGlobalSide");
     let mut native = client();
     let _parent = control_bar_parent(&mut native);

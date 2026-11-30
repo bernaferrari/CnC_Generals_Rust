@@ -1,8 +1,10 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::gui::shell::main_menu::soft_reveal_main_menu_for_host_inject;
 
 #[test]
 fn first_input_reveals_only_the_receiving_clients_main_dropdown() {
+    let _common_services = CommonServicesScope::new();
     let fixture = tempfile::tempdir().unwrap();
     let path = fixture.path().join("MainMenu.wnd");
     std::fs::write(

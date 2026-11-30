@@ -1,3 +1,4 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ impl Drop for RestoreDirectory {
 
 #[test]
 fn transition_styles_keep_visibility_and_duration_with_receiving_owners() {
+    let _common_services = CommonServicesScope::new();
     let temp = tempfile::tempdir().unwrap();
     let ini_dir = temp.path().join("Data/INI");
     std::fs::create_dir_all(&ini_dir).unwrap();

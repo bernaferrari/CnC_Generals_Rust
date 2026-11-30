@@ -1,4 +1,5 @@
 //! Each application's EVA speaker admits its own authored definitions.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::eva::{Eva, EvaFrameContext, EvaLocalPlayerContext, EvaMessage, EvaPlayback};
 
@@ -10,6 +11,7 @@ fn priority(eva: &Eva) -> u32 {
 
 #[test]
 fn independent_eva_sources_and_failed_candidate_do_not_change_other_speakers() {
+    let _common_services = CommonServicesScope::new();
     let first_source = "EvaEvent LowPower\nPriority = 2\nTimeBetweenChecksMS = 1000\nExpirationTimeMS = 2000\nSideSounds\nSide = America\nSounds = FirstAnnouncement\nEnd\nEnd\n";
     let duplicate_source = "EvaEvent LowPower\nPriority = 99\nEnd\n";
     let second_source = "EvaEvent LowPower\nPriority = 7\nTimeBetweenChecksMS = 3000\nExpirationTimeMS = 4000\nEnd\n";
@@ -41,6 +43,7 @@ fn independent_eva_sources_and_failed_candidate_do_not_change_other_speakers() {
 
 #[test]
 fn each_client_owns_an_independent_eva_speaker() {
+    let _common_services = CommonServicesScope::new();
     let mut a = GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted)
         .expect("client a");
     let mut b = GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted)
@@ -74,6 +77,7 @@ impl EvaPlayback for CapturedSpeech {
 
 #[test]
 fn speakers_borrow_their_own_playback_and_sound_selection() {
+    let _common_services = CommonServicesScope::new();
     let source = "EvaEvent InsufficientFunds\nPriority = 2\nSideSounds\nSide = America\nSounds = FirstVoice SecondVoice\nEnd\nEnd\n";
     let mut first = Eva::from_ordered_ini_sources([source]).unwrap();
     let mut second = Eva::from_ordered_ini_sources([source]).unwrap();

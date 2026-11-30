@@ -1,4 +1,6 @@
 //! Public receiving ControlBar admission must consume its owner's roster.
+mod support;
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::GameClient;
 use game_client_rust::core::game_client::ClientInputAuthority;
 use game_client_rust::gui::control_bar::ControlBar;
@@ -90,6 +92,8 @@ fn update(
 
 #[test]
 fn interleaved_receiving_updates_keep_same_id_observer_facts_per_client() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
     // The compatibility singleton deliberately holds a conflicting same-ID
     // player. Neither native client may enumerate it or the peer's roster.
     let mut conflicting = PlayerList::new();

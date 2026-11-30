@@ -1,4 +1,5 @@
 //! Receiving UI/transport contracts; these fixtures do not claim full WND asset or gameplay parity.
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::core::subsystems::InGameUISubsystem;
 use game_client_rust::gui::callbacks::popup_save_load::*;
@@ -119,6 +120,7 @@ fn confirm_load(c: &mut GameClient, s: &Scene) {
 }
 #[test]
 fn identical_control_ids_have_independent_rows_and_confirmed_requests() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     a.publish_popup_save_load_entries(vec![entry("alpha")]);
@@ -157,6 +159,7 @@ fn identical_control_ids_have_independent_rows_and_confirmed_requests() {
 }
 #[test]
 fn native_empty_inventory_is_authoritative_even_before_first_publication() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     let sa = scene(&mut a);
     init(&mut a, &sa);
@@ -194,6 +197,7 @@ fn native_empty_inventory_is_authoritative_even_before_first_publication() {
 }
 #[test]
 fn open_confirmation_keeps_the_inventory_that_created_its_rows() {
+    let _common_services = CommonServicesScope::new();
     let mut a = client();
     a.publish_popup_save_load_entries(vec![entry("original")]);
     let s = scene(&mut a);

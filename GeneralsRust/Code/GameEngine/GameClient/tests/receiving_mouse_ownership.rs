@@ -1,7 +1,9 @@
+use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::helpers::{is_mouse_cursor_visible, set_mouse_cursor_visibility};
 #[test]
 fn native_clients_receive_distinct_virtual_mouse_devices() {
+    let _common_services = CommonServicesScope::new();
     let mut owner =
         GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
     owner.init_input_subsystems().unwrap();
