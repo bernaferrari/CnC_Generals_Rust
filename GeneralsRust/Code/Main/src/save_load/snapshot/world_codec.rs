@@ -1021,6 +1021,59 @@ mod tests {
         );
     }
 
+    fn typed_helix_napalm_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.helix_napalm.record_drop_and_spawn_firestorm(
+            crate::game_logic::ObjectId(7),
+            crate::game_logic::Team::China,
+            glam::Vec3::new(120.0, 0.0, 40.0),
+            30,
+            false,
+            2,
+            150.0,
+        );
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn detached_legacy_helix_napalm_record_lifts_once_and_drains_exactly() {
+        let mut snapshot = typed_helix_napalm_snapshot();
+        let typed = snapshot
+            .lifecycle_records
+            .helix_napalm
+            .clone()
+            .expect("typed FSGM record");
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        detached.extend_from_slice(&footer_tail);
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = detached;
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.helix_napalm.as_ref(),
+            Some(&typed),
+            "legacy FSGM bytes must lift into schema-80 typed rows"
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn duplicate_legacy_and_typed_helix_napalm_record_is_rejected_before_migration() {
+        let mut snapshot = typed_helix_napalm_snapshot();
+        snapshot
+            .lifecycle_tail
+            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
     fn typed_firewall_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
         source.fire_walls.activate(

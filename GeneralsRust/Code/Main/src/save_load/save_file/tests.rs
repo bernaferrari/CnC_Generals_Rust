@@ -922,6 +922,64 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
 }
 
 #[test]
+fn versioned_archive_roundtrip_preserves_typed_helix_napalm_record() {
+    let mut source = GameLogic::new();
+    source.helix_napalm.record_drop_and_spawn_firestorm(
+        ObjectId(7),
+        Team::China,
+        Vec3::new(120.0, 0.0, 40.0),
+        30,
+        false,
+        2,
+        150.0,
+    );
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .helix_napalm
+        .clone()
+        .expect("typed FSGM continuation must be captured");
+    let crate::save_load::snapshot::LifecycleRecordPayload::HelixNapalm(payload) = &typed.payload
+    else {
+        panic!("typed FSGM payload expected");
+    };
+    assert_eq!(payload.active.len(), 1);
+    assert_eq!(payload.active[0].position_bits[0], 120.0f32.to_bits());
+
+    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&encoded);
+    assert_eq!(
+        archive.snapshot.lifecycle_records.helix_napalm.as_ref(),
+        Some(&typed),
+        "typed FSGM state must survive compressed archive encoding"
+    );
+    assert!(
+        !archive
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"FSGM"),
+        "schema-80 lifecycle tail must not contain a legacy FSGM frame"
+    );
+    assert_eq!(
+        encode_versioned_archive(&archive),
+        encoded,
+        "compressed archive must re-encode to exact bits after typed FSGM decode"
+    );
+
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&archive.snapshot, &mut restored)
+        .unwrap();
+    assert_eq!(restored.helix_napalm.active_count(), 1);
+    assert_eq!(
+        restored.helix_napalm.active_zones()[0].position.x.to_bits(),
+        120.0f32.to_bits()
+    );
+}
+
+#[test]
 fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
     let mut source = GameLogic::new();
     source.fire_walls.activate(
