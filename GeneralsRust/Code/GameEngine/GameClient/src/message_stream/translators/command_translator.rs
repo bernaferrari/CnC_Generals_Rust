@@ -416,10 +416,12 @@ impl CommandTranslator {
             };
         }
 
-        match selection_force_attack_position_result(
+        let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
+        match selection_force_attack_position_result_in_world(
             local_player_u32,
             &self.current_selection,
             &world,
+            exact_selection_port.as_ref(),
         ) {
             CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving => {
                 Some(GameMessageType::DoForceAttackGround(world))
@@ -451,10 +453,12 @@ impl CommandTranslator {
             };
         }
 
-        match selection_force_attack_position_result(
+        let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
+        match selection_force_attack_position_result_in_world(
             local_player_u32,
             &self.current_selection,
             &world,
+            exact_selection_port.as_ref(),
         ) {
             CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving => {
                 Some(GameMessageType::DoForceAttackGroundHint(world))

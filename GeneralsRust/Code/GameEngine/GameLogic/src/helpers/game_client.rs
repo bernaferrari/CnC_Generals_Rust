@@ -1871,6 +1871,7 @@ impl ClientSelectionPort {
     ) -> crate::attack::CanAttackResult {
         use crate::attack::{AbleToAttackType, CanAttackResult};
 
+        crate::system::engine_stores::with_world_services(&self.stores, || {
         let registry = self.stores.object_registry();
         let Some(target_arc) = registry.get_object(target_id) else {
             return CanAttackResult::NotPossible;
@@ -1914,6 +1915,7 @@ impl ClientSelectionPort {
         } else {
             CanAttackResult::NotPossible
         }
+        })
     }
 
     fn closest_spawn_slave_id_for_position(
@@ -2033,6 +2035,7 @@ impl ClientSelectionPort {
     ) -> crate::attack::CanAttackResult {
         use crate::attack::CanAttackResult;
 
+        crate::system::engine_stores::with_world_services(&self.stores, || {
         let registry = self.stores.object_registry();
         let Some(target_arc) = registry.get_object(target_id) else {
             return CanAttackResult::NotPossible;
@@ -2072,6 +2075,109 @@ impl ClientSelectionPort {
         } else {
             CanAttackResult::NotPossible
         }
+        })
+    }
+
+    /// C++ `canObjectForceAttack(..., NULL, pos)` position branch
+    /// (`CommandXlat.cpp:202-240`) evaluated with the legacy weapon/contain/spawn
+    /// callbacks scoped to this exact world by the caller.
+    fn force_attack_position_result_for_attacker(
+        &self,
+        attacker: &crate::object::Object,
+        pos: &Coord3D,
+    ) -> crate::attack::CanAttackResult {
+        use crate::attack::{AbleToAttackType, CanAttackResult};
+
+        let mut test_attacker = attacker.get_id();
+        if attacker.is_kind_of(KindOf::Immobile) || attacker.is_kind_of(KindOf::SpawnsAreTheWeapons)
+        {
+            if let Some(slave_id) = Self::closest_spawn_slave_id_for_position(attacker, pos) {
+                test_attacker = slave_id;
+            } else {
+                let result = attacker.get_able_to_use_weapon_against_position(
+                    AbleToAttackType::NewTarget,
+                    pos,
+                    crate::ai::CommandSourceType::FromPlayer,
+                );
+                if result != CanAttackResult::Possible {
+                    if let Some(rider_id) =
+                        self.closest_contained_rider_id_for_position(attacker, pos)
+                    {
+                        test_attacker = rider_id;
+                    }
+                }
+            }
+        }
+
+        if test_attacker == attacker.get_id() {
+            return attacker.get_able_to_use_weapon_against_position(
+                AbleToAttackType::NewTarget,
+                pos,
+                crate::ai::CommandSourceType::FromPlayer,
+            );
+        }
+
+        self.stores
+            .object_registry()
+            .with_object(test_attacker, |test_object| {
+                test_object.get_able_to_use_weapon_against_position(
+                    AbleToAttackType::NewTarget,
+                    pos,
+                    crate::ai::CommandSourceType::FromPlayer,
+                )
+            })
+            .unwrap_or(CanAttackResult::NotPossible)
+    }
+
+    /// Force-attack position evaluation for the current selection in exactly
+    /// this world. The position half of C++ `canAnyForceAttack`
+    /// (`CommandXlat.cpp:239-267`) still uses legacy weapon eligibility,
+    /// containment, and slaver callbacks internally; this port synchronously
+    /// scopes those callbacks to the owning world rather than letting them
+    /// resolve whichever world is active at the UI boundary. Only the result
+    /// enum crosses into GameClient.
+    pub fn selection_force_attack_position_result(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        pos: &Coord3D,
+    ) -> crate::attack::CanAttackResult {
+        use crate::attack::CanAttackResult;
+
+        crate::system::engine_stores::with_world_services(&self.stores, || {
+        let registry = self.stores.object_registry();
+        let mut saw_invalid_shot = false;
+        let mut saw_possible_after_moving = false;
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+                || !selected_guard.is_able_to_attack()
+            {
+                continue;
+            }
+
+            match self.force_attack_position_result_for_attacker(&selected_guard, pos) {
+                CanAttackResult::Possible => return CanAttackResult::Possible,
+                CanAttackResult::PossibleAfterMoving => saw_possible_after_moving = true,
+                CanAttackResult::InvalidShot => saw_invalid_shot = true,
+                CanAttackResult::NotPossible => {}
+            }
+        }
+
+        if saw_possible_after_moving {
+            CanAttackResult::PossibleAfterMoving
+        } else if saw_invalid_shot {
+            CanAttackResult::InvalidShot
+        } else {
+            CanAttackResult::NotPossible
+        }
+        })
     }
 
     /// First supplied object controlled by `player_id` in exactly this world.
@@ -6221,6 +6327,9 @@ mod radius_cursor_port_tests {
         ) -> bool {
             self.valid
         }
+        fn is_passenger_allowed_to_fire(&self, _id: Option<ObjectID>) -> bool {
+            self.valid
+        }
     }
 
     fn install_action_contain(
@@ -6627,6 +6736,107 @@ mod radius_cursor_port_tests {
         let selection = HashSet::from([SOURCE_ID]);
         let observed = with_world_services(&foreign, || {
             port.selection_force_attack_object_result(Some(1), &selection, TARGET_ID)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::NotPossible);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_force_position_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00C7_D601;
+        const TARGET_ID: ObjectID = 0x00C7_D602;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        attack_selection_world(&owner, SOURCE_ID, TARGET_ID, true);
+        attack_selection_world(&foreign, SOURCE_ID, TARGET_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let pos = Coord3D::new(10.0, 0.0, 0.0);
+        let observed = with_world_services(&foreign, || {
+            port.selection_force_attack_position_result(Some(1), &selection, &pos)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::Possible);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_force_position_empty_owner_world_never_uses_foreign_active_world()
+    {
+        const SOURCE_ID: ObjectID = 0x00C7_D701;
+        const TARGET_ID: ObjectID = 0x00C7_D702;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        attack_selection_world(&foreign, SOURCE_ID, TARGET_ID, true);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let pos = Coord3D::new(10.0, 0.0, 0.0);
+        let observed = with_world_services(&foreign, || {
+            port.selection_force_attack_position_result(Some(1), &selection, &pos)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::NotPossible);
+    }
+
+    fn contained_force_position_world(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        source_id: ObjectID,
+        container_id: ObjectID,
+        passenger_fire_allowed: bool,
+    ) {
+        let source = weapon_validation_source(source_id, 1, true);
+        let mut source_template =
+            DefaultThingTemplate::new(format!("ExactContainedForceSource{source_id}").into());
+        source_template.add_kind_of(KindOf::CanAttack);
+        source
+            .write()
+            .unwrap()
+            .set_template_for_test(Arc::new(source_template));
+        source
+            .write()
+            .unwrap()
+            .set_contained_by(Some(container_id))
+            .unwrap();
+        let container = Arc::new(RwLock::new(controlled_test_object(container_id, 1)));
+        install_action_contain(
+            &container,
+            crate::modules::ContainAdmissionTarget::LiteralOwner,
+            passenger_fire_allowed,
+        );
+        admit_object(world, &container);
+        admit_object(world, &source);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_force_position_contained_fire_rule_uses_owner_world() {
+        const SOURCE_ID: ObjectID = 0x00C7_D801;
+        const CONTAINER_ID: ObjectID = 0x00C7_D802;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        contained_force_position_world(&owner, SOURCE_ID, CONTAINER_ID, true);
+        contained_force_position_world(&foreign, SOURCE_ID, CONTAINER_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let pos = Coord3D::new(10.0, 0.0, 0.0);
+        let observed = with_world_services(&foreign, || {
+            port.selection_force_attack_position_result(Some(1), &selection, &pos)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::Possible);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_force_position_contained_fire_rule_empty_owner_fails_closed()
+    {
+        const SOURCE_ID: ObjectID = 0x00C7_D901;
+        const CONTAINER_ID: ObjectID = 0x00C7_D902;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        contained_force_position_world(&foreign, SOURCE_ID, CONTAINER_ID, true);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let pos = Coord3D::new(10.0, 0.0, 0.0);
+        let observed = with_world_services(&foreign, || {
+            port.selection_force_attack_position_result(Some(1), &selection, &pos)
         });
         assert_eq!(observed, crate::attack::CanAttackResult::NotPossible);
     }
