@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 85 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 88 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -65,7 +65,13 @@ Rules:
   position bits), and schema 82 stores NMSD as typed NeutronMissileSlowDeath
   continuation state (exact position, scorch, and damage bits), and schema 83
   stores SUBD as typed subdual rows (exact damage-pool bits); schemas 84 and 85 store
-  OCLT supply-drop state and PGNM player names as typed rows, instead of their opaque byte vectors. SLSR/PTSC/SINI store their
+  OCLT supply-drop state and PGNM player names as typed rows; schema 86 stores
+  PDLS as typed point-defense module rows (Rust-native v1/v2 absolute
+  `next_ready_frame` values convert with the receiving world frame; current v3
+  countdowns are already frame-relative); schema 87 stores MCRT as typed
+  money/salvage crate registry state (exact IEEE bits); schema 88 stores DSCR as
+  typed DynamicShroud radar/spy-satellite/spy-drone registry state (exact IEEE
+  bits), instead of their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -172,15 +178,19 @@ as typed FireWall registry state with exact IEEE bits; schema 80 stores FSGM
 as typed Helix-napalm firestorm state with exact IEEE bits; schema 81 stores
 CBPD as typed CarpetBomb registry state with exact IEEE bits; schema 82 stores
 NMSD as typed neutron-slow-death continuation state with exact IEEE bits; schema 83 stores
-SUBD as typed subdual rows with exact IEEE bits; schemas 84/85 store OCLT/PGNM as typed rows. Each is a deliberate
-break: `validate_direct_world_snapshot_version` accepts exactly world schema 85
-and rejects v84 and older with `VersionMismatch` before body decode. The archive
+SUBD as typed subdual rows with exact IEEE bits; schemas 84/85 store OCLT/PGNM
+as typed rows; schema 86 stores PDLS point-defense rows and migrates Rust-native
+v1/v2 absolute ready frames against the receiving world frame; schema 87 stores
+MCRT money-crate state with exact IEEE bits; schema 88 stores DSCR dynamic-shroud
+state with exact IEEE bits. Each is a deliberate
+break: `validate_direct_world_snapshot_version` accepts exactly world schema 88
+and rejects v87 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
 recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
 index once, strips each redundant length prefix while lifting records into
-schema-85 `lifecycle_records`, and drains exactly the parsed prefix,
+schema-88 `lifecycle_records`, and drains exactly the parsed prefix,
 preserving footer bytes. It also recognizes a legacy AIQF footer, validates
 its embedded AITQ length, strips the redundant AIQF/AITQ tags, lifts the
 frame version plus AITQ record body into `lifecycle_footers.ai_player_queue`,
@@ -199,7 +209,7 @@ Each migration rejects duplicate legacy plus typed state. These are migration
 aids, not dual wire compatibility: current writers never emit tagged prefix
 records or any lifecycle footer frame in `lifecycle_tail`.
 
-A schema-85 writer leaves `lifecycle_tail` empty. The historical positional
+A schema-88 writer leaves `lifecycle_tail` empty. The historical positional
 layout, retained only as a migration aid for detached/in-memory values, was:
 
 ```text
@@ -218,10 +228,10 @@ validation lifts each recognized frame exactly once into the corresponding
 `lifecycle_footers` field, validates the typed body, drains exactly that byte
 range, preserves the order of any remaining bytes, and rejects duplicate
 legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
-is not part of typed schema-85 state. Restore still prepares/applies module
+is not part of typed schema-88 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN, TRAI, STLG, INFR, GPSG, AMOB, FWAL, FSGM, CBPD, NMSD, SUBD, OCLT and PGNM, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN, TRAI, STLG, INFR, GPSG, AMOB, FWAL, FSGM, CBPD, NMSD, SUBD, OCLT, PGNM, PDLS, MCRT and DSCR, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

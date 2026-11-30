@@ -49,8 +49,9 @@ impl Snapshot for WorldSnapshot {
                 &self.special_power_strikes,
             )?;
             let (records, prefix_len) =
-                super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(
+                super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes_at_frame(
                     &lifecycle_bytes,
+                    self.frame_number as u32,
                 )?;
             lifecycle_bytes.drain(..prefix_len);
             self.lifecycle_records = records;

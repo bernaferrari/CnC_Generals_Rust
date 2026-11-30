@@ -33,8 +33,9 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> S
             ));
         }
         let (records, prefix_len) =
-            super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(
+            super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes_at_frame(
                 &snapshot.lifecycle_tail,
+                snapshot.frame_number as u32,
             )?;
         snapshot.lifecycle_tail.drain(..prefix_len);
         snapshot.lifecycle_records = records;
@@ -1571,6 +1572,196 @@ mod tests {
             &typed_before
         );
         assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+
+    #[test]
+    fn schema86_detached_pdls_lifts_and_drains_exactly() {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "PointDefenseOwner".into(),
+            crate::game_logic::ThingTemplate::new("PointDefenseOwner"),
+        );
+        source.add_player(crate::game_logic::Player::new(
+            0,
+            crate::game_logic::Team::USA,
+            "USA",
+            true,
+        ));
+        let id = source
+            .create_object(
+                "PointDefenseOwner",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
+            .unwrap();
+        source.host_object_mut(id).unwrap().point_defense_states = vec![
+            crate::game_logic::host_point_defense::PointDefenseState {
+                target: Some(crate::game_logic::ObjectId(99)),
+                in_range: true,
+                next_scan: 4,
+                next_shot: 17,
+            },
+        ];
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        let typed_before = snapshot.lifecycle_records.point_defense.clone().unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.point_defense.as_ref().unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn schema87_detached_mcrt_lifts_and_drains_exactly() {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.host_money_crates.register_supply_drop_crate(crate::game_logic::ObjectId(42));
+        source.host_money_crates.register_salvage_crate(crate::game_logic::ObjectId(43), 50);
+        source.host_money_crates.pickups = 2;
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        let typed_before = snapshot.lifecycle_records.money_crates.clone().unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.money_crates.as_ref().unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn schema88_detached_dscr_lifts_and_drains_exactly() {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.radar_scans.record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
+            id: 1,
+            player_id: 1,
+            player_mask: 2,
+            location: glam::Vec3::new(10.0, 0.0, 20.0),
+            radius: 150.0,
+            activate_frame: 50,
+            expires_frame: 350,
+            caster_id: Some(crate::game_logic::ObjectId(4)),
+            fow_reveal_ok: true,
+            dynamic_shroud_applied: true,
+            stealth_detector_applied: true,
+            last_applied_radius: 150.0,
+        });
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        let typed_before = snapshot.lifecycle_records.dynamic_shroud.clone().unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.dynamic_shroud.as_ref().unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+
+    #[test]
+    fn schema86_detached_pdls_v2_uses_snapshot_frame_for_absolute_migration() {
+        #[derive(serde::Serialize)]
+        struct LegacyEntry {
+            object_id: u32,
+            next_ready_frame: u32,
+        }
+        #[derive(serde::Serialize)]
+        struct LegacyV2 {
+            ready: Vec<LegacyEntry>,
+            ready_1: Vec<LegacyEntry>,
+        }
+        let payload = bincode_legacy::serialize(&LegacyV2 {
+            ready: vec![LegacyEntry {
+                object_id: 7,
+                next_ready_frame: 130,
+            }],
+            ready_1: vec![LegacyEntry {
+                object_id: 7,
+                next_ready_frame: 90,
+            }],
+        })
+        .unwrap();
+        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
+        let mut bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        bytes.extend_from_slice(b"PDLS");
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&payload);
+        snapshot.frame_number = 100;
+        snapshot.lifecycle_tail = bytes;
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        let typed = snapshot.lifecycle_records.point_defense.as_ref().unwrap();
+        assert_eq!(typed.version, 3);
+        let crate::save_load::snapshot::LifecycleRecordPayload::PointDefenseRows(rows) =
+            &typed.payload
+        else {
+            panic!("PDLS must lift to typed rows");
+        };
+        assert_eq!(rows[0].states[0].next_shot, 30);
+        assert_eq!(rows[0].states[1].next_shot, 0);
+        assert!(snapshot.lifecycle_tail.is_empty());
+    }
+
+
+    fn assert_duplicate_typed_and_legacy_rejected(
+        seed: impl FnOnce(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
+    ) {
+        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
+        seed(&mut snapshot.lifecycle_records);
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn schema86_duplicate_typed_and_legacy_pdls_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.point_defense = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::point_defense_rows(3, Vec::new()),
+            );
+        });
+    }
+
+    #[test]
+    fn schema87_duplicate_typed_and_legacy_mcrt_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.money_crates = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::money_crates(2, Default::default()),
+            );
+        });
+    }
+
+    #[test]
+    fn schema88_duplicate_typed_and_legacy_dscr_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.dynamic_shroud = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::dynamic_shroud(1, Default::default()),
+            );
+        });
     }
 
 }

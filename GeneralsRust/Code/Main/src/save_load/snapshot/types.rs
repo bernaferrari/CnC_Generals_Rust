@@ -96,8 +96,12 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version83 decodes the SUBD subdual record payload into typed rows.
 /// Version84 decodes the OCLT supply-drop record payload into typed rows.
 /// Version85 decodes the PGNM player-general-name record payload into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 85;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 85;
+/// Version86 decodes PDLS point-defense rows; Rust-native v1/v2 absolute
+/// `next_ready_frame` values migrate with the receiving world frame.
+/// Version87 decodes the MCRT money/salvage crate registry into typed rows.
+/// Version88 decodes the DSCR DynamicShroud registries into typed rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 88;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 88;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
