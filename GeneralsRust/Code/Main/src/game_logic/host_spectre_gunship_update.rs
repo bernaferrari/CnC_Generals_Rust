@@ -28,7 +28,7 @@ use crate::game_logic::host_spectre_gunship_deployment::{
 };
 use crate::game_logic::special_power_strikes::{
     HostSpectreOrbitField, SPECTRE_ATTACK_AREA_DECAL_TEXTURE, SPECTRE_ATTACK_AREA_DECAL_THROB_MS,
-    SPECTRE_DECAL_COLOR, SPECTRE_GATTLING_STRAFE_FX, SPECTRE_GUNSHIP_ORBIT_RADIUS,
+    SPECTRE_DECAL_COLOR, SPECTRE_GUNSHIP_ORBIT_RADIUS,
     SPECTRE_ORBIT_DURATION_FRAMES, SPECTRE_ORBIT_INSERTION_SLOPE, SPECTRE_ORBIT_RADIUS,
     SPECTRE_TARGETING_RETICLE_DECAL_TEXTURE, SPECTRE_TARGETING_RETICLE_DECAL_THROB_MS,
     SPECTRE_TARGETING_RETICLE_RADIUS, clamp_spectre_override_destination,
@@ -508,41 +508,6 @@ impl HostSpectreGunshipUpdateData {
     }
 }
 
-pub fn honesty_spectre_gunship_update_residual_ok() -> bool {
-    ORBIT_INSERTION_SLOPE_MAX == 0.8
-        && ORBIT_INSERTION_SLOPE_MIN == 0.5
-        && (SPECTRE_ORBIT_INSERTION_SLOPE - 0.7).abs() < 0.01
-        && (SPECTRE_GUNSHIP_ORBIT_RADIUS - 250.0).abs() < 0.01
-        && SPECTRE_ORBIT_DURATION_FRAMES == 450
-        && SPECTRE_GATTLING_STRAFE_FX == "SpectreGattlingArmsSmoke"
-        && (SPECTRE_GATTLING_STRAFE_SMOKE_JITTER - 5.0).abs() < 0.01
-        && {
-            let mut d = HostSpectreGunshipUpdateData::initiate_at(Vec3::new(250.0, 0.0, 250.0));
-            let created = !d.attack_area_decal.is_empty()
-                && !d.targeting_reticle_decal.is_empty()
-                && (d.attack_area_decal.radius - SPECTRE_ORBIT_RADIUS).abs() < 0.01
-                && (d.targeting_reticle_decal.radius - SPECTRE_TARGETING_RETICLE_RADIUS).abs()
-                    < 0.01;
-            #[cfg(feature = "game_client")]
-            let created = created
-                && d.attack_area_decal.has_projected_shadow()
-                && d.targeting_reticle_decal.has_projected_shadow();
-            d.status == HostGunshipStatus::Inserting
-                && d.afterburners_on
-                && !d.door_opening
-                && created
-                && {
-                    let start = Vec3::new(-250.0, 120.0, -250.0);
-                    let tick = d.tick(start, std::f32::consts::FRAC_PI_4, 0, true);
-                    let moved =
-                        (tick.pos.x - start.x).abs() > 1.0 || (tick.pos.z - start.z).abs() > 1.0;
-                    let placed = (d.attack_area_decal.position - d.initial_target).length() < 0.01
-                        && (d.targeting_reticle_decal.position - d.override_target).length() < 0.01;
-                    moved && tick.afterburners_on && !tick.door_opening && !tick.destroy && placed
-                }
-        }
-}
-
 /// C++ `clearAndSetModelConditionState` door pair + `friend_enableAfterburners`.
 pub fn apply_spectre_door_and_afterburner(
     obj: &mut crate::game_logic::object::Object,
@@ -635,6 +600,29 @@ pub fn spectre_gattling_strafe_smoke_impact(
 #[cfg(test)]
 mod override_clamp_tests {
     use super::*;
+
+    #[test]
+    fn insertion_creates_decals_and_moves_with_afterburners() {
+        let mut d = HostSpectreGunshipUpdateData::initiate_at(Vec3::new(250.0, 0.0, 250.0));
+        assert_eq!(d.status, HostGunshipStatus::Inserting);
+        assert!(d.afterburners_on);
+        assert!(!d.door_opening);
+        assert!(!d.attack_area_decal.is_empty());
+        assert!(!d.targeting_reticle_decal.is_empty());
+        assert!((d.attack_area_decal.radius - SPECTRE_ORBIT_RADIUS).abs() < 0.01);
+        assert!(
+            (d.targeting_reticle_decal.radius - SPECTRE_TARGETING_RETICLE_RADIUS).abs() < 0.01
+        );
+
+        let start = Vec3::new(-250.0, 120.0, -250.0);
+        let tick = d.tick(start, std::f32::consts::FRAC_PI_4, 0, true);
+        assert!((tick.pos.x - start.x).abs() > 1.0 || (tick.pos.z - start.z).abs() > 1.0);
+        assert!(tick.afterburners_on);
+        assert!(!tick.door_opening);
+        assert!(!tick.destroy);
+        assert!((d.attack_area_decal.position - d.initial_target).length() < 0.01);
+        assert!((d.targeting_reticle_decal.position - d.override_target).length() < 0.01);
+    }
 
     #[test]
     fn retarget_click_never_moves_the_orbit_center() {

@@ -180,9 +180,6 @@ impl HostCheckpointUpdateRegistry {
     pub fn record_close(&mut self) {
         self.closes = self.closes.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.opens > 0 || self.scans > 0
-    }
 }
 
 #[cfg(test)]

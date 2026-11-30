@@ -38,9 +38,6 @@ impl HostPreorderCreateRegistry {
     pub fn record_clear(&mut self) {
         self.applied_clear = self.applied_clear.saturating_add(1);
     }
-    pub fn honesty_ok(&self) -> bool {
-        self.applied_set > 0 || self.applied_clear > 0
-    }
 }
 
 /// C++ PreorderCreate is INI-authored; do not infer from template names.

@@ -37,10 +37,6 @@ impl HostDefectorSpecialPowerRegistry {
         self.last_victim_id = victim_id;
         self.last_detection_frames = detection_frames;
     }
-
-    pub fn honesty_ok(&self) -> bool {
-        self.activations > 0 && self.victims_defected > 0
-    }
 }
 
 pub fn detection_frames_for_template(power_name: &str) -> u32 {

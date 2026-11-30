@@ -192,9 +192,6 @@ impl HostFuelAirGasRegistry {
     pub fn record_destroy(&mut self) {
         self.gas_destroyed = self.gas_destroyed.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.final_detonations > 0
-    }
 }
 
 #[cfg(test)]

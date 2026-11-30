@@ -4,14 +4,6 @@
 use super::super::*;
 
 impl GameLogic {
-    pub fn honesty_scorpion_shell_projectile_ok(&self) -> bool {
-        self.scorpion_shells_spawned > 0
-    }
-
-    pub fn honesty_scorpion_missile_projectile_ok(&self) -> bool {
-        self.scorpion_missiles_spawned > 0
-    }
-
     pub fn apply_scorpion_residual_at(
         &mut self,
         impact: Vec3,
@@ -570,10 +562,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub fn honesty_tomahawk_missile_projectile_ok(&self) -> bool {
-        self.tomahawk_missiles_spawned > 0
-    }
-
     pub fn apply_tomahawk_residual_at(
         &mut self,
         impact: Vec3,
@@ -796,10 +784,6 @@ impl GameLogic {
             .raptor_residual_laser_missiles_upgrades
             .saturating_add(1);
         true
-    }
-
-    pub fn honesty_raptor_missile_projectile_ok(&self) -> bool {
-        self.raptor_missiles_spawned > 0
     }
 
     pub fn apply_raptor_residual_at(
@@ -1084,10 +1068,6 @@ impl GameLogic {
         self.mig_residual_tactical_nuke_upgrades =
             self.mig_residual_tactical_nuke_upgrades.saturating_add(1);
         true
-    }
-
-    pub fn honesty_mig_missile_projectile_ok(&self) -> bool {
-        self.mig_missiles_spawned > 0
     }
 
     pub fn apply_mig_residual_at(
@@ -1545,15 +1525,6 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(id, team, presentation_effects);
         }
         Ok(())
-    }
-
-    /// Residual honesty: Fire Base ScatterRadiusVsInfantry applied at least once.
-    pub fn honesty_fire_base_scatter_ok(&self) -> bool {
-        self.fire_base_scatter_applied > 0 || self.fire_base_scatter_misses > 0
-    }
-
-    pub fn honesty_fire_base_shell_projectile_ok(&self) -> bool {
-        self.fire_base_shells_spawned > 0
     }
 
     pub fn apply_fire_base_residual_at(

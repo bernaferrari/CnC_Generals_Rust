@@ -57,10 +57,6 @@ impl GameLogic {
         true
     }
 
-    pub fn honesty_marauder_shell_projectile_ok(&self) -> bool {
-        self.marauder_shells_spawned > 0
-    }
-
     pub fn apply_marauder_residual_at(
         &mut self,
         impact: Vec3,

@@ -156,7 +156,9 @@ fn fire_base_shell_scatters_vs_infantry() {
     let shell = logic
         .spawn_fire_base_shell_projectile(fb, from, aim, Some(inf))
         .expect("shell");
-    assert!(logic.honesty_fire_base_scatter_ok());
+    assert!(
+        logic.fire_base_scatter_applied > 0 || logic.fire_base_scatter_misses > 0
+    );
     let shell_aim = logic
         .objects
         .get(&shell)
@@ -621,7 +623,9 @@ fn fire_base_scatter_misses_infantry_residual() {
         hits > 0 && hp_after < hp_before,
         "vehicle still hit without infantry scatter"
     );
-    assert!(logic.honesty_fire_base_scatter_ok());
+    assert!(
+        logic.fire_base_scatter_applied > 0 || logic.fire_base_scatter_misses > 0
+    );
 }
 
 #[test]
@@ -1435,9 +1439,7 @@ fn usa_tank_scatter_misses_infantry_residual() {
         .unwrap_or(glam::Vec3::new(50.0, 0.0, 0.0));
     let _ = logic.apply_usa_tank_gun_residual_at(impact, Some(cr), Some(inf));
     assert!(
-        logic.usa_tank_scatter_applied > 0
-            || logic.usa_tank_scatter_misses > 0
-            || logic.honesty_usa_tank_scatter_ok(),
+        logic.usa_tank_scatter_applied > 0 || logic.usa_tank_scatter_misses > 0,
         "usa tank scatter residual must peel vs infantry"
     );
     assert!((USA_TANK_GUN_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);

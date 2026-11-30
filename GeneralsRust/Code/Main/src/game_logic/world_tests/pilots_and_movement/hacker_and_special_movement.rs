@@ -2464,7 +2464,7 @@ fn sub_objects_upgrade_bomb_truck_bio_load() {
         o.sub_object_visibility.is_shown("Bombload02"),
         "bio bomb must show Bombload02"
     );
-    assert!(logic.sub_objects_upgrades.honesty_ok());
+    assert_eq!(logic.sub_objects_upgrades.applications, 1);
 }
 
 #[test]

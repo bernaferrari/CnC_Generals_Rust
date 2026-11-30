@@ -72,10 +72,6 @@ impl GameLogic {
         }
     }
 
-    pub fn honesty_battlemaster_shell_projectile_ok(&self) -> bool {
-        self.battlemaster_shells_spawned > 0
-    }
-
     pub fn apply_battlemaster_residual_at(
         &mut self,
         impact: Vec3,
@@ -315,10 +311,6 @@ impl GameLogic {
             .saturating_add(1);
         self.refresh_minigunner_weapon(object_id);
         true
-    }
-
-    pub fn honesty_tank_hunter_missile_projectile_ok(&self) -> bool {
-        self.tank_hunter_missiles_spawned > 0
     }
 
     pub fn apply_tank_hunter_residual_at(

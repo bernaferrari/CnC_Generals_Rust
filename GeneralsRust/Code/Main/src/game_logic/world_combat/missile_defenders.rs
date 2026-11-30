@@ -168,10 +168,6 @@ impl GameLogic {
         }
     }
 
-    pub fn honesty_missile_defender_laser_beam_ok(&self) -> bool {
-        self.missile_defender_laser_beams_spawned > 0
-    }
-
     pub fn activate_missile_defender_laser_guided(
         &mut self,
         object_id: ObjectId,
@@ -743,10 +739,6 @@ impl GameLogic {
 
         self.toxin_tractor.prune_expired(frame);
         Ok(())
-    }
-
-    pub fn honesty_comanche_rocket_pod_projectile_ok(&self) -> bool {
-        self.comanche_rocket_pod_projectiles_spawned > 0
     }
 
     pub fn apply_comanche_rocket_pod_area_at(

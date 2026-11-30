@@ -202,9 +202,6 @@ impl HostSubObjectsUpgradeLog {
         self.applications = self.applications.saturating_add(1);
         self.last_show = show.join(",");
     }
-    pub fn honesty_ok(&self) -> bool {
-        self.applications > 0
-    }
 }
 
 #[cfg(test)]

@@ -4,10 +4,6 @@
 use super::super::*;
 
 impl GameLogic {
-    pub fn honesty_technical_rpg_missile_projectile_ok(&self) -> bool {
-        self.technical_rpg_missiles_spawned > 0
-    }
-
     /// Spawn Technical cannon GenericTankShell Bezier residual.
     pub fn spawn_technical_cannon_shell_projectile(
         &mut self,
@@ -221,10 +217,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub fn honesty_technical_cannon_shell_projectile_ok(&self) -> bool {
-        self.technical_cannon_shells_spawned > 0
-    }
-
     pub fn humvee_tow_residual_fires(&self) -> u32 {
         self.humvee_tow_residual_fires
     }
@@ -333,10 +325,6 @@ impl GameLogic {
         }
         let _ = HUMVEE_TOW_FIRE_AUDIO;
         Ok((hits, any_destroyed))
-    }
-
-    pub fn honesty_flashbang_grenade_projectile_ok(&self) -> bool {
-        self.flashbang_grenades_spawned > 0
     }
 
     pub fn apply_ranger_residual_at(
@@ -829,10 +817,6 @@ impl GameLogic {
         true
     }
 
-    pub fn honesty_rpg_trooper_missile_projectile_ok(&self) -> bool {
-        self.rpg_trooper_missiles_spawned > 0
-    }
-
     pub fn apply_rpg_trooper_residual_at(
         &mut self,
         impact: Vec3,
@@ -1002,10 +986,6 @@ impl GameLogic {
         // impact never spawns a second muzzle at the shooter.
 
         Ok((hits, any_destroyed))
-    }
-
-    pub fn honesty_missile_defender_missile_projectile_ok(&self) -> bool {
-        self.missile_defender_missiles_spawned > 0
     }
 
     pub fn apply_missile_defender_residual_at(

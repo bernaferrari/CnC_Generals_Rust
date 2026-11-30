@@ -9,7 +9,6 @@
 
 use super::ObjectId;
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 
 /// One historic damage sample (C++ HistoricWeaponDamageInfo).
@@ -106,19 +105,6 @@ impl HostHistoricBonus {
     pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
-
-    pub(crate) fn honesty_snapshot(&self) -> HostHistoricBonusHonesty {
-        HostHistoricBonusHonesty {
-            impacts_recorded: self.impacts_recorded,
-            bonuses_triggered: self.bonuses_triggered,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct HostHistoricBonusHonesty {
-    pub impacts_recorded: u32,
-    pub bonuses_triggered: u32,
 }
 
 #[cfg(test)]
@@ -144,7 +130,8 @@ mod tests {
         let pending = history.drain_pending_firestorms();
         assert_eq!(pending.len(), 1);
         assert!(!pending[0].black_napalm);
-        assert_eq!(history.honesty_snapshot().bonuses_triggered, 1);
+        assert_eq!(history.impacts_recorded, 3);
+        assert_eq!(history.bonuses_triggered, 1);
     }
 
     #[test]

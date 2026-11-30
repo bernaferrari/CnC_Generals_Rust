@@ -169,7 +169,7 @@ fn tomahawk_residual_dual_radius_missile() {
     );
     // Prefer combat residual fire; direct spawn if combat chooser misses this frame.
     if game_logic.tomahawk_residual_fires() == 0
-        && !game_logic.honesty_tomahawk_missile_projectile_ok()
+        && game_logic.tomahawk_missiles_spawned == 0
     {
         let from = game_logic
             .host_object(tom_id)
@@ -203,7 +203,7 @@ fn tomahawk_residual_dual_radius_missile() {
 
     assert!(
         game_logic.tomahawk_residual_fires() > 0
-            || game_logic.honesty_tomahawk_missile_projectile_ok(),
+            || game_logic.tomahawk_missiles_spawned > 0,
         "tomahawk residual fire honesty"
     );
     let enemy_hp_after = game_logic
@@ -317,7 +317,7 @@ fn fire_base_residual_howitzer() {
         game_logic.update_fire_base_shell_projectiles().unwrap();
     }
     if game_logic.fire_base_residual_fires() == 0
-        && !game_logic.honesty_fire_base_shell_projectile_ok()
+        && game_logic.fire_base_shells_spawned == 0
     {
         let from = game_logic
             .host_object(fb_id)
@@ -349,7 +349,7 @@ fn fire_base_residual_howitzer() {
 
     assert!(
         game_logic.fire_base_residual_fires() > 0
-            || game_logic.honesty_fire_base_shell_projectile_ok(),
+            || game_logic.fire_base_shells_spawned > 0,
         "fire base residual fire honesty"
     );
     assert!(

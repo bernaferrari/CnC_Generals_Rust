@@ -136,9 +136,6 @@ impl HostFloatUpdateRegistry {
     pub fn record_snap(&mut self) {
         self.snaps = self.snaps.saturating_add(1);
     }
-    pub fn honesty_host_path_ok(&self) -> bool {
-        self.installed > 0 || self.sway_ticks > 0
-    }
 }
 
 #[cfg(test)]

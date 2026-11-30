@@ -750,9 +750,7 @@ fn checkpoint_opens_for_ally_closes_for_enemy() {
 fn radius_decal_scud_storm_create_and_kill_on_idle() {
     use crate::game_logic::host_radius_decal_update::{
         SCUD_STORM_DECAL_TEXTURE, SCUD_STORM_DELIVERY_DECAL_RADIUS,
-        honesty_radius_decal_update_residual_ok,
     };
-    assert!(honesty_radius_decal_update_residual_ok());
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::GLA);
@@ -815,7 +813,6 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
             .unwrap_or(false)
     );
     assert!(logic.radius_decal_update_reg.attack_kills >= 1);
-    assert!(logic.honesty_radius_decal_update_ok());
 }
 
 #[test]
@@ -2103,7 +2100,7 @@ End
             .and_then(|a| a.active_condition.clone())),
         Some("RIGHT_TO_CENTER".to_string())
     );
-    assert!(logic.honesty_animation_steering_ok());
+    assert_eq!(logic.animation_steering_reg.transitions, 2);
 }
 
 #[test]

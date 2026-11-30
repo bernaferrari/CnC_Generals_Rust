@@ -1343,24 +1343,6 @@ impl GameLogic {
     }
 }
 
-/// Honesty: C++ defaults and live tick symbol exist.
-pub fn honesty_railroad_residual_ok() -> bool {
-    RAILROAD_SPEED_MAX == 4.0
-        && RAILROAD_ACCELERATION == 1.01
-        && RAILROAD_BRAKING == 0.99
-        && RAILROAD_WAIT_AT_STATION_FRAMES == 150
-        && RAILROAD_UNHITCH_FRAMES == 2
-        && RAILROAD_RUNNING_SOUND == "TrainRunning"
-        && RAILROAD_WHISTLE_SOUND == "TrainWhistle"
-        && RAILROAD_CLICKETY_SOUND == "TrainClickety"
-        && RAILROAD_MEATY_SOUND == "TrainMeatyHit"
-        && RAILROAD_BIG_METAL_SOUND == "TrainBigMetalHit"
-        && RAILROAD_SMALL_METAL_SOUND == "TrainSmallMetalHit"
-        && RAILROAD_KILL_SPEED_MIN == 1.0
-        && is_railroad_locomotive_template("CivilianTrainEngine")
-        && is_railroad_carriage_template("CivilianTrainCoalCar")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1718,8 +1700,21 @@ mod tests {
     }
 
     #[test]
-    fn honesty_pack_matches_cpp_defaults() {
-        assert!(honesty_railroad_residual_ok());
+    fn cpp_defaults_match() {
+        assert!((RAILROAD_SPEED_MAX - 4.0).abs() < 0.001);
+        assert!((RAILROAD_ACCELERATION - 1.01).abs() < 0.001);
+        assert!((RAILROAD_BRAKING - 0.99).abs() < 0.001);
+        assert_eq!(RAILROAD_WAIT_AT_STATION_FRAMES, 150);
+        assert_eq!(RAILROAD_UNHITCH_FRAMES, 2);
+        assert_eq!(RAILROAD_RUNNING_SOUND, "TrainRunning");
+        assert_eq!(RAILROAD_WHISTLE_SOUND, "TrainWhistle");
+        assert_eq!(RAILROAD_CLICKETY_SOUND, "TrainClickety");
+        assert_eq!(RAILROAD_MEATY_SOUND, "TrainMeatyHit");
+        assert_eq!(RAILROAD_BIG_METAL_SOUND, "TrainBigMetalHit");
+        assert_eq!(RAILROAD_SMALL_METAL_SOUND, "TrainSmallMetalHit");
+        assert!((RAILROAD_KILL_SPEED_MIN - 1.0).abs() < 0.001);
+        assert!(is_railroad_locomotive_template("CivilianTrainEngine"));
+        assert!(is_railroad_carriage_template("CivilianTrainCoalCar"));
         assert!(!is_railroad_locomotive_template("AmericaVehicleChinook"));
         assert!(!is_railroad_template("RailedTransport"));
     }
