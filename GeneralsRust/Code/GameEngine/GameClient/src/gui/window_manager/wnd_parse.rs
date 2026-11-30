@@ -99,7 +99,13 @@ fn window_script_candidates(
     }
     let mut candidates = Vec::new();
     if let Some(current_dir) = current_dir {
+        // C++ GameWindowManagerScript.cpp:2674-2702 prefixes every filename
+        // without a backslash with `Window\` relative to the process current
+        // directory. Runtime callers use forward slashes (`Menus/X.wnd`), so
+        // loose installed layouts are Window/<filename>, not bare <filename>.
+        let normalized = filename.replace('\\', "/");
         for base in current_dir.ancestors() {
+            candidates.push(base.join("Window").join(&normalized));
             push_base_candidates(&mut candidates, base, filename);
         }
     }

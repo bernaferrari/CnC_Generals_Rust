@@ -620,20 +620,21 @@ impl GameClient {
         }
         self.subsystem_manager
             .reset_all(self.script_display.fx_mut(), &self.session_lighting)?;
-        if self.input_authority == ClientInputAuthority::StandaloneCore {
-            let world = self
-                .visual_world
-                .as_ref()
-                .map(|handle| std::sync::Arc::clone(handle.world_services()));
-            if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-                match world.as_deref() {
-                    Some(world) => crate::eva::reset_eva_system_for_world(&mut ui.eva, world),
-                    // No bound world: there is no logic EVA flag to re-arm.
-                    None => {
-                        ui.eva.set_host_frame(0);
-                        ui.eva.clear_host_sufficient_power();
-                        ui.eva.reset();
-                    }
+        // C++ GameClient::reset unconditionally calls TheEva->reset
+        // (GameClient.cpp:450); ClientInputAuthority only decides who owns
+        // camera input, not whether this client owns an EVA speaker.
+        let world = self
+            .visual_world
+            .as_ref()
+            .map(|handle| std::sync::Arc::clone(handle.world_services()));
+        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+            match world.as_deref() {
+                Some(world) => crate::eva::reset_eva_system_for_world(&mut ui.eva, world),
+                // No bound world: there is no logic EVA flag to re-arm.
+                None => {
+                    ui.eva.set_host_frame(0);
+                    ui.eva.clear_host_sufficient_power();
+                    ui.eva.reset();
                 }
             }
         }
