@@ -72,6 +72,37 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
         [42, 99]
     );
     assert!(read_typed_control_groups(&empty.lifecycle_records).unwrap().unwrap()[&0].is_empty());
+
+    let encoded_b = std::fs::read(saves.get_save_path("groups_b")).unwrap();
+    let archive_b = decode_versioned_archive(&encoded_b);
+    assert_eq!(
+        encode_versioned_archive(&archive_b),
+        encoded_b,
+        "compressed archive must re-encode to exact bits after typed HSQD decode"
+    );
+    assert!(
+        !archive_b
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"HSQD"),
+        "typed-only current emission must drain HSQD from lifecycle_tail"
+    );
+    let typed_hsqd = archive_b
+        .snapshot
+        .lifecycle_records
+        .hotkey_squads
+        .as_ref()
+        .expect("typed HSQD record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::HotkeySquads(rows) =
+        &typed_hsqd.payload
+    else {
+        panic!("HSQD must emit typed state")
+    };
+    assert_eq!(rows.players[0].player_index, 0);
+    assert_eq!(rows.players[0].squads[3], [42, 99]);
+    assert_eq!(rows.players[0].squads.len(), 10);
+
     let mut corrupted = loaded_b;
     corrupted
         .lifecycle_records

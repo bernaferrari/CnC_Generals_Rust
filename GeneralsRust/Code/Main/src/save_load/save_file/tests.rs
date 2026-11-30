@@ -2418,3 +2418,320 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
         (-0.0f32).to_bits()
     );
 }
+
+#[test]
+fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
+    use crate::command_system::SpecialPowerType;
+    use crate::game_logic::combat::DamageType;
+    use crate::game_logic::host_usa_pilot::HostDeathType;
+    use crate::game_logic::object::DamageHitContext;
+
+    let mut source = GameLogic::new();
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+
+    let mut death_template = ThingTemplate::new("ArchiveHelicopter");
+    death_template.body_kind = Some(crate::game_logic::thing::BodyKind::Active);
+    death_template.set_health(100.0);
+    death_template.native_die_declarations = Some(
+        crate::game_logic::native_die_definition::bind(&[
+            crate::assets::ini_parser::BehaviorModuleDefinition {
+                class_name: "HelicopterSlowDeathBehavior".into(),
+                module_tag: Some("ArchiveRotorDeath".into()),
+                attributes: [("DestructionDelay".to_string(), "1000".to_string())]
+                    .into_iter()
+                    .collect(),
+            },
+        ])
+        .into_boxed_slice(),
+    );
+    source
+        .templates
+        .insert("ArchiveHelicopter".to_string(), death_template);
+    let slow_id = source
+        .create_object("ArchiveHelicopter", Team::USA, Vec3::ZERO)
+        .expect("helicopter slow-death object");
+    let removal_id = source
+        .create_object("ArchiveHelicopter", Team::USA, Vec3::new(20.0, 0.0, 0.0))
+        .expect("pending-removal object");
+
+    let mut power_template = ThingTemplate::new("ArchivePower");
+    power_template.set_health(100.0);
+    power_template
+        .special_power_modules
+        .push(crate::game_logic::SpecialPowerModuleMetadata {
+            source_index: 3,
+            module_tag: Some("ArchivePowerModule".into()),
+            module_kind: crate::game_logic::SpecialPowerModuleKind::OclSpecialPower,
+            special_power_template: "SpecialPowerParticleCannon".into(),
+            special_power_template_id: 3,
+            command_power: Some(SpecialPowerType::ParticleCannon),
+            reload_time_frames: 300,
+            required_science: None,
+            public_timer: true,
+            shared_n_sync: true,
+            shortcut_power: false,
+            update_module_starts_attack: false,
+            starts_paused: false,
+            scripted_special_power_only: false,
+            cash_bounty: None,
+        });
+    source
+        .templates
+        .insert("ArchivePower".to_string(), power_template);
+    let power_id = source
+        .create_object("ArchivePower", Team::USA, Vec3::new(40.0, 0.0, 0.0))
+        .expect("special-power object");
+
+    source
+        .apply_owned_damage(
+            slow_id,
+            1000.0,
+            None,
+            DamageType::Unresistable,
+            HostDeathType::Normal,
+            None,
+            &DamageHitContext::default(),
+        )
+        .unwrap();
+    {
+        let object = source.host_object_mut(slow_id).expect("slow-death object");
+        let flight = object
+            .native_die_runtime
+            .slow_death
+            .as_mut()
+            .expect("seeded slow death")
+            .helicopter
+            .as_mut()
+            .expect("seeded helicopter continuation");
+        flight.forward_angle = -0.0;
+        flight.forward_speed = f32::MIN_POSITIVE;
+        flight.self_spin = f32::from_bits(0x3f80_0001);
+        flight.spin_towards_maximum = false;
+        flight.last_spin_update = 37;
+        flight.blade_frames = 91;
+        flight.hit_ground = None;
+        flight.retired = false;
+    }
+    source.destroy_object(removal_id).unwrap();
+    assert!(
+        source
+            .pending_object_removal_snapshot()
+            .iter()
+            .any(|row| row.id == removal_id && !row.after_death)
+    );
+
+    if let Some(player) = source.get_player_mut(0) {
+        player.reset_shared_special_power_timer(&SpecialPowerType::ParticleCannon, 77.5);
+        player
+            .authored_special_power_timers
+            .insert("specialpowerparticlecannon".into(), -0.0);
+    }
+    {
+        let object = source.host_object_mut(power_id).expect("power object");
+        object.set_special_power_ready_seconds(&SpecialPowerType::ParticleCannon, 12.5);
+        object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
+        object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
+        object.set_special_power_ready_seconds(&SpecialPowerType::SpySatellite, f32::MIN_POSITIVE);
+        object.pause_special_power_countdown(&SpecialPowerType::SpySatellite, true);
+        object.pause_special_power_countdown(&SpecialPowerType::SpySatellite, true);
+        object.authored_public_timer_registered.insert(3);
+        object.authored_public_timer_hidden_by_science.insert(3);
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let crate::save_load::snapshot::LifecycleRecordPayload::NativeDies(ndie) = &snapshot
+        .lifecycle_records
+        .native_die
+        .as_ref()
+        .expect("typed NDIE record")
+        .payload
+    else {
+        panic!("NDIE must emit typed state")
+    };
+    assert!(ndie.records.iter().any(|row| row.object_id == slow_id.0));
+    let slow_row = ndie
+        .slow_deaths
+        .as_ref()
+        .expect("NDIE slow-death table")
+        .iter()
+        .find(|row| row.object_id == slow_id.0)
+        .expect("seeded slow-death row");
+    let helicopter = slow_row
+        .helicopter
+        .expect("schema-103/v5 helicopter outer state")
+        .expect("seeded helicopter state");
+    assert_eq!(helicopter.forward_angle_bits, (-0.0f32).to_bits());
+    assert_eq!(helicopter.forward_speed_bits, f32::MIN_POSITIVE.to_bits());
+    assert_eq!(helicopter.self_spin_bits, 0x3f80_0001);
+    assert!(
+        ndie.removals
+            .as_ref()
+            .expect("NDIE removal table")
+            .iter()
+            .any(|row| row.object_id == removal_id && !row.after_death)
+    );
+
+    let crate::save_load::snapshot::LifecycleRecordPayload::SpecialPowerCooldowns(spcd) = &snapshot
+        .lifecycle_records
+        .special_power_cooldowns
+        .as_ref()
+        .expect("typed SPCD record")
+        .payload
+    else {
+        panic!("SPCD must emit typed state")
+    };
+    macro_rules! timer_bits {
+        ($rows:expr, $owner:expr, $name:expr) => {
+            $rows
+                .iter()
+                .find(|row| row.owner_id == $owner)
+                .and_then(|row| row.timers.iter().find(|timer| timer.name == $name))
+                .expect("seeded SPCD timer")
+                .value_bits
+        };
+    }
+    assert_eq!(
+        timer_bits!(&spcd.player_timers, 0, "ParticleCannon"),
+        77.5f32.to_bits()
+    );
+    assert_eq!(
+        timer_bits!(&spcd.object_timers, power_id.0, "SpySatellite"),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(
+        timer_bits!(
+            spcd.object_pauses.as_ref().unwrap(),
+            power_id.0,
+            "SpySatellite"
+        ),
+        2.0f32.to_bits()
+    );
+    assert_eq!(
+        timer_bits!(
+            spcd.authored_player_timers.as_ref().unwrap(),
+            0,
+            "specialpowerparticlecannon"
+        ),
+        (-0.0f32).to_bits()
+    );
+    assert_eq!(
+        timer_bits!(
+            spcd.authored_object_timers.as_ref().unwrap(),
+            power_id.0,
+            "3"
+        ),
+        12.5f32.to_bits()
+    );
+    assert_eq!(
+        timer_bits!(
+            spcd.authored_object_pauses.as_ref().unwrap(),
+            power_id.0,
+            "3"
+        ),
+        2.0f32.to_bits()
+    );
+    assert_eq!(
+        timer_bits!(
+            spcd.public_timer_registrations.as_ref().unwrap(),
+            power_id.0,
+            "3"
+        ),
+        1.0f32.to_bits()
+    );
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| { window == b"NDIE" || window == b"SPCD" }),
+        "typed-only current emission must drain typed lifecycle tags from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.native_die,
+        snapshot.lifecycle_records.native_die
+    );
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.special_power_cooldowns,
+        snapshot.lifecycle_records.special_power_cooldowns
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed lifecycle decode"
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    let restored_slow = receiving
+        .host_object(slow_id)
+        .expect("restored slow-death object");
+    let restored_flight = restored_slow
+        .native_die_runtime
+        .slow_death
+        .expect("restored slow death")
+        .helicopter
+        .expect("restored helicopter continuation");
+    assert_eq!(restored_flight.forward_angle.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(
+        restored_flight.forward_speed.to_bits(),
+        f32::MIN_POSITIVE.to_bits()
+    );
+    assert_eq!(restored_flight.self_spin.to_bits(), 0x3f80_0001);
+    assert_eq!(restored_flight.last_spin_update, 37);
+    assert_eq!(restored_flight.blade_frames, 91);
+    assert!(
+        receiving
+            .pending_object_removal_snapshot()
+            .iter()
+            .any(|row| row.id == removal_id && !row.after_death)
+    );
+
+    let player = receiving.get_player(0).expect("restored player");
+    assert_eq!(
+        player
+            .shared_special_power_cooldowns
+            .get(&SpecialPowerType::ParticleCannon)
+            .map(|value| value.to_bits()),
+        Some(77.5f32.to_bits())
+    );
+    assert_eq!(
+        player
+            .authored_special_power_timers
+            .get("specialpowerparticlecannon")
+            .map(|value| value.to_bits()),
+        Some((-0.0f32).to_bits())
+    );
+    let power = receiving
+        .host_object(power_id)
+        .expect("restored power object");
+    assert_eq!(
+        power
+            .special_power_cooldowns
+            .get(&SpecialPowerType::SpySatellite)
+            .map(|value| value.to_bits()),
+        Some(f32::MIN_POSITIVE.to_bits())
+    );
+    assert_eq!(
+        power
+            .special_power_paused
+            .get(&SpecialPowerType::SpySatellite),
+        Some(&2)
+    );
+    assert_eq!(
+        power
+            .authored_special_power_timers
+            .get(&3)
+            .map(|(remaining, paused)| { (remaining.to_bits(), *paused) }),
+        Some((12.5f32.to_bits(), 2))
+    );
+    assert!(power.authored_public_timer_registered.contains(&3));
+    assert!(power.authored_public_timer_hidden_by_science.contains(&3));
+}

@@ -512,15 +512,22 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
 #[path = "native_die_body_admission_tests.rs"]
 mod body_admission_tests;
 
+fn replace_ndie_typed(
+    snapshot: &mut crate::save_load::snapshot::WorldSnapshot,
+    version: u32,
+    payload: NativeDieRecordSnapshot,
+) {
+    snapshot.lifecycle_records.native_die = Some(
+        crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(version, payload),
+    );
+}
 fn replace_ndie(
     snapshot: &mut crate::save_load::snapshot::WorldSnapshot,
     version: u32,
     payload: Vec<u8>,
 ) {
     let typed = decode_legacy_payload(version, &payload).unwrap();
-    snapshot.lifecycle_records.native_die = Some(
-        crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(version, typed),
-    );
+    replace_ndie_typed(snapshot, version, typed);
 }
 fn v1(snapshot: &mut crate::save_load::snapshot::WorldSnapshot, source: &GameLogic) {
     let records: Vec<_> = source
@@ -610,25 +617,34 @@ fn v2_malformed_pending_removal_graph_rejects_before_live_mutation() {
     source.destroy_object(id).unwrap();
     assert!(source.objects[&id].status.on_die_started);
     assert!(source.objects[&id].status.destroyed);
-    for removals in [
-        vec![crate::game_logic::kill_credit::PendingObjectRemoval {
-            id: ObjectId(999),
-            killer: None,
-            after_death: true,
-        }],
-        vec![crate::game_logic::kill_credit::PendingObjectRemoval {
-            id,
-            killer: Some(Team::USA),
-            after_death: false,
-        }],
-        vec![
-            crate::game_logic::kill_credit::PendingObjectRemoval {
-                id,
+    for (removals, expected_error) in [
+        (
+            vec![crate::game_logic::kill_credit::PendingObjectRemoval {
+                id: ObjectId(999),
                 killer: None,
-                after_death: true
-            };
-            2
-        ],
+                after_death: true,
+            }],
+            "pending physical-removal",
+        ),
+        (
+            vec![crate::game_logic::kill_credit::PendingObjectRemoval {
+                id,
+                killer: Some(Team::USA),
+                after_death: false,
+            }],
+            "pending physical-removal",
+        ),
+        (
+            vec![
+                crate::game_logic::kill_credit::PendingObjectRemoval {
+                    id,
+                    killer: None,
+                    after_death: true
+                };
+                2
+            ],
+            "invalid or duplicate pending removal owner",
+        ),
     ] {
         let mut snapshot = SnapshotBuilder::new()
             .create_world_snapshot(&source)
@@ -639,17 +655,24 @@ fn v2_malformed_pending_removal_graph_rejects_before_live_mutation() {
             runtime: source.objects[&id].native_die_runtime.clone(),
             score_completed: true,
         }];
-        replace_ndie(
+        replace_ndie_typed(
             &mut snapshot,
             2,
-            bincode_legacy::serialize(&PayloadV2 { records, removals }).unwrap(),
+            NativeDieRecordSnapshot {
+                records: records.iter().map(runtime_to_typed).collect(),
+                removals: Some(removals.iter().map(removal_to_typed).collect()),
+                slow_deaths: None,
+            },
         );
         let (mut receiving, _) = owner("KeepA");
         receiving.frame = 915;
         let error = SnapshotBuilder::new()
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
-        assert!(error.to_string().contains("pending physical-removal"));
+        assert!(
+            error.to_string().contains(expected_error),
+            "{error} must contain {expected_error}"
+        );
         assert_eq!(receiving.frame, 915);
         assert_eq!(receiving.objects[&id].health.current, 100.);
         assert!(receiving.pending_object_removal_snapshot().is_empty());

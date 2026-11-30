@@ -556,9 +556,7 @@ mod tests {
                         .as_mut()
                         .unwrap()
                         .payload = LifecycleRecordPayload::PartitionContinuation(row);
-                    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-                    let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
-                    assert!(builder.restore_from_snapshot(&decoded, &mut owner).is_err());
+                    assert!(builder.restore_from_snapshot(&snapshot, &mut owner).is_err());
                     assert!(std::sync::Arc::ptr_eq(
                         &token,
                         &owner.host_object(id).unwrap().visual_draw_identity_token
