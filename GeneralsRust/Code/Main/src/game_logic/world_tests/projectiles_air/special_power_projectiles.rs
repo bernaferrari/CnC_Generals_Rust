@@ -2420,7 +2420,8 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     let ally = game_logic.host_object(ally_id).expect("ally");
     assert!(ally.weapon_bonus_battle_plan_search_and_destroy);
     assert!(!ally.weapon_bonus_battle_plan_hold_the_line);
-    assert!((ally.battle_plan_range_multiplier() - SEARCH_AND_DESTROY_RANGE_MULT).abs() < 0.001);
+    let range_multiplier = game_logic.receiving_weapon_bonus_fields_for_slot(ally, 0).1;
+    assert!((range_multiplier - SEARCH_AND_DESTROY_RANGE_MULT).abs() < 0.001);
     let center = game_logic.host_object(center_id).expect("center");
     assert!(
         center.is_detector,

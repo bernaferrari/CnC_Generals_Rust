@@ -702,6 +702,11 @@ fn continuous_fire_mean_rof_after_threshold() {
     use glam::Vec3;
 
     let mut logic = GameLogic::new();
+    logic
+        .admit_combat_bonus_ini_sources([
+            "GameData\n WeaponBonus = CONTINUOUS_FIRE_MEAN RATE_OF_FIRE 200%\n WeaponBonus = CONTINUOUS_FIRE_FAST RATE_OF_FIRE 300%\nEnd\n",
+        ])
+        .unwrap();
     let mut tpl = ThingTemplate::new("CF_V");
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
@@ -709,6 +714,7 @@ fn continuous_fire_mean_rof_after_threshold() {
     logic.templates.insert("CF_V".to_string(), tpl);
     let id = logic.create_object("CF_V", Team::USA, Vec3::ZERO).unwrap();
     let tgt = ObjectId(42);
+    let solo_weapon_bonus_set = logic.solo_weapon_bonus_set.clone();
     {
         let a = logic.host_object_mut(id).unwrap();
         a.continuous_fire_one_shots = 2;
@@ -719,13 +725,13 @@ fn continuous_fire_mean_rof_after_threshold() {
         assert_eq!(a.continuous_fire_level, 0); // need consecutive > 2
         a.record_shot_at_target(Some(tgt), 100, 100);
         assert_eq!(a.continuous_fire_level, 1);
-        let (_, _, rof, _, _) = a.weapon_bonus_fields();
+        let (_, _, rof, _, _) = a.weapon_bonus_fields_with_solo_set(&solo_weapon_bonus_set);
         assert!((rof - 2.0).abs() < 0.01, "MEAN ROF 200% got {rof}");
         for _ in 0..3 {
             a.record_shot_at_target(Some(tgt), 100, 100);
         }
         assert_eq!(a.continuous_fire_level, 2);
-        let (_, _, rof2, _, _) = a.weapon_bonus_fields();
+        let (_, _, rof2, _, _) = a.weapon_bonus_fields_with_solo_set(&solo_weapon_bonus_set);
         assert!((rof2 - 3.0).abs() < 0.01, "FAST ROF 300% got {rof2}");
     }
 }
