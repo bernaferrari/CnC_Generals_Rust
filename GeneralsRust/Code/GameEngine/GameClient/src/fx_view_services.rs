@@ -101,7 +101,7 @@ impl FXList {
         secondary: Option<&Object>,
         view: &mut FxViewServices<'_>,
     ) {
-        if !fx_obj_is_visible(primary) {
+        if !fx_obj_is_visible(primary, fx_local_player_index()) {
             return;
         }
         self.do_fx_obj_visible_with_view(primary, secondary, view);

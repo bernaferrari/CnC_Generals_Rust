@@ -178,6 +178,100 @@ fn receiving_world_resolves_live_objects_instead_of_foreign_active_world() {
     );
 }
 
+
+struct PositionalNugget(mpsc::Sender<()>);
+
+impl FXNugget for PositionalNugget {
+    fn do_fx_pos(
+        &self,
+        _: Option<&Coord3D>,
+        _: Option<&Matrix3D>,
+        _: f32,
+        _: Option<&Coord3D>,
+        _: f32,
+    ) {
+        self.0.send(()).unwrap();
+    }
+}
+
+fn install_positional_fx(name: &str) -> mpsc::Receiver<()> {
+    let (sender, receiver) = mpsc::channel();
+    let mut fx = FXList::new();
+    fx.add_fx_nugget(Box::new(PositionalNugget(sender)));
+    with_fx_list_store_mut(|store| store.add_fx_list(name.into(), fx));
+    receiver
+}
+
+fn shrouded_positional_world(local_index: i32, reveal_mask: u32, pos: Coord3D) -> Arc<WorldServices> {
+    let world = gamelogic::system::engine_stores::new_world_services();
+    world
+        .players()
+        .write()
+        .unwrap()
+        .set_local_player_index(local_index);
+    let shroud = world.shroud_control();
+    shroud.init_grid(500.0, 500.0).expect("shroud grid");
+    shroud.reveal(&pos, 75.0, reveal_mask).expect("shroud reveal");
+    world
+}
+
+fn run_positional_fx_in_owner(fx_name: &str, owner: &Arc<WorldServices>, pos: &Coord3D) {
+    let fx = with_fx_list_store(|store| store.find_fx_list(fx_name)).expect("positional fx");
+    fx.do_fx_pos_with_visibility_in_world(
+        Some(pos),
+        None,
+        0.0,
+        None,
+        0.0,
+        &owner.shroud_visibility(),
+        Some(owner),
+    );
+}
+
+#[test]
+fn fx_visibility_exact_world_uses_owner_local_player_with_foreign_active() {
+    const FX: &str = "FX_OwnerLocalPlayerVisibility";
+    let pos = Coord3D::new(100.0, 100.0, 0.0);
+    // Owner viewer is player 1 (mask bit 1); the foreign active viewer is
+    // player 0 and cannot see this cell. The legacy process-active read would
+    // incorrectly suppress the owner-world FX.
+    let owner = shrouded_positional_world(1, 0b10, pos);
+    let foreign = shrouded_positional_world(0, 0b01, pos);
+    let observations = install_positional_fx(FX);
+
+    gamelogic::system::engine_stores::with_world_services(&foreign, || {
+        run_positional_fx_in_owner(FX, &owner, &pos);
+    });
+
+    assert_eq!(
+        observations.try_iter().count(),
+        1,
+        "world-bound positional FX must use the owner world's local-player index"
+    );
+}
+
+#[test]
+fn fx_visibility_exact_world_empty_owner_roster_fails_closed() {
+    const FX: &str = "FX_EmptyOwnerLocalPlayerVisibility";
+    let pos = Coord3D::new(100.0, 100.0, 0.0);
+    // The cell is clear for player 0 and the foreign active viewer is player 0,
+    // but the authoritative owner roster has no valid local player. C++'s
+    // invalid-viewer shroud result is fail-closed.
+    let owner = shrouded_positional_world(-1, 0b01, pos);
+    let foreign = shrouded_positional_world(0, 0b01, pos);
+    let observations = install_positional_fx(FX);
+
+    gamelogic::system::engine_stores::with_world_services(&foreign, || {
+        run_positional_fx_in_owner(FX, &owner, &pos);
+    });
+
+    assert_eq!(
+        observations.try_iter().count(),
+        0,
+        "an empty/invalid owner roster must not inherit the foreign active viewer"
+    );
+}
+
 #[test]
 fn receiving_world_resolves_host_poses_instead_of_foreign_active_world() {
     crate::test_support::ensure_ambient_host();
