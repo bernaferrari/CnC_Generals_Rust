@@ -1784,6 +1784,296 @@ impl ClientSelectionPort {
         })
     }
 
+    /// C++ `InGameUI::canSelectedObjectsOverrideSpecialPowerDestination`
+    /// (`InGameUI.cpp:4496-4534`, reached from `CommandXlat.cpp:1659`) for the
+    /// caller-supplied selection in exactly this world.
+    ///
+    /// The command path only needs the ANY-selection boolean. Object handles,
+    /// behavior modules, and special-power templates remain inside this logic
+    /// world; the compatibility caller passes the special-power type as a plain
+    /// value, with zero preserving the legacy `SPECIAL_INVALID` wildcard.
+    pub fn selection_can_override_special_power_destination(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        special_power_type: u32,
+    ) -> bool {
+        let registry = self.stores.object_registry();
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+                || selected_guard.is_effectively_dead()
+            {
+                continue;
+            }
+
+            let mut matches_power = special_power_type == 0;
+            if !matches_power {
+                for mut behavior_arc in selected_guard.get_behavior_modules() {
+                    let Ok(behavior_lock) = behavior_arc.access() else {
+                        continue;
+                    };
+                    let Some(sp_module) = behavior_lock.get_special_power_module_interface_const()
+                    else {
+                        continue;
+                    };
+                    let Some(template) = sp_module.get_special_power_template_full() else {
+                        continue;
+                    };
+                    if template.get_special_power_type() as u32 == special_power_type {
+                        matches_power = true;
+                        break;
+                    }
+                }
+            }
+            if !matches_power {
+                continue;
+            }
+
+            for mut behavior_arc in selected_guard.get_behavior_modules() {
+                let Ok(mut behavior_lock) = behavior_arc.access() else {
+                    continue;
+                };
+                let Some(update) = behavior_lock.get_special_power_update_interface() else {
+                    continue;
+                };
+                if update.does_special_power_have_overridable_destination_active()
+                    || update.does_special_power_have_overridable_destination()
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// C++ object-target attack evaluation for the current selection
+    /// (`CommandXlat.cpp:1964-1991` dispatching to
+    /// `InGameUI.cpp:4166-4245`, backed by `WeaponSet` eligibility), in exactly
+    /// this world.
+    ///
+    /// This preserves the translator aggregation order: immediate `Possible`
+    /// wins, otherwise `PossibleAfterMoving`, otherwise `InvalidShot`, then
+    /// `NotPossible`. Missing or unreadable objects are skipped precisely as
+    /// the compatibility translator skipped them, but no active-world registry
+    /// is consulted for those misses.
+    pub fn selection_attack_result(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> crate::attack::CanAttackResult {
+        use crate::attack::{AbleToAttackType, CanAttackResult};
+
+        let registry = self.stores.object_registry();
+        let Some(target_arc) = registry.get_object(target_id) else {
+            return CanAttackResult::NotPossible;
+        };
+        let Ok(target_guard) = target_arc.read() else {
+            return CanAttackResult::NotPossible;
+        };
+
+        let mut saw_invalid_shot = false;
+        let mut saw_possible_after_moving = false;
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+                || !selected_guard.is_able_to_attack()
+            {
+                continue;
+            }
+
+            match selected_guard.get_able_to_attack_specific_object(
+                AbleToAttackType::NewTarget,
+                &target_guard,
+                crate::ai::CommandSourceType::FromPlayer,
+            ) {
+                CanAttackResult::Possible => return CanAttackResult::Possible,
+                CanAttackResult::PossibleAfterMoving => saw_possible_after_moving = true,
+                CanAttackResult::InvalidShot => saw_invalid_shot = true,
+                CanAttackResult::NotPossible => {}
+            }
+        }
+
+        if saw_possible_after_moving {
+            CanAttackResult::PossibleAfterMoving
+        } else if saw_invalid_shot {
+            CanAttackResult::InvalidShot
+        } else {
+            CanAttackResult::NotPossible
+        }
+    }
+
+    fn closest_spawn_slave_id_for_position(
+        owner: &crate::object::Object,
+        pos: &Coord3D,
+    ) -> Option<ObjectID> {
+        for module in owner.behavior_modules() {
+            let closest = module.with_module(|module| {
+                module
+                    .get_spawn_control_interface()
+                    .and_then(|spawn| spawn.closest_slave_id_for_position([pos.x, pos.y, pos.z]))
+            });
+            if closest.is_some() {
+                return closest;
+            }
+        }
+        None
+    }
+
+    fn closest_contained_rider_id_for_position(
+        &self,
+        owner: &crate::object::Object,
+        pos: &Coord3D,
+    ) -> Option<ObjectID> {
+        let contain = owner.get_contain()?;
+        let contain_guard = contain.lock().ok()?;
+        let registry = self.stores.object_registry();
+        let mut closest = None;
+        let mut closest_dist_sq = f32::INFINITY;
+
+        for rider_id in contain_guard.get_contained_objects().iter() {
+            let Some(rider_arc) = registry.get_object(*rider_id) else {
+                continue;
+            };
+            let Ok(rider_guard) = rider_arc.read() else {
+                continue;
+            };
+            if rider_guard.is_effectively_dead() {
+                continue;
+            }
+            let rider_pos = rider_guard.get_position();
+            let dx = rider_pos.x - pos.x;
+            let dy = rider_pos.y - pos.y;
+            let dist_sq = dx * dx + dy * dy;
+            if dist_sq < closest_dist_sq {
+                closest_dist_sq = dist_sq;
+                closest = Some(*rider_id);
+            }
+        }
+        closest
+    }
+
+    /// C++ `canObjectForceAttack(..., victim, NULL)` object branch
+    /// (`CommandXlat.cpp:152-190`) with spawn and closest-rider lookup confined
+    /// to this exact object registry.
+    fn force_attack_object_result_for_attacker(
+        &self,
+        attacker: &crate::object::Object,
+        target: &crate::object::Object,
+    ) -> crate::attack::CanAttackResult {
+        use crate::attack::{AbleToAttackType, CanAttackResult};
+
+        let mut result = crate::action_manager::ActionManager::get_can_attack_object(
+            attacker,
+            target,
+            crate::ai::CommandSourceType::FromPlayer,
+            AbleToAttackType::NewTargetForced,
+        );
+        if !attacker.is_kind_of(KindOf::SpawnsAreTheWeapons) {
+            return result;
+        }
+
+        let target_pos = target.get_position();
+        if !matches!(
+            result,
+            CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
+        ) {
+            if let Some(slave_id) = Self::closest_spawn_slave_id_for_position(attacker, target_pos)
+            {
+                if let Some(slave_arc) = self.stores.object_registry().get_object(slave_id) {
+                    if let Ok(slave_guard) = slave_arc.read() {
+                        result = slave_guard.get_able_to_attack_specific_object(
+                            AbleToAttackType::NewTargetForced,
+                            target,
+                            crate::ai::CommandSourceType::FromPlayer,
+                        );
+                    }
+                }
+            }
+        } else if let Some(rider_id) =
+            self.closest_contained_rider_id_for_position(attacker, target_pos)
+        {
+            if let Some(rider_arc) = self.stores.object_registry().get_object(rider_id) {
+                if let Ok(rider_guard) = rider_arc.read() {
+                    let rider_result = rider_guard.get_able_to_attack_specific_object(
+                        AbleToAttackType::NewTargetForced,
+                        target,
+                        crate::ai::CommandSourceType::FromPlayer,
+                    );
+                    if rider_result != CanAttackResult::NotPossible {
+                        return rider_result;
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    /// Force-attack object evaluation for the current selection in exactly
+    /// this world. This is the object-target half of C++ `canAnyForceAttack`
+    /// (`CommandXlat.cpp:239-267`) using the object branch above.
+    pub fn selection_force_attack_object_result(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> crate::attack::CanAttackResult {
+        use crate::attack::CanAttackResult;
+
+        let registry = self.stores.object_registry();
+        let Some(target_arc) = registry.get_object(target_id) else {
+            return CanAttackResult::NotPossible;
+        };
+        let Ok(target_guard) = target_arc.read() else {
+            return CanAttackResult::NotPossible;
+        };
+
+        let mut saw_invalid_shot = false;
+        let mut saw_possible_after_moving = false;
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+                || !selected_guard.is_able_to_attack()
+            {
+                continue;
+            }
+
+            match self.force_attack_object_result_for_attacker(&selected_guard, &target_guard) {
+                CanAttackResult::Possible => return CanAttackResult::Possible,
+                CanAttackResult::PossibleAfterMoving => saw_possible_after_moving = true,
+                CanAttackResult::InvalidShot => saw_invalid_shot = true,
+                CanAttackResult::NotPossible => {}
+            }
+        }
+
+        if saw_possible_after_moving {
+            CanAttackResult::PossibleAfterMoving
+        } else if saw_invalid_shot {
+            CanAttackResult::InvalidShot
+        } else {
+            CanAttackResult::NotPossible
+        }
+    }
+
     /// First supplied object controlled by `player_id` in exactly this world.
     /// The input order is the caller's compatibility order; only the chosen ID
     /// crosses the client boundary.
@@ -6142,6 +6432,203 @@ mod radius_cursor_port_tests {
         assert!(!hijack);
         assert!(!sabotage);
         assert!(!carbomb);
+    }
+
+    struct ExactOverridePowerUpdate {
+        active: bool,
+    }
+
+    impl crate::modules::SpecialPowerUpdateInterface for ExactOverridePowerUpdate {
+        fn initiate_intent_to_do_special_power(
+            &mut self,
+            _special_power_template: &SpecialPowerTemplate,
+            _target_obj: Option<ObjectID>,
+            _target_pos: Option<&Coord3D>,
+            _waypoint: Option<&crate::object::special_power_module::Waypoint>,
+            _command_options: crate::modules::SpecialPowerCommandOptions,
+        ) -> bool {
+            false
+        }
+
+        fn is_special_ability(&self) -> bool {
+            false
+        }
+
+        fn is_special_power(&self) -> bool {
+            true
+        }
+
+        fn is_active(&self) -> bool {
+            self.active
+        }
+
+        fn get_command_option(&self) -> crate::modules::SpecialPowerCommandOptions {
+            crate::modules::SpecialPowerCommandOptions::NONE
+        }
+
+        fn does_special_power_have_overridable_destination_active(&self) -> bool {
+            self.active
+        }
+
+        fn does_special_power_have_overridable_destination(&self) -> bool {
+            true
+        }
+
+        fn set_special_power_overridable_destination(&mut self, _location: &Coord3D) {}
+
+        fn is_power_currently_in_use(
+            &self,
+            _command: Option<&crate::command_button::CommandButton>,
+        ) -> bool {
+            self.active
+        }
+    }
+
+    struct ExactOverridePowerBehavior {
+        update: ExactOverridePowerUpdate,
+    }
+
+    impl crate::modules::BehaviorModuleInterface for ExactOverridePowerBehavior {
+        fn get_special_power_update_interface(
+            &mut self,
+        ) -> Option<&mut dyn crate::modules::SpecialPowerUpdateInterface> {
+            Some(&mut self.update)
+        }
+    }
+
+    fn override_power_source(
+        id: ObjectID,
+        controller: UnsignedInt,
+        active: bool,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let mut object = controlled_test_object(id, controller);
+        let behavior: Arc<Mutex<dyn crate::modules::BehaviorModuleInterface>> =
+            Arc::new(Mutex::new(ExactOverridePowerBehavior {
+                update: ExactOverridePowerUpdate { active },
+            }));
+        object.push_behavior_module_for_test(behavior);
+        Arc::new(RwLock::new(object))
+    }
+
+    #[test]
+    fn selection_attack_exact_world_override_power_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00C7_D401;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(&owner, &override_power_source(SOURCE_ID, 1, true));
+        admit_object(&foreign, &override_power_source(SOURCE_ID, 1, false));
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_can_override_special_power_destination(Some(1), &selection, 0)
+        });
+        assert!(observed);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_override_power_empty_owner_world_never_uses_foreign_active_world()
+     {
+        const SOURCE_ID: ObjectID = 0x00C7_D501;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(&foreign, &override_power_source(SOURCE_ID, 1, true));
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_can_override_special_power_destination(Some(1), &selection, 0)
+        });
+        assert!(!observed);
+    }
+
+    fn attack_selection_world(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        source_id: ObjectID,
+        target_id: ObjectID,
+        armed: bool,
+    ) {
+        let source = weapon_validation_source(source_id, 1, armed);
+        let mut source_template =
+            DefaultThingTemplate::new(format!("ExactAttackSelectionSource{source_id}").into());
+        source_template.add_kind_of(KindOf::CanAttack);
+        source
+            .write()
+            .unwrap()
+            .set_template_for_test(Arc::new(source_template));
+        let target = cash_hack_target_object(target_id);
+        if armed {
+            mark_enemy_relationship(&source, &target);
+        }
+        admit_object(world, &source);
+        admit_object(world, &target);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_result_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00C7_D001;
+        const TARGET_ID: ObjectID = 0x00C7_D002;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        attack_selection_world(&owner, SOURCE_ID, TARGET_ID, true);
+        attack_selection_world(&foreign, SOURCE_ID, TARGET_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_attack_result(Some(1), &selection, TARGET_ID)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::Possible);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_result_empty_owner_world_never_uses_foreign_active_world() {
+        const SOURCE_ID: ObjectID = 0x00C7_D101;
+        const TARGET_ID: ObjectID = 0x00C7_D102;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        attack_selection_world(&foreign, SOURCE_ID, TARGET_ID, true);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_attack_result(Some(1), &selection, TARGET_ID)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::NotPossible);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_force_object_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00C7_D201;
+        const TARGET_ID: ObjectID = 0x00C7_D202;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        attack_selection_world(&owner, SOURCE_ID, TARGET_ID, true);
+        attack_selection_world(&foreign, SOURCE_ID, TARGET_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_force_attack_object_result(Some(1), &selection, TARGET_ID)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::Possible);
+    }
+
+    #[test]
+    fn selection_attack_exact_world_force_object_empty_owner_world_never_uses_foreign_active_world()
+    {
+        const SOURCE_ID: ObjectID = 0x00C7_D301;
+        const TARGET_ID: ObjectID = 0x00C7_D302;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        attack_selection_world(&foreign, SOURCE_ID, TARGET_ID, true);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_force_attack_object_result(Some(1), &selection, TARGET_ID)
+        });
+        assert_eq!(observed, crate::attack::CanAttackResult::NotPossible);
     }
 
     fn context_action_crate_object(

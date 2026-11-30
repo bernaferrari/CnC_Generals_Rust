@@ -398,12 +398,15 @@ impl CommandTranslator {
         local_player_u32: Option<u32>,
         target: Option<ObjectID>,
         world: Coord3D,
+        ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Option<GameMessageType> {
         if let Some(target_id) = target {
-            return match selection_force_attack_object_result(
+            let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
+            return match selection_force_attack_object_result_in_world(
                 local_player_u32,
                 &self.current_selection,
                 target_id,
+                exact_selection_port.as_ref(),
             ) {
                 CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving => {
                     Some(GameMessageType::DoForceAttackObject(target_id))
@@ -430,12 +433,15 @@ impl CommandTranslator {
         local_player_u32: Option<u32>,
         target: Option<ObjectID>,
         world: Coord3D,
+        ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Option<GameMessageType> {
         if let Some(target_id) = target {
-            return match selection_force_attack_object_result(
+            let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
+            return match selection_force_attack_object_result_in_world(
                 local_player_u32,
                 &self.current_selection,
                 target_id,
+                exact_selection_port.as_ref(),
             ) {
                 CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving => {
                     Some(GameMessageType::DoForceAttackObjectHint(target_id))
@@ -523,11 +529,7 @@ impl CommandTranslator {
             &self.current_selection,
             crate::gui::ingame_ui::InGameUI::selection_port(ui),
         );
-        if selection_can_override_special_power_destination(
-            local_player_u32,
-            &self.current_selection,
-            SPECIAL_POWER_INVALID,
-        ) {
+        if actions.can_override_special_power_destination(SPECIAL_POWER_INVALID) {
             return Some(GameMessageType::DoSpecialPowerOverrideDestination(
                 world,
                 SPECIAL_POWER_INVALID,
@@ -582,8 +584,7 @@ impl CommandTranslator {
             return Some(GameMessageType::Enter(0, target_id));
         }
 
-        let attack_result =
-            selection_attack_result(local_player_u32, &self.current_selection, target_id);
+        let attack_result = actions.attack_result(target_id);
         match attack_result {
             CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving => {
                 return Some(GameMessageType::DoAttackObject(target_id));
@@ -641,18 +642,13 @@ impl CommandTranslator {
             &self.current_selection,
             crate::gui::ingame_ui::InGameUI::selection_port(ui),
         );
-        if selection_can_override_special_power_destination(
-            local_player_u32,
-            &self.current_selection,
-            SPECIAL_POWER_INVALID,
-        ) {
+        if actions.can_override_special_power_destination(SPECIAL_POWER_INVALID) {
             return Some(GameMessageType::DoSpecialPowerOverrideDestinationHint(
                 world,
             ));
         }
 
-        let attack_result =
-            selection_attack_result(local_player_u32, &self.current_selection, target_id);
+        let attack_result = actions.attack_result(target_id);
 
         if actions.can_resume_construction_target(target_id) {
             return Some(GameMessageType::ResumeConstructionHint(target_id));
@@ -797,7 +793,7 @@ impl CommandTranslator {
 
         let force_attack_active = self.force_attack_mode || ui.is_in_force_attack_mode();
         let command = if force_attack_active {
-            self.evaluate_force_attack_command(local_player_u32, target, world.clone())
+            self.evaluate_force_attack_command(local_player_u32, target, world.clone(), ui)
         } else if let Some(target_id) = target {
             self.evaluate_context_action(
                 local_player,
@@ -806,10 +802,11 @@ impl CommandTranslator {
                 world.clone(),
                 ui,
             )
-        } else if selection_can_override_special_power_destination(
+        } else if selection_can_override_special_power_destination_in_world(
             local_player_u32,
             &self.current_selection,
             SPECIAL_POWER_INVALID,
+            crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
         ) {
             Some(GameMessageType::DoSpecialPowerOverrideDestination(
                 world.clone(),
@@ -842,8 +839,12 @@ impl CommandTranslator {
         if command.is_none() {
             if let Some(target_id) = target {
                 if !force_attack_active
-                    && selection_attack_result(local_player_u32, &self.current_selection, target_id)
-                        == CanAttackResult::InvalidShot
+                    && selection_attack_result_in_world(
+                        local_player_u32,
+                        &self.current_selection,
+                        target_id,
+                        crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+                    ) == CanAttackResult::InvalidShot
                 {
                     return vec![GameMessageType::ImpossibleAttackHint];
                 }
@@ -924,15 +925,16 @@ impl CommandTranslator {
         let force_attack_active = self.force_attack_mode || ui.is_in_force_attack_mode();
         if force_attack_active {
             return self
-                .evaluate_force_attack_hint(local_player_u32, None, pos.clone())
+                .evaluate_force_attack_hint(local_player_u32, None, pos.clone(), ui)
                 .map(|hint| vec![hint])
                 .unwrap_or_default();
         }
 
-        if selection_can_override_special_power_destination(
+        if selection_can_override_special_power_destination_in_world(
             local_player_u32,
             &self.current_selection,
             SPECIAL_POWER_INVALID,
+            crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
         ) {
             return vec![GameMessageType::DoSpecialPowerOverrideDestinationHint(
                 pos.clone(),
@@ -1016,7 +1018,7 @@ impl CommandTranslator {
         let force_attack_active = self.force_attack_mode || ui.is_in_force_attack_mode();
         if force_attack_active {
             return self
-                .evaluate_force_attack_hint(local_player_u32, Some(target_id), world)
+                .evaluate_force_attack_hint(local_player_u32, Some(target_id), world, ui)
                 .map(|hint| vec![hint])
                 .unwrap_or_default();
         }
@@ -1202,12 +1204,7 @@ impl CommandTranslator {
                     crate::gui::ingame_ui::InGameUI::selection_port(ui),
                 );
                 // Enemy click becomes an action (typically attack) rather than selecting the enemy.
-                if is_enemy_target(local_player, object_id)
-                    && selection_can_attack_target(
-                        local_player_u32,
-                        &self.current_selection,
-                        object_id,
-                    )
+                if is_enemy_target(local_player, object_id) && actions.can_attack_target(object_id)
                 {
                     return vec![GameMessageType::DoAttackObject(object_id)];
                 }

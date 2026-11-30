@@ -53,6 +53,31 @@ impl<'a> SelectionActionEvaluator<'a> {
         }
     }
 
+    pub(super) fn can_override_special_power_destination(&self, special_power_type: u32) -> bool {
+        selection_can_override_special_power_destination_in_world(
+            self.local_player,
+            self.selection,
+            special_power_type,
+            self.exact_selection_port.as_ref(),
+        )
+    }
+
+    pub(super) fn attack_result(&self, target_id: ObjectID) -> CanAttackResult {
+        selection_attack_result_in_world(
+            self.local_player,
+            self.selection,
+            target_id,
+            self.exact_selection_port.as_ref(),
+        )
+    }
+
+    pub(super) fn can_attack_target(&self, target_id: ObjectID) -> bool {
+        matches!(
+            self.attack_result(target_id),
+            CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
+        )
+    }
+
     pub(super) fn can_enter_target(&self, target_id: ObjectID) -> bool {
         if let Some(port) = self.exact_selection_port.as_ref() {
             return port.selection_can_enter_target(self.local_player, self.selection, target_id);

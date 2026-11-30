@@ -236,6 +236,55 @@ pub(super) fn selection_force_attack_object_result(
     }
 }
 
+/// Exact-world override predicate with the documented ownerless fallback.
+///
+/// Production receives the receiving UI's bound `ClientSelectionPort`; only the
+/// boolean crosses the GameClient boundary. Ownerless translator harnesses keep
+/// the legacy registry/catalog behavior above rather than inventing a world.
+pub(super) fn selection_can_override_special_power_destination_in_world(
+    local_player: Option<u32>,
+    selection: &HashSet<ObjectID>,
+    special_power_type: u32,
+    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+) -> bool {
+    if let Some(port) = exact_selection_port {
+        return port.selection_can_override_special_power_destination(
+            local_player,
+            selection,
+            special_power_type,
+        );
+    }
+    selection_can_override_special_power_destination(local_player, selection, special_power_type)
+}
+
+/// Exact-world object attack result with the documented ownerless fallback.
+pub(super) fn selection_attack_result_in_world(
+    local_player: Option<u32>,
+    selection: &HashSet<ObjectID>,
+    target_id: ObjectID,
+    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+) -> CanAttackResult {
+    if let Some(port) = exact_selection_port {
+        return port.selection_attack_result(local_player, selection, target_id);
+    }
+    selection_attack_result(local_player, selection, target_id)
+}
+
+/// Exact-world force-attack object result with the documented ownerless
+/// fallback. Position force-attack remains a separate legacy residual because
+/// weapon position eligibility still has registry-callback internals.
+pub(super) fn selection_force_attack_object_result_in_world(
+    local_player: Option<u32>,
+    selection: &HashSet<ObjectID>,
+    target_id: ObjectID,
+    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+) -> CanAttackResult {
+    if let Some(port) = exact_selection_port {
+        return port.selection_force_attack_object_result(local_player, selection, target_id);
+    }
+    selection_force_attack_object_result(local_player, selection, target_id)
+}
+
 pub(super) fn closest_spawn_slave_id_for_position(
     owner: &gamelogic::object::Object,
     pos: &LogicCoord3D,
