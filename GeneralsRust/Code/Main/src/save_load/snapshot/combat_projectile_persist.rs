@@ -1,10 +1,17 @@
 //! Receiving live projectile arena continuation. The frame sits immediately
 //! after the structural lifecycle prefix, never inside a positional save record.
+use super::lifecycle_records::LifecycleRecordPayload;
 use crate::game_logic::GameLogic;
 use crate::game_logic::combat::{
     LiveProjectileArenaSnapshot, MissileMotion, ProjectileStreamBinding, ValidatedLiveProjectileArena,
 };
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::combat::projectile_flight::MissilePhase;
+use generals_sim::combat::projectile_lifecycle::ProjectileLifecycle;
+use generals_sim::damage::{CombatDamage, DeathOutcome};
+use generals_sim::kind_of::KindOf;
+use generals_sim::object::{GeometryType, VeterancyLevel};
+use generals_game_domain::Team;
 use serde::{Deserialize, Serialize};
 
 const TAG: &[u8; 4] = b"CPRJ";
@@ -46,6 +53,774 @@ struct ArenaWithActorIdentity {
     // Captured from the birth-validated factory Object, not the presentation
     // projectile name or a receiving-world actor with the same numeric ID.
     actor_templates: Vec<(crate::game_logic::ObjectId, String)>,
+}
+
+
+/// Schema-98 typed combat projectile continuation. The nested arena is fully
+/// semantic: positions, velocities, warhead amounts, flight paths, geometry,
+/// and missile motion retain exact IEEE bits rather than opaque bincode or
+/// JSON byte strings. Outer `Option` fields preserve which legacy versions
+/// physically contained geometry/motion/actor-identity tables.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CombatProjectileRecordSnapshot {
+    pub arena: LiveProjectileArenaRecordSnapshot,
+    pub bindings: Vec<(crate::game_logic::ObjectId, ProjectileStreamBinding)>,
+    pub projectile_team_ids: Vec<(crate::game_logic::ObjectId, u32)>,
+    pub geometries: Option<Vec<(crate::game_logic::ObjectId, GeometryShapeSnapshot)>>,
+    pub motions: Option<Vec<(crate::game_logic::ObjectId, Option<MissileMotionSnapshot>)>>,
+    pub actor_templates: Option<Vec<(crate::game_logic::ObjectId, String)>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveProjectileArenaRecordSnapshot {
+    pub next_projectile_id: crate::game_logic::ObjectId,
+    pub projectiles: Vec<ProjectileSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectileSnapshot {
+    pub id: crate::game_logic::ObjectId,
+    pub position_bits: [u32; 3],
+    pub velocity_bits: [u32; 3],
+    pub target_position_bits: [u32; 3],
+    pub damage_bits: u32,
+    pub damage_type: CombatDamage,
+    pub shooter_id: crate::game_logic::ObjectId,
+    pub target_id: Option<crate::game_logic::ObjectId>,
+    pub speed_bits: u32,
+    pub lifetime_bits: u32,
+    pub projectile_lifecycle: Option<ProjectileLifecycle>,
+    pub missile_kill_self_started_frame: Option<u32>,
+    pub max_lifetime_bits: u32,
+    pub is_homing: bool,
+    pub explosion_radius_bits: u32,
+    pub death_type: DeathOutcome,
+    pub projectile_object_name: String,
+    pub detonation_fx_name: String,
+    pub detonation_ocl_name: String,
+    pub exhaust_name: String,
+    pub source_team: Team,
+    pub source_owner_player_id: Option<u32>,
+    pub source_team_instance_name: String,
+    pub source_veterancy: VeterancyLevel,
+    pub secondary_damage_bits: u32,
+    pub secondary_damage_radius_bits: u32,
+    pub shock_wave_amount_bits: u32,
+    pub shock_wave_radius_bits: u32,
+    pub shock_wave_taper_off_bits: u32,
+    pub radius_damage_affects: u32,
+    pub projectile_collides: u32,
+    pub historic_weapon_key: String,
+    pub historic_bonus_time_frames: u32,
+    pub historic_bonus_count: i32,
+    pub historic_bonus_radius_bits: u32,
+    pub historic_bonus_weapon: String,
+    pub die_on_detonate: bool,
+    pub flight: Option<ProjectileFlightSnapshot>,
+    pub flight_runtime: ProjectileFlightStateSnapshot,
+    pub frames_till_decoyed: u32,
+    pub no_damage: bool,
+    pub cm_reported: bool,
+    pub is_small_missile: bool,
+    pub leftover_exhaust_id: u32,
+    pub launcher_bonus_mask: u64,
+    pub projectile_bonus_mask: u64,
+    pub projectile_upgrades_initialized: bool,
+    pub computed_bonus_mask: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProjectileFlightSnapshot {
+    Dumb(DumbProjectileFlightSnapshot),
+    Missile(MissileFlightSnapshot),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DumbProjectileFlightSnapshot {
+    pub first_height_bits: u32,
+    pub second_height_bits: u32,
+    pub first_percent_indent_bits: u32,
+    pub second_percent_indent_bits: u32,
+    pub orient_to_flight_path: bool,
+    pub tumble_randomly: bool,
+    pub flight_path_adjust_per_frame_bits: u32,
+    pub garrison_hit_kill_count: i32,
+    pub garrison_required: Vec<KindOf>,
+    pub garrison_forbidden: Vec<KindOf>,
+    pub garrison_hit_kill_fx: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissileFlightSnapshot {
+    pub ignition_delay_frames: u32,
+    pub lock_distance_bits: u32,
+    pub garrison_hit_kill_count: i32,
+    pub garrison_required: Vec<KindOf>,
+    pub garrison_forbidden: Vec<KindOf>,
+    pub garrison_hit_kill_fx: String,
+    pub ignition_fx: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectileFlightStateSnapshot {
+    pub path_bits: Vec<[u32; 3]>,
+    pub step: usize,
+    pub path_start_bits: [u32; 3],
+    pub path_end_bits: [u32; 3],
+    pub path_speed_per_frame_bits: u32,
+    pub path_segments: usize,
+    pub layer: u8,
+    pub missile_armed: bool,
+    pub missile_phase: MissilePhase,
+    pub original_target_pos_bits: [u32; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeometryShapeSnapshot {
+    pub geom_type: GeometryType,
+    pub is_small: bool,
+    pub height_bits: u32,
+    pub major_radius_bits: u32,
+    pub minor_radius_bits: u32,
+    pub authored: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissileMotionSnapshot {
+    pub gravity_bits: u32,
+    pub no_turn_distance_bits: u32,
+    pub previous_position_bits: [u32; 3],
+    pub dive_distance_bits: u32,
+    pub attack_turn_enabled: bool,
+    pub physics_initialized: bool,
+    pub last_controls: Option<(bool, bool, bool, bool)>,
+    pub idle_position_bits: Option<[u32; 3]>,
+}
+
+// Wire mirrors have the same field order and binary scalar widths as the
+// serialized live types. This makes legacy re-encoding exact while keeping
+// the durable typed representation Eq-comparable and bit-preserving.
+#[derive(Serialize, Deserialize)]
+struct LiveProjectileArenaWire {
+    next_projectile_id: crate::game_logic::ObjectId,
+    projectiles: Vec<ProjectileWire>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProjectileWire {
+    id: crate::game_logic::ObjectId,
+    position: [u32; 3],
+    velocity: [u32; 3],
+    target_position: [u32; 3],
+    damage: u32,
+    damage_type: CombatDamage,
+    shooter_id: crate::game_logic::ObjectId,
+    target_id: Option<crate::game_logic::ObjectId>,
+    speed: u32,
+    lifetime: u32,
+    projectile_lifecycle: Option<ProjectileLifecycle>,
+    missile_kill_self_started_frame: Option<u32>,
+    max_lifetime: u32,
+    is_homing: bool,
+    explosion_radius: u32,
+    death_type: DeathOutcome,
+    projectile_object_name: String,
+    detonation_fx_name: String,
+    detonation_ocl_name: String,
+    exhaust_name: String,
+    source_team: Team,
+    source_owner_player_id: Option<u32>,
+    source_team_instance_name: String,
+    source_veterancy: VeterancyLevel,
+    secondary_damage: u32,
+    secondary_damage_radius: u32,
+    shock_wave_amount: u32,
+    shock_wave_radius: u32,
+    shock_wave_taper_off: u32,
+    radius_damage_affects: u32,
+    projectile_collides: u32,
+    historic_weapon_key: String,
+    historic_bonus_time_frames: u32,
+    historic_bonus_count: i32,
+    historic_bonus_radius: u32,
+    historic_bonus_weapon: String,
+    die_on_detonate: bool,
+    flight: Option<ProjectileFlightWire>,
+    flight_runtime: ProjectileFlightStateWire,
+    frames_till_decoyed: u32,
+    no_damage: bool,
+    cm_reported: bool,
+    is_small_missile: bool,
+    leftover_exhaust_id: u32,
+    launcher_bonus_mask: u64,
+    projectile_bonus_mask: u64,
+    projectile_upgrades_initialized: bool,
+    computed_bonus_mask: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+enum ProjectileFlightWire {
+    Dumb(DumbProjectileFlightWire),
+    Missile(MissileFlightWire),
+}
+
+#[derive(Serialize, Deserialize)]
+struct DumbProjectileFlightWire {
+    first_height: u32,
+    second_height: u32,
+    first_percent_indent: u32,
+    second_percent_indent: u32,
+    orient_to_flight_path: bool,
+    tumble_randomly: bool,
+    flight_path_adjust_per_frame: u32,
+    garrison_hit_kill_count: i32,
+    garrison_required: Vec<KindOf>,
+    garrison_forbidden: Vec<KindOf>,
+    garrison_hit_kill_fx: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct MissileFlightWire {
+    ignition_delay_frames: u32,
+    lock_distance: u32,
+    garrison_hit_kill_count: i32,
+    garrison_required: Vec<KindOf>,
+    garrison_forbidden: Vec<KindOf>,
+    garrison_hit_kill_fx: String,
+    ignition_fx: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProjectileFlightStateWire {
+    path: Vec<[u32; 3]>,
+    step: usize,
+    path_start: [u32; 3],
+    path_end: [u32; 3],
+    path_speed_per_frame: u32,
+    path_segments: usize,
+    layer: u8,
+    missile_armed: bool,
+    missile_phase: MissilePhase,
+    original_target_pos: [u32; 3],
+}
+
+#[derive(Serialize, Deserialize)]
+struct MissileMotionJsonWire {
+    gravity: f32,
+    no_turn_distance: f32,
+    previous_position: glam::Vec3,
+    dive_distance: f32,
+    attack_turn_enabled: bool,
+    physics_initialized: bool,
+    last_controls: Option<(bool, bool, bool, bool)>,
+    idle_position: Option<glam::Vec3>,
+}
+
+fn vec3_bits(position: glam::Vec3) -> [u32; 3] {
+    [position.x.to_bits(), position.y.to_bits(), position.z.to_bits()]
+}
+
+fn vec3_from_bits(bits: [u32; 3]) -> glam::Vec3 {
+    glam::Vec3::new(f32::from_bits(bits[0]), f32::from_bits(bits[1]), f32::from_bits(bits[2]))
+}
+
+fn geometry_to_typed(geometry: crate::game_logic::HostGeometryInfo) -> GeometryShapeSnapshot {
+    GeometryShapeSnapshot {
+        geom_type: geometry.geom_type,
+        is_small: geometry.is_small,
+        height_bits: geometry.height.to_bits(),
+        major_radius_bits: geometry.major_radius.to_bits(),
+        minor_radius_bits: geometry.minor_radius.to_bits(),
+        authored: geometry.authored,
+    }
+}
+
+fn geometry_from_typed(geometry: GeometryShapeSnapshot) -> crate::game_logic::HostGeometryInfo {
+    crate::game_logic::HostGeometryInfo {
+        geom_type: geometry.geom_type,
+        is_small: geometry.is_small,
+        height: f32::from_bits(geometry.height_bits),
+        major_radius: f32::from_bits(geometry.major_radius_bits),
+        minor_radius: f32::from_bits(geometry.minor_radius_bits),
+        authored: geometry.authored,
+    }
+}
+
+fn motion_to_json_wire(motion: MissileMotionSnapshot) -> MissileMotionJsonWire {
+    MissileMotionJsonWire {
+        gravity: f32::from_bits(motion.gravity_bits),
+        no_turn_distance: f32::from_bits(motion.no_turn_distance_bits),
+        previous_position: vec3_from_bits(motion.previous_position_bits),
+        dive_distance: f32::from_bits(motion.dive_distance_bits),
+        attack_turn_enabled: motion.attack_turn_enabled,
+        physics_initialized: motion.physics_initialized,
+        last_controls: motion.last_controls,
+        idle_position: motion.idle_position_bits.map(vec3_from_bits),
+    }
+}
+
+fn motion_from_json_wire(motion: MissileMotionJsonWire) -> MissileMotionSnapshot {
+    MissileMotionSnapshot {
+        gravity_bits: motion.gravity.to_bits(),
+        no_turn_distance_bits: motion.no_turn_distance.to_bits(),
+        previous_position_bits: vec3_bits(motion.previous_position),
+        dive_distance_bits: motion.dive_distance.to_bits(),
+        attack_turn_enabled: motion.attack_turn_enabled,
+        physics_initialized: motion.physics_initialized,
+        last_controls: motion.last_controls,
+        idle_position_bits: motion.idle_position.map(vec3_bits),
+    }
+}
+
+fn arena_wire_from_typed(arena: &LiveProjectileArenaRecordSnapshot) -> LiveProjectileArenaWire {
+    LiveProjectileArenaWire {
+        next_projectile_id: arena.next_projectile_id,
+        projectiles: arena.projectiles.iter().map(projectile_wire_from_typed).collect(),
+    }
+}
+
+fn arena_wire_to_typed(arena: LiveProjectileArenaWire) -> LiveProjectileArenaRecordSnapshot {
+    LiveProjectileArenaRecordSnapshot {
+        next_projectile_id: arena.next_projectile_id,
+        projectiles: arena.projectiles.into_iter().map(projectile_wire_to_typed).collect(),
+    }
+}
+
+fn projectile_wire_from_typed(projectile: &ProjectileSnapshot) -> ProjectileWire {
+    ProjectileWire {
+        id: projectile.id,
+        position: projectile.position_bits,
+        velocity: projectile.velocity_bits,
+        target_position: projectile.target_position_bits,
+        damage: projectile.damage_bits,
+        damage_type: projectile.damage_type,
+        shooter_id: projectile.shooter_id,
+        target_id: projectile.target_id,
+        speed: projectile.speed_bits,
+        lifetime: projectile.lifetime_bits,
+        projectile_lifecycle: projectile.projectile_lifecycle,
+        missile_kill_self_started_frame: projectile.missile_kill_self_started_frame,
+        max_lifetime: projectile.max_lifetime_bits,
+        is_homing: projectile.is_homing,
+        explosion_radius: projectile.explosion_radius_bits,
+        death_type: projectile.death_type,
+        projectile_object_name: projectile.projectile_object_name.clone(),
+        detonation_fx_name: projectile.detonation_fx_name.clone(),
+        detonation_ocl_name: projectile.detonation_ocl_name.clone(),
+        exhaust_name: projectile.exhaust_name.clone(),
+        source_team: projectile.source_team,
+        source_owner_player_id: projectile.source_owner_player_id,
+        source_team_instance_name: projectile.source_team_instance_name.clone(),
+        source_veterancy: projectile.source_veterancy,
+        secondary_damage: projectile.secondary_damage_bits,
+        secondary_damage_radius: projectile.secondary_damage_radius_bits,
+        shock_wave_amount: projectile.shock_wave_amount_bits,
+        shock_wave_radius: projectile.shock_wave_radius_bits,
+        shock_wave_taper_off: projectile.shock_wave_taper_off_bits,
+        radius_damage_affects: projectile.radius_damage_affects,
+        projectile_collides: projectile.projectile_collides,
+        historic_weapon_key: projectile.historic_weapon_key.clone(),
+        historic_bonus_time_frames: projectile.historic_bonus_time_frames,
+        historic_bonus_count: projectile.historic_bonus_count,
+        historic_bonus_radius: projectile.historic_bonus_radius_bits,
+        historic_bonus_weapon: projectile.historic_bonus_weapon.clone(),
+        die_on_detonate: projectile.die_on_detonate,
+        flight: projectile.flight.as_ref().map(flight_wire_from_typed),
+        flight_runtime: flight_state_wire_from_typed(&projectile.flight_runtime),
+        frames_till_decoyed: projectile.frames_till_decoyed,
+        no_damage: projectile.no_damage,
+        cm_reported: projectile.cm_reported,
+        is_small_missile: projectile.is_small_missile,
+        leftover_exhaust_id: projectile.leftover_exhaust_id,
+        launcher_bonus_mask: projectile.launcher_bonus_mask,
+        projectile_bonus_mask: projectile.projectile_bonus_mask,
+        projectile_upgrades_initialized: projectile.projectile_upgrades_initialized,
+        computed_bonus_mask: projectile.computed_bonus_mask,
+    }
+}
+
+fn projectile_wire_to_typed(projectile: ProjectileWire) -> ProjectileSnapshot {
+    ProjectileSnapshot {
+        id: projectile.id,
+        position_bits: projectile.position,
+        velocity_bits: projectile.velocity,
+        target_position_bits: projectile.target_position,
+        damage_bits: projectile.damage,
+        damage_type: projectile.damage_type,
+        shooter_id: projectile.shooter_id,
+        target_id: projectile.target_id,
+        speed_bits: projectile.speed,
+        lifetime_bits: projectile.lifetime,
+        projectile_lifecycle: projectile.projectile_lifecycle,
+        missile_kill_self_started_frame: projectile.missile_kill_self_started_frame,
+        max_lifetime_bits: projectile.max_lifetime,
+        is_homing: projectile.is_homing,
+        explosion_radius_bits: projectile.explosion_radius,
+        death_type: projectile.death_type,
+        projectile_object_name: projectile.projectile_object_name,
+        detonation_fx_name: projectile.detonation_fx_name,
+        detonation_ocl_name: projectile.detonation_ocl_name,
+        exhaust_name: projectile.exhaust_name,
+        source_team: projectile.source_team,
+        source_owner_player_id: projectile.source_owner_player_id,
+        source_team_instance_name: projectile.source_team_instance_name,
+        source_veterancy: projectile.source_veterancy,
+        secondary_damage_bits: projectile.secondary_damage,
+        secondary_damage_radius_bits: projectile.secondary_damage_radius,
+        shock_wave_amount_bits: projectile.shock_wave_amount,
+        shock_wave_radius_bits: projectile.shock_wave_radius,
+        shock_wave_taper_off_bits: projectile.shock_wave_taper_off,
+        radius_damage_affects: projectile.radius_damage_affects,
+        projectile_collides: projectile.projectile_collides,
+        historic_weapon_key: projectile.historic_weapon_key,
+        historic_bonus_time_frames: projectile.historic_bonus_time_frames,
+        historic_bonus_count: projectile.historic_bonus_count,
+        historic_bonus_radius_bits: projectile.historic_bonus_radius,
+        historic_bonus_weapon: projectile.historic_bonus_weapon,
+        die_on_detonate: projectile.die_on_detonate,
+        flight: projectile.flight.as_ref().map(flight_wire_to_typed),
+        flight_runtime: flight_state_wire_to_typed(projectile.flight_runtime),
+        frames_till_decoyed: projectile.frames_till_decoyed,
+        no_damage: projectile.no_damage,
+        cm_reported: projectile.cm_reported,
+        is_small_missile: projectile.is_small_missile,
+        leftover_exhaust_id: projectile.leftover_exhaust_id,
+        launcher_bonus_mask: projectile.launcher_bonus_mask,
+        projectile_bonus_mask: projectile.projectile_bonus_mask,
+        projectile_upgrades_initialized: projectile.projectile_upgrades_initialized,
+        computed_bonus_mask: projectile.computed_bonus_mask,
+    }
+}
+
+fn flight_wire_from_typed(flight: &ProjectileFlightSnapshot) -> ProjectileFlightWire {
+    match flight {
+        ProjectileFlightSnapshot::Dumb(d) => ProjectileFlightWire::Dumb(DumbProjectileFlightWire {
+            first_height: d.first_height_bits,
+            second_height: d.second_height_bits,
+            first_percent_indent: d.first_percent_indent_bits,
+            second_percent_indent: d.second_percent_indent_bits,
+            orient_to_flight_path: d.orient_to_flight_path,
+            tumble_randomly: d.tumble_randomly,
+            flight_path_adjust_per_frame: d.flight_path_adjust_per_frame_bits,
+            garrison_hit_kill_count: d.garrison_hit_kill_count,
+            garrison_required: d.garrison_required.clone(),
+            garrison_forbidden: d.garrison_forbidden.clone(),
+            garrison_hit_kill_fx: d.garrison_hit_kill_fx.clone(),
+        }),
+        ProjectileFlightSnapshot::Missile(m) => ProjectileFlightWire::Missile(MissileFlightWire {
+            ignition_delay_frames: m.ignition_delay_frames,
+            lock_distance: m.lock_distance_bits,
+            garrison_hit_kill_count: m.garrison_hit_kill_count,
+            garrison_required: m.garrison_required.clone(),
+            garrison_forbidden: m.garrison_forbidden.clone(),
+            garrison_hit_kill_fx: m.garrison_hit_kill_fx.clone(),
+            ignition_fx: m.ignition_fx.clone(),
+        }),
+    }
+}
+
+fn flight_wire_to_typed(flight: &ProjectileFlightWire) -> ProjectileFlightSnapshot {
+    match flight {
+        ProjectileFlightWire::Dumb(d) => ProjectileFlightSnapshot::Dumb(DumbProjectileFlightSnapshot {
+            first_height_bits: d.first_height,
+            second_height_bits: d.second_height,
+            first_percent_indent_bits: d.first_percent_indent,
+            second_percent_indent_bits: d.second_percent_indent,
+            orient_to_flight_path: d.orient_to_flight_path,
+            tumble_randomly: d.tumble_randomly,
+            flight_path_adjust_per_frame_bits: d.flight_path_adjust_per_frame,
+            garrison_hit_kill_count: d.garrison_hit_kill_count,
+            garrison_required: d.garrison_required.clone(),
+            garrison_forbidden: d.garrison_forbidden.clone(),
+            garrison_hit_kill_fx: d.garrison_hit_kill_fx.clone(),
+        }),
+        ProjectileFlightWire::Missile(m) => ProjectileFlightSnapshot::Missile(MissileFlightSnapshot {
+            ignition_delay_frames: m.ignition_delay_frames,
+            lock_distance_bits: m.lock_distance,
+            garrison_hit_kill_count: m.garrison_hit_kill_count,
+            garrison_required: m.garrison_required.clone(),
+            garrison_forbidden: m.garrison_forbidden.clone(),
+            garrison_hit_kill_fx: m.garrison_hit_kill_fx.clone(),
+            ignition_fx: m.ignition_fx.clone(),
+        }),
+    }
+}
+
+fn flight_state_wire_from_typed(state: &ProjectileFlightStateSnapshot) -> ProjectileFlightStateWire {
+    ProjectileFlightStateWire {
+        path: state.path_bits.clone(),
+        step: state.step,
+        path_start: state.path_start_bits,
+        path_end: state.path_end_bits,
+        path_speed_per_frame: state.path_speed_per_frame_bits,
+        path_segments: state.path_segments,
+        layer: state.layer,
+        missile_armed: state.missile_armed,
+        missile_phase: state.missile_phase,
+        original_target_pos: state.original_target_pos_bits,
+    }
+}
+
+fn flight_state_wire_to_typed(state: ProjectileFlightStateWire) -> ProjectileFlightStateSnapshot {
+    ProjectileFlightStateSnapshot {
+        path_bits: state.path,
+        step: state.step,
+        path_start_bits: state.path_start,
+        path_end_bits: state.path_end,
+        path_speed_per_frame_bits: state.path_speed_per_frame,
+        path_segments: state.path_segments,
+        layer: state.layer,
+        missile_armed: state.missile_armed,
+        missile_phase: state.missile_phase,
+        original_target_pos_bits: state.original_target_pos,
+    }
+}
+
+
+pub(crate) fn validate_typed_payload(
+    version: u32,
+    row: &CombatProjectileRecordSnapshot,
+) -> SaveLoadResult<()> {
+    if !matches!(version, 4 | 5 | 6 | 7 | VERSION) {
+        return Err(corrupted("invalid projectile arena version or length"));
+    }
+    let shape_ok = match version {
+        4 => row.geometries.is_none() && row.motions.is_none() && row.actor_templates.is_none(),
+        5 => row.geometries.is_some() && row.motions.is_none() && row.actor_templates.is_none(),
+        6 | 7 => row.geometries.is_some() && row.motions.is_some() && row.actor_templates.is_none(),
+        VERSION => row.geometries.is_some() && row.motions.is_some() && row.actor_templates.is_some(),
+        _ => unreachable!("version checked above"),
+    };
+    if !shape_ok {
+        return Err(corrupted("invalid projectile record field shape for version"));
+    }
+    if matches!(version, 6 | 7)
+        && row.motions.as_ref().is_some_and(|motions| motions.iter().any(|(_, motion)| motion.is_some()))
+    {
+        return Err(corrupted("legacy missile motion lacks factory Object identity"));
+    }
+    let raw = raw_arena_from_typed(row)?;
+    validate_actor_templates_typed(&raw, row)?;
+    raw.validate().map_err(|error| corrupted(error.to_string()))?;
+    Ok(())
+}
+
+pub(crate) fn encode_typed_payload(
+    version: u32,
+    row: &CombatProjectileRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(version, row)?;
+    let arena = bincode_legacy::serialize(&arena_wire_from_typed(&row.arena))
+        .map_err(|error| corrupted(format!("encoding projectile arena: {error}")))?;
+    let bindings = row.bindings.clone();
+    let projectile_team_ids = row.projectile_team_ids.clone();
+    let geometries = row.geometries.clone().unwrap_or_default().into_iter()
+        .map(|(id, geometry)| (id, geometry_from_typed(geometry)))
+        .collect::<Vec<_>>();
+    let motions = row.motions.clone().unwrap_or_default().into_iter()
+        .map(|(id, motion)| {
+            let bytes = motion.map(|motion| {
+                serde_json::to_vec(&motion_to_json_wire(motion))
+                    .map_err(|error| corrupted(format!("encoding projectile missile motion: {error}")))
+            }).transpose()?;
+            Ok((id, bytes))
+        })
+        .collect::<SaveLoadResult<Vec<_>>>()?;
+    match version {
+        4 => bincode_legacy::serialize(&ArenaWithStreamsV3 {
+            arena,
+            bindings,
+            projectile_team_ids,
+        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
+        5 => bincode_legacy::serialize(&ArenaWithGeometry {
+            arena,
+            bindings,
+            projectile_team_ids,
+            geometries,
+        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
+        6 | 7 => bincode_legacy::serialize(&ArenaWithMotion {
+            arena,
+            bindings,
+            projectile_team_ids,
+            geometries,
+            motions,
+        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
+        VERSION => bincode_legacy::serialize(&ArenaWithActorIdentity {
+            motion: ArenaWithMotion {
+                arena,
+                bindings,
+                projectile_team_ids,
+                geometries,
+                motions,
+            },
+            actor_templates: row.actor_templates.clone().expect("validated v10 identities"),
+        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
+        _ => unreachable!("validated above"),
+    }
+}
+
+pub(crate) fn decode_legacy_payload(
+    version: u32,
+    payload: &[u8],
+) -> SaveLoadResult<CombatProjectileRecordSnapshot> {
+    if !matches!(version, 4 | 5 | 6 | 7 | VERSION) {
+        return Err(corrupted("invalid projectile arena version or length"));
+    }
+    let row = match version {
+        4 => {
+            let frame: ArenaWithStreamsV3 = decode_exact(payload)?;
+            typed_from_parts(frame.arena, frame.bindings, frame.projectile_team_ids, None, None, None)?
+        }
+        5 => {
+            let frame: ArenaWithGeometry = decode_exact(payload)?;
+            typed_from_parts(frame.arena, frame.bindings, frame.projectile_team_ids, Some(frame.geometries), None, None)?
+        }
+        6 | 7 => {
+            let frame: ArenaWithMotion = decode_exact(payload)?;
+            typed_from_parts(frame.arena, frame.bindings, frame.projectile_team_ids, Some(frame.geometries), Some(frame.motions), None)?
+        }
+        VERSION => {
+            let frame: ArenaWithActorIdentity = decode_exact(payload)?;
+            typed_from_parts(frame.motion.arena, frame.motion.bindings, frame.motion.projectile_team_ids, Some(frame.motion.geometries), Some(frame.motion.motions), Some(frame.actor_templates))?
+        }
+        _ => unreachable!("version checked above"),
+    };
+    validate_typed_payload(version, &row)?;
+    Ok(row)
+}
+
+fn typed_from_parts(
+    arena_bytes: Vec<u8>,
+    bindings: Vec<(crate::game_logic::ObjectId, ProjectileStreamBinding)>,
+    projectile_team_ids: Vec<(crate::game_logic::ObjectId, u32)>,
+    geometries: Option<Vec<(crate::game_logic::ObjectId, crate::game_logic::HostGeometryInfo)>>,
+    motions: Option<Vec<(crate::game_logic::ObjectId, Option<Vec<u8>>)>>,
+    actor_templates: Option<Vec<(crate::game_logic::ObjectId, String)>>,
+) -> SaveLoadResult<CombatProjectileRecordSnapshot> {
+    let arena: LiveProjectileArenaWire = decode_exact(&arena_bytes)?;
+    let motions = motions.map(|motions| {
+        motions.into_iter().map(|(id, motion)| {
+            let motion = motion.map(|bytes| {
+                let wire: MissileMotionJsonWire = serde_json::from_slice(&bytes)
+                    .map_err(|error| corrupted(format!("invalid projectile missile motion: {error}")))?;
+                Ok::<MissileMotionSnapshot, SaveLoadError>(motion_from_json_wire(wire))
+            }).transpose()?;
+            Ok((id, motion))
+        }).collect::<SaveLoadResult<Vec<_>>>()
+    }).transpose()?;
+    Ok(CombatProjectileRecordSnapshot {
+        arena: arena_wire_to_typed(arena),
+        bindings,
+        projectile_team_ids,
+        geometries: geometries.map(|rows| rows.into_iter().map(|(id, geometry)| (id, geometry_to_typed(geometry))).collect()),
+        motions,
+        actor_templates,
+    })
+}
+
+pub(super) fn decoded_from_typed(
+    version: u32,
+    row: &CombatProjectileRecordSnapshot,
+) -> SaveLoadResult<Decoded> {
+    validate_typed_payload(version, row)?;
+    let raw = raw_arena_from_typed(row)?;
+    let mut identities = std::collections::HashMap::new();
+    for (id, template) in row.actor_templates.clone().unwrap_or_default() {
+        if template.is_empty() || identities.insert(id, template).is_some() {
+            return Err(corrupted("invalid or duplicate projectile Object identity"));
+        }
+    }
+    let mut projectile_objects = Vec::new();
+    for projectile in raw.projectiles.iter().filter(|projectile| projectile.owns_receiving_actor()) {
+        let template = identities.remove(&projectile.id)
+            .ok_or_else(|| corrupted("projectile flight missing factory Object identity"))?;
+        if !template.eq_ignore_ascii_case(&projectile.projectile_object_name) {
+            return Err(corrupted("projectile template differs from its factory Object"));
+        }
+        projectile_objects.push((projectile.id, template));
+    }
+    if !identities.is_empty() {
+        return Err(corrupted("projectile Object identity references unknown flight"));
+    }
+    Ok(Decoded {
+        arena: raw.validate().map_err(|error| corrupted(error.to_string()))?,
+        projectile_objects,
+    })
+}
+
+fn validate_actor_templates_typed(
+    raw: &LiveProjectileArenaSnapshot,
+    row: &CombatProjectileRecordSnapshot,
+) -> SaveLoadResult<()> {
+    let mut identities = std::collections::HashMap::new();
+    for (id, template) in row.actor_templates.clone().unwrap_or_default() {
+        if template.is_empty() || identities.insert(id, template).is_some() {
+            return Err(corrupted("invalid or duplicate projectile Object identity"));
+        }
+    }
+    for projectile in raw.projectiles.iter().filter(|projectile| projectile.owns_receiving_actor()) {
+        let template = identities.remove(&projectile.id)
+            .ok_or_else(|| corrupted("projectile flight missing factory Object identity"))?;
+        if !template.eq_ignore_ascii_case(&projectile.projectile_object_name) {
+            return Err(corrupted("projectile template differs from its factory Object"));
+        }
+    }
+    if !identities.is_empty() {
+        return Err(corrupted("projectile Object identity references unknown flight"));
+    }
+    Ok(())
+}
+
+fn raw_arena_from_typed(row: &CombatProjectileRecordSnapshot) -> SaveLoadResult<LiveProjectileArenaSnapshot> {
+    let arena_bytes = bincode_legacy::serialize(&arena_wire_from_typed(&row.arena))
+        .map_err(|error| corrupted(format!("encoding projectile arena: {error}")))?;
+    let mut arena: LiveProjectileArenaSnapshot = decode_exact(&arena_bytes)?;
+    apply_bindings(&mut arena, row.bindings.clone())?;
+    let mut seen = std::collections::HashSet::new();
+    for (id, team_id) in row.projectile_team_ids.iter().copied() {
+        if !seen.insert(id) {
+            return Err(corrupted("duplicate projectile Team identity"));
+        }
+        let projectile = arena.projectiles.iter_mut()
+            .find(|projectile| projectile.id == id)
+            .ok_or_else(|| corrupted("projectile Team identity references unknown flight"))?;
+        projectile.source_projectile_team_id = Some(team_id);
+    }
+    if let Some(geometries) = &row.geometries {
+        let mut seen_geometry = std::collections::HashSet::new();
+        for (id, geometry) in geometries.iter().copied() {
+            if !seen_geometry.insert(id)
+                || !f32::from_bits(geometry.height_bits).is_finite()
+                || !f32::from_bits(geometry.major_radius_bits).is_finite()
+                || !f32::from_bits(geometry.minor_radius_bits).is_finite()
+            {
+                return Err(corrupted("invalid or duplicate projectile geometry"));
+            }
+            let projectile = arena.projectiles.iter_mut()
+                .find(|projectile| projectile.id == id)
+                .ok_or_else(|| corrupted("projectile geometry references unknown flight"))?;
+            projectile.collision_geometry = Some(geometry_from_typed(geometry));
+        }
+    }
+    if let Some(motions) = &row.motions {
+        let motions = motions.iter().map(|(id, motion)| {
+            let bytes = motion.as_ref().map(|motion| {
+                if !f32::from_bits(motion.gravity_bits).is_finite()
+                    || !f32::from_bits(motion.no_turn_distance_bits).is_finite()
+                    || !f32::from_bits(motion.dive_distance_bits).is_finite()
+                    || motion.previous_position_bits.iter().any(|bits| !f32::from_bits(*bits).is_finite())
+                    || motion.idle_position_bits.is_some_and(|bits| bits.iter().any(|bits| !f32::from_bits(*bits).is_finite()))
+                {
+                    return Err(corrupted("invalid projectile missile motion"));
+                }
+                serde_json::to_vec(&motion_to_json_wire(*motion))
+                    .map_err(|error| corrupted(format!("encoding projectile missile motion: {error}")))
+            }).transpose()?;
+            Ok((*id, bytes))
+        }).collect::<SaveLoadResult<Vec<_>>>()?;
+        apply_motions(&mut arena, motions)?;
+    }
+    Ok(arena)
 }
 
 pub(super) struct Decoded {
@@ -183,6 +958,12 @@ pub(super) fn decode(
     let version = record.version();
     if !matches!(version, 4 | 5 | 6 | 7 | VERSION) {
         return Err(corrupted("invalid projectile arena version or length"));
+    }
+    if let Some(typed) = record.typed_payload() {
+        return match typed {
+            LifecycleRecordPayload::CombatProjectiles(row) => decoded_from_typed(version, row),
+            _ => Err(corrupted("invalid typed projectile representation")),
+        };
     }
     let payload = record.payload();
     let (record, actor_templates): (LiveProjectileArenaSnapshot, Vec<_>) = match version {
@@ -413,6 +1194,7 @@ mod tests {
             crate::game_logic::ObjectId(1),
             Some(crate::game_logic::ObjectId(2)),
         );
+        projectile.position = glam::Vec3::new(-0.0, f32::MIN_POSITIVE, 4.0);
         projectile.source_projectile_team_id = Some(42);
         projectile.launcher_bonus_mask = 1 << 5;
         projectile.projectile_bonus_mask = 1 << 8;
@@ -642,6 +1424,55 @@ mod tests {
                 .next_projectile_id,
             LiveProjectileArenaSnapshot::default().next_projectile_id
         );
+    }
+
+    #[test]
+    fn typed_legacy_payload_round_trips_exact_ieee_bits_and_rejects_malformed_rows() {
+        let record = one_bound_flight();
+        let bytes = frame(&record);
+        let records = super::super::lifecycle_records::LifecycleRecords::parse(&bytes).unwrap();
+        let legacy = records.get(TAG).unwrap();
+        let typed = decode_legacy_payload(legacy.version(), legacy.payload()).unwrap();
+        assert_eq!(encode_typed_payload(legacy.version(), &typed).unwrap(), legacy.payload());
+        let mut trailing = legacy.payload().to_vec();
+        trailing.push(0);
+        assert!(decode_legacy_payload(legacy.version(), &trailing).is_err());
+
+        let mut duplicate = typed.clone();
+        duplicate.bindings.push(duplicate.bindings[0].clone());
+        assert!(validate_typed_payload(legacy.version(), &duplicate).is_err());
+        let mut unknown_motion = typed.clone();
+        unknown_motion.motions.as_mut().unwrap().push((crate::game_logic::ObjectId(999), None));
+        assert!(validate_typed_payload(legacy.version(), &unknown_motion).is_err());
+        let mut nonfinite = typed.clone();
+        nonfinite.geometries.as_mut().unwrap()[0].1.major_radius_bits = f32::NAN.to_bits();
+        assert!(validate_typed_payload(legacy.version(), &nonfinite).is_err());
+        let mut wrong_shape = typed.clone();
+        wrong_shape.actor_templates = None;
+        assert!(validate_typed_payload(legacy.version(), &wrong_shape).is_err());
+
+        // Detached historical outer versions retain their original field
+        // shape and version instead of being normalized to v10.
+        let mut v4 = typed.clone();
+        v4.geometries = None;
+        v4.motions = None;
+        v4.actor_templates = None;
+        let v4_bytes = encode_typed_payload(4, &v4).unwrap();
+        assert_eq!(decode_legacy_payload(4, &v4_bytes).unwrap(), v4);
+        let mut v5 = typed.clone();
+        v5.motions = None;
+        v5.actor_templates = None;
+        let v5_bytes = encode_typed_payload(5, &v5).unwrap();
+        assert_eq!(decode_legacy_payload(5, &v5_bytes).unwrap(), v5);
+        for version in [6, 7] {
+            let mut old = typed.clone();
+            old.actor_templates = None;
+            for (_, motion) in old.motions.as_mut().unwrap() {
+                *motion = None;
+            }
+            let bytes = encode_typed_payload(version, &old).unwrap();
+            assert_eq!(decode_legacy_payload(version, &bytes).unwrap(), old);
+        }
     }
 
     #[test]

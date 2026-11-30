@@ -2262,3 +2262,159 @@ fn pjst_adps_odis_archive_round_trip_uses_typed_records_without_legacy_frames() 
         Some(crate::game_logic::host_hacker_income::HackerInternetPhase::Unpacking)
     );
 }
+
+#[test]
+fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() {
+    let mut source = GameLogic::new();
+    let mut template = ThingTemplate::new("LifecycleArchiveNative");
+    let definitions: Box<[_]> = vec![
+        crate::game_logic::native_lifecycle_definition::NativeLifecycleDefinition {
+            module_tag: Some("LifetimeUpdate".into()),
+            kind: crate::game_logic::native_lifecycle_definition::NativeLifecycleKind::Lifetime(
+                generals_sim::object::lifetime::LifetimeFrameRange {
+                    minimum: 10,
+                    maximum: 20,
+                },
+            ),
+        },
+    ]
+    .into_boxed_slice();
+    template.native_lifecycle_definitions = Some(definitions.clone());
+    source
+        .templates
+        .insert("LifecycleArchiveNative".to_string(), template);
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let object_id = source
+        .create_object("LifecycleArchiveNative", Team::USA, Vec3::ZERO)
+        .expect("native lifecycle object");
+    {
+        let object = source.host_object_mut(object_id).expect("object");
+        object.native_lifecycle = Some(crate::game_logic::native_lifecycle::NativeLifecycleRuntime {
+            definitions: definitions.clone(),
+            states: vec![crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
+                die_frame: 90,
+                active: true,
+            }]
+            .into_boxed_slice(),
+        });
+        object.initial_transport_payload_created = false;
+    }
+
+    let projectile_id = source.combat_system.fire_projectile(
+        Vec3::ZERO,
+        Vec3::new(100.0, 0.0, 0.0),
+        &crate::game_logic::Weapon::default(),
+        object_id,
+        None,
+        100.0,
+    );
+    {
+        let projectile = source
+            .combat_system
+            .projectile_mut(projectile_id)
+            .expect("seeded projectile");
+        projectile.position = Vec3::new(-0.0, f32::MIN_POSITIVE, 4.0);
+        projectile.stream_binding = Some(
+            crate::game_logic::combat::ProjectileStreamBinding {
+                slot: 1,
+                name: "ArchiveWeapon".into(),
+            },
+        );
+        projectile.source_projectile_team_id = Some(0);
+        projectile.collision_geometry = Some(crate::game_logic::HostGeometryInfo {
+            geom_type: crate::game_logic::HostGeometryType::Sphere,
+            height: 2.0,
+            major_radius: -0.0,
+            minor_radius: f32::MIN_POSITIVE,
+            ..Default::default()
+        });
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.combat_projectile.is_some());
+    assert!(snapshot.lifecycle_records.partition_continuation.is_some());
+    assert!(snapshot.lifecycle_records.native_lifecycle.is_some());
+    let crate::save_load::snapshot::LifecycleRecordPayload::CombatProjectiles(cprj) = &snapshot
+        .lifecycle_records
+        .combat_projectile
+        .as_ref()
+        .unwrap()
+        .payload
+    else {
+        panic!("CPRJ must emit typed state")
+    };
+    assert_eq!(cprj.arena.projectiles.len(), 1);
+    assert_eq!(
+        cprj.arena.projectiles[0].position_bits[0],
+        (-0.0f32).to_bits()
+    );
+    let crate::save_load::snapshot::LifecycleRecordPayload::NativeLifecycle(nlfc) = &snapshot
+        .lifecycle_records
+        .native_lifecycle
+        .as_ref()
+        .unwrap()
+        .payload
+    else {
+        panic!("NLFC must emit typed state")
+    };
+    assert_eq!(nlfc.records.len(), 1);
+    assert!(
+        !snapshot.lifecycle_tail.windows(4).any(|window| {
+            window == b"CPRJ" || window == b"PCOI" || window == b"NLFC"
+        }),
+        "typed-only current emission must drain typed lifecycle tags from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.combat_projectile,
+        snapshot.lifecycle_records.combat_projectile
+    );
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.partition_continuation,
+        snapshot.lifecycle_records.partition_continuation
+    );
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.native_lifecycle,
+        snapshot.lifecycle_records.native_lifecycle
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed lifecycle decode"
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    let object = receiving.host_object(object_id).expect("restored object");
+    let runtime = object.native_lifecycle.as_ref().expect("restored lifecycle");
+    assert_eq!(runtime.states.len(), 1);
+    assert!(matches!(
+        runtime.states[0],
+        crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
+            die_frame: 90,
+            active: true,
+        }
+    ));
+    assert!(!object.initial_transport_payload_created);
+    let restored = receiving.combat_system.projectiles_snapshot();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].position.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored[0].position.y.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(
+        restored[0].stream_binding.as_ref().map(|binding| binding.name.as_str()),
+        Some("ArchiveWeapon")
+    );
+    assert_eq!(restored[0].source_projectile_team_id, Some(0));
+    assert_eq!(
+        restored[0].collision_geometry.unwrap().major_radius.to_bits(),
+        (-0.0f32).to_bits()
+    );
+}

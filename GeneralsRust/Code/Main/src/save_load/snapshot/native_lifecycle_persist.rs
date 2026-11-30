@@ -1,9 +1,9 @@
 //! Native authored module identity and continuation, at a structural tail boundary.
 //! None is legacy/unbound; Some(empty) is an explicitly empty native roster.
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use super::ObjectSnapshot;
 use crate::game_logic::native_lifecycle::{EmpUpdateState, NativeLifecycleRuntime, NativeLifecycleState};
-use crate::game_logic::native_lifecycle_definition::{NativeLifecycleDefinition, NativeLifecycleKind};
+use crate::game_logic::native_lifecycle_definition::{EmpUpdateDefinition, FireOclAfterCooldownDefinition, FireWeaponUpdateDefinition, HeightDieDefinition, NativeLifecycleDefinition, NativeLifecycleKind};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,421 @@ struct Payload {
     hulk_max_lifetime_override: i32,
     records: Vec<Record>,
 }
+/// Typed schema representation is defined before the decoded live-owner form.
+
+/// Schema-100 typed native lifecycle continuation. Positional bincode framing
+/// is not wire state; HeightDie/EMP floats retain exact IEEE bits. A `None`
+/// transport latch is the v1 outer shape, not a semantic payload-created value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeLifecycleRecordSnapshot {
+    pub hulk_max_lifetime_override: i32,
+    pub records: Vec<NativeLifecycleObjectSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeLifecycleObjectSnapshot {
+    pub object_id: u32,
+    pub runtime: Option<NativeLifecycleRuntimeSnapshot>,
+    pub initial_transport_payload_created: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeLifecycleRuntimeSnapshot {
+    pub definitions: Vec<NativeLifecycleDefinitionSnapshot>,
+    pub states: Vec<NativeLifecycleStateSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeLifecycleDefinitionSnapshot {
+    pub module_tag: Option<String>,
+    pub kind: NativeLifecycleKindSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NativeLifecycleKindSnapshot {
+    Lifetime(generals_sim::object::lifetime::LifetimeFrameRange),
+    Deletion(generals_sim::object::lifetime::LifetimeFrameRange),
+    HeightDie(HeightDieDefinitionSnapshot),
+    FireWeapon(FireWeaponUpdateDefinition),
+    Emp(EmpUpdateDefinitionSnapshot),
+    FireOclAfterCooldown(FireOclAfterCooldownDefinition),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeightDieDefinitionSnapshot {
+    pub target_height_bits: u32,
+    pub target_height_includes_structures: bool,
+    pub only_when_moving_down: bool,
+    pub destroy_attached_particles_at_height_bits: u32,
+    pub snap_to_ground_on_death: bool,
+    pub initial_delay: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmpUpdateDefinitionSnapshot {
+    pub lifetime_frames: u32,
+    pub start_fade_frames: u32,
+    pub disabled_duration_frames: u32,
+    pub start_scale_bits: u32,
+    pub target_scale_min_bits: u32,
+    pub target_scale_max_bits: u32,
+    pub radius_bits: u32,
+    pub start_color_bits: [u32; 3],
+    pub end_color_bits: [u32; 3],
+    pub sparks: Option<std::sync::Arc<str>>,
+    pub sparks_per_cubic_foot_bits: u32,
+    pub exempts_own_buildings: bool,
+    pub exempts_non_structure_allies: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NativeLifecycleStateSnapshot {
+    Lifetime { die_frame: u32, active: bool },
+    Deletion { die_frame: u32, active: bool },
+    HeightDie {
+        earliest_frame: u32,
+        last_position_bits: [u32; 3],
+        has_died: bool,
+        particles_destroyed: bool,
+    },
+    FireWeapon {
+        initial_delay_frame: u32,
+        weapon: Option<crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponRuntimeState>,
+    },
+    Emp(EmpUpdateStateSnapshot),
+    FireOclAfterCooldown {
+        valid: bool,
+        consecutive_shots: u32,
+        start_frame: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmpUpdateStateSnapshot {
+    pub active: bool,
+    pub fade_frame: u32,
+    pub die_frame: u32,
+    pub current_scale_bits: u32,
+    pub target_scale_bits: u32,
+}
+
+pub(crate) fn validate_typed_payload(
+    version: u32,
+    row: &NativeLifecycleRecordSnapshot,
+) -> SaveLoadResult<()> {
+    if !matches!(version, 1 | 2 | VERSION) {
+        return Err(corrupted("unknown version"));
+    }
+    let mut seen = HashSet::new();
+    for record in &row.records {
+        if record.object_id == 0 || !seen.insert(record.object_id) {
+            return Err(corrupted("invalid or duplicate native lifecycle owner"));
+        }
+        if (version == 1) == record.initial_transport_payload_created.is_some() {
+            return Err(corrupted("invalid transport-latch field shape for record version"));
+        }
+        if let Some(runtime) = &record.runtime {
+            validate_runtime_typed(runtime)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_runtime_typed(runtime: &NativeLifecycleRuntimeSnapshot) -> SaveLoadResult<()> {
+    if runtime.definitions.len() != runtime.states.len() {
+        return Err(corrupted("native lifecycle definition/state length mismatch"));
+    }
+    let mut tags = HashSet::new();
+    for (definition, state) in runtime.definitions.iter().zip(&runtime.states) {
+        if let Some(tag) = &definition.module_tag {
+            if !tags.insert(tag) {
+                return Err(corrupted("duplicate native lifecycle module tag"));
+            }
+        }
+        let shape = match (&definition.kind, state) {
+            (NativeLifecycleKindSnapshot::Lifetime(_), NativeLifecycleStateSnapshot::Lifetime { .. })
+            | (NativeLifecycleKindSnapshot::Deletion(_), NativeLifecycleStateSnapshot::Deletion { .. })
+            | (NativeLifecycleKindSnapshot::HeightDie(_), NativeLifecycleStateSnapshot::HeightDie { .. })
+            | (NativeLifecycleKindSnapshot::FireWeapon(_), NativeLifecycleStateSnapshot::FireWeapon { .. })
+            | (NativeLifecycleKindSnapshot::Emp(_), NativeLifecycleStateSnapshot::Emp(_))
+            | (NativeLifecycleKindSnapshot::FireOclAfterCooldown(_), NativeLifecycleStateSnapshot::FireOclAfterCooldown { .. }) => true,
+            _ => false,
+        };
+        if !shape {
+            return Err(corrupted("native lifecycle definition/state kind mismatch"));
+        }
+        match &definition.kind {
+            NativeLifecycleKindSnapshot::Lifetime(range)
+            | NativeLifecycleKindSnapshot::Deletion(range) if range.minimum > range.maximum => {
+                return Err(corrupted("invalid native lifetime range"));
+            }
+            NativeLifecycleKindSnapshot::HeightDie(height)
+                if !f32::from_bits(height.target_height_bits).is_finite()
+                    || !f32::from_bits(height.destroy_attached_particles_at_height_bits).is_finite() =>
+            {
+                return Err(corrupted("non-finite HeightDie definition"));
+            }
+            NativeLifecycleKindSnapshot::Emp(emp)
+                if emp.start_fade_frames >= emp.lifetime_frames
+                    || ![
+                        emp.start_scale_bits,
+                        emp.target_scale_min_bits,
+                        emp.target_scale_max_bits,
+                        emp.radius_bits,
+                        emp.sparks_per_cubic_foot_bits,
+                    ]
+                    .iter()
+                    .all(|bits| f32::from_bits(*bits).is_finite())
+                    || emp.start_color_bits.iter().chain(emp.end_color_bits.iter()).any(|bits| {
+                        !(0.0..=1.0).contains(&f32::from_bits(*bits))
+                    }) =>
+            {
+                return Err(corrupted("invalid EMP definition"));
+            }
+            NativeLifecycleKindSnapshot::FireOclAfterCooldown(definition) if definition.slot >= 3 => {
+                return Err(corrupted("invalid FireOCL weapon slot"));
+            }
+            _ => {}
+        }
+        if let NativeLifecycleStateSnapshot::Emp(state) = state {
+            if !f32::from_bits(state.current_scale_bits).is_finite()
+                || !f32::from_bits(state.target_scale_bits).is_finite()
+            {
+                return Err(corrupted("non-finite EMP runtime state"));
+            }
+        }
+        if let NativeLifecycleStateSnapshot::HeightDie { last_position_bits, .. } = state {
+            if last_position_bits.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
+                return Err(corrupted("non-finite HeightDie runtime state"));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn encode_typed_payload(
+    version: u32,
+    row: &NativeLifecycleRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(version, row)?;
+    match version {
+        1 => bincode_legacy::serialize(&PayloadV1 {
+            hulk_max_lifetime_override: row.hulk_max_lifetime_override,
+            records: row.records.iter().map(|record| RecordV1 {
+                object_id: record.object_id,
+                runtime: record.runtime.as_ref().map(runtime_from_typed),
+            }).collect(),
+        }).map_err(corrupted),
+        2 | VERSION => bincode_legacy::serialize(&Payload {
+            hulk_max_lifetime_override: row.hulk_max_lifetime_override,
+            records: row.records.iter().map(|record| Record {
+                object_id: record.object_id,
+                runtime: record.runtime.as_ref().map(runtime_from_typed),
+                initial_transport_payload_created: record
+                    .initial_transport_payload_created
+                    .expect("validated transport latch"),
+            }).collect(),
+        }).map_err(corrupted),
+        _ => unreachable!("validated above"),
+    }
+}
+
+pub(crate) fn decode_legacy_payload(
+    version: u32,
+    bytes: &[u8],
+) -> SaveLoadResult<NativeLifecycleRecordSnapshot> {
+    let row = match version {
+        1 => {
+            let (payload, used): (PayloadV1, usize) =
+                bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
+            if used != bytes.len() {
+                return Err(corrupted("trailing or duplicate records"));
+            }
+            NativeLifecycleRecordSnapshot {
+                hulk_max_lifetime_override: payload.hulk_max_lifetime_override,
+                records: payload.records.into_iter().map(|record| NativeLifecycleObjectSnapshot {
+                    object_id: record.object_id,
+                    runtime: record.runtime.as_ref().map(runtime_to_typed),
+                    initial_transport_payload_created: None,
+                }).collect(),
+            }
+        }
+        2 | VERSION => {
+            let (payload, used): (Payload, usize) =
+                bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
+            if used != bytes.len() {
+                return Err(corrupted("trailing or duplicate records"));
+            }
+            NativeLifecycleRecordSnapshot {
+                hulk_max_lifetime_override: payload.hulk_max_lifetime_override,
+                records: payload.records.into_iter().map(|record| NativeLifecycleObjectSnapshot {
+                    object_id: record.object_id,
+                    runtime: record.runtime.as_ref().map(runtime_to_typed),
+                    initial_transport_payload_created: Some(record.initial_transport_payload_created),
+                }).collect(),
+            }
+        }
+        _ => return Err(corrupted("unknown version")),
+    };
+    validate_typed_payload(version, &row)?;
+    Ok(row)
+}
+
+pub(super) fn records_from_typed(
+    version: u32,
+    row: &NativeLifecycleRecordSnapshot,
+) -> SaveLoadResult<Vec<Record>> {
+    validate_typed_payload(version, row)?;
+    Ok(row.records.iter().map(|record| Record {
+        object_id: record.object_id,
+        runtime: record.runtime.as_ref().map(runtime_from_typed),
+        // v1 historically means the old factory already created its payload.
+        initial_transport_payload_created: record.initial_transport_payload_created.unwrap_or(true),
+    }).collect())
+}
+
+fn runtime_to_typed(runtime: &NativeLifecycleRuntime) -> NativeLifecycleRuntimeSnapshot {
+    NativeLifecycleRuntimeSnapshot {
+        definitions: runtime.definitions.iter().map(definition_to_typed).collect(),
+        states: runtime.states.iter().map(state_to_typed).collect(),
+    }
+}
+
+fn runtime_from_typed(runtime: &NativeLifecycleRuntimeSnapshot) -> NativeLifecycleRuntime {
+    NativeLifecycleRuntime {
+        definitions: runtime.definitions.iter().map(definition_from_typed).collect(),
+        states: runtime.states.iter().map(state_from_typed).collect(),
+    }
+}
+
+fn definition_to_typed(definition: &NativeLifecycleDefinition) -> NativeLifecycleDefinitionSnapshot {
+    NativeLifecycleDefinitionSnapshot {
+        module_tag: definition.module_tag.clone(),
+        kind: match &definition.kind {
+            NativeLifecycleKind::Lifetime(range) => NativeLifecycleKindSnapshot::Lifetime(*range),
+            NativeLifecycleKind::Deletion(range) => NativeLifecycleKindSnapshot::Deletion(*range),
+            NativeLifecycleKind::HeightDie(height) => NativeLifecycleKindSnapshot::HeightDie(HeightDieDefinitionSnapshot {
+                target_height_bits: height.target_height.to_bits(),
+                target_height_includes_structures: height.target_height_includes_structures,
+                only_when_moving_down: height.only_when_moving_down,
+                destroy_attached_particles_at_height_bits: height.destroy_attached_particles_at_height.to_bits(),
+                snap_to_ground_on_death: height.snap_to_ground_on_death,
+                initial_delay: height.initial_delay,
+            }),
+            NativeLifecycleKind::FireWeapon(weapon) => NativeLifecycleKindSnapshot::FireWeapon(weapon.clone()),
+            NativeLifecycleKind::Emp(emp) => NativeLifecycleKindSnapshot::Emp(EmpUpdateDefinitionSnapshot {
+                lifetime_frames: emp.lifetime_frames,
+                start_fade_frames: emp.start_fade_frames,
+                disabled_duration_frames: emp.disabled_duration_frames,
+                start_scale_bits: emp.start_scale.to_bits(),
+                target_scale_min_bits: emp.target_scale_min.to_bits(),
+                target_scale_max_bits: emp.target_scale_max.to_bits(),
+                radius_bits: emp.radius.to_bits(),
+                start_color_bits: emp.start_color.map(f32::to_bits),
+                end_color_bits: emp.end_color.map(f32::to_bits),
+                sparks: emp.sparks.clone(),
+                sparks_per_cubic_foot_bits: emp.sparks_per_cubic_foot.to_bits(),
+                exempts_own_buildings: emp.exempts_own_buildings,
+                exempts_non_structure_allies: emp.exempts_non_structure_allies,
+            }),
+            NativeLifecycleKind::FireOclAfterCooldown(def) => NativeLifecycleKindSnapshot::FireOclAfterCooldown(def.clone()),
+        },
+    }
+}
+
+fn definition_from_typed(definition: &NativeLifecycleDefinitionSnapshot) -> NativeLifecycleDefinition {
+    NativeLifecycleDefinition {
+        module_tag: definition.module_tag.clone(),
+        kind: match &definition.kind {
+            NativeLifecycleKindSnapshot::Lifetime(range) => NativeLifecycleKind::Lifetime(*range),
+            NativeLifecycleKindSnapshot::Deletion(range) => NativeLifecycleKind::Deletion(*range),
+            NativeLifecycleKindSnapshot::HeightDie(height) => NativeLifecycleKind::HeightDie(HeightDieDefinition {
+                target_height: f32::from_bits(height.target_height_bits),
+                target_height_includes_structures: height.target_height_includes_structures,
+                only_when_moving_down: height.only_when_moving_down,
+                destroy_attached_particles_at_height: f32::from_bits(height.destroy_attached_particles_at_height_bits),
+                snap_to_ground_on_death: height.snap_to_ground_on_death,
+                initial_delay: height.initial_delay,
+            }),
+            NativeLifecycleKindSnapshot::FireWeapon(weapon) => NativeLifecycleKind::FireWeapon(weapon.clone()),
+            NativeLifecycleKindSnapshot::Emp(emp) => NativeLifecycleKind::Emp(EmpUpdateDefinition {
+                lifetime_frames: emp.lifetime_frames,
+                start_fade_frames: emp.start_fade_frames,
+                disabled_duration_frames: emp.disabled_duration_frames,
+                start_scale: f32::from_bits(emp.start_scale_bits),
+                target_scale_min: f32::from_bits(emp.target_scale_min_bits),
+                target_scale_max: f32::from_bits(emp.target_scale_max_bits),
+                radius: f32::from_bits(emp.radius_bits),
+                start_color: emp.start_color_bits.map(f32::from_bits),
+                end_color: emp.end_color_bits.map(f32::from_bits),
+                sparks: emp.sparks.clone(),
+                sparks_per_cubic_foot: f32::from_bits(emp.sparks_per_cubic_foot_bits),
+                exempts_own_buildings: emp.exempts_own_buildings,
+                exempts_non_structure_allies: emp.exempts_non_structure_allies,
+            }),
+            NativeLifecycleKindSnapshot::FireOclAfterCooldown(def) => NativeLifecycleKind::FireOclAfterCooldown(def.clone()),
+        },
+    }
+}
+
+fn state_to_typed(state: &NativeLifecycleState) -> NativeLifecycleStateSnapshot {
+    match state {
+        NativeLifecycleState::Lifetime { die_frame, active } => NativeLifecycleStateSnapshot::Lifetime { die_frame: *die_frame, active: *active },
+        NativeLifecycleState::Deletion { die_frame, active } => NativeLifecycleStateSnapshot::Deletion { die_frame: *die_frame, active: *active },
+        NativeLifecycleState::HeightDie { earliest_frame, last_position, has_died, particles_destroyed } => NativeLifecycleStateSnapshot::HeightDie {
+            earliest_frame: *earliest_frame,
+            last_position_bits: [last_position.x.to_bits(), last_position.y.to_bits(), last_position.z.to_bits()],
+            has_died: *has_died,
+            particles_destroyed: *particles_destroyed,
+        },
+        NativeLifecycleState::FireWeapon { initial_delay_frame, weapon } => NativeLifecycleStateSnapshot::FireWeapon {
+            initial_delay_frame: *initial_delay_frame,
+            weapon: weapon.clone(),
+        },
+        NativeLifecycleState::Emp(emp) => NativeLifecycleStateSnapshot::Emp(EmpUpdateStateSnapshot {
+            active: emp.active,
+            fade_frame: emp.fade_frame,
+            die_frame: emp.die_frame,
+            current_scale_bits: emp.current_scale.to_bits(),
+            target_scale_bits: emp.target_scale.to_bits(),
+        }),
+        NativeLifecycleState::FireOclAfterCooldown { valid, consecutive_shots, start_frame } => NativeLifecycleStateSnapshot::FireOclAfterCooldown {
+            valid: *valid,
+            consecutive_shots: *consecutive_shots,
+            start_frame: *start_frame,
+        },
+    }
+}
+
+fn state_from_typed(state: &NativeLifecycleStateSnapshot) -> NativeLifecycleState {
+    match state {
+        NativeLifecycleStateSnapshot::Lifetime { die_frame, active } => NativeLifecycleState::Lifetime { die_frame: *die_frame, active: *active },
+        NativeLifecycleStateSnapshot::Deletion { die_frame, active } => NativeLifecycleState::Deletion { die_frame: *die_frame, active: *active },
+        NativeLifecycleStateSnapshot::HeightDie { earliest_frame, last_position_bits, has_died, particles_destroyed } => NativeLifecycleState::HeightDie {
+            earliest_frame: *earliest_frame,
+            last_position: glam::Vec3::new(f32::from_bits(last_position_bits[0]), f32::from_bits(last_position_bits[1]), f32::from_bits(last_position_bits[2])),
+            has_died: *has_died,
+            particles_destroyed: *particles_destroyed,
+        },
+        NativeLifecycleStateSnapshot::FireWeapon { initial_delay_frame, weapon } => NativeLifecycleState::FireWeapon {
+            initial_delay_frame: *initial_delay_frame,
+            weapon: weapon.clone(),
+        },
+        NativeLifecycleStateSnapshot::Emp(emp) => NativeLifecycleState::Emp(EmpUpdateState {
+            active: emp.active,
+            fade_frame: emp.fade_frame,
+            die_frame: emp.die_frame,
+            current_scale: f32::from_bits(emp.current_scale_bits),
+            target_scale: f32::from_bits(emp.target_scale_bits),
+        }),
+        NativeLifecycleStateSnapshot::FireOclAfterCooldown { valid, consecutive_shots, start_frame } => NativeLifecycleState::FireOclAfterCooldown {
+            valid: *valid,
+            consecutive_shots: *consecutive_shots,
+            start_frame: *start_frame,
+        },
+    }
+}
+
 pub(super) struct Decoded {
     pub records: Option<Vec<Record>>,
     pub hulk_max_lifetime_override: Option<i32>,
@@ -78,36 +493,15 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     if !matches!(version, 1 | 2 | VERSION) {
         return Err(corrupted("unknown version"));
     }
-    let payload = record.payload();
-    let payload_length = payload.len();
-    let (payload, consumed): (Payload, usize) = if version == 1 {
-        let (old, consumed): (PayloadV1, usize) =
-            bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                .map_err(corrupted)?;
-        (
-            Payload {
-                hulk_max_lifetime_override: old.hulk_max_lifetime_override,
-                records: old
-                    .records
-                    .into_iter()
-                    .map(|record| Record {
-                        object_id: record.object_id,
-                        runtime: record.runtime,
-                        initial_transport_payload_created: true,
-                    })
-                    .collect(),
-            },
-            consumed,
-        )
-    } else {
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?
+    let typed = match record.typed_payload() {
+        Some(LifecycleRecordPayload::NativeLifecycle(row)) => row.clone(),
+        Some(_) => return Err(corrupted("invalid typed native lifecycle representation")),
+        None => decode_legacy_payload(version, record.payload())?,
     };
-    if consumed != payload_length {
-        return Err(corrupted("trailing or duplicate records"));
-    }
+    validate_typed_payload(version, &typed)?;
     Ok(Decoded {
-        records: Some(payload.records),
-        hulk_max_lifetime_override: Some(payload.hulk_max_lifetime_override),
+        records: Some(records_from_typed(version, &typed)?),
+        hulk_max_lifetime_override: Some(typed.hulk_max_lifetime_override),
         predates_emp: version < VERSION,
     })
 }
@@ -582,5 +976,103 @@ mod transport_payload_continuation_tests {
         assert_eq!(record.object_id, 7);
         assert!(record.initial_transport_payload_created);
         assert!(record.runtime.is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod typed_wire_tests {
+    use super::*;
+
+    fn sample() -> NativeLifecycleRecordSnapshot {
+        NativeLifecycleRecordSnapshot {
+            hulk_max_lifetime_override: -1,
+            records: vec![NativeLifecycleObjectSnapshot {
+                object_id: 7,
+                runtime: Some(NativeLifecycleRuntimeSnapshot {
+                    definitions: vec![
+                        NativeLifecycleDefinitionSnapshot {
+                            module_tag: Some("Lifetime".into()),
+                            kind: NativeLifecycleKindSnapshot::Lifetime(
+                                generals_sim::object::lifetime::LifetimeFrameRange {
+                                    minimum: 10,
+                                    maximum: 20,
+                                },
+                            ),
+                        },
+                        NativeLifecycleDefinitionSnapshot {
+                            module_tag: Some("Height".into()),
+                            kind: NativeLifecycleKindSnapshot::HeightDie(HeightDieDefinitionSnapshot {
+                                target_height_bits: (-0.0f32).to_bits(),
+                                target_height_includes_structures: true,
+                                only_when_moving_down: false,
+                                destroy_attached_particles_at_height_bits: f32::MIN_POSITIVE.to_bits(),
+                                snap_to_ground_on_death: true,
+                                initial_delay: 3,
+                            }),
+                        },
+                    ],
+                    states: vec![
+                        NativeLifecycleStateSnapshot::Lifetime {
+                            die_frame: 90,
+                            active: true,
+                        },
+                        NativeLifecycleStateSnapshot::HeightDie {
+                            earliest_frame: 12,
+                            last_position_bits: [
+                                (-0.0f32).to_bits(),
+                                f32::MIN_POSITIVE.to_bits(),
+                                8.0f32.to_bits(),
+                            ],
+                            has_died: false,
+                            particles_destroyed: true,
+                        },
+                    ],
+                }),
+                initial_transport_payload_created: Some(false),
+            }],
+        }
+    }
+
+    #[test]
+    fn legacy_payload_round_trips_exact_row_order_and_rejects_trailing_bytes() {
+        let typed = sample();
+        let legacy = encode_typed_payload(VERSION, &typed).unwrap();
+        let decoded = decode_legacy_payload(VERSION, &legacy).unwrap();
+        assert_eq!(decoded, typed);
+        assert_eq!(encode_typed_payload(VERSION, &decoded).unwrap(), legacy);
+        let mut trailing = legacy.clone();
+        trailing.push(0);
+        assert!(decode_legacy_payload(VERSION, &trailing).is_err());
+    }
+
+    #[test]
+    fn historical_versions_reencode_without_inventing_later_fields() {
+        let v3 = sample();
+        let mut v1 = v3.clone();
+        for record in &mut v1.records {
+            record.initial_transport_payload_created = None;
+        }
+        let v1_bytes = encode_typed_payload(1, &v1).unwrap();
+        assert_eq!(decode_legacy_payload(1, &v1_bytes).unwrap(), v1);
+        let v2_bytes = encode_typed_payload(2, &v3).unwrap();
+        assert_eq!(decode_legacy_payload(2, &v2_bytes).unwrap(), v3);
+    }
+
+    #[test]
+    fn malformed_rows_reject_duplicates_bad_versions_shape_mismatch_and_nonfinite_height() {
+        let mut duplicate = sample();
+        duplicate.records.push(duplicate.records[0].clone());
+        assert!(validate_typed_payload(VERSION, &duplicate).is_err());
+        let mut mismatch = sample();
+        mismatch.records[0].runtime.as_mut().unwrap().states[0] = NativeLifecycleStateSnapshot::Deletion {
+            die_frame: 90,
+            active: true,
+        };
+        assert!(validate_typed_payload(VERSION, &mismatch).is_err());
+        let mut wrong_shape = sample();
+        wrong_shape.records[0].initial_transport_payload_created = None;
+        assert!(validate_typed_payload(VERSION, &wrong_shape).is_err());
+        assert!(validate_typed_payload(4, &sample()).is_err());
     }
 }
