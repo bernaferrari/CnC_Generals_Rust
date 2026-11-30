@@ -8,20 +8,27 @@ use generals_sim::time::{LOGIC_FRAME_TIMESTEP, LOGIC_FRAMES_PER_SECOND};
 
 pub(super) use generals_sim::combat::missile_motion::MissileSteering;
 
-pub(in crate::game_logic) enum MissileInitialVelocity {
-    Existing(Vec3),
-    InheritAsMotiveForce { distance_per_frame: Vec3 },
+use generals_sim::combat::missile_launch::{
+    MissileLaunchFacts, MissileLaunchLocomotorFacts, missile_launch_plan,
+};
+
+pub(in crate::game_logic) struct LaunchedMissileMotion {
+    pub(in crate::game_logic) motion: MissileMotion,
+    pub(in crate::game_logic) pose: glam::Mat4,
+    pub(in crate::game_logic) position: Vec3,
+    pub(in crate::game_logic) velocity: Vec3,
 }
 
 pub(crate) fn launch(
     actor: &mut Object,
     profile: &crate::game_logic::projectile_definitions::ProjectileProfile,
     transform: glam::Mat4,
-    initial_velocity: MissileInitialVelocity,
+    launcher_velocity_per_second: Vec3,
+    inherited_velocity_per_frame: Option<Vec3>,
     target: Vec3,
     weapon_speed: f32,
     frame: u32,
-) -> Option<MissileMotion> {
+) -> Option<LaunchedMissileMotion> {
     let locomotor = profile.locomotor.as_ref()?;
     let launch = profile.missile_launch.as_ref()?;
     let physics = profile
@@ -48,47 +55,52 @@ pub(crate) fn launch(
     actor.lateral_friction = physics.lateral_friction;
     actor.z_friction = physics.z_friction;
     actor.aerodynamic_friction = physics.aerodynamic_friction;
-    let position = transform.w_axis.truncate();
-    let direction = MissileMotion::launch_pose(transform, target)?
-        .x_axis
-        .truncate()
-        .normalize_or_zero();
-    match initial_velocity {
-        MissileInitialVelocity::Existing(velocity) => actor.movement.velocity = velocity,
-        MissileInitialVelocity::InheritAsMotiveForce { distance_per_frame } => {
-            // Missile motion uses distance per second. The payload's
-            // inherited force enters the first Physics update alongside
-            // MissileAI's authored InitialVelocity force.
-            let force = distance_per_frame / LOGIC_FRAME_TIMESTEP * actor.physics_get_mass();
-            actor.apply_motive_force(force, frame);
-        }
+
+    // Weapon.cpp:952 and MissileAIUpdate.cpp:213-245 consume the raw
+    // projectileDestination. The caller deliberately supplies
+    // flight_runtime.original_target_pos rather than the height-lifted MoveTo
+    // goal installed by AIMoveToState::onEnter.
+    let plan = missile_launch_plan(MissileLaunchFacts {
+        transform,
+        target_position: target,
+        launcher_velocity_per_second,
+        inherited_velocity_per_frame,
+        authored_initial_velocity_per_second: launch.initial_velocity_per_frame
+            * LOGIC_FRAMES_PER_SECOND,
+        use_weapon_speed: launch.use_weapon_speed,
+        weapon_speed_per_second: weapon_speed,
+        has_physics: true,
+        mass: actor.physics_get_mass(),
+        gravity: profile.gravity,
+        distance_before_turning: launch.distance_before_turning,
+        distance_before_diving: launch.distance_before_diving,
+        locomotor: MissileLaunchLocomotorFacts {
+            max_speed_per_second: actor.movement.max_speed,
+            max_speed_damaged_per_second: actor.movement.max_speed_damaged,
+            acceleration_per_second2: actor.movement.acceleration,
+            acceleration_damaged_per_second2: actor.movement.acceleration_damaged,
+        },
+    })?;
+
+    if let Some(velocity) = plan.starting_velocity {
+        actor.movement.velocity = velocity;
     }
-    let initial = if launch.use_weapon_speed {
-        weapon_speed
-    } else {
-        launch.initial_velocity_per_frame * LOGIC_FRAMES_PER_SECOND
-    };
-    if launch.use_weapon_speed {
-        actor.movement.max_speed = actor.movement.max_speed.min(weapon_speed);
-        actor.movement.max_speed_damaged = actor.movement.max_speed_damaged.min(weapon_speed);
-        actor.movement.acceleration = actor
-            .movement
-            .acceleration
-            .min(weapon_speed * LOGIC_FRAMES_PER_SECOND);
-        actor.movement.acceleration_damaged = actor
-            .movement
-            .acceleration_damaged
-            .min(weapon_speed * LOGIC_FRAMES_PER_SECOND);
+    if let Some(force) = plan.inherited_motive_force {
+        actor.apply_motive_force(force, frame);
     }
-    if initial > 0.0 {
-        actor.apply_motive_force(direction * (actor.physics_get_mass() * initial), frame);
+    actor.movement.max_speed = plan.locomotor.max_speed_per_second;
+    actor.movement.max_speed_damaged = plan.locomotor.max_speed_damaged_per_second;
+    actor.movement.acceleration = plan.locomotor.acceleration_per_second2;
+    actor.movement.acceleration_damaged = plan.locomotor.acceleration_damaged_per_second2;
+    if let Some(force) = plan.initial_motive_force {
+        actor.apply_motive_force(force, frame);
     }
-    Some(MissileMotion::new(
-        profile.gravity,
-        launch.distance_before_turning,
-        position,
-        launch.distance_before_diving,
-    ))
+    Some(LaunchedMissileMotion {
+        motion: plan.motion,
+        pose: plan.pose,
+        position: actor.get_position(),
+        velocity: actor.movement.velocity,
+    })
 }
 
 struct ObjectMissileBody<'actor, 'terrain, 'world, 'effects, 'recipient> {
