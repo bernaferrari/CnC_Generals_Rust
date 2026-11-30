@@ -297,15 +297,24 @@ impl ControlBar {
         let mut applied = 0usize;
         if let Ok(button_id) = self.resolve_command_button_id(button) {
             let cmd_source = Self::map_command_source(source);
-            for object_id in &context.selected_objects {
-                let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
-                    continue;
-                };
-                let Ok(mut obj_guard) = obj_arc.write() else {
-                    continue;
-                };
-                let _ = obj_guard.do_command_button(button_id, cmd_source);
-                applied += 1;
+            if let Some(port) = self.control_bar_roster_port() {
+                applied = port.control_bar_do_command_button_on_objects(
+                    &context.selected_objects,
+                    button_id,
+                    cmd_source,
+                );
+            } else {
+                // Legacy ownerless harness fallback.
+                for object_id in &context.selected_objects {
+                    let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
+                        continue;
+                    };
+                    let Ok(mut obj_guard) = obj_arc.write() else {
+                        continue;
+                    };
+                    let _ = obj_guard.do_command_button(button_id, cmd_source);
+                    applied += 1;
+                }
             }
         }
         if applied > 0 {
@@ -336,15 +345,24 @@ impl ControlBar {
         let mut applied = 0usize;
         if let Ok(button_id) = self.resolve_command_button_id(button) {
             let cmd_source = Self::map_command_source(source);
-            for object_id in &context.selected_objects {
-                let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
-                    continue;
-                };
-                let Ok(mut obj_guard) = obj_arc.write() else {
-                    continue;
-                };
-                let _ = obj_guard.do_command_button(button_id, cmd_source);
-                applied += 1;
+            if let Some(port) = self.control_bar_roster_port() {
+                applied = port.control_bar_do_command_button_on_objects(
+                    &context.selected_objects,
+                    button_id,
+                    cmd_source,
+                );
+            } else {
+                // Legacy ownerless harness fallback.
+                for object_id in &context.selected_objects {
+                    let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
+                        continue;
+                    };
+                    let Ok(mut obj_guard) = obj_arc.write() else {
+                        continue;
+                    };
+                    let _ = obj_guard.do_command_button(button_id, cmd_source);
+                    applied += 1;
+                }
             }
         }
         if applied > 0 {
@@ -396,15 +414,24 @@ impl ControlBar {
         let mut applied = 0usize;
         if let Ok(button_id) = self.resolve_command_button_id(button) {
             let cmd_source = Self::map_command_source(source);
-            for object_id in &context.selected_objects {
-                let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
-                    continue;
-                };
-                let Ok(mut obj_guard) = obj_arc.write() else {
-                    continue;
-                };
-                let _ = obj_guard.do_command_button(button_id, cmd_source);
-                applied += 1;
+            if let Some(port) = self.control_bar_roster_port() {
+                applied = port.control_bar_do_command_button_on_objects(
+                    &context.selected_objects,
+                    button_id,
+                    cmd_source,
+                );
+            } else {
+                // Legacy ownerless harness fallback.
+                for object_id in &context.selected_objects {
+                    let Some(obj_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
+                        continue;
+                    };
+                    let Ok(mut obj_guard) = obj_arc.write() else {
+                        continue;
+                    };
+                    let _ = obj_guard.do_command_button(button_id, cmd_source);
+                    applied += 1;
+                }
             }
         }
         if applied > 0 {
@@ -461,9 +488,16 @@ impl ControlBar {
             return Ok(true);
         }
 
-        // Dual-world residual when producer modules are bound.
-        if OBJECT_REGISTRY.get_object(producer_id).is_some() {
-            Self::cancel_production_by_id(producer_id, entry.production_id);
+        // Exact owner world first; only ownerless harnesses consult the
+        // compatibility registry. A bound empty owner never scans a foreign
+        // process-active world.
+        let exact_producer_exists = self
+            .control_bar_roster_port()
+            .is_some_and(|port| port.control_bar_object_exists(producer_id));
+        let legacy_producer_exists = self.control_bar_roster_port().is_none()
+            && OBJECT_REGISTRY.get_object(producer_id).is_some();
+        if exact_producer_exists || legacy_producer_exists {
+            self.cancel_production_by_id(producer_id, entry.production_id);
             return Ok(true);
         }
         // Host/presentation residual: message-stream cancel (no OBJECT_REGISTRY modules).
@@ -500,9 +534,15 @@ impl ControlBar {
             return Ok(());
         }
 
-        // Dual-world residual: live production modules when registry is bound.
-        if OBJECT_REGISTRY.get_object(producer_id).is_some() {
-            Self::set_object_production_paused(producer_id, paused);
+        // Exact owner world first; only ownerless harnesses consult the
+        // compatibility registry.
+        let exact_producer_exists = self
+            .control_bar_roster_port()
+            .is_some_and(|port| port.control_bar_object_exists(producer_id));
+        let legacy_producer_exists = self.control_bar_roster_port().is_none()
+            && OBJECT_REGISTRY.get_object(producer_id).is_some();
+        if exact_producer_exists || legacy_producer_exists {
+            self.set_object_production_paused(producer_id, paused);
         } else {
             // Wave 985: host empty dual-world → queue residual for Main BuildingData.
             queue_host_production_pause(producer_id, paused, ui);

@@ -76,20 +76,37 @@ pub(super) fn populate_multi_select_commands(
         vec![None; MAX_COMMANDS_PER_SET];
     let mut saw_first_drawable = false;
 
-    for object_id in &context.selected_objects {
-        let Some(object_arc) = OBJECT_REGISTRY.get_object(*object_id) else {
-            continue;
-        };
+    // Exact owner world first. C++ ControlBarMultiSelect iterates the selected
+    // objects owned by this game instance; GameClient receives only the plain
+    // command-set name plus sold/ignored bits. Ownerless harnesses retain the
+    // compatibility registry scan below.
+    let object_scans: Vec<(bool, bool, String)> = if let Some(port) = bar.control_bar_roster_port()
+    {
+        port.control_bar_command_set_scans(&context.selected_objects)
+            .into_iter()
+            .map(|scan| (scan.ignored_in_gui, scan.sold, scan.command_set_name))
+            .collect()
+    } else {
+        context
+            .selected_objects
+            .iter()
+            .filter_map(|object_id| {
+                let object_arc = OBJECT_REGISTRY.get_object(*object_id)?;
+                let object = object_arc.read().ok()?;
+                Some((
+                    object.is_kind_of(KindOf::IgnoredInGui),
+                    object.test_status(ObjectStatusTypes::Sold),
+                    object.get_command_set_string().to_string(),
+                ))
+            })
+            .collect()
+    };
 
-        let Ok(object) = object_arc.read() else {
-            continue;
-        };
-
-        if object.is_kind_of(KindOf::IgnoredInGui) || object.test_status(ObjectStatusTypes::Sold) {
+    for (ignored_in_gui, sold, command_set_name) in object_scans {
+        if ignored_in_gui || sold {
             continue;
         }
 
-        let command_set_name = object.get_command_set_string().to_string();
         let command_set = control_bar
             .find_command_set_by_name(&command_set_name)
             .or_else(|| {

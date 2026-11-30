@@ -17,19 +17,38 @@ impl ControlBar {
 
         let receiving_frame = self.presentation_selected_context.is_some();
         if !receiving_frame {
-            if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
-                if let Ok(obj) = obj_arc.read() {
-                    if let Some(contain) = obj.get_contain() {
-                        if let Ok(contain_guard) = contain.lock() {
-                            if contain_guard.get_max_capacity() > 0 {
-                                let count = contain_guard.get_contain_count();
-                                let last = self.context.last_recorded_inventory_count;
-                                if last != count {
-                                    {
-                                        let mut ctx = &mut self.context;
-                                        ctx.last_recorded_inventory_count = count;
+            // Exact owner-world contain scan. C++ updateContextCommand watches
+            // the selected object's contain count (ControlBarCommand.cpp:678-891);
+            // the bound world evaluates that object without touching a foreign
+            // process-active registry. Ownerless harnesses keep the legacy scan.
+            let exact_contain = self
+                .control_bar_roster_port()
+                .and_then(|port| port.control_bar_object_scan(obj_id))
+                .and_then(|scan| scan.contain);
+            if let Some(contain) = exact_contain {
+                if contain.max_capacity > 0 {
+                    let count = contain.contain_count;
+                    let last = self.context.last_recorded_inventory_count;
+                    if last != count {
+                        self.context.last_recorded_inventory_count = count;
+                        self.evaluate_context_ui(receiving_manager, effects)?;
+                    }
+                }
+            } else if self.control_bar_roster_port().is_none() {
+                if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
+                    if let Ok(obj) = obj_arc.read() {
+                        if let Some(contain) = obj.get_contain() {
+                            if let Ok(contain_guard) = contain.lock() {
+                                if contain_guard.get_max_capacity() > 0 {
+                                    let count = contain_guard.get_contain_count();
+                                    let last = self.context.last_recorded_inventory_count;
+                                    if last != count {
+                                        {
+                                            let mut ctx = &mut self.context;
+                                            ctx.last_recorded_inventory_count = count;
+                                        }
+                                        self.evaluate_context_ui(receiving_manager, effects)?;
                                     }
-                                    self.evaluate_context_ui(receiving_manager, effects)?;
                                 }
                             }
                         }
@@ -911,6 +930,44 @@ impl ControlBar {
 
         self.build_queue_data.clear();
         context.construction_queue.clear();
+
+        // Exact owner world: scan the production interface on this world's
+        // object and fail closed when that object is absent. This replaces the
+        // same object/module scan below for bound dual-world control bars;
+        // ownerless harnesses keep the compatibility registry scan.
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_production_scan(producer_id) {
+                for entry in scan.entries {
+                    let mut cost = HashMap::new();
+                    cost.insert("Supplies".to_string(), entry.cost);
+                    let progress = entry.progress.clamp(0.0, 1.0);
+                    context.construction_queue.push(ProductionItem {
+                        template_name: entry.template_name.clone(),
+                        production_type: Self::map_logic_production_type(entry.production_type),
+                        progress,
+                        cost,
+                        build_time: entry.build_time as f32,
+                    });
+                    self.build_queue_data.push(BuildQueueEntry {
+                        production_type: Self::map_logic_queue_type(entry.production_type),
+                        production_id: entry.queue_index as u32,
+                        upgrade_name: entry.template_name,
+                    });
+                }
+                self.displayed_queue_count = if scan.has_production_interface {
+                    context.construction_queue.len()
+                } else {
+                    0
+                };
+                self.leftover_bind_build_queue_windows(context, receiving_manager, effects);
+                return Ok(());
+            }
+            // Bound-world fail-closed: a missing owner-world object must not be
+            // satisfied by the process-active compatibility registry.
+            self.displayed_queue_count = 0;
+            self.leftover_bind_build_queue_windows(context, receiving_manager, effects);
+            return Ok(());
+        }
 
         let Some(obj_arc) = OBJECT_REGISTRY.get_object(producer_id) else {
             self.displayed_queue_count = 0;

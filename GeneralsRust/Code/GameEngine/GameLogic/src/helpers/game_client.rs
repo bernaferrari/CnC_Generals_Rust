@@ -825,6 +825,92 @@ impl ClientRadiusCursorPort {
 }
 
 
+/// Production queue entry snapshot for the client control bar.
+///
+/// C++ `ControlBar::populateBuildQueue` reads `ProductionUpdateInterface`
+/// queue entries through the selected object. Only plain UI values cross the
+/// logic/client boundary; the object, module, and production queue stay in
+/// the owning world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientControlBarProductionEntry {
+    pub template_name: String,
+    pub production_type: generals_game_domain::primitives::ProductionType,
+    pub progress: Real,
+    pub cost: Int,
+    pub build_time: UnsignedInt,
+    pub queue_index: usize,
+}
+
+/// Production-module scan for one object in one admitted logic world.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClientControlBarProductionScan {
+    /// C++ production interface presence. This is intentionally not "queue is
+    /// nonempty": ControlBarCommand.cpp tests the interface before deciding
+    /// whether the build-queue context owns the portrait.
+    pub has_production_interface: bool,
+    pub queue_size: usize,
+    pub first_progress: Option<Real>,
+    pub entries: Vec<ClientControlBarProductionEntry>,
+}
+
+/// Contain/garrison scan for one object in one admitted logic world.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClientControlBarContainScan {
+    pub displayed_on_control_bar: bool,
+    pub garrisonable: bool,
+    pub max_capacity: usize,
+    pub contain_max: Int,
+    pub contain_count: UnsignedInt,
+    pub pip_max: Int,
+    pub pip_full: Int,
+    pub contained_object_ids: Vec<ObjectID>,
+}
+
+/// Selected-object scan used by the exact-world control bar.
+///
+/// C++ `ControlBar::evaluateContextUI`, `setPortraitByObject`,
+/// `populateStructureInventory`, and `populateMultiSelect` inspect the same
+/// selected object through the game instance that owns the UI. This snapshot
+/// carries only the plain values those branches consume. `locally_controlled`
+/// is evaluated by comparing the object's controlling player ID with this
+/// world's local player index (Object.cpp:1667-1672), never by asking a
+/// process-active player list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientControlBarObjectScan {
+    pub object_id: ObjectID,
+    pub template_name: String,
+    pub command_set_name: String,
+    pub controlling_player_id: Option<UnsignedInt>,
+    pub locally_controlled: bool,
+    pub neutral_to_local_player: bool,
+    pub sold: bool,
+    pub under_construction: bool,
+    pub ignored_in_gui: bool,
+    pub show_portrait_when_controlled: bool,
+    pub disabled_unmanned: bool,
+    pub veterancy_level: VeterancyLevel,
+    pub contain: Option<ClientControlBarContainScan>,
+}
+
+/// Occupant scan for structure-inventory portraits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientControlBarOccupantScan {
+    pub object_id: ObjectID,
+    pub template_name: String,
+    pub button_image: String,
+    pub veterancy_level: VeterancyLevel,
+    pub can_rappel: bool,
+}
+
+/// Multi-select command-set scan for one selected object.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientControlBarCommandSetScan {
+    pub object_id: ObjectID,
+    pub ignored_in_gui: bool,
+    pub sold: bool,
+    pub command_set_name: String,
+}
+
 /// Plain rank/experience facts for the client control bar. No Player,
 /// ScienceStore, CommandSet, or catalog object crosses the GameClient boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1330,6 +1416,242 @@ impl ClientControlBarRosterPort {
             }
         })?;
         Some(ids)
+    }
+
+    fn object_relationship_to_local(&self, object_player_id: Option<UnsignedInt>) -> Option<Relationship> {
+        let local_index = self.local_player_index()?;
+        let object_index = object_player_id? as crate::player::PlayerIndex;
+        let players = self.stores.players().read().ok()?;
+        let local = players.get_player(local_index).cloned()?;
+        let other = players.get_player(object_index).cloned()?;
+        drop(players);
+        let local = local.read().ok()?;
+        let other = other.read().ok()?;
+        Some(local.get_relationship(&other))
+    }
+
+    /// Scan one object in exactly this world for control-bar context,
+    /// inventory, portrait, and multi-select decisions. Missing objects and
+    /// poisoned compatibility locks fail closed; no process-active registry
+    /// or object is consulted.
+    pub fn control_bar_object_scan(&self, id: ObjectID) -> Option<ClientControlBarObjectScan> {
+        let object = self.stores.object_registry().get_object(id)?;
+        let object = object.read().ok()?;
+        let controlling_player_id = object.get_controlling_player_id();
+        let local_index = self.local_player_index();
+        let locally_controlled = controlling_player_id
+            .map(|controller| Some(controller as crate::player::PlayerIndex) == local_index)
+            .unwrap_or(false);
+        let neutral_to_local_player = matches!(
+            self.object_relationship_to_local(controlling_player_id),
+            Some(Relationship::Neutral)
+        );
+        let contain = object.get_contain().and_then(|contain| {
+            contain.lock().ok().map(|guard| {
+                let (pip_max, pip_full, _) = guard.get_container_pips_to_show();
+                ClientControlBarContainScan {
+                    displayed_on_control_bar: guard.is_displayed_on_control_bar(),
+                    garrisonable: guard.is_garrisonable(),
+                    max_capacity: guard.get_max_capacity(),
+                    contain_max: guard.get_contain_max(),
+                    contain_count: guard.get_contain_count(),
+                    pip_max,
+                    pip_full,
+                    contained_object_ids: guard.get_contained_objects().into_owned(),
+                }
+            })
+        });
+        Some(ClientControlBarObjectScan {
+            object_id: id,
+            template_name: object.get_template_name().to_string(),
+            command_set_name: object.get_command_set_string().to_string(),
+            controlling_player_id,
+            locally_controlled,
+            neutral_to_local_player,
+            sold: object.test_status(crate::common::ObjectStatusTypes::Sold),
+            under_construction: object
+                .test_status(crate::common::ObjectStatusTypes::UnderConstruction),
+            ignored_in_gui: object.is_kind_of(KindOf::IgnoredInGui),
+            show_portrait_when_controlled: object
+                .is_kind_of(KindOf::ShowPortraitWhenControlled),
+            disabled_unmanned: object
+                .is_disabled_by_type(DisabledType::DisabledUnmanned),
+            veterancy_level: object.get_veterancy_level(),
+            contain,
+        })
+    }
+
+    /// True when this exact world has a readable object with `id`.
+    pub fn control_bar_object_exists(&self, id: ObjectID) -> bool {
+        self.stores.object_registry().with_object(id, |_| ()).is_some()
+    }
+
+    /// Occupant portraits resolved in this object's own world. Occupants that
+    /// are absent from the same registry keep their ID with empty visual data,
+    /// matching the legacy caller's fail-closed placeholder behavior.
+    pub fn control_bar_contained_occupants(
+        &self,
+        container_id: ObjectID,
+    ) -> Option<Vec<ClientControlBarOccupantScan>> {
+        let scan = self.control_bar_object_scan(container_id)?;
+        let ids = scan.contain?.contained_object_ids;
+        let mut occupants = Vec::with_capacity(ids.len());
+        for id in ids {
+            let occupant = self
+                .stores
+                .object_registry()
+                .with_object(id, |object| ClientControlBarOccupantScan {
+                    object_id: id,
+                    template_name: object.get_template_name().to_string(),
+                    // The logic ThingTemplate trait does not expose cached UI art;
+                    // GameClient resolves this exact template name through its
+                    // immutable image catalog. Keeping the field empty preserves
+                    // the legacy fail-closed placeholder when no art resolves.
+                    button_image: String::new(),
+                    veterancy_level: object.get_veterancy_level(),
+                    can_rappel: object.is_kind_of(KindOf::CanRappel),
+                })
+                .unwrap_or(ClientControlBarOccupantScan {
+                    object_id: id,
+                    template_name: String::new(),
+                    button_image: String::new(),
+                    veterancy_level: VeterancyLevel::Regular,
+                    can_rappel: false,
+                });
+            occupants.push(occupant);
+        }
+        Some(occupants)
+    }
+
+    /// Command-set facts for the multi-select intersection scan, resolved in
+    /// this world for each requested ID. Missing/unreadable objects are
+    /// omitted exactly as the legacy registry scan omitted them.
+    pub fn control_bar_command_set_scans(
+        &self,
+        object_ids: &[ObjectID],
+    ) -> Vec<ClientControlBarCommandSetScan> {
+        object_ids
+            .iter()
+            .filter_map(|&id| {
+                self.stores.object_registry().with_object(id, |object| {
+                    ClientControlBarCommandSetScan {
+                        object_id: id,
+                        ignored_in_gui: object.is_kind_of(KindOf::IgnoredInGui),
+                        sold: object.test_status(crate::common::ObjectStatusTypes::Sold),
+                        command_set_name: object.get_command_set_string().to_string(),
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// Production-module scan for one object in exactly this world. `None`
+    /// means the object itself is missing/unreadable; `has_production_interface`
+    /// distinguishes an existing non-producer from a producer.
+    pub fn control_bar_production_scan(
+        &self,
+        id: ObjectID,
+    ) -> Option<ClientControlBarProductionScan> {
+        self.stores.object_registry().with_object(id, |object| {
+            for mut module in object.get_behavior_modules() {
+                if let Ok(mut guard) = module.access() {
+                    if let Some(production) = guard.get_production_update_interface() {
+                        let entries = production
+                            .get_queue_entries()
+                            .into_iter()
+                            .map(|entry| {
+                                let progress = entry.progress();
+                                ClientControlBarProductionEntry {
+                                    template_name: entry.template_name,
+                                    production_type: entry.production_type,
+                                    progress,
+                                    cost: entry.cost,
+                                    build_time: entry.build_time,
+                                    queue_index: entry.queue_index,
+                                }
+                            })
+                            .collect::<Vec<_>>();
+                        return ClientControlBarProductionScan {
+                            has_production_interface: true,
+                            queue_size: production.get_queue_size(),
+                            first_progress: Some(production.get_production_progress()),
+                            entries,
+                        };
+                    }
+                }
+            }
+            ClientControlBarProductionScan::default()
+        })
+    }
+
+    /// Pause/resume the first production interface on exactly this world's object.
+    pub fn control_bar_set_production_paused(&self, id: ObjectID, paused: bool) -> bool {
+        self.stores
+            .object_registry()
+            .with_object(id, |object| {
+                for mut module in object.get_behavior_modules() {
+                    let Ok(mut guard) = module.access() else {
+                        continue;
+                    };
+                    let Some(production) = guard.get_production_update_interface() else {
+                        continue;
+                    };
+                    if paused {
+                        production.pause_production();
+                    } else {
+                        production.resume_production();
+                    }
+                    return true;
+                }
+                false
+            })
+            .unwrap_or(false)
+    }
+
+    /// Cancel one production queue index on exactly this world's object.
+    pub fn control_bar_cancel_production(&self, id: ObjectID, production_id: UnsignedInt) -> bool {
+        self.stores
+            .object_registry()
+            .with_object(id, |object| {
+                let queue_index = production_id as usize;
+                for mut module in object.get_behavior_modules() {
+                    let Ok(mut guard) = module.access() else {
+                        continue;
+                    };
+                    let Some(production) = guard.get_production_update_interface() else {
+                        continue;
+                    };
+                    let _ = production.cancel_production(queue_index);
+                    return true;
+                }
+                false
+            })
+            .unwrap_or(false)
+    }
+
+    /// Dispatch a command button to each selected object in exactly this
+    /// world. Only the count of objects that were resolved and received the
+    /// legacy dispatch crosses into GameClient.
+    pub fn control_bar_do_command_button_on_objects(
+        &self,
+        object_ids: &[ObjectID],
+        button_id: crate::command_button::CommandButtonId,
+        source: crate::common::CommandSourceType,
+    ) -> usize {
+        let mut applied = 0usize;
+        for &id in object_ids {
+            let received = self
+                .stores
+                .object_registry()
+                .with_object_mut(id, |object| {
+                    let _ = object.do_command_button(button_id, source);
+                })
+                .is_some();
+            if received {
+                applied += 1;
+            }
+        }
+        applied
     }
 }
 
@@ -8009,6 +8331,131 @@ mod radius_cursor_port_tests {
         assert!(!ending);
     }
 
+    fn control_bar_scan_test_object(
+        id: ObjectID,
+        controller: UnsignedInt,
+        command_set: &str,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let object = owned_object(id, controller);
+        object
+            .write()
+            .unwrap()
+            .set_command_set_string_override(&AsciiString::from(command_set));
+        object
+    }
+
+    #[test]
+    fn control_bar_object_scan_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D001;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&owner, 1, Color::default());
+        add_roster_player(&foreign, 1, Color::default());
+        owner.players().write().unwrap().set_local_player_index(1);
+        foreign.players().write().unwrap().set_local_player_index(1);
+        admit_object(
+            &owner,
+            &control_bar_scan_test_object(OBJECT_ID, 1, "OwnerControlBarCommandSet"),
+        );
+        admit_object(
+            &foreign,
+            &control_bar_scan_test_object(OBJECT_ID, 1, "ForeignControlBarCommandSet"),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (scan, command_sets) = with_world_services(&foreign, || {
+            (
+                port.control_bar_object_scan(OBJECT_ID),
+                port.control_bar_command_set_scans(&[OBJECT_ID]),
+            )
+        });
+        let scan = scan.expect("owner object scan");
+        assert_eq!(scan.command_set_name, "OwnerControlBarCommandSet");
+        assert!(scan.locally_controlled);
+        assert_eq!(command_sets.len(), 1);
+        assert_eq!(command_sets[0].command_set_name, "OwnerControlBarCommandSet");
+    }
+
+    #[test]
+    fn control_bar_object_scan_empty_owner_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_D002;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &foreign,
+            &control_bar_scan_test_object(OBJECT_ID, 1, "ForeignControlBarCommandSet"),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (scan, command_sets) = with_world_services(&foreign, || {
+            (
+                port.control_bar_object_scan(OBJECT_ID),
+                port.control_bar_command_set_scans(&[OBJECT_ID]),
+            )
+        });
+        assert!(scan.is_none());
+        assert!(command_sets.is_empty());
+    }
+
+    fn control_bar_production_test_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+        template_name: &str,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let object = owned_object(id, 1);
+        {
+            let data = game_engine::common::thing::module::ModuleDataHandle::new(
+                crate::object::behavior::production_update::ProductionUpdateModuleData::default(),
+            );
+            let mut module = crate::object::behavior::production_update::ProductionUpdate::new(
+                Arc::clone(&object),
+                data,
+            )
+            .expect("production update module");
+            assert!(module.queue_production(
+                crate::object::behavior::production_update::ProductionQueueEntry {
+                    template_name: template_name.to_string(),
+                    build_time: 30,
+                    cost: 700,
+                },
+            ));
+            let module: Arc<Mutex<dyn crate::modules::BehaviorModuleInterface>> =
+                Arc::new(Mutex::new(module));
+            object.write().unwrap().push_behavior_module_for_test(module);
+        }
+        admit_object(world, &object);
+        object
+    }
+
+    #[test]
+    fn control_bar_production_scan_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D003;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        control_bar_production_test_object(&owner, OBJECT_ID, "OwnerQueuedUnit");
+        control_bar_production_test_object(&foreign, OBJECT_ID, "ForeignQueuedUnit");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let scan = with_world_services(&foreign, || port.control_bar_production_scan(OBJECT_ID))
+            .expect("owner production scan");
+        assert!(scan.has_production_interface);
+        assert_eq!(scan.queue_size, 1);
+        assert_eq!(scan.entries.len(), 1);
+        assert_eq!(scan.entries[0].template_name, "OwnerQueuedUnit");
+    }
+
+    #[test]
+    fn control_bar_production_scan_empty_owner_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_D004;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        control_bar_production_test_object(&foreign, OBJECT_ID, "ForeignQueuedUnit");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        assert!(with_world_services(&foreign, || port
+            .control_bar_production_scan(OBJECT_ID))
+        .is_none());
+    }
 }
 
 #[cfg(test)]
