@@ -522,6 +522,43 @@ impl SelectionTranslator {
             return drawables;
         }
 
+        if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+            // Exact-world selection candidates: copy only C++ CanSelectDrawable
+            // facts from the logic world bound to this receiving UI. An empty
+            // roster is authoritative here; never fall through to whichever
+            // compatibility registry is process-active.
+            return port
+                .selection_object_facts(ui.local_player_id())
+                .into_iter()
+                .map(|fact| {
+                    let mut kind_of_flags = 0u32;
+                    if fact.kind_selectable { kind_of_flags |= KINDOF_SELECTABLE; }
+                    if fact.force_attackable { kind_of_flags |= KINDOF_FORCEATTACKABLE; }
+                    if fact.always_selectable { kind_of_flags |= KINDOF_ALWAYS_SELECTABLE; }
+                    if fact.structure { kind_of_flags |= KINDOF_STRUCTURE; }
+                    if fact.infantry { kind_of_flags |= KINDOF_INFANTRY; }
+                    if fact.vehicle { kind_of_flags |= KINDOF_VEHICLE; }
+                    if fact.aircraft { kind_of_flags |= KINDOF_AIRCRAFT; }
+                    SelectableDrawable {
+                        id: fact.object_id,
+                        object_id: fact.object_id,
+                        position: Coord3D::new(fact.position.x, fact.position.y, fact.position.z),
+                        is_structure: fact.structure,
+                        is_garrisonable_building: fact.garrisonable,
+                        is_crate: fact.crate_object,
+                        is_selectable: fact.selectable,
+                        is_dead: fact.effectively_dead || fact.destroyed,
+                        is_hidden: fact.hidden_for_player,
+                        is_local_controlled: fact.locally_controlled,
+                        kind_of_flags,
+                        status_bits: (if fact.unselectable { OBJECT_STATUS_UNSELECTABLE } else { 0 })
+                            | (if fact.masked { OBJECT_STATUS_MASKED } else { 0 }),
+                    }
+                })
+                .collect();
+        }
+
+        // Ownerless compatibility harness: preserve the legacy active-world lookup.
         let local_player_index = player_list()
             .read()
             .ok()

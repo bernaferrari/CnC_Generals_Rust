@@ -65,13 +65,19 @@ pub(super) fn collect_selectable_objects(
     ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> (Vec<(ObjectID, f32)>, Vec<(ObjectID, f32)>) {
     let receiving_objects = ui.pick_object_view();
+    let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
     let local_player_index = receiving_objects.as_ref().map_or_else(
         || {
-            player_list()
-                .read()
-                .ok()
-                .map(|list| list.get_local_player_index())
-                .unwrap_or(-1)
+            exact_selection_port
+                .as_ref()
+                .map(|_| ui.local_player_id())
+                .unwrap_or_else(|| {
+                    player_list()
+                        .read()
+                        .ok()
+                        .map(|list| list.get_local_player_index())
+                        .unwrap_or(-1)
+                })
         },
         |view| view.local_player_index,
     );
@@ -117,6 +123,29 @@ pub(super) fn collect_selectable_objects(
                     if pick_fact_matches_profile(fact, profile) && !fact.hidden_for_local_player {
                         let pos =
                             Coord3D::new(fact.position[0], fact.position[1], fact.position[2]);
+                        if !world_position_is_under_opaque_window_for_command(
+                            &pos,
+                            window_query,
+                            ui,
+                        ) {
+                            return if fact.locally_controlled {
+                                (vec![(picked_id, 0.0)], Vec::new())
+                            } else {
+                                (Vec::new(), vec![(picked_id, 0.0)])
+                            };
+                        }
+                    }
+                }
+            } else if let Some(port) = exact_selection_port.as_ref() {
+                if let Some(fact) = port
+                    .selection_object_facts(local_player_index)
+                    .into_iter()
+                    .find(|fact| fact.object_id == picked_id)
+                {
+                    if selection_fact_matches_context_pick_profile(&fact, profile)
+                        && !fact.hidden_for_player
+                    {
+                        let pos = Coord3D::new(fact.position.x, fact.position.y, fact.position.z);
                         if !world_position_is_under_opaque_window_for_command(
                             &pos,
                             window_query,
@@ -205,6 +234,36 @@ pub(super) fn collect_selectable_objects(
         return (mine, other);
     }
 
+    if let Some(port) = exact_selection_port.as_ref() {
+        // Exact-world fallback when no receiving native pick view was supplied:
+        // enumerate this UI's bound logic world only. The empty roster is
+        // authoritative and must not fall through to a foreign active world.
+        let mut mine = Vec::new();
+        let mut other = Vec::new();
+        for fact in port.selection_object_facts(local_player_index) {
+            if !selection_fact_matches_context_pick_profile(&fact, profile)
+                || fact.hidden_for_player
+            {
+                continue;
+            }
+            let pos = Coord3D::new(fact.position.x, fact.position.y, fact.position.z);
+            if world_position_is_under_opaque_window_for_command(&pos, window_query, ui) {
+                continue;
+            }
+            let Some(distance) =
+                object_pick_distance(&pos, region, is_point, point_world.as_ref(), radius)
+            else {
+                continue;
+            };
+            if fact.locally_controlled {
+                mine.push((fact.object_id, distance));
+            } else {
+                other.push((fact.object_id, distance));
+            }
+        }
+        return (mine, other);
+    }
+
     // Wave 974: standalone empty dual-world → presentation translator catalog residual.
     if dual_world_registry_unavailable() {
         return collect_selectable_objects_from_presentation(
@@ -217,6 +276,7 @@ pub(super) fn collect_selectable_objects(
             ui,
         );
     }
+    // Ownerless compatibility harness: preserve the legacy active-world lookup.
     let mut mine = Vec::new();
     let mut other = Vec::new();
     for obj_ref in OBJECT_REGISTRY.get_all_objects() {
@@ -249,6 +309,19 @@ pub(super) fn collect_selectable_objects(
     }
 
     (mine, other)
+}
+
+fn selection_fact_matches_context_pick_profile(
+    fact: &gamelogic::helpers::ClientSelectionObjectFact,
+    profile: ContextPickProfile,
+) -> bool {
+    if fact.destroyed || fact.effectively_dead || fact.unselectable || fact.masked {
+        return false;
+    }
+    (profile.include_selectable && fact.selectable && fact.kind_selectable)
+        || (profile.include_force_attackable && fact.force_attackable)
+        || (profile.include_mines && fact.mine)
+        || (profile.include_shrubbery && fact.shrubbery)
 }
 
 pub(super) fn object_matches_context_pick_profile(

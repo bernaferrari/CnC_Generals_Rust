@@ -670,6 +670,47 @@ pub struct ClientMatchingUnits {
     pub object_ids: Vec<ObjectID>,
 }
 
+/// Frozen selection-candidate facts for one object in one admitted logic world.
+///
+/// C++ selection enumerates drawables and immediately reads their backing
+/// objects (`SelectionXlat.cpp:104-189` and `453-516`; `InGameUI.cpp:95-140`
+/// and `4671-4745`). Rust keeps the
+/// object inside the logic world and crosses only the plain values those UI
+/// branches consume. `locally_controlled` and `hidden_for_player` are evaluated
+/// for the explicit player supplied by the receiving UI; no active player list,
+/// object handle, drawable handle, or template handle is consulted or exposed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientSelectionObjectFact {
+    pub object_id: ObjectID,
+    pub position: Coord3D,
+    pub template_name: String,
+    pub controlling_player_id: Option<Int>,
+    pub locally_controlled: bool,
+    pub selectable: bool,
+    pub kind_selectable: bool,
+    pub force_attackable: bool,
+    pub always_selectable: bool,
+    pub mine: bool,
+    pub shrubbery: bool,
+    pub infantry: bool,
+    pub vehicle: bool,
+    pub aircraft: bool,
+    pub structure: bool,
+    pub crate_object: bool,
+    pub garrisonable: bool,
+    pub destroyed: bool,
+    pub effectively_dead: bool,
+    pub unselectable: bool,
+    pub masked: bool,
+    pub hidden_for_player: bool,
+    pub mobile: bool,
+    pub contained: bool,
+    pub no_select: bool,
+    pub dozer: bool,
+    pub mass_selectable: bool,
+    pub off_map: bool,
+}
+
 /// Narrow selection-state operations exposed to GameClient UI for one admitted
 /// logic world.
 ///
@@ -890,6 +931,67 @@ impl ClientSelectionPort {
                 .get_player_selection_ref(player_id)?
                 .get_selected_objects(),
         )
+    }
+
+    /// Frozen object facts for selection picking/enumeration in exactly this
+    /// world. Each object is read only long enough to copy the plain C++
+    /// selection facts. `player_id` is the receiving client's local player
+    /// input, not an ambient roster observation.
+    pub fn selection_object_facts(&self, player_id: Int) -> Vec<ClientSelectionObjectFact> {
+        let registry = self.stores.object_registry();
+        let mut ids = registry.get_all_object_ids();
+        // Preserve the compatibility enumeration used by OBJECT_REGISTRY::
+        // get_all_objects: registry-backed snapshots are ordered by ObjectID.
+        ids.sort_unstable();
+        ids.into_iter()
+            .filter_map(|id| {
+                registry.with_object(id, |object| {
+                    let status = object.get_status_bits();
+                    let controlling_player_id = object
+                        .get_controlling_player_id()
+                        .map(|controller| controller as Int);
+                    let garrisonable = object
+                        .get_contain()
+                        .and_then(|contain| contain.lock().ok().map(|guard| guard.is_garrisonable()))
+                        .unwrap_or(false);
+                    ClientSelectionObjectFact {
+                        object_id: id,
+                        position: *object.get_position(),
+                        template_name: object.get_template_name().to_string(),
+                        controlling_player_id,
+                        locally_controlled: controlling_player_id == Some(player_id),
+                        selectable: object.is_selectable(),
+                        kind_selectable: object.is_kind_of(KindOf::Selectable),
+                        force_attackable: object.is_kind_of(KindOf::ForceAttackable),
+                        always_selectable: object.is_kind_of(KindOf::AlwaysSelectable),
+                        mine: object.is_kind_of(KindOf::Mine),
+                        shrubbery: object.is_kind_of(KindOf::Shrubbery),
+                        infantry: object.is_kind_of(KindOf::Infantry),
+                        vehicle: object.is_kind_of(KindOf::Vehicle),
+                        aircraft: object.is_kind_of(KindOf::Aircraft),
+                        structure: object.is_structure(),
+                        crate_object: object.is_kind_of(KindOf::Crate),
+                        garrisonable,
+                        destroyed: object.is_destroyed(),
+                        effectively_dead: object.is_effectively_dead(),
+                        unselectable: status.contains(crate::common::ObjectStatusMaskType::UNSELECTABLE),
+                        masked: status.contains(crate::common::ObjectStatusMaskType::MASKED),
+                        hidden_for_player: matches!(
+                            object.get_shrouded_status(player_id),
+                            generals_sim::object::ObjectShroudStatus::Fogged
+                                | generals_sim::object::ObjectShroudStatus::Shrouded
+                                | generals_sim::object::ObjectShroudStatus::InvalidButPreviousValid
+                        ),
+                        mobile: object.is_mobile(),
+                        contained: object.is_contained(),
+                        no_select: object.is_kind_of(KindOf::NoSelect),
+                        dozer: object.is_kind_of(KindOf::Dozer),
+                        mass_selectable: object.is_mass_selectable(),
+                        off_map: object.is_off_map(),
+                    }
+                })
+            })
+            .collect()
     }
 
     /// C++ `kindOfUnitSelection` enumeration for select-all, pinned to this
@@ -3939,6 +4041,53 @@ mod radius_cursor_port_tests {
             .unwrap()
             .get_selected_objects()
             .is_empty());
+    }
+
+    #[test]
+    fn selection_object_facts_use_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C530;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &owner,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(10.0, 20.0, 0.0)),
+        );
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 2, Coord3D::new(100.0, 200.0, 0.0)),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let facts = with_world_services(&foreign, || port.selection_object_facts(1));
+        let fact = facts
+            .iter()
+            .find(|fact| fact.object_id == OBJECT_ID)
+            .expect("owner-world selection fact");
+        assert_eq!(fact.position, Coord3D::new(10.0, 20.0, 0.0));
+        assert_eq!(fact.controlling_player_id, Some(1));
+        assert!(fact.locally_controlled);
+        assert!(fact.selectable);
+        assert!(fact.kind_selectable);
+        assert!(!fact.hidden_for_player);
+        assert_eq!(
+            fact.template_name,
+            format!("ExactSelectionObject{OBJECT_ID}")
+        );
+    }
+
+    #[test]
+    fn selection_object_facts_empty_owner_world_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_C531;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(100.0, 100.0, 0.0)),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let facts = with_world_services(&foreign, || port.selection_object_facts(1));
+        assert!(facts.is_empty());
     }
 }
 
