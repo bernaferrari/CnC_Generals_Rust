@@ -657,6 +657,138 @@ impl ClientRadiusCursorPort {
     }
 }
 
+/// Narrow selection-state operations exposed to GameClient UI for one admitted
+/// logic world.
+///
+/// The selection manager itself is already match-owned. This port pins access to
+/// that exact manager instead of resolving whichever world is active at the UI
+/// call site. Only object IDs and control-group values cross the boundary; no
+/// object, player, roster, or selection object is lent to GameClient. Missing
+/// player selections and poisoned compatibility locks fail closed, just as the
+/// legacy call sites did when they could not acquire the manager.
+#[derive(Clone)]
+pub struct ClientSelectionPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientSelectionPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    /// Selected object IDs for one player in this world. The legacy container
+    /// is unordered, so this intentionally does not invent an ordering.
+    pub fn selected_objects(&self, player_id: Int) -> Option<Vec<ObjectID>> {
+        Some(
+            self.stores
+                .selection()
+                .read()
+                .ok()?
+                .get_player_selection_ref(player_id)?
+                .get_selected_objects(),
+        )
+    }
+
+    /// Apply an ID-list selection mutation in this world's manager.
+    pub fn select_objects(
+        &self,
+        player_id: Int,
+        object_ids: Vec<ObjectID>,
+        selection_type: crate::commands::selection::SelectionType,
+    ) -> Option<bool> {
+        Some(
+            self.stores
+                .selection()
+                .write()
+                .ok()?
+                .get_player_selection(player_id)?
+                .select_objects(object_ids, selection_type),
+        )
+    }
+
+    /// Apply a C++ box-selection mutation in this world's manager. The exact
+    /// world object lookup installed on that manager performs the object scan.
+    pub fn select_in_region(
+        &self,
+        player_id: Int,
+        region: crate::common::IRegion2D,
+        selection_type: crate::commands::selection::SelectionType,
+    ) -> Option<bool> {
+        Some(
+            self.stores
+                .selection()
+                .write()
+                .ok()?
+                .get_player_selection(player_id)?
+                .select_in_region(region, selection_type, None),
+        )
+    }
+
+    /// Clear one player's selection in this world's manager.
+    pub fn clear_selection(&self, player_id: Int) -> Option<()> {
+        self.stores
+            .selection()
+            .write()
+            .ok()?
+            .get_player_selection(player_id)?
+            .clear_selection();
+        Some(())
+    }
+
+    /// Create a numbered control group from this world's current selection.
+    pub fn create_control_group(&self, player_id: Int, group: usize) -> Option<bool> {
+        Some(
+            self.stores
+                .selection()
+                .write()
+                .ok()?
+                .get_player_selection(player_id)?
+                .create_control_group(group),
+        )
+    }
+
+    /// Select a numbered control group in this world's manager.
+    pub fn select_control_group(&self, player_id: Int, group: usize, add: bool) -> Option<bool> {
+        Some(
+            self.stores
+                .selection()
+                .write()
+                .ok()?
+                .get_player_selection(player_id)?
+                .select_control_group(group, add),
+        )
+    }
+
+    /// Read a numbered control group in this world's manager.
+    pub fn control_group_objects(&self, player_id: Int, group: usize) -> Option<Vec<ObjectID>> {
+        Some(
+            self.stores
+                .selection()
+                .read()
+                .ok()?
+                .get_player_selection_ref(player_id)?
+                .get_control_group_objects(group)
+                .to_vec(),
+        )
+    }
+
+    /// Remove an object from every player's selection in exactly this world.
+    /// Used when its drawable is disregarded; object destruction order is not
+    /// changed by this client-side visibility cleanup.
+    pub fn remove_object_for_all_players(&self, object_id: ObjectID) -> Option<()> {
+        let mut manager = self.stores.selection().write().ok()?;
+        for player_id in 0..crate::common::MAX_PLAYER_COUNT as Int {
+            if let Some(selection) = manager.get_player_selection(player_id) {
+                selection.select_objects(
+                    vec![object_id],
+                    crate::commands::selection::SelectionType::Remove,
+                );
+            }
+        }
+        Some(())
+    }
+}
+
 /// Narrow local/observer player status input exposed to GameClient UI for one
 /// admitted logic world.
 ///
@@ -1174,6 +1306,11 @@ impl ClientVisualHandle {
     /// Narrow radius-cursor lookup input pinned to the captured world.
     pub fn radius_cursor_port(&self) -> ClientRadiusCursorPort {
         ClientRadiusCursorPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow selection-state operations pinned to the captured world.
+    pub fn selection_port(&self) -> ClientSelectionPort {
+        ClientSelectionPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow local/observer player status input pinned to the captured world.
@@ -2884,6 +3021,86 @@ mod radius_cursor_port_tests {
         });
         assert_eq!(facts.player_index, 1);
         assert_eq!(facts.player_color, owner_color);
+    }
+
+    fn selectable_owned_object(
+        id: ObjectID,
+        controller: UnsignedInt,
+        position: Coord3D,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let mut template = DefaultThingTemplate::new(format!("ExactSelectionObject{id}").into());
+        template.add_kind_of(KindOf::AlwaysVisible);
+        template.add_kind_of(KindOf::Selectable);
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(template),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("ExactSelectionTeam{id}").into(),
+            id.wrapping_add(1),
+        )));
+        team.write()
+            .unwrap()
+            .set_controlling_player_id(Some(controller));
+        {
+            let mut guard = object.write().unwrap();
+            guard.set_team(Some(team)).unwrap();
+            guard.set_position(&position).unwrap();
+        }
+        object
+    }
+
+    #[test]
+    fn selection_region_mutation_uses_the_port_world_with_same_id_in_a_foreign_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_C506;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &owner,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(10.0, 10.0, 0.0)),
+        );
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(100.0, 100.0, 0.0)),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let changed = with_world_services(&foreign, || {
+            port.select_in_region(
+                1,
+                crate::common::IRegion2D::new(
+                    crate::common::ICoord2D::new(0, 0),
+                    crate::common::ICoord2D::new(20, 20),
+                ),
+                SelectionType::Replace,
+            )
+        });
+        assert_eq!(changed, Some(true));
+        assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
+        assert!(foreign
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(1)
+            .unwrap()
+            .get_selected_objects()
+            .is_empty());
+    }
+
+    #[test]
+    fn selection_port_fail_closed_when_player_selection_is_uninitialized() {
+        let owner = new_world_services();
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        assert_eq!(port.selected_objects(1), None);
+        assert_eq!(port.clear_selection(1), None);
+        assert_eq!(
+            port.select_objects(1, vec![1], SelectionType::Replace),
+            None
+        );
     }
 
     struct SelectedLookup {

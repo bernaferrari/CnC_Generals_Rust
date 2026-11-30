@@ -2,7 +2,30 @@
 // Split from `gui/ingame_ui.rs` dump. Included by `ingame_ui/mod.rs`.
 
 impl InGameUI {
-    fn perform_box_selection(&mut self, rect: UIRect, selection_type: SelectionType) -> Result<()> {
+    fn selection_port(
+        ui: &crate::message_stream::ReceivingUi<'_>,
+    ) -> Option<gamelogic::helpers::ClientSelectionPort> {
+        ui.state
+            .logic_world()
+            .map(gamelogic::helpers::ClientVisualHandle::new)
+            .map(|handle| handle.selection_port())
+    }
+
+    fn sync_selection_state_with_port(
+        &mut self,
+        port: Option<&gamelogic::helpers::ClientSelectionPort>,
+    ) {
+        if let Some(port) = port {
+            let selected_objects = port
+                .selected_objects(self.player_id as i32)
+                .unwrap_or_default();
+            self.selection_state.selected = selected_objects.into_iter().map(DrawableID).collect();
+        } else {
+            self.sync_selection_state();
+        }
+    }
+
+    fn perform_box_selection(&mut self, rect: UIRect, selection_type: SelectionType, ui: &crate::message_stream::ReceivingUi<'_>) -> Result<()> {
         let start = Vec2::new(rect.x, rect.y);
         let end = Vec2::new(rect.x + rect.width, rect.y + rect.height);
         let Some(world_start) = self.screen_to_world(start) else {
@@ -19,44 +42,58 @@ impl InGameUI {
 
         let region = IRegion2D::new(ICoord2D::new(min_x, min_y), ICoord2D::new(max_x, max_y));
 
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.select_in_region(region, selection_type, None);
+        let port = Self::selection_port(ui);
+        if let Some(port) = port.as_ref() {
+            let _ = port.select_in_region(self.player_id as i32, region, selection_type);
+        } else {
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.select_in_region(region, selection_type, None);
+                }
             }
         }
-        self.sync_selection_state();
+        self.sync_selection_state_with_port(port.as_ref());
         Ok(())
     }
 
     /// Perform single click selection
-    fn perform_click_selection(&mut self, pos: Vec2, selection_type: SelectionType) -> Result<()> {
+    fn perform_click_selection(&mut self, pos: Vec2, selection_type: SelectionType, ui: &crate::message_stream::ReceivingUi<'_>) -> Result<()> {
+        let port = Self::selection_port(ui);
         if let Some(object_id) = self.pick_object_at_screen(pos) {
-            let selection_manager = get_selection_manager();
-            let mut manager = match selection_manager.write() {
-                Ok(manager) => manager,
-                Err(_) => {
-                    self.sync_selection_state();
-                    return Ok(());
+            if let Some(port) = port.as_ref() {
+                let _ = port.select_objects(self.player_id as i32, vec![object_id], selection_type);
+            } else {
+                let selection_manager = get_selection_manager();
+                let mut manager = match selection_manager.write() {
+                    Ok(manager) => manager,
+                    Err(_) => {
+                        self.sync_selection_state();
+                        return Ok(());
+                    }
+                };
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.select_objects(vec![object_id], selection_type);
                 }
-            };
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.select_objects(vec![object_id], selection_type);
             }
         } else if matches!(selection_type, SelectionType::Replace) {
-            let selection_manager = get_selection_manager();
-            let mut manager = match selection_manager.write() {
-                Ok(manager) => manager,
-                Err(_) => {
-                    self.sync_selection_state();
-                    return Ok(());
+            if let Some(port) = port.as_ref() {
+                let _ = port.clear_selection(self.player_id as i32);
+            } else {
+                let selection_manager = get_selection_manager();
+                let mut manager = match selection_manager.write() {
+                    Ok(manager) => manager,
+                    Err(_) => {
+                        self.sync_selection_state();
+                        return Ok(());
+                    }
+                };
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.clear_selection();
                 }
-            };
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.clear_selection();
             }
         }
-        self.sync_selection_state();
+        self.sync_selection_state_with_port(port.as_ref());
         Ok(())
     }
 
@@ -114,6 +151,7 @@ impl InGameUI {
         &mut self,
         template_object_id: ObjectID,
         add_to_selection: bool,
+        ui: &crate::message_stream::ReceivingUi<'_>,
     ) -> Result<()> {
         // Wave 966: host empty dual-world → presentation unit catalog residual.
         if dual_world_registry_unavailable() {
@@ -226,13 +264,18 @@ impl InGameUI {
             } else {
                 SelectionType::Replace
             };
-            let selection_manager = get_selection_manager();
-            if let Ok(mut manager) = selection_manager.write() {
-                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                    selection.select_objects(matching, selection_type);
+            let port = Self::selection_port(ui);
+            if let Some(port) = port.as_ref() {
+                let _ = port.select_objects(self.player_id as i32, matching, selection_type);
+            } else {
+                let selection_manager = get_selection_manager();
+                if let Ok(mut manager) = selection_manager.write() {
+                    if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                        selection.select_objects(matching, selection_type);
+                    }
                 }
             }
-            self.sync_selection_state();
+            self.sync_selection_state_with_port(port.as_ref());
             return Ok(());
         }
 
@@ -275,13 +318,18 @@ impl InGameUI {
         } else {
             SelectionType::Replace
         };
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.select_objects(matching, selection_type);
+        let port = Self::selection_port(ui);
+        if let Some(port) = port.as_ref() {
+            let _ = port.select_objects(self.player_id as i32, matching, selection_type);
+        } else {
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.select_objects(matching, selection_type);
+                }
             }
         }
-        self.sync_selection_state();
+        self.sync_selection_state_with_port(port.as_ref());
         Ok(())
     }
 

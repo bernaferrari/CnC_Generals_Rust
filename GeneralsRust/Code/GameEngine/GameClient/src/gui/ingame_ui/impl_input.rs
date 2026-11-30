@@ -44,7 +44,7 @@ impl InGameUI {
                 if self.selection_state.detect_double_click(mouse_pos) {
                     log::debug!("Double-click detected at {:?}", mouse_pos);
                     if let Some(clicked_id) = self.pick_object_at_screen(mouse_pos) {
-                        self.select_similar_units(clicked_id, add_to_selection)?;
+                        self.select_similar_units(clicked_id, add_to_selection, ui)?;
                     }
                 }
             }
@@ -66,7 +66,7 @@ impl InGameUI {
                         } else {
                             SelectionType::Replace
                         };
-                        self.perform_box_selection(rect, selection_type)?;
+                        self.perform_box_selection(rect, selection_type, ui)?;
                     } else {
                         // Single click selection
                         let selection_type = if keyboard.is_ctrl_pressed() {
@@ -76,7 +76,7 @@ impl InGameUI {
                         } else {
                             SelectionType::Replace
                         };
-                        self.perform_click_selection(mouse_pos, selection_type)?;
+                        self.perform_click_selection(mouse_pos, selection_type, ui)?;
                     }
                     self.selection_box.finish();
                 }
