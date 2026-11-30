@@ -92,8 +92,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version79 decodes the FWAL firewall record payload into typed rows.
 /// Version80 decodes the FSGM helix-napalm record payload into typed rows.
 /// Version81 decodes the CBPD carpet-bomb record payload into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 81;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 81;
+/// Version82 decodes the NMSD neutron-slow-death record payload into typed rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 82;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 82;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 

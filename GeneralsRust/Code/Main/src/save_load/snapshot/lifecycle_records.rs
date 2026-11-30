@@ -12,7 +12,7 @@
 //! rows; schema 77 adds GPSG GPS-scrambler rows; schema 78 adds AMOB
 //! angry-mob rows; schema 79 adds FWAL firewall rows; schema 80 adds FSGM
 //! Helix-napalm rows; schema 81 adds CBPD
-//! carpet-bomb rows. Tags, positional
+//! carpet-bomb rows; schema 82 adds NMSD neutron-slow-death rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -26,6 +26,7 @@ use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::gps_scrambler_persist::GpsScramblerRecordSnapshot;
 use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
+use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
@@ -130,6 +131,9 @@ pub enum LifecycleRecordPayload {
     /// Schema-81 typed CarpetBomb registry state; target positions retain exact
     /// IEEE bits.
     CarpetBombDrops(CarpetBombRecordSnapshot),
+    /// Schema-82 typed NeutronMissileSlowDeath continuation; positions/scorch/damage
+    /// totals retain exact IEEE bits.
+    NeutronSlowDeaths(NeutronSlowDeathRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -305,6 +309,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn neutron_slow_deaths(version: u32, payload: NeutronSlowDeathRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::NeutronSlowDeaths(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -331,7 +342,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::AngryMobs(_)
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
-            | LifecycleRecordPayload::CarpetBombDrops(_) => None,
+            | LifecycleRecordPayload::CarpetBombDrops(_)
+            | LifecycleRecordPayload::NeutronSlowDeaths(_) => None,
         }
     }
 
@@ -359,7 +371,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::AngryMobs(_)
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
-            | LifecycleRecordPayload::CarpetBombDrops(_) => None,
+            | LifecycleRecordPayload::CarpetBombDrops(_)
+            | LifecycleRecordPayload::NeutronSlowDeaths(_) => None,
         }
     }
 
@@ -588,6 +601,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::CarpetBombDrops(record) => {
                 let payload = super::carpet_bomb_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::NeutronSlowDeaths(record) => {
+                let payload = super::neutron_slow_death_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1064,6 +1087,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::carpet_bomb_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"NMSD" {
+                    LifecycleRecordSnapshot::neutron_slow_deaths(
+                        record.version(),
+                        super::neutron_slow_death_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1385,6 +1413,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
             | LifecycleRecordPayload::CarpetBombDrops(_)
+            | LifecycleRecordPayload::NeutronSlowDeaths(_)
     )
 }
 
@@ -1593,6 +1622,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::carpet_bomb_persist::validate_typed_payload,
         );
     }
+    if &tag == b"NMSD" {
+        return validate_promoted(
+            tag,
+            record,
+            "neutron-slow-death",
+            |payload| match payload {
+                LifecycleRecordPayload::NeutronSlowDeaths(record) => Some(record),
+                _ => None,
+            },
+            super::neutron_slow_death_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1691,7 +1732,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::AngryMobs(_)
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
-            | LifecycleRecordPayload::CarpetBombDrops(_),
+            | LifecycleRecordPayload::CarpetBombDrops(_)
+            | LifecycleRecordPayload::NeutronSlowDeaths(_),
             _,
         ) => {
             unreachable!("handled above")
