@@ -57,12 +57,32 @@ pub fn route_commands_to_gamelogic(
         return Ok(0);
     }
 
+    if let Some(port) = client.command_ingress_port() {
+        let count = pending.len();
+        let queued = pending
+            .into_iter()
+            .map(|(command, message_type, player_id)| {
+                (
+                    player_id,
+                    QueuedCommand::new(command, determine_priority(&message_type), current_frame),
+                )
+            })
+            .collect();
+        port.queue_player_commands(queued)
+            .map_err(|err| CommandRoutingError::QueueError(err.to_string()))?;
+        return Ok(count);
+    }
+
+    let mut routed = 0;
+
+    // Ownerless compatibility harnesses have no receiving world. Keep the
+    // documented active-world fallback for those callers only; production
+    // clients enter through the exact port above.
     let queue_manager = get_command_queue_manager();
     let mut manager = queue_manager
         .lock()
         .map_err(|_| CommandRoutingError::QueueLock)?;
 
-    let mut routed = 0;
     for (command, message_type, player_id) in pending {
         let priority = determine_priority(&message_type);
         let queued = QueuedCommand::new(command, priority, current_frame);
@@ -770,6 +790,92 @@ mod tests {
                 .iter()
                 .any(|ty| matches!(ty, GameMessageType::FrameTick(42))),
             "host authority must still receive FrameTick for replay parity"
+        );
+    }
+
+    fn command_world(
+        initialize_player: bool,
+    ) -> (
+        std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+        gamelogic::helpers::ClientVisualHandle,
+    ) {
+        let world = gamelogic::system::engine_stores::new_world_services();
+        let handle = gamelogic::helpers::ClientVisualHandle::new(world.clone());
+        if initialize_player {
+            handle
+                .command_ingress_port()
+                .initialize_player(1)
+                .expect("initialize exact-world player queue");
+        }
+        (world, handle)
+    }
+
+    #[test]
+    fn command_routing_exact_world_queues_owner_with_foreign_active() {
+        crate::test_support::ensure_ambient_host();
+        let (_owner_world, owner) = command_world(true);
+        let (foreign_world, foreign) = command_world(true);
+        let mut client = crate::core::game_client::GameClient::new().unwrap();
+        client.bind_visual_world(owner.clone());
+
+        let routed = gamelogic::system::engine_stores::with_world_services(&foreign_world, || {
+            route_commands_to_gamelogic(
+                &client,
+                vec![GameMessage::with_player(GameMessageType::DoStop, 1)],
+                12,
+            )
+        })
+        .expect("route owner command");
+
+        assert_eq!(routed, 1);
+        assert_eq!(
+            owner
+                .command_ingress_port()
+                .player_command_stats(1)
+                .expect("owner stats")
+                .total_queued,
+            1,
+            "the receiving client's bound world must own the queued command"
+        );
+        assert_eq!(
+            foreign
+                .command_ingress_port()
+                .player_command_stats(1)
+                .expect("foreign stats")
+                .total_queued,
+            0,
+            "the process-active foreign world must not receive the command"
+        );
+    }
+
+    #[test]
+    fn command_routing_exact_world_empty_owner_queue_fails_closed() {
+        crate::test_support::ensure_ambient_host();
+        let (_owner_world, owner) = command_world(false);
+        let (foreign_world, foreign) = command_world(true);
+        let mut client = crate::core::game_client::GameClient::new().unwrap();
+        client.bind_visual_world(owner);
+
+        let result = gamelogic::system::engine_stores::with_world_services(&foreign_world, || {
+            route_commands_to_gamelogic(
+                &client,
+                vec![GameMessage::with_player(GameMessageType::DoStop, 1)],
+                12,
+            )
+        });
+
+        assert!(
+            matches!(result, Err(CommandRoutingError::QueueError(_))),
+            "an uninitialized owner queue must fail closed, got {result:?}"
+        );
+        assert_eq!(
+            foreign
+                .command_ingress_port()
+                .player_command_stats(1)
+                .expect("foreign stats")
+                .total_queued,
+            0,
+            "failure in the owner queue must not fall through to the foreign active queue"
         );
     }
 

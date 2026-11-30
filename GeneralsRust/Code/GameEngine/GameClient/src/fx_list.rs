@@ -298,12 +298,13 @@ fn resolve_host_fx_object(
 fn host_fx_obj_is_visible(
     object_id: u32,
     shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
+    local_player_index: i32,
 ) -> bool {
     use generals_sim::object::ObjectShroudStatus;
     let Some(shroud_visibility) = shroud_visibility else {
         return true;
     };
-    let player = fx_local_player_index();
+    let player = local_player_index;
     if player < 0 {
         return false;
     }
@@ -360,21 +361,28 @@ fn do_named_fx_obj_in_world(
     else {
         return false;
     };
-    if !host_fx_obj_is_visible(primary.id, shroud_visibility) {
+    if !host_fx_obj_is_visible(
+        primary.id,
+        shroud_visibility,
+        fx_local_player_index_in_world(world),
+    ) {
         return true;
     }
     let secondary = leftover_secondary
         .as_ref()
         .and_then(|source| source.read().ok())
-        .map(|guard| leftover_object_fx_pose(&guard))
+        .map(|guard| leftover_object_fx_pose(&guard, fx_local_player_index_in_world(world)))
         .or_else(|| secondary_id.and_then(|id| resolve_host_fx_object(id, object_port.as_ref())));
     fx.do_fx_obj_host_in_world(&primary, secondary.as_ref(), world);
     true
 }
 
-fn leftover_object_fx_pose(object: &Object) -> generals_presentation::fx::HostFxObjectPose {
+fn leftover_object_fx_pose(
+    object: &Object,
+    local_player_index: i32,
+) -> generals_presentation::fx::HostFxObjectPose {
     use generals_sim::object::ObjectShroudStatus;
-    let player = fx_local_player_index();
+    let player = local_player_index;
     let is_shrouded = player >= 0
         && (object.get_shrouded_status(player) as u8) >= (ObjectShroudStatus::Fogged as u8);
     generals_presentation::fx::HostFxObjectPose {
@@ -732,6 +740,17 @@ fn fx_local_player_index() -> i32 {
         .unwrap_or(-1)
 }
 
+/// Local viewer for a world-bound FX dispatch. A bound world is authoritative
+/// even when its roster is empty or locked; only ownerless compatibility
+/// callers use the process-active roster above.
+fn fx_local_player_index_in_world(world: Option<&Arc<WorldServices>>) -> i32 {
+    world.map_or_else(fx_local_player_index, |world| {
+        gamelogic::helpers::ClientVisualHandle::new(Arc::clone(world))
+            .object_fx_port()
+            .local_player_index()
+    })
+}
+
 /// C++ `FXList::doFXPos` (FXList.cpp:784) plays only when
 /// `ThePartitionManager->getShroudStatusForPlayer(localPlayer, primary) == CELLSHROUD_CLEAR`.
 /// `PartitionManager.cpp:3017-3023` returns `CELLSHROUD_SHROUDED` for
@@ -757,12 +776,12 @@ fn fx_pos_cell_is_clear_with_visibility(
 /// `primary && getShroudedStatus(localPlayer) > OBJECTSHROUD_PARTIAL_CLEAR`.
 /// Invalid local index (`< 0`) is fail-closed like PartitionManager's
 /// `playerIndex < 0` → `CELLSHROUD_SHROUDED` (hq-nyjgg).
-fn fx_obj_is_visible(primary: Option<&Object>) -> bool {
+fn fx_obj_is_visible(primary: Option<&Object>, local_player_index: i32) -> bool {
     let Some(primary) = primary else {
         return true;
     };
     use generals_sim::object::ObjectShroudStatus;
-    let player = fx_local_player_index();
+    let player = local_player_index;
     if player < 0 {
         return false;
     }
@@ -898,7 +917,7 @@ impl FXList {
     ) {
         if !fx_pos_cell_is_clear_with_visibility(
             primary,
-            fx_local_player_index(),
+            fx_local_player_index_in_world(world),
             shroud_visibility,
         ) {
             return;
@@ -971,7 +990,7 @@ impl FXList {
         secondary: Option<&Object>,
         world: Option<&Arc<WorldServices>>,
     ) {
-        if !fx_obj_is_visible(primary) {
+        if !fx_obj_is_visible(primary, fx_local_player_index_in_world(world)) {
             return;
         }
         with_tactical_fx_view_services(|view| {
@@ -982,7 +1001,7 @@ impl FXList {
     }
 
     pub fn do_fx_obj(&self, primary: Option<&Object>, secondary: Option<&Object>) {
-        if !fx_obj_is_visible(primary) {
+        if !fx_obj_is_visible(primary, fx_local_player_index()) {
             return;
         }
         with_tactical_fx_view_services(|view| {
@@ -2614,7 +2633,7 @@ if let Ok(mut list) = __arc_bind.write() {
             list.set_local_player_index(-1);
         }
         assert!(
-            fx_obj_is_visible(None),
+            fx_obj_is_visible(None, fx_local_player_index()),
             "C++ `if (primary && …)` plays when primary is null"
         );
         assert!(

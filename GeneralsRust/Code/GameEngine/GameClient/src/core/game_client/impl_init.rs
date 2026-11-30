@@ -407,6 +407,16 @@ impl GameClient {
         self.initialized = true;
     }
 
+    /// Command ingress for the world admitted to this client, when bound.
+    /// Ownerless compatibility callers use the legacy active-world queue.
+    pub(crate) fn command_ingress_port(
+        &self,
+    ) -> Option<gamelogic::helpers::ClientCommandIngressPort> {
+        self.visual_world
+            .as_ref()
+            .map(|visual_world| visual_world.command_ingress_port())
+    }
+
     /// Bind the committed logic world's presentation queues to this client.
     /// A staged candidate does not call this until its world is installed.
     pub fn bind_visual_world(&mut self, visual_world: gamelogic::helpers::ClientVisualHandle) {

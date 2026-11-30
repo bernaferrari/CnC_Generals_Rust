@@ -436,6 +436,82 @@ impl ClientObjectFxPort {
             .get(&id)
             .copied()
     }
+
+    /// Raw local-player index used by C++ FXList visibility gates in exactly
+    /// this world. The invalid sentinel is preserved; lock failure also fails
+    /// closed as `-1` rather than consulting whichever world is active.
+    pub fn local_player_index(&self) -> crate::player::PlayerIndex {
+        self.stores
+            .players()
+            .read()
+            .ok()
+            .map(|players| players.get_local_player_index())
+            .unwrap_or(-1)
+    }
+}
+
+/// Narrow command ingress exposed to GameClient message routing for one
+/// admitted logic world.
+///
+/// C++ `CommandXlat` appends translated messages to the command list of the
+/// game that received them. Rust keeps queue ownership inside this exact
+/// world: GameClient passes plain command values, while the player queue and
+/// its locking/ordering remain GameLogic state. Ownerless harnesses retain the
+/// legacy active-world fallback at the caller; this port never performs one.
+#[derive(Clone)]
+pub struct ClientCommandIngressPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientCommandIngressPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    /// Initialize this world's player queue. Initialization errors are the
+    /// owning queue's errors; no foreign queue is consulted as a substitute.
+    pub fn initialize_player(&self, player_id: Int) -> Result<(), AsciiString> {
+        self.stores
+            .logic_managers()
+            .command_queue
+            .lock()
+            .map_err(|_| AsciiString::from("Command queue lock poisoned"))?
+            .initialize_player(player_id)
+    }
+
+    /// Queue already translated commands in exactly this world. The batch is
+    /// applied under one queue lock, preserving the legacy router's contiguous
+    /// ordering and stop-at-first-error behavior.
+    pub fn queue_player_commands(
+        &self,
+        commands: Vec<(Int, crate::commands::command_queue::QueuedCommand)>,
+    ) -> Result<(), AsciiString> {
+        let mut manager = self
+            .stores
+            .logic_managers()
+            .command_queue
+            .lock()
+            .map_err(|_| AsciiString::from("Command queue lock poisoned"))?;
+        for (player_id, command) in commands {
+            manager.queue_player_command(player_id, command)?;
+        }
+        Ok(())
+    }
+
+    /// Plain queue counters used by exact-world regression tests. This copies
+    /// the owning queue's stats rather than exposing the queue itself.
+    #[cfg(feature = "internal")]
+    pub fn player_command_stats(
+        &self,
+        player_id: Int,
+    ) -> Option<crate::commands::command_queue::PlayerCommandQueueStats> {
+        self.stores
+            .logic_managers()
+            .command_queue
+            .lock()
+            .ok()?
+            .get_player_stats(player_id)
+    }
 }
 
 /// Narrow script-action facts and effects exposed to GameClient for one
@@ -5227,6 +5303,11 @@ impl ClientVisualHandle {
     /// Narrow object-form FX resolution input pinned to the captured world.
     pub fn object_fx_port(&self) -> ClientObjectFxPort {
         ClientObjectFxPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow command ingress input pinned to the captured world.
+    pub fn command_ingress_port(&self) -> ClientCommandIngressPort {
+        ClientCommandIngressPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow radius-cursor lookup input pinned to the captured world.
