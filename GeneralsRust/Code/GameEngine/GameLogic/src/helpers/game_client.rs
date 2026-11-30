@@ -438,6 +438,172 @@ impl ClientObjectFxPort {
     }
 }
 
+/// Narrow script-action facts and effects exposed to GameClient for one
+/// admitted logic world.
+///
+/// ScriptActions.cpp resolves these inputs through `ThePlayerList`,
+/// `TheGameLogic`, and `TheTerrainLogic`. The port keeps only plain IDs,
+/// positions, and effect commands across the client boundary; every lookup is
+/// pinned to the world captured when this port was created. A missing player,
+/// object, waypoint, or manager fails closed rather than asking whichever
+/// world is active.
+#[derive(Clone)]
+pub struct ClientScriptActionPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientScriptActionPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    /// C++ `ThePlayerList->getLocalPlayer()->getPlayerIndex()` input used by
+    /// script-triggered logical audio recipients, resolved in this world only.
+    /// The raw roster index is returned, including the legacy invalid sentinel.
+    pub fn local_player_index(&self) -> Option<crate::player::PlayerIndex> {
+        self.stores
+            .players()
+            .read()
+            .ok()
+            .map(|players| players.get_local_player_index())
+    }
+
+    /// Centroid input for C++ `MOVE_CAMERA_TO_SELECTION` (dispatched to
+    /// `doModCameraMoveToSelection`). C++ iterates selected drawables and
+    /// averages their live positions; this port performs the same scan through
+    /// the drawables attached to objects in exactly this world's registry.
+    pub fn selected_drawable_centroid(&self) -> Option<Coord3D> {
+        let mut count = 0usize;
+        let mut sum_x = 0.0;
+        let mut sum_y = 0.0;
+        let mut sum_z = 0.0;
+        for object in self.stores.object_registry().get_all_objects() {
+            let Ok(object_guard) = object.read() else {
+                continue;
+            };
+            let Some(drawable) = object_guard.get_drawable() else {
+                continue;
+            };
+            let Ok(drawable_guard) = drawable.read() else {
+                continue;
+            };
+            if !drawable_guard.is_selected() {
+                continue;
+            }
+            let pos = drawable_guard.get_position();
+            count += 1;
+            sum_x += pos.x;
+            sum_y += pos.y;
+            sum_z += pos.z;
+        }
+        if count == 0 {
+            return None;
+        }
+        let divisor = count as Real;
+        Some(Coord3D::new(sum_x / divisor, sum_y / divisor, sum_z / divisor))
+    }
+
+    /// Clear this world's player selection for the cinematic-input-disable
+    /// branch. C++ disables input through `TheInGameUI->deselectAllDrawables`;
+    /// this port pins Rust's existing selection-manager realization of that
+    /// branch instead of asking the active selection manager.
+    pub fn clear_player_selection(&self, player_id: Int) -> bool {
+        self.stores
+            .selection()
+            .write()
+            .ok()
+            .and_then(|mut manager| manager.get_player_selection(player_id).map(|selection| {
+                selection.clear_selection();
+                true
+            }))
+            .unwrap_or(false)
+    }
+
+    /// C++ object resolution plus `Drawable::enableAmbientSound` for
+    /// `ScriptActions::doEnableObjectSound`, with the object resolved only in
+    /// this world's registry.
+    pub fn set_object_script_sound_enabled(&self, id: ObjectID, enabled: Bool) -> bool {
+        let Some(object) = self.stores.object_registry().get_object(id) else {
+            return false;
+        };
+        let Ok(object_guard) = object.read() else {
+            return false;
+        };
+        let Some(drawable) = object_guard.get_drawable() else {
+            return false;
+        };
+        let Ok(mut drawable_guard) = drawable.write() else {
+            return false;
+        };
+        drawable_guard.enable_ambient_sound_from_script(enabled);
+        true
+    }
+
+    /// Waypoint-chain input for the script camera path. C++ resolves the start
+    /// waypoint through `TheTerrainLogic`; Rust's compatibility path expands
+    /// the first-unvisited link chain here. The chain is built only from this
+    /// world's terrain; the legacy helper's process-global terrain read is
+    /// intentionally not reused.
+    pub fn waypoint_chain_by_name(&self, start_name: &str, max_points: usize) -> Vec<Coord3D> {
+        let mut out = Vec::new();
+        if start_name.trim().is_empty() {
+            return out;
+        }
+        let Ok(terrain) = self.stores.terrain().read() else {
+            return out;
+        };
+        let name = AsciiString::from(start_name);
+        let Some(start) = terrain.get_waypoint_by_name(&name) else {
+            return out;
+        };
+
+        let mut visited = HashSet::new();
+        let mut current_id = Some(start.get_id());
+        let limit = max_points.max(1);
+        while let Some(id) = current_id {
+            if !visited.insert(id) || out.len() >= limit {
+                break;
+            }
+            let Some(waypoint) = terrain.get_waypoint_by_id(id) else {
+                break;
+            };
+            out.push(*waypoint.get_location());
+            current_id = (0..waypoint.get_num_links())
+                .filter_map(|idx| waypoint.get_link(idx))
+                .find(|candidate| !visited.contains(candidate));
+        }
+        out
+    }
+
+    /// C++ `TheTerrainLogic->getClosestWaypointOnPath`, resolved in this
+    /// world's terrain and returned as a plain position.
+    pub fn closest_waypoint_on_path(&self, pos: &Coord3D, label: &str) -> Option<Coord3D> {
+        self.stores
+            .terrain()
+            .read()
+            .ok()?
+            .get_closest_waypoint_on_path(pos, label)
+            .map(|waypoint| *waypoint.get_location())
+    }
+
+    /// C++ `FXList::doFXPos` dispatch for the script spawn-effect
+    /// compatibility path, using only the FX manager installed on this world.
+    pub fn do_fx_at_position(&self, fx_template: &str, pos: &Coord3D) -> bool {
+        let manager = self
+            .stores
+            .fx_list_manager()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let Some(manager) = manager else {
+            return false;
+        };
+        let fx_id = NameKeyGenerator::name_to_key(fx_template) as FXListId;
+        manager.do_fx_pos(fx_id, pos, None);
+        true
+    }
+}
+
 /// Frozen owner inputs consumed by GameClient radius decals.
 ///
 /// C++ `RadiusDecalTemplate::createRadiusDecal` reads exactly these two facts
@@ -3180,6 +3346,11 @@ impl ClientVisualHandle {
     /// Narrow selection-state operations pinned to the captured world.
     pub fn selection_port(&self) -> ClientSelectionPort {
         ClientSelectionPort::new(Arc::clone(&self.stores))
+    }
+
+    /// Narrow script-action facts/effects pinned to the captured world.
+    pub fn script_action_port(&self) -> ClientScriptActionPort {
+        ClientScriptActionPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow local/observer player status input pinned to the captured world.
@@ -6998,5 +7169,408 @@ mod scene_point_light_fade_tests {
         assert_eq!(state.light.diffuse, [0.4; 3]);
         assert_eq!(state.light.far_end, 12.0);
         assert!(state.light.enabled);
+    }
+}
+
+#[cfg(test)]
+mod script_action_port_tests {
+    use super::*;
+    use crate::commands::selection::SelectionType;
+    use crate::common::{DefaultThingTemplate, KindOf};
+    use crate::object::drawable::{Drawable, DrawableExt, DrawableType};
+    use crate::system::engine_stores::{new_world_services, with_world_services};
+
+    fn add_local_player(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        index: crate::player::PlayerIndex,
+    ) {
+        let player = crate::player::Player::new_for_world(index, world);
+        world
+            .players()
+            .write()
+            .unwrap()
+            .add_player(Arc::new(RwLock::new(player)));
+        world
+            .players()
+            .write()
+            .unwrap()
+            .set_local_player_index(index);
+    }
+
+    fn selectable_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+        pos: Coord3D,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let mut template = DefaultThingTemplate::new(format!("ScriptActionSelection{id}").into());
+        template.add_kind_of(KindOf::AlwaysVisible);
+        template.add_kind_of(KindOf::Selectable);
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(template),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        object.write().unwrap().set_position(&pos).unwrap();
+        let drawable = Arc::new(RwLock::new(Drawable::new(
+            id,
+            id,
+            format!("ScriptActionSelectionDrawable{id}"),
+            DrawableType::Static,
+        )));
+        drawable
+            .write()
+            .unwrap()
+            .set_transform(Matrix3D::from_translation(pos));
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("ScriptActionSelectionTeam{id}").into(),
+            id.wrapping_add(1),
+        )));
+        team.write().unwrap().set_controlling_player_id(Some(1));
+        with_world_services(world, || {
+            let mut guard = object.write().unwrap();
+            guard.set_team(Some(Arc::clone(&team))).unwrap();
+            guard.set_drawable(Some(drawable));
+        });
+        world.object_registry().register_object(id, &object);
+        object
+    }
+
+    fn select_objects(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        ids: Vec<ObjectID>,
+    ) {
+        world.selection().write().unwrap().initialize_player(1);
+        assert!(
+            world
+                .selection()
+                .write()
+                .unwrap()
+                .get_player_selection(1)
+                .unwrap()
+                .select_objects(ids, SelectionType::Replace),
+            "fixture objects must be selectable"
+        );
+    }
+
+    #[test]
+    fn script_action_exact_world_selection_centroid_uses_owner_world_with_same_id_foreign_active() {
+        const FIRST: ObjectID = 0x00D1_A101;
+        const SECOND: ObjectID = 0x00D1_A102;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_local_player(&owner, 1);
+        add_local_player(&foreign, 1);
+        selectable_object(&owner, FIRST, Coord3D::new(10.0, 20.0, 2.0));
+        selectable_object(&owner, SECOND, Coord3D::new(30.0, 40.0, 6.0));
+        selectable_object(&foreign, FIRST, Coord3D::new(110.0, 120.0, 12.0));
+        selectable_object(&foreign, SECOND, Coord3D::new(130.0, 140.0, 16.0));
+        select_objects(&owner, vec![FIRST, SECOND]);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let observed = with_world_services(&foreign, || port.selected_drawable_centroid())
+            .expect("owner selection centroid");
+
+        assert_eq!(observed, Coord3D::new(20.0, 30.0, 4.0));
+    }
+
+    #[test]
+    fn script_action_exact_world_selection_centroid_empty_owner_never_uses_foreign_active_world() {
+        const FIRST: ObjectID = 0x00D1_A201;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_local_player(&owner, 1);
+        add_local_player(&foreign, 1);
+        selectable_object(&foreign, FIRST, Coord3D::new(110.0, 120.0, 12.0));
+        select_objects(&foreign, vec![FIRST]);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let observed = with_world_services(&foreign, || port.selected_drawable_centroid());
+
+        assert_eq!(observed, None);
+    }
+
+    fn object_with_drawable(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+    ) -> Arc<RwLock<Drawable>> {
+        let drawable = Arc::new(RwLock::new(Drawable::new(
+            id,
+            id,
+            format!("ScriptActionDrawable{id}"),
+            DrawableType::Static,
+        )));
+        let mut object = crate::object::Object::new_test(id, 100.0);
+        object.set_drawable(Some(Arc::clone(&drawable)));
+        let object = Arc::new(RwLock::new(object));
+        world.object_registry().register_object(id, &object);
+        drawable
+    }
+
+    #[test]
+    fn script_action_exact_world_clear_selection_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00D1_A301;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_local_player(&owner, 1);
+        add_local_player(&foreign, 1);
+        selectable_object(&owner, OBJECT_ID, Coord3D::new(10.0, 20.0, 2.0));
+        selectable_object(&foreign, OBJECT_ID, Coord3D::new(110.0, 120.0, 12.0));
+        select_objects(&owner, vec![OBJECT_ID]);
+        select_objects(&foreign, vec![OBJECT_ID]);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        assert!(with_world_services(&foreign, || port.clear_player_selection(1)));
+
+        assert!(
+            owner
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
+        assert_eq!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects(),
+            vec![OBJECT_ID]
+        );
+    }
+
+    #[test]
+    fn script_action_exact_world_clear_selection_empty_owner_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00D1_A401;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_local_player(&owner, 1);
+        add_local_player(&foreign, 1);
+        selectable_object(&foreign, OBJECT_ID, Coord3D::new(110.0, 120.0, 12.0));
+        select_objects(&foreign, vec![OBJECT_ID]);
+        owner.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        assert!(with_world_services(&foreign, || port.clear_player_selection(1)));
+        assert_eq!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects(),
+            vec![OBJECT_ID]
+        );
+    }
+
+    #[test]
+    fn script_action_exact_world_local_player_index_uses_owner_world_with_foreign_active() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_local_player(&owner, 1);
+        add_local_player(&foreign, 2);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let observed = with_world_services(&foreign, || port.local_player_index());
+
+        assert_eq!(observed, Some(1));
+    }
+
+    #[test]
+    fn script_action_exact_world_object_sound_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00D1_B101;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_drawable = object_with_drawable(&owner, OBJECT_ID);
+        let foreign_drawable = object_with_drawable(&foreign, OBJECT_ID);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        assert!(with_world_services(&foreign, || {
+            port.set_object_script_sound_enabled(OBJECT_ID, false)
+        }));
+
+        assert!(
+            !owner_drawable
+                .read()
+                .unwrap()
+                .is_ambient_sound_enabled_from_script()
+        );
+        assert!(
+            foreign_drawable
+                .read()
+                .unwrap()
+                .is_ambient_sound_enabled_from_script()
+        );
+    }
+
+    #[test]
+    fn script_action_exact_world_object_sound_empty_owner_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00D1_B201;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let foreign_drawable = object_with_drawable(&foreign, OBJECT_ID);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        assert!(!with_world_services(&foreign, || {
+            port.set_object_script_sound_enabled(OBJECT_ID, false)
+        }));
+        assert!(
+            foreign_drawable
+                .read()
+                .unwrap()
+                .is_ambient_sound_enabled_from_script()
+        );
+    }
+
+    fn seed_waypoint_chain(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        start_x: f32,
+    ) {
+        let mut terrain = world.terrain().write().unwrap();
+        terrain.admit_waypoint_from_map_for_test(&crate::system::map_loader::MapWaypoint {
+            id: 1,
+            name: "ScriptActionPathStart".to_string(),
+            location: crate::system::map_loader::Coord3D::new(start_x, 5.0, 0.0),
+            path_label1: "ScriptActionPath".to_string(),
+            path_label2: String::new(),
+            path_label3: String::new(),
+            bi_directional: false,
+        });
+        terrain.admit_waypoint_from_map_for_test(&crate::system::map_loader::MapWaypoint {
+            id: 2,
+            name: "ScriptActionPathEnd".to_string(),
+            location: crate::system::map_loader::Coord3D::new(start_x + 10.0, 15.0, 0.0),
+            path_label1: "ScriptActionPath".to_string(),
+            path_label2: String::new(),
+            path_label3: String::new(),
+            bi_directional: false,
+        });
+        terrain.admit_waypoint_link_for_test(1, 2);
+    }
+
+    #[test]
+    fn script_action_exact_world_waypoint_chain_uses_owner_world_with_same_name_foreign_active() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        seed_waypoint_chain(&owner, 20.0);
+        seed_waypoint_chain(&foreign, 220.0);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let observed = with_world_services(&foreign, || {
+            port.waypoint_chain_by_name("ScriptActionPathStart", 8)
+        });
+
+        assert_eq!(observed.len(), 2);
+        assert_eq!(observed[0].x, 20.0);
+        assert_eq!(observed[1].x, 30.0);
+    }
+
+    #[test]
+    fn script_action_exact_world_waypoint_chain_empty_owner_never_uses_foreign_active_world() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        seed_waypoint_chain(&foreign, 220.0);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let observed = with_world_services(&foreign, || {
+            port.waypoint_chain_by_name("ScriptActionPathStart", 8)
+        });
+
+        assert!(observed.is_empty());
+    }
+
+    #[test]
+    fn script_action_exact_world_closest_waypoint_uses_owner_world_with_foreign_active() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        seed_waypoint_chain(&owner, 20.0);
+        seed_waypoint_chain(&foreign, 220.0);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let observed = with_world_services(&foreign, || {
+            port.closest_waypoint_on_path(&Coord3D::new(24.0, 5.0, 0.0), "ScriptActionPath")
+        })
+        .expect("owner closest waypoint");
+
+        assert_eq!(observed.x, 20.0);
+    }
+
+    #[test]
+    fn script_action_exact_world_closest_waypoint_empty_owner_never_uses_foreign_active_world() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        seed_waypoint_chain(&foreign, 220.0);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let observed = with_world_services(&foreign, || {
+            port.closest_waypoint_on_path(&Coord3D::new(224.0, 5.0, 0.0), "ScriptActionPath")
+        });
+
+        assert_eq!(observed, None);
+    }
+
+    #[derive(Debug, Default)]
+    struct RecordingFx {
+        positions: Mutex<Vec<(FXListId, Coord3D)>>,
+    }
+
+    impl FXListManagerInterface for RecordingFx {
+        fn do_fx_pos(&self, fx_list: FXListId, position: &Coord3D, _matrix: Option<&glam::Mat4>) {
+            self.positions.lock().unwrap().push((fx_list, *position));
+        }
+
+        fn do_fx_obj(&self, _fx_list: FXListId, _object_id: crate::common::ThingId) {}
+
+        fn do_fx_for_object(&self, _fx_list: FXListId, _object: &crate::object::Object) {}
+
+        fn do_fx_for_host_objects(
+            &self,
+            _fx_list: FXListId,
+            _primary: &crate::helpers::HostFxObjectPose,
+            _secondary: Option<&crate::helpers::HostFxObjectPose>,
+        ) {
+        }
+    }
+
+    #[test]
+    fn script_action_exact_world_fx_uses_owner_world_manager_with_foreign_active() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_fx = Arc::new(RecordingFx::default());
+        let foreign_fx = Arc::new(RecordingFx::default());
+        crate::helpers::register_fx_list_manager_on(&owner, owner_fx.clone());
+        crate::helpers::register_fx_list_manager_on(&foreign, foreign_fx.clone());
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let pos = Coord3D::new(7.0, 8.0, 9.0);
+        assert!(with_world_services(&foreign, || {
+            port.do_fx_at_position("ScriptActionFx", &pos)
+        }));
+
+        let owner_positions = owner_fx.positions.lock().unwrap();
+        assert_eq!(owner_positions.len(), 1);
+        assert_eq!(owner_positions[0].1, pos);
+        assert!(foreign_fx.positions.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn script_action_exact_world_fx_empty_owner_never_uses_foreign_active_manager() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let foreign_fx = Arc::new(RecordingFx::default());
+        crate::helpers::register_fx_list_manager_on(&foreign, foreign_fx.clone());
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).script_action_port();
+        let pos = Coord3D::new(7.0, 8.0, 9.0);
+        assert!(!with_world_services(&foreign, || {
+            port.do_fx_at_position("ScriptActionFx", &pos)
+        }));
+        assert!(foreign_fx.positions.lock().unwrap().is_empty());
     }
 }

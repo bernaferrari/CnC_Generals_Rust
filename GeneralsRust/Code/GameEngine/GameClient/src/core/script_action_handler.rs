@@ -11,12 +11,9 @@ use crate::terrain::TerrainVisual;
 use crate::terrain::terrain_visual::get_terrain_visual;
 use game_engine::common::system::radar::get_radar_system;
 use generals_sim::GameLogicResult;
-use gamelogic::commands::get_selection_manager;
 use gamelogic::common::audio::AudioEventRts;
 use generals_game_domain::primitives::ObjectID;
-use gamelogic::helpers::{TheAudio, TheFXList, TheGameLogic, TheScriptEngine, TheTerrainLogic};
-use gamelogic::object_manager::get_object_manager;
-use gamelogic::player::player_list;
+use gamelogic::helpers::TheAudio;
 use generals_sim::scripting::presentation::ScriptActionHandler;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
@@ -371,13 +368,25 @@ pub fn script_show_object_superweapon_display(object_id: ObjectID) {
     });
 }
 
+/// Build the exact-world script port for a receiving world. Ownerless test
+/// harnesses historically resolved these facts through whichever services were
+/// synchronously scoped; retain that documented fallback only when no world was
+/// supplied. Production script handlers and bound receiving UIs pass their world,
+/// so those production lookups never use the active slot.
+fn script_action_port_with_harness_fallback(
+    world: Option<std::sync::Arc<gamelogic::system::engine_stores::WorldServices>>,
+) -> Option<gamelogic::helpers::ClientScriptActionPort> {
+    let world = world.or_else(gamelogic::system::engine_stores::try_active_services)?;
+    Some(gamelogic::helpers::ClientVisualHandle::new(world).script_action_port())
+}
+
 pub fn reset_script_action_runtime_state() {
     with_script_runtime(|state| {
         *state = ScriptActionRuntime::default();
     });
     game_engine::common::global_data::write().writable.wireframe = false;
     with_tactical_view(|view| view.reset_3d_wireframe_mode());
-    TheGameLogic::set_intro_movie_playing(false);
+    gamelogic::helpers::TheGameLogic::set_intro_movie_playing(false);
 }
 
 pub fn apply_pending_script_display_state(
@@ -411,15 +420,10 @@ fn apply_cinematic_input_lock(
         return;
     }
     ui.deselect_all();
-    let __arc_bind = player_list();
-if let Ok(list) = __arc_bind.read() {
-        let local_index = list.get_local_player_index();
-        if local_index != generals_game_domain::primitives::PLAYER_INDEX_INVALID {
-            let selection_manager = get_selection_manager();
-            if let Ok(mut manager) = selection_manager.write() {
-                if let Some(selection) = manager.get_player_selection(local_index) {
-                    selection.clear_selection();
-                }
+    if let Some(port) = script_action_port_with_harness_fallback(ui.logic_world()) {
+        if let Some(local_index) = port.local_player_index() {
+            if local_index != generals_game_domain::primitives::PLAYER_INDEX_INVALID {
+                port.clear_player_selection(local_index);
             }
         }
     }
@@ -462,31 +466,6 @@ thread_local! {
 
 fn normalize_media_name(name: &str) -> String {
     name.trim().to_ascii_lowercase()
-}
-
-fn find_object_by_template_name(template_name: &str) -> Option<ObjectID> {
-    let template_name = template_name.trim();
-    if template_name.is_empty() {
-        return None;
-    }
-
-    let manager = get_object_manager();
-    let manager = manager.read().ok()?;
-    for object_id in manager.all_object_ids() {
-        let Some(object) = manager.get_object(object_id) else {
-            continue;
-        };
-        let Ok(instance) = object.read() else {
-            continue;
-        };
-        if instance
-            .get_template_name()
-            .eq_ignore_ascii_case(template_name)
-        {
-            return Some(object_id);
-        }
-    }
-    None
 }
 
 fn track_audio_handle(wait_map: &mut HashMap<String, Vec<u32>>, name: &str, handle: u32) {
@@ -592,6 +571,21 @@ impl GameClientScriptActionHandler {
         )
     }
 
+    /// Exact-world script facts/effects for production handlers. A handler
+    /// built without a world retains the legacy harness fallback to the
+    /// currently scoped services; production installation always uses
+    /// `for_world`, so no production lookup asks whichever world is active.
+    fn script_action_port(
+        &self,
+    ) -> Option<gamelogic::helpers::ClientScriptActionPort> {
+        match self.logic_world.as_ref() {
+            Some(world) => world
+                .upgrade()
+                .map(|world| gamelogic::helpers::ClientVisualHandle::new(world).script_action_port()),
+            None => script_action_port_with_harness_fallback(None),
+        }
+    }
+
     fn seconds_to_ms(seconds: f32) -> i32 {
         if seconds <= 0.0 {
             0
@@ -680,11 +674,8 @@ impl GameClientScriptActionHandler {
         }
     }
 
-    fn local_player_index() -> Option<u32> {
-        let __arc_bind = player_list();
-
-        let players = __arc_bind.read().ok()?;
-        let index = players.get_local_player_index();
+    fn local_player_index(&self) -> Option<u32> {
+        let index = self.script_action_port()?.local_player_index()?;
         (index >= 0).then_some(index as u32)
     }
 
@@ -717,11 +708,14 @@ impl GameClientScriptActionHandler {
         manager: &mut crate::gui::window_manager::WindowManager,
         diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
     ) -> GameLogicResult<()> {
+        let player_index = script_action_port_with_harness_fallback(ui.logic_world())
+            .and_then(|port| port.local_player_index())
+            .and_then(|index| (index >= 0).then_some(index as u32));
         if let Some(audio) = ui.the_audio() {
             let mut event = AudioEventRts::new(name);
             event.set_is_logical_audio(true);
             event.set_uninterruptable(!allow_overlap);
-            if let Some(player_index) = Self::local_player_index() {
+            if let Some(player_index) = player_index {
                 event.set_player_index(player_index);
             }
             let handle = audio.add_audio_event(&event);
@@ -772,7 +766,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
         if let Some(audio) = self.the_audio() {
             let mut event = AudioEventRts::new(name);
             event.set_is_logical_audio(true);
-            if let Some(player_index) = Self::local_player_index() {
+            if let Some(player_index) = self.local_player_index() {
                 event.set_player_index(player_index);
             }
             let handle = audio.add_audio_event(&event);
@@ -786,7 +780,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
             let mut event = AudioEventRts::new(name);
             event.set_position(&(x, y, z));
             event.set_is_logical_audio(true);
-            if let Some(player_index) = Self::local_player_index() {
+            if let Some(player_index) = self.local_player_index() {
                 event.set_player_index(player_index);
             }
             let handle = audio.add_audio_event(&event);
@@ -831,39 +825,14 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn move_camera_to_selection(&self) -> GameLogicResult<()> {
-        let local_player_id = player_list()
-            .read()
-            .ok()
-            .map(|list| list.get_local_player_index())
-            .unwrap_or(-1);
-        if local_player_id < 0 {
-            return Ok(());
-        }
-
-        let selection_manager = get_selection_manager();
-        let Ok(manager) = selection_manager.read() else {
+        let Some(port) = self.script_action_port() else {
             return Ok(());
         };
-        let Some(selection) = manager.get_player_selection_ref(local_player_id) else {
+        let Some(centroid) = port.selected_drawable_centroid() else {
             return Ok(());
         };
-        let selected = selection.get_selected_objects_info();
-        if selected.is_empty() {
-            return Ok(());
-        }
-
-        let count = selected.len() as f32;
-        let sum = selected
-            .iter()
-            .fold((0.0f32, 0.0f32, 0.0f32), |acc, entry| {
-                (
-                    acc.0 + entry.position.x,
-                    acc.1 + entry.position.y,
-                    acc.2 + entry.position.z,
-                )
-            });
         with_tactical_view(|view| {
-            view.camera_mod_final_move_to(&Point3::new(sum.0 / count, sum.1 / count, sum.2 / count))
+            view.camera_mod_final_move_to(&Point3::new(centroid.x, centroid.y, centroid.z))
         });
         Ok(())
     }
@@ -881,14 +850,15 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
         let ease_in_ms = Self::seconds_to_ms_f32(ease_in_seconds);
         let ease_out_ms = Self::seconds_to_ms_f32(ease_out_seconds);
 
-        let mut points = Vec::new();
-        if let Some(terrain) = TheTerrainLogic::get() {
-            points = terrain
-                .get_waypoint_chain_by_name(waypoint_name, 64)
-                .into_iter()
-                .map(|p| Point3::new(p.x, p.y, p.z))
-                .collect();
-        }
+        let points: Vec<Point3> = self
+            .script_action_port()
+            .map(|port| {
+                port.waypoint_chain_by_name(waypoint_name, 64)
+                    .into_iter()
+                    .map(|p| Point3::new(p.x, p.y, p.z))
+                    .collect()
+            })
+            .unwrap_or_default();
 
         if !points.is_empty() {
             with_tactical_view(|view| {
@@ -913,8 +883,8 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
             )
         });
 
-        if let Some(terrain) = TheTerrainLogic::get() {
-            if let Some(target) = terrain.get_closest_waypoint_on_path(&center, waypoint_name) {
+        if let Some(port) = self.script_action_port() {
+            if let Some(target) = port.closest_waypoint_on_path(&center, waypoint_name) {
                 return self.move_camera_to(
                     target.x,
                     target.y,
@@ -1278,14 +1248,8 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
         let Some(object_id) = object_id else {
             return Ok(());
         };
-        if let Some(obj_arc) = TheGameLogic::find_object_by_id(object_id) {
-            if let Ok(obj_guard) = obj_arc.read() {
-                if let Some(drawable) = obj_guard.get_drawable() {
-                    if let Ok(mut draw_guard) = drawable.write() {
-                        draw_guard.enable_ambient_sound_from_script(enable);
-                    }
-                }
-            }
+        if let Some(port) = self.script_action_port() {
+            port.set_object_script_sound_enabled(object_id, enable);
         }
         Ok(())
     }
@@ -1298,7 +1262,7 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
                 track,
                 fade_out,
                 fade_in,
-                Self::local_player_index(),
+                self.local_player_index(),
             );
             with_script_runtime(|state| track_audio_handle(&mut state.music_waits, track, handle));
         }
@@ -1586,8 +1550,8 @@ impl ScriptActionHandler for GameClientScriptActionHandler {
     }
 
     fn spawn_effect(&self, effect_type: &str, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
-        if let Some(fx) = TheFXList::get() {
-            fx.do_fx_at_position(
+        if let Some(port) = self.script_action_port() {
+            port.do_fx_at_position(
                 effect_type,
                 &generals_game_domain::primitives::Coord3D::new(x, y, z),
             );
