@@ -21,7 +21,7 @@ pub enum ProjectileSpeedUnit {
 }
 
 impl ProjectileSpeedUnit {
-    fn distance_per_logic_frame(self, speed: f32) -> f32 {
+    pub fn distance_per_logic_frame(self, speed: f32) -> f32 {
         match self {
             Self::DistancePerLogicFrame => speed,
             Self::DistancePerSecond => speed / LOGIC_FRAMES_PER_SECOND,

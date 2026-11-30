@@ -226,7 +226,14 @@ pub fn evaluate_weapon_delivery(facts: WeaponDeliveryFacts) -> WeaponDeliveryDec
         };
     }
 
-    let delay_in_frames = facts.source_victim_distance / facts.weapon_speed;
+    // Authored WeaponSpeed is positive (999999 is the effectively-instant
+    // default). Rust treats a non-positive value as no travel rather than
+    // dividing by zero and inventing an infinite delayed hit.
+    let delay_in_frames = if facts.weapon_speed > 0.0 {
+        facts.source_victim_distance / facts.weapon_speed
+    } else {
+        0.0
+    };
     if delay_in_frames < 1.0 {
         WeaponDeliveryDecision::ImmediateDamage {
             damage_at_source: facts.damage_dealt_at_self_position,
