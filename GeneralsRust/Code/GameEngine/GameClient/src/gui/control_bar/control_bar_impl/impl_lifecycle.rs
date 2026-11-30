@@ -477,10 +477,14 @@ impl ControlBar {
         // Dual-world registry is opt-in; do not wipe context when registry empty.
         let receiving_frame = self.presentation_selected_context.is_some();
         let registry_exists = !receiving_frame
-            && OBJECT_REGISTRY
-                .get_object(first_id)
-                .map(|arc| arc.read().is_ok())
-                .unwrap_or(false);
+            && if let Some(port) = self.control_bar_roster_port() {
+                port.control_bar_object_exists(first_id)
+            } else {
+                OBJECT_REGISTRY
+                    .get_object(first_id)
+                    .map(|arc| arc.read().is_ok())
+                    .unwrap_or(false)
+            };
         let presentation_selection_active =
             self.portrait_state.is_visible && self.portrait_state.selected_count > 0;
         if !receiving_frame && !registry_exists && !presentation_selection_active {
@@ -865,6 +869,11 @@ impl ControlBar {
         if let Some(facts) = self.presentation_selected_context {
             return facts.controllable;
         }
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_object_scan(obj_id) {
+                return scan.locally_controlled;
+            }
+        }
         if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
             if let Ok(obj) = obj_arc.read() {
                 return obj.is_locally_controlled();
@@ -877,7 +886,15 @@ impl ControlBar {
         if let Some(facts) = self.presentation_selected_context {
             return facts.beacon;
         }
-        if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_object_scan(obj_id) {
+                if Self::presentation_name_is_beacon(&scan.template_name)
+                    || Self::presentation_name_is_beacon(&scan.command_set_name)
+                {
+                    return true;
+                }
+            }
+        } else if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
             if let Ok(obj) = obj_arc.read() {
                 if Self::presentation_name_is_beacon(obj.get_template_name())
                     || Self::presentation_name_is_beacon(obj.get_command_set_string())
@@ -903,6 +920,15 @@ impl ControlBar {
     fn non_controllable_neutral_garrison_peek(&self, obj_id: u32) -> bool {
         if let Some(facts) = self.presentation_selected_context {
             return facts.neutral_garrison;
+        }
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_object_scan(obj_id) {
+                return scan.contain.as_ref().is_some_and(|contain| {
+                    contain.contain_max > 0
+                        && contain.garrisonable
+                        && scan.neutral_to_local_player
+                });
+            }
         }
         if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
             if let Ok(obj) = obj_arc.read() {
@@ -1063,6 +1089,72 @@ impl ControlBar {
             if context.current_state != ControlBarState::None {
                 self.rebuild_command_buttons(&mut context, receiving_manager)?;
             }
+            self.context = context;
+            return Ok(());
+        }
+
+        // Exact owner-world object scan. C++ evaluateContextUI reads the selected
+        // object in the game instance that owns this control bar
+        // (ControlBar.cpp:1689-1888). When this bar is bound, a missing
+        // owner-world object fails closed; it must not be satisfied by a same-ID
+        // object in a process-active foreign world. Ownerless harnesses keep the
+        // compatibility registry and presentation residuals below.
+        if let Some(port) = self.control_bar_roster_port() {
+            let Some(scan) = port.control_bar_object_scan(obj_id) else {
+                context.current_state = ControlBarState::None;
+                self.context = context;
+                return Ok(());
+            };
+
+            if scan.sold {
+                context.current_state = ControlBarState::None;
+            } else if scan.under_construction {
+                context.current_state = ControlBarState::UnderConstruction;
+            } else if self.presentation_ocl_timer_seconds > 0 {
+                context.current_state = ControlBarState::OclTimer;
+            } else {
+                let has_command_set = !scan.command_set_name.is_empty();
+                let has_garrisonable_contain = scan
+                    .contain
+                    .as_ref()
+                    .map(|contain| contain.displayed_on_control_bar)
+                    .unwrap_or(false);
+                if has_garrisonable_contain && !has_command_set {
+                    context.current_state = ControlBarState::StructureInventory;
+                } else if has_command_set {
+                    if Self::presentation_name_is_beacon(&scan.template_name)
+                        || Self::presentation_name_is_beacon(&scan.command_set_name)
+                    {
+                        context.current_state = ControlBarState::Beacon;
+                    } else {
+                        context.current_state = ControlBarState::Command;
+                    }
+                } else if Self::presentation_name_is_beacon(&scan.template_name) {
+                    context.current_state = ControlBarState::Beacon;
+                } else {
+                    context.current_state = ControlBarState::None;
+                }
+            }
+
+            self.build_queue_data.clear();
+            self.displayed_queue_count = 0;
+            self.update_portrait_for_object(obj_id);
+
+            if matches!(
+                context.current_state,
+                ControlBarState::Command
+                    | ControlBarState::MultiSelect
+                    | ControlBarState::StructureInventory
+            ) {
+                reveal_ingame_command_window(receiving_manager);
+            }
+
+            self.rebuild_command_buttons(&mut context, receiving_manager)?;
+
+            if context.current_state == ControlBarState::Command {
+                self.populate_build_queue(&mut context, obj_id, receiving_manager, effects)?;
+            }
+
             self.context = context;
             return Ok(());
         }

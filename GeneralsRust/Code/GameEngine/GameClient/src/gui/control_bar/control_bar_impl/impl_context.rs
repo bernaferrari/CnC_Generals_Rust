@@ -106,6 +106,14 @@ impl ControlBar {
         {
             return (self.displayed_queue_count.max(1), true);
         }
+        // Exact owner world first: resolve the production interface in the
+        // world bound to this control bar, never in a process-active foreign
+        // world. Ownerless harnesses retain the compatibility scans below.
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_production_scan(obj_id) {
+                return (0, scan.has_production_interface);
+            }
+        }
         // Wave 1029: dual-world peels catalog production residual when registry empty.
         if OBJECT_REGISTRY.get_object(obj_id).is_none() {
             if let Some(entry) =
@@ -162,6 +170,14 @@ impl ControlBar {
                 if first.progress > 0.0 {
                     return Some(first.progress);
                 }
+            }
+        }
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_production_scan(obj_id) {
+                if scan.has_production_interface {
+                    return scan.first_progress.filter(|progress| *progress > 0.0);
+                }
+                return None;
             }
         }
         // Wave 1029: dual-world peels catalog production_progress residual.
@@ -231,6 +247,11 @@ impl ControlBar {
             || self.displayed_queue_count > 0
         {
             return true;
+        }
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_production_scan(obj_id) {
+                return scan.has_production_interface;
+            }
         }
         // Wave 249/997/1009/1046: presentation residual above; dual-world peels selected
         // producer command-set / construction / catalog factory KindOf residual.
@@ -320,7 +341,13 @@ impl ControlBar {
         false
     }
 
-    fn set_object_production_paused(obj_id: u32, paused: bool) {
+    fn set_object_production_paused(&self, obj_id: u32, paused: bool) {
+        if let Some(port) = self.control_bar_roster_port() {
+            if port.control_bar_object_exists(obj_id) {
+                let _ = port.control_bar_set_production_paused(obj_id, paused);
+                return;
+            }
+        }
         let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
             return;
         };
@@ -344,7 +371,13 @@ impl ControlBar {
         }
     }
 
-    fn cancel_production_by_id(obj_id: u32, production_id: u32) {
+    fn cancel_production_by_id(&self, obj_id: u32, production_id: u32) {
+        if let Some(port) = self.control_bar_roster_port() {
+            if port.control_bar_object_exists(obj_id) {
+                let _ = port.control_bar_cancel_production(obj_id, production_id);
+                return;
+            }
+        }
         let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
             return;
         };
