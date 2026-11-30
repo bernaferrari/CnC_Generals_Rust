@@ -83,7 +83,7 @@ fn point_on_path_empty_and_single_node_keep_cpp_defaults() {
         0.0,
         PathfindLayerEnum::Ground,
     );
-    assert!(!empty.cpop_valid);
+    assert!(!empty.cpop_cache.valid);
     let endpoint = Coord3D::new(20.0, 3.0, 5.0);
     let mut single = path_with_segments(&[(endpoint, PathfindLayerEnum::Wall)], &[0]);
     assert_goal(
@@ -174,8 +174,8 @@ fn point_on_path_reuses_twenty_close_inputs_then_recalculates() {
             15.0,
             PathfindLayerEnum::Ground,
         );
-        assert_eq!(path.cpop_countdown, countdown);
-        assert_eq!(path.cpop_in, initial);
+        assert_eq!(path.cpop_cache.countdown, countdown);
+        assert_eq!(path.cpop_cache.input, initial);
     }
     let result = path.compute_point_on_path(&near, &mut UnobstructedGround);
     assert_goal(
@@ -184,8 +184,8 @@ fn point_on_path_reuses_twenty_close_inputs_then_recalculates() {
         (14.95_f32.powi(2) + 0.05_f32.powi(2)).sqrt(),
         PathfindLayerEnum::Ground,
     );
-    assert_eq!(path.cpop_in, near);
-    assert_eq!(path.cpop_countdown, Path::MAX_CPOP);
+    assert_eq!(path.cpop_cache.input, near);
+    assert_eq!(path.cpop_cache.countdown, Path::MAX_CPOP);
 }
 
 #[derive(Debug, PartialEq)]

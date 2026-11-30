@@ -15,6 +15,7 @@ pub mod locomotor;
 pub mod locomotor_motion;
 mod movement;
 pub mod path_progression;
+pub mod path_progression_xy;
 mod roster;
 pub use generals_game_domain::body::BodyDamageType;
 pub use generals_game_domain::object_status::ObjectShroudStatus;
