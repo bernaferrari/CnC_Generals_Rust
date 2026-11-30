@@ -8,20 +8,20 @@
 //! types the embedded AITQ record framing. Typed values keep
 //! owner capsule versions and semantic payload state, while footer tags,
 //! trailer lengths, byte positions, and positional escaping cease to be wire
-//! state. The embedded AITQ tag is redundant in typed storage too: `aitq` is
-//! the typed AITQ record (`u32 AITQ version + length-prefixed payload`).
+//! state. Since schema 114 the embedded AITQ tag, length, and bincode framing
+//! are redundant in typed storage: `aitq` is the decoded semantic v1-v9 payload.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+use super::ai_player_queue_persist::AiPlayerQueuePayloadSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
 /// AIQF footer continuation without its positional frame. `frame_version` is
-/// the AIQF trailer version (currently 1); `aitq` owns the embedded AITQ
-/// record body after its redundant four-byte tag.
+/// the AIQF trailer version (currently 1); `aitq` owns the decoded semantic
+/// AITQ payload shape after its redundant tag, length, and bincode framing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiPlayerQueueFooterSnapshot {
     pub frame_version: u32,
-    pub aitq: LifecycleRecordSnapshot,
+    pub(crate) aitq: AiPlayerQueuePayloadSnapshot,
 }
 
 /// A10F footer continuation without its positional frame. `frame_version` is
@@ -252,10 +252,10 @@ impl LifecycleFooterSnapshots {
         }
         typed.ai_player_queue = Some(AiPlayerQueueFooterSnapshot {
             frame_version: frame.version,
-            aitq: LifecycleRecordSnapshot::length_prefixed(
+            aitq: super::ai_player_queue_persist::decode_legacy_payload(
                 u32::from_le_bytes(payload[4..8].try_into().unwrap()),
-                payload[12..].to_vec(),
-            ),
+                &payload[12..],
+            )?,
         });
         validate_ai_player_queue(typed.ai_player_queue.as_ref().expect("just stored"))?;
         lifecycle_tail.drain(frame.start..frame.end);
@@ -499,22 +499,7 @@ pub(super) fn validate_ai_player_queue(
     if ai.frame_version != 1 {
         return Err(SaveLoadError::Corrupted("invalid AIQF footer".into()));
     }
-    let Some(payload) = ai.aitq.opaque_payload_bytes() else {
-        return Err(SaveLoadError::Corrupted(
-            "AITQ lifecycle footer: invalid typed payload representation".into(),
-        ));
-    };
-    if ai.aitq.is_counted_tables() {
-        return Err(SaveLoadError::Corrupted(
-            "AITQ lifecycle footer: invalid counted-table representation".into(),
-        ));
-    }
-    if u32::try_from(payload.len()).is_err() {
-        return Err(SaveLoadError::Corrupted(
-            "AITQ lifecycle footer: payload exceeds legacy u32 framing".into(),
-        ));
-    }
-    Ok(())
+    super::ai_player_queue_persist::validate_typed_payload(&ai.aitq)
 }
 
 pub(super) fn validate_a10_flight(a10: &A10FlightFooterSnapshot) -> SaveLoadResult<()> {
@@ -633,6 +618,7 @@ mod tests {
     #[test]
     fn legacy_aiqf_migrates_to_typed_body_and_drains_exact_frame() {
         let mut bytes = legacy_aiqf_bytes();
+        let original = bytes.clone();
         let original_len = bytes.len();
         let mut typed = LifecycleFooterSnapshots::default();
         LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(&mut bytes, &mut typed)
@@ -640,8 +626,10 @@ mod tests {
         assert!(bytes.is_empty());
         let ai = typed.ai_player_queue.expect("typed AI queue footer");
         assert_eq!(ai.frame_version, 1);
-        assert_eq!(ai.aitq.opaque_payload_bytes().unwrap().len() + 24, original_len);
-        assert!(!ai.aitq.opaque_payload_bytes().unwrap().is_empty());
+        let encoded = super::super::ai_player_queue_persist::encode_legacy_payload(&ai.aitq).unwrap();
+        assert_eq!(encoded.len() + 24, original_len);
+        assert_eq!(encoded.as_slice(), &original[12..12 + encoded.len()]);
+        assert!(!encoded.is_empty());
     }
 
     #[test]
@@ -665,12 +653,8 @@ mod tests {
         let mut typed = LifecycleFooterSnapshots::default();
         LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(&mut bytes, &mut typed)
             .unwrap();
-        typed
-            .ai_player_queue
-            .as_mut()
-            .unwrap()
-            .aitq
-            .payload = LifecycleRecordPayload::CountedTables(Vec::new());
+        typed.ai_player_queue.as_mut().unwrap().aitq =
+            super::super::ai_player_queue_persist::invalid_initialized_owner_payload_for_tests();
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
 

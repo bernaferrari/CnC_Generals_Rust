@@ -38,19 +38,19 @@ const AITQ_VERSION_V2: u32 = 2;
 const AITQ_VERSION_V1: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct AIPlayerQueuePersistPayload {
+pub(crate) struct AIPlayerQueuePersistPayload {
     players: Vec<AIPlayerQueuePersist>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistPayloadV6 {
+pub(crate) struct AIPlayerQueuePersistPayloadV6 {
     queues: AIPlayerQueuePersistPayload,
     // Complete owned pads, including authored callback and supply continuation.
     buildings: Vec<(u32, Vec<crate::ai::AIBuildingInfo>)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistPayloadV7 {
+pub(crate) struct AIPlayerQueuePersistPayloadV7 {
     queues: AIPlayerQueuePersistPayload,
     buildings: Vec<(u32, Vec<crate::ai::AIBuildingInfo>)>,
     production_conditions: Vec<(
@@ -60,13 +60,13 @@ struct AIPlayerQueuePersistPayloadV7 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistPayloadV8 {
+pub(crate) struct AIPlayerQueuePersistPayloadV8 {
     shared: AIPlayerQueuePersistPayloadV7,
     ordinary: Vec<(u32, OrdinaryAiContinuation)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistPayloadV9 {
+pub(crate) struct AIPlayerQueuePersistPayloadV9 {
     queues: AIPlayerQueuePersistPayloadV8,
     // Saved-map foundation skips Player::newMap. A live AI must keep its
     // completed initialization so the next tick cannot recreate its base.
@@ -74,30 +74,374 @@ struct AIPlayerQueuePersistPayloadV9 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct OrdinaryAiContinuation {
+pub(crate) struct OrdinaryAiContinuation {
     timing: OrdinaryAiTiming,
     // Indexed by the complete saved owner list above, including IDs
     // that the ordinary base-building pass has not observed missing yet.
     rows: Vec<Option<Box<OrdinaryBuildListFields>>>,
 }
 
+/// Schema-114 semantic AITQ payload. Variants preserve the exact v1-v9 legacy
+/// body shapes so detached legacy migration can re-encode byte-for-byte; the
+/// AITQ tag, payload length, and bincode framing are compatibility details,
+/// not typed wire state. Floating-point values remain exact IEEE binary32
+/// values in serde and are rejected when non-finite before restore.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) enum AiPlayerQueuePayloadSnapshot {
+    V1(AIPlayerQueuePersistPayloadV1),
+    V2(AIPlayerQueuePersistPayloadV2),
+    V3(AIPlayerQueuePersistPayloadV3),
+    V4(AIPlayerQueuePersistPayloadV4),
+    V5(AIPlayerQueuePersistPayload),
+    V6(AIPlayerQueuePersistPayloadV6),
+    V7(AIPlayerQueuePersistPayloadV7),
+    V8(AIPlayerQueuePersistPayloadV8),
+    V9(AIPlayerQueuePersistPayloadV9),
+}
+
+// Lifecycle equality is bit equality, not partial floating-point equality.
+// Compare exact serde encodings so -0.0 and subnormals remain distinct.
+impl PartialEq for AiPlayerQueuePayloadSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        bincode_legacy::serialize(self).ok() == bincode_legacy::serialize(other).ok()
+    }
+}
+impl Eq for AiPlayerQueuePayloadSnapshot {}
+
+impl AiPlayerQueuePayloadSnapshot {
+    fn version(&self) -> u32 {
+        match self {
+            Self::V1(_) => AITQ_VERSION_V1,
+            Self::V2(_) => AITQ_VERSION_V2,
+            Self::V3(_) => AITQ_VERSION_V3,
+            Self::V4(_) => AITQ_VERSION_V4,
+            Self::V5(_) => 5,
+            Self::V6(_) => AITQ_VERSION_V6,
+            Self::V7(_) => AITQ_VERSION_V7,
+            Self::V8(_) => AITQ_VERSION_V8,
+            Self::V9(_) => AITQ_VERSION,
+        }
+    }
+}
+
+fn decode_exact<T: serde::de::DeserializeOwned + Serialize>(
+    bytes: &[u8],
+    context: &str,
+) -> SaveLoadResult<T> {
+    use bincode_legacy::Options;
+    let value: T = bincode_legacy::DefaultOptions::new()
+        .allow_trailing_bytes()
+        .deserialize(bytes)
+        .map_err(|error| SaveLoadError::Corrupted(format!("{context}: {error}")))?;
+    let encoded = bincode_legacy::serialize(&value)
+        .map_err(|error| SaveLoadError::Corrupted(format!("{context} re-encode: {error}")))?;
+    if encoded != bytes {
+        return Err(SaveLoadError::Corrupted(format!(
+            "{context}: trailing payload bytes"
+        )));
+    }
+    Ok(value)
+}
+
+/// Decode one exact legacy AITQ payload body into its semantic shape. The
+/// outer record version selects the shape; trailing bytes are corruption.
+pub(crate) fn decode_legacy_payload(
+    version: u32,
+    bytes: &[u8],
+) -> SaveLoadResult<AiPlayerQueuePayloadSnapshot> {
+    let payload = match version {
+        AITQ_VERSION_V1 => {
+            AiPlayerQueuePayloadSnapshot::V1(decode_exact(bytes, "AITQ v1 payload decode")?)
+        }
+        AITQ_VERSION_V2 => {
+            AiPlayerQueuePayloadSnapshot::V2(decode_exact(bytes, "AITQ v2 payload decode")?)
+        }
+        AITQ_VERSION_V3 => {
+            AiPlayerQueuePayloadSnapshot::V3(decode_exact(bytes, "AITQ v3 payload decode")?)
+        }
+        AITQ_VERSION_V4 => {
+            AiPlayerQueuePayloadSnapshot::V4(decode_exact(bytes, "AITQ v4 payload decode")?)
+        }
+        5 => AiPlayerQueuePayloadSnapshot::V5(decode_exact(bytes, "AITQ v5 payload decode")?),
+        AITQ_VERSION_V6 => {
+            AiPlayerQueuePayloadSnapshot::V6(decode_exact(bytes, "AITQ v6 payload decode")?)
+        }
+        AITQ_VERSION_V7 => {
+            AiPlayerQueuePayloadSnapshot::V7(decode_exact(bytes, "AITQ v7 payload decode")?)
+        }
+        AITQ_VERSION_V8 => {
+            AiPlayerQueuePayloadSnapshot::V8(decode_exact(bytes, "AITQ v8 payload decode")?)
+        }
+        AITQ_VERSION => {
+            AiPlayerQueuePayloadSnapshot::V9(decode_exact(bytes, "AITQ v9 payload decode")?)
+        }
+        _ => {
+            return Err(SaveLoadError::Corrupted(format!(
+                "unknown AITQ suffix version {version}"
+            )));
+        }
+    };
+    validate_typed_payload(&payload)?;
+    Ok(payload)
+}
+
+/// Re-encode the exact legacy module payload for migration compatibility.
+pub(crate) fn encode_legacy_payload(
+    payload: &AiPlayerQueuePayloadSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(payload)?;
+    let result = match payload {
+        AiPlayerQueuePayloadSnapshot::V1(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V2(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V3(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V4(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V5(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V6(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V7(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V8(row) => bincode_legacy::serialize(row),
+        AiPlayerQueuePayloadSnapshot::V9(row) => bincode_legacy::serialize(row),
+    };
+    result.map_err(|error| SaveLoadError::Corrupted(format!("encoding AITQ payload: {error}")))
+}
+
+fn finite_player_row(row: &AIPlayerQueuePersist) -> bool {
+    [
+        row.next_building_time,
+        row.next_team_queue_time,
+        row.next_team_time,
+        row.team_seconds,
+        row.last_update_time,
+        row.last_bridge_repair_time,
+        row.cur_front_left_defense_angle,
+        row.cur_front_right_defense_angle,
+        row.cur_left_flank_left_defense_angle,
+        row.cur_left_flank_right_defense_angle,
+        row.cur_right_flank_left_defense_angle,
+        row.cur_right_flank_right_defense_angle,
+    ]
+    .into_iter()
+    .all(f32::is_finite)
+        && row
+            .repair_dozer_origin
+            .iter()
+            .all(|value| value.is_finite())
+        && row
+            .building_destroyed_at_times
+            .iter()
+            .all(|time| time.is_none_or(|time| time.is_finite()))
+}
+
+fn validate_players(rows: &[AIPlayerQueuePersist]) -> SaveLoadResult<()> {
+    if !rows.iter().all(finite_player_row) {
+        return Err(SaveLoadError::Corrupted(
+            "non-finite AI queue scalar".into(),
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    if !rows.iter().all(|row| seen.insert(row.player_id)) {
+        return Err(SaveLoadError::Corrupted(
+            "duplicate AI queue player row".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_owned_pads(
+    players: &[AIPlayerQueuePersist],
+    buildings: &[(u32, Vec<crate::ai::AIBuildingInfo>)],
+) -> SaveLoadResult<()> {
+    let queue_ids: std::collections::HashSet<_> =
+        players.iter().map(|player| player.player_id).collect();
+    if buildings.len() != queue_ids.len() {
+        return Err(SaveLoadError::Corrupted(
+            "incomplete AITQ v6 owned pads".into(),
+        ));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for (id, pads) in buildings {
+        if !ids.insert(*id)
+            || !queue_ids.contains(id)
+            || pads.iter().any(|pad| {
+                !pad.position.is_finite()
+                    || pad.destroyed_at_time.is_some_and(|time| !time.is_finite())
+            })
+        {
+            return Err(SaveLoadError::Corrupted(
+                "invalid AITQ v6 owned pads".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_v7_conditions(
+    players: &[AIPlayerQueuePersist],
+    conditions: &[(
+        u32,
+        std::collections::BTreeMap<String, crate::ai::OwnedProductionConditionState>,
+    )],
+) -> SaveLoadResult<()> {
+    let ids: std::collections::HashSet<_> = players.iter().map(|player| player.player_id).collect();
+    let mut seen = std::collections::HashSet::new();
+    if conditions.len() != ids.len()
+        || conditions
+            .iter()
+            .any(|(id, _)| !ids.contains(id) || !seen.insert(*id))
+    {
+        return Err(SaveLoadError::Corrupted(
+            "invalid AITQ v7 condition owners".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_ordinary_rows(
+    buildings: &[(u32, Vec<crate::ai::AIBuildingInfo>)],
+    ordinary: &[(u32, OrdinaryAiContinuation)],
+) -> SaveLoadResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    for (id, continuation) in ordinary {
+        let Some((_, pads)) = buildings.iter().find(|(owner, _)| owner == id) else {
+            return Err(SaveLoadError::Corrupted(format!(
+                "missing AITQ ordinary BuildList owner {id}"
+            )));
+        };
+        if !seen.insert(*id)
+            || continuation.rows.len() != pads.len()
+            || continuation.rows.iter().flatten().any(|row| {
+                !row.angle.is_finite() || row.rally_point_offset.iter().any(|v| !v.is_finite())
+            })
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "invalid AITQ ordinary BuildList continuation for {id}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn invalid_initialized_owner_payload_for_tests() -> AiPlayerQueuePayloadSnapshot {
+    AiPlayerQueuePayloadSnapshot::V9(AIPlayerQueuePersistPayloadV9 {
+        queues: AIPlayerQueuePersistPayloadV8 {
+            shared: AIPlayerQueuePersistPayloadV7 {
+                queues: AIPlayerQueuePersistPayload::default(),
+                buildings: Vec::new(),
+                production_conditions: Vec::new(),
+            },
+            ordinary: Vec::new(),
+        },
+        initialized_on_map: vec![1],
+    })
+}
+
+/// Validate receiver-independent typed semantics before a restore can mutate
+/// the receiving world. Ownership against the receiving world remains checked
+/// at the existing no-mutation boundary in the apply path.
+pub(crate) fn validate_typed_payload(payload: &AiPlayerQueuePayloadSnapshot) -> SaveLoadResult<()> {
+    match payload {
+        AiPlayerQueuePayloadSnapshot::V1(rows) => validate_players(
+            &rows
+                .players
+                .iter()
+                .cloned()
+                .map(AIPlayerQueuePersist::from)
+                .collect::<Vec<_>>(),
+        ),
+        AiPlayerQueuePayloadSnapshot::V2(rows) => validate_players(
+            &rows
+                .players
+                .iter()
+                .cloned()
+                .map(AIPlayerQueuePersist::from)
+                .collect::<Vec<_>>(),
+        ),
+        AiPlayerQueuePayloadSnapshot::V3(rows) => validate_players(
+            &rows
+                .players
+                .iter()
+                .cloned()
+                .map(AIPlayerQueuePersist::from)
+                .collect::<Vec<_>>(),
+        ),
+        AiPlayerQueuePayloadSnapshot::V4(rows) => validate_players(
+            &rows
+                .players
+                .iter()
+                .cloned()
+                .map(AIPlayerQueuePersist::from)
+                .collect::<Vec<_>>(),
+        ),
+        AiPlayerQueuePayloadSnapshot::V5(rows) => validate_players(&rows.players),
+        AiPlayerQueuePayloadSnapshot::V6(rows) => {
+            validate_players(&rows.queues.players)?;
+            validate_owned_pads(&rows.queues.players, &rows.buildings)
+        }
+        AiPlayerQueuePayloadSnapshot::V7(rows) => {
+            validate_players(&rows.queues.players)?;
+            validate_owned_pads(&rows.queues.players, &rows.buildings)?;
+            validate_v7_conditions(&rows.queues.players, &rows.production_conditions)
+        }
+        AiPlayerQueuePayloadSnapshot::V8(rows) => {
+            validate_players(&rows.shared.queues.players)?;
+            validate_owned_pads(&rows.shared.queues.players, &rows.shared.buildings)?;
+            validate_v7_conditions(
+                &rows.shared.queues.players,
+                &rows.shared.production_conditions,
+            )?;
+            validate_ordinary_rows(&rows.shared.buildings, &rows.ordinary)
+        }
+        AiPlayerQueuePayloadSnapshot::V9(rows) => {
+            validate_players(&rows.queues.shared.queues.players)?;
+            validate_owned_pads(
+                &rows.queues.shared.queues.players,
+                &rows.queues.shared.buildings,
+            )?;
+            validate_v7_conditions(
+                &rows.queues.shared.queues.players,
+                &rows.queues.shared.production_conditions,
+            )?;
+            validate_ordinary_rows(&rows.queues.shared.buildings, &rows.queues.ordinary)?;
+            let player_ids: std::collections::HashSet<_> = rows
+                .queues
+                .shared
+                .queues
+                .players
+                .iter()
+                .map(|player| player.player_id)
+                .collect();
+            let mut initialized = std::collections::HashSet::new();
+            if rows
+                .initialized_on_map
+                .iter()
+                .any(|id| !player_ids.contains(id) || !initialized.insert(*id))
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "invalid AITQ map initialization owners".into(),
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct AIPlayerQueuePersistPayloadV1 {
+pub(crate) struct AIPlayerQueuePersistPayloadV1 {
     players: Vec<AIPlayerQueuePersistV1>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct AIPlayerQueuePersistPayloadV2 {
+pub(crate) struct AIPlayerQueuePersistPayloadV2 {
     players: Vec<AIPlayerQueuePersistV2>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct AIPlayerQueuePersistPayloadV3 {
+pub(crate) struct AIPlayerQueuePersistPayloadV3 {
     players: Vec<AIPlayerQueuePersistV3>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct AIPlayerQueuePersistPayloadV4 {
+pub(crate) struct AIPlayerQueuePersistPayloadV4 {
     players: Vec<AIPlayerQueuePersistV4>,
 }
 
@@ -140,7 +484,7 @@ pub struct AIPlayerQueuePersist {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistV1 {
+pub(crate) struct AIPlayerQueuePersistV1 {
     player_id: u32,
     team_queue: Vec<AITeamQueuePersist>,
     team_ready_queue: Vec<AITeamQueuePersist>,
@@ -160,7 +504,7 @@ struct AIPlayerQueuePersistV1 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistV2 {
+pub(crate) struct AIPlayerQueuePersistV2 {
     player_id: u32,
     team_queue: Vec<AITeamQueuePersist>,
     team_ready_queue: Vec<AITeamQueuePersist>,
@@ -188,7 +532,7 @@ struct AIPlayerQueuePersistV2 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistV3 {
+pub(crate) struct AIPlayerQueuePersistV3 {
     player_id: u32,
     team_queue: Vec<AITeamQueuePersist>,
     team_ready_queue: Vec<AITeamQueuePersist>,
@@ -217,7 +561,7 @@ struct AIPlayerQueuePersistV3 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AIPlayerQueuePersistV4 {
+pub(crate) struct AIPlayerQueuePersistV4 {
     player_id: u32,
     team_queue: Vec<AITeamQueuePersist>,
     team_ready_queue: Vec<AITeamQueuePersist>,
@@ -579,7 +923,10 @@ pub fn apply_from_snapshot(
             ));
         }
         super::lifecycle_footers::validate_ai_player_queue(typed)?;
-        let body = typed.aitq.legacy_body()?;
+        let encoded = encode_legacy_payload(&typed.aitq)?;
+        let mut body = typed.aitq.version().to_le_bytes().to_vec();
+        body.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
+        body.extend_from_slice(&encoded);
         return apply_aitq_body(&body, game_logic);
     }
     let Some(suffix) = legacy else {
@@ -859,6 +1206,84 @@ fn take_u32(rest: &mut &[u8]) -> SaveLoadResult<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_legacy_version_reencodes_exactly_and_rejects_trailing_bytes() {
+        let payloads = [
+            (
+                AITQ_VERSION_V1,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV1::default()).unwrap(),
+            ),
+            (
+                AITQ_VERSION_V2,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV2::default()).unwrap(),
+            ),
+            (
+                AITQ_VERSION_V3,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV3::default()).unwrap(),
+            ),
+            (
+                AITQ_VERSION_V4,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV4::default()).unwrap(),
+            ),
+            (
+                AITQ_VERSION_V5,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayload::default()).unwrap(),
+            ),
+            (
+                AITQ_VERSION_V6,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV6 {
+                    queues: AIPlayerQueuePersistPayload::default(),
+                    buildings: Vec::new(),
+                })
+                .unwrap(),
+            ),
+            (
+                AITQ_VERSION_V7,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV7 {
+                    queues: AIPlayerQueuePersistPayload::default(),
+                    buildings: Vec::new(),
+                    production_conditions: Vec::new(),
+                })
+                .unwrap(),
+            ),
+            (
+                AITQ_VERSION_V8,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV8 {
+                    shared: AIPlayerQueuePersistPayloadV7 {
+                        queues: AIPlayerQueuePersistPayload::default(),
+                        buildings: Vec::new(),
+                        production_conditions: Vec::new(),
+                    },
+                    ordinary: Vec::new(),
+                })
+                .unwrap(),
+            ),
+            (
+                AITQ_VERSION,
+                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV9 {
+                    queues: AIPlayerQueuePersistPayloadV8 {
+                        shared: AIPlayerQueuePersistPayloadV7 {
+                            queues: AIPlayerQueuePersistPayload::default(),
+                            buildings: Vec::new(),
+                            production_conditions: Vec::new(),
+                        },
+                        ordinary: Vec::new(),
+                    },
+                    initialized_on_map: Vec::new(),
+                })
+                .unwrap(),
+            ),
+        ];
+        for (version, encoded) in payloads {
+            let typed = decode_legacy_payload(version, &encoded).expect("decode exact");
+            assert_eq!(encode_legacy_payload(&typed).unwrap(), encoded);
+            let mut trailing = encode_legacy_payload(&typed).unwrap();
+            trailing.push(0);
+            let error = decode_legacy_payload(version, &trailing).unwrap_err();
+            assert!(error.to_string().contains("trailing payload bytes"));
+        }
+    }
     use crate::ai::AIDifficulty;
     use crate::game_logic::{Player, Team, ThingTemplate};
     use crate::save_load::snapshot::SnapshotBuilder;
@@ -1352,7 +1777,8 @@ mod tests {
                 .lifecycle_footers
                 .ai_player_queue
                 .as_ref()
-                .is_some_and(|footer| footer.aitq.opaque_payload_bytes().is_some_and(|payload| !payload.is_empty())),
+                .is_some_and(|footer| encode_legacy_payload(&footer.aitq)
+                    .is_ok_and(|payload| !payload.is_empty())),
             "typed AITQ continuation must be captured when AI queues are live"
         );
         assert!(
