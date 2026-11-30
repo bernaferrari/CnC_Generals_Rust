@@ -22,6 +22,8 @@
 //! projectile-stream rows; schema 93 adds ADPS AutoDeposit registry state; schema 94
 //! adds ODIS original-disabled rows; schema 95 adds JTAI JetAI rows;
 //! schema 96 adds CHNK ChinookAI rows; schema 97 adds HKIN hacker-income state.
+//! Schema 98 adds CPRJ combat projectiles, schema 99 adds PCOI partition
+//! continuation, and schema 100 adds NLFC native lifecycle state.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
@@ -33,6 +35,7 @@ use super::battle_plan_persist::BattlePlanRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::chinook_ai_persist::ChinookAiRecordSnapshot;
+use super::combat_projectile_persist::CombatProjectileRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::dock_queue_persist::DockQueueRecordSnapshot;
 use super::dynamic_shroud_persist::DynamicShroudRegistrySnapshot;
@@ -45,9 +48,11 @@ use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
 use super::money_crate_persist::MoneyCrateRegistrySnapshot;
+use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::original_disabled_persist::OriginalDisabledSnapshot;
+use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
 use super::point_defense_persist::PointDefenseRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
@@ -189,6 +194,12 @@ pub enum LifecycleRecordPayload {
     ChinookAis(ChinookAiRecordSnapshot),
     /// Schema-97 typed hacker-income registry state; exact IEEE bits.
     HackerIncome(HackerIncomeRecordSnapshot),
+    /// Schema-98 typed combat projectile arena, geometry, and missile motion; exact IEEE bits.
+    CombatProjectiles(CombatProjectileRecordSnapshot),
+    /// Schema-99 typed native partition continuation; scalar stamps retain exact IEEE bits.
+    PartitionContinuation(PartitionContinuationRecordSnapshot),
+    /// Schema-100 typed native lifecycle continuation; exact IEEE bits.
+    NativeLifecycle(NativeLifecycleRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -200,6 +211,33 @@ pub struct LifecycleRecordSnapshot {
 }
 
 impl LifecycleRecordSnapshot {
+    pub fn combat_projectiles(
+        version: u32,
+        payload: CombatProjectileRecordSnapshot,
+    ) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::CombatProjectiles(payload),
+        }
+    }
+
+    pub fn partition_continuation(
+        version: u32,
+        payload: PartitionContinuationRecordSnapshot,
+    ) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::PartitionContinuation(payload),
+        }
+    }
+
+    pub fn native_lifecycle(version: u32, payload: NativeLifecycleRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::NativeLifecycle(payload),
+        }
+    }
+
     pub fn length_prefixed(version: u32, payload: Vec<u8>) -> Self {
         Self {
             version,
@@ -521,7 +559,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::OriginalDisabled(_)
             | LifecycleRecordPayload::JetAis(_)
             | LifecycleRecordPayload::ChinookAis(_)
-            | LifecycleRecordPayload::HackerIncome(_) => None,
+            | LifecycleRecordPayload::HackerIncome(_)
+            | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::PartitionContinuation(_)
+            | LifecycleRecordPayload::NativeLifecycle(_) => None,
         }
     }
 
@@ -565,7 +606,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::OriginalDisabled(_)
             | LifecycleRecordPayload::JetAis(_)
             | LifecycleRecordPayload::ChinookAis(_)
-            | LifecycleRecordPayload::HackerIncome(_) => None,
+            | LifecycleRecordPayload::HackerIncome(_)
+            | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::PartitionContinuation(_)
+            | LifecycleRecordPayload::NativeLifecycle(_) => None,
         }
     }
 
@@ -956,6 +1000,42 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::HackerIncome(record) => {
                 let payload = super::hacker_income_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::CombatProjectiles(record) => {
+                let payload = super::combat_projectile_persist::encode_typed_payload(
+                    self.version, record,
+                )?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::PartitionContinuation(record) => {
+                let payload = super::partition_continuation_persist::encode_typed_payload(
+                    self.version, record,
+                )?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::NativeLifecycle(record) => {
+                let payload = super::native_lifecycle_persist::encode_typed_payload(
+                    self.version, record,
+                )?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1533,6 +1613,30 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::hacker_income_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"CPRJ" {
+                    LifecycleRecordSnapshot::combat_projectiles(
+                        record.version(),
+                        super::combat_projectile_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
+                } else if **tag == *b"PCOI" {
+                    LifecycleRecordSnapshot::partition_continuation(
+                        record.version(),
+                        super::partition_continuation_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
+                } else if **tag == *b"NLFC" {
+                    LifecycleRecordSnapshot::native_lifecycle(
+                        record.version(),
+                        super::native_lifecycle_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1822,6 +1926,9 @@ fn validate_promoted<T: ?Sized>(
     validate: impl FnOnce(&T) -> SaveLoadResult<()>,
 ) -> SaveLoadResult<()> {
     let Some(payload) = select(&record.payload) else {
+        if is_semantic_payload(&record.payload) {
+            return Err(corrupted(tag, "semantic payload on the wrong record"));
+        }
         return Err(corrupted(
             tag,
             format!("invalid payload representation on the promoted {family} record"),
@@ -1870,10 +1977,49 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::JetAis(_)
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
+            | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::PartitionContinuation(_)
+            | LifecycleRecordPayload::NativeLifecycle(_)
     )
 }
 
 fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> SaveLoadResult<()> {
+    if &tag == b"CPRJ" {
+        return validate_promoted(
+            tag,
+            record,
+            "combat-projectile",
+            |payload| match payload {
+                LifecycleRecordPayload::CombatProjectiles(record) => Some(record),
+                _ => None,
+            },
+            |row| super::combat_projectile_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"PCOI" {
+        return validate_promoted(
+            tag,
+            record,
+            "partition-continuation",
+            |payload| match payload {
+                LifecycleRecordPayload::PartitionContinuation(record) => Some(record),
+                _ => None,
+            },
+            |row| super::partition_continuation_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"NLFC" {
+        return validate_promoted(
+            tag,
+            record,
+            "native-lifecycle",
+            |payload| match payload {
+                LifecycleRecordPayload::NativeLifecycle(record) => Some(record),
+                _ => None,
+            },
+            |row| super::native_lifecycle_persist::validate_typed_payload(record.version, row),
+        );
+    }
     if &tag == b"BDKD" {
         return validate_promoted(
             tag,
@@ -2384,7 +2530,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::OriginalDisabled(_)
             | LifecycleRecordPayload::JetAis(_)
             | LifecycleRecordPayload::ChinookAis(_)
-            | LifecycleRecordPayload::HackerIncome(_),
+            | LifecycleRecordPayload::HackerIncome(_)
+            | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::PartitionContinuation(_)
+            | LifecycleRecordPayload::NativeLifecycle(_),
             _,
         ) => {
             unreachable!("handled above")
@@ -2882,18 +3031,17 @@ mod tests {
 
     #[test]
     fn schema68_legacy_lift_removes_redundant_lengths_and_reconstructs_exactly() {
-        let mut bytes = Vec::new();
-        append(&mut bytes, b"CPRJ", 7, b"payload");
+        let mut bytes = super::super::combat_projectile_persist::empty_lifecycle_tail();
         append(&mut bytes, b"BDKD", 1, &0u64.to_le_bytes());
         let (typed, drained) = LifecycleRecordSnapshots::from_legacy_bytes(&bytes).unwrap();
         assert_eq!(drained, bytes.len());
         let cprj = typed.combat_projectile.as_ref().unwrap();
-        assert_eq!(cprj.version, 7);
+        assert_eq!(cprj.version, 10);
         assert!(matches!(
             cprj.payload,
-            LifecycleRecordPayload::LengthPrefixed(_)
+            LifecycleRecordPayload::CombatProjectiles(_)
         ));
-        assert_eq!(cprj.opaque_payload_bytes().unwrap(), b"payload");
+        assert!(cprj.opaque_payload_bytes().is_none());
         assert!(matches!(
             typed.body_kinds.as_ref().unwrap().payload,
             LifecycleRecordPayload::BodyKinds(ref rows) if rows.is_empty()

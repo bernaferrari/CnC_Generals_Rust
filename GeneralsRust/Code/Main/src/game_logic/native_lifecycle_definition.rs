@@ -86,19 +86,19 @@ pub(crate) struct FireOclAfterCooldownDefinition {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct EmpUpdateDefinition {
-    pub(super) lifetime_frames: u32,
-    pub(super) start_fade_frames: u32,
-    pub(super) disabled_duration_frames: u32,
-    pub(super) start_scale: f32,
-    pub(super) target_scale_min: f32,
-    pub(super) target_scale_max: f32,
-    pub(super) radius: f32,
-    pub(super) start_color: [f32; 3],
-    pub(super) end_color: [f32; 3],
-    pub(super) sparks: Option<Arc<str>>,
-    pub(super) sparks_per_cubic_foot: f32,
-    pub(super) exempts_own_buildings: bool,
-    pub(super) exempts_non_structure_allies: bool,
+    pub(crate) lifetime_frames: u32,
+    pub(crate) start_fade_frames: u32,
+    pub(crate) disabled_duration_frames: u32,
+    pub(crate) start_scale: f32,
+    pub(crate) target_scale_min: f32,
+    pub(crate) target_scale_max: f32,
+    pub(crate) radius: f32,
+    pub(crate) start_color: [f32; 3],
+    pub(crate) end_color: [f32; 3],
+    pub(crate) sparks: Option<Arc<str>>,
+    pub(crate) sparks_per_cubic_foot: f32,
+    pub(crate) exempts_own_buildings: bool,
+    pub(crate) exempts_non_structure_allies: bool,
 }
 
 impl EmpUpdateDefinition {

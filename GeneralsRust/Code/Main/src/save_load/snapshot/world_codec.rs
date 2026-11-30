@@ -2088,4 +2088,164 @@ mod tests {
             );
         });
     }
+
+    fn schema98_cprj_sample()
+    -> crate::save_load::snapshot::combat_projectile_persist::CombatProjectileRecordSnapshot {
+        crate::save_load::snapshot::combat_projectile_persist::CombatProjectileRecordSnapshot {
+            arena: crate::save_load::snapshot::combat_projectile_persist::LiveProjectileArenaRecordSnapshot {
+                next_projectile_id: crate::game_logic::ObjectId(100123),
+                projectiles: Vec::new(),
+            },
+            bindings: Vec::new(),
+            projectile_team_ids: Vec::new(),
+            geometries: Some(Vec::new()),
+            motions: Some(Vec::new()),
+            actor_templates: Some(Vec::new()),
+        }
+    }
+
+    #[test]
+    fn schema98_detached_cprj_lifts_and_drains_exactly() {
+        let sample = schema98_cprj_sample();
+        let records = detached_records_after_migration(|records| {
+            records.combat_projectile = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::combat_projectiles(
+                    10,
+                    sample.clone(),
+                ),
+            );
+        });
+        let typed = records.combat_projectile.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::CombatProjectiles(payload) =
+            &typed.payload
+        else {
+            panic!("CPRJ must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 10);
+    }
+
+    #[test]
+    fn schema98_duplicate_typed_and_legacy_cprj_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.combat_projectile = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::combat_projectiles(
+                    10,
+                    schema98_cprj_sample(),
+                ),
+            );
+        });
+    }
+
+    fn schema99_pcoi_sample()
+    -> crate::save_load::snapshot::partition_continuation_persist::PartitionContinuationRecordSnapshot {
+        crate::save_load::snapshot::partition_continuation_persist::PartitionContinuationRecordSnapshot {
+            modules: Vec::new(),
+            cells: Vec::new(),
+            dirty: Vec::new(),
+            observations: Some(Vec::new()),
+            scalar_stamps: Some(Vec::new()),
+            scalar_cells: Some(None),
+        }
+    }
+
+    #[test]
+    fn schema99_detached_pcoi_lifts_and_drains_exactly() {
+        let sample = schema99_pcoi_sample();
+        let records = detached_records_after_migration(|records| {
+            records.partition_continuation = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::partition_continuation(
+                    3,
+                    sample.clone(),
+                ),
+            );
+        });
+        let typed = records.partition_continuation.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::PartitionContinuation(payload) =
+            &typed.payload
+        else {
+            panic!("PCOI must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 3);
+    }
+
+    #[test]
+    fn schema99_duplicate_typed_and_legacy_pcoi_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.partition_continuation = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::partition_continuation(
+                    3,
+                    schema99_pcoi_sample(),
+                ),
+            );
+        });
+    }
+
+    fn schema100_nlfc_sample()
+    -> crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRecordSnapshot {
+        crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRecordSnapshot {
+            hulk_max_lifetime_override: -1,
+            records: vec![
+                crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleObjectSnapshot {
+                    object_id: 7,
+                    runtime: Some(
+                        crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRuntimeSnapshot {
+                            definitions: vec![
+                                crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleDefinitionSnapshot {
+                                    module_tag: Some("Lifetime".into()),
+                                    kind: crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleKindSnapshot::Lifetime(
+                                        generals_sim::object::lifetime::LifetimeFrameRange {
+                                            minimum: 10,
+                                            maximum: 20,
+                                        },
+                                    ),
+                                },
+                            ],
+                            states: vec![
+                                crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleStateSnapshot::Lifetime {
+                                    die_frame: 90,
+                                    active: true,
+                                },
+                            ],
+                        },
+                    ),
+                    initial_transport_payload_created: Some(false),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn schema100_detached_nlfc_lifts_and_drains_exactly() {
+        let sample = schema100_nlfc_sample();
+        let records = detached_records_after_migration(|records| {
+            records.native_lifecycle = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::native_lifecycle(
+                    3,
+                    sample.clone(),
+                ),
+            );
+        });
+        let typed = records.native_lifecycle.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::NativeLifecycle(payload) =
+            &typed.payload
+        else {
+            panic!("NLFC must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 3);
+    }
+
+    #[test]
+    fn schema100_duplicate_typed_and_legacy_nlfc_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.native_lifecycle = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::native_lifecycle(
+                    3,
+                    schema100_nlfc_sample(),
+                ),
+            );
+        });
+    }
 }

@@ -106,9 +106,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version92 decodes PJST projectile-stream rows; version93 decodes ADPS
 /// AutoDeposit registry state; version94 decodes ODIS original-disabled rows.
 /// Version95 decodes JTAI JetAI rows; version96 decodes CHNK ChinookAI rows;
-/// version97 decodes HKIN hacker-income registry state.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 97;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 97;
+/// version97 decodes HKIN hacker-income registry state; version98 decodes CPRJ combat projectiles; version99 decodes PCOI partition continuation; version100 decodes NLFC native lifecycle rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 100;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 100;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
