@@ -25,15 +25,19 @@
 //! Schema 98 adds CPRJ combat projectiles, schema 99 adds PCOI partition
 //! continuation, and schema 100 adds NLFC native lifecycle state. Schema 101
 //! adds NDIE native die receipts, schema 102 adds SPCD special-power cooldown
-//! tables, and schema 103 adds HSQD hotkey-squad rows.
+//! tables, and schema 103 adds HSQD hotkey-squad rows. Schema 104 adds
+//! BTRY booby-trap rows, schema 105 adds WSFL weapon-set rows, and schema 106
+//! adds SABL ability/hijack rows.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
 
+use super::ability_hijack_persist::AbilityHijackRecordSnapshot;
 use super::angry_mob_persist::AngryMobRecordSnapshot;
 use super::auto_deposit_persist::AutoDepositRecordSnapshot;
 use super::battle_plan_persist::BattlePlanRecordSnapshot;
+use super::booby_trap_persist::BoobyTrapRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::chinook_ai_persist::ChinookAiRecordSnapshot;
@@ -72,6 +76,7 @@ use super::transport_exit_persist::TransportExitRecordSnapshot;
 use super::turret_aim_persist::TurretAimRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
+use super::weapon_set_persist::WeaponSetRecordSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::de::DeserializeOwned;
@@ -210,6 +215,12 @@ pub enum LifecycleRecordPayload {
     SpecialPowerCooldowns(SpecialPowerCooldownRecordSnapshot),
     /// Schema-103 typed hotkey-squad rows.
     HotkeySquads(HotkeySquadRecordSnapshot),
+    /// Schema-104 typed booby-trap registry/status rows; exact IEEE bits.
+    BoobyTraps(BoobyTrapRecordSnapshot),
+    /// Schema-105 typed weapon-set rows.
+    WeaponSets(WeaponSetRecordSnapshot),
+    /// Schema-106 typed ability/hijack rows; exact IEEE bits.
+    AbilityHijacks(AbilityHijackRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -269,6 +280,27 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::HotkeySquads(payload),
+        }
+    }
+
+    pub fn booby_traps(version: u32, payload: BoobyTrapRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::BoobyTraps(payload),
+        }
+    }
+
+    pub fn weapon_sets(version: u32, payload: WeaponSetRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::WeaponSets(payload),
+        }
+    }
+
+    pub fn ability_hijacks(version: u32, payload: AbilityHijackRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::AbilityHijacks(payload),
         }
     }
 
@@ -599,7 +631,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
             | LifecycleRecordPayload::SpecialPowerCooldowns(_)
-            | LifecycleRecordPayload::HotkeySquads(_) => None,
+            | LifecycleRecordPayload::HotkeySquads(_)
+            | LifecycleRecordPayload::BoobyTraps(_)
+            | LifecycleRecordPayload::WeaponSets(_)
+            | LifecycleRecordPayload::AbilityHijacks(_) => None,
         }
     }
 
@@ -649,7 +684,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
             | LifecycleRecordPayload::SpecialPowerCooldowns(_)
-            | LifecycleRecordPayload::HotkeySquads(_) => None,
+            | LifecycleRecordPayload::HotkeySquads(_)
+            | LifecycleRecordPayload::BoobyTraps(_)
+            | LifecycleRecordPayload::WeaponSets(_)
+            | LifecycleRecordPayload::AbilityHijacks(_) => None,
         }
     }
 
@@ -1112,6 +1150,36 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
+            LifecycleRecordPayload::BoobyTraps(record) => {
+                let payload = super::booby_trap_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::WeaponSets(record) => {
+                let payload = super::weapon_set_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::AbilityHijacks(record) => {
+                let payload = super::ability_hijack_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
         }
         Ok(body)
     }
@@ -1504,6 +1572,21 @@ impl LifecycleRecordSnapshots {
                     LifecycleRecordSnapshot::hotkey_squads(
                         record.version(),
                         super::hotkey_squad_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"BTRY" {
+                    LifecycleRecordSnapshot::booby_traps(
+                        record.version(),
+                        super::booby_trap_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"WSFL" {
+                    LifecycleRecordSnapshot::weapon_sets(
+                        record.version(),
+                        super::weapon_set_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"SABL" {
+                    LifecycleRecordSnapshot::ability_hijacks(
+                        record.version(),
+                        super::ability_hijack_persist::decode_legacy_payload(record.payload())?,
                     )
                 } else if **tag == *b"BDKD" {
                     LifecycleRecordSnapshot::body_kinds(
@@ -2067,6 +2150,9 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::NativeDies(_)
             | LifecycleRecordPayload::SpecialPowerCooldowns(_)
             | LifecycleRecordPayload::HotkeySquads(_)
+            | LifecycleRecordPayload::BoobyTraps(_)
+            | LifecycleRecordPayload::WeaponSets(_)
+            | LifecycleRecordPayload::AbilityHijacks(_)
     )
 }
 
@@ -2105,6 +2191,42 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::hotkey_squad_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"BTRY" {
+        return validate_promoted(
+            tag,
+            record,
+            "booby-trap",
+            |payload| match payload {
+                LifecycleRecordPayload::BoobyTraps(record) => Some(record),
+                _ => None,
+            },
+            |row| super::booby_trap_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"WSFL" {
+        return validate_promoted(
+            tag,
+            record,
+            "weapon-set",
+            |payload| match payload {
+                LifecycleRecordPayload::WeaponSets(record) => Some(record),
+                _ => None,
+            },
+            |row| super::weapon_set_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"SABL" {
+        return validate_promoted(
+            tag,
+            record,
+            "ability-hijack",
+            |payload| match payload {
+                LifecycleRecordPayload::AbilityHijacks(record) => Some(record),
+                _ => None,
+            },
+            |row| super::ability_hijack_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"CPRJ" {
@@ -2659,7 +2781,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
             | LifecycleRecordPayload::SpecialPowerCooldowns(_)
-            | LifecycleRecordPayload::HotkeySquads(_),
+            | LifecycleRecordPayload::HotkeySquads(_)
+            | LifecycleRecordPayload::BoobyTraps(_)
+            | LifecycleRecordPayload::WeaponSets(_)
+            | LifecycleRecordPayload::AbilityHijacks(_),
             _,
         ) => {
             unreachable!("handled above")
