@@ -2,7 +2,7 @@
 //! Exercise the ordinary Main library and real save-file codec without retail assets.
 
 use generals_main::game_logic::{
-    Experience, GameLogic, KindOf, ObjectId, Team, ThingTemplate, VeterancyLevel, Weapon,
+    Experience, GameLogic, ObjectId, Team, ThingTemplate, VeterancyLevel,
 };
 use generals_main::save_load::{
     ExperienceEventSnapshot, GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo,
