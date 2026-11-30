@@ -466,6 +466,7 @@ pub fn seed_missing_host_locomotors(store: &mut LocomotorStore) -> usize {
     added += seed_exact_aircraft_set_switch_locomotors(store);
     added += seed_exact_human_cliff_locomotor(store);
     added += seed_exact_spy_drone_locomotor(store);
+    added += seed_exact_nuclear_cannon_shell_locomotor(store);
     added += seed_known_host_locomotors(store);
     added
 }
@@ -1216,6 +1217,38 @@ fn ensure_chinook_helix_slide_into_place(store: &mut LocomotorStore) -> usize {
         }
     }
     patched
+}
+
+fn seed_exact_nuclear_cannon_shell_locomotor(store: &mut LocomotorStore) -> usize {
+    const NAME: &str = "NuclearCannonShellLocomotor";
+    if store.find_template(NAME).is_some() {
+        return 0;
+    }
+    let props = HashMap::from([
+        ("Surfaces".to_string(), "AIR".to_string()),
+        ("Speed".to_string(), "300".to_string()),
+        ("MinSpeed".to_string(), "120".to_string()),
+        ("Acceleration".to_string(), "2160".to_string()),
+        ("Braking".to_string(), "0".to_string()),
+        ("TurnRate".to_string(), "225".to_string()),
+        ("MaxThrustAngle".to_string(), "20".to_string()),
+        ("AllowAirborneMotiveForce".to_string(), "Yes".to_string()),
+        ("Appearance".to_string(), "THRUST".to_string()),
+        ("GroupMovementPriority".to_string(), "MOVES_BACK".to_string()),
+    ]);
+    match parse_locomotor_template_definition(NAME, &props) {
+        Ok(template) => match store.add_template(template) {
+            Ok(()) => 1,
+            Err(error) => {
+                log::warn!("Host LocomotorStore: failed to add {NAME}: {error}");
+                0
+            }
+        },
+        Err(error) => {
+            log::warn!("Host LocomotorStore: failed to seed {NAME}: {error}");
+            0
+        }
+    }
 }
 
 fn seed_exact_combat_bike_normal_locomotors(store: &mut LocomotorStore) -> usize {

@@ -15,6 +15,18 @@ fn rest_strategy_center_turret_at_natural_pose(logic: &mut GameLogic, sc_id: cra
     sc.turret_ai.turret_turn_rate_rad = STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME.to_radians();
 }
 
+const STRATEGY_CENTER_GUN_WEAPON_INI: &str = "Weapon StrategyCenterGun\n PrimaryDamage = 200.0\n PrimaryDamageRadius = 25.0\n ScatterRadius = 15.0\n ScatterRadiusVsInfantry = 15.0\n AttackRange = 400.0\n MinimumAttackRange = 100.0\n DamageType = EXPLOSION\n DeathType = EXPLODED\n WeaponSpeed = 150\n ProjectileObject = StrategyCenterArtilleryShell\n FireSound = StrategyCenter_ArtilleryRound\n DelayBetweenShots = 7000\n ClipSize = 0\nEnd\n";
+
+fn admit_strategy_center_gun_weapon_catalog(logic: &mut GameLogic) {
+    let catalog = generals_sim::weapon::WeaponCatalog::from_ini_sources([(
+        STRATEGY_CENTER_GUN_WEAPON_INI,
+        generals_sim::weapon::WeaponDefinitionLoadType::Normal,
+    )])
+    .expect("StrategyCenterGun catalog");
+    logic.weapon_definition_base = Some(catalog.clone());
+    logic.weapon_definitions = Some(catalog);
+}
+
 #[test]
 fn strategy_center_turret_mood_matrix_sleep_passive_residual() {
     use crate::game_logic::host_strategy_center::{
@@ -340,12 +352,9 @@ fn strategy_center_bombardment_turret_fire_residual() {
 
     let mut game_logic = GameLogic::new();
 
-    crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
     // Retail Weapon.ini:129040 — WeaponSet::getAbleToUseWeaponAgainstTarget
-    // resolves the authored template's DamageType/AntiMask.
-    crate::assets::ini_template_loader::register_weapons_from_ini_text(
-        "Weapon StrategyCenterGun\n PrimaryDamage = 200.0\n PrimaryDamageRadius = 25.0\n ScatterRadius = 15.0\n ScatterRadiusVsInfantry = 15.0\n AttackRange = 400.0\n MinimumAttackRange = 100.0\n DamageType = EXPLOSION\n DeathType = EXPLODED\n WeaponSpeed = 150\n ProjectileObject = StrategyCenterArtilleryShell\n FireSound = StrategyCenter_ArtilleryRound\n DelayBetweenShots = 7000\n ClipSize = 0\nEnd\n",
-    );
+    // resolves the authored template's DamageType/AntiMask from the receiving catalog.
+    admit_strategy_center_gun_weapon_catalog(&mut game_logic);
 
     // Authored ProjectileObject fire spawns the retail shell object
     // (WeaponObjects.ini:542192 — KindOf PROJECTILE + MissileAIUpdate).
@@ -596,10 +605,9 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
     ensure_test_infantry_template(&mut logic);
     ensure_test_tank_template(&mut logic);
 
-    crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
-    crate::assets::ini_template_loader::register_weapons_from_ini_text(
-        "Weapon StrategyCenterGun\n PrimaryDamage = 200.0\n PrimaryDamageRadius = 25.0\n ScatterRadius = 15.0\n ScatterRadiusVsInfantry = 15.0\n AttackRange = 400.0\n MinimumAttackRange = 100.0\n DamageType = EXPLOSION\n DeathType = EXPLODED\n WeaponSpeed = 150\n ProjectileObject = StrategyCenterArtilleryShell\n FireSound = StrategyCenter_ArtilleryRound\n DelayBetweenShots = 7000\n ClipSize = 0\nEnd\n",
-    );
+    // Same receiving catalog admission as the Bombardment fixture: the owned
+    // world catalog is the production WeaponSet source, not a scoped legacy store.
+    admit_strategy_center_gun_weapon_catalog(&mut logic);
 
     let mut sc_template = ThingTemplate::new("AmericaStrategyCenter");
     sc_template
@@ -651,7 +659,6 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
     advance_battle_plan_door_to_active(&mut logic);
     assert!(logic.host_object(sc_id).unwrap().weapon.is_some());
 
-    // Ready weapon.
     if let Some(o) = logic.objects.get_mut(&sc_id) {
         if let Some(w) = o.weapon.as_mut() {
             w.last_fire_time = -100.0;
@@ -664,6 +671,7 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
         logic
             .tick_battle_plan_door_residuals()
             .expect("valid battle-plan test state");
+        step_authored_combat(&mut logic, &[sc_id, inf]);
         if logic.strategy_center_gun_scatter_applied > 0
             || logic.strategy_center_gun_scatter_misses > 0
         {
@@ -696,12 +704,13 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
         }
     }
     let before_applied = logic.strategy_center_gun_scatter_applied;
-    for _ in 0..90 {
+    for _ in 0..240 {
         let frame = logic.frame;
         let _ = logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         logic
             .tick_battle_plan_door_residuals()
             .expect("valid battle-plan test state");
+        step_authored_combat(&mut logic, &[sc_id, tank]);
         if logic.strategy_center_gun_scatter_applied > before_applied {
             break;
         }
