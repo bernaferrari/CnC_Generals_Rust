@@ -146,7 +146,31 @@ impl InGameUI {
         let Some(world) = self.screen_to_world(screen_pos) else {
             return None;
         };
-        // Host/presentation path: no dual-world factory objects to pick.
+
+        if let Some(port) = self.bound_selection_port() {
+            // Exact-world object picking: the bound logic world's frozen facts
+            // are authoritative, including the empty case. No process-active
+            // compatibility registry is consulted for a bound UI.
+            let mut best: Option<(ObjectID, f32)> = None;
+            for fact in port.selection_object_facts(self.player_id as i32) {
+                if !fact.selectable {
+                    continue;
+                }
+                let dx = fact.position.x - world.x;
+                let dy = fact.position.y - world.y;
+                let dist_sq = dx * dx + dy * dy;
+                if dist_sq <= PICK_RADIUS_WORLD * PICK_RADIUS_WORLD
+                    && best
+                        .map(|(_, best_dist)| dist_sq < best_dist)
+                        .unwrap_or(true)
+                {
+                    best = Some((fact.object_id, dist_sq));
+                }
+            }
+            return best.map(|(id, _)| id);
+        }
+
+        // Ownerless compatibility harness: preserve the legacy active-world lookup.
         if OBJECT_REGISTRY.is_empty() {
             return None;
         }
@@ -306,6 +330,46 @@ impl InGameUI {
             return Ok(());
         }
 
+        if let Some(port) = Self::selection_port(ui) {
+            // Exact-world template enumeration. This intentionally preserves the
+            // existing helper's template-name/owner predicate; only the owner of
+            // the object facts changes. The empty exact roster is authoritative.
+            let facts = port.selection_object_facts(self.player_id as i32);
+            let Some(reference) = facts.iter().find(|fact| fact.object_id == template_object_id)
+            else {
+                return Ok(());
+            };
+            let template_name = reference.template_name.clone();
+            let owner_id = reference.controlling_player_id;
+            let mut matching: Vec<ObjectID> = facts
+                .iter()
+                .filter(|fact| {
+                    fact.selectable
+                        && fact.template_name == template_name
+                        && owner_id
+                            .map(|owner| fact.controlling_player_id == Some(owner))
+                            .unwrap_or(true)
+                })
+                .map(|fact| fact.object_id)
+                .collect();
+
+            if matching.is_empty() {
+                return Ok(());
+            }
+            matching.sort_unstable();
+            matching.dedup();
+
+            let selection_type = if add_to_selection {
+                SelectionType::Add
+            } else {
+                SelectionType::Replace
+            };
+            let _ = port.select_objects(self.player_id as i32, matching, selection_type);
+            self.sync_selection_state_with_port(Some(&port));
+            return Ok(());
+        }
+
+        // Ownerless compatibility harness: preserve the legacy active-world lookup.
         let Some(reference) = OBJECT_REGISTRY.get_object(template_object_id) else {
             return Ok(());
         };
