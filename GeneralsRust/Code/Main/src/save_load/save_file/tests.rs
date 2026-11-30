@@ -3812,3 +3812,76 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(goal.z.to_bits(), 1.0e-42f32.to_bits());
     assert_eq!(restored.path_timestamp, 555);
 }
+
+
+#[test]
+fn oxfr_archive_round_trip_uses_typed_record_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source
+        .templates
+        .insert("ArchiveOxfrBus".into(), ThingTemplate::new("ArchiveOxfrBus"));
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let bus = source
+        .create_object("ArchiveOxfrBus", Team::USA, Vec3::new(4.0, 0.0, 6.0))
+        .expect("bus");
+    {
+        let object = source.host_object_mut(bus).expect("bus");
+        object.armor_set_second_life = true;
+        let mut body = crate::game_logic::host_battle_bus::HostBattleBusBodyData::default();
+        body.throw_vz = -0.0;
+        body.ground_check_frame = 77;
+        object.battle_bus_body = Some(body);
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .object_module_xfer
+        .clone()
+        .expect("typed OXFR record");
+    assert_eq!(typed.version, 13);
+    assert!(matches!(
+        typed.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::ObjectModuleXfer(
+            crate::save_load::snapshot::ObjectModuleXferRecordSnapshot::V13(_)
+        )
+    ));
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"OXFR"),
+        "typed-only current emission must drain OXFR from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.object_module_xfer,
+        snapshot.lifecycle_records.object_module_xfer
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed OXFR decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored
+        .templates
+        .insert("ArchiveOxfrBus".into(), ThingTemplate::new("ArchiveOxfrBus"));
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&snapshot, &mut restored)
+        .unwrap();
+    let body = restored
+        .host_object(bus)
+        .expect("restored bus")
+        .battle_bus_body
+        .as_ref()
+        .expect("restored battle-bus body");
+    assert_eq!(body.throw_vz.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(body.ground_check_frame, 77);
+}

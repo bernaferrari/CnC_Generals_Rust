@@ -29,7 +29,7 @@
 //! The enclosing WorldSnapshot advances to v38, retains v37 Object completion
 //! provenance and v36's GOTS continuation contract.
 
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_battle_bus::HostBattleBusBodyData;
 use crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData;
 use crate::game_logic::host_jet_slow_death::HostJetSlowDeathData;
@@ -37,14 +37,199 @@ use crate::game_logic::host_slow_death::HostSlowDeathData;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::system::upgrade::{CostModifierUpgradeModuleData, StatusBitsUpgradeModuleData};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 const OXFR_MAGIC: &[u8; 4] = b"OXFR";
 const OXFR_FOOTER: &[u8; 4] = b"OXFE";
 const OXFR_VERSION: u32 = 13;
 
+/// Typed OXFR payload indexed by its exact legacy positional body shape.
+/// Versions 8 and 9 share the same body; the outer record version remains on
+/// the LifecycleRecordSnapshot. Versions 10-12 are incompatible because they
+/// lack Particle Cannon swath settings and are rejected before payload decode.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ObjectModuleXferRecordSnapshot {
+    V4(ObjectModuleXferPersistPayloadV4),
+    V5(ObjectModuleXferPersistPayloadV5),
+    V6(ObjectModuleXferPersistPayloadV6),
+    V7(ObjectModuleXferPersistPayloadV7),
+    V9(ObjectModuleXferPersistPayloadV9),
+    V13(ObjectModuleXferPersistPayload),
+}
+
+// Positional lifecycle equality is bit equality, not partial floating-point
+// equality. Compare the exact legacy serde encoding so -0.0, subnormals, and
+// even a rejected NaN's payload bits remain distinct rather than collapsing.
+impl PartialEq for ObjectModuleXferRecordSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        bincode_legacy::serialize(self).ok() == bincode_legacy::serialize(other).ok()
+    }
+}
+impl Eq for ObjectModuleXferRecordSnapshot {}
+
+fn decode_exact<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> SaveLoadResult<T> {
+    use bincode_legacy::Options;
+    let value: T = bincode_legacy::DefaultOptions::new()
+        .deserialize(bytes)
+        .map_err(|error| SaveLoadError::Corrupted(format!("invalid OXFR payload: {error}")))?;
+    let encoded = bincode_legacy::serialize(&value)
+        .map_err(|error| SaveLoadError::Corrupted(format!("encoding OXFR payload: {error}")))?;
+    if encoded != bytes {
+        return Err(SaveLoadError::Corrupted(
+            "trailing bytes after OXFR payload".into(),
+        ));
+    }
+    Ok(value)
+}
+
+fn validate_version(version: u32) -> SaveLoadResult<()> {
+    if !(4..=OXFR_VERSION).contains(&version) {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown OXFR suffix version {version}"
+        )));
+    }
+    if (10..=12).contains(&version) {
+        return Err(SaveLoadError::IncompatibleSave(
+            "OXFR v10–v12 did not retain Particle Cannon swath settings".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn correct_shape(version: u32, snapshot: &ObjectModuleXferRecordSnapshot) -> bool {
+    match version {
+        4 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V4(_)),
+        5 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V5(_)),
+        6 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V6(_)),
+        7 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V7(_)),
+        8 | 9 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V9(_)),
+        OXFR_VERSION => matches!(snapshot, ObjectModuleXferRecordSnapshot::V13(_)),
+        _ => false,
+    }
+}
+
+pub(super) fn decode_legacy_payload(
+    version: u32,
+    bytes: &[u8],
+) -> SaveLoadResult<ObjectModuleXferRecordSnapshot> {
+    validate_version(version)?;
+    let snapshot = match version {
+        4 => ObjectModuleXferRecordSnapshot::V4(decode_exact(bytes)?),
+        5 => ObjectModuleXferRecordSnapshot::V5(decode_exact(bytes)?),
+        6 => ObjectModuleXferRecordSnapshot::V6(decode_exact(bytes)?),
+        7 => ObjectModuleXferRecordSnapshot::V7(decode_exact(bytes)?),
+        8 | 9 => ObjectModuleXferRecordSnapshot::V9(decode_exact(bytes)?),
+        OXFR_VERSION => ObjectModuleXferRecordSnapshot::V13(decode_exact(bytes)?),
+        _ => unreachable!("validated OXFR version"),
+    };
+    validate_typed_payload(version, &snapshot)?;
+    Ok(snapshot)
+}
+
+pub(super) fn validate_typed_payload(
+    version: u32,
+    snapshot: &ObjectModuleXferRecordSnapshot,
+) -> SaveLoadResult<()> {
+    validate_version(version)?;
+    if !correct_shape(version, snapshot) {
+        return Err(SaveLoadError::Corrupted(
+            "wrong OXFR payload shape for record version".into(),
+        ));
+    }
+    validate_finite_payload(&typed_to_canonical_payload(version, snapshot))
+}
+
+pub(super) fn encode_typed_payload(
+    version: u32,
+    snapshot: &ObjectModuleXferRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(version, snapshot)?;
+    let result = match snapshot {
+        ObjectModuleXferRecordSnapshot::V4(row) => bincode_legacy::serialize(row),
+        ObjectModuleXferRecordSnapshot::V5(row) => bincode_legacy::serialize(row),
+        ObjectModuleXferRecordSnapshot::V6(row) => bincode_legacy::serialize(row),
+        ObjectModuleXferRecordSnapshot::V7(row) => bincode_legacy::serialize(row),
+        ObjectModuleXferRecordSnapshot::V9(row) => bincode_legacy::serialize(row),
+        ObjectModuleXferRecordSnapshot::V13(row) => bincode_legacy::serialize(row),
+    };
+    result.map_err(|error| SaveLoadError::Corrupted(format!("encoding OXFR payload: {error}")))
+}
+
+fn typed_to_canonical_payload(
+    version: u32,
+    snapshot: &ObjectModuleXferRecordSnapshot,
+) -> ObjectModuleXferPersistPayload {
+    let mut payload = match snapshot {
+        ObjectModuleXferRecordSnapshot::V4(row) => row.clone().into(),
+        ObjectModuleXferRecordSnapshot::V5(row) => row.clone().into(),
+        ObjectModuleXferRecordSnapshot::V6(row) => row.clone().into(),
+        ObjectModuleXferRecordSnapshot::V7(row) => row.clone().into(),
+        ObjectModuleXferRecordSnapshot::V9(row) => row.clone().into(),
+        ObjectModuleXferRecordSnapshot::V13(row) => row.clone(),
+    };
+    payload.wire_version = version;
+    payload
+}
+
+fn validate_finite_payload(payload: &ObjectModuleXferPersistPayload) -> SaveLoadResult<()> {
+    let finite = payload.stun.iter().all(|row| {
+        row.shock_yaw_rate.is_finite()
+            && row.shock_pitch_rate.is_finite()
+            && row.shock_roll_rate.is_finite()
+            && row.shock_up_z.is_finite()
+    }) && payload.battle_bus.iter().all(|row| {
+        row.battle_bus_body
+            .as_ref()
+            .is_none_or(|body| body.throw_vz.is_finite())
+    }) && payload.slow_death.iter().all(|row| {
+        row.slow_death.as_ref().is_none_or(|death| {
+            death.sink_rate_per_frame.is_finite()
+                && death.sink_offset.is_finite()
+                && death.destruction_altitude.is_finite()
+                && death.fling_vx.is_finite()
+                && death.fling_vz.is_finite()
+                && death.fling_vy.is_finite()
+        }) && row.jet_slow_death.as_ref().is_none_or(|death| {
+            death.roll_rate.is_finite()
+                && death.roll_rate_delta.is_finite()
+                && death.fall_how_fast.is_finite()
+                && death.vertical_velocity.is_finite()
+                && death.roll_accum.is_finite()
+        }) && row.helicopter_slow_death.as_ref().is_none_or(|death| {
+            death.orbit_angle.is_finite()
+                && death.self_spin.is_finite()
+                && death.self_spin_dir.is_finite()
+                && death.forward_speed.is_finite()
+                && death.vertical_velocity.is_finite()
+                && death.orientation_delta.is_finite()
+                && death.attach_particle_loc.iter().all(|value| value.is_finite())
+                && death.fx.delay_from_ground_frames.is_finite()
+        })
+    }) && payload
+        .particle_drive_strikes
+        .iter()
+        .all(|row| settings_finite(&row.settings))
+        && payload
+            .particle_drive_beams
+            .iter()
+            .all(|row| settings_finite(&row.settings));
+    if !finite {
+        return Err(SaveLoadError::Corrupted(
+            "non-finite runtime scalar in OXFR payload".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn settings_finite(settings: &ParticleDriveSettingsPersist) -> bool {
+    settings.manual_driving_speed.is_finite()
+        && settings.manual_fast_driving_speed.is_finite()
+        && settings.swath_of_death_distance.is_finite()
+        && settings.swath_of_death_amplitude.is_finite()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(super) struct ObjectModuleXferPersistPayload {
+pub struct ObjectModuleXferPersistPayload {
     stun: Vec<StunPersist>,
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
@@ -73,7 +258,7 @@ struct OffMapPersist {
 
 /// OXFR v10 positional layout, before object OFF_MAP continuation.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ObjectModuleXferPersistPayloadV10 {
+pub struct ObjectModuleXferPersistPayloadV10 {
     stun: Vec<StunPersist>,
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
@@ -162,7 +347,7 @@ struct ParticleDriveBeamPersist {
 
 /// OXFR v9 payload layout. Keep the old positional body stable.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ObjectModuleXferPersistPayloadV9 {
+pub struct ObjectModuleXferPersistPayloadV9 {
     stun: Vec<StunPersist>,
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
@@ -207,7 +392,7 @@ struct ObjectUpgradeCompletionPersist {
 
 /// OXFR v7 positional layout. Keep the old payload stable for saved streams.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ObjectModuleXferPersistPayloadV7 {
+pub struct ObjectModuleXferPersistPayloadV7 {
     stun: Vec<StunPersist>,
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
@@ -244,7 +429,7 @@ impl From<ObjectModuleXferPersistPayloadV7> for ObjectModuleXferPersistPayload {
 
 /// OXFR v4 payload layout. Keep its field order stable for existing saves.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ObjectModuleXferPersistPayloadV4 {
+pub struct ObjectModuleXferPersistPayloadV4 {
     stun: Vec<StunPersist>,
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
@@ -255,7 +440,7 @@ struct ObjectModuleXferPersistPayloadV4 {
 
 /// OXFR v5 payload layout. Keep its field order stable for existing saves.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ObjectModuleXferPersistPayloadV5 {
+pub struct ObjectModuleXferPersistPayloadV5 {
     stun: Vec<StunPersist>,
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
@@ -273,7 +458,7 @@ struct ObjectCreationUpgradePersistV5 {
 
 /// OXFR v6 payload layout; its positional field order is a saved wire contract.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ObjectModuleXferPersistPayloadV6 {
+pub struct ObjectModuleXferPersistPayloadV6 {
     stun: Vec<StunPersist>,
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
@@ -464,39 +649,15 @@ pub(super) fn prepare(
         return Ok(None);
     };
     let version = record.version();
-    if !(4..=OXFR_VERSION).contains(&version) {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown OXFR suffix version {version}"
-        )));
-    }
-    if (10..=12).contains(&version) {
-        return Err(SaveLoadError::IncompatibleSave(
-            "OXFR v10–v12 did not retain Particle Cannon swath settings".into(),
-        ));
-    }
-    let mut payload: ObjectModuleXferPersistPayload = if version == 4 {
-        let old: ObjectModuleXferPersistPayloadV4 = record.decode_payload()?;
-        old.into()
-    } else if version == 5 {
-        let old: ObjectModuleXferPersistPayloadV5 = record.decode_payload()?;
-        old.into()
-    } else if version == 6 {
-        let old: ObjectModuleXferPersistPayloadV6 = record.decode_payload()?;
-        old.into()
-    } else if version == 7 {
-        let old: ObjectModuleXferPersistPayloadV7 = record.decode_payload()?;
-        old.into()
-    } else if version == 8 || version == 9 {
-        let old: ObjectModuleXferPersistPayloadV9 = record.decode_payload()?;
-        old.into()
-    } else if version == 10 {
-        let old: ObjectModuleXferPersistPayloadV10 = record.decode_payload()?;
-        old.into()
+    let snapshot = if let Some(LifecycleRecordPayload::ObjectModuleXfer(snapshot)) =
+        record.typed_payload()
+    {
+        validate_typed_payload(version, snapshot)?;
+        snapshot.clone()
     } else {
-        record.decode_payload()?
+        decode_legacy_payload(version, record.payload())?
     };
-    payload.wire_version = version;
-    Ok(Some(payload))
+    Ok(Some(typed_to_canonical_payload(version, &snapshot)))
 }
 
 #[cfg(test)]

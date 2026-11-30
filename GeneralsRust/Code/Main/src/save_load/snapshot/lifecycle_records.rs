@@ -27,7 +27,7 @@
 //! adds NDIE native die receipts, schema 102 adds SPCD special-power cooldown
 //! tables, and schema 103 adds HSQD hotkey-squad rows. Schema 104 adds
 //! BTRY booby-trap rows, schema 105 adds WSFL weapon-set rows, and schema 106
-//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows; schema 111 adds TMAI AI/team/order/path runtime rows.
+//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows; schema 111 adds TMAI AI/team/order/path runtime rows; schema 112 adds OXFR object-module xfer rows.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
@@ -58,6 +58,7 @@ use super::jet_ai_persist::JetAiRecordSnapshot;
 use super::money_crate_persist::MoneyCrateRegistrySnapshot;
 use super::module_runtime_persist::ModuleRuntimeRecordSnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
+use super::object_module_xfer_persist::ObjectModuleXferRecordSnapshot;
 use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
@@ -236,6 +237,8 @@ pub enum LifecycleRecordPayload {
     BridgeBehavior(BridgeBehaviorRecordSnapshot),
     /// Schema-111 typed TMAI AI/team/order/path runtime state; exact IEEE bits.
     AiTeams(AiTeamRecordSnapshot),
+    /// Schema-112 typed OXFR object-module xfer state; exact IEEE bits.
+    ObjectModuleXfer(ObjectModuleXferRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -351,6 +354,16 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::AiTeams(payload),
+        }
+    }
+
+    pub fn object_module_xfer(
+        version: u32,
+        payload: ObjectModuleXferRecordSnapshot,
+    ) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::ObjectModuleXfer(payload),
         }
     }
 
@@ -687,6 +700,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
+            | LifecycleRecordPayload::ObjectModuleXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_) => None,
@@ -745,6 +759,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
+            | LifecycleRecordPayload::ObjectModuleXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_) => None,
@@ -1252,6 +1267,18 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::AiTeams(record) => {
                 let payload = super::ai_team_persist::encode_typed_payload(self.version, record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::ObjectModuleXfer(record) => {
+                let payload = super::object_module_xfer_persist::encode_typed_payload(
+                    self.version, record,
+                )?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1937,6 +1964,14 @@ impl LifecycleRecordSnapshots {
                             record.payload(),
                         )?,
                     )
+                } else if **tag == *b"OXFR" {
+                    LifecycleRecordSnapshot::object_module_xfer(
+                        record.version(),
+                        super::object_module_xfer_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
                 } else if **tag == *b"MSRT" {
                     LifecycleRecordSnapshot::module_runtimes(
                         record.version(),
@@ -2026,13 +2061,17 @@ impl LifecycleRecordSnapshots {
         ] {
             if let Some(record) = field {
                 validate_typed_snapshot(*tag, record)?;
+                let body = record.legacy_body()?;
                 bytes.extend_from_slice(tag);
-                bytes.extend_from_slice(&record.legacy_body()?);
+                bytes.extend_from_slice(&body);
                 if tag == b"OXFR" && record.version >= 9 {
-                    let Some(payload) = record.opaque_payload_bytes() else {
-                        return Err(corrupted(*tag, "promoted semantic payload on OXFR"));
-                    };
-                    let len = u32::try_from(payload.len())
+                    // legacy_body is version + payload length + payload. The
+                    // positional v9+ invariant repeats that payload length and
+                    // terminates it with OXFE independently of representation.
+                    let payload_len = body.len().checked_sub(8).ok_or_else(|| {
+                        corrupted(*tag, "truncated OXFR legacy body")
+                    })?;
+                    let len = u32::try_from(payload_len)
                         .map_err(|_| corrupted(*tag, "payload exceeds legacy u32 framing"))?;
                     bytes.extend_from_slice(&len.to_le_bytes());
                     bytes.extend_from_slice(b"OXFE");
@@ -2293,6 +2332,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
+            | LifecycleRecordPayload::ObjectModuleXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_)
@@ -2394,6 +2434,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::ai_team_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"OXFR" {
+        return validate_promoted(
+            tag,
+            record,
+            "object-module-xfer",
+            |payload| match payload {
+                LifecycleRecordPayload::ObjectModuleXfer(record) => Some(record),
+                _ => None,
+            },
+            |row| super::object_module_xfer_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"MSRT" {
@@ -2990,6 +3042,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
             | LifecycleRecordPayload::AiTeams(_)
+            | LifecycleRecordPayload::ObjectModuleXfer(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_),
