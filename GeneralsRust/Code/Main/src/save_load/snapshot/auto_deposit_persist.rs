@@ -11,7 +11,7 @@
 //! Append a tagged suffix after the historical v9 contain/producer payload so
 //! older decoders ignore the extra bytes. No WorldSnapshot version bump.
 
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, HostBlackMarketRegistry, HostOilDerrickRegistry, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
@@ -59,7 +59,23 @@ pub(super) fn apply(
     let Some(record) = records.get(ADPS_MAGIC) else {
         return Ok(());
     };
-    let payload: AutoDepositPersistPayload = record.decode(ADPS_VERSION)?;
+    let payload: AutoDepositPersistPayload = match record.typed_payload() {
+        Some(LifecycleRecordPayload::AutoDeposits(row)) => {
+            if record.version() != ADPS_VERSION {
+                return Err(corrupted("invalid typed auto-deposit version"));
+            }
+            let encoded = encode_typed_payload(row)?;
+            let (payload, used): (AutoDepositPersistPayload, usize) =
+                bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
+                    .map_err(corrupted)?;
+            if used != encoded.len() {
+                return Err(corrupted("trailing payload or duplicate frame"));
+            }
+            payload
+        }
+        Some(_) => return Err(corrupted("invalid typed auto-deposit representation")),
+        None => record.decode(ADPS_VERSION)?,
+    };
     game_logic.oil_derricks = payload.oil_derricks;
     game_logic.black_markets = payload.black_markets;
     Ok(())

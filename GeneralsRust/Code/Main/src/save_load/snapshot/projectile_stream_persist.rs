@@ -15,7 +15,7 @@
 //! Restore replaces the live registry and never calls `add_projectile`, so
 //! a load cannot insert a retarget hole or re-create the trail.
 
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use generals_sim::combat::projectile_stream::ProjectileStreamRegistry;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -52,6 +52,23 @@ pub(super) fn apply(
     let Some(record) = records.get(PJST_MAGIC) else {
         return Ok(());
     };
+    if let Some(typed_payload) = record.typed_payload() {
+        let LifecycleRecordPayload::ProjectileStreams(rows) = typed_payload else {
+            return Err(corrupted("invalid typed projectile-stream representation"));
+        };
+        if record.version() != PJST_VERSION {
+            return Err(corrupted("invalid typed projectile-stream version"));
+        }
+        let encoded = encode_typed_payload(rows)?;
+        let (payload, used): (ProjectileStreamPersistPayload, usize) =
+            bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
+                .map_err(corrupted)?;
+        if used != encoded.len() {
+            return Err(corrupted("trailing payload or duplicate frame"));
+        }
+        game_logic.projectile_streams = payload.registry;
+        return Ok(());
+    }
     match record.version() {
         2 => {
             let payload: ProjectileStreamPersistPayload = record.decode_payload()?;

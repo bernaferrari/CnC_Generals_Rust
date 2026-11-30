@@ -194,7 +194,9 @@ state with exact sight-scalar bits; schema 90 stores DCKQ dock queue state with
 exact waiting-bone bits; schema 91 stores GFPT garrison firepoint rows with
 exact cached-bone bits; schema 92 stores PJST projectile-stream rows with exact
 IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits;
-schema 94 stores ODIS original-disabled rows. Each is a deliberate
+schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
+record version (v1-v5) with its typed rows so every historical row shape
+re-encodes without inventing fields that older saves never stored. Each is a deliberate
 break: `validate_direct_world_snapshot_version` accepts exactly world schema 94
 and rejects v93 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive

@@ -1,5 +1,5 @@
 //! Original disabled-mask state absent from the positional host status.
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use super::ObjectSnapshot;
 use crate::game_logic::object::ScriptDisable;
 use crate::game_logic::{GameLogic, ObjectId};
@@ -394,6 +394,13 @@ pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded
     ) {
         return Err(corrupted("unknown version"));
     }
+    if let Some(typed_payload) = record.typed_payload() {
+        let LifecycleRecordPayload::OriginalDisabled(typed) = typed_payload else {
+            return Err(corrupted("invalid typed original-disabled representation"));
+        };
+        validate_typed_payload(version, typed)?;
+        return Ok(typed_to_decoded(typed));
+    }
     let payload = record.payload();
     let payload_length = payload.len();
     let (records, held_deadlines, inactive_underpowered, script_disables, consumed) = match version {
@@ -662,6 +669,26 @@ mod typed_record_tests {
 
 
     #[test]
+    fn legacy_v3_and_v4_reencode_their_exact_shapes() {
+        let full = typed();
+        for version in [VERSION_WITH_HELD_DEADLINES, VERSION_WITH_UNDERPOWERED_DEADLINE] {
+            let shaped = OriginalDisabledSnapshot {
+                records: full.records.clone(),
+                held_deadlines: full.held_deadlines.clone(),
+                inactive_underpowered: if version >= VERSION_WITH_UNDERPOWERED_DEADLINE {
+                    full.inactive_underpowered.clone()
+                } else {
+                    Vec::new()
+                },
+                script_disables: Vec::new(),
+            };
+            let encoded = encode_typed_payload(version, &shaped).unwrap();
+            assert_eq!(decode_legacy_payload(version, &encoded).unwrap(), shaped);
+            assert_eq!(encode_typed_payload(version, &shaped).unwrap(), encoded);
+        }
+    }
+
+    #[test]
     fn promoted_v2_round_trips_through_legacy_body() {
         let typed = OriginalDisabledSnapshot {
             records: vec![typed().records[0].clone()],
@@ -689,6 +716,7 @@ mod typed_record_tests {
         let typed = decode_legacy_payload(1, &bytes).unwrap();
         assert_eq!(typed.records.len(), 1);
         assert_eq!(typed.records[0].script_status_disabled, None);
-        assert!(!encode_typed_payload(VERSION, &typed).unwrap().is_empty());
+        assert_eq!(encode_typed_payload(1, &typed).unwrap(), bytes);
+        assert!(encode_typed_payload(VERSION, &typed).is_err());
     }
 }

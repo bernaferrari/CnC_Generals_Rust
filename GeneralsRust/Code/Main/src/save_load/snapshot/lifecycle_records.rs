@@ -1435,7 +1435,7 @@ impl LifecycleRecordSnapshots {
                     )
                 } else if **tag == *b"ODIS" {
                     LifecycleRecordSnapshot::original_disabled(
-                        super::original_disabled_persist::VERSION,
+                        record.version(),
                         super::original_disabled_persist::decode_legacy_payload(
                             record.version(),
                             record.payload(),
