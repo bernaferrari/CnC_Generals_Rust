@@ -5,6 +5,17 @@
 //!
 //! Author: Kris Morness, April 2003 (Original C++)
 //! Rust conversion: 2025
+//!
+//! Production reachability quarantine (hq-z1ahpj.2 slice 33): this is the
+//! legacy GameLogic module-stack implementation, not the Main production
+//! countermeasure implementation. Main executes launch reporting through
+//! `generals-sim` plus `HostCountermeasuresRegistry`, and missile diversion
+//! through `generals_sim::combat::countermeasure_diversion`; production does
+//! not construct legacy Object behavior modules or invoke the legacy Object
+//! countermeasure interfaces. Keep it for the legacy GameLogic harnesses
+//! only: the inline tests in this file, strict module-data/factory tests, and
+//! legacy object-module xfer/assembly tests. Do not add production callers
+//! here; migrate missing behavior to `generals-sim` instead.
 
 use std::any::Any;
 use std::collections::VecDeque;
