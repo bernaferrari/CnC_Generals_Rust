@@ -1517,4 +1517,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn schema84_detached_oclt_lifts_and_drains_exactly() {
+        let mut source = crate::game_logic::GameLogic::new();
+        source
+            .supply_drop_zones
+            .set_next_drop(crate::game_logic::ObjectId(7), 3630);
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        let typed_before = snapshot.lifecycle_records.supply_drops.clone().unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.supply_drops.as_ref().unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
 }
