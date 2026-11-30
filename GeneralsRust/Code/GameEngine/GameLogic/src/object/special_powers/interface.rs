@@ -188,6 +188,12 @@ macro_rules! impl_special_power_subclass {
                 )
             }
 
+            fn is_script_only(&self) -> bool {
+                $crate::object::special_power_module::SpecialPowerModuleInterface::is_script_only(
+                    self,
+                )
+            }
+
             fn get_special_power_template_full(
                 &self,
             ) -> Option<std::sync::Arc<$crate::object::special_power_template::SpecialPowerTemplate>>

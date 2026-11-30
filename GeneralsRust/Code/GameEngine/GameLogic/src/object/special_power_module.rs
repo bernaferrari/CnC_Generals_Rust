@@ -1276,6 +1276,10 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
             .map(|t| t as Arc<dyn std::any::Any>)
     }
 
+    fn is_script_only(&self) -> bool {
+        SpecialPowerModuleInterface::is_script_only(self)
+    }
+
     fn get_special_power_template_full(&self) -> Option<Arc<SpecialPowerTemplate>> {
         self.special_power_template()
     }

@@ -151,6 +151,8 @@ pub use core::*;
 mod construction;
 mod objects;
 pub use objects::*;
+mod roster;
+pub use roster::*;
 mod economy;
 mod power;
 mod radar;

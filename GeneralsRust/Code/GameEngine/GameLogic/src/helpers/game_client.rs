@@ -495,12 +495,23 @@ impl ClientRadiusCursorPort {
     /// preserved (ascending object ID); the ownership predicate is now the
     /// exact world roster's local-player index rather than the active roster
     /// consulted by `Object::is_locally_controlled`.
+    /// Resolve the radius-cursor source object using C++ shortcut-power scan
+    /// semantics in exactly this logic world.
+    ///
+    /// `power_id` remains the template ID stored by the client pending command.
+    /// The scan itself, however, follows C++
+    /// `Player::findMostReadyShortcutSpecialPowerOfType`: roster prototypes in
+    /// Player order, prototype instances in admission order, team members in
+    /// linked-list order, and `doFindSpecialPowerSourceObject` filtering. The
+    /// first currently-ready (`readyFrame == 0`) object wins immediately;
+    /// otherwise the lowest future ready frame wins. Only the returned object
+    /// identity crosses into GameClient.
     pub fn most_ready_shortcut_object(&self, power_id: UnsignedInt) -> Option<ObjectID> {
-        let template_name = {
+        let power_type = {
             let store = self.stores.special_power_store().read().ok()?;
             store
                 .find_special_power_template_by_id(power_id)
-                .map(|template| template.get_name().to_string())
+                .map(|template| template.get_special_power_type())
         }?;
         let local_index = self
             .stores
@@ -511,30 +522,55 @@ impl ClientRadiusCursorPort {
         if local_index < 0 {
             return None;
         }
-        let local_id = local_index as UnsignedInt;
+
+        let roster = self.stores.player_roster();
         let mut best: Option<(ObjectID, UnsignedInt)> = None;
-        for object in self.stores.object_registry().get_all_objects() {
-            let Ok(guard) = object.read() else {
-                continue;
-            };
-            if guard.get_controlling_player_id() != Some(local_id) {
-                continue;
+        let mut found_ready_now = false;
+        roster.iterate_player_objects_in_cpp_order(local_index, |id, object| {
+            if found_ready_now {
+                return;
             }
-            let Some(ready_frame) = guard
-                .with_special_power_module_interface_by_name(&template_name, |power| {
-                    power.get_ready_frame()
-                })
-            else {
-                continue;
-            };
-            match best {
-                None => best = Some((guard.get_id(), ready_frame)),
-                Some((_, best_frame)) if ready_frame < best_frame => {
-                    best = Some((guard.get_id(), ready_frame));
-                }
-                _ => {}
+            if object.test_status(crate::common::ObjectStatusTypes::UnderConstruction)
+                || object.test_status(crate::common::ObjectStatusTypes::Sold)
+                || object.is_effectively_dead()
+            {
+                return;
             }
-        }
+            if !object.has_special_power(power_type) {
+                return;
+            }
+            let mut handle = match object.find_special_power_module_interface(power_type) {
+                Some(handle) => handle,
+                None => return,
+            };
+            let mut lease = match handle.access() {
+                Ok(lease) => lease,
+                Err(_) => return,
+            };
+            let Some(power) = lease.get_special_power_module_interface_const() else {
+                return;
+            };
+            if power.is_script_only() {
+                return;
+            }
+
+            // C++ deliberately uses a finite far-future frame for disabled
+            // objects instead of querying a cooldown whose owner may be paused.
+            let ready_frame = if object.is_disabled() {
+                UnsignedInt::MAX - 10
+            } else {
+                power.get_ready_frame()
+            };
+            if ready_frame == 0 {
+                best = Some((id, ready_frame));
+                found_ready_now = true;
+            } else if best
+                .as_ref()
+                .is_none_or(|(_, best_frame)| ready_frame < *best_frame)
+            {
+                best = Some((id, ready_frame));
+            }
+        })?;
         best.map(|(id, _)| id)
     }
 
@@ -2998,6 +3034,132 @@ mod radius_cursor_port_tests {
 
         let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
         assert_eq!(port.guard_radius(OBJECT_ID), None);
+    }
+
+    const SHORTCUT_TEMPLATE_ID: UnsignedInt = 0x5A01;
+    const SHORTCUT_POWER_TYPE: crate::object::special_power_types::SpecialPowerType =
+        crate::object::special_power_types::SpecialPowerType::CarpetBomb;
+
+    fn shortcut_template() -> Arc<crate::object::special_power_template::SpecialPowerTemplate> {
+        Arc::new(
+            crate::object::special_power_template::SpecialPowerTemplate::new(
+                "RadiusCursorShortcutPower".into(),
+                SHORTCUT_TEMPLATE_ID,
+            )
+            .with_power_type(SHORTCUT_POWER_TYPE),
+        )
+    }
+
+    fn prepare_shortcut_world(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        members: &[ObjectID],
+    ) -> Arc<crate::object::special_power_template::SpecialPowerTemplate> {
+        add_roster_player(world, 1, Color::default());
+        world.players().write().unwrap().set_local_player_index(1);
+        let template = shortcut_template();
+        world
+            .special_power_store()
+            .write()
+            .unwrap()
+            .add_template((*template).clone());
+        let prototype = world
+            .team_factory()
+            .lock()
+            .unwrap()
+            .init_team_owned("ShortcutRoster".into(), "Owner".into(), false, None, Some(1))
+            .unwrap();
+        {
+            let players = world.players().read().unwrap();
+            let player = players.get_player(1).unwrap();
+            player.write().unwrap().add_team_to_list(prototype);
+        }
+        let team = world
+            .team_factory()
+            .lock()
+            .unwrap()
+            .restore_owned_team_instance("ShortcutRoster", 77, Some(1))
+            .unwrap();
+        team.write().unwrap().restore_owned_members(members);
+        template
+    }
+
+    fn shortcut_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+        template: &Arc<crate::object::special_power_template::SpecialPowerTemplate>,
+        ready_frame: UnsignedInt,
+        script_only: bool,
+        status: crate::common::ObjectStatusMaskType,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let mut thing = DefaultThingTemplate::new(format!("ShortcutObject{id}").into());
+        thing.add_kind_of(KindOf::AlwaysVisible);
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(thing),
+            id,
+            status,
+            None,
+        )));
+        {
+            let mut guard = object.write().unwrap();
+            guard.set_special_power_available(SHORTCUT_POWER_TYPE, true);
+            let mut data = crate::object::special_power_module::SpecialPowerModuleData::default();
+            data.special_power_template = Some(Arc::clone(template));
+            data.scripted_special_power_only = script_only;
+            let mut module = crate::object::special_power_module::SpecialPowerModule::new(id, data);
+            module.set_ready_frame(ready_frame);
+            let module: Arc<std::sync::Mutex<dyn crate::modules::BehaviorModuleInterface>> =
+                Arc::new(std::sync::Mutex::new(module));
+            guard.push_behavior_module_for_test(module);
+        }
+        admit_object(world, &object);
+        object
+    }
+
+    #[test]
+    fn most_ready_shortcut_object_uses_exact_world_roster_order_for_ready_objects() {
+        const ROSTER_FIRST: ObjectID = 200;
+        const ROSTER_SECOND: ObjectID = 100;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&foreign, 1, Color::default());
+        let template = prepare_shortcut_world(&owner, &[ROSTER_FIRST, ROSTER_SECOND]);
+        shortcut_object(&owner, ROSTER_FIRST, &template, 0, false, crate::common::ObjectStatusMaskType::empty());
+        shortcut_object(&owner, ROSTER_SECOND, &template, 0, false, crate::common::ObjectStatusMaskType::empty());
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
+        let selected = with_world_services(&foreign, || {
+            port.most_ready_shortcut_object(SHORTCUT_TEMPLATE_ID)
+        });
+        assert_eq!(selected, Some(ROSTER_FIRST));
+    }
+
+    #[test]
+    fn most_ready_shortcut_object_applies_script_only_disabled_and_status_filters() {
+        const SCRIPT_ONLY: ObjectID = 300;
+        const UNDER_CONSTRUCTION: ObjectID = 310;
+        const SOLD: ObjectID = 320;
+        const DISABLED: ObjectID = 400;
+        const FUTURE_READY: ObjectID = 500;
+        let owner = new_world_services();
+        let template = prepare_shortcut_world(
+            &owner,
+            &[SCRIPT_ONLY, UNDER_CONSTRUCTION, SOLD, DISABLED, FUTURE_READY],
+        );
+        shortcut_object(&owner, SCRIPT_ONLY, &template, 0, true, crate::common::ObjectStatusMaskType::empty());
+        shortcut_object(&owner, UNDER_CONSTRUCTION, &template, 0, false, crate::common::ObjectStatusMaskType::UNDER_CONSTRUCTION);
+        shortcut_object(&owner, SOLD, &template, 0, false, crate::common::ObjectStatusMaskType::SOLD);
+        let disabled = shortcut_object(&owner, DISABLED, &template, 0, false, crate::common::ObjectStatusMaskType::empty());
+        disabled
+            .write()
+            .unwrap()
+            .set_disabled(crate::common::DisabledType::DisabledScriptDisabled);
+        shortcut_object(&owner, FUTURE_READY, &template, 50, false, crate::common::ObjectStatusMaskType::empty());
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
+        assert_eq!(
+            port.most_ready_shortcut_object(SHORTCUT_TEMPLATE_ID),
+            Some(FUTURE_READY)
+        );
     }
 }
 

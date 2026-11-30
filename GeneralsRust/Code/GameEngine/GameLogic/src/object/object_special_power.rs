@@ -987,7 +987,7 @@ impl Object {
             };
             if let Some(sp) = guard.get_special_power_module_interface() {
                 if let Some(template_any) = sp.get_special_power_template() {
-                    if let Some(template) = template_any.downcast_ref::<Arc<SpecialPowerTemplate>>()
+                    if let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
                     {
                         if template.get_special_power_type() == special_power_type
                             || special_power_type == SpecialPowerType::Invalid
@@ -1012,7 +1012,7 @@ impl Object {
             };
             if let Some(sp) = guard.get_special_power_module_interface() {
                 if let Some(template_any) = sp.get_special_power_template() {
-                    if let Some(template) = template_any.downcast_ref::<Arc<SpecialPowerTemplate>>()
+                    if let Some(template) = template_any.downcast_ref::<SpecialPowerTemplate>()
                     {
                         if template.is_shortcut_power() {
                             drop(guard);
