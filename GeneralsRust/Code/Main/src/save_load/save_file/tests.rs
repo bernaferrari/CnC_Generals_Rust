@@ -1997,3 +1997,93 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
     assert_eq!(bd.garrison_station_points[0].z.to_bits(), 10.0f32.to_bits());
     assert_eq!(bd.garrison_guns.get(1).map(|gun| gun.last_effect_frame), Some(77));
 }
+
+#[test]
+fn pjst_adps_odis_archive_round_trip_uses_typed_records_without_legacy_frames() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "LifecycleArchiveObject".to_string(),
+        ThingTemplate::new("LifecycleArchiveObject"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let object_id = source
+        .create_object("LifecycleArchiveObject", Team::USA, Vec3::ZERO)
+        .expect("lifecycle archive object");
+    {
+        let object = source.host_object_mut(object_id).expect("object");
+        object.set_awestruck_until(120, 10);
+        object.set_brainwashed_until(110, 10);
+        object.status.disabled_script_disabled_until_frame =
+            game_engine::common::game_common::FOREVER;
+    }
+    source.oil_derricks.set_next_deposit(object_id, 3570);
+    assert_eq!(source.oil_derricks.try_capture_bonus(object_id, 1000), 1000);
+    source.black_markets.set_next_deposit(object_id, 48);
+    source.projectile_streams.add_projectile(
+        object_id,
+        0,
+        "LifecycleArchiveStream",
+        Vec3::new(10.0, 0.0, 4.0),
+        Some(object_id),
+        None,
+        40,
+    );
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.projectile_streams.is_some());
+    assert!(snapshot.lifecycle_records.auto_deposits.is_some());
+    assert!(snapshot.lifecycle_records.original_disabled.is_some());
+    assert!(
+        !snapshot.lifecycle_tail.windows(4).any(|window| {
+            window == b"PJST" || window == b"ADPS" || window == b"ODIS"
+        }),
+        "typed-only current emission must drain PJST/ADPS/ODIS from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.projectile_streams,
+        snapshot.lifecycle_records.projectile_streams
+    );
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.auto_deposits,
+        snapshot.lifecycle_records.auto_deposits
+    );
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.original_disabled,
+        snapshot.lifecycle_records.original_disabled
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed PJST/ADPS/ODIS decode"
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    let object = receiving.host_object(object_id).expect("restored object");
+    assert!(object.status.disabled_awestruck);
+    assert!(object.status.disabled_brainwashed);
+    assert_eq!(object.status.disabled_awestruck_until_frame, 120);
+    assert_eq!(object.status.disabled_brainwashed_until_frame, 110);
+    assert_eq!(
+        object.status.disabled_script_disabled_until_frame,
+        game_engine::common::game_common::FOREVER
+    );
+    assert_eq!(receiving.oil_derricks.peek_next_deposit(object_id), Some(3570));
+    assert!(receiving.oil_derricks.has_capture_bonus_awarded(object_id));
+    assert_eq!(receiving.oil_derricks.try_capture_bonus(object_id, 1000), 0);
+    assert_eq!(receiving.black_markets.peek_next_deposit(object_id), Some(48));
+    let streams = receiving.projectile_streams.snapshot();
+    assert_eq!(streams.len(), 1);
+    assert_eq!(streams[0].0.shooter, object_id);
+    assert_eq!(streams[0].1.stream_name, "LifecycleArchiveStream");
+    assert_eq!(streams[0].1.target_id, Some(object_id));
+}
