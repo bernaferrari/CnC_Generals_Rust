@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 103 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 106 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -92,7 +92,10 @@ Rules:
   continuations (exact helicopter IEEE bits, preserving outer v1-v5 shape);
   schema 102 stores SPCD as typed special-power cooldown counted tables (exact
   IEEE bits, preserving outer v1-v4 shape including v1 optional pauses); and
-  schema 103 stores HSQD as typed hotkey-squad rows, instead of
+  schema 103 stores HSQD as typed hotkey-squad rows; schema 104 stores BTRY
+  booby-trap rows with exact finite IEEE bits; schema 105 stores WSFL
+  weapon-set rows; schema 106 stores SABL ability/hijack rows with exact finite
+  IEEE bits, instead of
   their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
@@ -212,7 +215,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break: `validate_direct_world_snapshot_version` accepts exactly world schema 103
+break: `validate_direct_world_snapshot_version` accepts exactly world schema 106
 and rejects v99 and older with `VersionMismatch` before body decode. The archive
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For

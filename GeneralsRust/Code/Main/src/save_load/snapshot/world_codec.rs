@@ -2394,4 +2394,65 @@ mod tests {
         assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
     }
 
+    #[test]
+    fn schema104_106_detached_btry_wsfl_sabl_lift_and_drain_exactly() {
+        use crate::save_load::snapshot::{
+            ability_hijack_persist::AbilityHijackRecordSnapshot,
+            booby_trap_persist::{BoobyTrapPlanterFrameSnapshot, BoobyTrapPlantSnapshot, BoobyTrapRecordSnapshot},
+            weapon_set_persist::{WeaponSetObjectSnapshot, WeaponSetRecordSnapshot},
+            LifecycleRecordPayload, LifecycleRecordSnapshot,
+        };
+        use crate::game_logic::{ObjectId, Team};
+        let btry = BoobyTrapRecordSnapshot {
+            plants: vec![BoobyTrapPlantSnapshot {
+                structure_id: ObjectId(7), planter_id: ObjectId(8), planter_team: Team::GLA,
+                plant_frame: 30, geometry_radius_bits: 8.0f32.to_bits(), charge_object_id: None,
+                plant_x_bits: (-0.0f32).to_bits(), plant_z_bits: 1.0e-42f32.to_bits(), next_ping_frame: None,
+            }],
+            last_plant_frames: vec![BoobyTrapPlanterFrameSnapshot { planter_id: ObjectId(8), plant_frame: 30 }],
+            plants_total: 1, detonations_total: 0, units_hit_total: 0, capture_triggers: 0,
+            death_triggers: 0, upgrades_applied: 1, objects_spawned: 1, trapped_ids: vec![7],
+        };
+        let wsfl = WeaponSetRecordSnapshot { objects: vec![WeaponSetObjectSnapshot {
+            object_id: ObjectId(7), weapon_condition_flags: 7, drawable_model_conditions: 9,
+            armor_crate_upgrade: 1, armor_set_player_upgrade: true, weapon_bonus_veteran: false,
+            weapon_bonus_elite: true, weapon_bonus_hero: false, weapon_bonus_player_upgrade: true,
+            rider_change_weapon_set: None, rider_change_active_slot: None,
+            rider_change_model_condition_mask: 0, rider_change_object_status_mask: 0,
+            rider_change_locomotor_set: None, rider_change_locomotor_name: None, combat_cycle_rider: 0,
+        }] };
+        let sabl = AbilityHijackRecordSnapshot::default();
+        let records = detached_records_after_migration(|records| {
+            records.booby_traps = Some(LifecycleRecordSnapshot::booby_traps(2, btry.clone()));
+            records.weapon_sets = Some(LifecycleRecordSnapshot::weapon_sets(4, wsfl.clone()));
+            records.ability_hijack = Some(LifecycleRecordSnapshot::ability_hijacks(2, sabl.clone()));
+        });
+        for (record, expect) in [
+            (records.booby_traps.as_ref().unwrap(), "BTRY"),
+            (records.weapon_sets.as_ref().unwrap(), "WSFL"),
+            (records.ability_hijack.as_ref().unwrap(), "SABL"),
+        ] {
+            match (&record.payload, expect) {
+                (LifecycleRecordPayload::BoobyTraps(payload), "BTRY") => assert_eq!(payload, &btry),
+                (LifecycleRecordPayload::WeaponSets(payload), "WSFL") => assert_eq!(payload, &wsfl),
+                (LifecycleRecordPayload::AbilityHijacks(payload), "SABL") => assert_eq!(payload, &sabl),
+                other => panic!("{expect} lifted to wrong representation: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn schema104_106_duplicate_typed_and_legacy_records_are_rejected() {
+        use crate::save_load::snapshot::LifecycleRecordSnapshot;
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.booby_traps = Some(LifecycleRecordSnapshot::booby_traps(2, Default::default()));
+        });
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.weapon_sets = Some(LifecycleRecordSnapshot::weapon_sets(4, Default::default()));
+        });
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.ability_hijack = Some(LifecycleRecordSnapshot::ability_hijacks(2, Default::default()));
+        });
+    }
+
 }

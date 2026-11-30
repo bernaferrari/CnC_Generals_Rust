@@ -1,10 +1,12 @@
 //! Persist weapon and armor set selection and RiderChange continuation.
 //! WSFL v4 carries the active armor upgrade independently of its trigger or latch.
 //! Drawable::xfer restores the entire model mask after simulation state is loaded.
-use super::lifecycle_records::LifecycleRecords;
+//! Schema 105 stores those rows as typed lifecycle state.
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 const WSFL_MAGIC: &[u8; 4] = b"WSFL";
 const WSFL_VERSION: u32 = 4;
@@ -34,12 +36,39 @@ struct ObjectWeaponSetPersist {
     combat_cycle_rider: u8,
 }
 
+/// Schema-105 typed WSFL rows. Positional bincode framing is not wire state;
+/// row order and all bitmask values remain explicit semantic state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct WeaponSetRecordSnapshot {
+    pub objects: Vec<WeaponSetObjectSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeaponSetObjectSnapshot {
+    pub object_id: ObjectId,
+    pub weapon_condition_flags: u32,
+    pub drawable_model_conditions: u128,
+    pub armor_crate_upgrade: u8,
+    pub armor_set_player_upgrade: bool,
+    pub weapon_bonus_veteran: bool,
+    pub weapon_bonus_elite: bool,
+    pub weapon_bonus_hero: bool,
+    pub weapon_bonus_player_upgrade: bool,
+    pub rider_change_weapon_set: Option<String>,
+    pub rider_change_active_slot: Option<u8>,
+    pub rider_change_model_condition_mask: u128,
+    pub rider_change_object_status_mask: u64,
+    pub rider_change_locomotor_set: Option<String>,
+    pub rider_change_locomotor_name: Option<String>,
+    pub combat_cycle_rider: u8,
+}
+
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.objects.is_empty() {
         return;
     }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
+    let Ok(encoded) = encode_typed_payload(&payload) else {
         return;
     };
     bytes.extend_from_slice(WSFL_MAGIC);
@@ -50,11 +79,27 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
 
 pub(super) fn prepare(
     records: &LifecycleRecords<'_>,
-) -> SaveLoadResult<Option<WeaponSetPersistPayload>> {
-    records
-        .get(WSFL_MAGIC)
-        .map(|record| record.decode(WSFL_VERSION))
-        .transpose()
+) -> SaveLoadResult<Option<WeaponSetRecordSnapshot>> {
+    let Some(record) = records.get(WSFL_MAGIC) else {
+        return Ok(None);
+    };
+    if record.version() != WSFL_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown WSFL suffix version {}",
+            record.version()
+        )));
+    }
+    let typed = match record.typed_payload() {
+        Some(LifecycleRecordPayload::WeaponSets(payload)) => payload.clone(),
+        Some(_) => {
+            return Err(SaveLoadError::Corrupted(
+                "invalid typed weapon-set representation".into(),
+            ));
+        }
+        None => decode_legacy_payload(record.payload())?,
+    };
+    validate_typed_payload(record.version(), &typed)?;
+    Ok(Some(typed))
 }
 
 pub(super) fn validate_lifecycle_tail(bytes: &[u8]) -> SaveLoadResult<()> {
@@ -71,13 +116,38 @@ pub(crate) fn validate_typed_records(
 }
 
 pub(super) fn apply(
-    payload: Option<WeaponSetPersistPayload>,
+    payload: Option<WeaponSetRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> Vec<(ObjectId, u128)> {
-    payload.map_or_else(Vec::new, |payload| apply_payload(game_logic, payload))
+    let Some(payload) = payload else {
+        clear_absent(game_logic);
+        return Vec::new();
+    };
+    apply_payload(game_logic, payload)
 }
 
-fn capture(game_logic: &GameLogic) -> WeaponSetPersistPayload {
+fn clear_absent(game_logic: &mut GameLogic) {
+    for object in game_logic.host_objects_mut().registered_values_mut() {
+        object.restore_weapon_condition_flags(0);
+        object.armor_crate_upgrade = 0;
+        object.set_armor_set_player_upgrade(false);
+        object.weapon_bonus_veteran = false;
+        object.weapon_bonus_elite = false;
+        object.weapon_bonus_hero = false;
+        object.weapon_bonus_player_upgrade = false;
+        object.rider_change_weapon_set = None;
+        object.rider_change_active_slot = None;
+        object.rider_change_model_condition_mask = 0;
+        object.rider_change_object_status_mask = 0;
+        object.rider_change_locomotor_set = None;
+        object.rider_change_locomotor_name = None;
+        object.combat_cycle_rider = 0;
+        object.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_ONE");
+        object.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_TWO");
+    }
+}
+
+fn capture(game_logic: &GameLogic) -> WeaponSetRecordSnapshot {
     let mut object_ids: Vec<ObjectId> = game_logic
         .host_objects()
         .registered_keys()
@@ -89,8 +159,8 @@ fn capture(game_logic: &GameLogic) -> WeaponSetPersistPayload {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        objects.push(ObjectWeaponSetPersist {
-            object_id: id.0,
+        objects.push(WeaponSetObjectSnapshot {
+            object_id: id,
             weapon_condition_flags: object.weapon_condition_flags(),
             drawable_model_conditions: object.model_condition_bits,
             armor_crate_upgrade: object.armor_crate_upgrade,
@@ -108,16 +178,123 @@ fn capture(game_logic: &GameLogic) -> WeaponSetPersistPayload {
             combat_cycle_rider: object.combat_cycle_rider,
         });
     }
-    WeaponSetPersistPayload { objects }
+    WeaponSetRecordSnapshot { objects }
+}
+
+fn typed_to_legacy(payload: &WeaponSetRecordSnapshot) -> WeaponSetPersistPayload {
+    WeaponSetPersistPayload {
+        objects: payload
+            .objects
+            .iter()
+            .map(|entry| ObjectWeaponSetPersist {
+                object_id: entry.object_id.0,
+                weapon_condition_flags: entry.weapon_condition_flags,
+                drawable_model_conditions: entry.drawable_model_conditions,
+                armor_crate_upgrade: entry.armor_crate_upgrade,
+                armor_set_player_upgrade: entry.armor_set_player_upgrade,
+                weapon_bonus_veteran: entry.weapon_bonus_veteran,
+                weapon_bonus_elite: entry.weapon_bonus_elite,
+                weapon_bonus_hero: entry.weapon_bonus_hero,
+                weapon_bonus_player_upgrade: entry.weapon_bonus_player_upgrade,
+                rider_change_weapon_set: entry.rider_change_weapon_set.clone(),
+                rider_change_active_slot: entry.rider_change_active_slot,
+                rider_change_model_condition_mask: entry.rider_change_model_condition_mask,
+                rider_change_object_status_mask: entry.rider_change_object_status_mask,
+                rider_change_locomotor_set: entry.rider_change_locomotor_set.clone(),
+                rider_change_locomotor_name: entry.rider_change_locomotor_name.clone(),
+                combat_cycle_rider: entry.combat_cycle_rider,
+            })
+            .collect(),
+    }
+}
+
+fn legacy_to_typed(payload: WeaponSetPersistPayload) -> WeaponSetRecordSnapshot {
+    WeaponSetRecordSnapshot {
+        objects: payload
+            .objects
+            .into_iter()
+            .map(|entry| WeaponSetObjectSnapshot {
+                object_id: ObjectId(entry.object_id),
+                weapon_condition_flags: entry.weapon_condition_flags,
+                drawable_model_conditions: entry.drawable_model_conditions,
+                armor_crate_upgrade: entry.armor_crate_upgrade,
+                armor_set_player_upgrade: entry.armor_set_player_upgrade,
+                weapon_bonus_veteran: entry.weapon_bonus_veteran,
+                weapon_bonus_elite: entry.weapon_bonus_elite,
+                weapon_bonus_hero: entry.weapon_bonus_hero,
+                weapon_bonus_player_upgrade: entry.weapon_bonus_player_upgrade,
+                rider_change_weapon_set: entry.rider_change_weapon_set,
+                rider_change_active_slot: entry.rider_change_active_slot,
+                rider_change_model_condition_mask: entry.rider_change_model_condition_mask,
+                rider_change_object_status_mask: entry.rider_change_object_status_mask,
+                rider_change_locomotor_set: entry.rider_change_locomotor_set,
+                rider_change_locomotor_name: entry.rider_change_locomotor_name,
+                combat_cycle_rider: entry.combat_cycle_rider,
+            })
+            .collect(),
+    }
+}
+
+/// Re-encode the exact legacy WSFL bincode payload.
+pub(crate) fn encode_typed_payload(
+    payload: &WeaponSetRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_rows(payload)?;
+    bincode_legacy::serialize(&typed_to_legacy(payload))
+        .map_err(|error| SaveLoadError::Serialization(error.to_string()))
+}
+
+/// Decode exact legacy WSFL bytes, rejecting trailing bytes and duplicate rows.
+pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<WeaponSetRecordSnapshot> {
+    let (legacy, used): (WeaponSetPersistPayload, usize) =
+        bincode::serde::decode_from_slice(bytes, bincode::config::legacy())
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
+    if used != bytes.len() {
+        return Err(SaveLoadError::Corrupted(
+            "WSFL trailing payload or duplicate frame".into(),
+        ));
+    }
+    let typed = legacy_to_typed(legacy);
+    validate_rows(&typed)?;
+    Ok(typed)
+}
+
+pub(crate) fn validate_typed_payload(
+    version: u32,
+    payload: &WeaponSetRecordSnapshot,
+) -> SaveLoadResult<()> {
+    if version != WSFL_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown WSFL suffix version {version}"
+        )));
+    }
+    validate_rows(payload)
+}
+
+fn validate_rows(payload: &WeaponSetRecordSnapshot) -> SaveLoadResult<()> {
+    let mut seen = HashSet::with_capacity(payload.objects.len());
+    for entry in &payload.objects {
+        if entry.object_id.0 == 0 || !seen.insert(entry.object_id) {
+            return Err(SaveLoadError::Corrupted(
+                "invalid or duplicate WSFL object".into(),
+            ));
+        }
+        if entry.armor_crate_upgrade > 2 {
+            return Err(SaveLoadError::Corrupted(
+                "invalid WSFL armor crate upgrade".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn apply_payload(
     game_logic: &mut GameLogic,
-    payload: WeaponSetPersistPayload,
+    payload: WeaponSetRecordSnapshot,
 ) -> Vec<(ObjectId, u128)> {
     let mut drawable_conditions = Vec::with_capacity(payload.objects.len());
     for entry in payload.objects {
-        let id = ObjectId(entry.object_id);
+        let id = entry.object_id;
         let Some(object) = game_logic.host_object_mut(id) else {
             continue;
         };
@@ -157,7 +334,6 @@ fn apply_payload(
     }
     drawable_conditions
 }
-
 
 fn append_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
@@ -248,5 +424,48 @@ mod tests {
         assert_eq!(loaded.rider_change_active_slot, Some(2));
         assert_eq!(loaded.combat_cycle_rider, 2);
         assert_eq!(loaded.experience.level, VeterancyLevel::Elite);
+    }
+}
+
+#[cfg(test)]
+mod typed_contract_tests {
+    use super::*;
+
+    fn row() -> WeaponSetObjectSnapshot {
+        WeaponSetObjectSnapshot {
+            object_id: ObjectId(7),
+            weapon_condition_flags: 0x9e9,
+            drawable_model_conditions: 0x1234,
+            armor_crate_upgrade: 1,
+            armor_set_player_upgrade: true,
+            weapon_bonus_veteran: true,
+            weapon_bonus_elite: false,
+            weapon_bonus_hero: false,
+            weapon_bonus_player_upgrade: true,
+            rider_change_weapon_set: Some("WEAPON_RIDER2".into()),
+            rider_change_active_slot: Some(2),
+            rider_change_model_condition_mask: 0x77,
+            rider_change_object_status_mask: 0x55,
+            rider_change_locomotor_set: Some("SET".into()),
+            rider_change_locomotor_name: Some("Loco".into()),
+            combat_cycle_rider: 2,
+        }
+    }
+
+    #[test]
+    fn typed_payload_round_trips_exact_legacy_bytes_and_rejects_edges() {
+        let typed = WeaponSetRecordSnapshot { objects: vec![row()] };
+        let bytes = encode_typed_payload(&typed).unwrap();
+        assert_eq!(decode_legacy_payload(&bytes).unwrap(), typed);
+        assert!(decode_legacy_payload(&bytes[..bytes.len() - 1]).is_err());
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(decode_legacy_payload(&trailing).is_err());
+        let duplicate = WeaponSetRecordSnapshot { objects: vec![row(), row()] };
+        assert!(encode_typed_payload(&duplicate).is_err());
+        let mut invalid = row();
+        invalid.armor_crate_upgrade = 3;
+        assert!(encode_typed_payload(&WeaponSetRecordSnapshot { objects: vec![invalid] }).is_err());
+        assert!(validate_typed_payload(3, &typed).is_err());
     }
 }
