@@ -6,6 +6,7 @@ mod catalog;
 mod definition;
 mod eligibility;
 mod estimate;
+mod firing;
 mod ini;
 mod selection;
 mod set_flags;
@@ -24,6 +25,14 @@ pub use eligibility::{
     victim_within_attack_range,
 };
 pub use estimate::{DamageEstimateTarget, WeaponDamageEstimate, estimate_weapon_template_damage};
+pub use firing::{
+    AttackFireWeaponAdmission, ObjectPreFireDecision, WeaponBarrelFireValidation,
+    WeaponDeliveryDecision, WeaponDeliveryFacts, WeaponFireSpecialBranch, WeaponPostFireDecision,
+    WeaponPostFireFacts, WeaponPreFireDecision, WeaponPreFireFacts,
+    evaluate_attack_fire_weapon_update, evaluate_object_pre_fire_current_weapon,
+    evaluate_weapon_delivery, evaluate_weapon_post_fire, evaluate_weapon_pre_fire,
+    validate_fire_barrel, weapon_fire_special_branch,
+};
 pub use generals_game_domain::weapon::{WeaponFireStatus, WeaponLockType, WeaponSlotType};
 pub use ini::{
     WeaponDefinitionLoadType, WeaponEffectOverrides, apply_weapon_ini, apply_weapon_ini_fields,
