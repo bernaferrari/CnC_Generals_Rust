@@ -24,6 +24,248 @@ const SPCD_MAX_TABLE_ENTRIES: u32 = 1 << 20;
 /// every sibling suffix magic is uppercase ASCII (`>= "AAAA"` = 0x41414141).
 const SPCD_V1_ABSENT_PAUSES_COUNT: u32 = 1 << 16;
 
+type TimerTable = Vec<(u32, Vec<(String, f32)>)>;
+
+/// Schema-102 typed SPCD continuation. Counted-table framing is not wire
+/// state; timer values retain exact IEEE bits. Optional tables preserve the
+/// original v1-v4 outer shape losslessly (notably v1's optional pauses table).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SpecialPowerCooldownRecordSnapshot {
+    pub player_timers: Vec<SpecialPowerTimerRowSnapshot>,
+    pub object_timers: Vec<SpecialPowerTimerRowSnapshot>,
+    pub object_pauses: Option<Vec<SpecialPowerTimerRowSnapshot>>,
+    pub authored_player_timers: Option<Vec<SpecialPowerTimerRowSnapshot>>,
+    pub authored_object_timers: Option<Vec<SpecialPowerTimerRowSnapshot>>,
+    pub authored_object_pauses: Option<Vec<SpecialPowerTimerRowSnapshot>>,
+    pub public_timer_registrations: Option<Vec<SpecialPowerTimerRowSnapshot>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecialPowerTimerRowSnapshot {
+    pub owner_id: u32,
+    pub timers: Vec<SpecialPowerTimerSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecialPowerTimerSnapshot {
+    pub name: String,
+    pub value_bits: u32,
+}
+
+fn table_to_typed(table: TimerTable) -> Vec<SpecialPowerTimerRowSnapshot> {
+    table
+        .into_iter()
+        .map(|(owner_id, timers)| SpecialPowerTimerRowSnapshot {
+            owner_id,
+            timers: timers
+                .into_iter()
+                .map(|(name, value)| SpecialPowerTimerSnapshot {
+                    name,
+                    value_bits: value.to_bits(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+fn table_from_typed(rows: &[SpecialPowerTimerRowSnapshot]) -> TimerTable {
+    rows.iter()
+        .map(|row| {
+            (
+                row.owner_id,
+                row.timers
+                    .iter()
+                    .map(|timer| (timer.name.clone(), f32::from_bits(timer.value_bits)))
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+fn validate_table(rows: &[SpecialPowerTimerRowSnapshot]) -> SaveLoadResult<()> {
+    if rows.len() > SPCD_MAX_TABLE_ENTRIES as usize {
+        return Err(SaveLoadError::Corrupted(
+            "SPCD table count exceeds bound".into(),
+        ));
+    }
+    let mut owners = HashSet::with_capacity(rows.len());
+    for row in rows {
+        if !owners.insert(row.owner_id) || row.timers.len() > SPCD_MAX_TABLE_ENTRIES as usize {
+            return Err(SaveLoadError::Corrupted(
+                "invalid or duplicate SPCD owner row".into(),
+            ));
+        }
+        let mut names = HashSet::with_capacity(row.timers.len());
+        for timer in &row.timers {
+            if timer.name.len() > u32::MAX as usize
+                || !names.insert(timer.name.as_str())
+                || !f32::from_bits(timer.value_bits).is_finite()
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "invalid, duplicate, or non-finite SPCD timer".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_optional_table(
+    rows: Option<&Vec<SpecialPowerTimerRowSnapshot>>,
+    required: bool,
+) -> SaveLoadResult<()> {
+    match (rows, required) {
+        (Some(rows), _) => validate_table(rows),
+        (None, true) => Err(SaveLoadError::Corrupted(
+            "SPCD table missing for record version".into(),
+        )),
+        (None, false) => Ok(()),
+    }
+}
+
+pub(crate) fn validate_typed_payload(
+    version: u32,
+    row: &SpecialPowerCooldownRecordSnapshot,
+) -> SaveLoadResult<()> {
+    if version == 0 || version > SPCD_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown SPCD suffix version {version}"
+        )));
+    }
+    validate_table(&row.player_timers)?;
+    validate_table(&row.object_timers)?;
+    validate_optional_table(row.object_pauses.as_ref(), version >= 2)?;
+    for table in [
+        row.authored_player_timers.as_ref(),
+        row.authored_object_timers.as_ref(),
+        row.authored_object_pauses.as_ref(),
+    ] {
+        validate_optional_table(table, version >= 3)?;
+    }
+    validate_optional_table(row.public_timer_registrations.as_ref(), version >= 4)?;
+    if version == 1 {
+        // v1 is the only version whose pauses table is genuinely optional.
+    } else if version == 2
+        && (row.authored_player_timers.is_some()
+            || row.authored_object_timers.is_some()
+            || row.authored_object_pauses.is_some()
+            || row.public_timer_registrations.is_some())
+        || version == 3 && row.public_timer_registrations.is_some()
+    {
+        return Err(SaveLoadError::Corrupted(
+            "SPCD table present before its record version".into(),
+        ));
+    }
+    if version < 3
+        && (row.authored_player_timers.is_some()
+            || row.authored_object_timers.is_some()
+            || row.authored_object_pauses.is_some())
+    {
+        return Err(SaveLoadError::Corrupted(
+            "SPCD authored table present before v3".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn encode_typed_payload(
+    version: u32,
+    row: &SpecialPowerCooldownRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(version, row)?;
+    let mut out = Vec::new();
+    encode_table(&mut out, &table_from_typed(&row.player_timers));
+    encode_table(&mut out, &table_from_typed(&row.object_timers));
+    if version == 1 {
+        if let Some(pauses) = &row.object_pauses {
+            encode_table(&mut out, &table_from_typed(pauses));
+        }
+    } else {
+        encode_table(&mut out, &table_from_typed(row.object_pauses.as_ref().expect("validated")));
+    }
+    if version >= 3 {
+        for table in [
+            row.authored_player_timers.as_ref(),
+            row.authored_object_timers.as_ref(),
+            row.authored_object_pauses.as_ref(),
+        ] {
+            encode_table(&mut out, &table_from_typed(table.expect("validated")));
+        }
+    }
+    if version >= 4 {
+        encode_table(
+            &mut out,
+            &table_from_typed(row.public_timer_registrations.as_ref().expect("validated")),
+        );
+    }
+    Ok(out)
+}
+
+pub(crate) fn decode_legacy_payload(
+    version: u32,
+    bytes: &[u8],
+) -> SaveLoadResult<SpecialPowerCooldownRecordSnapshot> {
+    if version == 0 || version > SPCD_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown SPCD suffix version {version}"
+        )));
+    }
+    let mut rest = bytes;
+    let player_timers = decode_table(&mut rest)?;
+    let object_timers = decode_table(&mut rest)?;
+    let object_pauses = if version >= 2 {
+        Some(decode_table(&mut rest)?)
+    } else {
+        match v1_optional_pauses_table(&mut rest) {
+            Some(table) => Some(table?),
+            None => None,
+        }
+    };
+    let authored = if version >= 3 {
+        Some((decode_table(&mut rest)?, decode_table(&mut rest)?, decode_table(&mut rest)?))
+    } else {
+        None
+    };
+    let registrations = if version >= 4 { Some(decode_table(&mut rest)?) } else { None };
+    if !rest.is_empty() {
+        return Err(SaveLoadError::Corrupted(
+            "SPCD trailing payload or duplicate frame".into(),
+        ));
+    }
+    let row = SpecialPowerCooldownRecordSnapshot {
+        player_timers: table_to_typed(player_timers),
+        object_timers: table_to_typed(object_timers),
+        object_pauses: object_pauses.map(table_to_typed),
+        authored_player_timers: authored.as_ref().map(|v| table_to_typed(v.0.clone())),
+        authored_object_timers: authored.as_ref().map(|v| table_to_typed(v.1.clone())),
+        authored_object_pauses: authored.as_ref().map(|v| table_to_typed(v.2.clone())),
+        public_timer_registrations: registrations.map(table_to_typed),
+    };
+    validate_typed_payload(version, &row)?;
+    Ok(row)
+}
+
+fn clear_cooldown_state(game_logic: &mut GameLogic) {
+    let player_ids: Vec<_> = game_logic.get_players().keys().copied().collect();
+    for id in player_ids {
+        if let Some(player) = game_logic.get_player_mut(id) {
+            player.shared_special_power_cooldowns.clear();
+            player.authored_special_power_timers.clear();
+        }
+    }
+    let object_ids: Vec<_> = game_logic.host_objects().registered_values().map(|o| o.id).collect();
+    for id in object_ids {
+        if let Some(object) = game_logic.host_object_mut(id) {
+            object.special_power_cooldowns.clear();
+            object.special_power_paused.clear();
+            object.authored_special_power_timers.clear();
+            object.authored_public_timer_registered.clear();
+            object.authored_public_timer_hidden_by_science.clear();
+            object.refresh_special_power_aggregate_cooldown();
+        }
+    }
+}
+
 /// Schema-85 typed C++ Player::xfer general display-name row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerGeneralNameSnapshot {
@@ -196,34 +438,44 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(record) = records.get(SPCD_MAGIC) else {
+        clear_cooldown_state(game_logic);
         return Ok(());
     };
-    let mut rest = record.payload();
     let version = record.version();
-    if version == 0 || version > SPCD_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown SPCD suffix version {version}"
-        )));
-    }
-    let players = decode_table(&mut rest)?;
-    let objects = decode_table(&mut rest)?;
-    let pauses = if version >= 2 {
-        // v2 always carries the pauses table, possibly empty.
-        decode_table(&mut rest)?
-    } else {
-        // v1 wrote the table only when non-empty; absence must be inferred
-        // without consuming sibling suffix bytes.
-        match v1_optional_pauses_table(&mut rest) {
-            Some(table) => table?,
-            None => Vec::new(),
+    let typed = match record.typed_payload() {
+        Some(LifecycleRecordPayload::SpecialPowerCooldowns(row)) => row.clone(),
+        Some(_) => {
+            return Err(SaveLoadError::Corrupted(
+                "invalid typed special-power-cooldown representation".into(),
+            ));
         }
+        None => decode_legacy_payload(version, record.payload())?,
     };
-    let authored = if version >= 3 {
-        Some((decode_table(&mut rest)?, decode_table(&mut rest)?, decode_table(&mut rest)?))
-    } else {
-        None
+    validate_typed_payload(version, &typed)?;
+    let players = table_from_typed(&typed.player_timers);
+    let objects = table_from_typed(&typed.object_timers);
+    let pauses = typed
+        .object_pauses
+        .as_ref()
+        .map(|rows| table_from_typed(rows))
+        .unwrap_or_default();
+    let authored = match (
+        typed.authored_player_timers.as_ref(),
+        typed.authored_object_timers.as_ref(),
+        typed.authored_object_pauses.as_ref(),
+    ) {
+        (Some(players), Some(objects), Some(pauses)) => Some((
+            table_from_typed(players),
+            table_from_typed(objects),
+            table_from_typed(pauses),
+        )),
+        _ => None,
     };
-    let registrations = if version >= 4 { Some(decode_table(&mut rest)?) } else { None };
+    let registrations = typed
+        .public_timer_registrations
+        .as_ref()
+        .map(|rows| table_from_typed(rows));
+    clear_cooldown_state(game_logic);
     apply_player_timers(game_logic, &players);
     apply_object_maps(game_logic, &objects);
     apply_object_pauses(game_logic, &pauses);
@@ -1049,5 +1301,70 @@ mod tests {
                 .contains("semantic payload on the wrong record"),
             "{error}"
         );
+    }
+}
+
+#[cfg(test)]
+mod schema102_typed_tests {
+    use super::*;
+
+    fn timer(name: &str, bits: u32) -> SpecialPowerTimerSnapshot {
+        SpecialPowerTimerSnapshot { name: name.into(), value_bits: bits }
+    }
+
+    fn sample() -> SpecialPowerCooldownRecordSnapshot {
+        SpecialPowerCooldownRecordSnapshot {
+            player_timers: vec![SpecialPowerTimerRowSnapshot {
+                owner_id: 0,
+                timers: vec![timer("A10Strike", (-0.0f32).to_bits()), timer("Subnormal", 1)],
+            }],
+            object_timers: vec![SpecialPowerTimerRowSnapshot {
+                owner_id: 42,
+                timers: vec![timer("Authored", 0x3f80_0001)],
+            }],
+            object_pauses: Some(vec![SpecialPowerTimerRowSnapshot {
+                owner_id: 42,
+                timers: vec![timer("Authored", 2.0f32.to_bits())],
+            }]),
+            authored_player_timers: Some(Vec::new()),
+            authored_object_timers: Some(Vec::new()),
+            authored_object_pauses: Some(Vec::new()),
+            public_timer_registrations: Some(Vec::new()),
+        }
+    }
+
+    #[test]
+    fn spcd_typed_legacy_reencoding_preserves_shape_and_exact_float_bits() {
+        let row = sample();
+        let legacy = encode_typed_payload(SPCD_VERSION, &row).unwrap();
+        let decoded = decode_legacy_payload(SPCD_VERSION, &legacy).unwrap();
+        assert_eq!(decoded, row);
+        assert_eq!(encode_typed_payload(SPCD_VERSION, &decoded).unwrap(), legacy);
+        assert_eq!(decoded.player_timers[0].timers[0].value_bits, 0x8000_0000);
+        assert_eq!(decoded.player_timers[0].timers[1].value_bits, 1);
+
+        let mut v1 = row.clone();
+        v1.object_pauses = None;
+        v1.authored_player_timers = None;
+        v1.authored_object_timers = None;
+        v1.authored_object_pauses = None;
+        v1.public_timer_registrations = None;
+        let legacy = encode_typed_payload(1, &v1).unwrap();
+        assert_eq!(decode_legacy_payload(1, &legacy).unwrap(), v1);
+    }
+
+    #[test]
+    fn spcd_typed_rejects_trailing_duplicates_nonfinite_and_wrong_version_shape() {
+        let row = sample();
+        let mut legacy = encode_typed_payload(SPCD_VERSION, &row).unwrap();
+        legacy.push(0);
+        assert!(decode_legacy_payload(SPCD_VERSION, &legacy).is_err());
+        let mut duplicate = row.clone();
+        duplicate.player_timers.push(duplicate.player_timers[0].clone());
+        assert!(validate_typed_payload(SPCD_VERSION, &duplicate).is_err());
+        let mut nonfinite = row.clone();
+        nonfinite.player_timers[0].timers[0].value_bits = f32::INFINITY.to_bits();
+        assert!(validate_typed_payload(SPCD_VERSION, &nonfinite).is_err());
+        assert!(validate_typed_payload(3, &row).is_err());
     }
 }

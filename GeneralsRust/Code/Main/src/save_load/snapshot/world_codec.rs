@@ -40,6 +40,7 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> S
         snapshot.lifecycle_tail.drain(..prefix_len);
         snapshot.lifecycle_records = records;
     }
+    super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
     super::lifecycle_footers::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
         &mut snapshot.lifecycle_tail,
         &mut snapshot.lifecycle_footers,
@@ -2248,4 +2249,149 @@ mod tests {
             );
         });
     }
+
+    fn schema101_ndie_sample()
+    -> crate::save_load::snapshot::native_die_persist::NativeDieRecordSnapshot {
+        crate::save_load::snapshot::native_die_persist::NativeDieRecordSnapshot {
+            records: Vec::new(),
+            removals: Some(Vec::new()),
+            slow_deaths: Some(Vec::new()),
+        }
+    }
+
+    fn schema102_spcd_sample()
+    -> crate::save_load::snapshot::special_power_cooldown_persist::SpecialPowerCooldownRecordSnapshot {
+        crate::save_load::snapshot::special_power_cooldown_persist::SpecialPowerCooldownRecordSnapshot {
+            player_timers: Vec::new(),
+            object_timers: Vec::new(),
+            object_pauses: Some(Vec::new()),
+            authored_player_timers: Some(Vec::new()),
+            authored_object_timers: Some(Vec::new()),
+            authored_object_pauses: Some(Vec::new()),
+            public_timer_registrations: Some(Vec::new()),
+        }
+    }
+
+    fn schema103_hsqd_sample()
+    -> crate::save_load::snapshot::hotkey_squad_persist::HotkeySquadRecordSnapshot {
+        crate::save_load::snapshot::hotkey_squad_persist::HotkeySquadRecordSnapshot {
+            players: vec![
+                crate::save_load::snapshot::hotkey_squad_persist::HotkeySquadPlayerSnapshot {
+                    player_index: 0,
+                    squads: (0..10)
+                        .map(|slot| if slot == 3 { vec![42, 9001, 42] } else { Vec::new() })
+                        .collect(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn schema101_detached_ndie_lifts_and_drains_exactly() {
+        let sample = schema101_ndie_sample();
+        let records = detached_records_after_migration(|records| {
+            records.native_die = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
+                    5,
+                    sample.clone(),
+                ),
+            );
+        });
+        let typed = records.native_die.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::NativeDies(payload) =
+            &typed.payload
+        else {
+            panic!("NDIE must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 5);
+    }
+
+    #[test]
+    fn schema102_detached_spcd_lifts_and_drains_exactly() {
+        let sample = schema102_spcd_sample();
+        let records = detached_records_after_migration(|records| {
+            records.special_power_cooldowns = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::special_power_cooldowns(
+                    4,
+                    sample.clone(),
+                ),
+            );
+        });
+        let typed = records.special_power_cooldowns.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::SpecialPowerCooldowns(payload) =
+            &typed.payload
+        else {
+            panic!("SPCD must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 4);
+    }
+
+    #[test]
+    fn schema103_detached_hsqd_lifts_and_drains_exactly() {
+        let sample = schema103_hsqd_sample();
+        let records = detached_records_after_migration(|records| {
+            records.hotkey_squads = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
+                    1,
+                    sample.clone(),
+                ),
+            );
+        });
+        let typed = records.hotkey_squads.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::HotkeySquads(payload) =
+            &typed.payload
+        else {
+            panic!("HSQD must lift to typed state")
+        };
+        assert_eq!(payload, &sample);
+        assert_eq!(typed.version, 1);
+    }
+
+    #[test]
+    fn schema101_103_duplicate_typed_and_legacy_records_are_rejected() {
+        for seed in [
+            (|records: &mut crate::save_load::snapshot::LifecycleRecordSnapshots| {
+                records.native_die = Some(
+                    crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
+                        5,
+                        schema101_ndie_sample(),
+                    ),
+                );
+            }) as fn(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
+            (|records: &mut crate::save_load::snapshot::LifecycleRecordSnapshots| {
+                records.special_power_cooldowns = Some(
+                    crate::save_load::snapshot::LifecycleRecordSnapshot::special_power_cooldowns(
+                        4,
+                        schema102_spcd_sample(),
+                    ),
+                );
+            }) as fn(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
+            (|records: &mut crate::save_load::snapshot::LifecycleRecordSnapshots| {
+                records.hotkey_squads = Some(
+                    crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
+                        1,
+                        schema103_hsqd_sample(),
+                    ),
+                );
+            }) as fn(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
+        ] {
+            assert_duplicate_typed_and_legacy_rejected(seed);
+        }
+    }
+
+    #[test]
+    fn schema101_103_wrong_semantic_payload_on_record_is_rejected() {
+        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
+        snapshot.lifecycle_records.native_die = Some(
+            crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
+                1,
+                schema103_hsqd_sample(),
+            ),
+        );
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
+    }
+
 }

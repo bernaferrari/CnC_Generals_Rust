@@ -1,6 +1,6 @@
 use super::*;
 use crate::save_load::snapshot::{
-    CameraPersist, ClientSaveState, ControlGroupSave, read_control_groups,
+    CameraPersist, ClientSaveState, ControlGroupSave, read_control_groups, read_typed_control_groups,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -49,7 +49,7 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
             .unwrap();
     }
     let crate::save_load::DecodedGameSave {
-        snapshot: loaded_b, ..
+        snapshot: mut loaded_b, ..
     } = saves.load_game_snapshot("groups_b").unwrap();
     let crate::save_load::DecodedGameSave {
         snapshot: loaded_a, ..
@@ -60,24 +60,59 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
     assert_eq!(loaded_a.persist_v18.camera().unwrap().angle, 0.25);
     assert_eq!(loaded_b.persist_v18.camera().unwrap().angle, 1.5);
     assert_eq!(
-        read_control_groups(&loaded_a.lifecycle_tail)
+        read_typed_control_groups(&loaded_a.lifecycle_records)
             .unwrap()
             .unwrap()[&0][&3],
         [42, 43]
     );
     assert_eq!(
-        read_control_groups(&loaded_b.lifecycle_tail)
+        read_typed_control_groups(&loaded_b.lifecycle_records)
             .unwrap()
             .unwrap()[&0][&3],
         [42, 99]
     );
-    assert!(read_control_groups(&empty.lifecycle_tail).unwrap().unwrap()[&0].is_empty());
-    let mut corrupted = loaded_b.lifecycle_tail.clone();
-    let index = corrupted.windows(4).rposition(|w| w == b"HSQD").unwrap();
-    corrupted[index + 4..index + 8].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(read_control_groups(&corrupted).is_err());
+    assert!(read_typed_control_groups(&empty.lifecycle_records).unwrap().unwrap()[&0].is_empty());
+
+    let encoded_b = std::fs::read(saves.get_save_path("groups_b")).unwrap();
+    let archive_b = decode_versioned_archive(&encoded_b);
     assert_eq!(
-        read_control_groups(&loaded_a.lifecycle_tail)
+        encode_versioned_archive(&archive_b),
+        encoded_b,
+        "compressed archive must re-encode to exact bits after typed HSQD decode"
+    );
+    assert!(
+        !archive_b
+            .snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"HSQD"),
+        "typed-only current emission must drain HSQD from lifecycle_tail"
+    );
+    let typed_hsqd = archive_b
+        .snapshot
+        .lifecycle_records
+        .hotkey_squads
+        .as_ref()
+        .expect("typed HSQD record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::HotkeySquads(rows) =
+        &typed_hsqd.payload
+    else {
+        panic!("HSQD must emit typed state")
+    };
+    assert_eq!(rows.players[0].player_index, 0);
+    assert_eq!(rows.players[0].squads[3], [42, 99]);
+    assert_eq!(rows.players[0].squads.len(), 10);
+
+    let mut corrupted = loaded_b;
+    corrupted
+        .lifecycle_records
+        .hotkey_squads
+        .as_mut()
+        .unwrap()
+        .version = u32::MAX;
+    assert!(read_typed_control_groups(&corrupted.lifecycle_records).is_err());
+    assert_eq!(
+        read_typed_control_groups(&loaded_a.lifecycle_records)
             .unwrap()
             .unwrap()[&0][&3],
         [42, 43]
@@ -126,7 +161,7 @@ fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
             let builder = SnapshotBuilder::new();
             let before = builder.create_world_snapshot(&source).unwrap();
             assert!(
-                read_control_groups(&before.lifecycle_tail)
+                read_typed_control_groups(&before.lifecycle_records)
                     .unwrap()
                     .is_none(),
                 "fixture must exercise insertion rather than replacement of an existing HSQD"
@@ -159,7 +194,7 @@ fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
             assert!(loaded.lifecycle_footers.player_team_chunks.is_some());
             assert_eq!(player_team_chunks_from_world(&loaded).unwrap(), expected);
             assert_eq!(
-                read_control_groups(&loaded.lifecycle_tail)
+                read_typed_control_groups(&loaded.lifecycle_records)
                     .unwrap()
                     .unwrap()[&0][&3],
                 [42, 43]

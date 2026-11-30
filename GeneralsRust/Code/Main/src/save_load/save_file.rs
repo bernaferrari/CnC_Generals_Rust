@@ -613,10 +613,9 @@ impl SaveFileManager {
             camera.write_to(&mut world_snapshot.persist_v18);
         }
         if let Some(groups) = &state.control_groups {
-            crate::save_load::snapshot::write_control_groups(
-                &mut world_snapshot.lifecycle_tail,
-                groups,
-            )?;
+            world_snapshot.lifecycle_records.hotkey_squads = Some(
+                crate::save_load::snapshot::typed_control_groups_record(groups)?,
+            );
         }
         if let Some(bytes) = state.camera_continuation.as_deref() {
             crate::save_load::snapshot::write_native_camera_continuation(

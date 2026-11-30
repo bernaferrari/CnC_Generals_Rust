@@ -32,6 +32,126 @@ struct PlayerHotkeySquadPersist {
     squads: Vec<Vec<u32>>,
 }
 
+/// Schema-103 typed HSQD continuation. Positional bincode framing is not wire
+/// state; the row order and ten squad slots remain explicit semantic state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct HotkeySquadRecordSnapshot {
+    pub players: Vec<HotkeySquadPlayerSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotkeySquadPlayerSnapshot {
+    pub player_index: i32,
+    pub squads: Vec<Vec<u32>>,
+}
+
+pub(crate) fn validate_typed_payload(
+    version: u32,
+    payload: &HotkeySquadRecordSnapshot,
+) -> SaveLoadResult<()> {
+    if version != HSQD_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown HSQD suffix version {version}"
+        )));
+    }
+    validate_hotkey_rows(payload)
+}
+
+fn validate_hotkey_rows(payload: &HotkeySquadRecordSnapshot) -> SaveLoadResult<()> {
+    let mut owners = std::collections::HashSet::new();
+    for player in &payload.players {
+        if player.player_index < 0
+            || !owners.insert(player.player_index)
+            || player.squads.len() != NUM_HOTKEY_SQUADS
+        {
+            return Err(SaveLoadError::Corrupted(
+                "invalid HSQD owner or squad count".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn typed_to_legacy(payload: &HotkeySquadRecordSnapshot) -> HotkeySquadPersistPayload {
+    HotkeySquadPersistPayload {
+        players: payload
+            .players
+            .iter()
+            .map(|player| PlayerHotkeySquadPersist {
+                player_index: player.player_index,
+                squads: player.squads.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn legacy_to_typed(payload: HotkeySquadPersistPayload) -> HotkeySquadRecordSnapshot {
+    HotkeySquadRecordSnapshot {
+        players: payload
+            .players
+            .into_iter()
+            .map(|player| HotkeySquadPlayerSnapshot {
+                player_index: player.player_index,
+                squads: player.squads,
+            })
+            .collect(),
+    }
+}
+
+/// Re-encode the exact legacy HSQD bincode payload.
+pub(crate) fn encode_typed_payload(
+    payload: &HotkeySquadRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_hotkey_rows(payload)?;
+    bincode_legacy::serialize(&typed_to_legacy(payload))
+        .map_err(|error| SaveLoadError::Serialization(error.to_string()))
+}
+
+/// Decode the exact legacy HSQD payload, rejecting trailing bytes.
+pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<HotkeySquadRecordSnapshot> {
+    let (legacy, used): (HotkeySquadPersistPayload, usize) =
+        bincode::serde::decode_from_slice(bytes, bincode::config::legacy())
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
+    if used != bytes.len() {
+        return Err(SaveLoadError::Corrupted(
+            "HSQD trailing payload or duplicate frame".into(),
+        ));
+    }
+    let typed = legacy_to_typed(legacy);
+    validate_hotkey_rows(&typed)?;
+    Ok(typed)
+}
+
+fn typed_record_from_rows(
+    payload: HotkeySquadRecordSnapshot,
+) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+    validate_hotkey_rows(&payload)?;
+    Ok(super::LifecycleRecordSnapshot::hotkey_squads(
+        HSQD_VERSION,
+        payload,
+    ))
+}
+
+/// Build the schema-103 typed record owned by one save candidate.
+pub fn typed_control_groups_record(
+    owned: &ControlGroupSave,
+) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+    owned.validate()?;
+    let mut players = Vec::with_capacity(owned.players.len());
+    for (&player_index, groups) in &owned.players {
+        let mut squads = vec![Vec::new(); NUM_HOTKEY_SQUADS];
+        for (&slot, ids) in groups {
+            squads[slot as usize] = ids.clone();
+        }
+        players.push(HotkeySquadPlayerSnapshot {
+            player_index,
+            squads,
+        });
+    }
+    players.sort_by_key(|player| player.player_index);
+    typed_record_from_rows(HotkeySquadRecordSnapshot { players })
+}
+
 /// Detached client values captured from one driving engine at its save boundary.
 #[derive(Debug, Clone, Default)]
 pub struct ClientSaveState {
@@ -193,16 +313,25 @@ fn prepare(records: &LifecycleRecords<'_>) -> SaveLoadResult<Option<HotkeySquadP
     let Some(record) = records.get(HSQD_MAGIC) else {
         return Ok(None);
     };
-    let payload: HotkeySquadPersistPayload = record.decode(HSQD_VERSION)?;
-    let mut owners = std::collections::HashSet::new();
-    if payload.players.iter().any(|p| {
-        p.player_index < 0 || !owners.insert(p.player_index) || p.squads.len() != NUM_HOTKEY_SQUADS
-    }) {
-        return Err(SaveLoadError::Corrupted(
-            "invalid HSQD owner or squad count".into(),
-        ));
+    if record.version() != HSQD_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown HSQD suffix version {}",
+            record.version()
+        )));
     }
-    Ok(Some(payload))
+    let typed = match record.typed_payload() {
+        Some(super::lifecycle_records::LifecycleRecordPayload::HotkeySquads(payload)) => {
+            payload.clone()
+        }
+        Some(_) => {
+            return Err(SaveLoadError::Corrupted(
+                "invalid typed hotkey-squad representation".into(),
+            ));
+        }
+        None => decode_legacy_payload(record.payload())?,
+    };
+    validate_hotkey_rows(&typed)?;
+    Ok(Some(typed_to_legacy(&typed)))
 }
 
 /// Traverse record boundaries, never payload bytes. Later framed continuations
@@ -404,3 +533,42 @@ mod tests {
 #[cfg(test)]
 #[path = "hotkey_squad_ownership_tests.rs"]
 mod ownership_tests;
+
+#[cfg(test)]
+mod schema103_typed_tests {
+    use super::*;
+
+    fn sample() -> HotkeySquadRecordSnapshot {
+        HotkeySquadRecordSnapshot {
+            players: vec![HotkeySquadPlayerSnapshot {
+                player_index: 0,
+                squads: (0..NUM_HOTKEY_SQUADS)
+                    .map(|slot| if slot == 3 { vec![42, 9001, 42] } else { Vec::new() })
+                    .collect(),
+            }],
+        }
+    }
+
+    #[test]
+    fn hsqd_typed_legacy_reencoding_preserves_rows_and_duplicate_object_ids() {
+        let row = sample();
+        let legacy = encode_typed_payload(&row).unwrap();
+        let decoded = decode_legacy_payload(&legacy).unwrap();
+        assert_eq!(decoded, row);
+        assert_eq!(encode_typed_payload(&decoded).unwrap(), legacy);
+    }
+
+    #[test]
+    fn hsqd_typed_rejects_trailing_duplicate_owners_and_slot_count() {
+        let row = sample();
+        let mut legacy = encode_typed_payload(&row).unwrap();
+        legacy.push(0);
+        assert!(decode_legacy_payload(&legacy).is_err());
+        let mut duplicate = row.clone();
+        duplicate.players.push(duplicate.players[0].clone());
+        assert!(validate_typed_payload(HSQD_VERSION, &duplicate).is_err());
+        let mut slots = row;
+        slots.players[0].squads.pop();
+        assert!(validate_typed_payload(HSQD_VERSION, &slots).is_err());
+    }
+}

@@ -23,7 +23,9 @@
 //! adds ODIS original-disabled rows; schema 95 adds JTAI JetAI rows;
 //! schema 96 adds CHNK ChinookAI rows; schema 97 adds HKIN hacker-income state.
 //! Schema 98 adds CPRJ combat projectiles, schema 99 adds PCOI partition
-//! continuation, and schema 100 adds NLFC native lifecycle state.
+//! continuation, and schema 100 adds NLFC native lifecycle state. Schema 101
+//! adds NDIE native die receipts, schema 102 adds SPCD special-power cooldown
+//! tables, and schema 103 adds HSQD hotkey-squad rows.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
@@ -45,10 +47,12 @@ use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::gps_scrambler_persist::GpsScramblerRecordSnapshot;
 use super::hacker_income_persist::HackerIncomeRecordSnapshot;
 use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
+use super::hotkey_squad_persist::HotkeySquadRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
 use super::money_crate_persist::MoneyCrateRegistrySnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
+use super::native_die_persist::NativeDieRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::original_disabled_persist::OriginalDisabledSnapshot;
@@ -59,7 +63,7 @@ use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
-use super::special_power_cooldown_persist::PlayerGeneralNameSnapshot;
+use super::special_power_cooldown_persist::{PlayerGeneralNameSnapshot, SpecialPowerCooldownRecordSnapshot};
 use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
 use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::subdual_persist::SubdualRecordSnapshot;
@@ -200,6 +204,12 @@ pub enum LifecycleRecordPayload {
     PartitionContinuation(PartitionContinuationRecordSnapshot),
     /// Schema-100 typed native lifecycle continuation; exact IEEE bits.
     NativeLifecycle(NativeLifecycleRecordSnapshot),
+    /// Schema-101 typed native die receipts and slow-death continuations; exact IEEE bits.
+    NativeDies(NativeDieRecordSnapshot),
+    /// Schema-102 typed special-power cooldown counted tables; exact IEEE bits.
+    SpecialPowerCooldowns(SpecialPowerCooldownRecordSnapshot),
+    /// Schema-103 typed hotkey-squad rows.
+    HotkeySquads(HotkeySquadRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -235,6 +245,30 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::NativeLifecycle(payload),
+        }
+    }
+
+    pub fn native_dies(version: u32, payload: NativeDieRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::NativeDies(payload),
+        }
+    }
+
+    pub fn special_power_cooldowns(
+        version: u32,
+        payload: SpecialPowerCooldownRecordSnapshot,
+    ) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::SpecialPowerCooldowns(payload),
+        }
+    }
+
+    pub fn hotkey_squads(version: u32, payload: HotkeySquadRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::HotkeySquads(payload),
         }
     }
 
@@ -562,7 +596,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeLifecycle(_) => None,
+            | LifecycleRecordPayload::NativeLifecycle(_)
+            | LifecycleRecordPayload::NativeDies(_)
+            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
+            | LifecycleRecordPayload::HotkeySquads(_) => None,
         }
     }
 
@@ -609,7 +646,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeLifecycle(_) => None,
+            | LifecycleRecordPayload::NativeLifecycle(_)
+            | LifecycleRecordPayload::NativeDies(_)
+            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
+            | LifecycleRecordPayload::HotkeySquads(_) => None,
         }
     }
 
@@ -1044,6 +1084,34 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
+            LifecycleRecordPayload::NativeDies(record) => {
+                let payload = super::native_die_persist::encode_typed_payload(
+                    self.version, record,
+                )?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::SpecialPowerCooldowns(record) => {
+                let payload = super::special_power_cooldown_persist::encode_typed_payload(
+                    self.version, record,
+                )?;
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::HotkeySquads(record) => {
+                let payload = super::hotkey_squad_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
         }
         Ok(body)
     }
@@ -1417,9 +1485,25 @@ impl LifecycleRecordSnapshots {
         for tag in TYPED_RECORD_TAGS {
             if let Some(record) = records.get(tag) {
                 let snapshot = if **tag == *b"SPCD" {
-                    LifecycleRecordSnapshot::counted_tables(
+                    LifecycleRecordSnapshot::special_power_cooldowns(
                         record.version(),
-                        record.payload().to_vec(),
+                        super::special_power_cooldown_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
+                } else if **tag == *b"NDIE" {
+                    LifecycleRecordSnapshot::native_dies(
+                        record.version(),
+                        super::native_die_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
+                } else if **tag == *b"HSQD" {
+                    LifecycleRecordSnapshot::hotkey_squads(
+                        record.version(),
+                        super::hotkey_squad_persist::decode_legacy_payload(record.payload())?,
                     )
                 } else if **tag == *b"BDKD" {
                     LifecycleRecordSnapshot::body_kinds(
@@ -1980,10 +2064,49 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::CombatProjectiles(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
+            | LifecycleRecordPayload::NativeDies(_)
+            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
+            | LifecycleRecordPayload::HotkeySquads(_)
     )
 }
 
 fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> SaveLoadResult<()> {
+    if &tag == b"NDIE" {
+        return validate_promoted(
+            tag,
+            record,
+            "native-die",
+            |payload| match payload {
+                LifecycleRecordPayload::NativeDies(record) => Some(record),
+                _ => None,
+            },
+            |row| super::native_die_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"SPCD" {
+        return validate_promoted(
+            tag,
+            record,
+            "special-power-cooldown",
+            |payload| match payload {
+                LifecycleRecordPayload::SpecialPowerCooldowns(record) => Some(record),
+                _ => None,
+            },
+            |row| super::special_power_cooldown_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"HSQD" {
+        return validate_promoted(
+            tag,
+            record,
+            "hotkey-squad",
+            |payload| match payload {
+                LifecycleRecordPayload::HotkeySquads(record) => Some(record),
+                _ => None,
+            },
+            |row| super::hotkey_squad_persist::validate_typed_payload(record.version, row),
+        );
+    }
     if &tag == b"CPRJ" {
         return validate_promoted(
             tag,
@@ -2533,7 +2656,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeLifecycle(_),
+            | LifecycleRecordPayload::NativeLifecycle(_)
+            | LifecycleRecordPayload::NativeDies(_)
+            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
+            | LifecycleRecordPayload::HotkeySquads(_),
             _,
         ) => {
             unreachable!("handled above")
