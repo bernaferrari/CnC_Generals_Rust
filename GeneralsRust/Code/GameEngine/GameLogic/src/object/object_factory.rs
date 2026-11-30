@@ -289,6 +289,13 @@ impl ObjectFactory {
     ) -> Result<ObjectID, Box<dyn std::error::Error + Send + Sync>> {
         let name = template.get_name().to_string();
         self.template_cache.insert(name.clone(), template);
+        let module_world = game_logic.owning_world_services();
+        let module_catalog = module_world
+            .as_ref()
+            .map(|services| services.common().module_factory.lock());
+        let module_factory = module_catalog
+            .as_ref()
+            .and_then(|catalog| catalog.as_ref());
         let id = self.create_object_inner(
             &name,
             position,
@@ -300,7 +307,7 @@ impl ObjectFactory {
             Some(game_logic.get_frame()),
             None,
             None,
-            None,
+            module_factory,
             game_logic.owned_object_world(),
             game_logic.owned_player_list(),
             None,

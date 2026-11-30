@@ -79,7 +79,7 @@ fn assert_catalog_pair(
     .unwrap();
 }
 
-fn assert_admitted(object: &Arc<RwLock<Object>>, expected_id: u32) {
+fn assert_admitted(object: &Arc<RwLock<Object>>, expected_id: u32, expected_ai: &[u8]) {
     let object = object.read().unwrap();
     assert_eq!(object.get_id(), expected_id);
     assert_eq!(object.get_template().get_name().as_str(), NATIVE_NAME);
@@ -102,8 +102,9 @@ fn assert_admitted(object: &Arc<RwLock<Object>>, expected_id: u32) {
         .with_module(|m| m.xfer(&mut XferSave::new(Cursor::new(&mut ai), 1)))
         .unwrap();
     assert_eq!(
-        ai, AI_PAYLOAD,
-        "no-neutral-team fixture requires matching runtime-free AI envelopes"
+        ai,
+        expected_ai,
+        "factory-born fixture requires matching state-machine-carrying AI envelopes"
     );
     assert!(
         modules[2]
@@ -197,26 +198,103 @@ pub(super) fn execute(case: &str) {
         .unwrap()
         .find_team_by_id(91311)
         .unwrap();
-    let first = Object::new_with_id(
-        template.clone(),
-        ID,
-        ObjectStatusMaskType::NONE,
-        Some(team.clone()),
-    )
-    .unwrap();
-    let second =
-        Object::new_with_id(template, SECOND_ID, ObjectStatusMaskType::NONE, Some(team)).unwrap();
-    assert_admitted(&first, ID);
-    assert_admitted(&second, SECOND_ID);
-    let mut writer = NativeLogic::new_with_engine_stores(Arc::new(EngineStores::new_for_world()));
+    // A native Object record is born through the factory route. C++ creates the
+    // AI state machine in onObjectCreated, and AIUpdateInterface::xfer then
+    // serializes it unconditionally; authoring the direct runtime-free envelope
+    // here would create a record no retail factory-born Object can emit.
+    let source_stores = Arc::new(EngineStores::new_for_world());
+    gamelogic::system::engine_stores::with_active_stores(&source_stores, || {
+        // Factory birth in this owned writer world must resolve the same real
+        // body/AI constructors and fixture sentinel as the receiving world.
+        gamelogic::contain_module_overrides::ensure_module_overrides_installed().unwrap();
+        register_module_override(
+            SENTINEL_NAME,
+            ModuleType::Behavior,
+            sentinel_factory,
+            sentinel_data,
+        )
+        .unwrap();
+        init_module_factory().unwrap();
+        get_module_factory()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .add_module_internal(
+                Some(sentinel_factory),
+                Some(sentinel_data),
+                ModuleType::Behavior,
+                SENTINEL_NAME,
+                ModuleInterfaceType::NONE,
+            );
+    });
+    let mut writer = NativeLogic::new_with_engine_stores(Arc::clone(&source_stores));
+    writer.set_object_id_counter(ID);
+    let mut object_factory = ObjectFactory::new();
+    let (first_id, second_id) =
+        gamelogic::system::engine_stores::with_active_stores(&source_stores, || {
+            let first_id = object_factory
+                .prepare_object(
+                    &mut writer,
+                    template.clone(),
+                    gamelogic::common::Coord3D::ZERO,
+                    Some(team.clone()),
+                    ObjectCreationFlags::NO_DRAWABLE,
+                )
+                .unwrap();
+            let second_id = object_factory
+                .prepare_object(
+                    &mut writer,
+                    template,
+                    gamelogic::common::Coord3D::ZERO,
+                    Some(team),
+                    ObjectCreationFlags::NO_DRAWABLE,
+                )
+                .unwrap();
+            (first_id, second_id)
+        });
+    assert_eq!(first_id, ID);
+    assert_eq!(second_id, SECOND_ID);
+    let first = object_factory
+        .get_object(first_id)
+        .and_then(|instance| instance.get_base_object())
+        .unwrap();
+    let second = object_factory
+        .get_object(second_id)
+        .and_then(|instance| instance.get_base_object())
+        .unwrap();
+    let first_modules = module_payloads(&first);
+    let second_modules = module_payloads(&second);
+    let module_ai_payload = |modules: &[(String, Vec<u8>)]| {
+        modules
+            .iter()
+            .find(|(tag, _)| tag == AI_TAG)
+            .map(|(_, payload)| payload.clone())
+            .unwrap()
+    };
+    let first_ai_payload = module_ai_payload(&first_modules);
+    let second_ai_payload = module_ai_payload(&second_modules);
+    // Entering Idle consumes the C++ creation-time randomized sleep offset, so
+    // equal factories still own distinct AI envelopes. Each record round-trips
+    // its own bytes exactly.
+    for payload in [&first_ai_payload, &second_ai_payload] {
+        assert_ne!(payload, &AI_PAYLOAD);
+        assert!(payload.len() > AI_PAYLOAD.len());
+    }
+    let native_ai_payloads = [first_ai_payload, second_ai_payload];
+    assert_admitted(&first, ID, &native_ai_payloads[0]);
+    assert_admitted(&second, SECOND_ID, &native_ai_payloads[1]);
     // Native registration prepends; ID must be the first serialized record.
     writer.register_object(second.clone()).unwrap();
     writer.register_object(first.clone()).unwrap();
     assert_eq!(writer.get_object_count(), 2);
+    // Admission completes the birth-time Idle initialization. Capture the
+    // authoritative envelopes after that lifecycle point, immediately before
+    // native serialization consumes them.
+    let first_ai_payload = module_ai_payload(&module_payloads(&first));
+    let second_ai_payload = module_ai_payload(&module_payloads(&second));
+    let native_ai_payloads = [first_ai_payload, second_ai_payload];
     let first_saved = super::save(&first);
     let second_saved = super::save(&second);
-    let first_modules = module_payloads(&first);
-    let second_modules = module_payloads(&second);
     let valid_path = path(case, "valid");
     {
         let mut save = NativeSave::new();
@@ -235,13 +313,19 @@ pub(super) fn execute(case: &str) {
     assert_eq!(ai_rows.len(), 2);
     let payloads: Vec<_> = ai_rows
         .iter()
-        .map(|row| {
+        .enumerate()
+        .map(|(index, row)| {
+            // Native object serialization emits the prepended list oldest-first.
+            let expected_ai = &native_ai_payloads[native_ai_payloads.len() - 1 - index];
             let size = row + ai_prefix.len();
             assert_eq!(
                 &valid[size..size + 4],
-                &(AI_PAYLOAD.len() as i32).to_le_bytes()
+                &(expected_ai.len() as i32).to_le_bytes()
             );
-            assert_eq!(&valid[size + 4..size + 4 + AI_PAYLOAD.len()], &AI_PAYLOAD);
+            assert_eq!(
+                &valid[size + 4..size + 4 + expected_ai.len()],
+                expected_ai.as_slice()
+            );
             size + 4
         })
         .collect();
@@ -254,8 +338,8 @@ pub(super) fn execute(case: &str) {
     let second_positions = occurrences(&valid, &object_header(SECOND_ID));
     assert_eq!(first_positions.len(), 1);
     assert_eq!(second_positions.len(), 1);
-    assert!(first_positions[0] < payloads[0] && payloads[0] < second_positions[0]);
-    assert!(second_positions[0] < payloads[1]);
+    assert!(second_positions[0] < payloads[0] && payloads[0] < first_positions[0]);
+    assert!(first_positions[0] < payloads[1]);
     let malformed = case.ends_with("native_loader_returns_error_before_receiver_registration");
     let mut input = valid.clone();
     if malformed {
@@ -381,8 +465,8 @@ pub(super) fn execute(case: &str) {
         // A module transfer failure therefore does not roll back the first
         // destination's registration; only the second record remains unreached.
         assert_eq!(receiver.get_object_count(), 1);
-        assert!(receiver.find_object_by_id(ID).is_some());
-        assert!(receiver.find_object_by_id(SECOND_ID).is_none());
+        assert!(receiver.find_object_by_id(SECOND_ID).is_some());
+        assert!(receiver.find_object_by_id(ID).is_none());
         assert_eq!(
             probe.created.load(Ordering::SeqCst) - created_before,
             0,
@@ -423,9 +507,9 @@ pub(super) fn execute(case: &str) {
     } else {
         result.unwrap();
         assert_eq!(receiver.get_object_count(), 2);
-        for id in [ID, SECOND_ID] {
+        for (index, id) in [ID, SECOND_ID].into_iter().enumerate() {
             let object = receiver.find_object_by_id(id).unwrap();
-            assert_admitted(&object, id);
+            assert_admitted(&object, id, &native_ai_payloads[index]);
             assert!(Arc::ptr_eq(
                 &object.read().unwrap().get_team().unwrap(),
                 &receiving_team

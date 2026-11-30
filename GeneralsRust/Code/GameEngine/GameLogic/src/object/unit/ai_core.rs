@@ -164,6 +164,20 @@ impl UnitAIUpdate {
             },
         }
     }
+    /// C++ AIUpdateInterface::onObjectCreated creates the machine and enters
+    /// its default state (AIUpdate.cpp:605-612). Construction already created
+    /// the machine because Rust cannot dispatch the virtual factory from the
+    /// base constructor; this callback performs the observable initialization.
+    pub(crate) fn on_object_created(&mut self) {
+        let Some(machine) = self.ai_state_machine.as_mut() else {
+            return;
+        };
+        let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+        let _ = machine
+            .base
+            .init_default_state_with_ai_and_owner(&mut runtime, &mut ());
+    }
+
     /// Enter a state through the owned machine and a disjoint runtime loan.
     pub(super) fn enter_ai_state(&mut self, state_id: u32) {
         let Some(machine) = self.ai_state_machine.as_mut() else {
