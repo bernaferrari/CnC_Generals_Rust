@@ -1,8 +1,9 @@
 //! Live projectile state and flight for the receiving simulation.
 
 use super::missile_goal::{
-    MissileGoalObjectFacts, MissileGoalOwnerFacts, missile_goal_object_on_enter,
-    missile_goal_object_update,
+    MissileGoalObjectFacts, MissileGoalOwnerFacts, missile_goal_coordinate_update,
+    missile_goal_object_on_enter, missile_goal_object_update,
+    missile_initial_coordinate_machine_goal,
 };
 use super::missile_motion::{MissileMotion, MissileSteering};
 use super::projectile_contact::ProjectileCollision;
@@ -369,13 +370,26 @@ impl Projectile {
         speed_per_second: f32,
         terrain_height: impl FnOnce(Vec3, Vec3) -> Option<f32>,
     ) -> bool {
-        self.flight_runtime.bind(
+        let bound = self.flight_runtime.bind(
             self.flight.as_ref(),
             start,
             end,
             speed_per_second,
             terrain_height,
-        )
+        );
+        if bound && let Some(ProjectileFlight::Missile(missile)) = &self.flight {
+            // MissileAIUpdate.cpp:263-269 enters a coordinate shot at the
+            // approach-lifted machine goal, while m_originalTargetPos remains
+            // the raw victim position. `path_end` is already the persisted
+            // end-goal slot in this continuation; for Missile flight it carries
+            // that machine goal so AIStates.cpp:2101-2110 can re-read it each
+            // frame without compounding the adjusted MoveTo goal.
+            if !self.uses_missile_object_goal() {
+                self.flight_runtime.path_end =
+                    missile_initial_coordinate_machine_goal(end, missile.lock_distance);
+            }
+        }
+        bound
     }
 
     pub fn is_warhead_armed(&self) -> bool {
@@ -561,6 +575,27 @@ impl Projectile {
         }
     }
 
+    /// Whether this update has a live object goal in the C++ state-machine
+    /// sense. Registry presence is what `StateMachine::getGoalObject` uses;
+    /// coordinate shots never install a goal object.
+    fn has_missile_goal_object(&self, target_is_live: bool) -> bool {
+        self.is_homing && self.target_id.is_some() && target_is_live
+    }
+
+    /// Recompute the projectile MoveTo state's coordinate movement goal from
+    /// the persistent machine goal. The machine goal lives in
+    /// `flight_runtime.path_end` for Missile flight; `target_position` is the
+    /// state's adjusted `m_goalPosition` snapshot.
+    fn refresh_coordinate_move_goal(&mut self, has_goal_object: bool) -> Option<Vec3> {
+        if has_goal_object || !matches!(self.flight, Some(ProjectileFlight::Missile(_))) {
+            return None;
+        }
+        let machine_goal = self.flight_runtime.path_end;
+        let move_goal = missile_goal_coordinate_update(machine_goal, self.position);
+        self.target_position = move_goal;
+        Some(move_goal)
+    }
+
     /// Step projectile behavior through its receiving world synchronously.
     pub fn advance_flight(
         &mut self,
@@ -583,6 +618,13 @@ impl Projectile {
         if matches!(&self.flight, Some(ProjectileFlight::Missile(_))) && self.position.y < 0.0 {
             return ProjectileStep::Remove;
         }
+
+        // AIStates.cpp:2101-2110 is part of the MoveTo state update that runs
+        // before this frame's locomotor work (AIUpdate.cpp:998-1097). Resolve
+        // it from the persistent machine goal before any missile state branch
+        // consumes the movement goal.
+        let has_goal_object = self.has_missile_goal_object(target_is_live);
+        self.refresh_coordinate_move_goal(has_goal_object);
 
         // C++ runs LAUNCH/IGNITION before airborneTargetGone (doAttackState).
         let frame = self.elapsed_logic_frames();
@@ -616,6 +658,14 @@ impl Projectile {
         // doAttackState (MissileAIUpdate.cpp:506-553) checks the retained
         // goal and returns on lock before it handles a vanished target.
         // Plan the transition here so lifecycle can still resolve fuel first.
+        let lock_goal =
+            if matches!(&self.flight, Some(ProjectileFlight::Missile(_))) && !has_goal_object {
+                // MissileAIUpdate.cpp:513 reads the state machine's goal position,
+                // not the MoveTo state's height-adjusted m_goalPosition.
+                self.flight_runtime.path_end
+            } else {
+                self.target_position
+            };
         let entering_kill = self.missile_motion.is_some()
             && missile_was_armed
             && !was_kill
@@ -623,7 +673,7 @@ impl Projectile {
                 &self.flight,
                 Some(ProjectileFlight::Missile(rule))
                     if missile_inside_lock_distance(
-                        self.position, self.target_position, rule.lock_distance, self.is_homing,
+                        self.position, lock_goal, rule.lock_distance, self.is_homing,
                     )
             );
 
@@ -653,7 +703,15 @@ impl Projectile {
                             .missile_kinematics()
                             .expect("missile motion requires its world Object");
                         if contact && !self.missile_drawable_hidden() {
-                            let delta = self.position - self.target_position;
+                            let contact_goal =
+                                if matches!(&self.flight, Some(ProjectileFlight::Missile(_)))
+                                    && !has_goal_object
+                                {
+                                    self.flight_runtime.path_end
+                                } else {
+                                    self.target_position
+                                };
+                            let delta = self.position - contact_goal;
                             let cell = PATHFIND_CELL_SIZE_F;
                             if delta.y <= cell || delta.length_squared() <= (3.0 * cell).powi(2) {
                                 return self.detonation_step(None);
@@ -676,16 +734,17 @@ impl Projectile {
                 self.flight_runtime.missile_phase = MissilePhase::Kill;
                 if !self.is_homing {
                     motion.restart_move();
-                }
-            }
-            if let Some(ProjectileFlight::Missile(missile)) = &self.flight {
-                if !self.is_homing
-                    && self.flight_runtime.missile_phase != MissilePhase::Kill
-                    && missile.lock_distance > 0.0
-                {
-                    // MissileAIUpdate.cpp:266-269 seeds coordinate flight at
-                    // APPROACH_HEIGHT above the victim position.
-                    goal.y += 10.0;
+                    // MissileAIUpdate.cpp:522-525 replaces the approach-lifted
+                    // machine goal with m_originalTargetPos when a coordinate
+                    // shot enters KILL. Keep that machine goal separate from
+                    // the adjusted MoveTo goal, then apply AIStates.cpp:2101-
+                    // 2110 from the original position rather than compounding
+                    // the approach-height lift.
+                    self.flight_runtime.path_end = self.flight_runtime.original_target_pos;
+                    self.target_position = self.flight_runtime.original_target_pos;
+                    goal =
+                        missile_goal_coordinate_update(self.flight_runtime.path_end, self.position);
+                    self.target_position = goal;
                 }
             }
             let expired =
@@ -754,8 +813,17 @@ impl Projectile {
             }
             if ground_contact {
                 // MissileAIUpdate::projectileHandleCollision ignores a
-                // ground contact only when above and far from its AI goal.
-                let delta = self.position - goal;
+                // ground contact only when above and far from the state
+                // machine's goal position (MissileAIUpdate.cpp:288-299), not
+                // the MoveTo state's height-adjusted movement goal.
+                let collision_goal = if matches!(&self.flight, Some(ProjectileFlight::Missile(_)))
+                    && !has_goal_object
+                {
+                    self.flight_runtime.path_end
+                } else {
+                    goal
+                };
+                let delta = self.position - collision_goal;
                 let cell = PATHFIND_CELL_SIZE_F;
                 if delta.y <= cell || delta.length_squared() <= (3.0 * cell).powi(2) {
                     return self.detonation_step(None);
@@ -771,6 +839,7 @@ impl Projectile {
             speed: self.speed,
             homing: self.is_homing,
         };
+        let virtual_was_kill = self.flight_runtime.missile_phase == MissilePhase::Kill;
         let step = self.flight_runtime.advance_virtual(
             self.flight.as_ref(),
             &mut kinematics,
@@ -779,6 +848,15 @@ impl Projectile {
         );
         self.position = kinematics.position;
         self.velocity = kinematics.velocity;
+        if !virtual_was_kill
+            && self.flight_runtime.missile_phase == MissilePhase::Kill
+            && !self.is_homing
+            && matches!(&self.flight, Some(ProjectileFlight::Missile(_)))
+        {
+            // Virtual shots have no receiving object, but their continuation
+            // still carries the same machine-goal reset for subsequent frames.
+            self.flight_runtime.path_end = self.flight_runtime.original_target_pos;
+        }
         match step {
             VirtualFlightStep::Advanced => self.finish_flight_step(world, homing_goal_target),
             VirtualFlightStep::PathExhausted => ProjectileStep::DETONATE,

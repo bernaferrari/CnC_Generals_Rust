@@ -598,11 +598,19 @@ impl ProjectileFlightState {
             let was_kill = self.missile_phase == MissilePhase::Kill;
             // LAUNCH may fall through to IGNITION, but neither IGNITION nor
             // ATTACK dispatches the next state until the following update.
+            let lock_goal = if kinematics.homing {
+                kinematics.goal
+            } else {
+                // MissileAIUpdate.cpp:513 reads the state-machine goal; for a
+                // coordinate Missile this runtime path end is that machine
+                // goal, not the MoveTo state's height-adjusted movement goal.
+                self.path_end
+            };
             if missile_was_armed
                 && self.missile_phase != MissilePhase::Kill
                 && missile_inside_lock_distance(
                     kinematics.position,
-                    kinematics.goal,
+                    lock_goal,
                     missile.lock_distance,
                     kinematics.homing,
                 )

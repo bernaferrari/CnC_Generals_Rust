@@ -5,6 +5,39 @@
 
 use glam::Vec3;
 
+/// C++ MissileAIUpdate's coordinate-shot approach lift
+/// (MissileAIUpdate.cpp:186, 266-269).
+pub const MISSILE_APPROACH_HEIGHT: f32 = 10.0;
+
+/// Initial state-machine goal position for a missile coordinate shot.
+///
+/// C++ stores the raw victim position in `m_originalTargetPos`, but enters
+/// MoveToPosition at victim + APPROACH_HEIGHT when a positive lock distance is
+/// authored (MissileAIUpdate.cpp:263-269). The returned value is the machine
+/// goal (`StateMachine::getGoalPosition`), not the MoveTo state's adjusted
+/// movement goal.
+pub fn missile_initial_coordinate_machine_goal(target_position: Vec3, lock_distance: f32) -> Vec3 {
+    if lock_distance > 0.0 {
+        target_position + Vec3::Y * MISSILE_APPROACH_HEIGHT
+    } else {
+        target_position
+    }
+}
+
+/// AIMoveToState::update for a projectile with no goal object
+/// (AIStates.cpp:2101-2110). The machine goal is re-read every frame; a
+/// positive missile-relative height delta is added once to that machine goal.
+/// Keeping the machine goal separate is essential: feeding this adjusted value
+/// back as the next frame's input would incorrectly compound the lift.
+pub fn missile_goal_coordinate_update(machine_goal: Vec3, missile_position: Vec3) -> Vec3 {
+    let mut goal = machine_goal;
+    let z_delta = goal.y - missile_position.y;
+    if z_delta > 0.0 {
+        goal.y += z_delta;
+    }
+    goal
+}
+
 /// Host-sampled target-object facts for one missile goal refresh.
 ///
 /// Directions are the object transform's normalized X vector in the host's
@@ -93,6 +126,48 @@ mod tests {
             direction: Vec3::X,
             has_physics: true,
             immobile: false,
+        }
+    }
+
+    #[test]
+    fn coordinate_machine_goal_lift_is_approach_height_only_for_positive_lock() {
+        let target = Vec3::new(10.0, 2.0, 20.0);
+        assert_eq!(
+            missile_initial_coordinate_machine_goal(target, 75.0),
+            Vec3::new(10.0, 12.0, 20.0)
+        );
+        assert_eq!(missile_initial_coordinate_machine_goal(target, 0.0), target);
+        assert_eq!(
+            missile_initial_coordinate_machine_goal(target, -1.0),
+            target
+        );
+    }
+
+    #[test]
+    fn coordinate_update_adds_positive_height_delta_once_without_compounding() {
+        let machine = Vec3::new(10.0, 12.0, 20.0);
+        let missile = Vec3::new(0.0, 4.0, 20.0);
+        // Machine height 12 minus missile height 4 is added once: 12 + 8.
+        assert_eq!(
+            missile_goal_coordinate_update(machine, missile),
+            Vec3::new(10.0, 20.0, 20.0)
+        );
+        // Re-reading the same machine goal on the next frame does not compound
+        // the prior adjusted movement goal.
+        assert_eq!(
+            missile_goal_coordinate_update(machine, missile),
+            Vec3::new(10.0, 20.0, 20.0)
+        );
+    }
+
+    #[test]
+    fn coordinate_update_leaves_level_and_downhill_goals_unchanged() {
+        let machine = Vec3::new(10.0, 12.0, 20.0);
+        for missile_height in [12.0, 20.0] {
+            assert_eq!(
+                missile_goal_coordinate_update(machine, Vec3::new(0.0, missile_height, 20.0)),
+                machine
+            );
         }
     }
 

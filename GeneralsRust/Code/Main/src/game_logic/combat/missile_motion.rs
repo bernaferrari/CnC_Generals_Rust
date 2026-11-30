@@ -491,6 +491,69 @@ mod tests {
     }
 
     #[test]
+    fn coordinate_move_goal_reuses_machine_goal_without_compounding() {
+        let start = Vec3::new(0.0, 10.0, 0.0);
+        let target = Vec3::new(200.0, 2.0, 0.0);
+        let machine_goal = Vec3::new(200.0, 12.0, 0.0);
+        let (mut projectile, mut actor) = falling_projectile(start, target);
+        // MissileAIUpdate.cpp:263-269 keeps m_originalTargetPos raw while the
+        // positive-lock machine goal is target + APPROACH_HEIGHT. The raw
+        // victim position remains available for launch orientation and the
+        // eventual KILL reset.
+        assert_eq!(projectile.flight_runtime.original_target_pos, target);
+        assert_eq!(projectile.flight_runtime.path_end, machine_goal);
+        assert_eq!(projectile.target_position, target);
+
+        assert_eq!(
+            advance_projectile_flight(
+                &mut projectile,
+                1.0 / 30.0,
+                true,
+                None,
+                None,
+                Some(&mut actor),
+                None,
+                None,
+                &mut ()
+            ),
+            ProjectileStep::Alive
+        );
+        // AIStates.cpp:2101-2110 adds the positive missile-relative height
+        // delta once: machine height 12 - missile height 10 => 12 + 2.
+        assert_eq!(projectile.flight_runtime.path_end, machine_goal);
+        assert_eq!(projectile.target_position, Vec3::new(200.0, 14.0, 0.0));
+
+        let prior_position = projectile.position;
+        let prior_move_goal = projectile.target_position;
+        assert_eq!(
+            advance_projectile_flight(
+                &mut projectile,
+                1.0 / 30.0,
+                true,
+                None,
+                None,
+                Some(&mut actor),
+                None,
+                None,
+                &mut ()
+            ),
+            ProjectileStep::Alive
+        );
+        let mut expected = machine_goal;
+        let z_delta = machine_goal.y - prior_position.y;
+        if z_delta > 0.0 {
+            expected.y += z_delta;
+        }
+        assert_eq!(projectile.target_position, expected);
+        let mut compounded = prior_move_goal;
+        let compounded_delta = prior_move_goal.y - prior_position.y;
+        if compounded_delta > 0.0 {
+            compounded.y += compounded_delta;
+        }
+        assert_ne!(projectile.target_position, compounded);
+    }
+
+    #[test]
     fn lock_transition_ground_contact_uses_original_coordinate_goal() {
         let (mut projectile, mut actor) =
             falling_projectile(Vec3::new(40.0, 1.0, 0.0), Vec3::new(0.0, -15.0, 0.0));
@@ -513,6 +576,11 @@ mod tests {
             projectile.flight_runtime.missile_phase,
             crate::game_logic::weapon_bootstrap::HostMissilePhase::Kill
         );
+        assert_eq!(
+            projectile.flight_runtime.path_end,
+            Vec3::new(0.0, -15.0, 0.0)
+        );
+        assert_eq!(projectile.target_position, Vec3::new(0.0, -15.0, 0.0));
     }
 
     #[test]
