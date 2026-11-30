@@ -56,8 +56,11 @@ pub(super) fn seed_projectile_name_for(name: &str) -> String {
     if n.contains("scud") {
         return "ScudMissile".into();
     }
-    if n.contains("patriot") || n.contains("stinger") {
+    if n.contains("patriot") {
         return "PatriotMissile".into();
+    }
+    if n.contains("stinger") {
+        return "StingerMissile".into();
     }
     if n.contains("rpg") || n.contains("tankhunter") || n.contains("tunneldefender") {
         return "GenericTankShell".into(); // many residual peels use tank shell / rocket proxy
