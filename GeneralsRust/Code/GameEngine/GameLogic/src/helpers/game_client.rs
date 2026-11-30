@@ -1461,11 +1461,12 @@ impl ClientSelectionPort {
         target_id: ObjectID,
     ) -> bool {
         self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
-            crate::action_manager::ActionManager::can_enter_object(
+            crate::action_manager::ActionManager::can_enter_object_in_world(
                 selected,
                 target,
                 crate::ai::CommandSourceType::FromPlayer,
                 crate::action_manager::CanEnterType::CheckCapacity,
+                &self.stores,
             )
         })
     }
@@ -1565,10 +1566,11 @@ impl ClientSelectionPort {
         target_id: ObjectID,
     ) -> bool {
         self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
-            crate::action_manager::ActionManager::can_hijack_vehicle(
+            crate::action_manager::ActionManager::can_hijack_vehicle_in_world(
                 selected,
                 target,
                 crate::ai::CommandSourceType::FromPlayer,
+                &self.stores,
             )
         })
     }
@@ -1581,10 +1583,11 @@ impl ClientSelectionPort {
         target_id: ObjectID,
     ) -> bool {
         self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
-            crate::action_manager::ActionManager::can_sabotage_building(
+            crate::action_manager::ActionManager::can_sabotage_building_in_world(
                 selected,
                 target,
                 crate::ai::CommandSourceType::FromPlayer,
+                &self.stores,
             )
         })
     }
@@ -1772,10 +1775,11 @@ impl ClientSelectionPort {
         target_id: ObjectID,
     ) -> bool {
         self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
-            crate::action_manager::ActionManager::can_convert_object_to_car_bomb(
+            crate::action_manager::ActionManager::can_convert_object_to_car_bomb_in_world(
                 selected,
                 target,
                 crate::ai::CommandSourceType::FromPlayer,
+                &self.stores,
             )
         })
     }
@@ -5886,6 +5890,258 @@ mod radius_cursor_port_tests {
         let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
         let facts = with_world_services(&foreign, || port.selection_object_facts(1));
         assert!(facts.is_empty());
+    }
+
+    #[derive(Debug)]
+    struct ActionAdmissionContain {
+        admission: crate::modules::ContainAdmissionTarget,
+        valid: bool,
+        objects: Vec<ObjectID>,
+    }
+
+    impl crate::modules::ContainModuleInterface for ActionAdmissionContain {
+        fn can_contain(&self, _object_id: ObjectID) -> bool {
+            self.valid
+        }
+        fn contain_object(&mut self, object_id: ObjectID) -> Result<(), String> {
+            self.objects.push(object_id);
+            Ok(())
+        }
+        fn release_object(&mut self, object_id: ObjectID) -> Result<(), String> {
+            self.objects.retain(|id| *id != object_id);
+            Ok(())
+        }
+        fn get_contained_objects(&self) -> std::borrow::Cow<'_, [ObjectID]> {
+            std::borrow::Cow::Borrowed(&self.objects)
+        }
+        fn get_contained_count(&self) -> usize {
+            self.objects.len()
+        }
+        fn get_max_capacity(&self) -> usize {
+            1
+        }
+        fn admission_target(&self) -> crate::modules::ContainAdmissionTarget {
+            self.admission
+        }
+        fn is_valid_container_for_with_owner(
+            &self,
+            _passenger: &crate::object::Object,
+            _owner: &crate::object::Object,
+            _check_capacity: bool,
+        ) -> bool {
+            self.valid
+        }
+    }
+
+    fn install_action_contain(
+        object: &Arc<RwLock<crate::object::Object>>,
+        admission: crate::modules::ContainAdmissionTarget,
+        valid: bool,
+    ) {
+        let contain: Arc<Mutex<dyn crate::modules::ContainModuleInterface>> =
+            Arc::new(Mutex::new(ActionAdmissionContain {
+                admission,
+                valid,
+                objects: Vec::new(),
+            }));
+        object.write().unwrap().set_contain(Some(contain));
+    }
+
+    fn action_passenger_object(id: ObjectID, controller: UnsignedInt) -> Arc<RwLock<crate::object::Object>> {
+        let object = cycling_object(
+            id,
+            controller,
+            Coord3D::new(1.0, 1.0, 0.0),
+            &[KindOf::AlwaysVisible, KindOf::Infantry],
+        );
+        let mut template = DefaultThingTemplate::new(format!("ExactActionPassenger{id}").into());
+        template.add_kind_of(KindOf::AlwaysVisible);
+        template.add_kind_of(KindOf::Infantry);
+        template
+            .parse_object_fields_from_ini(&std::collections::HashMap::from([(
+                "TransportSlotCount".to_string(),
+                "1".to_string(),
+            )]))
+            .expect("passenger transport slots parse");
+        object
+            .write()
+            .unwrap()
+            .set_template_for_test(Arc::new(template));
+        object
+    }
+
+    fn action_container_world(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        target_id: ObjectID,
+        child_id: ObjectID,
+        passenger_id: ObjectID,
+        child_valid: bool,
+    ) {
+        let passenger = action_passenger_object(passenger_id, 1);
+        let target = cycling_object(
+            target_id,
+            1,
+            Coord3D::new(5.0, 5.0, 0.0),
+            &[KindOf::AlwaysVisible, KindOf::Vehicle],
+        );
+        let child = cycling_object(
+            child_id,
+            1,
+            Coord3D::new(6.0, 6.0, 0.0),
+            &[KindOf::AlwaysVisible, KindOf::Vehicle],
+        );
+        install_action_contain(
+            &target,
+            crate::modules::ContainAdmissionTarget::ActiveFirstChild(child_id),
+            false,
+        );
+        install_action_contain(
+            &child,
+            crate::modules::ContainAdmissionTarget::LiteralOwner,
+            child_valid,
+        );
+        child
+            .write()
+            .unwrap()
+            .set_contained_by(Some(target_id))
+            .unwrap();
+        admit_object(world, &passenger);
+        admit_object(world, &target);
+        admit_object(world, &child);
+    }
+
+    #[test]
+    fn context_action_enter_admission_child_uses_owner_world_with_same_id_foreign_active() {
+        const PASSENGER_ID: ObjectID = 0x00C7_B001;
+        const TARGET_ID: ObjectID = 0x00C7_B002;
+        const CHILD_ID: ObjectID = 0x00C7_B003;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        action_container_world(&owner, TARGET_ID, CHILD_ID, PASSENGER_ID, true);
+        action_container_world(&foreign, TARGET_ID, CHILD_ID, PASSENGER_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([PASSENGER_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_can_enter_target(Some(1), &selection, TARGET_ID)
+        });
+        assert!(observed);
+    }
+
+    #[test]
+    fn context_action_enter_admission_child_empty_owner_world_never_uses_foreign_active_world() {
+        const PASSENGER_ID: ObjectID = 0x00C7_B101;
+        const TARGET_ID: ObjectID = 0x00C7_B102;
+        const CHILD_ID: ObjectID = 0x00C7_B103;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        action_container_world(&foreign, TARGET_ID, CHILD_ID, PASSENGER_ID, true);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([PASSENGER_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_can_enter_target(Some(1), &selection, TARGET_ID)
+        });
+        assert!(!observed);
+    }
+
+    #[derive(Debug)]
+    struct ExactCollisionProbe;
+
+    impl crate::object::collide::CollideModule for ExactCollisionProbe {
+        fn on_collide(
+            &mut self,
+            _other: Option<&dyn crate::object::collide::GameObject>,
+            _loc: &crate::object::collide::Coord3D,
+            _normal: &crate::object::collide::Coord3D,
+        ) -> Result<(), crate::object::collide::CollisionError> {
+            Ok(())
+        }
+        fn would_like_to_collide_with(&self, other: &dyn crate::object::collide::GameObject) -> bool {
+            other.get_position().x < 50.0
+        }
+        fn is_hijacked_vehicle_crate_collide(&self) -> bool {
+            true
+        }
+        fn is_sabotage_building_crate_collide(&self) -> bool {
+            true
+        }
+        fn is_car_bomb_crate_collide(&self) -> bool {
+            true
+        }
+    }
+
+    fn action_collision_world(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        source_id: ObjectID,
+        target_id: ObjectID,
+        target_x: f32,
+    ) {
+        let source = cycling_object(
+            source_id,
+            1,
+            Coord3D::new(1.0, 1.0, 0.0),
+            &[KindOf::AlwaysVisible],
+        );
+        let target = cycling_object(
+            target_id,
+            2,
+            Coord3D::new(target_x, 1.0, 0.0),
+            &[KindOf::AlwaysVisible, KindOf::Vehicle],
+        );
+        mark_enemy_relationship(&source, &target);
+        admit_object(world, &source);
+        admit_object(world, &target);
+        world
+            .logic_managers()
+            .collision_manager
+            .register_collide_module(source_id, Box::new(ExactCollisionProbe))
+            .expect("register exact collision probe");
+    }
+
+    #[test]
+    fn context_action_collision_leaf_checks_use_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00C7_B201;
+        const TARGET_ID: ObjectID = 0x00C7_B202;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        action_collision_world(&owner, SOURCE_ID, TARGET_ID, 10.0);
+        action_collision_world(&foreign, SOURCE_ID, TARGET_ID, 110.0);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let (hijack, sabotage, carbomb) = with_world_services(&foreign, || {
+            (
+                port.selection_can_hijack_target(Some(1), &selection, TARGET_ID),
+                port.selection_can_sabotage_target(Some(1), &selection, TARGET_ID),
+                port.selection_can_convert_to_carbomb_target(Some(1), &selection, TARGET_ID),
+            )
+        });
+        assert!(hijack);
+        assert!(sabotage);
+        assert!(carbomb);
+    }
+
+    #[test]
+    fn context_action_collision_leaf_checks_empty_owner_world_never_use_foreign_active_world() {
+        const SOURCE_ID: ObjectID = 0x00C7_B301;
+        const TARGET_ID: ObjectID = 0x00C7_B302;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        action_collision_world(&foreign, SOURCE_ID, TARGET_ID, 10.0);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let (hijack, sabotage, carbomb) = with_world_services(&foreign, || {
+            (
+                port.selection_can_hijack_target(Some(1), &selection, TARGET_ID),
+                port.selection_can_sabotage_target(Some(1), &selection, TARGET_ID),
+                port.selection_can_convert_to_carbomb_target(Some(1), &selection, TARGET_ID),
+            )
+        });
+        assert!(!hijack);
+        assert!(!sabotage);
+        assert!(!carbomb);
     }
 
     fn context_action_crate_object(

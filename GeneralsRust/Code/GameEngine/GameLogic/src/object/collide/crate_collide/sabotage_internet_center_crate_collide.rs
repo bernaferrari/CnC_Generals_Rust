@@ -15,20 +15,6 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-fn resolve_crate_object(
-    id: ObjectID,
-) -> Option<std::sync::Arc<std::sync::RwLock<crate::object::Object>>> {
-    // Wave 391: empty dual-world → None.
-    if dual_world_registry_unavailable() {
-        return None;
-    }
-
-    if id == crate::common::INVALID_ID {
-        return None;
-    }
-    crate::object::registry::OBJECT_REGISTRY.get_object(id)
-}
-
 // Import types that would be defined in other modules
 use crate::ai::*;
 use crate::common::*;
@@ -297,7 +283,7 @@ impl SabotageInternetCenterCrateCollide {
 
     /// Check if this is a valid target for execution
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -336,7 +322,7 @@ impl SabotageInternetCenterCrateCollide {
 
     /// Execute the crate behavior
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -454,7 +440,7 @@ impl LegacyCollideAdapter for SabotageInternetCenterCrateCollide {
 
 impl CrateCollideModule for SabotageInternetCenterCrateCollide {
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -462,7 +448,7 @@ impl CrateCollideModule for SabotageInternetCenterCrateCollide {
     }
 
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 

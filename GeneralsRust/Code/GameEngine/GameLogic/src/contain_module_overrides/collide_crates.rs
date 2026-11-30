@@ -265,13 +265,19 @@ pub(super) fn convert_to_car_bomb_crate_collide_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    assert!(module_data.is::<CrateCollideDataAdapter<ConvertToCarBombCrateCollideModuleData>>(), "invalid module data for ConvertToCarBombCrateCollide");
+    assert!(
+        module_data.is::<CrateCollideDataAdapter<ConvertToCarBombCrateCollideModuleData>>(),
+        "invalid module data for ConvertToCarBombCrateCollide"
+    );
     let object_id = resolve_owner_id(&thing);
     let Some(object) = TheGameLogic::find_object_by_id(object_id) else {
         // Wave 449: missing owner → no-op module.
         return missing_owner_module_auto("ConvertToCarBombCrateCollide", &module_data);
     };
-    let collide = ConvertToCarBombCrateCollide::new(&object, module_data.clone());
+    let mut collide = ConvertToCarBombCrateCollide::new(&object, module_data.clone());
+    collide
+        .base
+        .bind_owning_world(crate::object::supplied_module_world(thing.as_ref()));
     Box::new(LegacyCrateCollideModule::new(
         "ConvertToCarBombCrateCollide",
         module_data,

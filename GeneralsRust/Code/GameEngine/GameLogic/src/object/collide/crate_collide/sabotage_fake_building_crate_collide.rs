@@ -9,15 +9,6 @@ use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
-fn resolve_crate_object(
-    id: ObjectID,
-) -> Option<std::sync::Arc<std::sync::RwLock<crate::object::Object>>> {
-    if id == crate::common::INVALID_ID {
-        return None;
-    }
-    crate::object::registry::OBJECT_REGISTRY.get_object(id)
-}
-
 use crate::common::*;
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::object::collide::Coord3D as CollideCoord3D;
@@ -256,7 +247,7 @@ impl SabotageFakeBuildingCrateCollide {
 
     /// Check if this is a valid target for execution
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -295,7 +286,7 @@ impl SabotageFakeBuildingCrateCollide {
 
     /// Execute the crate behavior
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -402,7 +393,7 @@ impl LegacyCollideAdapter for SabotageFakeBuildingCrateCollide {
 
 impl CrateCollideModule for SabotageFakeBuildingCrateCollide {
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -410,7 +401,7 @@ impl CrateCollideModule for SabotageFakeBuildingCrateCollide {
     }
 
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
