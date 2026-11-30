@@ -2734,7 +2734,8 @@ fn command_button_hunt_hijack_issues_nearest_enemy_vehicle() {
     logic.frame = 0;
     logic.tick_command_button_hunt_updates();
 
-    assert!(logic.honesty_command_button_hunt_ok());
+    assert_eq!(logic.command_button_hunt_reg.hunts_started, 1);
+    assert_eq!(logic.command_button_hunt_reg.targets_issued, 1);
     assert!(
         logic.pending_special_abilities.get(&hijacker).is_some(),
         "should queue Hijack on nearest tank"

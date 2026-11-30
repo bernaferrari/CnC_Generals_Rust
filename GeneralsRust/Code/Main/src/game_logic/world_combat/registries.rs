@@ -411,9 +411,6 @@ impl GameLogic {
         }
     }
 
-    pub fn honesty_command_button_hunt_ok(&self) -> bool {
-        self.command_button_hunt_reg.honesty_hunt_ok()
-    }
     pub fn honesty_animation_steering_ok(&self) -> bool {
         self.animation_steering_reg.honesty_host_path_ok()
     }

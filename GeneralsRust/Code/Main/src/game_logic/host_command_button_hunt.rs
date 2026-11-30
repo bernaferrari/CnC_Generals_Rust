@@ -158,9 +158,6 @@ impl HostCommandButtonHuntRegistry {
     pub fn record_cancel(&mut self) {
         self.cancelled = self.cancelled.saturating_add(1);
     }
-    pub fn honesty_hunt_ok(&self) -> bool {
-        self.hunts_started > 0 && self.targets_issued > 0
-    }
 }
 
 /// True when unit template typically carries CommandButtonHuntUpdate residual.
@@ -362,21 +359,17 @@ pub fn hunt_effective_priority(raw_priority: i32, dist: f32, distance_modifier: 
     (raw_priority - modifier).max(1)
 }
 
-pub fn honesty_command_button_hunt_residual_ok() -> bool {
-    COMMAND_BUTTON_HUNT_SCAN_FRAMES == 30
-        && (COMMAND_BUTTON_HUNT_SCAN_RANGE - 9999.0).abs() < 0.1
-        && is_command_button_hunt_template("GLAInfantryHijacker")
-        && is_command_button_hunt_template("GLAInfantryTerrorist")
-        && !is_command_button_hunt_template("AmericaTankCrusader")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn residual_peels_and_filters() {
-        assert!(honesty_command_button_hunt_residual_ok());
+        assert_eq!(COMMAND_BUTTON_HUNT_SCAN_FRAMES, 30);
+        assert!((COMMAND_BUTTON_HUNT_SCAN_RANGE - 9999.0).abs() < 0.1);
+        assert!(is_command_button_hunt_template("GLAInfantryHijacker"));
+        assert!(is_command_button_hunt_template("GLAInfantryTerrorist"));
+        assert!(!is_command_button_hunt_template("AmericaTankCrusader"));
         assert!(hunt_allows_team(
             HostCommandButtonHuntMode::HijackVehicle,
             false,
