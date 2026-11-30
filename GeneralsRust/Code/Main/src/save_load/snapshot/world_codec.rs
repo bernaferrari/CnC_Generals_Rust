@@ -1460,4 +1460,61 @@ mod tests {
             "{error}"
         );
     }
+
+    fn subdual_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.templates.insert(
+            "SubdualOwner".into(),
+            crate::game_logic::ThingTemplate::new("SubdualOwner"),
+        );
+        source.add_player(crate::game_logic::Player::new(
+            0,
+            crate::game_logic::Team::USA,
+            "USA",
+            true,
+        ));
+        let id = source
+            .create_object(
+                "SubdualOwner",
+                crate::game_logic::Team::USA,
+                glam::Vec3::ZERO,
+            )
+            .unwrap();
+        source.host_object_mut(id).unwrap().subdual_damage = 20.0;
+        source.host_object_mut(id).unwrap().subdual_heal_countdown = 8;
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn schema83_detached_subd_lifts_and_drains_exactly() {
+        let mut snapshot = subdual_snapshot();
+        let typed_before = snapshot.lifecycle_records.subdual.clone().unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.subdual.as_ref().unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn schema83_duplicate_typed_and_legacy_subd_is_rejected() {
+        let mut snapshot = subdual_snapshot();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
+
 }

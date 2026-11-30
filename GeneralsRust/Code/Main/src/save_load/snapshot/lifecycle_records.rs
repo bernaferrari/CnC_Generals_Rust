@@ -12,7 +12,8 @@
 //! rows; schema 77 adds GPSG GPS-scrambler rows; schema 78 adds AMOB
 //! angry-mob rows; schema 79 adds FWAL firewall rows; schema 80 adds FSGM
 //! Helix-napalm rows; schema 81 adds CBPD
-//! carpet-bomb rows; schema 82 adds NMSD neutron-slow-death rows. Tags, positional
+//! carpet-bomb rows; schema 82 adds NMSD neutron-slow-death rows;
+//! schema 83 adds SUBD subdual rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
@@ -34,6 +35,7 @@ use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
 use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
 use super::stealth_grant_persist::StealthGrantRecordSnapshot;
+use super::subdual_persist::SubdualRecordSnapshot;
 use super::transport_exit_persist::TransportExitRecordSnapshot;
 use super::turret_aim_persist::TurretAimRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
@@ -134,6 +136,8 @@ pub enum LifecycleRecordPayload {
     /// Schema-82 typed NeutronMissileSlowDeath continuation; positions/scorch/damage
     /// totals retain exact IEEE bits.
     NeutronSlowDeaths(NeutronSlowDeathRecordSnapshot),
+    /// Schema-83 typed subdual rows; damage pools retain exact IEEE bits.
+    SubdualRows(Vec<SubdualRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -316,6 +320,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn subdual_rows(version: u32, payload: Vec<SubdualRecordSnapshot>) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::SubdualRows(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -343,7 +354,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
             | LifecycleRecordPayload::CarpetBombDrops(_)
-            | LifecycleRecordPayload::NeutronSlowDeaths(_) => None,
+            | LifecycleRecordPayload::NeutronSlowDeaths(_)
+            | LifecycleRecordPayload::SubdualRows(_) => None,
         }
     }
 
@@ -372,7 +384,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
             | LifecycleRecordPayload::CarpetBombDrops(_)
-            | LifecycleRecordPayload::NeutronSlowDeaths(_) => None,
+            | LifecycleRecordPayload::NeutronSlowDeaths(_)
+            | LifecycleRecordPayload::SubdualRows(_) => None,
         }
     }
 
@@ -611,6 +624,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::NeutronSlowDeaths(record) => {
                 let payload = super::neutron_slow_death_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::SubdualRows(records) => {
+                let payload = super::subdual_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1092,6 +1115,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::neutron_slow_death_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"SUBD" {
+                    LifecycleRecordSnapshot::subdual_rows(
+                        record.version(),
+                        super::subdual_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1414,6 +1442,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::HelixNapalm(_)
             | LifecycleRecordPayload::CarpetBombDrops(_)
             | LifecycleRecordPayload::NeutronSlowDeaths(_)
+            | LifecycleRecordPayload::SubdualRows(_)
     )
 }
 
@@ -1634,6 +1663,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::neutron_slow_death_persist::validate_typed_payload,
         );
     }
+    if &tag == b"SUBD" {
+        return validate_promoted(
+            tag,
+            record,
+            "subdual",
+            |payload| match payload {
+                LifecycleRecordPayload::SubdualRows(records) => Some(records),
+                _ => None,
+            },
+            super::subdual_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1733,7 +1774,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
             | LifecycleRecordPayload::CarpetBombDrops(_)
-            | LifecycleRecordPayload::NeutronSlowDeaths(_),
+            | LifecycleRecordPayload::NeutronSlowDeaths(_)
+            | LifecycleRecordPayload::SubdualRows(_),
             _,
         ) => {
             unreachable!("handled above")

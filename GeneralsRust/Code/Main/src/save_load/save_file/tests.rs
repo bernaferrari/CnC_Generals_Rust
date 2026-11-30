@@ -1508,3 +1508,50 @@ fn neutron_slow_death_archive_round_trip_uses_typed_nmsd_without_legacy_frame() 
     assert_eq!(fields[0].activation_frame, 20);
     assert!(fields[0].activated);
 }
+
+#[test]
+fn subdual_archive_round_trip_uses_typed_subd_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "SubdualOwner".into(),
+        crate::game_logic::ThingTemplate::new("SubdualOwner"),
+    );
+    source.add_player(crate::game_logic::Player::new(0, Team::USA, "USA", true));
+    let id = source
+        .create_object("SubdualOwner", Team::USA, Vec3::ZERO)
+        .unwrap();
+    source.host_object_mut(id).unwrap().subdual_damage = 20.0;
+    source.host_object_mut(id).unwrap().subdual_heal_countdown = 8;
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.subdual.is_some());
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"SUBD"),
+        "typed-only current emission must drain SUBD from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.subdual,
+        snapshot.lifecycle_records.subdual
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.templates = source.templates.clone();
+    receiving.add_player(crate::game_logic::Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    let object = receiving.host_object(id).unwrap();
+    assert_eq!(object.subdual_damage, 20.0);
+    assert_eq!(object.subdual_heal_countdown, 8);
+}

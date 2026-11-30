@@ -189,6 +189,7 @@ pub use hotkey_squad_persist::{
 pub use neutron_slow_death_persist::{
     NeutronSlowDeathFieldSnapshot, NeutronSlowDeathMetaSnapshot, NeutronSlowDeathRecordSnapshot,
 };
+pub use subdual_persist::SubdualRecordSnapshot;
 pub use lifecycle_footers::{
     A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
     BodyRulesPayloadSnapshot, CombatParticleAttachmentsFooterSnapshot,
