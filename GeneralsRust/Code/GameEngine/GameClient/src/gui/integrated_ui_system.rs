@@ -283,6 +283,9 @@ impl IntegratedUISystem {
         if !self.initialized {
             return Ok(());
         }
+        if let Some(world) = ui.state.logic_world() {
+            self.ingame_ui.bind_logic_world(&world);
+        }
 
         // Handle command panel mouse input
         if let Some(command_id) = self.command_panel.handle_mouse_input(mouse) {

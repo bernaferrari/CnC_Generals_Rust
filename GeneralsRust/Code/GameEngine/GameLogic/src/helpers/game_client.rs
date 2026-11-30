@@ -772,6 +772,86 @@ impl ClientSelectionPort {
         )
     }
 
+    /// Add one object to a numbered control group in this world's manager.
+    /// This preserves the legacy helper's read-modify-write ordering under one
+    /// manager lock; only IDs cross the client boundary.
+    pub fn add_object_to_control_group(
+        &self,
+        player_id: Int,
+        group: usize,
+        object_id: ObjectID,
+    ) -> Option<()> {
+        let mut manager = self.stores.selection().write().ok()?;
+        let selection = manager.get_player_selection(player_id)?;
+        let mut objects = selection.get_control_group_objects(group).to_vec();
+        if !objects.contains(&object_id) {
+            objects.push(object_id);
+            selection.set_control_group_objects(group, objects);
+        }
+        Some(())
+    }
+
+    /// C++ `SelectionInfo` counts for the current selection in this world.
+    pub fn selection_info(
+        &self,
+        player_id: Int,
+    ) -> Option<crate::commands::selection::SelectionInfo> {
+        Some(
+            self.stores
+                .selection()
+                .read()
+                .ok()?
+                .get_player_selection_ref(player_id)?
+                .get_selection_info(),
+        )
+    }
+
+    /// C++ `SelectionInfo` counts for a prospective selection in this world.
+    pub fn selection_info_for_new_selection(
+        &self,
+        player_id: Int,
+        newly_selected: &[ObjectID],
+    ) -> Option<crate::commands::selection::SelectionInfo> {
+        Some(
+            self.stores
+                .selection()
+                .read()
+                .ok()?
+                .get_player_selection_ref(player_id)?
+                .get_selection_info_for_new_selection(newly_selected),
+        )
+    }
+
+    /// C++ `contextCommandForNewSelection` evaluated against this world's
+    /// selection facts. The client supplies only the final ID/position command
+    /// availability predicate; no object, drawable, player, or selection object
+    /// crosses the boundary.
+    pub fn context_command_for_new_selection<E>(
+        &self,
+        player_id: Int,
+        newly_selected: &[ObjectID],
+        selection_is_point: bool,
+        options: crate::commands::selection::SelectionContextOptions,
+        evaluate_context_command: E,
+    ) -> Option<bool>
+    where
+        E: Fn(ObjectID, Coord3D) -> bool,
+    {
+        Some(
+            self.stores
+                .selection()
+                .read()
+                .ok()?
+                .get_player_selection_ref(player_id)?
+                .context_command_for_new_selection(
+                    newly_selected,
+                    selection_is_point,
+                    options,
+                    evaluate_context_command,
+                ),
+        )
+    }
+
     /// Remove an object from every player's selection in exactly this world.
     /// Used when its drawable is disregarded; object destruction order is not
     /// changed by this client-side visibility cleanup.
@@ -3101,6 +3181,94 @@ mod radius_cursor_port_tests {
             port.select_objects(1, vec![1], SelectionType::Replace),
             None
         );
+    }
+
+    #[test]
+    fn control_group_helpers_use_the_port_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C507;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &owner,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(10.0, 10.0, 0.0)),
+        );
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(100.0, 100.0, 0.0)),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let added = with_world_services(&foreign, || {
+            port.add_object_to_control_group(1, 3, OBJECT_ID)
+        });
+        assert_eq!(added, Some(()));
+        assert_eq!(port.control_group_objects(1, 3), Some(vec![OBJECT_ID]));
+        assert!(foreign
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(1)
+            .unwrap()
+            .get_control_group_objects(3)
+            .is_empty());
+
+        // Mirror InGameUI::select_control_group's narrow ID operations. Even
+        // with the foreign world active, both the group read and replacement
+        // selection mutation stay in the owner world.
+        let changed = with_world_services(&foreign, || {
+            let ids = port.control_group_objects(1, 3)?;
+            port.select_objects(1, ids, SelectionType::Replace)
+        });
+        assert_eq!(changed, Some(true));
+        assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
+        assert!(foreign
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(1)
+            .unwrap()
+            .get_selected_objects()
+            .is_empty());
+    }
+
+    #[test]
+    fn selection_info_uses_owner_world_facts_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C508;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &owner,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(10.0, 10.0, 0.0)),
+        );
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 2, Coord3D::new(100.0, 100.0, 0.0)),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let info = with_world_services(&foreign, || {
+            port.selection_info_for_new_selection(1, &[OBJECT_ID])
+        })
+        .expect("owner-world selection info");
+        assert_eq!(info.new_count_mine, 1);
+        assert_eq!(info.new_count_civilians, 0);
+        assert_eq!(info.new_count_enemies, 0);
+    }
+
+    #[test]
+    fn selection_info_fail_closed_without_foreign_initialized_player_fallback() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        assert!(port.selection_info(1).is_none());
+        assert!(port.selection_info_for_new_selection(1, &[1]).is_none());
+        assert!(with_world_services(&foreign, || port.selection_info(1)).is_none());
     }
 
     struct SelectedLookup {

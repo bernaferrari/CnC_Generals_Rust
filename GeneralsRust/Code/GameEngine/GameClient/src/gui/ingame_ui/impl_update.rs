@@ -28,6 +28,7 @@ impl InGameUI {
             screen_size: Vec2::new(screen_width, screen_height),
             enabled: true,
             player_id: 0,
+            logic_world: None,
             ui_time: 0.0,
             last_update: Instant::now(),
             floating_texts: Vec::new(),
