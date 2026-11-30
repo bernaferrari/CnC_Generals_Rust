@@ -247,8 +247,12 @@ fn hand_built_template_keeps_its_own_turret_defaults_beside_authored_peer() {
         .create_object(TEMPLATE, Team::USA, Vec3::ZERO)
         .unwrap();
     assert_eq!(a, b);
+    // C++ AIUpdateInterface::getWhichTurretForWeaponSlot (AIUpdate.cpp:756-770)
+    // consults only constructed m_turretAI entries. A hand-built template has no
+    // authored Turret block, so neither slot is turret-controlled; the authored
+    // peer must not leak its receiving-world facts into this object.
     assert!(
-        hand_built
+        !hand_built
             .host_object(a)
             .unwrap()
             .is_weapon_slot_on_turret(0)

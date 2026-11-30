@@ -573,23 +573,41 @@ fn generic_aim_control(mode: GenericAimControl) {
     logic.templates.insert(ANCHOR.into(), anchor_template);
     let attacker = if matches!(
         mode,
-        GenericAimControl::ZeroTurn | GenericAimControl::OutsideTurretSlot
+        GenericAimControl::Turning
+            | GenericAimControl::ZeroTurn
+            | GenericAimControl::OutsideTurretSlot
     ) {
-        // Explicit synthetic fallback objects, including concrete WeaponSet
-        // bindings, completely configured before public admission. This is
-        // not live state repair or a claim of retail Comanche/Crusader INI.
+        // Explicit synthetic turret/body-fallback objects, including concrete
+        // WeaponSet bindings, completely configured before public admission.
+        // C++ AIUpdate.cpp:756-770 constructs no TurretAI at all for a template
+        // without an authored Turret block, so the turning and outside-slot
+        // controls must enable that state explicitly rather than rely on the
+        // removed Crusader name heuristic.
         let mut object = Object::new(template, ObjectId(100), Team::USA);
         object.owner_player_id = Some(0);
-        if mode == GenericAimControl::ZeroTurn {
-            object.turret_ai.turret_enabled = true;
-            object.turret_ai.turret_turn_rate_rad = 0.0;
-            object.turret_ai.turret_angle_deg = 0.0;
-            assert!(object.replace_weapon_set_slot(0, Some(weapon)));
-            object.set_active_weapon_slot(0);
-        } else {
-            assert!(object.replace_weapon_set_slot(0, None));
-            assert!(object.replace_weapon_set_slot(1, Some(weapon)));
-            object.set_active_weapon_slot(1);
+        match mode {
+            GenericAimControl::Turning => {
+                object.turret_ai.turret_enabled = true;
+                object.turret_ai.turret_turn_rate_rad = 2.0_f32.to_radians();
+                object.turret_ai.turret_angle_deg = 0.0;
+                assert!(object.replace_weapon_set_slot(0, Some(weapon)));
+                object.set_active_weapon_slot(0);
+            }
+            GenericAimControl::ZeroTurn => {
+                object.turret_ai.turret_enabled = true;
+                object.turret_ai.turret_turn_rate_rad = 0.0;
+                object.turret_ai.turret_angle_deg = 0.0;
+                assert!(object.replace_weapon_set_slot(0, Some(weapon)));
+                object.set_active_weapon_slot(0);
+            }
+            GenericAimControl::OutsideTurretSlot => {
+                object.turret_ai.turret_enabled = true;
+                object.turret_ai.turret_turn_rate_rad = 2.0_f32.to_radians();
+                assert!(object.replace_weapon_set_slot(0, None));
+                assert!(object.replace_weapon_set_slot(1, Some(weapon)));
+                object.set_active_weapon_slot(1);
+            }
+            GenericAimControl::NoTurret => unreachable!(),
         }
         logic.add_object(object)
     } else {
