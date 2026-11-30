@@ -1234,6 +1234,28 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
         ready_frame
     }
 
+    fn get_ready_frame_with_owner_state(
+        &self,
+        owner_is_disabled: bool,
+        current_frame: u32,
+        shared_ready_frame: Option<u32>,
+    ) -> u32 {
+        let mut ready_frame = if self
+            .special_power_template()
+            .map(|template| template.is_shared_n_sync())
+            .unwrap_or(false)
+        {
+            shared_ready_frame.unwrap_or(self.available_on_frame)
+        } else {
+            self.available_on_frame
+        };
+        if self.paused_count > 0 || owner_is_disabled {
+            let paused_frames = current_frame.saturating_sub(self.paused_on_frame);
+            ready_frame = ready_frame.saturating_add(paused_frames);
+        }
+        ready_frame
+    }
+
     fn is_ready(&self) -> bool {
         // Wave 353: empty dual-world → false.
         if dual_world_registry_unavailable() {
