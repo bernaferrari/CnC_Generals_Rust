@@ -19,7 +19,7 @@ impl InGameUI {
             .map(|handle| handle.selection_port())
     }
 
-    fn selection_port(
+    pub(crate) fn selection_port(
         ui: &crate::message_stream::ReceivingUi<'_>,
     ) -> Option<gamelogic::helpers::ClientSelectionPort> {
         ui.state
@@ -42,7 +42,12 @@ impl InGameUI {
         }
     }
 
-    fn perform_box_selection(&mut self, rect: UIRect, selection_type: SelectionType, ui: &crate::message_stream::ReceivingUi<'_>) -> Result<()> {
+    fn perform_box_selection(
+        &mut self,
+        rect: UIRect,
+        selection_type: SelectionType,
+        ui: &crate::message_stream::ReceivingUi<'_>,
+    ) -> Result<()> {
         let start = Vec2::new(rect.x, rect.y);
         let end = Vec2::new(rect.x + rect.width, rect.y + rect.height);
         let Some(world_start) = self.screen_to_world(start) else {
@@ -75,7 +80,12 @@ impl InGameUI {
     }
 
     /// Perform single click selection
-    fn perform_click_selection(&mut self, pos: Vec2, selection_type: SelectionType, ui: &crate::message_stream::ReceivingUi<'_>) -> Result<()> {
+    fn perform_click_selection(
+        &mut self,
+        pos: Vec2,
+        selection_type: SelectionType,
+        ui: &crate::message_stream::ReceivingUi<'_>,
+    ) -> Result<()> {
         let port = Self::selection_port(ui);
         if let Some(object_id) = self.pick_object_at_screen(pos) {
             if let Some(port) = port.as_ref() {
@@ -370,6 +380,11 @@ impl InGameUI {
     }
 
     fn find_selected_builder(&self) -> Option<ObjectID> {
+        if let Some(port) = self.bound_selection_port() {
+            return port
+                .selected_builder_or_first(self.player_id as i32)
+                .flatten();
+        }
         let selection_manager = get_selection_manager();
         let selected_ids = if let Ok(manager) = selection_manager.read() {
             manager
@@ -401,7 +416,8 @@ impl InGameUI {
             SelectionType::Replace
         };
         if let Some(port) = self.bound_selection_port() {
-            let _ = port.select_objects(self.player_id as i32, vec![id as ObjectID], selection_type);
+            let _ =
+                port.select_objects(self.player_id as i32, vec![id as ObjectID], selection_type);
         } else {
             // Ownerless compatibility harness: preserve the legacy active-world lookup.
             let selection_manager = get_selection_manager();
@@ -417,7 +433,11 @@ impl InGameUI {
     /// Deselect object
     pub fn deselect_object(&mut self, id: u32) {
         if let Some(port) = self.bound_selection_port() {
-            let _ = port.select_objects(self.player_id as i32, vec![id as ObjectID], SelectionType::Remove);
+            let _ = port.select_objects(
+                self.player_id as i32,
+                vec![id as ObjectID],
+                SelectionType::Remove,
+            );
         } else {
             // Ownerless compatibility harness: preserve the legacy active-world lookup.
             let selection_manager = get_selection_manager();
@@ -620,7 +640,8 @@ impl InGameUI {
         }
         let group_idx = group as usize;
         if let Some(port) = self.bound_selection_port() {
-            let Some(group_ids) = port.control_group_objects(self.player_id as i32, group_idx) else {
+            let Some(group_ids) = port.control_group_objects(self.player_id as i32, group_idx)
+            else {
                 return;
             };
             if group_ids.is_empty() {
@@ -684,6 +705,11 @@ impl InGameUI {
     }
 
     pub fn is_any_selected_kind_of(&self, kind_of: KindOf) -> bool {
+        if let Some(port) = self.bound_selection_port() {
+            return port
+                .selected_objects_kind_of(self.player_id as i32, kind_of, false)
+                .unwrap_or(false);
+        }
         // Wave 964: host empty dual-world → presentation kind residual.
         if dual_world_registry_unavailable() {
             let name = format!("{kind_of:?}");
@@ -718,6 +744,11 @@ impl InGameUI {
     }
 
     pub fn is_all_selected_kind_of(&self, kind_of: KindOf) -> bool {
+        if let Some(port) = self.bound_selection_port() {
+            return port
+                .selected_objects_kind_of(self.player_id as i32, kind_of, true)
+                .unwrap_or(true);
+        }
         // Wave 964: host empty dual-world → presentation kind residual.
         if dual_world_registry_unavailable() {
             let name = format!("{kind_of:?}");
@@ -1009,14 +1040,20 @@ impl InGameUI {
             false,
             matching.clone(),
         ));
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.select_objects(matching, SelectionType::Add);
+        if let Some(port) = InGameUI::selection_port(ui) {
+            let _ = port.select_objects(self.player_id as i32, matching, SelectionType::Add);
+            self.frame_selection_changed = self.current_frame;
+            self.sync_selection_state_with_port(Some(&port));
+        } else {
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.select_objects(matching, SelectionType::Add);
+                }
             }
+            self.frame_selection_changed = self.current_frame;
+            self.sync_selection_state();
         }
-        self.frame_selection_changed = self.current_frame;
-        self.sync_selection_state();
         count
     }
 
@@ -1046,6 +1083,20 @@ impl InGameUI {
     ) -> i32 {
         if dual_world_registry_unavailable() {
             return self.select_matching_from_presentation_catalog(Some(region), ui);
+        }
+        if let Some(port) = InGameUI::selection_port(ui) {
+            let Some(result) =
+                port.matching_units_for_current_selection(self.player_id as i32, Some(region))
+            else {
+                return 0;
+            };
+            if !result.has_local_seed {
+                return -1;
+            }
+            if result.object_ids.is_empty() {
+                return 0;
+            }
+            return self.commit_matching_selection(result.object_ids, ui);
         }
 
         let selection_manager = get_selection_manager();
@@ -1117,6 +1168,20 @@ impl InGameUI {
         if dual_world_registry_unavailable() {
             return self.select_matching_from_presentation_catalog(None, ui);
         }
+        if let Some(port) = InGameUI::selection_port(ui) {
+            let Some(result) =
+                port.matching_units_for_current_selection(self.player_id as i32, None)
+            else {
+                return 0;
+            };
+            if !result.has_local_seed {
+                return -1;
+            }
+            if result.object_ids.is_empty() {
+                return 0;
+            }
+            return self.commit_matching_selection(result.object_ids, ui);
+        }
 
         let selection_manager = get_selection_manager();
         let selected_ids = if let Ok(manager) = selection_manager.read() {
@@ -1185,7 +1250,7 @@ impl InGameUI {
             return;
         }
         let __arc_bind = get_selection_manager();
-if let Ok(mut manager) = __arc_bind.write() {
+        if let Ok(mut manager) = __arc_bind.write() {
             for player_id in 0..MAX_PLAYER_COUNT as i32 {
                 if let Some(selection) = manager.get_player_selection(player_id) {
                     selection.select_objects(vec![object_id as ObjectID], SelectionType::Remove);
