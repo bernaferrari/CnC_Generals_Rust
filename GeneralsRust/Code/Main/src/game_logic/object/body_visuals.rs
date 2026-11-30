@@ -47,11 +47,34 @@ impl Object {
         if self.is_inactive_body() {
             return old_state;
         }
-        self.previous_health = self.health.apply_delta(delta, self.uses_immortal_body());
-        self.recalculate_body_damage_state();
+        let classification_maximum = if self.health.maximum > 0.0 {
+            self.health.maximum
+        } else {
+            self.max_health.max(0.0)
+        };
+        let decision = generals_sim::object::body_damage::evaluate_internal_health_change(
+            generals_sim::object::body_damage::InternalHealthChangeFacts {
+                current_health: self.health.current,
+                maximum_health: self.health.maximum,
+                classification_maximum_health: classification_maximum,
+                delta,
+                delta_health_floor: self.uses_immortal_body().then_some(1.0),
+                current_state: old_state,
+                damage_thresholds: Some(self.body_damage_policy.thresholds()),
+                force_rubble: self.status.destroyed,
+                under_construction: self.status.under_construction,
+                is_structure: self.is_kind_of(crate::game_logic::KindOf::Structure),
+            },
+        );
+        self.previous_health = decision.previous_health;
+        self.health.current = decision.new_health;
+        self.body_damage_state = decision.new_state;
+        if decision.structure_rubble_effects_required {
+            self.apply_structure_rubble_collision_effects();
+        }
         // CPP ActiveBody1213–1228: the native Drawable sees canonical HP/state
         // before effectivelyDead is overwritten, and before any onDamage walk.
-        if self.body_damage_state != old_state && !self.status.under_construction {
+        if decision.visual_state_change_admitted {
             let state = self.body_damage_state;
             body_fx(
                 self,
@@ -60,7 +83,7 @@ impl Object {
             );
         }
         self.rebuild_model_condition_bits();
-        self.status.effectively_dead = self.health.current <= 0.0;
+        self.status.effectively_dead = decision.effectively_dead;
         old_state
     }
 
@@ -129,15 +152,17 @@ impl Object {
             self.body_damage_state = BodyDamageType::Pristine;
             return (old_state, BodyDamageType::Pristine);
         }
-        let state = if self.status.destroyed || health <= 0.0 {
-            BodyDamageType::Rubble
-        } else {
-            self.classify_body_damage(health, max_h)
-        };
+        let state = generals_sim::object::body_damage::evaluate_body_damage_state(
+            health,
+            max_h,
+            Some(self.body_damage_policy.thresholds()),
+            self.status.destroyed,
+        );
         self.body_damage_state = state;
-        // C++ ActiveBody::setCorrectDamageState rubble (ActiveBody.cpp:189-208).
+        // C++ ActiveBody::setCorrectDamageState rubble (ActiveBody.cpp:189-208)
+        // runs whenever the recalculated state is rubble for a structure.
         if matches!(state, BodyDamageType::Rubble)
-            && !matches!(old_state, BodyDamageType::Rubble)
+            && self.is_kind_of(crate::game_logic::KindOf::Structure)
         {
             self.apply_structure_rubble_collision_effects();
         }
@@ -375,6 +400,20 @@ mod tests {
         object.set_initial_health_percent(0);
         assert_eq!(object.health.current, 1.0);
         assert!(object.is_alive());
+    }
+
+    #[test]
+    fn immortal_internal_damage_floor_is_applied_before_active_body_clamps() {
+        // ImmortalBody.cpp:31-37 clamps the delta before ActiveBody.cpp:1195-1209.
+        let mut template = ThingTemplate::new("ImmortalDamageFloor");
+        template.body_kind = Some(crate::game_logic::thing::BodyKind::Immortal);
+        template.set_health(100.0);
+        let mut object = Object::new(template, ObjectId(9), Team::USA);
+        object.internal_change_health(-120.0);
+        assert_eq!((object.previous_health, object.health.current), (100.0, 1.0));
+        assert!(object.is_alive());
+        assert!(!object.status.effectively_dead);
+        assert_eq!(object.body_damage_state, BodyDamageType::ReallyDamaged);
     }
 
     #[test]

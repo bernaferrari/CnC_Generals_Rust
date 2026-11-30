@@ -149,6 +149,14 @@ pub enum BodyDamagePolicy {
     Receiving(BodyDamageRules),
 }
 impl BodyDamagePolicy {
+    /// Lazy threshold facts consumed by the ActiveBody transition core.
+    pub fn thresholds(self) -> (f32, f32) {
+        match self {
+            Self::StandaloneRetail => BodyDamageRules::standalone_retail().thresholds(),
+            Self::Receiving(rules) => rules.thresholds(),
+        }
+    }
+
     pub fn health_for_state(self, maximum: f32, state: BodyDamageType) -> f32 {
         let rules = match self {
             Self::StandaloneRetail => BodyDamageRules::standalone_retail(),

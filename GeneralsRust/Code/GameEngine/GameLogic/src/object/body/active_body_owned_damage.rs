@@ -76,11 +76,23 @@ impl ActiveBody {
         if self.state.current_damage_fx_name.is_some() {
             return Err(BodyError::OperationNotSupported);
         }
-        let mut amount = self.adjust_damage_by_armor(damage.input.damage_type, damage.input.amount);
-        if damage.input.damage_type != DamageType::Unresistable {
-            amount = self.scale_ordinary_damage(amount);
-        }
-        Ok(!self.state.indestructible && (damage.input.kill || amount >= self.get_health()))
+        let armor_amount = self.adjust_damage_by_armor(damage.input.damage_type, damage.input.amount);
+        let decision = generals_sim::object::body_damage::evaluate_ordinary_body_damage(
+            generals_sim::object::body_damage::OrdinaryBodyDamageFacts {
+                unresistable: damage.input.damage_type == DamageType::Unresistable,
+                armor_adjusted_amount: armor_amount,
+                damage_scalar: self.get_damage_scalar(),
+                kill: damage.input.kill,
+                current_health: self.get_health(),
+                indestructible: self.state.indestructible,
+                effectively_dead: false,
+            },
+        );
+        Ok(matches!(
+            decision,
+            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan)
+                if damage.input.kill || plan.amount >= self.get_health()
+        ))
     }
     pub(super) fn begin_owned_ordinary_damage_impl(
         &mut self,
@@ -117,17 +129,27 @@ impl ActiveBody {
         damage.output.actual_damage_clipped = 0.0;
         let previous = self.get_health();
         let max = self.get_max_health();
-        let mut amount = self.adjust_damage_by_armor(damage.input.damage_type, damage.input.amount);
-        if damage.input.damage_type != DamageType::Unresistable {
-            amount = self.scale_ordinary_damage(amount);
-        }
-        if damage.input.kill {
-            amount = self.get_health();
-        }
-        let changed = !self.state.indestructible && amount > 0.0;
-        let transition = if changed {
+        let armor_amount = self.adjust_damage_by_armor(damage.input.damage_type, damage.input.amount);
+        let decision = generals_sim::object::body_damage::evaluate_ordinary_body_damage(
+            generals_sim::object::body_damage::OrdinaryBodyDamageFacts {
+                unresistable: damage.input.damage_type == DamageType::Unresistable,
+                armor_adjusted_amount: armor_amount,
+                damage_scalar: self.get_damage_scalar(),
+                kill: damage.input.kill,
+                current_health: self.get_health(),
+                indestructible: self.state.indestructible,
+                effectively_dead: false,
+            },
+        );
+        let plan = match decision {
+            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan) => Some(plan),
+            _ => None,
+        };
+        let changed = plan.is_some();
+        let transition = if let Some(plan) = plan {
+            let amount = plan.amount;
             let transition =
-                self.change_health_for_borrowed_owner(-amount, observations.is_structure)?;
+                self.change_health_for_borrowed_owner(plan.health_delta, observations.is_structure)?;
             damage.output.actual_damage_dealt = amount;
             damage.output.actual_damage_clipped =
                 self.state.previous_health - self.state.current_health;

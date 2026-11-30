@@ -974,35 +974,39 @@ impl Object {
             incoming,
         );
         let battle_plan_armor = self.battle_plan_armor_damage_scalar();
-        // CPP ActiveBody500–515: m_kill replaces the post-armor/scalar
-        // amount with current HP. ImmortalBody's internal floor still applies.
-        let mut actual_damage = if context.is_kill() {
-            prev_health
-        } else if matches!(
-            damage_type,
-            crate::game_logic::combat::DamageType::Unresistable
-        ) {
-            typed
-        } else {
-            typed * battle_plan_armor
+        // CPP ActiveBody497–515 owns scalar treatment, kill substitution, and
+        // ordinary-hit admission. ArmorTemplate is a lazy host fact. Main has no
+        // separate mutable BodyModule damage-scalar runtime yet; preserve the
+        // existing adapter's use of battle-plan armor in that scalar slot.
+        let ordinary_decision = generals_sim::object::body_damage::evaluate_ordinary_body_damage(
+            generals_sim::object::body_damage::OrdinaryBodyDamageFacts {
+                unresistable: matches!(
+                    damage_type,
+                    crate::game_logic::combat::DamageType::Unresistable
+                ),
+                armor_adjusted_amount: typed,
+                damage_scalar: battle_plan_armor,
+                kill: context.is_kill(),
+                current_health: self.health.current,
+                indestructible: self.indestructible,
+                effectively_dead: self.status.effectively_dead,
+            },
+        );
+        let ordinary_plan = match ordinary_decision {
+            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan) => Some(plan),
+            _ => None,
         };
-
-        // C++ ImmortalBody::internalChangeHealth (ImmortalBody.cpp:31-37):
-        // delta = max(delta, -getHealth()+1) — never below 1, never dead.
-        // SupplyWarehouse / FireWallSegment / TrailRemnant / GPS marker
-        // use ImmortalBody. Distinct from Highlander (UNRESISTABLE still kills).
-        if self.uses_immortal_body() && !battle_bus_start_second {
-            let floor = 1.0;
-            let max_dmg = (self.health.current - floor).max(0.0);
-            if actual_damage > max_dmg {
-                actual_damage = max_dmg;
-            }
-        }
+        let actual_damage = ordinary_plan.map_or(0.0, |plan| plan.amount);
 
         // CPP ActiveBody500–520 commits canonical Body and effectively-dead
-        // before lastDamageInfo/Player/onDamage. Keep the prior state for the
-        // later timed DamageModule transition, without consuming its edge.
-        let old_body_state = self.internal_change_health_with_body_fx(-actual_damage, body_fx);
+        // before lastDamageInfo/Player/onDamage. ImmortalBody's one-HP floor is
+        // inside internalChangeHealth (ImmortalBody.cpp:31-37), so it clips the
+        // resulting HP without rewriting actualDamageDealt.
+        let old_body_state = if let Some(plan) = ordinary_plan {
+            self.internal_change_health_with_body_fx(plan.health_delta, body_fx)
+        } else {
+            self.body_damage_state
+        };
         // C++ MinefieldBehavior::onDamage — next mine tick syncs virtuals from HP.
         if let Some(md) = self.mine_data.as_mut() {
             md.last_synced_health = None;

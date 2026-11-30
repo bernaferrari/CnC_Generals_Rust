@@ -1834,23 +1834,30 @@ impl ActiveBody {
             }
         }
 
-        // Apply damage scalar if allowed
-        if allow_modifier && damage_info.input.damage_type != DamageType::Unresistable {
-            amount = self.scale_ordinary_damage(amount);
-        }
+        // C++ ActiveBody.cpp:497-515: scalar application, kill substitution,
+        // and the acceptance predicate are ordinary-ActiveBody decisions.
+        let ordinary_plan = match generals_sim::object::body_damage::evaluate_ordinary_body_damage(
+            generals_sim::object::body_damage::OrdinaryBodyDamageFacts {
+                unresistable: damage_info.input.damage_type == DamageType::Unresistable,
+                armor_adjusted_amount: amount,
+                damage_scalar: if allow_modifier { self.get_damage_scalar() } else { 1.0 },
+                kill: damage_info.input.kill,
+                current_health: self.get_health(),
+                indestructible: false,
+                effectively_dead: false,
+            },
+        ) {
+            generals_sim::object::body_damage::OrdinaryBodyDamageDecision::Apply(plan) => Some(plan),
+            _ => None,
+        };
 
-        // Apply damage if amount is positive or kill is requested
-        if amount > 0.0 || damage_info.input.kill {
+        if let Some(plan) = ordinary_plan {
+            amount = plan.amount;
             let old_state = self.get_damage_state();
-
-            // If kill is requested, damage all remaining health
-            if damage_info.input.kill {
-                amount = self.get_health();
-            }
 
             // Do the actual damage
             if !already_handled {
-                self.internal_change_health(-amount)?;
+                self.internal_change_health(plan.health_delta)?;
             }
 
             let (previous_health, current_health, max_health) = {
@@ -2472,12 +2479,6 @@ impl BodyModuleInterface for ActiveBody {
         // C++ ImmortalBody.cpp:34 — clamp delta before ActiveBody so we
         // never die and then un-die. attempt_damage calls this method
         // directly (no Rust virtual), so the floor lives here.
-        let current_health = self.get_health();
-        let delta = if floor > 0.0 {
-            delta.max(-current_health + floor)
-        } else {
-            delta
-        };
         let thresholds = match &self.definitions {
             Some(definitions) => definitions.thresholds(),
             None => global_data::read_safe().ok().map(|global| {
@@ -2489,42 +2490,29 @@ impl BodyModuleInterface for ActiveBody {
         };
         {
             let state = &mut self.state;
-            state.previous_health = state.current_health;
-
-            state.current_health += delta;
-
-            // C++ ActiveBody::internalChangeHealth (ActiveBody.cpp:1195-1209):
-            // high cap is m_maxHealth only; low cap is 0. ImmortalBody only
-            // pre-clamps delta (ImmortalBody.cpp:34) so a later max-health
-            // clip below 1 (e.g. FullyHeal to 0.5) can leave health == max.
-            let high = state.max_health;
-            if state.current_health > high {
-                state.current_health = high;
-            }
-            let low = 0.0_f32;
-            if state.current_health < low {
-                state.current_health = low;
-            }
-
-            let old_state = state.current_damage_state;
-            state.current_damage_state =
-                if let Some((damaged_thresh, really_damaged_thresh)) = thresholds {
-                    Self::calc_damage_state(
-                        state.current_health,
-                        state.max_health,
-                        is_structure,
-                        damaged_thresh,
-                        really_damaged_thresh,
-                    )
-                } else {
-                    BodyDamageType::Pristine
-                };
-
-            if state.current_damage_state != old_state {
-                changed_state = true;
-            }
-
-            effectively_dead = state.current_health <= 0.0;
+            // C++ ActiveBody::internalChangeHealth (ActiveBody.cpp:1195-1209)
+            // owns health clamping, damage-state classification, and the
+            // effectivelyDead observation. ImmortalBody supplies only the
+            // pre-delta one-hit-point floor (ImmortalBody.cpp:31-37).
+            let decision = generals_sim::object::body_damage::evaluate_internal_health_change(
+                generals_sim::object::body_damage::InternalHealthChangeFacts {
+                    current_health: state.current_health,
+                    maximum_health: state.max_health,
+                    classification_maximum_health: state.max_health,
+                    delta,
+                    delta_health_floor: (floor > 0.0).then_some(floor),
+                    current_state: state.current_damage_state,
+                    damage_thresholds: thresholds,
+                    force_rubble: false,
+                    under_construction: false,
+                    is_structure,
+                },
+            );
+            state.previous_health = decision.previous_health;
+            state.current_health = decision.new_health;
+            state.current_damage_state = decision.new_state;
+            changed_state = decision.state_changed;
+            effectively_dead = decision.effectively_dead;
         }
 
         Ok(super::body_module::OwnerHealthTransition {
