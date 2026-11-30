@@ -1073,27 +1073,26 @@ impl Object {
     /// C++ `locoUpdate_moveTowardsPosition` (Locomotor.cpp:980-992): one raise.
     /// Latch `IS_BRAKING` when Euclidean 2D exceeds 2× remaining path, then raise.
     pub fn raise_on_path_dist_to_goal(&mut self, dist_2d: f32, on_path_dist: f32) -> f32 {
-        if dist_2d > on_path_dist {
-            let projectile =
-                self.is_kind_of(KindOf::Projectile) || self.object_type == ObjectType::Projectile;
-            if !projectile && dist_2d > 2.0 * on_path_dist {
-                self.is_braking = true;
-            }
-            dist_2d
-        } else {
-            on_path_dist
+        let projectile =
+            self.is_kind_of(KindOf::Projectile) || self.object_type == ObjectType::Projectile;
+        let decision = generals_sim::object::locomotor::evaluate_on_path_distance(
+            dist_2d,
+            on_path_dist,
+            projectile,
+        );
+        if decision.latch_braking {
+            self.is_braking = true;
         }
+        decision.distance
     }
 
     /// C++ `moveTowardsPositionWheels` (Locomotor.cpp:1283-1286): floor is
     /// damage-condition `maxSpeed/4`, not the already-reduced desiredSpeed.
     pub fn wheeled_turn_speed_floor(&self) -> f32 {
-        let mut turn_speed = self.min_turn_speed;
-        let max_speed = self.effective_max_speed();
-        if turn_speed < max_speed / 4.0 {
-            turn_speed = max_speed / 4.0;
-        }
-        turn_speed
+        generals_sim::object::locomotor::evaluate_wheeled_turn_speed_floor(
+            self.min_turn_speed,
+            self.effective_max_speed(),
+        )
     }
 
     /// C++ braking pose cheat (`Locomotor.cpp:1092-1138`): snap XY (3D for
@@ -1106,50 +1105,13 @@ impl Object {
     ) -> glam::Vec3 {
         let projectile =
             self.is_kind_of(KindOf::Projectile) || self.object_type == ObjectType::Projectile;
-        let dx = target.x - current.x;
-        let dy = target.y - current.y;
-        let dz = target.z - current.z;
-        let dist = if projectile {
-            (dx * dx + dy * dy + dz * dz).sqrt()
-        } else {
-            (dx * dx + dz * dz).sqrt()
-        };
-        if dist <= 0.001 {
-            return if projectile {
-                target
-            } else {
-                glam::Vec3::new(target.x, current.y, target.z)
-            };
-        }
-        // C++ getForwardSpeed2D is distance per logic frame. Rust velocity is
-        // per second, so one cheat step is speed * dt. MIN_VEL stays one cell
-        // per logic frame (PATHFIND_CELL_SIZE / 30).
-        let min_vel = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL / 30.0;
-        let per_second = if projectile {
-            self.movement.velocity.length()
-        } else {
-            self.forward_speed_2d().abs()
-        };
-        let mut vel = per_second * dt.max(0.0);
-        if vel < min_vel {
-            vel = min_vel;
-        }
-        if vel > dist {
-            vel = dist;
-        }
-        let inv = 1.0 / dist;
-        if projectile {
-            glam::Vec3::new(
-                current.x + dx * inv * vel,
-                current.y + dy * inv * vel,
-                current.z + dz * inv * vel,
-            )
-        } else {
-            glam::Vec3::new(
-                current.x + dx * inv * vel,
-                current.y,
-                current.z + dz * inv * vel,
-            )
-        }
+        generals_sim::object::locomotor::evaluate_braking_cheat_step(
+            current,
+            target,
+            dt,
+            projectile,
+            self.movement.velocity.length(),
+            self.forward_speed_2d(),
+        )
     }
 }

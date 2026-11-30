@@ -155,16 +155,23 @@ impl Object {
         &mut self,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
-        if self.has_active_selected_follow_path() {
-            self.movement.target_position = None;
-            self.is_braking = false;
-        } else if self.needs_internal_move_arrival_observation() {
-            self.movement.target_position = None;
-            self.movement.velocity = glam::Vec3::ZERO;
-            self.set_status_moving(false);
-            self.is_braking = false;
-        } else {
-            self.stop_moving(audio);
+        match generals_sim::object::locomotor::select_locomotor_path_leg_finish(
+            self.has_active_selected_follow_path(),
+            self.needs_internal_move_arrival_observation(),
+        ) {
+            generals_sim::object::locomotor::LocomotorPathLegFinish::ClearTargetAndBraking => {
+                self.movement.target_position = None;
+                self.is_braking = false;
+            }
+            generals_sim::object::locomotor::LocomotorPathLegFinish::ObservedInternalMoveArrival => {
+                self.movement.target_position = None;
+                self.movement.velocity = glam::Vec3::ZERO;
+                self.set_status_moving(false);
+                self.is_braking = false;
+            }
+            generals_sim::object::locomotor::LocomotorPathLegFinish::StopMoving => {
+                self.stop_moving(audio);
+            }
         }
     }
 
@@ -372,9 +379,7 @@ impl Object {
 
     /// Locomotor's authored arrival radius, with its original default.
     pub(in crate::game_logic) fn host_close_enough_dist(&self) -> f32 {
-        self.close_enough_dist
-            .filter(|distance| distance.is_finite() && *distance >= 0.0)
-            .unwrap_or(1.0)
+        generals_sim::object::locomotor::evaluate_close_enough_dist(self.close_enough_dist)
     }
 
     /// Leftover unused `get_locomotor_distance_to_goal` metric to `goal`.

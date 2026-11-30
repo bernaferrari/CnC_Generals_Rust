@@ -1803,12 +1803,12 @@ impl GameLogic {
                             if angle_position_goal.is_none()
                                 && obj.locomotor_goal_type != LocoGoalType::PositionExplicit
                             {
-                                let scaled = speed * obj.group_speed_factor.clamp(0.0, 1.0);
+                                let speed_decision = obj.decide_do_locomotor_blocked_speed(speed);
                                 // AIUpdate.cpp:2208 else. Do not clear when the cap branch ran.
-                                if blocked_out && scaled <= obj.cur_max_blocked_speed {
+                                if blocked_out && speed_decision.clear_blocked_out_parameter {
                                     blocked_out = false;
                                 }
-                                speed = obj.apply_do_locomotor_blocked_speed(speed);
+                                speed = speed_decision.speed;
                             }
                             let mut loco_blocked = blocked_out;
                             if loco_blocked {
