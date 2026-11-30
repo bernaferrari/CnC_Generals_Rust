@@ -207,6 +207,13 @@ impl WorldServices {
     }
 
     fn with_common(common: Arc<CommonServices>) -> Self {
+        let object_registry = std::sync::Arc::new(crate::object::registry::ObjectRegistry::default());
+        let selection = Arc::new(RwLock::new(crate::commands::selection::SelectionManager::new()));
+        if let Ok(mut manager) = selection.write() {
+            manager.set_object_lookup(Arc::new(
+                crate::commands::selection::ExactWorldObjectLookup::new(Arc::clone(&object_registry)),
+            ));
+        }
         let services = Self {
             // Only definitions are inherited. Visibility, cells and queued
             // reveals belong to this match (CPP PartitionManager.cpp:2515).
@@ -237,7 +244,7 @@ impl WorldServices {
             animation_metadata_hook: Mutex::new(None),
             terrain_decal_client: Mutex::new(None),
             terrain_track_client: Mutex::new(None),
-            object_registry: std::sync::Arc::new(crate::object::registry::ObjectRegistry::default()),
+            object_registry,
             unit_registry: crate::object::unit::new_unit_registry(),
             legacy_object_registry: crate::ai::object_registry::new_legacy_object_registry(),
             main_game_logic: OnceLock::new(),
@@ -247,7 +254,7 @@ impl WorldServices {
             damage_over_time_next_id: AtomicU32::new(50000),
             host_script_query: Mutex::new(Default::default()),
             cur_update_module: Mutex::new(None),
-            selection: Arc::new(RwLock::new(crate::commands::selection::SelectionManager::new())),
+            selection,
             physics: Arc::new(RwLock::new(crate::physics::PhysicsEngine::new())),
             sides: Arc::new(RwLock::new(crate::sides_list::SidesList::new())),
             rts_actions: {

@@ -19,7 +19,7 @@ use crate::common::{
     AsciiString, Bool, Coord3D, DrawableID, ICoord2D, IRegion2D, Int, KindOfMaskType, ObjectID,
     PlayerMaskType, Real, Relationship, UnsignedInt,
 };
-use crate::object::registry::OBJECT_REGISTRY;
+use crate::object::registry::{ObjectRegistry, OBJECT_REGISTRY};
 use crate::player::player_list;
 
 /// Wave 278: host-only path has no dual-world factory objects.
@@ -1272,6 +1272,250 @@ impl RegistryObjectLookup {
         } else {
             ObjectKind::Neutral
         }
+    }
+}
+
+
+/// Selection lookup pinned to one owning world's object registry.
+///
+/// C++ selection resolves against the match that owns TheInGameUI. This lookup
+/// performs the same object reads as [`RegistryObjectLookup`] without asking the
+/// process-active compatibility registry which world to use. Constructing it
+/// publishes nothing; misses fail closed inside the captured registry.
+pub struct ExactWorldObjectLookup {
+    registry: Arc<ObjectRegistry>,
+}
+
+impl ExactWorldObjectLookup {
+    pub(crate) fn new(registry: Arc<ObjectRegistry>) -> Self {
+        Self { registry }
+    }
+}
+
+impl ObjectLookup for ExactWorldObjectLookup {
+    fn get_object_info(&self, id: ObjectID) -> Option<ObjectInfo> {
+
+        use crate::common::KindOf;
+        use crate::object::drawable::DrawableArcExt;
+
+        self.registry.with_object(id, |guard| {
+            let owner_id = guard
+                .get_controlling_player_id()
+                .map(|p| p as Int)
+                .unwrap_or(-1);
+            let is_neutral = guard.is_neutral_controlled();
+
+            let kind = RegistryObjectLookup::classify_kind(
+                is_neutral,
+                guard.is_kind_of(KindOf::Infantry),
+                guard.is_kind_of(KindOf::Vehicle),
+                guard.is_kind_of(KindOf::Aircraft),
+                guard.is_kind_of(KindOf::Building),
+                guard.is_kind_of(KindOf::Structure),
+                guard.is_kind_of(KindOf::ResourceNode),
+                guard.is_kind_of(KindOf::Mine),
+            );
+
+            let is_alive = !guard.is_effectively_dead();
+            let is_selectable = guard.is_selectable();
+            let is_controllable = is_selectable;
+
+            let drawable_id = guard.get_drawable().map(|d| d.get_id() as DrawableID);
+            let is_crate = guard.is_kind_of(KindOf::Crate);
+            let is_garrisonable_building = (guard.is_kind_of(KindOf::Structure)
+                || guard.is_kind_of(KindOf::Building))
+                && guard.get_contain().is_some();
+
+            ObjectInfo {
+                id,
+                drawable_id,
+                position: *guard.get_position(),
+                owner_id,
+                kind,
+                is_alive,
+                is_selectable,
+                is_controllable,
+                is_crate,
+                is_garrisonable_building,
+            }
+        })
+    }
+
+    fn get_objects_in_region(&self, region: &IRegion2D) -> Vec<ObjectID> {
+
+        self.registry
+            .get_all_object_ids()
+            .into_iter()
+            .filter(|&id| {
+                self.registry
+                    .with_object(id, |guard| {
+                        let pos = guard.get_position();
+                        let x = pos.x as Int;
+                        let y = pos.y as Int;
+                        x >= region.lo.x && x <= region.hi.x && y >= region.lo.y && y <= region.hi.y
+                    })
+                    .unwrap_or(false)
+            })
+            .collect()
+    }
+
+    fn get_all_objects(&self) -> Vec<ObjectID> {
+
+        self.registry.get_all_object_ids()
+    }
+
+    fn get_object_position(&self, id: ObjectID) -> Option<Coord3D> {
+
+        self.registry.with_object(id, |guard| *guard.get_position())
+    }
+
+    fn is_object_alive(&self, id: ObjectID) -> bool {
+
+        self.registry
+            .with_object(id, |guard| !guard.is_destroyed())
+            .unwrap_or(false)
+    }
+
+    fn is_object_visible_to_player(&self, player_id: Int, object_id: ObjectID) -> bool {
+
+        let player_id: u32 = match player_id.try_into() {
+            Ok(value) => value,
+            Err(_) => return false,
+        };
+        self.registry
+            .with_object(object_id, |guard| guard.is_visible_to_player(player_id))
+            .unwrap_or(false)
+    }
+
+    fn is_object_detected_by_player(&self, _player_id: Int, object_id: ObjectID) -> bool {
+
+        self.registry
+            .with_object(object_id, |guard| guard.is_detected())
+            .unwrap_or(false)
+    }
+
+    fn get_object_owner(&self, id: ObjectID) -> Option<Int> {
+
+        self.registry.with_object(id, |guard| {
+            guard.get_controlling_player_id().map(|p| p as Int)
+        })?
+    }
+
+    fn get_object_kind(&self, id: ObjectID) -> Option<ObjectKind> {
+
+        use crate::common::KindOf;
+
+        self.registry.with_object(id, |guard| {
+            RegistryObjectLookup::classify_kind(
+                guard.is_neutral_controlled(),
+                guard.is_kind_of(KindOf::Infantry),
+                guard.is_kind_of(KindOf::Vehicle),
+                guard.is_kind_of(KindOf::Aircraft),
+                guard.is_kind_of(KindOf::Building),
+                guard.is_kind_of(KindOf::Structure),
+                guard.is_kind_of(KindOf::ResourceNode),
+                guard.is_kind_of(KindOf::Mine),
+            )
+        })
+    }
+
+    fn can_player_control(&self, player_id: Int, object_id: ObjectID) -> bool {
+
+        use crate::common::KindOf;
+
+        self.registry
+            .with_object(object_id, |guard| {
+                let Some(owner) = guard.get_controlling_player_id() else {
+                    return false;
+                };
+                if owner as Int != player_id {
+                    return false;
+                }
+
+                let is_selectable = guard.is_kind_of(KindOf::Selectable)
+                    || guard.is_kind_of(KindOf::AlwaysSelectable);
+                is_selectable
+                    && !guard
+                        .get_status_bits()
+                        .contains(crate::common::ObjectStatusMaskType::UNSELECTABLE)
+            })
+            .unwrap_or(false)
+    }
+
+    fn set_object_selected(&self, object_id: ObjectID, selected: bool) {
+
+        let _ = self.registry.with_object_mut(object_id, |guard| {
+            if let Some(drawable) = guard.get_drawable() {
+                if let Ok(mut drawable_guard) = drawable.write() {
+                    drawable_guard.set_selected(selected);
+                }
+            }
+            let _ = if selected {
+                guard.set_model_condition_flags(crate::common::ModelConditionFlags::SELECTED)
+            } else {
+                guard.clear_model_condition_flags(crate::common::ModelConditionFlags::SELECTED)
+            };
+        });
+    }
+
+    fn resolve_selection_target(&self, object_id: ObjectID) -> ObjectID {
+
+        use crate::common::types::ObjectStatusMaskType;
+        use crate::modules::ContainModuleInterfaceExt;
+
+        let Some((unselectable, container_id, masked)) =
+            self.registry.with_object(object_id, |guard| {
+                (
+                    guard
+                        .get_status_bits()
+                        .contains(ObjectStatusMaskType::UNSELECTABLE),
+                    guard.get_contained_by(),
+                    guard
+                        .get_status_bits()
+                        .contains(ObjectStatusMaskType::MASKED),
+                )
+            })
+        else {
+            return object_id;
+        };
+
+        if !unselectable {
+            return object_id;
+        }
+
+        let Some(container_id) = container_id else {
+            return object_id;
+        };
+
+        // Enclosing containers hide their contents; don't propagate selection in that case.
+        // Prefer the container's contain module answer if available, otherwise fall back to MASKED.
+        let Some((has_drawable, contain)) =
+            self.registry.with_object(container_id, |container_guard| {
+                (
+                    container_guard.get_drawable().is_some(),
+                    container_guard.get_contain(),
+                )
+            })
+        else {
+            return object_id;
+        };
+
+        let is_enclosing = if let Some(contain) = contain {
+            self.registry
+                .with_object(object_id, |guard| contain.is_enclosing_container_for(guard))
+                .unwrap_or(masked)
+        } else {
+            masked
+        };
+        if is_enclosing {
+            return object_id;
+        }
+
+        if !has_drawable {
+            return object_id;
+        }
+
+        container_id
     }
 }
 
