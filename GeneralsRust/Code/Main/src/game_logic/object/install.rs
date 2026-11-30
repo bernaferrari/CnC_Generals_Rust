@@ -45,7 +45,10 @@ impl TimedDisable {
 
     fn state_mut(self, status: &mut ObjectStatus) -> (&mut bool, Option<&mut u32>) {
         let (active, deadline) = match self {
-            Self::Emp => (&mut status.disabled_emp, &mut status.disabled_emp_until_frame),
+            Self::Emp => (
+                &mut status.disabled_emp,
+                &mut status.disabled_emp_until_frame,
+            ),
             Self::Hacked => (
                 &mut status.disabled_hacked,
                 &mut status.disabled_hacked_until_frame,
@@ -143,11 +146,7 @@ impl Object {
             return;
         };
         let pos = self.get_position();
-        health_events.record_disable_audio(
-            self.id,
-            [pos.x, pos.y, pos.z],
-            token,
-        );
+        health_events.record_disable_audio(self.id, [pos.x, pos.y, pos.z], token);
     }
 
     /// C++ Object.cpp:2062-2067 SplatterVehiclePilotsBrain on UNMANNED enter.
@@ -211,7 +210,8 @@ impl Object {
     /// C++ LandMineInterface::disarm residual (safe clear, no splash).
     /// Regenerates pads stay at MIN_HEALTH rubble so AutoHeal can refill.
     pub fn disarm_mine_safe(&mut self) -> bool {
-        if !self.is_disarmable_mine() || self.mine_data.as_ref().is_some_and(|mine| mine.detonated) {
+        if !self.is_disarmable_mine() || self.mine_data.as_ref().is_some_and(|mine| mine.detonated)
+        {
             return false;
         }
         let keep_regen = self.mine_data.as_ref().is_some_and(|md| md.regenerates);
@@ -239,13 +239,16 @@ impl Object {
     /// C++ ActiveBody::isSubdued residual (`currentSubdual >= maxHealth`).
     #[inline]
     pub fn is_subdued(&self) -> bool {
-        self.health.maximum > 0.0 && self.subdual_damage + 1e-3 >= self.health.maximum
+        generals_sim::object::body_damage::active_body_is_subdued(
+            self.health.maximum,
+            self.subdual_damage,
+        )
     }
 
     /// C++ ActiveBody::canBeSubdued (`SubdualDamageCap > 0`).
     #[inline]
     pub fn can_be_subdued(&self) -> bool {
-        self.subdual_damage_cap > 0.0
+        generals_sim::object::body_damage::active_body_can_be_subdued(self.subdual_damage_cap)
     }
 
     /// C++ ActiveBody::internalAddSubdualDamage + onSubdualChange residual.
@@ -255,22 +258,23 @@ impl Object {
         health_events: &mut crate::game_logic::HostHealthEvents,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
-        if amount <= 0.0 || !amount.is_finite() {
+        let decision = generals_sim::object::body_damage::evaluate_subdual_damage(
+            amount,
+            generals_sim::object::body_damage::SubdualBodyFacts {
+                subdual_damage_cap: self.subdual_damage_cap,
+                current_subdual_damage: self.subdual_damage,
+                maximum_health: self.health.maximum,
+            },
+        );
+        let generals_sim::object::body_damage::SubdualDamageDecision::Apply(plan) = decision else {
             return;
-        }
-        // C++ canBeSubdued: unauthored / zero cap is immune.
-        if !self.can_be_subdued() {
-            return;
-        }
-        let was = self.is_subdued();
-        let cap = self.subdual_damage_cap.max(0.0);
-        self.subdual_damage = (self.subdual_damage + amount).min(cap);
+        };
+        self.subdual_damage = plan.new_subdual_damage;
         // Heal rate/amount come from INI module data (0 = no auto-heal).
         self.subdual_heal_countdown = self.subdual_heal_rate_frames;
-        let now = self.is_subdued();
-        if now != was {
-            self.set_disabled_subdued(now, health_events, audio);
-        } else if now {
+        if plan.subdual_state_changed {
+            self.set_disabled_subdued(plan.now_subdued, health_events, audio);
+        } else if plan.now_subdued {
             self.set_disabled_subdued(true, health_events, audio);
         }
     }
@@ -308,7 +312,8 @@ impl Object {
     /// DumbProjectileBehavior is empty; MissileAIUpdate scatters and loses lock.
     pub(crate) fn projectile_now_jammed(&mut self) {
         use crate::game_logic::host_ecm_jam::{
-            ecm_missile_scatter_offset_with, is_dumb_projectile_shell_name, is_ecm_jam_projectile_flags,
+            ecm_missile_scatter_offset_with, is_dumb_projectile_shell_name,
+            is_ecm_jam_projectile_flags,
         };
         if self.ecm_missile_jammed {
             return;
@@ -594,9 +599,10 @@ impl Object {
 
     pub fn install_fire_spread_if_needed(&mut self) {
         if self.fire_spread.is_none() {
-            self.fire_spread = crate::game_logic::host_fire_spread::HostFireSpreadData::from_authored(
-                self.get_template(),
-            );
+            self.fire_spread =
+                crate::game_logic::host_fire_spread::HostFireSpreadData::from_authored(
+                    self.get_template(),
+                );
         }
     }
 
@@ -1005,9 +1011,15 @@ impl Object {
         true
     }
 
-    pub(in crate::game_logic) fn timed_disable_deadline(&self, effect: TimedDisable) -> Option<u32> {
+    pub(in crate::game_logic) fn timed_disable_deadline(
+        &self,
+        effect: TimedDisable,
+    ) -> Option<u32> {
         let (active, deadline) = match effect {
-            TimedDisable::Emp => (self.status.disabled_emp, self.status.disabled_emp_until_frame),
+            TimedDisable::Emp => (
+                self.status.disabled_emp,
+                self.status.disabled_emp_until_frame,
+            ),
             TimedDisable::Hacked => (
                 self.status.disabled_hacked,
                 self.status.disabled_hacked_until_frame,
@@ -1050,12 +1062,11 @@ impl Object {
         effect: TimedDisable,
         frame: u32,
     ) -> bool {
-        self.timed_disable_deadline(effect)
-            .is_some_and(|deadline| {
-                frame >= deadline
-                    && (deadline != 0
-                        || matches!(effect, TimedDisable::Awestruck | TimedDisable::Brainwashed))
-            })
+        self.timed_disable_deadline(effect).is_some_and(|deadline| {
+            frame >= deadline
+                && (deadline != 0
+                    || matches!(effect, TimedDisable::Awestruck | TimedDisable::Brainwashed))
+        })
     }
 
     pub(in crate::game_logic) fn queue_timed_disable_reenabled_audio(
@@ -1063,7 +1074,8 @@ impl Object {
         effect: TimedDisable,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) {
-        let other_power_disable = (self.status.disabled_underpowered && effect != TimedDisable::Underpowered)
+        let other_power_disable = (self.status.disabled_underpowered
+            && effect != TimedDisable::Underpowered)
             || self.status.disabled_subdued
             || (self.status.disabled_emp && !matches!(effect, TimedDisable::Emp))
             || (self.status.disabled_hacked && !matches!(effect, TimedDisable::Hacked));
@@ -1107,7 +1119,11 @@ impl Object {
                 self.status.disabled_script_underpowered_until_frame,
             ),
         };
-        if active && deadline == NEVER { FOREVER } else { deadline }
+        if active && deadline == NEVER {
+            FOREVER
+        } else {
+            deadline
+        }
     }
 
     /// Object::setDisabledUntil updates the mask and module pause count
@@ -1126,11 +1142,17 @@ impl Object {
             TimedDisable::Held => self.held_disable_deadline(),
             TimedDisable::Underpowered => self.underpowered_disable_deadline(),
             TimedDisable::ScriptDisabled => self.script_disable_deadline(ScriptDisable::Disabled),
-            TimedDisable::ScriptUnderpowered => self.script_disable_deadline(ScriptDisable::Underpowered),
+            TimedDisable::ScriptUnderpowered => {
+                self.script_disable_deadline(ScriptDisable::Underpowered)
+            }
             TimedDisable::Unmanned => {
                 use game_engine::common::game_common::{FOREVER, NEVER};
                 debug_assert_eq!(deadline, FOREVER);
-                if was_active { FOREVER } else { NEVER }
+                if was_active {
+                    FOREVER
+                } else {
+                    NEVER
+                }
             }
             _ => stored_deadline,
         };
@@ -1150,7 +1172,10 @@ impl Object {
 
     pub(in crate::game_logic) fn pause_authored_powers_for_disable(&mut self, pause: bool) {
         for module in &self.thing.template.special_power_modules {
-            let state = self.authored_special_power_timers.entry(module.source_index).or_default();
+            let state = self
+                .authored_special_power_timers
+                .entry(module.source_index)
+                .or_default();
             if pause {
                 state.1 = state.1.saturating_add(1);
             } else {
