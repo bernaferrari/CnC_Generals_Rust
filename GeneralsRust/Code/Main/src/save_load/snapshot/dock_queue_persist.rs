@@ -1,27 +1,45 @@
-//! Persist C++ `DockUpdate::xfer` approach owners / reached / active docker.
+//! Typed C++ `DockUpdate::xfer` approach-owner lifecycle state.
 //!
-//! C++ `DockUpdate::xfer` (`DockUpdate.cpp`) writes `m_approachPositionOwners`,
-//! `m_approachPositionReached`, and `m_activeDocker`. Live host stores approach
-//! reservations in a per-GameLogic `HostDockApproachQueue`; the dock Object's
-//! `dock_active_docker` is the sole active-docker authority. A mid-queue save
-//! must preserve both parts of that module state.
-//!
-//! Append a tagged suffix after the historical v9 contain/producer payload
-//! so older decoders ignore the extra bytes. No world snapshot version bump.
-//! Restore replaces only the destination GameLogic's owner store.
-//! SnapshotBuilder round-trip coverage below exercises this host suffix; native
-//! byte-for-byte DockUpdate::xfer compatibility is still unverified.
+//! Schema 90 promotes the former opaque DCKQ payload. Typed state preserves
+//! per-dock reservation vectors and active docker identities; positional
+//! bincode framing, zero-id sentinels, byte order, and f32 representations are
+//! representation details. Waiting bone positions retain exact IEEE bits.
 
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_supply_gather::HostDockApproachQueue;
 use crate::game_logic::{GameLogic, ObjectId};
-use crate::save_load::SaveLoadResult;
+use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const DCKQ_MAGIC: &[u8; 4] = b"DCKQ";
 const DCKQ_VERSION: u32 = 1;
+
+/// Schema-90 typed dock queue and active-docker state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct DockQueueRecordSnapshot {
+    pub queues: Vec<DockQueueSnapshot>,
+    pub active: Vec<DockActiveSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DockQueueSnapshot {
+    pub dock_id: ObjectId,
+    pub number_approach_positions: i32,
+    pub number_approach_position_bones: i32,
+    /// Exact IEEE-754 bits for each waiting bone position.
+    pub waiting_bones_bits: Vec<[u32; 3]>,
+    pub owners: Vec<Option<ObjectId>>,
+    pub reached: Vec<bool>,
+    pub wait_started: Vec<(ObjectId, u32)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DockActiveSnapshot {
+    pub dock_id: ObjectId,
+    pub active_docker: Option<ObjectId>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct DockQueuePersistPayload {
@@ -52,7 +70,7 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     if payload.queues.is_empty() && payload.active.is_empty() {
         return;
     }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
+    let Ok(encoded) = encode_typed_payload(&payload) else {
         return;
     };
     bytes.extend_from_slice(DCKQ_MAGIC);
@@ -61,60 +79,226 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     bytes.extend_from_slice(&encoded);
 }
 
+pub fn encode_typed_payload(snapshot: &DockQueueRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(snapshot)?;
+    bincode_legacy::serialize(&typed_to_legacy(snapshot))
+        .map_err(|error| corrupted(format!("serialize typed payload: {error}")))
+}
+
+pub fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<DockQueueRecordSnapshot> {
+    let (legacy, consumed): (DockQueuePersistPayload, usize) =
+        bincode::serde::decode_from_slice(bytes, bincode::config::legacy())
+            .map_err(|error| corrupted(format!("decode legacy payload: {error}")))?;
+    if consumed != bytes.len() {
+        return Err(corrupted("trailing bytes"));
+    }
+    let snapshot = legacy_to_typed(legacy);
+    validate_typed_payload(&snapshot)?;
+    Ok(snapshot)
+}
+
+pub fn validate_typed_payload(snapshot: &DockQueueRecordSnapshot) -> SaveLoadResult<()> {
+    let mut queue_docks = HashSet::new();
+    for queue in &snapshot.queues {
+        if queue.dock_id.0 == 0 {
+            return Err(corrupted("zero queue dock id"));
+        }
+        if !queue_docks.insert(queue.dock_id) {
+            return Err(corrupted("duplicate queue dock"));
+        }
+        if queue.number_approach_positions < 0 || queue.number_approach_position_bones < 0 {
+            return Err(corrupted("negative approach counts"));
+        }
+        if queue.owners.len() != queue.reached.len() {
+            return Err(corrupted("owner/reached length mismatch"));
+        }
+        if queue
+            .owners
+            .iter()
+            .flatten()
+            .chain(queue.wait_started.iter().map(|(id, _)| id))
+            .any(|id| id.0 == 0)
+        {
+            return Err(corrupted("zero docker id"));
+        }
+        for bone in &queue.waiting_bones_bits {
+            if bone.iter().any(|bits| !f32::from_bits(*bits).is_finite()) {
+                return Err(corrupted("non-finite waiting bone"));
+            }
+        }
+        let mut waits = HashSet::new();
+        for (docker, _) in &queue.wait_started {
+            if !waits.insert(*docker) {
+                return Err(corrupted("duplicate wait-started docker"));
+            }
+        }
+    }
+    let mut active_docks = HashSet::new();
+    for active in &snapshot.active {
+        if active.dock_id.0 == 0 || active.active_docker == Some(ObjectId(0)) {
+            return Err(corrupted("zero active dock identity"));
+        }
+        if !active_docks.insert(active.dock_id) {
+            return Err(corrupted("duplicate active dock"));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn apply(
     records: &LifecycleRecords<'_>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    // Always clear this world's previous session first (C++ module state is
-    // per-object); never touch another GameLogic's queues.
-    game_logic.reset_host_dock_approach_queues();
     let Some(record) = records.get(DCKQ_MAGIC) else {
+        clear_dock_state(game_logic);
         return Ok(());
     };
-    let payload: DockQueuePersistPayload = record.decode(DCKQ_VERSION)?;
+    if record.version() != DCKQ_VERSION {
+        return Err(corrupted(format!("unsupported version {}", record.version())));
+    }
+    let typed = match record.typed_payload() {
+        Some(LifecycleRecordPayload::DockQueues(typed)) => typed.clone(),
+        Some(_) => return Err(corrupted("invalid typed dock-queue representation")),
+        None => decode_legacy_payload(record.payload())?,
+    };
+    let encoded = encode_typed_payload(&typed)?;
+    let (payload, consumed): (DockQueuePersistPayload, usize) =
+        bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
+            .map_err(|error| corrupted(format!("decode live payload: {error}")))?;
+    if consumed != encoded.len() {
+        return Err(corrupted("trailing live payload bytes"));
+    }
+    clear_dock_state(game_logic);
     apply_payload(game_logic, payload);
     Ok(())
 }
 
-fn capture(game_logic: &GameLogic) -> DockQueuePersistPayload {
+fn capture(game_logic: &GameLogic) -> DockQueueRecordSnapshot {
     let (queue_snapshot, active_snapshot) = game_logic.host_dock_approach_snapshot();
-    let queues = queue_snapshot
+    let mut queues: Vec<_> = queue_snapshot
         .into_iter()
-        .map(|(dock_id, queue)| DockQueuePersist {
-            dock_id: dock_id.0,
+        .map(|(dock_id, queue)| DockQueueSnapshot {
+            dock_id,
             number_approach_positions: queue.number_approach_positions,
             number_approach_position_bones: queue.number_approach_position_bones,
-            waiting_bones: queue
+            waiting_bones_bits: queue
                 .waiting_bones
                 .iter()
-                .map(|bone| [bone.x, bone.y, bone.z])
+                .map(|bone| [bone.x.to_bits(), bone.y.to_bits(), bone.z.to_bits()])
                 .collect(),
-            owners: queue
-                .owners
-                .iter()
-                .map(|owner| owner.map(|id| id.0).unwrap_or(0))
-                .collect(),
+            owners: queue.owners.clone(),
             reached: queue.reached.clone(),
             wait_started: {
-                let mut waits: Vec<(u32, u32)> = queue
+                let mut waits: Vec<(ObjectId, u32)> = queue
                     .wait_started
                     .iter()
-                    .map(|(id, frame)| (id.0, *frame))
+                    .map(|(id, frame)| (*id, *frame))
                     .collect();
                 waits.sort_by_key(|(id, _)| *id);
                 waits
             },
         })
         .collect();
+    queues.sort_by_key(|queue| queue.dock_id);
 
-    let active = active_snapshot
+    let mut active: Vec<_> = active_snapshot
         .into_iter()
-        .map(|(dock_id, docker)| DockActivePersist {
-            dock_id: dock_id.0,
-            active_docker: docker.0,
+        .map(|(dock_id, docker)| DockActiveSnapshot {
+            dock_id,
+            active_docker: Some(docker),
         })
         .collect();
-    DockQueuePersistPayload { queues, active }
+    active.sort_by_key(|row| row.dock_id);
+    DockQueueRecordSnapshot { queues, active }
+}
+
+fn legacy_to_typed(legacy: DockQueuePersistPayload) -> DockQueueRecordSnapshot {
+    DockQueueRecordSnapshot {
+        queues: legacy
+            .queues
+            .into_iter()
+            .map(|row| DockQueueSnapshot {
+                dock_id: ObjectId(row.dock_id),
+                number_approach_positions: row.number_approach_positions,
+                number_approach_position_bones: row.number_approach_position_bones,
+                waiting_bones_bits: row
+                    .waiting_bones
+                    .into_iter()
+                    .map(|xyz| [xyz[0].to_bits(), xyz[1].to_bits(), xyz[2].to_bits()])
+                    .collect(),
+                owners: row
+                    .owners
+                    .into_iter()
+                    .map(|id| (id != 0).then_some(ObjectId(id)))
+                    .collect(),
+                reached: row.reached,
+                wait_started: row
+                    .wait_started
+                    .into_iter()
+                    .map(|(id, frame)| (ObjectId(id), frame))
+                    .collect(),
+            })
+            .collect(),
+        active: legacy
+            .active
+            .into_iter()
+            .map(|row| DockActiveSnapshot {
+                dock_id: ObjectId(row.dock_id),
+                active_docker: (row.active_docker != 0).then_some(ObjectId(row.active_docker)),
+            })
+            .collect(),
+    }
+}
+
+fn typed_to_legacy(snapshot: &DockQueueRecordSnapshot) -> DockQueuePersistPayload {
+    DockQueuePersistPayload {
+        queues: snapshot
+            .queues
+            .iter()
+            .map(|row| DockQueuePersist {
+                dock_id: row.dock_id.0,
+                number_approach_positions: row.number_approach_positions,
+                number_approach_position_bones: row.number_approach_position_bones,
+                waiting_bones: row
+                    .waiting_bones_bits
+                    .iter()
+                    .map(|bits| {
+                        [
+                            f32::from_bits(bits[0]),
+                            f32::from_bits(bits[1]),
+                            f32::from_bits(bits[2]),
+                        ]
+                    })
+                    .collect(),
+                owners: row
+                    .owners
+                    .iter()
+                    .map(|owner| owner.map(|id| id.0).unwrap_or(0))
+                    .collect(),
+                reached: row.reached.clone(),
+                wait_started: row
+                    .wait_started
+                    .iter()
+                    .map(|(id, frame)| (id.0, *frame))
+                    .collect(),
+            })
+            .collect(),
+        active: snapshot
+            .active
+            .iter()
+            .map(|row| DockActivePersist {
+                dock_id: row.dock_id.0,
+                active_docker: row.active_docker.map(|id| id.0).unwrap_or(0),
+            })
+            .collect(),
+    }
+}
+
+fn clear_dock_state(game_logic: &mut GameLogic) {
+    game_logic.reset_host_dock_approach_queues();
+    for object in game_logic.objects.registered_values_mut() {
+        object.dock_active_docker = None;
+    }
 }
 
 fn apply_payload(game_logic: &mut GameLogic, payload: DockQueuePersistPayload) {
@@ -166,6 +350,10 @@ fn apply_payload(game_logic: &mut GameLogic, payload: DockQueuePersistPayload) {
 
 fn append_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
+}
+
+fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
+    SaveLoadError::Corrupted(format!("dock-queue lifecycle record: {error}"))
 }
 
 #[cfg(test)]
@@ -377,4 +565,101 @@ mod tests {
             Some(other_active)
         );
     }
+
+    fn sample_payload() -> DockQueueRecordSnapshot {
+        DockQueueRecordSnapshot {
+            queues: vec![DockQueueSnapshot {
+                dock_id: ObjectId(9),
+                number_approach_positions: 3,
+                number_approach_position_bones: 1,
+                waiting_bones_bits: vec![[
+                    1.5f32.to_bits(),
+                    (-2.25f32).to_bits(),
+                    4.0f32.to_bits(),
+                ]],
+                owners: vec![Some(ObjectId(7)), None, Some(ObjectId(8))],
+                reached: vec![true, false, true],
+                wait_started: vec![(ObjectId(7), 44)],
+            }],
+            active: vec![DockActiveSnapshot {
+                dock_id: ObjectId(9),
+                active_docker: Some(ObjectId(7)),
+            }],
+        }
+    }
+
+    #[test]
+    fn typed_dckq_payload_round_trips_exact_legacy_bits() {
+        let payload = sample_payload();
+        let bytes = encode_typed_payload(&payload).unwrap();
+        for value in [1.5f32, -2.25f32, 4.0f32] {
+            assert!(bytes
+                .windows(4)
+                .any(|window| window == value.to_bits().to_le_bytes()));
+        }
+        let decoded = decode_legacy_payload(&bytes).unwrap();
+        assert_eq!(decoded, payload);
+        assert_eq!(encode_typed_payload(&decoded).unwrap(), bytes);
+        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(
+            DCKQ_VERSION,
+            payload,
+        );
+        let mut legacy_body = DCKQ_VERSION.to_le_bytes().to_vec();
+        legacy_body.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        legacy_body.extend_from_slice(&bytes);
+        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
+    }
+
+    #[test]
+    fn legacy_dckq_payload_rejects_trailing_bytes() {
+        let mut bytes = encode_typed_payload(&sample_payload()).unwrap();
+        bytes.push(0);
+        assert!(decode_legacy_payload(&bytes).is_err());
+    }
+
+    #[test]
+    fn duplicate_zero_or_nonfinite_dckq_rows_are_rejected() {
+        let mut payload = sample_payload();
+        payload.queues.push(payload.queues[0].clone());
+        assert!(validate_typed_payload(&payload).is_err());
+        let mut payload = sample_payload();
+        payload.queues[0].waiting_bones_bits[0][1] = f32::NAN.to_bits();
+        assert!(validate_typed_payload(&payload).is_err());
+        let mut payload = sample_payload();
+        payload.queues[0].owners[0] = Some(ObjectId(0));
+        assert!(validate_typed_payload(&payload).is_err());
+    }
+
+    #[test]
+    fn malformed_typed_dckq_rejects_before_receiver_mutation() {
+        let mut payload = sample_payload();
+        payload.queues.push(payload.queues[0].clone());
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.dock_queues = Some(
+            crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(DCKQ_VERSION, payload),
+        );
+        let mut receiving = GameLogic::new();
+        receiving.frame = 913;
+        let error = super::super::SnapshotBuilder::new()
+            .restore_from_snapshot(&snapshot, &mut receiving)
+            .unwrap_err();
+        assert!(error.to_string().contains("duplicate queue dock"), "{error}");
+        assert_eq!(receiving.frame, 913);
+        assert!(receiving.objects.registered_is_empty());
+    }
+
+    #[test]
+    fn dckq_payload_on_wrong_record_is_rejected() {
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
+        snapshot.lifecycle_records.combat_projectile.as_mut().unwrap().payload =
+            LifecycleRecordPayload::DockQueues(sample_payload());
+        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+            Err(error) => error,
+            Ok(_) => panic!("wrong-tag DCKQ payload must be rejected"),
+        };
+        assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
+    }
+
+
 }

@@ -1764,4 +1764,144 @@ mod tests {
         });
     }
 
+
+    fn detached_records_after_migration(
+        seed: impl FnOnce(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
+    ) -> crate::save_load::snapshot::LifecycleRecordSnapshots {
+        let source = crate::game_logic::GameLogic::new();
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        seed(&mut snapshot.lifecycle_records);
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+        snapshot.lifecycle_records
+    }
+
+    fn schema89_bppl_sample() -> crate::save_load::snapshot::battle_plan_persist::BattlePlanRecordSnapshot {
+        crate::save_load::snapshot::battle_plan_persist::BattlePlanRecordSnapshot {
+            registry: crate::save_load::snapshot::battle_plan_persist::BattlePlanRegistrySnapshot {
+                next_id: 1,
+                ..Default::default()
+            },
+            object_bonuses: vec![
+                crate::save_load::snapshot::battle_plan_persist::BattlePlanObjectBonusSnapshot {
+                    object_id: crate::game_logic::ObjectId(7),
+                    bombardment: true,
+                    hold_the_line: false,
+                    search_and_destroy: true,
+                    sight_scalar_applied_bits: 1.25f32.to_bits(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn schema89_detached_bppl_lifts_and_drains_exactly() {
+        let sample = schema89_bppl_sample();
+        let records = detached_records_after_migration(|records| {
+            records.battle_plans = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(1, sample.clone()),
+            );
+        });
+        let typed = records.battle_plans.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::BattlePlans(payload) = &typed.payload else {
+            panic!("BPPL must lift to typed state");
+        };
+        assert_eq!(payload, &sample);
+    }
+
+    #[test]
+    fn schema89_duplicate_typed_and_legacy_bppl_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.battle_plans = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(1, schema89_bppl_sample()),
+            );
+        });
+    }
+
+    fn schema90_dckq_sample() -> crate::save_load::snapshot::dock_queue_persist::DockQueueRecordSnapshot {
+        crate::save_load::snapshot::dock_queue_persist::DockQueueRecordSnapshot {
+            queues: vec![crate::save_load::snapshot::dock_queue_persist::DockQueueSnapshot {
+                dock_id: crate::game_logic::ObjectId(9),
+                number_approach_positions: 2,
+                number_approach_position_bones: 1,
+                waiting_bones_bits: vec![[1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]],
+                owners: vec![Some(crate::game_logic::ObjectId(7)), None],
+                reached: vec![true, false],
+                wait_started: vec![(crate::game_logic::ObjectId(7), 44)],
+            }],
+            active: vec![crate::save_load::snapshot::dock_queue_persist::DockActiveSnapshot {
+                dock_id: crate::game_logic::ObjectId(9),
+                active_docker: Some(crate::game_logic::ObjectId(7)),
+            }],
+        }
+    }
+
+    #[test]
+    fn schema90_detached_dckq_lifts_and_drains_exactly() {
+        let sample = schema90_dckq_sample();
+        let records = detached_records_after_migration(|records| {
+            records.dock_queues = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(1, sample.clone()),
+            );
+        });
+        let typed = records.dock_queues.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::DockQueues(payload) = &typed.payload else {
+            panic!("DCKQ must lift to typed state");
+        };
+        assert_eq!(payload, &sample);
+    }
+
+    #[test]
+    fn schema90_duplicate_typed_and_legacy_dckq_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.dock_queues = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(1, schema90_dckq_sample()),
+            );
+        });
+    }
+
+    fn schema91_gfpt_sample() -> Vec<crate::save_load::snapshot::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot> {
+        vec![crate::save_load::snapshot::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot {
+            object_id: crate::game_logic::ObjectId(9),
+            garrison_points_initialized: true,
+            garrison_points_condition: 1,
+            occupants: vec![Some(crate::game_logic::ObjectId(7))],
+            fire_points_bits: vec![[1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]],
+            fire_points_damaged_bits: Vec::new(),
+            fire_points_really_damaged_bits: Vec::new(),
+            station_points_bits: vec![[4.0f32.to_bits(), 5.0f32.to_bits(), 6.0f32.to_bits()]],
+            gun_last_effect_frames: vec![77],
+        }]
+    }
+
+    #[test]
+    fn schema91_detached_gfpt_lifts_and_drains_exactly() {
+        let sample = schema91_gfpt_sample();
+        let records = detached_records_after_migration(|records| {
+            records.garrison_firepoint = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(1, sample.clone()),
+            );
+        });
+        let typed = records.garrison_firepoint.as_ref().unwrap();
+        let crate::save_load::snapshot::LifecycleRecordPayload::GarrisonFirepoints(payload) = &typed.payload else {
+            panic!("GFPT must lift to typed rows");
+        };
+        assert_eq!(payload, &sample);
+    }
+
+    #[test]
+    fn schema91_duplicate_typed_and_legacy_gfpt_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.garrison_firepoint = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(1, schema91_gfpt_sample()),
+            );
+        });
+    }
+
 }

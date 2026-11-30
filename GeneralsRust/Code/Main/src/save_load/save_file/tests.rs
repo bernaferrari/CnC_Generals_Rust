@@ -1842,3 +1842,158 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
     assert!(drone.growing);
     assert_eq!(drone.spawned_id, Some(ObjectId(8)));
 }
+
+#[test]
+fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source.templates.insert(
+        "AmericaTankCrusader".to_string(),
+        ThingTemplate::new("AmericaTankCrusader"),
+    );
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let tank_id = source
+        .create_object("AmericaTankCrusader", Team::USA, Vec3::new(12.0, 0.0, 8.0))
+        .expect("crusader");
+    source.activate_battle_plan(
+        0,
+        crate::game_logic::host_strategy_center::HostBattlePlan::Bombardment,
+        None,
+    );
+    {
+        let tank = source.host_object_mut(tank_id).expect("tank");
+        tank.weapon_bonus_battle_plan_bombardment = true;
+        tank.battle_plan_sight_scalar_applied = 1.25;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.battle_plans.is_some());
+    assert!(!snapshot.lifecycle_tail.windows(4).any(|window| window == b"BPPL"));
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.battle_plans,
+        snapshot.lifecycle_records.battle_plans
+    );
+    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    assert_eq!(
+        receiving.battle_plans().active_plan_for_player(0),
+        Some(crate::game_logic::host_strategy_center::HostBattlePlan::Bombardment)
+    );
+    let tank = receiving.host_object(tank_id).expect("restored tank");
+    assert!(tank.weapon_bonus_battle_plan_bombardment);
+    assert_eq!(tank.battle_plan_sight_scalar_applied.to_bits(), 1.25f32.to_bits());
+}
+
+#[test]
+fn dock_queue_archive_round_trip_uses_typed_dckq_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    let dock_id = ObjectId(9);
+    let mut queue = crate::game_logic::host_supply_gather::HostDockApproachQueue::new(2);
+    queue.number_approach_position_bones = 1;
+    queue.waiting_bones = vec![Vec3::new(1.5, -2.25, 4.0)];
+    queue.owners = vec![Some(ObjectId(7)), None];
+    queue.reached = vec![true, false];
+    queue.wait_started.insert(ObjectId(7), 44);
+    source.restore_host_dock_approach_queues(vec![(dock_id, queue)]);
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.dock_queues.is_some());
+    assert!(!snapshot.lifecycle_tail.windows(4).any(|window| window == b"DCKQ"));
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.dock_queues,
+        snapshot.lifecycle_records.dock_queues
+    );
+    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+
+    let mut receiving = GameLogic::new();
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    let queues = receiving.host_dock_approach_queue_snapshot();
+    assert_eq!(queues.len(), 1);
+    let (restored_dock, restored_queue) = &queues[0];
+    assert_eq!(*restored_dock, dock_id);
+    assert_eq!(restored_queue.owners, vec![Some(ObjectId(7)), None]);
+    assert_eq!(restored_queue.reached, vec![true, false]);
+    assert_eq!(restored_queue.wait_started.get(&ObjectId(7)), Some(&44));
+    assert_eq!(restored_queue.waiting_bones[0].x.to_bits(), 1.5f32.to_bits());
+    assert_eq!(restored_queue.waiting_bones[0].y.to_bits(), (-2.25f32).to_bits());
+}
+
+#[test]
+fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    let mut bunker_template = ThingTemplate::new("ArchiveBunker");
+    bunker_template.add_kind_of(KindOf::Structure);
+    source.templates.insert("ArchiveBunker".to_string(), bunker_template);
+    let mut ranger_template = ThingTemplate::new("ArchiveRanger");
+    ranger_template.add_kind_of(KindOf::Infantry);
+    source.templates.insert("ArchiveRanger".to_string(), ranger_template);
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let bunker_id = source
+        .create_object("ArchiveBunker", Team::USA, Vec3::ZERO)
+        .expect("bunker");
+    let ranger_id = source
+        .create_object("ArchiveRanger", Team::USA, Vec3::new(5.0, 0.0, 0.0))
+        .expect("ranger");
+    {
+        let bunker = source.host_object_mut(bunker_id).expect("bunker");
+        if bunker.building_data.is_none() {
+            bunker.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+                crate::game_logic::buildings::BuildingType::Bunker,
+            ));
+        }
+        let bd = bunker.building_data.as_mut().expect("building data");
+        bd.garrisoned_units = vec![ranger_id];
+        bd.garrison_points_initialized = true;
+        bd.garrison_points_condition = 2;
+        bd.garrison_point_occupant = vec![None, Some(ranger_id)];
+        bd.garrison_fire_points = vec![Vec3::new(1.5, -2.25, 4.0), Vec3::new(5.0, 6.0, 7.0)];
+        bd.garrison_station_points = vec![Vec3::new(8.0, 9.0, 10.0)];
+        bd.garrison_guns = vec![
+            crate::game_logic::buildings::GarrisonGunEffect::default(),
+            crate::game_logic::buildings::GarrisonGunEffect {
+                last_effect_frame: 77,
+                ..Default::default()
+            },
+        ];
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.garrison_firepoint.is_some());
+    assert!(!snapshot.lifecycle_tail.windows(4).any(|window| window == b"GFPT"));
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.garrison_firepoint,
+        snapshot.lifecycle_records.garrison_firepoint
+    );
+    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
+    let bunker = receiving.host_object(bunker_id).expect("restored bunker");
+    let bd = bunker.building_data.as_ref().expect("restored building data");
+    assert!(bd.garrison_points_initialized);
+    assert_eq!(bd.garrison_points_condition, 2);
+    assert_eq!(bd.garrison_point_occupant, vec![None, Some(ranger_id)]);
+    assert_eq!(bd.garrison_fire_points[0].x.to_bits(), 1.5f32.to_bits());
+    assert_eq!(bd.garrison_fire_points[0].y.to_bits(), (-2.25f32).to_bits());
+    assert_eq!(bd.garrison_station_points[0].z.to_bits(), 10.0f32.to_bits());
+    assert_eq!(bd.garrison_guns.get(1).map(|gun| gun.last_effect_frame), Some(77));
+}

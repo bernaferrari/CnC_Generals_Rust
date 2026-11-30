@@ -16,17 +16,23 @@
 //! schema 83 adds SUBD subdual rows; schema 84 adds OCLT supply-drop rows;
 //! schema 85 adds PGNM player-general-name rows; schema 86 adds PDLS
 //! point-defense rows; schema 87 adds MCRT money-crate registry state; schema 88
-//! adds DSCR dynamic-shroud registry state. Tags, positional
+//! adds DSCR dynamic-shroud registry state; schema 89 adds BPPL
+//! Strategy Center battle-plan state; schema 90 adds DCKQ dock queue
+//! continuation state; schema 91 adds GFPT garrison firepoint rows.
+//! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
 
 use super::angry_mob_persist::AngryMobRecordSnapshot;
+use super::battle_plan_persist::BattlePlanRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
+use super::dock_queue_persist::DockQueueRecordSnapshot;
 use super::dynamic_shroud_persist::DynamicShroudRegistrySnapshot;
 use super::firewall_persist::FireWallRecordSnapshot;
+use super::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::gps_scrambler_persist::GpsScramblerRecordSnapshot;
 use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
@@ -156,6 +162,12 @@ pub enum LifecycleRecordPayload {
     MoneyCrates(MoneyCrateRegistrySnapshot),
     /// Schema-88 typed DynamicShroud registry state; exact IEEE bits.
     DynamicShroud(DynamicShroudRegistrySnapshot),
+    /// Schema-89 typed Strategy Center battle-plan registry and object bonus rows.
+    BattlePlans(BattlePlanRecordSnapshot),
+    /// Schema-90 typed dock approach queue and active-docker rows.
+    DockQueues(DockQueueRecordSnapshot),
+    /// Schema-91 typed garrison firepoint rows; exact IEEE bits.
+    GarrisonFirepoints(Vec<GarrisonFirepointRecordSnapshot>),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -380,6 +392,30 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn battle_plans(version: u32, payload: BattlePlanRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::BattlePlans(payload),
+        }
+    }
+
+    pub fn dock_queues(version: u32, payload: DockQueueRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::DockQueues(payload),
+        }
+    }
+
+    pub fn garrison_firepoints(
+        version: u32,
+        payload: Vec<GarrisonFirepointRecordSnapshot>,
+    ) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::GarrisonFirepoints(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -413,7 +449,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::PlayerGeneralNames(_)
             | LifecycleRecordPayload::PointDefenseRows(_)
             | LifecycleRecordPayload::MoneyCrates(_)
-            | LifecycleRecordPayload::DynamicShroud(_) => None,
+            | LifecycleRecordPayload::DynamicShroud(_)
+            | LifecycleRecordPayload::BattlePlans(_)
+            | LifecycleRecordPayload::DockQueues(_)
+            | LifecycleRecordPayload::GarrisonFirepoints(_) => None,
         }
     }
 
@@ -448,7 +487,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::PlayerGeneralNames(_)
             | LifecycleRecordPayload::PointDefenseRows(_)
             | LifecycleRecordPayload::MoneyCrates(_)
-            | LifecycleRecordPayload::DynamicShroud(_) => None,
+            | LifecycleRecordPayload::DynamicShroud(_)
+            | LifecycleRecordPayload::BattlePlans(_)
+            | LifecycleRecordPayload::DockQueues(_)
+            | LifecycleRecordPayload::GarrisonFirepoints(_) => None,
         }
     }
 
@@ -748,6 +790,36 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::DynamicShroud(record) => {
                 let payload = super::dynamic_shroud_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::BattlePlans(record) => {
+                let payload = super::battle_plan_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::DockQueues(record) => {
+                let payload = super::dock_queue_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::GarrisonFirepoints(records) => {
+                let payload = super::garrison_firepoint_persist::encode_typed_payload(records)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1274,6 +1346,21 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::dynamic_shroud_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"BPPL" {
+                    LifecycleRecordSnapshot::battle_plans(
+                        record.version(),
+                        super::battle_plan_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"DCKQ" {
+                    LifecycleRecordSnapshot::dock_queues(
+                        record.version(),
+                        super::dock_queue_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"GFPT" {
+                    LifecycleRecordSnapshot::garrison_firepoints(
+                        record.version(),
+                        super::garrison_firepoint_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1602,6 +1689,9 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::PointDefenseRows(_)
             | LifecycleRecordPayload::MoneyCrates(_)
             | LifecycleRecordPayload::DynamicShroud(_)
+            | LifecycleRecordPayload::BattlePlans(_)
+            | LifecycleRecordPayload::DockQueues(_)
+            | LifecycleRecordPayload::GarrisonFirepoints(_)
     )
 }
 
@@ -1894,6 +1984,42 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::dynamic_shroud_persist::validate_typed_payload,
         );
     }
+    if &tag == b"BPPL" {
+        return validate_promoted(
+            tag,
+            record,
+            "battle-plan",
+            |payload| match payload {
+                LifecycleRecordPayload::BattlePlans(record) => Some(record),
+                _ => None,
+            },
+            super::battle_plan_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"DCKQ" {
+        return validate_promoted(
+            tag,
+            record,
+            "dock-queue",
+            |payload| match payload {
+                LifecycleRecordPayload::DockQueues(record) => Some(record),
+                _ => None,
+            },
+            super::dock_queue_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"GFPT" {
+        return validate_promoted(
+            tag,
+            record,
+            "garrison-firepoint",
+            |payload| match payload {
+                LifecycleRecordPayload::GarrisonFirepoints(records) => Some(records),
+                _ => None,
+            },
+            super::garrison_firepoint_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1999,7 +2125,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::PlayerGeneralNames(_)
             | LifecycleRecordPayload::PointDefenseRows(_)
             | LifecycleRecordPayload::MoneyCrates(_)
-            | LifecycleRecordPayload::DynamicShroud(_),
+            | LifecycleRecordPayload::DynamicShroud(_)
+            | LifecycleRecordPayload::BattlePlans(_)
+            | LifecycleRecordPayload::DockQueues(_)
+            | LifecycleRecordPayload::GarrisonFirepoints(_),
             _,
         ) => {
             unreachable!("handled above")
