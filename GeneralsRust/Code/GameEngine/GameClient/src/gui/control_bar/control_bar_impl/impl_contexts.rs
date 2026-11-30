@@ -171,20 +171,28 @@ impl ControlBar {
         native_roster: Option<&super::control_bar_observer::NativeObserverRoster>,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let native_target = native_roster.is_some();
-        let frame = native_roster.map_or_else(|| self.control_bar_logic_frame(), |roster| roster.frame);
+        let (exact_bound, exact_roster) = if native_roster.is_some() {
+            (false, None)
+        } else {
+            self.exact_control_bar_observer_roster()
+        };
+        let effective_roster = native_roster.or(exact_roster.as_ref());
+        let exact_lane = native_roster.is_some() || exact_bound;
+        let frame = effective_roster.map_or_else(|| self.control_bar_logic_frame(), |roster| roster.frame);
         if !frame.is_multiple_of(15) {
             return Ok(());
         }
 
         super::control_bar_observer::init_observer_controls(receiving_manager);
-        let target = if let Some(roster) = native_roster {
-            self.observer_target_index_owned()
-                .filter(|index| roster.contains_target(*index))
+        let raw_target = if exact_lane {
+            self.exact_observer_target_index()
         } else {
             super::control_bar_observer::observer_look_at_player_index(None)
         };
-        if let (Some(roster), Some(target)) = (native_roster, target) {
+        let target = effective_roster
+            .map(|roster| raw_target.filter(|index| roster.contains_target(*index)))
+            .unwrap_or(raw_target);
+        if let (Some(roster), Some(target)) = (effective_roster, target) {
             super::control_bar_observer::refresh_observer_windows_in_manager(
                 receiving_manager,
                 roster,
@@ -196,21 +204,29 @@ impl ControlBar {
                 receiving_manager,
             );
         } else if target.is_some() {
-            super::control_bar_observer::populate_observer_info_window_for_target(
-                target,
-                receiving_manager,
-            );
-        } else if let Some(roster) = native_roster {
+            if exact_lane {
+                // A bound owner whose scan failed closed must not leak the
+                // process-active compatibility roster into its observer UI.
+                super::control_bar_observer::refresh_observer_windows_empty(receiving_manager);
+            } else {
+                super::control_bar_observer::populate_observer_info_window_for_target(
+                    target,
+                    receiving_manager,
+                );
+            }
+        } else if let Some(roster) = effective_roster {
             super::control_bar_observer::refresh_observer_windows_in_manager(
                 receiving_manager,
                 roster,
                 None,
             );
+        } else if exact_lane {
+            super::control_bar_observer::refresh_observer_windows_empty(receiving_manager);
         } else {
             super::control_bar_observer::populate_observer_list(receiving_manager);
         }
 
-        if let Some(roster) = native_roster {
+        if let Some(roster) = effective_roster {
             let observer_stats = roster
                 .players
                 .iter()
@@ -227,6 +243,12 @@ impl ControlBar {
                 })
                 .collect();
             self.context.observer_player_stats = observer_stats;
+            self.context.observer_look_at_player = target;
+            return Ok(());
+        }
+        if exact_lane {
+            self.context.observer_player_stats = Vec::new();
+            self.context.observer_look_at_player = target;
             return Ok(());
         }
 
@@ -285,10 +307,8 @@ impl ControlBar {
         {
             let mut ctx = &mut self.context;
             ctx.observer_player_stats = observer_stats;
-            if !native_target {
-                ctx.observer_look_at_player =
-                    super::control_bar_observer::observer_look_at_player_index(None);
-            }
+            ctx.observer_look_at_player =
+                super::control_bar_observer::observer_look_at_player_index(None);
         }
 
         Ok(())

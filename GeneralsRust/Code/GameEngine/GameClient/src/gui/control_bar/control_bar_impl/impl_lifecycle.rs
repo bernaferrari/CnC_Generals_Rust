@@ -93,6 +93,46 @@ impl ControlBar {
         )
     }
 
+    /// Exact observer roster for this bar's owning world. The boolean is
+    /// true whenever the bar is bound, including when the scan fails closed;
+    /// ownerless harnesses alone may use the legacy process-active fallback.
+    pub(crate) fn exact_control_bar_observer_roster(
+        &self,
+    ) -> (
+        bool,
+        Option<super::control_bar_observer::NativeObserverRoster>,
+    ) {
+        let Some(port) = self.control_bar_roster_port() else {
+            return (false, None);
+        };
+        let scan = port.control_bar_observer_roster_scan();
+        (
+            true,
+            scan.as_ref()
+                .map(super::control_bar_observer::native_roster_from_exact_scan),
+        )
+    }
+
+    /// Observer target for this bar's owning world. A bar-owned native target
+    /// wins; otherwise the target published into this world's client-visual
+    /// state is used. The process-active legacy ingress is not consulted.
+    pub(crate) fn exact_observer_target_index(&self) -> Option<i32> {
+        if let Some(index) = self.context.observer_look_at_player {
+            return Some(index);
+        }
+        self.logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .and_then(|world| {
+                Some(
+                    gamelogic::helpers::ClientVisualHandle::new(world)
+                        .observer_target_port()
+                        .observer_look_at(),
+                )
+            })
+            .flatten()
+    }
+
     /// C++ `TheGameLogic->getFrame()` for this bar's owning world. The legacy
     /// process-active read remains only for ownerless harnesses.
     pub(crate) fn control_bar_logic_frame(&self) -> u32 {
