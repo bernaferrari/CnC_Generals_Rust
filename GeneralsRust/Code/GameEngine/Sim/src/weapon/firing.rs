@@ -252,6 +252,52 @@ pub fn evaluate_weapon_delivery(facts: WeaponDeliveryFacts) -> WeaponDeliveryDec
     }
 }
 
+/// Victim facts for the countermeasure report gate in
+/// `WeaponTemplate::fireWeaponTemplate` (Weapon.cpp:1144-1155).
+///
+/// The host owns object/module lookup and classification. `has_ai` must be the
+/// C++ `victimObj->getAI() != NULL` fact; `locomotor_is_supersonic` is read only
+/// as the AI's current locomotor set type. In particular, airborne status is
+/// not part of this admission gate: flare launching is separately airborne-gated
+/// in `CountermeasuresBehavior::update` (CountermeasuresBehavior.cpp:214-240).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CountermeasureVictimReportFacts {
+    pub has_active_countermeasures: bool,
+    pub has_ai: bool,
+    pub locomotor_is_supersonic: bool,
+}
+
+/// Launch-time countermeasure report admission (Weapon.cpp:1144-1155).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CountermeasureReportDecision {
+    ReportAtLaunch,
+    NoReport,
+}
+
+/// Decide the complete synchronous launch-report gate. This function is valid
+/// only at the C++ report point: after projectile creation and launch binding,
+/// still inside weapon fire. Hosts execute the resulting report effect; they
+/// must not re-decide the victim or timing gates during projectile update.
+pub fn evaluate_countermeasure_report_at_launch(
+    projectile_is_small_missile: bool,
+    victim: Option<CountermeasureVictimReportFacts>,
+) -> CountermeasureReportDecision {
+    if !projectile_is_small_missile {
+        return CountermeasureReportDecision::NoReport;
+    }
+    let Some(victim) = victim else {
+        return CountermeasureReportDecision::NoReport;
+    };
+    if !victim.has_active_countermeasures {
+        return CountermeasureReportDecision::NoReport;
+    }
+    if victim.has_ai && !victim.locomotor_is_supersonic {
+        CountermeasureReportDecision::ReportAtLaunch
+    } else {
+        CountermeasureReportDecision::NoReport
+    }
+}
+
 /// Mutable post-fire state decided by `Weapon::privateFireWeapon`
 /// (Weapon.cpp:2617-2669) plus the reload effect contract of
 /// `reloadWithBonus` (Weapon.cpp:1877-1912).
@@ -578,6 +624,82 @@ mod tests {
             WeaponDeliveryDecision::Laser {
                 direct_object_hit: false,
             }
+        );
+    }
+
+    #[test]
+    fn countermeasure_report_preserves_cpp_launch_gate_order() {
+        let victim = CountermeasureVictimReportFacts {
+            has_active_countermeasures: true,
+            has_ai: true,
+            locomotor_is_supersonic: false,
+        };
+        assert_eq!(
+            evaluate_countermeasure_report_at_launch(true, Some(victim)),
+            CountermeasureReportDecision::ReportAtLaunch
+        );
+        assert_eq!(
+            evaluate_countermeasure_report_at_launch(false, Some(victim)),
+            CountermeasureReportDecision::NoReport
+        );
+        assert_eq!(
+            evaluate_countermeasure_report_at_launch(true, None),
+            CountermeasureReportDecision::NoReport
+        );
+    }
+
+    #[test]
+    fn countermeasure_report_requires_active_module_ai_and_non_supersonic() {
+        let victim = CountermeasureVictimReportFacts {
+            has_active_countermeasures: true,
+            has_ai: true,
+            locomotor_is_supersonic: false,
+        };
+        for (edit, expect) in [
+            (
+                CountermeasureVictimReportFacts {
+                    has_active_countermeasures: false,
+                    ..victim
+                },
+                CountermeasureReportDecision::NoReport,
+            ),
+            (
+                CountermeasureVictimReportFacts {
+                    has_ai: false,
+                    ..victim
+                },
+                CountermeasureReportDecision::NoReport,
+            ),
+            (
+                CountermeasureVictimReportFacts {
+                    locomotor_is_supersonic: true,
+                    ..victim
+                },
+                CountermeasureReportDecision::NoReport,
+            ),
+        ] {
+            assert_eq!(
+                evaluate_countermeasure_report_at_launch(true, Some(edit)),
+                expect
+            );
+        }
+    }
+
+    #[test]
+    fn countermeasure_report_has_no_airborne_victim_gate() {
+        // C++ Weapon.cpp:1144-1155 does not require the victim to be airborne.
+        // The airborne check belongs to CountermeasuresBehavior::update's
+        // flare-volley effect, not to missile report admission.
+        assert_eq!(
+            evaluate_countermeasure_report_at_launch(
+                true,
+                Some(CountermeasureVictimReportFacts {
+                    has_active_countermeasures: true,
+                    has_ai: true,
+                    locomotor_is_supersonic: false,
+                }),
+            ),
+            CountermeasureReportDecision::ReportAtLaunch
         );
     }
 

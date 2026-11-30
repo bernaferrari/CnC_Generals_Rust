@@ -26,10 +26,11 @@ pub use eligibility::{
 };
 pub use estimate::{DamageEstimateTarget, WeaponDamageEstimate, estimate_weapon_template_damage};
 pub use firing::{
-    AttackFireWeaponAdmission, ObjectPreFireDecision, WeaponBarrelFireValidation,
-    WeaponDeliveryDecision, WeaponDeliveryFacts, WeaponFireSpecialBranch, WeaponPostFireDecision,
-    WeaponPostFireFacts, WeaponPreFireDecision, WeaponPreFireFacts,
-    evaluate_attack_fire_weapon_update, evaluate_object_pre_fire_current_weapon,
+    AttackFireWeaponAdmission, CountermeasureReportDecision, CountermeasureVictimReportFacts,
+    ObjectPreFireDecision, WeaponBarrelFireValidation, WeaponDeliveryDecision,
+    WeaponDeliveryFacts, WeaponFireSpecialBranch, WeaponPostFireDecision, WeaponPostFireFacts,
+    WeaponPreFireDecision, WeaponPreFireFacts, evaluate_attack_fire_weapon_update,
+    evaluate_countermeasure_report_at_launch, evaluate_object_pre_fire_current_weapon,
     evaluate_weapon_delivery, evaluate_weapon_post_fire, evaluate_weapon_pre_fire,
     validate_fire_barrel, weapon_fire_special_branch,
 };

@@ -502,6 +502,7 @@ pub(in crate::game_logic) fn drain_pending_projectiles_with_partition(
         ) = materialize_accepted_projectile(
             combat,
             objects,
+            None,
             frame,
             p,
             None,
@@ -542,6 +543,9 @@ pub(in crate::game_logic) enum MaterializedWeaponShot {
 pub(in crate::game_logic) fn materialize_accepted_projectile(
     combat: &mut CombatSystem,
     objects: HostObjectRead<'_>,
+    countermeasures: Option<
+        &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+    >,
     frame: u32,
     p: PendingProjectile,
     stream_binding: Option<ProjectileStreamBinding>,
@@ -552,6 +556,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     placement: ProjectilePlacement,
     random: &game_engine::common::random_value::SessionRandom,
 ) -> Option<MaterializedWeaponShot> {
+    let mut countermeasures = countermeasures;
     // Accepted records retain their captured lifecycle. Otherwise resolve only
     // the already-borrowed effective profile of this same receiving session.
     let projectile_lifecycle = p
@@ -628,11 +633,17 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     let mut rolled_radius = 0.0;
 
     // Coordinate-target overrides discard the object; radius scatter only changes aim.
+    // `fire_target_id` is the projectile's goal object. Countermeasure reporting
+    // uses the victimObj still passed to fireWeaponTemplate: ordinary scatter
+    // clears only the goal object passed to projectileLaunchAtObjectOrPosition,
+    // not victimObj itself (Weapon.cpp:956-977 versus 1144-1155).
     let mut fire_target_id = p.target_id;
+    let mut countermeasure_target_id = p.target_id;
     if let Some(tid) = p.target_id {
         if let Some(obj) = objects.lookup(&tid) {
             if obj.get_sneaky_targeting_offset(frame).is_some() {
                 fire_target_id = None;
+                countermeasure_target_id = None;
             }
         }
     }
@@ -664,6 +675,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         // fireWeaponTemplate computes travel and damage.
         victim_pos = target_pos;
         fire_target_id = None;
+        countermeasure_target_id = None;
     } else if p.scatter_radius > 0.0 {
         // C++ fireWeaponTemplate: STRUCTURE aims at geometry center, then
         // each shot rolls GameLogicRandomValueReal radius + angle.
@@ -907,6 +919,56 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
             );
         }
         proj.is_small_missile = profile.is_some_and(|profile| profile.is_small_missile);
+
+        // Weapon.cpp:1144-1155 reports synchronously at launch. The sim owns
+        // victim admission; this host supplies object facts and executes the
+        // report effect. There is intentionally no airborne-victim gate here:
+        // airborne state gates CountermeasuresBehavior::update flare volleys,
+        // not reportMissileForCountermeasures admission.
+        let victim_report = countermeasure_target_id.and_then(|victim_id| {
+            objects.lookup(&victim_id).map(|target| {
+                let has_active_countermeasures =
+                    crate::game_logic::host_countermeasures::aircraft_has_countermeasures_upgrade(
+                        &target.applied_upgrades,
+                    );
+                (
+                    victim_id,
+                    target.template_name.clone(),
+                    has_active_countermeasures,
+                    generals_sim::weapon::CountermeasureVictimReportFacts {
+                        has_active_countermeasures,
+                        has_ai: target.has_ai_update_interface(),
+                        locomotor_is_supersonic:
+                            crate::game_logic::host_countermeasures::victim_locomotor_is_supersonic(
+                                target.get_cur_locomotor_set_token(),
+                            ),
+                    },
+                )
+            })
+        });
+        let report_decision = generals_sim::weapon::evaluate_countermeasure_report_at_launch(
+            proj.is_small_missile,
+            victim_report.as_ref().map(|(_, _, _, facts)| *facts),
+        );
+        proj.cm_reported = true;
+        if report_decision == generals_sim::weapon::CountermeasureReportDecision::ReportAtLaunch {
+            if let (Some((victim_id, template_name, has_active_countermeasures, _)), Some(reg)) =
+                (victim_report, countermeasures.as_deref_mut())
+            {
+                if crate::game_logic::host_countermeasures::report_missile_for_countermeasures_named(
+                    reg,
+                    victim_id,
+                    pid,
+                    frame,
+                    has_active_countermeasures,
+                    Some(template_name.as_str()),
+                ) {
+                    proj.frames_till_decoyed = frame.saturating_add(
+                        crate::game_logic::host_countermeasures::MISSILE_DECOY_DELAY_FRAMES,
+                    );
+                }
+            }
+        }
     }
     if !flight_valid {
         combat.remove_projectile(pid);

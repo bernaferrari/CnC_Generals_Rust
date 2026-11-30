@@ -2349,7 +2349,10 @@ fn countermeasures_diverts_projectile_direct_hits() {
     assert!(any, "registry diversion residual");
     assert!(logic.countermeasures.total_diverts() > 0);
 
-    // Integration residual: hitscan projectile + Direct damage path.
+    // Negative integration regression: a directly constructed hitscan projectile
+    // is not a WeaponTemplate projectile launch. C++ Weapon.cpp:1144-1155 reports
+    // only inside the projectile-template branch; projectile update must not
+    // rediscover or report it later.
     logic.countermeasures.clear();
     let weapon = Weapon {
         damage: 5.0,
@@ -2386,18 +2389,16 @@ fn countermeasures_diverts_projectile_direct_hits() {
             &mut logic.ownership_events,
         );
     }
-    assert!(
-        logic.countermeasures.total_reports() > 0,
-        "expected Direct-path missile reports, reports={}",
-        logic.countermeasures.total_reports()
+    assert_eq!(
+        logic.countermeasures.total_reports(),
+        0,
+        "Direct-path hitscan damage must not synthesize a launch report"
     );
     let hp1 = logic
         .host_object(air)
         .map(|o| o.health.current)
         .unwrap_or(0.0);
-    // With 30% diversion, expected damage ~ 0.7 * 60 * 5 = 210 > 160 so may die;
-    // Direct counters require reports plus at least one divert from the registry path above.
-    assert!(hp1 <= hp0 || logic.countermeasures.total_diverts() > 0);
+    assert!(hp1 <= hp0);
     let _ = hp0;
     let _ = hp1;
     let _ = shooter;

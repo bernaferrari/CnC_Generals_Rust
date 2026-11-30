@@ -675,6 +675,42 @@ mod tests {
         assert_eq!(flight.ignition_delay_frames, 0);
     }
     #[test]
+    fn small_missile_reports_to_grounded_non_supersonic_countermeasure_victim_at_launch() {
+        let (mut owner, source, target) = world_with_kind(0, "PROJECTILE SMALL_MISSILE");
+        owner
+            .objects
+            .get_mut(&target)
+            .unwrap()
+            .applied_upgrades
+            .insert("Upgrade_AmericaCountermeasures".into());
+        assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
+        let state = owner.countermeasures.get(target).expect("launch report state");
+        assert_eq!(owner.countermeasures.total_reports(), 1);
+        assert_eq!(state.incoming_missiles, 1);
+        assert!(owner.combat_system.projectiles_snapshot()[0].cm_reported);
+    }
+
+    #[test]
+    fn small_missile_does_not_report_to_supersonic_or_upgradeless_victim_at_launch() {
+        for (has_upgrade, supersonic) in [(false, false), (true, true)] {
+            let (mut owner, source, target) = world_with_kind(0, "PROJECTILE SMALL_MISSILE");
+            {
+                let victim = owner.objects.get_mut(&target).unwrap();
+                if has_upgrade {
+                    victim
+                        .applied_upgrades
+                        .insert("Upgrade_AmericaCountermeasures".into());
+                }
+                if supersonic {
+                    victim.jet_ai.cur_locomotor_set = Some("SET_SUPERSONIC".into());
+                }
+            }
+            assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
+            assert_eq!(owner.countermeasures.total_reports(), 0);
+        }
+    }
+
+    #[test]
     fn authored_small_missile_kind_is_frozen_at_actual_launch_and_survives_receiving_restore() {
         let (mut owner, source, target) = world_with_kind(0, "PROJECTILE SMALL_MISSILE");
         let (mut peer, peer_source, peer_target) =
