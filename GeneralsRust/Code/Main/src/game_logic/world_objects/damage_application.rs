@@ -2038,8 +2038,9 @@ impl GameLogic {
                     self.objects.get_mut(&id),
                 ) {
                     (Some(profile), Some(transform), Some(projectile), Some(actor)) => {
+                        let launch_target = projectile.flight_runtime.original_target_pos;
                         crate::game_logic::combat::MissileMotion::launch_pose(
-                            transform, projectile.target_position,
+                            transform, launch_target,
                         ).and_then(|pose| {
                             actor.set_transform_matrix_with_partition_owner(
                                 pose, self.frame, effects, &mut self.partition_manager,
@@ -2055,7 +2056,7 @@ impl GameLogic {
                                 profile,
                                 transform,
                                 initial_velocity,
-                                projectile.target_position,
+                                launch_target,
                                 projectile.speed,
                                 self.frame,
                             )
