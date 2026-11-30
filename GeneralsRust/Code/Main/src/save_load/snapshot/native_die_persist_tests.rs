@@ -517,8 +517,9 @@ fn replace_ndie(
     version: u32,
     payload: Vec<u8>,
 ) {
+    let typed = decode_legacy_payload(version, &payload).unwrap();
     snapshot.lifecycle_records.native_die = Some(
-        crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(version, payload),
+        crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(version, typed),
     );
 }
 fn v1(snapshot: &mut crate::save_load::snapshot::WorldSnapshot, source: &GameLogic) {

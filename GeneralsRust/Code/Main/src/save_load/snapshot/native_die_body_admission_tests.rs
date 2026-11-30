@@ -31,7 +31,10 @@ fn replace_receipt(snapshot: &mut WorldSnapshot, record: Option<Record>) {
             removals: Vec::new(),
         })
         .unwrap();
-        crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(2, payload)
+        crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
+            2,
+            decode_legacy_payload(2, &payload).unwrap(),
+        )
     });
 }
 #[test]

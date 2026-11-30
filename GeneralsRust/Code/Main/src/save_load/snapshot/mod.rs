@@ -184,7 +184,7 @@ pub use gps_scrambler_persist::{GpsScramblerRecordSnapshot, GpsScramblerSnapshot
 pub use inferno_fire_persist::{InfernoFireRecordSnapshot, InfernoFireZoneSnapshot};
 pub use hotkey_squad_persist::{
     ClientSaveState, ControlGroupSave, read_control_groups, read_typed_control_groups,
-    write_control_groups,
+    typed_control_groups_record, write_control_groups,
 };
 pub use neutron_slow_death_persist::{
     NeutronSlowDeathFieldSnapshot, NeutronSlowDeathMetaSnapshot, NeutronSlowDeathRecordSnapshot,
