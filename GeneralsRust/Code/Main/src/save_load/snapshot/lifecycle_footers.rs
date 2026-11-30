@@ -57,12 +57,12 @@ pub struct BodyRulesFooterSnapshot {
 }
 
 /// GOTS footer continuation without its positional frame. `frame_version` is
-/// the GOTS trailer version (currently 1); `payload` remains the module-owned
-/// bincode row capsule validated by `garrison_team_identity_persist`.
+/// the GOTS trailer version (currently 1); `payload` is the decoded ordered
+/// original-Garrison-Team row state validated by `garrison_team_identity_persist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GarrisonTeamIdentityFooterSnapshot {
     pub frame_version: u32,
-    pub payload: Vec<u8>,
+    pub payload: Vec<super::ObjectGarrisonOriginalTeamSnapshot>,
 }
 
 /// NMLF legacy/test-only named-unit projection without its positional frame.
@@ -327,7 +327,7 @@ impl LifecycleFooterSnapshots {
         }
         typed.garrison_team_identity = Some(GarrisonTeamIdentityFooterSnapshot {
             frame_version: frame.version,
-            payload: frame.payload.to_vec(),
+            payload: super::garrison_team_identity_persist::decode_legacy_payload(frame.payload)?,
         });
         validate_garrison_team_identity(
             typed.garrison_team_identity.as_ref().expect("just stored"),
@@ -786,8 +786,12 @@ mod tests {
             .as_ref()
             .expect("typed Garrison Team identity footer");
         assert_eq!(garrison.frame_version, 1);
-        assert!(!garrison.payload.is_empty());
-        assert_eq!(garrison.payload.len() + 12 + later.len(), original_len);
+        assert_eq!(garrison.payload.len(), 1);
+        assert_eq!(garrison.payload[0].object_id, crate::game_logic::ObjectId(7));
+        let reencoded = bincode_legacy::serialize(&garrison.payload).unwrap();
+        let payload_len = reencoded.len();
+        assert_eq!(reencoded.as_slice(), &legacy_gots_bytes()[..payload_len]);
+        assert!(payload_len + 12 + later.len() == original_len);
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
     }
 
@@ -822,8 +826,8 @@ mod tests {
             .garrison_team_identity
             .as_mut()
             .unwrap()
-            .payload
-            .pop();
+            .payload[0]
+            .team_instance_id = 0;
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
 

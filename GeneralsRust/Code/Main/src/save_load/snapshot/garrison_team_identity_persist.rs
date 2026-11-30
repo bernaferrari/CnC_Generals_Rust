@@ -100,15 +100,15 @@ fn encode_capsule(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult
     Ok(capsule)
 }
 
-/// Encode the typed schema-65 representation. The payload remains the
-/// module-owned legacy row capsule body; only the GOTS tag, length, and byte
-/// position are removed from wire state.
+/// Encode the typed schema-115 representation. Rows are semantic wire state;
+/// only legacy migration re-encodes them into the former bincode capsule body.
 pub(super) fn typed_capsule(
     rows: &[ObjectGarrisonOriginalTeamSnapshot],
 ) -> SaveLoadResult<super::lifecycle_footers::GarrisonTeamIdentityFooterSnapshot> {
+    validate_rows(rows)?;
     Ok(super::lifecycle_footers::GarrisonTeamIdentityFooterSnapshot {
         frame_version: VERSION,
-        payload: encode_payload(rows)?,
+        payload: rows.to_vec(),
     })
 }
 
@@ -130,12 +130,11 @@ pub(super) fn rows_from_lifecycle_tail(
     decode_rows(footer.payload)
 }
 
-fn decode_rows(payload: &[u8]) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
-    let rows: Vec<ObjectGarrisonOriginalTeamSnapshot> =
-        bincode_legacy::deserialize(payload).map_err(|_| invalid())?;
+fn validate_rows(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<()> {
     let mut objects = HashSet::new();
-    for row in &rows {
+    for row in rows {
         if row.object_id == ObjectId(0)
+            || row.team_instance_id == 0
             || row.team_instance_name.is_empty()
             || row.team_instance_name.contains('\0')
             || !objects.insert(row.object_id)
@@ -149,17 +148,39 @@ fn decode_rows(payload: &[u8]) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamS
     {
         return Err(invalid());
     }
+    Ok(())
+}
+
+fn decode_rows(payload: &[u8]) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
+    let (rows, consumed): (Vec<ObjectGarrisonOriginalTeamSnapshot>, usize) =
+        bincode::serde::decode_from_slice(payload, bincode::config::legacy())
+            .map_err(|_| invalid())?;
+    if consumed != payload.len() {
+        return Err(invalid());
+    }
+    validate_rows(&rows)?;
     Ok(rows)
 }
 
+/// Lift one legacy bincode row capsule into schema-115 semantic rows. Exact
+/// consumption rejects trailing bytes before the detached frame is drained.
+pub(super) fn decode_legacy_payload(
+    payload: &[u8],
+) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
+    decode_rows(payload)
+}
+
 /// Validate the versioned typed representation before restore. This is the
-/// same owner capsule validation as the positional peel, without depending on
+/// same owner row validation as the positional peel, without depending on
 /// byte positions that typed serde state intentionally does not have.
-pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
+pub(super) fn validate_typed_capsule(
+    frame_version: u32,
+    payload: &[ObjectGarrisonOriginalTeamSnapshot],
+) -> SaveLoadResult<()> {
     if frame_version != VERSION {
         return Err(invalid());
     }
-    decode_rows(payload).map(|_| ())
+    validate_rows(payload)
 }
 
 /// Read the schema-65 typed continuation when present. Legacy byte input is
@@ -179,7 +200,7 @@ pub(super) fn rows_from_snapshot(
             ));
         }
         super::lifecycle_footers::validate_garrison_team_identity(typed)?;
-        return decode_rows(&typed.payload).map(Some);
+        return Ok(Some(typed.payload.clone()));
     }
     if let Some(footer) = legacy {
         return decode_rows(footer.payload).map(Some);
@@ -288,11 +309,10 @@ mod tests {
         let typed = typed_capsule(&rows).unwrap();
         validate_typed_capsule(typed.frame_version, &typed.payload).unwrap();
         assert!(validate_typed_capsule(2, &typed.payload).is_err());
-        let mut truncated = typed.payload.clone();
-        truncated.pop();
-        assert!(validate_typed_capsule(1, &truncated).is_err());
-        let duplicate = typed_capsule(&[row(1), row(1)]).unwrap();
-        assert!(validate_typed_capsule(1, &duplicate.payload).is_err());
+        let mut invalid_rows = typed.payload.clone();
+        invalid_rows[0].team_instance_id = 0;
+        assert!(validate_typed_capsule(1, &invalid_rows).is_err());
+        assert!(typed_capsule(&[row(1), row(1)]).is_err());
     }
 
     #[test]
@@ -322,7 +342,11 @@ mod tests {
             .as_mut()
             .unwrap()
             .payload
-            .pop();
+            .push(ObjectGarrisonOriginalTeamSnapshot {
+                object_id: ObjectId(0),
+                team_instance_id: 1,
+                team_instance_name: "InvalidZeroObject".into(),
+            });
         let mut receiving = GameLogic::new();
         receiving.set_current_frame(77);
         assert!(builder.restore_from_snapshot(&snapshot, &mut receiving).is_err());
