@@ -5,22 +5,9 @@
 //! after the global GameData bonuses.
 
 use super::*;
-use generals_sim::weapon::{WeaponBonus, WeaponBonusConditionFlags, WeaponBonusConditionType, WeaponBonusField, WeaponBonusSet};
-
-/// C++ `Weapon::computeBonus` extra-set append for the named leftover template.
-pub fn append_extra_weapon_bonus(
-    name: &str,
-    flags: WeaponBonusConditionFlags,
-    bonus: &mut WeaponBonus,
-) {
-    let _ = read_legacy_weapon_definition(name, |rule| {
-        if let Some(extra) = rule
-            .and_then(|wt| wt.get_extra_bonus())
-        {
-            extra.append_bonuses(flags, bonus);
-        }
-    });
-}
+use generals_sim::weapon::{
+    WeaponBonus, WeaponBonusConditionType, WeaponBonusField, WeaponBonusSet,
+};
 
 /// Seed Ranger ACR extra set when Weapon.ini is not on disk.
 ///

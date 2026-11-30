@@ -15,31 +15,47 @@ impl Object {
     /// launch (DumbProjectileBehavior.cpp:319). Container flags are not part
     /// of this snapshot; Weapon::computeBonus handles them separately.
     pub(crate) fn projectile_launch_bonus_mask(&self) -> u64 {
+        self.weapon_bonus_condition_flags().bits()
+    }
+
+    /// Mechanical host-fact adapter for C++ `Object::getWeaponBonusCondition`.
+    /// Main stores the same state as residual fields rather than one bitmask;
+    /// this only re-presents those fields. Composition and inheritance decisions
+    /// live in `generals_sim::weapon`.
+    pub(crate) fn weapon_bonus_condition_flags(
+        &self,
+    ) -> generals_sim::weapon::WeaponBonusConditionFlags {
         use generals_sim::weapon::WeaponBonusConditionType as C;
-        let mut bits = 0u64;
+        let mut flags = generals_sim::weapon::WeaponBonusConditionFlags::new();
         let mut set = |condition: C, enabled: bool| {
-            if enabled { bits |= 1u64 << condition as u8; }
+            if enabled {
+                flags.set(condition);
+            }
         };
         set(C::Garrisoned, self.weapon_bonus_garrisoned);
         set(C::Horde, self.weapon_bonus_horde);
         set(C::ContinuousFireMean, self.continuous_fire_level & 1 != 0);
         set(C::ContinuousFireFast, self.continuous_fire_level & 2 != 0);
-        set(C::TargetFaerieFire, self.weapon_bonus_target_faerie_fire);
         set(C::Nationalism, self.weapon_bonus_nationalism);
         set(C::PlayerUpgrade, self.weapon_bonus_player_upgrade);
         set(C::DroneSpotting, self.weapon_bonus_drone_spotting);
         set(C::Enthusiastic, self.weapon_bonus_enthusiastic);
-        set(C::Subliminal, self.weapon_bonus_subliminal);
         set(C::Veteran, self.weapon_bonus_veteran);
         set(C::Elite, self.weapon_bonus_elite);
         set(C::Hero, self.weapon_bonus_hero);
-        set(C::BattleplanBombardment, self.weapon_bonus_battle_plan_bombardment);
-        set(C::BattleplanHoldtheLine, self.weapon_bonus_battle_plan_hold_the_line);
-        set(C::BattleplanSearchAndDestroy, self.weapon_bonus_battle_plan_search_and_destroy);
-        set(C::Fanaticism, self.weapon_bonus_fanaticism);
-        set(C::FrenzyOne, self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level <= 1);
-        set(C::FrenzyTwo, self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level == 2);
-        set(C::FrenzyThree, self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level == 3);
+        set(
+            C::BattleplanBombardment,
+            self.weapon_bonus_battle_plan_bombardment,
+        );
+        set(
+            C::BattleplanHoldtheLine,
+            self.weapon_bonus_battle_plan_hold_the_line,
+        );
+        set(
+            C::BattleplanSearchAndDestroy,
+            self.weapon_bonus_battle_plan_search_and_destroy,
+        );
+        set(C::Subliminal, self.weapon_bonus_subliminal);
         match self.weapon_bonus_solo {
             16 => set(C::SoloHumanEasy, true),
             17 => set(C::SoloHumanNormal, true),
@@ -49,7 +65,21 @@ impl Object {
             21 => set(C::SoloAiHard, true),
             _ => {}
         }
-        bits
+        set(C::TargetFaerieFire, self.weapon_bonus_target_faerie_fire);
+        set(C::Fanaticism, self.weapon_bonus_fanaticism);
+        set(
+            C::FrenzyOne,
+            self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level <= 1,
+        );
+        set(
+            C::FrenzyTwo,
+            self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level == 2,
+        );
+        set(
+            C::FrenzyThree,
+            self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level == 3,
+        );
+        flags
     }
 
     /// Whether Frenzy / Rage temporary attack buff residual is active.
@@ -269,354 +299,48 @@ impl Object {
         session_solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         extra: ExtraWeaponBonus<'_>,
     ) -> (f32, f32, f32, f32, f32) {
-        use crate::game_logic::VeterancyLevel;
-        use crate::game_logic::host_propaganda::{
-            ENTHUSIASTIC_RATE_OF_FIRE_MULT, SUBLIMINAL_RATE_OF_FIRE_MULT,
-        };
-        use crate::game_logic::host_red_guard::{
-            INFANTRY_FANATICISM_ROF_MULT, INFANTRY_HORDE_ROF_MULT, INFANTRY_NATIONALISM_ROF_MULT,
-        };
-        use crate::game_logic::host_strategy_center::{
-            BOMBARDMENT_DAMAGE_MULT, SEARCH_AND_DESTROY_RANGE_MULT,
-        };
-        use crate::game_logic::host_unit_training::{
-            VETERANCY_DAMAGE_BONUS_ELITE, VETERANCY_DAMAGE_BONUS_HEROIC,
-            VETERANCY_DAMAGE_BONUS_VETERAN, VETERANCY_ROF_BONUS_ELITE, VETERANCY_ROF_BONUS_HEROIC,
-            VETERANCY_ROF_BONUS_VETERAN,
+        use generals_sim::weapon::{
+            WeaponBonusCompositionFacts, WeaponBonusContainerFacts, WeaponBonusField,
         };
 
-        let inherit = container.filter(|c| c.passes_weapon_bonus_to_passengers());
-        let flag = |own: bool, get: fn(&Object) -> bool| own || inherit.is_some_and(get);
-
-        let enthusiastic = flag(self.weapon_bonus_enthusiastic, |c| {
-            c.weapon_bonus_enthusiastic
+        // C++ Weapon::computeBonus (Weapon.cpp:1804-1810) reads the contained
+        // object's condition mask only through its contain module. Main supplies
+        // both facts here; sim owns whether they are inherited.
+        let container_facts = container.map(|owner| WeaponBonusContainerFacts {
+            passes_to_passengers: owner.passes_weapon_bonus_to_passengers(),
+            condition_flags: owner.weapon_bonus_condition_flags(),
         });
-        let subliminal = flag(self.weapon_bonus_subliminal, |c| c.weapon_bonus_subliminal);
-        let horde = flag(self.weapon_bonus_horde, |c| c.weapon_bonus_horde);
-        let nationalism = flag(self.weapon_bonus_nationalism, |c| {
-            c.weapon_bonus_nationalism
-        });
-        let fanaticism = flag(self.weapon_bonus_fanaticism, |c| c.weapon_bonus_fanaticism);
-        let player_upgrade = flag(self.weapon_bonus_player_upgrade, |c| {
-            c.weapon_bonus_player_upgrade
-        });
-        let frenzy = flag(self.weapon_bonus_frenzy, |c| c.weapon_bonus_frenzy);
-        let frenzy_level = self
-            .weapon_bonus_frenzy_level
-            .max(inherit.map(|c| c.weapon_bonus_frenzy_level).unwrap_or(0));
-        let bombardment = flag(self.weapon_bonus_battle_plan_bombardment, |c| {
-            c.weapon_bonus_battle_plan_bombardment
-        });
-        let search_and_destroy = flag(self.weapon_bonus_battle_plan_search_and_destroy, |c| {
-            c.weapon_bonus_battle_plan_search_and_destroy
-        });
-        let drone_spotting = flag(self.weapon_bonus_drone_spotting, |c| {
-            c.weapon_bonus_drone_spotting
-        });
-        let hero = flag(self.weapon_bonus_hero, |c| c.weapon_bonus_hero);
-        let elite = flag(self.weapon_bonus_elite, |c| c.weapon_bonus_elite);
-        let veteran = flag(self.weapon_bonus_veteran, |c| c.weapon_bonus_veteran);
-        let continuous_fire_level = self
-            .continuous_fire_level
-            .max(inherit.map(|c| c.continuous_fire_level).unwrap_or(0));
-
-        // C++ Weapon::computeBonus + WeaponBonus::appendBonuses (Weapon.cpp:1797-1816,
-        // 3463-3468): start at 1.0 and add (other - 1) per active condition.
-        // Leftover WeaponBonus::append_bonuses already matches; do not multiply.
-        use generals_sim::weapon::WeaponBonus;
-        use generals_sim::weapon::WeaponBonusField::{self, Damage, Range, RateOfFire};
-
-        fn append_field(bonus: &mut WeaponBonus, field: WeaponBonusField, value: f32) {
-            let mut other = WeaponBonus::new();
-            other.set_field(field, value);
-            bonus.append_bonuses(&other);
-        }
-
-        let mut bonus = WeaponBonus::new();
-
-        if matches!(extra, ExtraWeaponBonus::Ambient(_) | ExtraWeaponBonus::Native(_)) {
-            if enthusiastic {
-                append_field(&mut bonus, RateOfFire, ENTHUSIASTIC_RATE_OF_FIRE_MULT);
-            }
-            if subliminal {
-                append_field(&mut bonus, RateOfFire, SUBLIMINAL_RATE_OF_FIRE_MULT);
-            }
-            if horde {
-                append_field(&mut bonus, RateOfFire, INFANTRY_HORDE_ROF_MULT);
-            }
-            if nationalism {
-                append_field(&mut bonus, RateOfFire, INFANTRY_NATIONALISM_ROF_MULT);
-            }
-            // C++ WEAPONBONUSCONDITION_FANATICISM (GameData RATE_OF_FIRE 125%).
-            // evaluateMoraleBonus nests this under NATIONALISM; the stored flag
-            // is already gated that way. Stacks extra ROF on Infantry General.
-            if fanaticism {
-                append_field(&mut bonus, RateOfFire, INFANTRY_FANATICISM_ROF_MULT);
-            }
-            // C++ WEAPONBONUSCONDITION_PLAYER_UPGRADE (GameData DAMAGE 125%).
-            // Uranium Shells / AP Bullets / Chain Guns / AP Rockets.
-            if player_upgrade {
-                append_field(&mut bonus, Damage, 1.25);
-            }
-            if frenzy {
-                append_field(
-                    &mut bonus,
-                    Damage,
-                    crate::game_logic::host_frenzy::HostFrenzyLevel::from_u8(frenzy_level)
-                        .damage_multiplier(),
-                );
-            }
-            if bombardment {
-                append_field(&mut bonus, Damage, BOMBARDMENT_DAMAGE_MULT);
-            }
-            if search_and_destroy {
-                append_field(&mut bonus, Range, SEARCH_AND_DESTROY_RANGE_MULT);
-            }
-            // C++ WEAPONBONUSCONDITION_DRONE_SPOTTING residual (GameData RANGE 150%).
-            if drone_spotting {
-                append_field(
-                    &mut bonus,
-                    Range,
-                    crate::game_logic::host_slave_drones::DRONE_SPOTTING_RANGE_MULT,
-                );
-            }
-            // C++ WEAPONBONUSCONDITION_GARRISONED (GameData RANGE 133%).
-            // GarrisonContain / HelixContain onContaining set the flag; OpenContain
-            // (Humvee, Chinook, hospital, tunnel, prison) does not.
-            if self.contained_by.is_some()
-                && self.is_kind_of(KindOf::Infantry)
-                && matches!(self.ai_state(), AIState::Garrisoned)
-            {
-                append_field(&mut bonus, Range, 1.33);
-            }
-            // C++ CONTINUOUS_FIRE_MEAN / FAST WeaponBonus ROF residual
-            // (GameData defaults MEAN 200%, FAST 300%). Level set by FiringTracker
-            // / gattling ramp residuals on Object::continuous_fire_level.
-            match continuous_fire_level {
-                1 => append_field(&mut bonus, RateOfFire, 2.0),
-                2 => append_field(&mut bonus, RateOfFire, 3.0),
-                _ => {}
-            }
-            // C++ Object::setWeaponBonusCondition VETERAN/ELITE/HERO + computeBonus
-            // every fire (Weapon.cpp:1797-1816). Flags are exclusive; fall back to
-            // experience.level when a test assigns rank without going through
-            // apply_veterancy_bonuses.
-            let (vet_damage, vet_rof) = if hero {
-                (
-                    Some(VETERANCY_DAMAGE_BONUS_HEROIC),
-                    Some(VETERANCY_ROF_BONUS_HEROIC),
-                )
-            } else if elite {
-                (
-                    Some(VETERANCY_DAMAGE_BONUS_ELITE),
-                    Some(VETERANCY_ROF_BONUS_ELITE),
-                )
-            } else if veteran {
-                (
-                    Some(VETERANCY_DAMAGE_BONUS_VETERAN),
-                    Some(VETERANCY_ROF_BONUS_VETERAN),
-                )
-            } else {
-                match self.experience.level {
-                    VeterancyLevel::Veteran => (
-                        Some(VETERANCY_DAMAGE_BONUS_VETERAN),
-                        Some(VETERANCY_ROF_BONUS_VETERAN),
-                    ),
-                    VeterancyLevel::Elite => (
-                        Some(VETERANCY_DAMAGE_BONUS_ELITE),
-                        Some(VETERANCY_ROF_BONUS_ELITE),
-                    ),
-                    VeterancyLevel::Heroic => (
-                        Some(VETERANCY_DAMAGE_BONUS_HEROIC),
-                        Some(VETERANCY_ROF_BONUS_HEROIC),
-                    ),
-                    VeterancyLevel::Rookie => (None, None),
-                }
-            };
-            if let Some(value) = vet_damage {
-                append_field(&mut bonus, Damage, value);
-            }
-            if let Some(value) = vet_rof {
-                append_field(&mut bonus, RateOfFire, value);
-            }
-        }
-        // C++ WEAPONBONUSCONDITION_SOLO_HUMAN_*/SOLO_AI_* from
-        // Player::friend_applyDifficultyBonusesForObject. INI WeaponBonusSet
-        // multipliers when the operation supplies the receiving rules.
-        let solo = {
-            let own = self.weapon_bonus_solo;
-            let inherited = inherit.map(|c| c.weapon_bonus_solo).unwrap_or(0);
-            if own != 0 { own } else { inherited }
+        let facts = WeaponBonusCompositionFacts {
+            source_condition_flags: self.weapon_bonus_condition_flags(),
+            extra_bonus_flags: generals_sim::weapon::WeaponBonusConditionFlags::new(),
+            container: container_facts,
         };
-        if matches!(extra, ExtraWeaponBonus::Ambient(_) | ExtraWeaponBonus::Native(_))
-            && let Some(set) = session_solo_set
-        {
-            append_solo_bonus_from_set(&mut bonus, set, solo);
-        }
 
-        // C++ Weapon::computeBonus (Weapon.cpp:1814-1816): template m_extraBonus.
-        {
-            use generals_sim::weapon::{WeaponBonusConditionFlags, WeaponBonusConditionType};
-            let mut flags = WeaponBonusConditionFlags::new();
-            let set = |flags: &mut WeaponBonusConditionFlags, cond, on: bool| {
-                if on {
-                    flags.set(cond);
-                }
-            };
-            set(
-                &mut flags,
-                WeaponBonusConditionType::Enthusiastic,
-                enthusiastic,
-            );
-            set(&mut flags, WeaponBonusConditionType::Subliminal, subliminal);
-            set(&mut flags, WeaponBonusConditionType::Horde, horde);
-            set(
-                &mut flags,
-                WeaponBonusConditionType::Nationalism,
-                nationalism,
-            );
-            set(&mut flags, WeaponBonusConditionType::Fanaticism, fanaticism);
-            set(
-                &mut flags,
-                WeaponBonusConditionType::PlayerUpgrade,
-                player_upgrade,
-            );
-            set(
-                &mut flags,
-                WeaponBonusConditionType::DroneSpotting,
-                drone_spotting,
-            );
-            set(
-                &mut flags,
-                WeaponBonusConditionType::BattleplanBombardment,
-                bombardment,
-            );
-            set(
-                &mut flags,
-                WeaponBonusConditionType::BattleplanSearchAndDestroy,
-                search_and_destroy,
-            );
-            set(
-                &mut flags,
-                WeaponBonusConditionType::BattleplanHoldtheLine,
-                flag(self.weapon_bonus_battle_plan_hold_the_line, |c| {
-                    c.weapon_bonus_battle_plan_hold_the_line
-                }),
-            );
-            if matches!(extra, ExtraWeaponBonus::Owned(_)) {
-                for source in [Some(self), inherit].into_iter().flatten() {
-                    if source.weapon_bonus_frenzy {
-                        match source.weapon_bonus_frenzy_level {
-                            2 => flags.set(WeaponBonusConditionType::FrenzyTwo),
-                            3 => flags.set(WeaponBonusConditionType::FrenzyThree),
-                            _ => flags.set(WeaponBonusConditionType::FrenzyOne),
-                        }
-                    }
-                }
-            } else if frenzy {
-                match frenzy_level {
-                    2 => flags.set(WeaponBonusConditionType::FrenzyTwo),
-                    3 => flags.set(WeaponBonusConditionType::FrenzyThree),
-                    _ => flags.set(WeaponBonusConditionType::FrenzyOne),
-                }
+        // Legacy-name lookups remain a host content service. They freeze only
+        // the immutable extra set; they do not compose the bonus here.
+        let ambient_extra = match extra {
+            ExtraWeaponBonus::Ambient(Some(name)) => {
+                crate::game_logic::weapon_bootstrap::read_legacy_weapon_definition(name, |rule| {
+                    rule.and_then(|weapon| weapon.extra_bonus.clone())
+                })
+                .unwrap_or(None)
             }
-            let garrisoned = if matches!(extra, ExtraWeaponBonus::Owned(_)) {
-                flag(self.weapon_bonus_garrisoned, |owner| owner.weapon_bonus_garrisoned)
-            } else {
-                self.contained_by.is_some()
-                    && self.is_kind_of(KindOf::Infantry)
-                    && matches!(self.ai_state(), AIState::Garrisoned)
-            };
-            if garrisoned {
-                flags.set(WeaponBonusConditionType::Garrisoned);
-            }
-            if matches!(extra, ExtraWeaponBonus::Owned(_)) {
-                for source in [Some(self), inherit].into_iter().flatten() {
-                    set(&mut flags, WeaponBonusConditionType::ContinuousFireMean, source.continuous_fire_level & 1 != 0);
-                    set(&mut flags, WeaponBonusConditionType::ContinuousFireFast, source.continuous_fire_level & 2 != 0);
-                    set(&mut flags, WeaponBonusConditionType::TargetFaerieFire, source.weapon_bonus_target_faerie_fire);
-                    set(
-                        &mut flags,
-                        WeaponBonusConditionType::Hero,
-                        source.weapon_bonus_hero,
-                    );
-                    set(
-                        &mut flags,
-                        WeaponBonusConditionType::Elite,
-                        source.weapon_bonus_elite,
-                    );
-                    set(
-                        &mut flags,
-                        WeaponBonusConditionType::Veteran,
-                        source.weapon_bonus_veteran,
-                    );
-                }
-            } else {
-                match continuous_fire_level {
-                    1 => flags.set(WeaponBonusConditionType::ContinuousFireMean),
-                    2 => flags.set(WeaponBonusConditionType::ContinuousFireFast),
-                    _ => {}
-                }
-                if hero {
-                    flags.set(WeaponBonusConditionType::Hero);
-                } else if elite {
-                    flags.set(WeaponBonusConditionType::Elite);
-                } else if veteran {
-                    flags.set(WeaponBonusConditionType::Veteran);
-                } else {
-                    match self.experience.level {
-                        VeterancyLevel::Heroic => flags.set(WeaponBonusConditionType::Hero),
-                        VeterancyLevel::Elite => flags.set(WeaponBonusConditionType::Elite),
-                        VeterancyLevel::Veteran => flags.set(WeaponBonusConditionType::Veteran),
-                        VeterancyLevel::Rookie => {}
-                    }
-                }
-            }
-            let solo_flags = if matches!(extra, ExtraWeaponBonus::Owned(_)) {
-                [
-                    self.weapon_bonus_solo,
-                    inherit.map_or(0, |source| source.weapon_bonus_solo),
-                ]
-            } else {
-                [solo, 0]
-            };
-            for solo in solo_flags {
-                match solo {
-                    16 => flags.set(WeaponBonusConditionType::SoloHumanEasy),
-                    17 => flags.set(WeaponBonusConditionType::SoloHumanNormal),
-                    18 => flags.set(WeaponBonusConditionType::SoloHumanHard),
-                    19 => flags.set(WeaponBonusConditionType::SoloAiEasy),
-                    20 => flags.set(WeaponBonusConditionType::SoloAiNormal),
-                    21 => flags.set(WeaponBonusConditionType::SoloAiHard),
-                    _ => {}
-                }
-            }
-            if matches!(extra, ExtraWeaponBonus::Owned(_)) {
-                if let Some(set) = session_solo_set {
-                    set.append_bonuses(flags, &mut bonus);
-                }
-            }
-            match extra {
-                ExtraWeaponBonus::Ambient(Some(name)) => {
-                    crate::game_logic::weapon_bootstrap::append_extra_weapon_bonus(
-                        name, flags, &mut bonus,
-                    );
-                }
-                ExtraWeaponBonus::Owned(Some(set)) | ExtraWeaponBonus::Native(Some(set)) => {
-                    set.append_bonuses(flags, &mut bonus)
-                }
-                ExtraWeaponBonus::Ambient(None)
-                | ExtraWeaponBonus::Owned(None)
-                | ExtraWeaponBonus::Native(None) => {}
-            }
-        }
+            ExtraWeaponBonus::Ambient(None)
+            | ExtraWeaponBonus::Native(_)
+            | ExtraWeaponBonus::Owned(_) => None,
+        };
+        let extra_set = match extra {
+            ExtraWeaponBonus::Ambient(_) => ambient_extra.as_ref(),
+            ExtraWeaponBonus::Native(set) | ExtraWeaponBonus::Owned(set) => set,
+        };
 
+        let bonus = generals_sim::weapon::compute_weapon_bonus(facts, session_solo_set, extra_set);
         (
-            bonus.get_field(Damage),
-            bonus.get_field(Range),
-            bonus.get_field(RateOfFire),
-            bonus.get_field(WeaponBonusField::PreAttack).max(0.01),
-            bonus.get_field(WeaponBonusField::Radius).max(0.0),
+            bonus.get_field(WeaponBonusField::Damage),
+            bonus.get_field(WeaponBonusField::Range),
+            bonus.get_field(WeaponBonusField::RateOfFire),
+            bonus.get_field(WeaponBonusField::PreAttack),
+            bonus.get_field(WeaponBonusField::Radius),
         )
     }
 
@@ -690,6 +414,15 @@ impl Object {
     /// Effective reload interval (seconds) with RATE_OF_FIRE bonus.
     pub fn effective_weapon_reload(&self, base_reload: f32) -> f32 {
         let rof = self.weapon_bonus_fields().2;
+        (base_reload / rof).max(0.0)
+    }
+
+    pub(crate) fn effective_weapon_reload_with_solo_set(
+        &self,
+        base_reload: f32,
+        solo_set: &generals_sim::weapon::WeaponBonusSet,
+    ) -> f32 {
+        let rof = self.weapon_bonus_fields_with_solo_set(solo_set).2;
         (base_reload / rof).max(0.0)
     }
 
@@ -1348,27 +1081,5 @@ impl Object {
     /// Whether this object is a valid weapon victim regardless of its own weapons.
     pub fn is_attackable(&self) -> bool {
         self.is_alive() && !self.is_kind_of(KindOf::Unattackable) && !self.status.masked
-    }
-}
-
-/// Append the selected SOLO condition from an explicit receiving-session set.
-/// A missing condition leaves WeaponBonus's neutral 1.0 values untouched.
-fn append_solo_bonus_from_set(
-    bonus: &mut generals_sim::weapon::WeaponBonus,
-    set: &generals_sim::weapon::WeaponBonusSet,
-    disc: u8,
-) {
-    use generals_sim::weapon::WeaponBonusConditionType as C;
-    let condition = match disc {
-        16 => C::SoloHumanEasy,
-        17 => C::SoloHumanNormal,
-        18 => C::SoloHumanHard,
-        19 => C::SoloAiEasy,
-        20 => C::SoloAiNormal,
-        21 => C::SoloAiHard,
-        _ => return,
-    };
-    if let Some(other) = set.get_bonus(condition) {
-        bonus.append_bonuses(other);
     }
 }

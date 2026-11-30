@@ -3,6 +3,11 @@
 use crate::helpers::TheGameLogic;
 use crate::object::registry::OBJECT_REGISTRY;
 
+use generals_sim::weapon::{
+    WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
+    compute_weapon_bonus_from_composed_flags,
+};
+
 use super::helpers::{ObjectId, map_common_bonus_flags};
 use super::masks_enums::{WeaponBonus, WeaponBonusConditionFlags};
 use super::weapon_instance::Weapon;
@@ -14,55 +19,49 @@ impl Weapon {
         source: ObjectId,
         extra_bonus_flags: WeaponBonusConditionFlags,
     ) -> WeaponBonus {
-        let mut flags = extra_bonus_flags;
         if let Some(source) = self.caller_source(source) {
             // Object fire already borrowed the exact source and combined the
-            // passenger mask. C++ reads that same Object directly here.
-            flags.union(source.bonus_flags);
+            // passenger mask. C++ reads that same Object directly here; the
+            // caller-supplied extra flags still compose in sim.
+            let flags = compose_weapon_bonus_condition_flags(WeaponBonusCompositionFacts {
+                source_condition_flags: source.bonus_flags,
+                extra_bonus_flags,
+                container: None,
+            });
             return self.bonus_from_flags(flags);
         }
-        let mut bonus = WeaponBonus::new();
 
+        let mut source_condition_flags = WeaponBonusConditionFlags::new();
+        let mut container_facts = None;
         if let Some((source_flags, container_id)) = OBJECT_REGISTRY.with_object(source, |guard| {
             (
                 map_common_bonus_flags(guard.get_weapon_bonus_condition()),
                 guard.get_contained_by(),
             )
         }) {
-            flags.union(source_flags);
+            source_condition_flags = source_flags;
             if let Some(container_id) = container_id {
-                if let Some(container_flags) =
-                    OBJECT_REGISTRY.with_object(container_id, |container| {
-                        let Some(contain) = container.get_contain() else {
-                            return None;
-                        };
-                        let Ok(contain_guard) = contain.try_lock() else {
-                            return None;
-                        };
-                        if !contain_guard.passes_weapon_bonus_to_passengers() {
-                            return None;
-                        }
-                        Some(map_common_bonus_flags(
-                            container.get_weapon_bonus_condition(),
-                        ))
+                container_facts = OBJECT_REGISTRY
+                    .with_object(container_id, |container| {
+                        let contain = container.get_contain()?;
+                        let contain_guard = contain.try_lock().ok()?;
+                        Some(WeaponBonusContainerFacts {
+                            passes_to_passengers: contain_guard.passes_weapon_bonus_to_passengers(),
+                            condition_flags: map_common_bonus_flags(
+                                container.get_weapon_bonus_condition(),
+                            ),
+                        })
                     })
-                {
-                    if let Some(container_flags) = container_flags {
-                        flags.union(container_flags);
-                    }
-                }
+                    .flatten();
             }
         }
 
-        if let Some(global) = TheGameLogic::get_global_weapon_bonus_set() {
-            global.append_bonuses(flags, &mut bonus);
-        }
-
-        if let Some(extra_bonus_set) = &self.template.extra_bonus {
-            extra_bonus_set.append_bonuses(flags, &mut bonus);
-        }
-
-        bonus
+        let flags = compose_weapon_bonus_condition_flags(WeaponBonusCompositionFacts {
+            source_condition_flags,
+            extra_bonus_flags,
+            container: container_facts,
+        });
+        self.bonus_from_flags(flags)
     }
 
     /// Same bonus math as `compute_bonus`, but the caller already holds the object.
@@ -78,14 +77,7 @@ impl Weapon {
         flags: WeaponBonusConditionFlags,
         global: Option<&super::masks_enums::WeaponBonusSet>,
     ) -> WeaponBonus {
-        let mut bonus = WeaponBonus::new();
-        if let Some(global) = global {
-            global.append_bonuses(flags, &mut bonus);
-        }
-        if let Some(extra_bonus_set) = &self.template.extra_bonus {
-            extra_bonus_set.append_bonuses(flags, &mut bonus);
-        }
-        bonus
+        compute_weapon_bonus_from_composed_flags(flags, global, self.template.extra_bonus.as_ref())
     }
 }
 
