@@ -845,7 +845,8 @@ impl ClientControlBarRosterPort {
         Self { stores }
     }
 
-    fn local_player_index(&self) -> Option<crate::player::PlayerIndex> {
+    /// This world's local player index, or `None` when no local player is set.
+    pub fn local_player_index(&self) -> Option<crate::player::PlayerIndex> {
         let index = self
             .stores
             .players()

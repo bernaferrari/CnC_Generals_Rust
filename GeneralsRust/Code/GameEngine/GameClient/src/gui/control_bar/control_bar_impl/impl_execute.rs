@@ -193,38 +193,57 @@ impl ControlBar {
         context: &ControlBarContext,
         emitted_messages: &mut Vec<crate::message_stream::game_message::GameMessage>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let template_id = if !button.object.is_empty() {
-            gamelogic::helpers::TheThingFactory::find_template(button.object.as_str())
-                .map(|t| t.get_id())
+        let template_name = if !button.object.is_empty() {
+            Some(button.object.clone())
         } else {
-            self.resolve_logic_button(button)
-                .and_then(|logic_button| logic_button.get_thing_template().map(|t| t.get_id()))
+            self.resolve_logic_button(button).and_then(|logic_button| {
+                logic_button
+                    .get_thing_template()
+                    .map(|template| template.get_name().as_str().to_string())
+            })
         };
-
-        let Some(template_id) = template_id else {
+        let Some(template_name) = template_name else {
             return Ok(());
         };
 
-        let player_index: PlayerIndex = context.player_id as PlayerIndex;
-        let player_arc = logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_player(player_index).cloned());
-        let Some(player_arc) = player_arc else {
-            return Ok(());
-        };
-        let Ok(player) = player_arc.read() else {
-            return Ok(());
-        };
+        // C++ ControlBarCommandProcessing.cpp:620-647 handles
+        // GUI_COMMAND_SELECT_ALL_UNITS_OF_TYPE by iterating the local player's
+        // team-member objects and accepting equivalent templates. A bound bar
+        // performs that scan in its owning logic world; the legacy ambient
+        // player/object lookup below remains only for ownerless harnesses.
+        let mut matches: Vec<u32> = if let Some(port) = self.control_bar_roster_port() {
+            port.local_player_object_ids_with_template(&template_name)
+                .unwrap_or_default()
+        } else {
+            let template_id = gamelogic::helpers::TheThingFactory::find_template(
+                template_name.as_str(),
+            )
+            .map(|template| template.get_id());
+            let Some(template_id) = template_id else {
+                return Ok(());
+            };
+            let player_index: PlayerIndex = context.player_id as PlayerIndex;
+            let player_arc = logic_player_list()
+                .read()
+                .ok()
+                .and_then(|list| list.get_player(player_index).cloned());
+            let Some(player_arc) = player_arc else {
+                return Ok(());
+            };
+            let Ok(player) = player_arc.read() else {
+                return Ok(());
+            };
 
-        let mut matches: Vec<u32> = Vec::new();
-        let _ = player.iterate_objects(|obj| {
-            let guard = obj.read().map_err(|_| GameError::LockError)?;
-            if guard.get_template().get_id() == template_id {
-                matches.push(guard.get_id());
-            }
-            Ok(())
-        });
+            let mut matches: Vec<u32> = Vec::new();
+            let _ = player.iterate_objects(|obj| {
+                let guard = obj.read().map_err(|_| GameError::LockError)?;
+                if guard.get_template().get_id() == template_id {
+                    matches.push(guard.get_id());
+                }
+                Ok(())
+            });
+            matches
+        };
 
         if matches.is_empty() {
             return Ok(());

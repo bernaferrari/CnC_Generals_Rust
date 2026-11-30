@@ -59,6 +59,18 @@ impl ControlBar {
             .map(|world| gamelogic::helpers::ClientVisualHandle::new(world).player_status_port())
     }
 
+    /// Narrow local-player roster input fed by this bar's bound world. An
+    /// unbound bar returns `None` and callers keep the documented legacy
+    /// active-roster fallback used by ownerless harnesses.
+    pub(crate) fn control_bar_roster_port(
+        &self,
+    ) -> Option<gamelogic::helpers::ClientControlBarRosterPort> {
+        self.logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .map(|world| gamelogic::helpers::ClientVisualHandle::new(world).control_bar_roster_port())
+    }
+
     /// The owning world's resolved ControlBar catalog; an unbound bar has none.
     pub fn control_bar_bridge(&self) -> Option<std::sync::Arc<gamelogic::control_bar::ControlBarBridge>> {
         self.control_bar_bridge.clone()

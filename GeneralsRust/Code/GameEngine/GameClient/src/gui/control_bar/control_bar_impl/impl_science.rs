@@ -2048,6 +2048,66 @@ impl ControlBar {
         best_id
     }
 
+    fn shortcut_player_has_object_template(
+        &self,
+        player: Option<&gamelogic::player::Player>,
+        template_name: &str,
+    ) -> bool {
+        if template_name.is_empty() {
+            return false;
+        }
+        if let Some(port) = self.control_bar_roster_port() {
+            return port
+                .local_player_has_object_template(template_name)
+                .unwrap_or(false);
+        }
+        player
+            .map(|player| Self::leftover_player_has_object_template(player, template_name))
+            .unwrap_or(false)
+    }
+
+    fn shortcut_has_any_special_power(
+        &self,
+        player: Option<&gamelogic::player::Player>,
+    ) -> bool {
+        if let Some(port) = self.control_bar_roster_port() {
+            return port.has_any_shortcut_special_power().unwrap_or(false);
+        }
+        player
+            .map(Self::leftover_has_any_shortcut_special_power)
+            .unwrap_or(false)
+    }
+
+    fn shortcut_count_ready_special_powers(
+        &self,
+        player: Option<&gamelogic::player::Player>,
+        power: &gamelogic::object::special_power_template::SpecialPowerTemplate,
+    ) -> i32 {
+        if let Some(port) = self.control_bar_roster_port() {
+            return port
+                .count_ready_shortcut_special_powers(power.get_special_power_type())
+                .unwrap_or(0);
+        }
+        player
+            .map(|player| {
+                Self::leftover_count_ready_shortcut_special_powers(player, power.get_name())
+            })
+            .unwrap_or(0)
+    }
+
+    fn shortcut_find_most_ready_object(
+        &self,
+        player: Option<&gamelogic::player::Player>,
+        power: &gamelogic::object::special_power_template::SpecialPowerTemplate,
+    ) -> Option<u32> {
+        if let Some(port) = self.control_bar_roster_port() {
+            return port.most_ready_shortcut_object(power.get_special_power_type());
+        }
+        player.and_then(|player| {
+            Self::leftover_find_most_ready_shortcut_object(player, power.get_name())
+        })
+    }
+
     fn leftover_apply_shortcut_window(
         &self,
         index: usize,
@@ -2108,23 +2168,35 @@ impl ControlBar {
             return Ok(());
         }
 
-        let player_arc = logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned());
-        let Some(player_arc) = player_arc else {
+        let roster_port = self.control_bar_roster_port();
+        let legacy_player_arc = if roster_port.is_none() {
+            logic_player_list()
+                .read()
+                .ok()
+                .and_then(|list| list.get_local_player().cloned())
+        } else {
+            None
+        };
+        let legacy_player = legacy_player_arc
+            .as_ref()
+            .and_then(|player_arc| player_arc.read().ok());
+        let player_ref = legacy_player.as_deref();
+        let set_name = if let Some(port) = roster_port.as_ref() {
+            port.local_shortcut_command_set()
+        } else {
+            let Some(player) = player_ref else {
+                return Ok(());
+            };
+            if !player.is_local_player() {
+                return Ok(());
+            }
+            player
+                .get_player_template()
+                .map(|template| template.get_special_power_shortcut_command_set().to_string())
+        };
+        let Some(set_name) = set_name else {
             return Ok(());
         };
-        let Ok(player) = player_arc.read() else {
-            return Ok(());
-        };
-        if !player.is_local_player() {
-            return Ok(());
-        }
-        let Some(template) = player.get_player_template() else {
-            return Ok(());
-        };
-        let set_name = template.get_special_power_shortcut_command_set();
         if set_name.is_empty() {
             return Ok(());
         }
@@ -2135,7 +2207,7 @@ impl ControlBar {
         };
 
         let command_set = control_bar
-            .find_command_set_by_name(set_name)
+            .find_command_set_by_name(&set_name)
             .or_else(|| control_bar.find_command_set_by_name(&set_name.to_ascii_uppercase()));
 
         let Some(command_set) = command_set else {
@@ -2168,7 +2240,18 @@ impl ControlBar {
                 if let Some(upgrade) = logic_button.get_upgrade_template() {
                     let completed = upgrade_source
                         .completed_upgrade(upgrade.get_name().as_str())
-                        .unwrap_or_else(|| player.has_upgrade_complete(upgrade));
+                        .unwrap_or_else(|| {
+                            if let Some(port) = roster_port.as_ref() {
+                                port.local_player_has_completed_upgrade_mask(
+                                    upgrade.get_mask().bits(),
+                                )
+                                .unwrap_or(false)
+                            } else {
+                                player_ref
+                                    .map(|player| player.has_upgrade_complete(upgrade))
+                                    .unwrap_or(false)
+                            }
+                        });
                     if !completed {
                         continue;
                     }
@@ -2181,13 +2264,21 @@ impl ControlBar {
                 let Some(power) = logic_button.get_special_power_template() else {
                     continue;
                 };
-                if Self::leftover_find_most_ready_shortcut_object(&player, power.get_name())
+                if self
+                    .shortcut_find_most_ready_object(player_ref, power.as_ref())
                     .is_none()
                 {
                     continue;
                 }
                 let required = power.get_required_science();
-                if required != SCIENCE_INVALID && !player.has_science(required) {
+                let has_required = if let Some(port) = roster_port.as_ref() {
+                    port.local_player_has_science(required).unwrap_or(false)
+                } else {
+                    player_ref
+                        .map(|player| player.has_science(required))
+                        .unwrap_or(false)
+                };
+                if required != SCIENCE_INVALID && !has_required {
                     continue;
                 }
             } else if logic_button.get_command_type() == CommandType::MetaSelectMatchingUnits {
@@ -2195,7 +2286,7 @@ impl ControlBar {
                     .get_thing_template()
                     .map(|t| t.get_name().as_str().to_string())
                     .unwrap_or_default();
-                if !Self::leftover_player_has_object_template(&player, &template_name) {
+                if !self.shortcut_player_has_object_template(player_ref, &template_name) {
                     continue;
                 }
             }
@@ -2277,7 +2368,7 @@ impl ControlBar {
         // column hidden until the player owns a shortcut special power or a
         // shortcut selection button — never with zero populated buttons.
         let has_selection = self.has_any_shortcut_selection();
-        let has_power = Self::leftover_has_any_shortcut_special_power(&player);
+        let has_power = self.shortcut_has_any_special_power(player_ref);
         if leftover_find_window(CONTROL_BAR_PARENT, receiving_manager).is_some()
             && !leftover_window_is_hidden(CONTROL_BAR_PARENT, receiving_manager)
             && leftover_window_is_hidden(&parent_name, receiving_manager)
@@ -2324,19 +2415,25 @@ impl ControlBar {
             return;
         }
 
-        let player_arc = logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned());
-        let Some(player_arc) = player_arc else {
-            return;
+        let roster_port = self.control_bar_roster_port();
+        let legacy_player_arc = if roster_port.is_none() {
+            logic_player_list()
+                .read()
+                .ok()
+                .and_then(|list| list.get_local_player().cloned())
+        } else {
+            None
         };
-        let Ok(player) = player_arc.read() else {
+        let legacy_player = legacy_player_arc
+            .as_ref()
+            .and_then(|player_arc| player_arc.read().ok());
+        let player_ref = legacy_player.as_deref();
+        if roster_port.is_none() && player_ref.is_none() {
             return;
-        };
+        }
 
         let has_select = self.has_any_shortcut_selection();
-        let has_power = Self::leftover_has_any_shortcut_special_power(&player);
+        let has_power = self.shortcut_has_any_special_power(player_ref);
         let parent_name = self.leftover_shortcut_bar_parent_name();
         let master_visible = leftover_find_window(CONTROL_BAR_PARENT, receiving_manager)
             .map(|w| !w.borrow().is_hidden())
@@ -2359,7 +2456,14 @@ impl ControlBar {
             return;
         }
 
-        if !player.is_player_active() {
+        let player_active = if let Some(port) = roster_port.as_ref() {
+            port.local_player_is_active().unwrap_or(false)
+        } else {
+            player_ref
+                .map(|player| player.is_player_active())
+                .unwrap_or(false)
+        };
+        if !player_active {
             self.hide_special_power_shortcut(receiving_manager);
             return;
         }
@@ -2386,23 +2490,29 @@ impl ControlBar {
             let mut availability = CommandAvailability::Restricted;
             let mut ready_count = 1;
             if let Some(power) = logic_button.get_special_power_template() {
-                ready_count =
-                    Self::leftover_count_ready_shortcut_special_powers(&player, power.get_name())
-                        .max(1);
-                if let Some(obj_id) =
-                    Self::leftover_find_most_ready_shortcut_object(&player, power.get_name())
+                ready_count = self
+                    .shortcut_count_ready_special_powers(player_ref, power.as_ref())
+                    .max(1);
+                if let Some(obj_id) = self.shortcut_find_most_ready_object(player_ref, power.as_ref())
                 {
-                    let cmd = Self::command_from_logic_button(&logic_button);
-                    availability = self
-                        .get_command_availability(&cmd, obj_id, player.get_player_index() as u32)
-                        .unwrap_or(CommandAvailability::Restricted);
+                    let local_index = if let Some(port) = roster_port.as_ref() {
+                        port.local_player_index()
+                    } else {
+                        player_ref.map(|player| player.get_player_index())
+                    };
+                    if let Some(local_index) = local_index {
+                        let cmd = Self::command_from_logic_button(&logic_button);
+                        availability = self
+                            .get_command_availability(&cmd, obj_id, local_index as u32)
+                            .unwrap_or(CommandAvailability::Restricted);
+                    }
                 }
             } else if logic_button.get_command_type() == CommandType::MetaSelectMatchingUnits {
                 let template_name = logic_button
                     .get_thing_template()
                     .map(|t| t.get_name().as_str().to_string())
                     .unwrap_or_default();
-                if Self::leftover_player_has_object_template(&player, &template_name) {
+                if self.shortcut_player_has_object_template(player_ref, &template_name) {
                     availability = CommandAvailability::Available;
                 } else {
                     availability = CommandAvailability::Hidden;
