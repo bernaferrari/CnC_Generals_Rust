@@ -296,8 +296,8 @@ pub use super::host_railed_transport::{
 };
 pub use super::host_railroad::{
     HostConductorState, HostRailroadCar, HostTrainTrack, RAILROAD_SPEED_MAX,
-    RAILROAD_WAIT_AT_STATION_FRAMES, honesty_railroad_residual_ok, is_railroad_carriage_template,
-    is_railroad_locomotive_template, is_railroad_template,
+    RAILROAD_WAIT_AT_STATION_FRAMES, is_railroad_carriage_template, is_railroad_locomotive_template,
+    is_railroad_template,
 };
 
 pub use generals_sim::bridge_behavior::{

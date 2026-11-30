@@ -648,30 +648,40 @@ impl HostRadiusDecalUpdateRegistry {
     }
 }
 
-pub fn honesty_radius_decal_update_residual_ok() -> bool {
-    radius_decal_ms_to_frames(DELIVERY_DECAL_THROB_MS) == DELIVERY_DECAL_THROB_FRAMES
-        && SCUD_STORM_DELIVERY_DECAL_RADIUS == 200.0
-        && NUCLEAR_MISSILE_DELIVERY_DECAL_RADIUS == 210.0
-        && is_radius_decal_update_template("GLAScudStorm")
-        && is_radius_decal_update_template("ChinaNuclearMissileLauncher")
-        && !is_radius_decal_update_template("AmericaTankCrusader")
-        && HostRadiusDecalTemplate::scud_storm().valid()
-        && HostRadiusDecalTemplate::scud_storm().texture == SCUD_STORM_DECAL_TEXTURE
-        && HostRadiusDecalTemplate::scud_storm().color == 0
-        && HostRadiusDecalTemplate::nuclear_missile().color == 0
-        && HostRadiusDecalTemplate::anthrax_bomb().valid()
-        && HostRadiusDecalTemplate::anthrax_bomb().texture == ANTHRAX_BOMB_DECAL_TEXTURE
-        && HostRadiusDecalTemplate::anthrax_bomb().color == ANTHRAX_BOMB_DECAL_COLOR
-        && (default_delivery_decal_radius_for_template("GLAJetCargoPlane") - 200.0).abs() < 0.1
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn residual_pack() {
-        assert!(honesty_radius_decal_update_residual_ok());
+    fn cpp_defaults_match() {
+        assert_eq!(
+            radius_decal_ms_to_frames(DELIVERY_DECAL_THROB_MS),
+            DELIVERY_DECAL_THROB_FRAMES
+        );
+        assert!((SCUD_STORM_DELIVERY_DECAL_RADIUS - 200.0).abs() < 0.01);
+        assert!((NUCLEAR_MISSILE_DELIVERY_DECAL_RADIUS - 210.0).abs() < 0.01);
+        assert!(is_radius_decal_update_template("GLAScudStorm"));
+        assert!(is_radius_decal_update_template("ChinaNuclearMissileLauncher"));
+        assert!(!is_radius_decal_update_template("AmericaTankCrusader"));
+        assert!(HostRadiusDecalTemplate::scud_storm().valid());
+        assert_eq!(
+            HostRadiusDecalTemplate::scud_storm().texture,
+            SCUD_STORM_DECAL_TEXTURE
+        );
+        assert_eq!(HostRadiusDecalTemplate::scud_storm().color, 0);
+        assert_eq!(HostRadiusDecalTemplate::nuclear_missile().color, 0);
+        assert!(HostRadiusDecalTemplate::anthrax_bomb().valid());
+        assert_eq!(
+            HostRadiusDecalTemplate::anthrax_bomb().texture,
+            ANTHRAX_BOMB_DECAL_TEXTURE
+        );
+        assert_eq!(
+            HostRadiusDecalTemplate::anthrax_bomb().color,
+            ANTHRAX_BOMB_DECAL_COLOR
+        );
+        assert!(
+            (default_delivery_decal_radius_for_template("GLAJetCargoPlane") - 200.0).abs() < 0.1
+        );
     }
 
     #[test]
