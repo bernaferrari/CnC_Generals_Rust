@@ -7,11 +7,17 @@ fn world() -> GameLogic {
     world
         .admit_object_ini_sources([(
             "MineDamageOwner.ini".into(),
-            "Object StructureArmorMineWitness\n KindOf = STRUCTURE\n Body = ActiveBody BodyTag\n MaxHealth = 10000\n InitialHealth = 10000\n End\nEnd\n\
+            "Object StructureArmorMineWitness\n KindOf = STRUCTURE\n Body = ActiveBody BodyTag\n MaxHealth = 10000\n InitialHealth = 10000\n End\n ArmorSet\n Conditions = None\n Armor = StructureArmor\n End\nEnd\n\
              Object TestLandMine\n KindOf = MINE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n\
              Object TestDemoTrap\n KindOf = STRUCTURE SELECTABLE DEMOTRAP\n BuildCost = 400\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n".into(),
         )])
         .unwrap();
+    world.admit_armor_definitions(std::sync::Arc::new(
+        generals_sim::armor::ArmorDefinitions::load_from_str(
+            "Armor StructureArmor\n Armor = LAND_MINE 0%\n Armor = EXPLOSION 100%\nEnd\n",
+        )
+        .unwrap(),
+    ));
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     let mut china = Player::new(0, Team::China, "China", true);
     china.set_map_relationship(1, Relationship::Enemies);
@@ -20,10 +26,8 @@ fn world() -> GameLogic {
     world.add_player(china);
     world.add_player(usa);
 
-    // Leaving ArmorDefinitions absent deliberately selects Main's mapless
-    // StructureArmor residual, whose LandMine coefficient is 0 and whose
-    // EXPLOSION coefficient is 1. This exercises actual splash admission while
-    // avoiding an inaccessible crate-private catalog-admission hook.
+    // The fixture admits the two coefficients that distinguish the damage
+    // types under test; every unspecified coefficient remains neutral.
     world
 }
 

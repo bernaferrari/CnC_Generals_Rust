@@ -6,7 +6,7 @@ impl super::GameLogic {
     /// Admit at the original content phase before factory callbacks. Rebinding
     /// existing definition views also preserves C++ named ArmorTemplate identity
     /// when a Map.ini block replaces a row in the current session.
-    pub(crate) fn admit_armor_definitions(&mut self, catalog: Arc<ArmorDefinitions>) {
+    pub fn admit_armor_definitions(&mut self, catalog: Arc<ArmorDefinitions>) {
         self.armor_definitions = Some(Arc::clone(&catalog));
         for template in self.templates.values_mut() {
             template.armor_definitions = Some(Arc::clone(&catalog));
