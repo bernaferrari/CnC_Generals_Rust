@@ -1057,6 +1057,12 @@ pub struct InGameUI {
     /// Current player id (local player)
     player_id: u32,
 
+    /// Logic world this UI presents. Construction is inert; an owning client
+    /// binds the world explicitly, mirroring the single C++ GameEngine instance.
+    /// Ownerless compatibility harnesses leave this unset and use the documented
+    /// process-active selection fallback below.
+    logic_world: Option<std::sync::Weak<gamelogic::system::engine_stores::WorldServices>>,
+
     /// Accumulated UI time (seconds)
     ui_time: f32,
 

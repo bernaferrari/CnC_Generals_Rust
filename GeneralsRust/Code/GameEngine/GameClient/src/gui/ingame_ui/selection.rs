@@ -2,6 +2,23 @@
 // Split from `gui/ingame_ui.rs` dump. Included by `ingame_ui/mod.rs`.
 
 impl InGameUI {
+    /// Bind the logic world this UI presents. This is an ownership link only:
+    /// it neither publishes that world nor makes it process-active.
+    pub fn bind_logic_world(
+        &mut self,
+        world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+    ) {
+        self.logic_world = Some(Arc::downgrade(world));
+    }
+
+    fn bound_selection_port(&self) -> Option<gamelogic::helpers::ClientSelectionPort> {
+        self.logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .map(gamelogic::helpers::ClientVisualHandle::new)
+            .map(|handle| handle.selection_port())
+    }
+
     fn selection_port(
         ui: &crate::message_stream::ReceivingUi<'_>,
     ) -> Option<gamelogic::helpers::ClientSelectionPort> {
@@ -334,14 +351,20 @@ impl InGameUI {
     }
 
     fn sync_selection_state(&mut self) {
-        let selection_manager = get_selection_manager();
-        let selected_objects = if let Ok(manager) = selection_manager.read() {
-            manager
-                .get_player_selection_ref(self.player_id as i32)
-                .map(|selection| selection.get_selected_objects())
+        let selected_objects = if let Some(port) = self.bound_selection_port() {
+            port.selected_objects(self.player_id as i32)
                 .unwrap_or_default()
         } else {
-            Vec::new()
+            // Ownerless compatibility harness: preserve the legacy active-world lookup.
+            let selection_manager = get_selection_manager();
+            if let Ok(manager) = selection_manager.read() {
+                manager
+                    .get_player_selection_ref(self.player_id as i32)
+                    .map(|selection| selection.get_selected_objects())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            }
         };
         self.selection_state.selected = selected_objects.into_iter().map(DrawableID).collect();
     }
@@ -377,10 +400,15 @@ impl InGameUI {
         } else {
             SelectionType::Replace
         };
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.select_objects(vec![id as ObjectID], selection_type);
+        if let Some(port) = self.bound_selection_port() {
+            let _ = port.select_objects(self.player_id as i32, vec![id as ObjectID], selection_type);
+        } else {
+            // Ownerless compatibility harness: preserve the legacy active-world lookup.
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.select_objects(vec![id as ObjectID], selection_type);
+                }
             }
         }
         self.sync_selection_state();
@@ -388,10 +416,15 @@ impl InGameUI {
 
     /// Deselect object
     pub fn deselect_object(&mut self, id: u32) {
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.select_objects(vec![id as ObjectID], SelectionType::Remove);
+        if let Some(port) = self.bound_selection_port() {
+            let _ = port.select_objects(self.player_id as i32, vec![id as ObjectID], SelectionType::Remove);
+        } else {
+            // Ownerless compatibility harness: preserve the legacy active-world lookup.
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.select_objects(vec![id as ObjectID], SelectionType::Remove);
+                }
             }
         }
         self.sync_selection_state();
@@ -399,10 +432,15 @@ impl InGameUI {
 
     /// Clear all selections
     pub fn clear_selection(&mut self) {
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.clear_selection();
+        if let Some(port) = self.bound_selection_port() {
+            let _ = port.clear_selection(self.player_id as i32);
+        } else {
+            // Ownerless compatibility harness: preserve the legacy active-world lookup.
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.clear_selection();
+                }
             }
         }
         self.sync_selection_state();
@@ -410,6 +448,12 @@ impl InGameUI {
 
     /// Get current selection
     pub fn get_selection(&self) -> Vec<u32> {
+        if let Some(port) = self.bound_selection_port() {
+            return port
+                .selected_objects(self.player_id as i32)
+                .unwrap_or_default();
+        }
+        // Ownerless compatibility harness: preserve the legacy active-world lookup.
         let selection_manager = get_selection_manager();
         if let Ok(manager) = selection_manager.read() {
             if let Some(selection) = manager.get_player_selection_ref(self.player_id as i32) {
@@ -458,10 +502,15 @@ impl InGameUI {
     /// Set selection group
     pub fn set_selection_group(&mut self, group: usize) {
         if group < 10 {
-            let selection_manager = get_selection_manager();
-            if let Ok(mut manager) = selection_manager.write() {
-                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                    selection.create_control_group(group);
+            if let Some(port) = self.bound_selection_port() {
+                let _ = port.create_control_group(self.player_id as i32, group);
+            } else {
+                // Ownerless compatibility harness: preserve the legacy active-world lookup.
+                let selection_manager = get_selection_manager();
+                if let Ok(mut manager) = selection_manager.write() {
+                    if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                        selection.create_control_group(group);
+                    }
                 }
             }
             self.sync_selection_state();
@@ -470,10 +519,15 @@ impl InGameUI {
 
     /// Recall selection group
     pub fn recall_selection_group(&mut self, group: usize) {
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                selection.select_control_group(group, false);
+        if let Some(port) = self.bound_selection_port() {
+            let _ = port.select_control_group(self.player_id as i32, group, false);
+        } else {
+            // Ownerless compatibility harness: preserve the legacy active-world lookup.
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
+                    selection.select_control_group(group, false);
+                }
             }
         }
         self.sync_selection_state();
@@ -520,6 +574,11 @@ impl InGameUI {
             return;
         }
         let group_idx = group as usize;
+        if let Some(port) = self.bound_selection_port() {
+            let _ = port.add_object_to_control_group(self.player_id as i32, group_idx, obj_id);
+            return;
+        }
+        // Ownerless compatibility harness: preserve the legacy active-world lookup.
         let selection_manager = get_selection_manager();
         let Ok(mut manager) = selection_manager.write() else {
             return;
@@ -539,6 +598,12 @@ impl InGameUI {
         if !(0..=9).contains(&group) {
             return Vec::new();
         }
+        if let Some(port) = self.bound_selection_port() {
+            return port
+                .control_group_objects(self.player_id as i32, group as usize)
+                .unwrap_or_default();
+        }
+        // Ownerless compatibility harness: preserve the legacy active-world lookup.
         let selection_manager = get_selection_manager();
         if let Ok(manager) = selection_manager.read() {
             if let Some(state) = manager.get_player_selection_ref(self.player_id as i32) {
@@ -554,25 +619,36 @@ impl InGameUI {
             return;
         }
         let group_idx = group as usize;
-        let group_ids = {
-            let selection_manager = get_selection_manager();
-            let Ok(manager) = selection_manager.read() else {
+        if let Some(port) = self.bound_selection_port() {
+            let Some(group_ids) = port.control_group_objects(self.player_id as i32, group_idx) else {
                 return;
             };
-            let Some(state) = manager.get_player_selection_ref(self.player_id as i32) else {
-                return;
-            };
-            let ids = state.get_control_group_objects(group_idx);
-            if ids.is_empty() {
+            if group_ids.is_empty() {
                 return;
             }
-            ids.to_vec()
-        };
+            let _ = port.select_objects(self.player_id as i32, group_ids, SelectionType::Replace);
+        } else {
+            // Ownerless compatibility harness: preserve the legacy active-world lookup.
+            let group_ids = {
+                let selection_manager = get_selection_manager();
+                let Ok(manager) = selection_manager.read() else {
+                    return;
+                };
+                let Some(state) = manager.get_player_selection_ref(self.player_id as i32) else {
+                    return;
+                };
+                let ids = state.get_control_group_objects(group_idx);
+                if ids.is_empty() {
+                    return;
+                }
+                ids.to_vec()
+            };
 
-        let selection_manager = get_selection_manager();
-        if let Ok(mut manager) = selection_manager.write() {
-            if let Some(state) = manager.get_player_selection(self.player_id as i32) {
-                state.select_objects(group_ids, SelectionType::Replace);
+            let selection_manager = get_selection_manager();
+            if let Ok(mut manager) = selection_manager.write() {
+                if let Some(state) = manager.get_player_selection(self.player_id as i32) {
+                    state.select_objects(group_ids, SelectionType::Replace);
+                }
             }
         }
         self.frame_selection_changed = self.current_frame;

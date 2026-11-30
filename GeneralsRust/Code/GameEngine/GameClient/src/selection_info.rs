@@ -8,6 +8,12 @@ use gamelogic::commands::selection::{
 use generals_game_domain::primitives::ObjectID;
 use glam::Vec3 as Coord3D;
 
+fn selection_port(ui: &InGameUISubsystem) -> Option<gamelogic::helpers::ClientSelectionPort> {
+    ui.logic_world()
+        .map(gamelogic::helpers::ClientVisualHandle::new)
+        .map(|handle| handle.selection_port())
+}
+
 fn build_context_options(ui: &InGameUISubsystem) -> SelectionContextOptions {
     let use_alternate_mouse = get_global_data()
         .map(|data| data.read().use_alternate_mouse)
@@ -20,8 +26,23 @@ fn build_context_options(ui: &InGameUISubsystem) -> SelectionContextOptions {
     }
 }
 
-/// Fetch selection info for the local player.
-pub fn get_selection_info(player_id: i32) -> Option<SelectionInfo> {
+/// Fetch selection info for the local player in the receiving UI's bound world.
+pub fn get_selection_info(
+    ui: &InGameUISubsystem,
+    player_id: i32,
+) -> Option<SelectionInfo> {
+    if player_id < 0 {
+        return None;
+    }
+    selection_port(ui)?.selection_info(player_id)
+}
+
+/// Fetch selection info through the process-active manager.
+///
+/// This explicit ownerless entry point exists only for compatibility harnesses
+/// that have no receiving UI/world to bind. Production UI code must call
+/// [`get_selection_info`] with its subsystem so the receiving world wins.
+pub fn get_selection_info_ownerless(player_id: i32) -> Option<SelectionInfo> {
     if player_id < 0 {
         return None;
     }
@@ -31,8 +52,24 @@ pub fn get_selection_info(player_id: i32) -> Option<SelectionInfo> {
     Some(selection.get_selection_info())
 }
 
-/// Compute selection info for a new selection set.
+/// Compute selection info for a new selection set in the receiving UI's bound world.
 pub fn get_selection_info_for_new_selection(
+    ui: &InGameUISubsystem,
+    player_id: i32,
+    newly_selected: &[ObjectID],
+) -> Option<SelectionInfo> {
+    if player_id < 0 {
+        return None;
+    }
+    selection_port(ui)?.selection_info_for_new_selection(player_id, newly_selected)
+}
+
+/// Compute selection info through the process-active manager.
+///
+/// This explicit ownerless entry point exists only for compatibility harnesses
+/// that have no receiving UI/world to bind. Production UI code must call
+/// [`get_selection_info_for_new_selection`] with its subsystem.
+pub fn get_selection_info_for_new_selection_ownerless(
     player_id: i32,
     newly_selected: &[ObjectID],
 ) -> Option<SelectionInfo> {
@@ -59,6 +96,20 @@ where
     if player_id < 0 {
         return false;
     }
+    let options = build_context_options(ui);
+    if let Some(port) = selection_port(ui) {
+        return port
+            .context_command_for_new_selection(
+                player_id,
+                newly_selected,
+                selection_is_point,
+                options,
+                evaluate_context_command,
+            )
+            .unwrap_or(false);
+    }
+
+    // Ownerless compatibility harness: preserve the legacy active-world lookup.
     let manager = get_selection_manager();
     let manager = match manager.read() {
         Ok(manager) => manager,
@@ -67,7 +118,6 @@ where
     let Some(selection) = manager.get_player_selection_ref(player_id) else {
         return false;
     };
-    let options = build_context_options(ui);
     selection.context_command_for_new_selection(
         newly_selected,
         selection_is_point,

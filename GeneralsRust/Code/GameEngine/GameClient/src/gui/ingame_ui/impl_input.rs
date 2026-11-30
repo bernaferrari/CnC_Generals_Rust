@@ -8,6 +8,9 @@ impl InGameUI {
         keyboard: &KeyboardState,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Result<()> {
+        if let Some(world) = ui.state.logic_world() {
+            self.bind_logic_world(&world);
+        }
         if !self.enabled {
             return Ok(());
         }
