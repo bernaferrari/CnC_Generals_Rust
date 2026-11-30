@@ -1404,6 +1404,382 @@ impl ClientSelectionPort {
         Some(!saw_owned_source)
     }
 
+    /// Evaluate one object-target action against exactly this world's objects.
+    ///
+    /// This preserves the shared Rust compatibility shape used by the
+    /// CommandXlat context-action translators: resolve the target once, scan
+    /// the caller-supplied selection IDs, skip objects that are missing,
+    /// unreadable, or not controlled by the supplied local player, and return
+    /// on the first successful action predicate. Objects never leave the
+    /// logic world; only the boolean result crosses into GameClient.
+    fn any_local_object_can_target<F>(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+        mut can_do: F,
+    ) -> bool
+    where
+        F: FnMut(&crate::object::Object, &crate::object::Object) -> bool,
+    {
+        if selection.is_empty() {
+            return false;
+        }
+        let registry = self.stores.object_registry();
+        let Some(target_arc) = registry.get_object(target_id) else {
+            return false;
+        };
+        let Ok(target_guard) = target_arc.read() else {
+            return false;
+        };
+
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            if can_do(&selected_guard, &target_guard) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// C++ `InGameUI::canSelectedObjectsDoAction(ACTIONTYPE_ENTER_OBJECT)`
+    /// with capacity checking (`InGameUI.cpp:4339`), evaluated in this world.
+    pub fn selection_can_enter_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_enter_object(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+                crate::action_manager::CanEnterType::CheckCapacity,
+            )
+        })
+    }
+
+    /// C++ repair validation including the sole-healing-benefactor override
+    /// (`InGameUI.cpp:4323-4329`), evaluated in this world.
+    pub fn selection_can_repair_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        if selection.is_empty() {
+            return false;
+        }
+        let registry = self.stores.object_registry();
+        let Some(target_arc) = registry.get_object(target_id) else {
+            return false;
+        };
+        let Ok(target_guard) = target_arc.read() else {
+            return false;
+        };
+        let current_repairer = target_guard.get_sole_healing_benefactor();
+
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            if crate::action_manager::ActionManager::can_repair_object(
+                &selected_guard,
+                &target_guard,
+                crate::ai::CommandSourceType::FromPlayer,
+            ) && (current_repairer == INVALID_ID || current_repairer == *selected_id)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// C++ `ACTIONTYPE_GET_REPAIRED_AT` validation (`InGameUI.cpp:4302`).
+    pub fn selection_can_get_repaired_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_get_repaired_at(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_GET_HEALED_AT` validation plus the heal-contain
+    /// exclusion (`InGameUI.cpp:4308-4319`).
+    pub fn selection_can_get_healed_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            if !crate::action_manager::ActionManager::can_get_healed_at(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            ) {
+                return false;
+            }
+            if let Some(contain) = target.get_contain() {
+                if let Ok(contain_guard) = contain.lock() {
+                    if contain_guard.is_heal_contain() {
+                        return false;
+                    }
+                }
+            }
+            true
+        })
+    }
+
+    /// C++ `ACTIONTYPE_HIJACK_VEHICLE` validation (`InGameUI.cpp:4345`).
+    pub fn selection_can_hijack_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_hijack_vehicle(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_SABOTAGE_BUILDING` validation (`InGameUI.cpp:4348`).
+    pub fn selection_can_sabotage_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_sabotage_building(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_CAPTURE_BUILDING` validation (`InGameUI.cpp:4354`).
+    pub fn selection_can_capture_building_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_capture_building(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_DISABLE_VEHICLE_VIA_HACKING` validation
+    /// (`InGameUI.cpp:4357`).
+    pub fn selection_can_disable_vehicle_hack_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_disable_vehicle_via_hacking(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+                true,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_STEAL_CASH_VIA_HACKING` validation
+    /// (`InGameUI.cpp:4365`).
+    pub fn selection_can_steal_cash_hack_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_steal_cash_via_hacking(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_DISABLE_BUILDING_VIA_HACKING` validation
+    /// (`InGameUI.cpp:4368`).
+    pub fn selection_can_disable_building_hack_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_disable_building_via_hacking(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// Exact-world crate pickup position. The Rust compatibility rule mirrors
+    /// the existing translator behavior: target must be a live non-salvage
+    /// crate and at least one locally controlled selected object must be
+    /// mobile. Only the frozen target position crosses into GameClient.
+    pub fn selection_pickup_crate_position(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> Option<Coord3D> {
+        let registry = self.stores.object_registry();
+        let target_arc = registry.get_object(target_id)?;
+        let target_guard = target_arc.read().ok()?;
+        if !target_guard.is_kind_of(KindOf::Crate)
+            || target_guard.is_salvage_crate()
+            || target_guard.is_effectively_dead()
+        {
+            return None;
+        }
+
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            if selected_guard.is_mobile() {
+                return Some(*target_guard.get_position());
+            }
+        }
+        None
+    }
+
+    /// C++ `canSelectionSalvage` target/position resolution
+    /// (`CommandXlat.cpp:116-143`): the target must be a salvage crate and at
+    /// least one locally controlled selected object must be a salvager.
+    pub fn selection_salvage_position(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> Option<Coord3D> {
+        let registry = self.stores.object_registry();
+        let target_arc = registry.get_object(target_id)?;
+        let target_guard = target_arc.read().ok()?;
+        if !target_guard.is_salvage_crate() {
+            return None;
+        }
+
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+            {
+                continue;
+            }
+            if selected_guard.is_kind_of(KindOf::Salvager) {
+                return Some(*target_guard.get_position());
+            }
+        }
+        None
+    }
+
+    /// C++ `ACTIONTYPE_RESUME_CONSTRUCTION` validation (`InGameUI.cpp:4332`).
+    pub fn selection_can_resume_construction_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_resume_construction_of(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_DOCK_AT` validation (`InGameUI.cpp:4305`).
+    pub fn selection_can_dock_at_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_dock_at(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
+    /// C++ `ACTIONTYPE_CONVERT_OBJECT_TO_CARBOMB` validation
+    /// (`InGameUI.cpp:4351`).
+    pub fn selection_can_convert_to_carbomb_target(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+        target_id: ObjectID,
+    ) -> bool {
+        self.any_local_object_can_target(local_player, selection, target_id, |selected, target| {
+            crate::action_manager::ActionManager::can_convert_object_to_car_bomb(
+                selected,
+                target,
+                crate::ai::CommandSourceType::FromPlayer,
+            )
+        })
+    }
+
     /// First supplied object controlled by `player_id` in exactly this world.
     /// The input order is the caller's compatibility order; only the chosen ID
     /// crosses the client boundary.
@@ -4308,7 +4684,8 @@ mod radius_cursor_port_tests {
     }
 
     #[test]
-    fn pending_target_validation_special_power_object_uses_owner_world_with_same_id_foreign_active() {
+    fn pending_target_validation_special_power_object_uses_owner_world_with_same_id_foreign_active()
+    {
         const SOURCE_ID: ObjectID = 0x00A7_C591;
         const TARGET_ID: ObjectID = 0x00A7_C592;
         let owner = new_world_services();
@@ -4344,7 +4721,8 @@ mod radius_cursor_port_tests {
     }
 
     #[test]
-    fn pending_target_validation_special_power_position_uses_owner_world_with_same_id_foreign_active() {
+    fn pending_target_validation_special_power_position_uses_owner_world_with_same_id_foreign_active()
+     {
         const SOURCE_ID: ObjectID = 0x00A7_C593;
         let owner = new_world_services();
         let foreign = new_world_services();
@@ -5508,6 +5886,85 @@ mod radius_cursor_port_tests {
         let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
         let facts = with_world_services(&foreign, || port.selection_object_facts(1));
         assert!(facts.is_empty());
+    }
+
+    fn context_action_crate_object(
+        id: ObjectID,
+        pos: Coord3D,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        cycling_object(id, 0, pos, &[KindOf::AlwaysVisible, KindOf::Crate])
+    }
+
+    #[test]
+    fn context_action_crate_pickup_uses_owner_world_with_same_id_foreign_active() {
+        const SOURCE_ID: ObjectID = 0x00C7_A001;
+        const TARGET_ID: ObjectID = 0x00C7_A002;
+        let owner_pos = Coord3D::new(31.0, 32.0, 3.0);
+        let foreign_pos = Coord3D::new(131.0, 132.0, 13.0);
+        let owner = new_world_services();
+        let foreign = new_world_services();
+
+        admit_object(
+            &owner,
+            &cycling_object(
+                SOURCE_ID,
+                1,
+                Coord3D::new(10.0, 10.0, 0.0),
+                &[KindOf::AlwaysVisible],
+            ),
+        );
+        admit_object(&owner, &context_action_crate_object(TARGET_ID, owner_pos));
+        admit_object(
+            &foreign,
+            &cycling_object(
+                SOURCE_ID,
+                1,
+                Coord3D::new(110.0, 110.0, 0.0),
+                &[KindOf::AlwaysVisible],
+            ),
+        );
+        admit_object(
+            &foreign,
+            &context_action_crate_object(TARGET_ID, foreign_pos),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_pickup_crate_position(Some(1), &selection, TARGET_ID)
+        });
+
+        assert_eq!(observed, Some(owner_pos));
+    }
+
+    #[test]
+    fn context_action_crate_pickup_empty_owner_world_never_uses_foreign_active_world() {
+        const SOURCE_ID: ObjectID = 0x00C7_A101;
+        const TARGET_ID: ObjectID = 0x00C7_A102;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+
+        admit_object(
+            &foreign,
+            &cycling_object(
+                SOURCE_ID,
+                1,
+                Coord3D::new(110.0, 110.0, 0.0),
+                &[KindOf::AlwaysVisible],
+            ),
+        );
+        admit_object(
+            &foreign,
+            &context_action_crate_object(TARGET_ID, Coord3D::new(131.0, 132.0, 13.0)),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let selection = HashSet::from([SOURCE_ID]);
+        let observed = with_world_services(&foreign, || {
+            port.selection_pickup_crate_position(Some(1), &selection, TARGET_ID)
+        });
+
+        assert_eq!(observed, None);
     }
 }
 

@@ -435,6 +435,11 @@ pub(super) fn pending_command_selection_valid(
     target_id: ObjectID,
     ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> bool {
+    let actions = SelectionActionEvaluator::new(
+        local_player,
+        selection,
+        crate::gui::ingame_ui::InGameUI::selection_port(ui),
+    );
     match pending.command_type {
         CommandType::DoAttackObject | CommandType::DoWeaponAtObject => {
             pending_fire_weapon_can_target_object(pending, local_player, selection, target_id, ui)
@@ -442,18 +447,12 @@ pub(super) fn pending_command_selection_valid(
         CommandType::DoSpecialPower | CommandType::DoSpecialPowerAtObject => {
             pending_special_power_can_target_object(pending, local_player, selection, target_id, ui)
         }
-        CommandType::Enter => selection_can_enter_target(local_player, selection, target_id),
-        CommandType::DoRepair => selection_can_repair_target(local_player, selection, target_id),
-        CommandType::GetRepaired => {
-            selection_can_get_repaired_target(local_player, selection, target_id)
-        }
-        CommandType::GetHealed => {
-            selection_can_get_healed_target(local_player, selection, target_id)
-        }
-        CommandType::ResumeConstruction => {
-            selection_can_resume_construction_target(local_player, selection, target_id)
-        }
-        CommandType::Dock => selection_can_dock_at_target(local_player, selection, target_id),
+        CommandType::Enter => actions.can_enter_target(target_id),
+        CommandType::DoRepair => actions.can_repair_target(target_id),
+        CommandType::GetRepaired => actions.can_get_repaired_target(target_id),
+        CommandType::GetHealed => actions.can_get_healed_target(target_id),
+        CommandType::ResumeConstruction => actions.can_resume_construction_target(target_id),
+        CommandType::Dock => actions.can_dock_at_target(target_id),
         _ => true,
     }
 }

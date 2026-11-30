@@ -26,6 +26,179 @@ pub(super) fn dual_target_is_apparent_ally(
     translator_entry_apparent_team(target) == local
 }
 
+/// Exact-world evaluator for context object actions.
+///
+/// Production translators construct this with the receiving UI's bound
+/// `ClientSelectionPort`. The evaluator then resolves every ActionManager
+/// object-target decision in that owning world and returns only booleans or
+/// frozen positions. Ownerless translator harnesses have no receiving world;
+/// they use the legacy free-function fallbacks below, including their
+/// documented presentation-catalog residual behavior.
+pub(super) struct SelectionActionEvaluator<'a> {
+    local_player: Option<u32>,
+    selection: &'a HashSet<ObjectID>,
+    exact_selection_port: Option<gamelogic::helpers::ClientSelectionPort>,
+}
+
+impl<'a> SelectionActionEvaluator<'a> {
+    pub(super) fn new(
+        local_player: Option<u32>,
+        selection: &'a HashSet<ObjectID>,
+        exact_selection_port: Option<gamelogic::helpers::ClientSelectionPort>,
+    ) -> Self {
+        Self {
+            local_player,
+            selection,
+            exact_selection_port,
+        }
+    }
+
+    pub(super) fn can_enter_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_enter_target(self.local_player, self.selection, target_id);
+        }
+        selection_can_enter_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_repair_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_repair_target(self.local_player, self.selection, target_id);
+        }
+        selection_can_repair_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_get_repaired_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_get_repaired_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_get_repaired_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_get_healed_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_get_healed_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_get_healed_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_hijack_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_hijack_target(self.local_player, self.selection, target_id);
+        }
+        selection_can_hijack_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_sabotage_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_sabotage_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_sabotage_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_capture_building_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_capture_building_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_capture_building_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_disable_vehicle_hack_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_disable_vehicle_hack_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_disable_vehicle_hack_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_steal_cash_hack_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_steal_cash_hack_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_steal_cash_hack_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_disable_building_hack_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_disable_building_hack_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_disable_building_hack_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn pickup_crate_target(&self, target_id: ObjectID) -> Option<Coord3D> {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port
+                .selection_pickup_crate_position(self.local_player, self.selection, target_id)
+                .map(|pos| logic_to_message_coord(&pos));
+        }
+        selection_can_pickup_crate_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn salvage_target(&self, target_id: ObjectID) -> Option<Coord3D> {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port
+                .selection_salvage_position(self.local_player, self.selection, target_id)
+                .map(|pos| logic_to_message_coord(&pos));
+        }
+        selection_can_salvage_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_resume_construction_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_resume_construction_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_resume_construction_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_dock_at_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_dock_at_target(self.local_player, self.selection, target_id);
+        }
+        selection_can_dock_at_target(self.local_player, self.selection, target_id)
+    }
+
+    pub(super) fn can_convert_to_carbomb_target(&self, target_id: ObjectID) -> bool {
+        if let Some(port) = self.exact_selection_port.as_ref() {
+            return port.selection_can_convert_to_carbomb_target(
+                self.local_player,
+                self.selection,
+                target_id,
+            );
+        }
+        selection_can_convert_to_carbomb_target(self.local_player, self.selection, target_id)
+    }
+}
+
 pub(super) fn selection_any_local_object_can_target<F>(
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
@@ -291,7 +464,8 @@ pub(super) fn selection_can_repair_target(
             &sel_guard,
             &target_guard,
             CommandSourceType::FromPlayer,
-        ) && (current_repairer == generals_game_domain::primitives::INVALID_ID || current_repairer == id)
+        ) && (current_repairer == generals_game_domain::primitives::INVALID_ID
+            || current_repairer == id)
         {
             return true;
         }
