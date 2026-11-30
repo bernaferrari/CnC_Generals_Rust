@@ -16,18 +16,28 @@ use tempfile::TempDir;
 const UNIT: &str = "SaveExperienceUnit";
 
 fn world(thresholds: [f32; 3]) -> GameLogic {
+    use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
     let mut world = GameLogic::new();
-    let mut template = ThingTemplate::new(UNIT);
-    template.is_trainable = true;
-    template.veterancy_xp_thresholds = thresholds;
-    template.set_health(100.0);
-    template.add_kind_of(KindOf::Infantry);
-    template.primary_weapon = Some(Weapon {
-        damage: 10.0,
-        reload_time: 1.0,
-        ..Weapon::default()
-    });
-    world.templates.insert(UNIT.to_string(), template);
+    // C++ GameLogic::startNewGame requires the receiving Object roster, and
+    // the restore path re-admits that baseline; a direct templates.insert
+    // bypasses both. Author the fixture through the ordered INI channel:
+    // ExperienceRequired is [Regular, Veteran, Elite, Heroic] in C++ order
+    // while the host thresholds are [Veteran, Elite, Heroic].
+    world
+        .admit_object_ini_sources([(
+            "SaveExperience.ini".into(),
+            format!(
+                "Object {UNIT}\n KindOf = INFANTRY\n IsTrainable = Yes\n ExperienceRequired = 0 {} {} {}\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n WeaponSet\n  Conditions = NONE\n  Weapon = PRIMARY SaveExperienceWeapon\n End\nEnd\n",
+                thresholds[0], thresholds[1], thresholds[2]
+            ),
+        )])
+        .unwrap();
+    let mut weapon = WeaponTemplate::new("SaveExperienceWeapon".into());
+    weapon.primary_damage = 10.0;
+    weapon.projectile_name = "NONE".into();
+    world
+        .admit_receiving_weapon_snapshot(vec![(weapon.name.clone(), weapon)])
+        .unwrap();
     world
 }
 

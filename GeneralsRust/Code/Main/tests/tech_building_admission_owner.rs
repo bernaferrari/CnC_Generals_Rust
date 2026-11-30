@@ -133,14 +133,16 @@ fn admitted_world(root: &std::path::Path, nearby: bool) -> (GameLogic, ScriptEng
     };
 
     let mut world = GameLogic::new();
-    world.admit_player_template_definitions(templates).unwrap();
-    apply_skirmish_config(&mut world, &config).unwrap();
+    // C++ GameLogic::startNewGame requires the receiving Object roster before
+    // it runs, so the ordered INI admission precedes the skirmish config.
     world
         .admit_object_ini_sources([(
             "TechAdmission.ini".into(),
             "Object AdmissionTechBuilding\n KindOf = STRUCTURE TECH_BUILDING\n Body = ActiveBody BodyTag\n MaxHealth = 1000\n InitialHealth = 1000\n End\nEnd\n".into(),
         )])
         .unwrap();
+    world.admit_player_template_definitions(templates).unwrap();
+    apply_skirmish_config(&mut world, &config).unwrap();
     assert!(world.load_map(map_file(root).to_str().unwrap()));
     assert_eq!(
         world.get_player(0).unwrap().map_side.map_player_name,

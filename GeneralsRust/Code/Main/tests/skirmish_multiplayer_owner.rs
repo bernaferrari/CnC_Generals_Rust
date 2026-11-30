@@ -103,6 +103,11 @@ fn skirmish_admission_uses_each_worlds_multiplayer_palette() {
         [((33, 34, 35), (49, 50, 51)), ((36, 37, 38), (52, 53, 54))];
 
     let mut first = GameLogic::new();
+    // C++ GameLogic::startNewGame requires the receiving Object roster; this
+    // category only checks player/color admission, so the roster is empty.
+    first
+        .admit_object_ini_sources(std::iter::empty::<(String, String)>())
+        .expect("admit first empty roster");
     first
         .admit_player_template_definitions(first_definitions)
         .expect("admit first player templates");
@@ -113,6 +118,9 @@ fn skirmish_admission_uses_each_worlds_multiplayer_palette() {
     let first_observer_before = colors(&first, first_observer);
 
     let mut second = GameLogic::new();
+    second
+        .admit_object_ini_sources(std::iter::empty::<(String, String)>())
+        .expect("admit second empty roster");
     second
         .admit_player_template_definitions(second_definitions)
         .expect("admit second player templates");
@@ -173,6 +181,9 @@ fn skirmish_admission_uses_each_worlds_multiplayer_palette() {
     let restore_definitions = player_templates();
     let restore_config = config(&restore_definitions);
     let mut restored = GameLogic::new();
+    restored
+        .admit_object_ini_sources(std::iter::empty::<(String, String)>())
+        .expect("admit restore empty roster");
     restored
         .admit_player_template_definitions(restore_definitions)
         .expect("admit restore player templates");
