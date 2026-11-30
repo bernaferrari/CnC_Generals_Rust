@@ -271,8 +271,7 @@ pub(super) fn selection_attack_result_in_world(
 }
 
 /// Exact-world force-attack object result with the documented ownerless
-/// fallback. Position force-attack remains a separate legacy residual because
-/// weapon position eligibility still has registry-callback internals.
+/// fallback.
 pub(super) fn selection_force_attack_object_result_in_world(
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
@@ -283,6 +282,23 @@ pub(super) fn selection_force_attack_object_result_in_world(
         return port.selection_force_attack_object_result(local_player, selection, target_id);
     }
     selection_force_attack_object_result(local_player, selection, target_id)
+}
+
+/// Exact-world force-attack position result with the documented ownerless
+/// fallback. The exact port synchronously scopes the legacy weapon/contain/spawn
+/// callbacks to its owning logic world; ownerless translator harnesses keep the
+/// legacy active-registry behavior below.
+pub(super) fn selection_force_attack_position_result_in_world(
+    local_player: Option<u32>,
+    selection: &HashSet<ObjectID>,
+    world: &Coord3D,
+    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+) -> CanAttackResult {
+    if let Some(port) = exact_selection_port {
+        let logic_pos = LogicCoord3D::new(world.x, world.y, world.z);
+        return port.selection_force_attack_position_result(local_player, selection, &logic_pos);
+    }
+    selection_force_attack_position_result(local_player, selection, world)
 }
 
 pub(super) fn closest_spawn_slave_id_for_position(
