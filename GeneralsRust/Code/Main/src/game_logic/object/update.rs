@@ -60,49 +60,7 @@ impl Object {
         pos: Vec3,
         flight: bool,
     ) -> f32 {
-        let mut points = path.iter_from_raw(start).map(|(_, node)| &node.position);
-        let Some(first) = points.next().copied() else { return 0.0 };
-        if points.next().is_none() {
-            return (Vec3::new(pos.x, 0.0, pos.z) - Vec3::new(first.x, 0.0, first.z)).length();
-        }
-        let pairs = || {
-            let points = || path.iter_from_raw(start).map(|(_, node)| &node.position);
-            points().zip(points().skip(1))
-        };
-        if flight {
-            return pairs().map(|(a, b)| {
-                let delta = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
-                let length = delta.length();
-                if length <= 1.0e-8 { 0.0 } else {
-                    ((b.x - pos.x) * delta.x + (b.z - pos.z) * delta.z).max(0.0) / length
-                }
-            }).sum();
-        }
-        let mut best_distance = f32::MAX;
-        let mut best_index = 0;
-        let mut best_t = 0.0;
-        for (index, (a, b)) in pairs().enumerate() {
-            let dx = b.x - a.x;
-            let dz = b.z - a.z;
-            let len2 = dx * dx + dz * dz;
-            let t = if len2 <= 1.0e-8 { 0.0 } else {
-                (((pos.x - a.x) * dx + (pos.z - a.z) * dz) / len2).clamp(0.0, 1.0)
-            };
-            let x = pos.x - (a.x + dx * t);
-            let z = pos.z - (a.z + dz * t);
-            let d2 = x * x + z * z;
-            if d2 < best_distance {
-                best_distance = d2;
-                best_index = index;
-                best_t = t;
-            }
-        }
-        let remaining: f32 = pairs().enumerate().skip(best_index).map(|(index, (a, b))| {
-            let length = ((b.x - a.x).powi(2) + (b.z - a.z).powi(2)).sqrt();
-            if index == best_index { (1.0 - best_t) * length } else { length }
-        }).sum();
-        let off = best_distance.sqrt();
-        if off > remaining && remaining > 1.0 { off } else { remaining }
+        generals_sim::object::path_progression::route_distance(path, start, pos, flight)
     }
 
     /// WaveGuideUpdate audio observes this object's admitted definition and
@@ -385,113 +343,49 @@ impl Object {
     /// Leftover unused `get_locomotor_distance_to_goal` metric to `goal`.
     /// 3D only when leftover flag or projectile; else 2D / aircraft flight-dist.
     pub fn host_locomotor_distance_to_goal(&self, current: Vec3, goal: Vec3) -> f32 {
-        let last = self.movement.path.last().copied().unwrap_or(goal);
-        if self.host_uses_close_enough_dist_3d() {
-            return current.distance(last);
-        }
-        let treat_as_aircraft = !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(
-            self,
-        ) || matches!(self.loco_appearance, LocomotorAppearance::Hover)
-            || self.path_extra_distance
-                > generals_sim::pathfinding::PATHFIND_CLOSE_ENOUGH;
-        if !treat_as_aircraft {
-            let last = self.movement.path.last().copied().unwrap_or(goal);
-            let ldx = last.x - current.x;
-            let ldz = last.z - current.z;
-            let straight = (ldx * ldx + ldz * ldz).sqrt();
-            let along = if self.movement.path.is_empty() {
-                straight
-            } else {
-                Self::route_distance(&self.movement.path, self.movement.path_cursor.previous().or(self.movement.path_cursor.current()), current, false)
-            };
-            // C++ AIUpdate.cpp:2496-2499. Straight line is to the last node.
-            // Short or shorter-than-straight remainders use that line.
-            let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-            if along < cell || along * along < straight * straight {
-                return straight;
-            }
-            return along;
-        }
-        let last = self.movement.path.last().copied().unwrap_or(goal);
-        let adx = last.x - current.x;
-        let adz = last.z - current.z;
-        let straight = (adx * adx + adz * adz).sqrt();
-        let flight = if self.movement.path.is_empty() {
-            straight
-        } else {
-            Self::route_distance(&self.movement.path, self.movement.path_cursor.previous().or(self.movement.path_cursor.current()), current, true)
-        };
-        // C++ overwrites goalPos with the last node before dx/dy (AIUpdate.cpp:2475-2488).
-        if flight * flight > straight * straight {
-            straight
-        } else {
-            flight
-        }
+        generals_sim::object::path_progression::evaluate_locomotor_distance_to_goal(
+            current,
+            goal,
+            &self.movement.path,
+            self.movement.path_cursor,
+            generals_sim::object::path_progression::LocomotorDistanceFacts {
+                close_enough_dist_3d: self.host_uses_close_enough_dist_3d(),
+                doing_ground_movement:
+                    crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self),
+                hover_appearance: matches!(self.loco_appearance, LocomotorAppearance::Hover),
+                path_extra_distance: self.path_extra_distance,
+            },
+        )
     }
 
     /// C++ `AIFollowPathState`: length from the current goal to the next
     /// point, plus 4 cells when another point follows. Contact's 10 cells
     /// stay only while `is_attack_path` is still that approach.
     pub fn refresh_follow_path_extra_distance(&mut self) {
-        if self.has_active_selected_follow_path() {
-            return;
-        }
-        self.note_projectile_last_segment_precise_z();
-        let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-        if self.is_attack_path && (self.path_extra_distance - 10.0 * cell).abs() < 0.01 {
-            return;
-        }
-        if self.is_exact_path {
-            self.path_extra_distance = self.waypoint_link_extra_distance();
-            return;
-        }
-        let path = &self.movement.path;
-        let mut points = path.iter_from_raw(self.movement.path_cursor.current()).map(|(_, node)| &node.position);
-        self.path_extra_distance = match (points.next(), points.next()) {
-            (Some(goal), Some(next)) => {
-                let dx = next.x - goal.x;
-                let dz = next.z - goal.z;
-                let mut offset = (dx * dx + dz * dz).sqrt();
-                if points.next().is_some() {
-                    offset += 4.0 * cell;
-                }
-                offset
-            }
-            _ => 0.0,
-        };
-    }
-
-    /// C++ `AIFollowPathState`: a projectile on the last segment uses precise Z.
-    fn note_projectile_last_segment_precise_z(&mut self) {
-        if !self.is_kind_of(crate::game_logic::KindOf::Projectile) {
-            return;
-        }
-        let on_last = !self.movement.path.is_empty()
-            && self.movement.path_cursor.current()
-                .and_then(|i| self.movement.path.node(i))
-                .and_then(|node| node.next_optimized)
-                .is_none();
-        if on_last {
+        let decision = generals_sim::object::path_progression::evaluate_follow_path_extra_distance(
+            &self.movement.path,
+            self.movement.path_cursor,
+            generals_sim::object::path_progression::FollowPathExtraDistanceFacts {
+                active_selected_follow_path: self.has_active_selected_follow_path(),
+                is_projectile: self.is_kind_of(crate::game_logic::KindOf::Projectile),
+                is_attack_path: self.is_attack_path,
+                is_exact_path: self.is_exact_path,
+                current_extra_distance: self.path_extra_distance,
+            },
+        );
+        if decision.latch_precise_z_pos {
             self.set_precise_z_pos(true);
         }
+        self.path_extra_distance = decision.extra_distance;
     }
 
     /// C++ `AIFollowWaypointPathState::calcExtraPathDistance`: one tenth of a
     /// cell, plus the next five waypoint links.
     pub(crate) fn waypoint_link_extra_distance(&self) -> f32 {
-        let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-        let path = &self.movement.path;
-        let mut points = path.iter_from_raw(self.movement.path_cursor.current()).map(|(_, node)| &node.position);
-        let mut extra = cell / 10.0;
-        if let Some(mut cur) = points.next() {
-            for next in points.take(5) {
-                let dx = next.x - cur.x;
-                let dz = next.z - cur.z;
-                extra += (dx * dx + dz * dz).sqrt();
-                cur = next;
-            }
-        }
-        extra
+        generals_sim::object::path_progression::waypoint_link_extra_distance(
+            &self.movement.path,
+            self.movement.path_cursor,
+        )
     }
     pub fn update_movement(&mut self, dt: f32, audio: &mut crate::game_logic::ObjectAudio<'_>, frame: u32) {
         // C++ AIUpdate::doLocomotor returns immediately for KINDOF_IMMOBILE.

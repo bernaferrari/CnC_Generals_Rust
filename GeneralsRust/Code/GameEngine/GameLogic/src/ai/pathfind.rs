@@ -217,6 +217,68 @@ pub trait PathMovementContext {
     fn set_debug_path_position(&mut self, position: &Coord3D);
 }
 
+
+/// Lazy SlotMap node facts consumed by the sim-owned XY progression rules.
+struct XySlotmapPathView<'a> {
+    nodes: &'a SlotMap<PathNodeKey, PathNode>,
+}
+
+impl generals_sim::object::path_progression_xy::XyOptimizedPathView for XySlotmapPathView<'_> {
+    type Key = PathNodeKey;
+
+    fn contains_node(&self, key: PathNodeKey) -> bool {
+        self.nodes.contains_key(key)
+    }
+    fn node_position(&self, key: PathNodeKey) -> Coord3D {
+        self.nodes[key].pos
+    }
+    fn node_layer(&self, key: PathNodeKey) -> u8 {
+        self.nodes[key].layer as u8
+    }
+    fn node_previous(&self, key: PathNodeKey) -> Option<PathNodeKey> {
+        self.nodes[key].prev
+    }
+    fn node_next_optimized(&self, key: PathNodeKey) -> Option<PathNodeKey> {
+        self.nodes[key].next_opti
+    }
+    fn node_next_direction_2d(&self, key: PathNodeKey) -> (f32, f32) {
+        let direction = self.nodes[key].next_opti_dir_norm_2d;
+        (direction.x, direction.y)
+    }
+    fn node_next_length_2d(&self, key: PathNodeKey) -> f32 {
+        self.nodes[key].next_opti_dist_2d
+    }
+    fn node_can_optimize(&self, key: PathNodeKey) -> bool {
+        self.nodes[key].can_optimize
+    }
+}
+
+/// Adapt the host's C++ layer-typed movement context to the sim probe trait.
+/// No terrain or occupancy decision is made here; probes forward in order.
+struct XyMovementContextAdapter<'a, C> {
+    inner: &'a mut C,
+}
+
+impl<C> generals_sim::object::path_progression_xy::XyPathMovementContext
+    for XyMovementContextAdapter<'_, C>
+where
+    C: PathMovementContext,
+{
+    fn object_layer(&mut self) -> u8 {
+        self.inner.object_layer() as u8
+    }
+    fn is_line_passable(&mut self, layer: u8, from: Coord3D, to: Coord3D) -> bool {
+        self.inner.is_line_passable(
+            PathfindLayerEnum::from_u32(layer as u32),
+            &from,
+            &to,
+        )
+    }
+    fn set_debug_path_position(&mut self, position: Coord3D) {
+        self.inner.set_debug_path_position(&position);
+    }
+}
+
 /// Path class encapsulates a path returned by the pathfinder.
 /// All nodes are owned in a SlotMap; head/tail are index keys.
 /// The path is ordered head -> tail through `next`; `prev` is retained for
@@ -234,16 +296,13 @@ pub struct Path {
     blocked_by_ally: bool,
     /// C++ m_cpopRecentStart, a nonserialized optimized-node cursor.
     cpop_recent_start: Option<PathNodeKey>,
-    /// Cached point-on-path computation info
-    cpop_valid: bool,
-    cpop_countdown: i32,
-    cpop_in: Coord3D,
-    cpop_out: ClosestPointOnPathInfo,
+    /// Sim-owned cached point-on-path decision state.
+    cpop_cache: generals_sim::object::path_progression_xy::XyPathProgressCache,
 }
 
 impl Path {
     /// Maximum times to return cached point-on-path result
-    const MAX_CPOP: i32 = 20;
+    const MAX_CPOP: i32 = generals_sim::object::path_progression_xy::XY_CPOP_MAX_CACHE;
 
     pub fn new() -> Self {
         Self {
@@ -253,14 +312,7 @@ impl Path {
             is_optimized: false,
             blocked_by_ally: false,
             cpop_recent_start: None,
-            cpop_valid: false,
-            cpop_countdown: Self::MAX_CPOP,
-            cpop_in: Coord3D::new(0.0, 0.0, 0.0),
-            cpop_out: ClosestPointOnPathInfo {
-                dist_along_path: 0.0,
-                pos_on_path: Coord3D::new(0.0, 0.0, 0.0),
-                layer: PathfindLayerEnum::Invalid,
-            },
+            cpop_cache: Default::default(),
         }
     }
 
@@ -443,8 +495,7 @@ impl Path {
         }
         self.is_optimized = true;
         self.cpop_recent_start = None;
-        self.cpop_valid = false;
-        self.cpop_countdown = Self::MAX_CPOP;
+        self.cpop_cache.invalidate();
     }
 
     /// Optimize the path to discard redundant nodes
@@ -589,13 +640,6 @@ impl Path {
         self.is_optimized = true;
     }
 
-    fn is_really_close(a: &Coord3D, b: &Coord3D) -> bool {
-        let close_enough: f32 = 0.1;
-        (a.x - b.x).abs() <= close_enough
-            && (a.y - b.y).abs() <= close_enough
-            && (a.z - b.z).abs() <= close_enough
-    }
-
     /// C++ Path::computePointOnPath (AIPathfind.cpp 732-1013).
     ///
     /// The caller supplies the driving object's pathfinding context. This is a
@@ -606,173 +650,21 @@ impl Path {
         pos: &Coord3D,
         context: &mut impl PathMovementContext,
     ) -> ClosestPointOnPathInfo {
-        let mut out = ClosestPointOnPathInfo {
-            dist_along_path: 0.0,
-            pos_on_path: Coord3D::ZERO,
-            layer: PathfindLayerEnum::Ground,
-        };
-        let Some(head) = self.head else {
-            self.cpop_valid = false;
-            return out;
-        };
-        out.layer = self.nodes[head].layer;
-        if self.cpop_valid && self.cpop_countdown > 0 && Self::is_really_close(pos, &self.cpop_in) {
-            self.cpop_countdown -= 1;
-            return self.cpop_out;
+        let view = XySlotmapPathView { nodes: &self.nodes };
+        let mut adapted = XyMovementContextAdapter { inner: context };
+        let out = generals_sim::object::path_progression_xy::compute_xy_point_on_path(
+            &view,
+            self.head,
+            self.tail,
+            *pos,
+            &mut self.cpop_cache,
+            &mut adapted,
+        );
+        ClosestPointOnPathInfo {
+            dist_along_path: out.dist_along_path,
+            pos_on_path: out.pos_on_path,
+            layer: PathfindLayerEnum::from_u32(out.layer as u32),
         }
-        self.cpop_countdown = Self::MAX_CPOP;
-        out.pos_on_path = self.nodes[self.tail.expect("nonempty path has a tail")].pos;
-
-        let mut closest = None;
-        let mut closest_distance_squared = 99999999.9_f32;
-        let mut total_length = 0.0;
-        let mut length_to_position = 0.0;
-        let mut previous_key = head;
-        while let Some(next_key) = self.nodes[previous_key].next_opti {
-            let previous = &self.nodes[previous_key];
-            let next = &self.nodes[next_key];
-            let direction = previous.next_opti_dir_norm_2d;
-            let length = previous.next_opti_dist_2d;
-            let dx = pos.x - previous.pos.x;
-            let dy = pos.y - previous.pos.y;
-            let mut along = direction.x * dx + direction.y * dy;
-            let point;
-            if along < 0.0 {
-                along = 0.0;
-                point = previous.pos;
-            } else if along > length {
-                if next.next_opti.is_some() {
-                    total_length += length;
-                    previous_key = next_key;
-                    continue;
-                }
-                along = length;
-                point = next.pos;
-            } else {
-                point = Coord3D::new(
-                    previous.pos.x + along * direction.x,
-                    previous.pos.y + along * direction.y,
-                    0.0,
-                );
-            }
-            let offset_x = pos.x - point.x;
-            let offset_y = pos.y - point.y;
-            let distance_squared = offset_x * offset_x + offset_y * offset_y;
-            if distance_squared < closest_distance_squared {
-                closest_distance_squared = distance_squared;
-                closest = Some(previous_key);
-                out.pos_on_path = point;
-                length_to_position = total_length + along;
-            }
-            total_length += length;
-            previous_key = next_key;
-        }
-
-        if let Some(close_key) = closest {
-            let close = &self.nodes[close_key];
-            let next = &self.nodes[close.next_opti.expect("closest segment has a successor")];
-            let direction = close.next_opti_dir_norm_2d;
-            let length = close.next_opti_dist_2d;
-            if close
-                .prev
-                .is_some_and(|key| self.nodes[key].layer as u32 > PathfindLayerEnum::Ground as u32)
-            {
-                out.layer = close.layer;
-            }
-            if close.layer as u32 > PathfindLayerEnum::Ground as u32 {
-                out.layer = close.layer;
-            }
-            if next.layer as u32 > PathfindLayerEnum::Ground as u32 {
-                out.layer = next.layer;
-            }
-            let dx = pos.x - close.pos.x;
-            let dy = pos.y - close.pos.y;
-            let mut along = direction.x * dx + direction.y * dy;
-            if along < 0.0 {
-                along = 0.0;
-            }
-            let offset_squared = dx * dx + dy * dy - along * along;
-            let offset = if offset_squared <= 0.0 {
-                0.0
-            } else {
-                offset_squared.sqrt()
-            };
-            let mut k = offset * (1.0 / (3.0 * PATHFIND_CELL_SIZE_F));
-            if k > 1.0 {
-                k = 1.0;
-            }
-            let mut got_position = false;
-            if context.is_line_passable(out.layer, pos, &next.pos) {
-                out.pos_on_path = next.pos;
-                got_position = true;
-                let mut try_ahead = along > length * 0.5;
-                if !next.can_optimize || close.layer != next.layer {
-                    try_ahead = false;
-                }
-                if context.object_layer() != PathfindLayerEnum::Ground {
-                    try_ahead = false;
-                }
-                let very_close = length - along < 1.0;
-                if very_close {
-                    try_ahead = true;
-                }
-                if try_ahead {
-                    if let Some(ahead_key) = next.next_opti {
-                        let ahead = &self.nodes[ahead_key];
-                        let candidate = Coord3D::new(
-                            (next.pos.x + ahead.pos.x) * 0.5,
-                            (next.pos.y + ahead.pos.y) * 0.5,
-                            next.pos.z,
-                        );
-                        if very_close || context.is_line_passable(next.layer, pos, &candidate) {
-                            out.pos_on_path = candidate;
-                        }
-                    }
-                }
-            } else if k > 0.5 {
-                let try_distance = along + 0.5 * (length - along);
-                out.pos_on_path = Coord3D::new(
-                    close.pos.x + try_distance * direction.x,
-                    close.pos.y + try_distance * direction.y,
-                    close.pos.z,
-                );
-                if context.is_line_passable(out.layer, pos, &out.pos_on_path) {
-                    k = 0.5;
-                    got_position = true;
-                }
-            }
-            along += (1.0 - k) * (length - along);
-            if !got_position {
-                if along > length {
-                    out.pos_on_path = next.pos;
-                } else {
-                    out.pos_on_path = Coord3D::new(
-                        close.pos.x + along * direction.x,
-                        close.pos.y + along * direction.y,
-                        close.pos.z,
-                    );
-                    if (pos.x - out.pos_on_path.x).abs() < 1.0
-                        && (pos.y - out.pos_on_path.y).abs() < 1.0
-                    {
-                        if let Some(ahead_key) = next.next_opti {
-                            out.pos_on_path = self.nodes[ahead_key].pos;
-                        }
-                    }
-                }
-            }
-        }
-        context.set_debug_path_position(&out.pos_on_path);
-        out.dist_along_path = total_length - length_to_position;
-        let dx = out.pos_on_path.x - pos.x;
-        let dy = out.pos_on_path.y - pos.y;
-        let displacement = (dx * dx + dy * dy).sqrt();
-        if displacement > out.dist_along_path && out.dist_along_path > PATHFIND_CLOSE_ENOUGH {
-            out.dist_along_path = displacement;
-        }
-        self.cpop_in = *pos;
-        self.cpop_out = out;
-        self.cpop_valid = true;
-        out
     }
 
     /// C++ `Path::computeFlightDistToGoal` (AIPathfind.cpp:1022-1079).
@@ -781,48 +673,20 @@ impl Path {
     /// ground obstacle projection. The recent start is path-local and is not
     /// serialized, matching C++'s non-owning node cursor.
     pub fn compute_flight_dist_to_goal(&mut self, pos: &Coord3D) -> (Real, Coord3D) {
-        let Some(head) = self.head else {
-            return (0.0, Coord3D::new(0.0, 0.0, 0.0));
-        };
-        let mut current_key = self
-            .cpop_recent_start
-            .filter(|key| self.nodes.contains_key(*key))
-            .unwrap_or(head);
-        self.cpop_recent_start = Some(current_key);
-        let mut next_key = self.nodes[current_key].next_opti;
-        let mut goal = self.nodes[current_key].pos;
-        let mut distance = 0.0;
-        let mut use_next = true;
-        while let Some(next) = next_key {
-            let start = self.nodes[current_key].pos;
-            let end = self.nodes[next].pos;
-            if use_next {
-                goal = end;
-            }
-            let dx = end.x - start.x;
-            let dy = end.y - start.y;
-            let length = (dx * dx + dy * dy).sqrt();
-            let (dir_x, dir_y) = if length > 0.0 {
-                (dx / length, dy / length)
-            } else {
-                (0.0, 0.0)
-            };
-            let dot = (end.x - pos.x) * dir_x + (end.y - pos.y) * dir_y;
-            if dot >= 0.0 {
-                distance += dot;
-                use_next = false;
-            } else if use_next {
-                self.cpop_recent_start = Some(next);
-            }
-            current_key = next;
-            next_key = self.nodes[current_key].next_opti;
-        }
-        (distance, goal)
+        let view = XySlotmapPathView { nodes: &self.nodes };
+        let decision = generals_sim::object::path_progression_xy::evaluate_xy_flight_course(
+            &view,
+            self.head,
+            self.cpop_recent_start,
+            *pos,
+        );
+        self.cpop_recent_start = decision.recent_start;
+        (decision.distance, decision.goal)
     }
 
     /// Peek at cached point on path
     pub fn peek_cached_point_on_path(&self) -> Coord3D {
-        self.cpop_out.pos_on_path
+        self.cpop_cache.output.pos_on_path
     }
 }
 
