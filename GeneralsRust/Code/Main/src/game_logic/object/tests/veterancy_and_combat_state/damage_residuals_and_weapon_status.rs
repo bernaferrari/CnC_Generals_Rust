@@ -451,6 +451,22 @@ fn weapon_fire_status_between_shots_after_fire() {
     assert_eq!(atk.weapon_fire_status, WeaponFireStatus::ReadyToFire);
 }
 
+fn weapon_bonus_test_set(
+    rows: &[(&str, &str, f32)],
+) -> generals_sim::weapon::WeaponBonusSet {
+    let entries: Vec<_> = rows
+        .iter()
+        .map(|(condition, field, value)| {
+            game_engine::common::ini::ini_game_data::WeaponBonusEntry {
+                condition: (*condition).into(),
+                field: (*field).into(),
+                value: *value,
+            }
+        })
+        .collect();
+    generals_sim::weapon::WeaponBonusSet::from_game_data_entries(&entries)
+}
+
 #[test]
 fn can_fire_honors_weapon_bonus_rof() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
@@ -471,15 +487,16 @@ fn can_fire_honors_weapon_bonus_rof() {
     // With 2x ROF, effective reload = 0.5 → ready at t=0.5
     o.weapon_bonus_enthusiastic = true;
     // Enthusiastic mult is typically >1; if not, force via horde path.
-    let (_, _, rof, _, _) = o.weapon_bonus_fields();
+    let bonus_set = weapon_bonus_test_set(&[("ENTHUSIASTIC", "RATE_OF_FIRE", 2.0)]);
+    let (_, _, rof, _, _) = o.weapon_bonus_fields_with_solo_set(&bonus_set);
     assert!(rof > 1.0, "expected ROF bonus mult, got {rof}");
     let need = 1.0 / rof;
     assert!(
-        o.can_fire(need + 1e-4),
+        o.can_fire_with_solo_set(need + 1e-4, &bonus_set),
         "can_fire should honor ROF bonus at t={}",
         need
     );
-    assert!(!o.can_fire(need - 0.05));
+    assert!(!o.can_fire_with_solo_set(need - 0.05, &bonus_set));
 }
 
 #[test]
@@ -935,7 +952,12 @@ fn weapon_bonus_fields_stack_rof_and_damage() {
         o.weapon_bonus_enthusiastic = true;
         o.weapon_bonus_horde = true;
         o.weapon_bonus_battle_plan_bombardment = true;
-        let (dmg, _range, rof, _, _) = o.weapon_bonus_fields();
+        let bonus_set = weapon_bonus_test_set(&[
+            ("ENTHUSIASTIC", "RATE_OF_FIRE", ENTHUSIASTIC_RATE_OF_FIRE_MULT),
+            ("HORDE", "RATE_OF_FIRE", INFANTRY_HORDE_ROF_MULT),
+            ("BATTLEPLAN_BOMBARDMENT", "DAMAGE", BOMBARDMENT_DAMAGE_MULT),
+        ]);
+        let (dmg, _range, rof, _, _) = o.weapon_bonus_fields_with_solo_set(&bonus_set);
         // C++ appendBonuses: 1.0 + (1.25-1) + (1.5-1) = 1.75, not 1.25*1.5.
         assert!(
             (rof - (ENTHUSIASTIC_RATE_OF_FIRE_MULT + INFANTRY_HORDE_ROF_MULT - 1.0)).abs() < 0.001,
@@ -945,8 +967,10 @@ fn weapon_bonus_fields_stack_rof_and_damage() {
             (dmg - BOMBARDMENT_DAMAGE_MULT).abs() < 0.001,
             "damage includes bombardment got {dmg}"
         );
-        assert!((o.effective_weapon_reload(2.0) - 2.0 / rof).abs() < 0.001);
-        assert!((o.effective_weapon_damage(10.0) - 10.0 * dmg).abs() < 0.001);
+        assert!((o.effective_weapon_reload_with_solo_set(2.0, &bonus_set) - 2.0 / rof).abs() < 0.001);
+        assert!(
+            (o.effective_weapon_damage_with_solo_set(10.0, &bonus_set) - 10.0 * dmg).abs() < 0.001
+        );
     }
 }
 
@@ -957,21 +981,26 @@ fn weapon_bonus_fields_apply_player_upgrade_and_fanaticism() {
     };
 
     let mut obj = make_test_object();
-    let (dmg0, _, rof0, _, _) = obj.weapon_bonus_fields();
+    let bonus_set = weapon_bonus_test_set(&[
+        ("PLAYER_UPGRADE", "DAMAGE", 1.25),
+        ("NATIONALISM", "RATE_OF_FIRE", INFANTRY_NATIONALISM_ROF_MULT),
+        ("FANATICISM", "RATE_OF_FIRE", INFANTRY_FANATICISM_ROF_MULT),
+    ]);
+    let (dmg0, _, rof0, _, _) = obj.weapon_bonus_fields_with_solo_set(&bonus_set);
     assert!((dmg0 - 1.0).abs() < 0.001);
     assert!((rof0 - 1.0).abs() < 0.001);
 
     obj.weapon_bonus_player_upgrade = true;
-    let (dmg, _, _, _, _) = obj.weapon_bonus_fields();
+    let (dmg, _, _, _, _) = obj.weapon_bonus_fields_with_solo_set(&bonus_set);
     assert!(
         (dmg - 1.25).abs() < 0.001,
         "PLAYER_UPGRADE DAMAGE 125% got {dmg}"
     );
-    assert!((obj.effective_weapon_damage(80.0) - 100.0).abs() < 0.001);
+    assert!((obj.effective_weapon_damage_with_solo_set(80.0, &bonus_set) - 100.0).abs() < 0.001);
 
     obj.weapon_bonus_nationalism = true;
     obj.weapon_bonus_fanaticism = true;
-    let (_, _, rof, _, _) = obj.weapon_bonus_fields();
+    let (_, _, rof, _, _) = obj.weapon_bonus_fields_with_solo_set(&bonus_set);
     // C++ appendBonuses: 1.0 + (1.25-1) + (1.25-1) = 1.50, not 1.25*1.25.
     let expected = INFANTRY_NATIONALISM_ROF_MULT + INFANTRY_FANATICISM_ROF_MULT - 1.0;
     assert!(

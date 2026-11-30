@@ -2,6 +2,7 @@
 
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 
+mod bonus;
 mod catalog;
 mod definition;
 mod eligibility;
@@ -15,6 +16,10 @@ mod slot;
 mod targeting;
 
 pub use crate::object::WeaponDamageStatus;
+pub use bonus::{
+    WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
+    compute_weapon_bonus, compute_weapon_bonus_from_composed_flags,
+};
 pub use catalog::{WeaponCatalog, WeaponCatalogError};
 pub use definition::{Coord2D, WeaponDefinition, WeaponFxName, WeaponSound};
 pub use eligibility::{
@@ -388,7 +393,7 @@ impl WeaponBonusConditionType {
 pub const WEAPON_BONUS_CONDITION_COUNT: usize = WEAPON_BONUS_NAMES.len();
 
 /// Weapon bonus condition flags
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WeaponBonusConditionFlags(u64);
 
 impl WeaponBonusConditionFlags {
@@ -418,6 +423,10 @@ impl WeaponBonusConditionFlags {
 
     pub fn is_empty(&self) -> bool {
         self.0 == 0
+    }
+
+    pub fn bits(&self) -> u64 {
+        self.0
     }
 
     pub fn union(&mut self, other: Self) {

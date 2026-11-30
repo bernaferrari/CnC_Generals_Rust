@@ -2275,12 +2275,16 @@ impl GameLogic {
             }
             let definition = self.weapon_definitions.as_ref()?
                 .get(&shot.historic_weapon_key.to_ascii_lowercase())?;
+            // Launch/detonation capture already ORed the projectile and launcher
+            // masks, so this is the composed Weapon.cpp:1800-1810 mask. The
+            // remaining ordering decision (GameData set then weapon ExtraBonus)
+            // belongs to sim at Weapon.cpp:1812-1816.
             let flags = generals_sim::weapon::WeaponBonusConditionFlags::from_bits(mask);
-            let mut bonus = generals_sim::weapon::WeaponBonus::new();
-            self.solo_weapon_bonus_set.append_bonuses(flags, &mut bonus);
-            if let Some(extra) = definition.extra_bonus.as_ref() {
-                extra.append_bonuses(flags, &mut bonus);
-            }
+            let bonus = generals_sim::weapon::compute_weapon_bonus_from_composed_flags(
+                flags,
+                Some(&self.solo_weapon_bonus_set),
+                definition.extra_bonus.as_ref(),
+            );
             Some((
                 mask,
                 definition.get_primary_damage(&bonus),
