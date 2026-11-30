@@ -1647,103 +1647,29 @@ impl PathfindingSystem {
         ignore_obstacle: Option<u32>,
         receiver: Option<LineReceiver<'_>>,
     ) -> Vec3 {
-        if waypoints.is_empty() {
-            return pos;
-        }
-        if waypoints.len() == 1 {
-            return waypoints[0];
-        }
-        let mut best_d2 = f32::MAX;
-        let mut best_seg = 0usize;
-        let mut best_t = 0.0f32;
-        for i in 0..waypoints.len() - 1 {
-            let a = waypoints[i];
-            let b = waypoints[i + 1];
-            let sx = b.x - a.x;
-            let sz = b.z - a.z;
-            let len_sqr = sx * sx + sz * sz;
-            let t = if len_sqr <= 1.0e-8 {
-                0.0
-            } else {
-                let tx = pos.x - a.x;
-                let tz = pos.z - a.z;
-                ((tx * sx + tz * sz) / len_sqr).clamp(0.0, 1.0)
-            };
-            let px = a.x + sx * t;
-            let pz = a.z + sz * t;
-            let dx = pos.x - px;
-            let dz = pos.z - pz;
-            let d2 = dx * dx + dz * dz;
-            if d2 < best_d2 {
-                best_d2 = d2;
-                best_seg = i;
-                best_t = t;
-            }
-        }
         let cell = grid.map(|g| g.grid_size()).unwrap_or(10.0);
-        let max_err = 3.0 * cell;
-        let k = (best_d2.sqrt() / max_err).clamp(0.0, 1.0);
-        let next = waypoints[best_seg + 1];
-        let a = waypoints[best_seg];
-        let sx = next.x - a.x;
-        let sz = next.z - a.z;
-        let seg_len = (sx * sx + sz * sz).sqrt();
-        let along = best_t * seg_len;
-        let line_ok = |to: Vec3| match grid {
-            Some(g) => {
-                let from = g.world_to_grid(pos);
-                let dest = g.world_to_grid(to);
-                g.line_passable_for_receiver(
-                    from,
-                    dest,
-                    surfaces,
-                    is_crusher,
-                    true,
-                    false,
-                    ignore_obstacle,
-                    receiver,
-                )
-            }
-            None => true,
-        };
-        // C++ AIPathfind.cpp:910-950 — always try next node, then tryAhead.
-        if line_ok(next) {
-            let remaining = seg_len - along;
-            let try_ahead = best_t > 0.5 || remaining < 1.0;
-            if try_ahead {
-                if let Some(ahead) = waypoints.get(best_seg + 2) {
-                    let mid = Vec3::new((next.x + ahead.x) * 0.5, next.y, (next.z + ahead.z) * 0.5);
-                    if remaining < 1.0 || line_ok(mid) {
-                        return mid;
-                    }
+        generals_sim::object::path_progression::select_path_lead(
+            pos,
+            waypoints,
+            cell,
+            |to| match grid {
+                Some(g) => {
+                    let from = g.world_to_grid(pos);
+                    let dest = g.world_to_grid(to);
+                    g.line_passable_for_receiver(
+                        from,
+                        dest,
+                        surfaces,
+                        is_crusher,
+                        true,
+                        false,
+                        ignore_obstacle,
+                        receiver,
+                    )
                 }
-            }
-            return next;
-        }
-        // C++ :952-966 — k>0.5 tries the remaining-segment midpoint.
-        if k > 0.5 && seg_len > 1.0e-6 {
-            let try_dist = along + 0.5 * (seg_len - along);
-            let t = (try_dist / seg_len).clamp(0.0, 1.0);
-            let mid = Vec3::new(a.x + sx * t, a.y, a.z + sz * t);
-            if line_ok(mid) {
-                return mid;
-            }
-        }
-        // C++ :969-993 — with no passable goal the lead still advances along
-        // the segment by (1 - k): a unit on its path heads for the next node
-        // instead of holding its own projected position.
-        let along = along + (1.0 - k) * (seg_len - along);
-        if along > seg_len {
-            return next;
-        }
-        let t = if seg_len > 1.0e-6 { along / seg_len } else { 0.0 };
-        let on_path = Vec3::new(a.x + sx * t, a.y, a.z + sz * t);
-        if (pos.x - on_path.x).abs() < 1.0 && (pos.z - on_path.z).abs() < 1.0 {
-            if let Some(after) = waypoints.get(best_seg + 2) {
-                return *after;
-            }
-        }
-        on_path
+                None => true,
+            },
+        )
     }
 
     /// Follow optimized links while retaining the selected node's raw predecessor.
@@ -1757,147 +1683,30 @@ impl PathfindingSystem {
         ignore_obstacle: Option<u32>,
         receiver: Option<LineReceiver<'_>>,
     ) -> (Vec3, usize, Option<u8>) {
-        let Some(mut raw) = route.raw_index(start_ordinal) else {
-            return (pos, start_ordinal, None);
-        };
         let initial_layer = route.nodes().first().and_then(|node| node.layer)
             .or_else(|| receiver.map(|r| r.mover.pathfind_layer));
-        let mut best = None;
-        let mut ordinal = start_ordinal;
-        while let Some(next) = route.nodes()[raw].next_optimized {
-            let a = route.nodes()[raw].position;
-            let b = route.nodes()[next].position;
-            let (sx, sz) = (b.x - a.x, b.z - a.z);
-            let len2 = sx * sx + sz * sz;
-            let projected = if len2 <= 1.0e-8 { 0.0 } else {
-                ((pos.x - a.x) * sx + (pos.z - a.z) * sz) / len2
-            };
-            if projected > 1.0 && route.nodes()[next].next_optimized.is_some() {
-                raw = next;
-                ordinal += 1;
-                continue;
-            }
-            let t = projected.clamp(0.0, 1.0);
-            let d2 = (pos.x - a.x - sx * t).powi(2) + (pos.z - a.z - sz * t).powi(2);
-            if best.as_ref().is_none_or(|(_, _, _, _, distance)| d2 < *distance) {
-                best = Some((raw, next, ordinal, t, d2));
-            }
-            raw = next;
-            ordinal += 1;
-        }
-        let Some((close, next_index, ordinal, t, d2)) = best else {
-            return (route.nodes()[raw].position, start_ordinal, initial_layer);
-        };
-        let a_node = &route.nodes()[close];
-        let b_node = &route.nodes()[next_index];
-        let mut layer = initial_layer;
-        if close.checked_sub(1).and_then(|i| route.nodes()[i].layer).is_some_and(|l| l > 1) {
-            layer = a_node.layer;
-        }
-        if a_node.layer.is_some_and(|l| l > 1) { layer = a_node.layer; }
-        if b_node.layer.is_some_and(|l| l > 1) { layer = b_node.layer; }
-        let (a, next) = (a_node.position, b_node.position);
-        let (sx, sz) = (next.x - a.x, next.z - a.z);
-        let length = (sx * sx + sz * sz).sqrt();
-        let along = t * length;
-        let k = (d2.sqrt() / (3.0 * grid.map_or(10.0, |g| g.grid_size()))).clamp(0.0, 1.0);
-        let line_ok = |to: Vec3, layer: Option<u8>| grid.is_none_or(|g| {
-            layer.or(initial_layer).is_some_and(|layer| g.line_passable_for_receiver_on_layer(
-                g.world_to_grid(pos), g.world_to_grid(to), surfaces, is_crusher,
-                ignore_obstacle, receiver, PathfindLayerEnum::from_u32(layer as u32),
-            ))
-        });
-        let result = if line_ok(next, layer) {
-            let remaining = length - along;
-            let mut try_ahead = t > 0.5 && b_node.can_optimize
-                && a_node.layer == b_node.layer
-                && receiver.is_none_or(|r| r.mover.pathfind_layer == 1);
-            if remaining < 1.0 { try_ahead = true; }
-            if let Some(ahead) = b_node.next_optimized.filter(|_| try_ahead) {
-                let p = route.nodes()[ahead].position;
-                let mid = Vec3::new((next.x + p.x) * 0.5, next.y, (next.z + p.z) * 0.5);
-                if remaining < 1.0 || line_ok(mid, b_node.layer) { mid } else { next }
-            } else { next }
-        } else {
-            let candidate = if k > 0.5 && length > 1.0e-6 {
-                let fraction = ((along + 0.5 * (length - along)) / length).clamp(0.0, 1.0);
-                Some(Vec3::new(a.x + sx * fraction, a.y, a.z + sz * fraction))
-            } else { None };
-            if let Some(mid) = candidate.filter(|p| line_ok(*p, layer)) {
-                mid
-            } else {
-                let forward = along + (1.0 - k) * (length - along);
-                if forward > length { next } else {
-                    let fraction = if length > 1.0e-6 { forward / length } else { 0.0 };
-                    let point = Vec3::new(a.x + sx * fraction, a.y, a.z + sz * fraction);
-                    if (pos.x - point.x).abs() < 1.0 && (pos.z - point.z).abs() < 1.0 {
-                        b_node.next_optimized.map_or(point, |i| route.nodes()[i].position)
-                    } else { point }
-                }
-            }
-        };
-        (result, ordinal, layer)
+        let lead = generals_sim::object::path_progression::select_route_lead(
+            pos,
+            route,
+            start_ordinal,
+            grid.map_or(10.0, |g| g.grid_size()),
+            receiver.map(|r| r.mover.pathfind_layer),
+            receiver.map(|r| r.mover.pathfind_layer),
+            |to, layer| grid.is_none_or(|g| {
+                layer.or(initial_layer).is_some_and(|layer| g.line_passable_for_receiver_on_layer(
+                    g.world_to_grid(pos), g.world_to_grid(to), surfaces, is_crusher,
+                    ignore_obstacle, receiver, PathfindLayerEnum::from_u32(layer as u32),
+                ))
+            }),
+        );
+        (lead.position, lead.ordinal, lead.layer)
     }
 
     /// C++ `Path::computePointOnPath` `distAlongPath` (AIPathfind.cpp:997).
     /// Remaining polyline from the closest point on the path to the end.
     /// Lead-point raise (`:999-1007`) is applied by the locomotor dispatcher.
     pub fn dist_along_path(pos: Vec3, waypoints: &[Vec3]) -> f32 {
-        if waypoints.is_empty() {
-            return 0.0;
-        }
-        if waypoints.len() == 1 {
-            let dx = pos.x - waypoints[0].x;
-            let dz = pos.z - waypoints[0].z;
-            return (dx * dx + dz * dz).sqrt();
-        }
-        let mut best_d2 = f32::MAX;
-        let mut best_seg = 0usize;
-        let mut best_t = 0.0f32;
-        for i in 0..waypoints.len() - 1 {
-            let a = waypoints[i];
-            let b = waypoints[i + 1];
-            let sx = b.x - a.x;
-            let sz = b.z - a.z;
-            let len_sqr = sx * sx + sz * sz;
-            let t = if len_sqr <= 1.0e-8 {
-                0.0
-            } else {
-                let tx = pos.x - a.x;
-                let tz = pos.z - a.z;
-                ((tx * sx + tz * sz) / len_sqr).clamp(0.0, 1.0)
-            };
-            let px = a.x + sx * t;
-            let pz = a.z + sz * t;
-            let dx = pos.x - px;
-            let dz = pos.z - pz;
-            let d2 = dx * dx + dz * dz;
-            if d2 < best_d2 {
-                best_d2 = d2;
-                best_seg = i;
-                best_t = t;
-            }
-        }
-        let mut remaining = 0.0f32;
-        for i in best_seg..waypoints.len() - 1 {
-            let a = waypoints[i];
-            let b = waypoints[i + 1];
-            let seg = ((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)).sqrt();
-            if i == best_seg {
-                remaining += (1.0 - best_t) * seg;
-            } else {
-                remaining += seg;
-            }
-        }
-        // C++ computePointOnPath: if the unit is farther from posOnPath than
-        // the remainder, and the remainder is past PATHFIND_CLOSE_ENOUGH,
-        // the reported distance is the off-path gap.
-        let off = best_d2.sqrt();
-        if off > remaining && remaining > 1.0 {
-            off
-        } else {
-            remaining
-        }
+        generals_sim::object::path_progression::distance_along_path(pos, waypoints)
     }
 
     /// C++ `Path::computeFlightDistToGoal` (AIPathfind.cpp:1022-1074).
@@ -1905,32 +1714,7 @@ impl PathfindingSystem {
     /// closest-point winding. Hover/air use this so a dogleg shortcut
     /// does not snap remaining onto a later segment and brake early.
     pub fn compute_flight_dist_to_goal(pos: Vec3, waypoints: &[Vec3]) -> f32 {
-        if waypoints.is_empty() {
-            return 0.0;
-        }
-        if waypoints.len() == 1 {
-            let dx = waypoints[0].x - pos.x;
-            let dz = waypoints[0].z - pos.z;
-            return (dx * dx + dz * dz).sqrt();
-        }
-        let mut distance = 0.0f32;
-        for i in 0..waypoints.len() - 1 {
-            let start = waypoints[i];
-            let end = waypoints[i + 1];
-            let pvx = end.x - start.x;
-            let pvz = end.z - start.z;
-            let plen = (pvx * pvx + pvz * pvz).sqrt();
-            if plen <= 1.0e-8 {
-                continue;
-            }
-            let nx = pvx / plen;
-            let nz = pvz / plen;
-            let dot = (end.x - pos.x) * nx + (end.z - pos.z) * nz;
-            if dot >= 0.0 {
-                distance += dot;
-            }
-        }
-        distance
+        generals_sim::object::path_progression::flight_distance_to_goal(pos, waypoints)
     }
 
     pub(super) fn is_allied_to(&self, mover: &Object, other: &Object) -> bool {

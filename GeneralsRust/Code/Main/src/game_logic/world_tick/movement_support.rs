@@ -1548,8 +1548,6 @@ impl GameLogic {
                         || matches!(obj.loco_appearance, LocomotorAppearance::Climber)
                         || obj.host_uses_close_enough_dist_3d();
                     let close_enough = obj.host_close_enough_dist();
-                    let close_enough_sanity =
-                        4.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
 
                     // C++ advances the waypoint at most once per frame; the
                     // post-integration advance below is suppressed when the
@@ -1587,11 +1585,12 @@ impl GameLogic {
                         // 4*PATHFIND_CELL_SIZE (AIStates.cpp:1887-1904).
                         if !obj.movement.has_next_path_node() {
                             let last = *obj.movement.path.last().unwrap();
-                            let plant_ok =
-                                z_motive || horiz(current_pos, last) <= close_enough_sanity;
-                            if obj.host_locomotor_distance_to_goal(current_pos, last) < close_enough
-                                && plant_ok
-                            {
+                            if generals_sim::object::path_progression::evaluate_final_path_arrival(
+                                obj.host_locomotor_distance_to_goal(current_pos, last),
+                                close_enough,
+                                horiz(current_pos, last),
+                                z_motive,
+                            ) {
                                 obj.movement.path_cursor.advance(&obj.movement.path);
                                 advanced_index_this_frame = true;
                                 obj.note_waypoint_path_arrival();
@@ -2084,18 +2083,20 @@ impl GameLogic {
                                 // Source AIUpdate stamps targeting here; landing/body
                                 // callbacks occur later in actual PhysicsBehavior.
                                 obj.stamp_airborne_target_from_locomotor();
+                                let locomotor_distance =
+                                    obj.host_locomotor_distance_to_goal(current_pos, target_pos);
                                 let mut reached_target = angle_position_goal.is_none()
-                                    && obj.host_locomotor_distance_to_goal(current_pos, target_pos)
-                                        < close_enough;
+                                    && locomotor_distance < close_enough;
                                 if reached_target {
                                     let finishing = !obj.movement.has_next_path_node();
                                     if finishing {
                                         if let Some(last) = obj.movement.path.last().copied() {
-                                            if !z_motive
-                                                && horiz(current_pos, last) > close_enough_sanity
-                                            {
-                                                reached_target = false;
-                                            }
+                                            reached_target = generals_sim::object::path_progression::evaluate_final_path_arrival(
+                                                locomotor_distance,
+                                                close_enough,
+                                                horiz(current_pos, last),
+                                                z_motive,
+                                            );
                                         }
                                     }
                                 }
@@ -2566,18 +2567,20 @@ impl GameLogic {
                                 // after the cheat and the projectile force-on.
                                 new_position = obj.get_position();
                             }
+                            let locomotor_distance =
+                                obj.host_locomotor_distance_to_goal(current_pos, target_pos);
                             let mut reached_target = angle_position_goal.is_none()
-                                && obj.host_locomotor_distance_to_goal(current_pos, target_pos)
-                                    < close_enough;
+                                && locomotor_distance < close_enough;
                             if reached_target {
                                 let finishing = !obj.movement.has_next_path_node();
                                 if finishing {
                                     if let Some(last) = obj.movement.path.last().copied() {
-                                        if !z_motive
-                                            && horiz(current_pos, last) > close_enough_sanity
-                                        {
-                                            reached_target = false;
-                                        }
+                                        reached_target = generals_sim::object::path_progression::evaluate_final_path_arrival(
+                                            locomotor_distance,
+                                            close_enough,
+                                            horiz(current_pos, last),
+                                            z_motive,
+                                        );
                                     }
                                 }
                             }
@@ -2871,14 +2874,11 @@ impl GameLogic {
                                     // counts as at least the current node.
                                     let reached_pos = obj.get_position();
                                     let before = obj.movement.path_cursor;
-                                    obj.movement.path_cursor = Self::advance_path_index_by_projection(
+                                    obj.movement.path_cursor = generals_sim::object::path_progression::advance_path_cursor_after_lead_reach(
                                         &obj.movement.path,
                                         before,
                                         reached_pos,
                                     );
-                                    if obj.movement.path_cursor == before {
-                                        obj.movement.path_cursor.advance(&obj.movement.path);
-                                    }
                                     obj.refresh_follow_path_extra_distance();
                                     let mut next = obj.movement.current_path_position().expect("next path node");
                                     if !keep_goal_y {
@@ -3203,59 +3203,14 @@ impl GameLogic {
     /// closest segment's start-node index and clamped projection parameter so
     /// the waypoint advance and the lead-point computation agree.
     fn closest_segment_projection(pos: Vec3, path: &crate::game_logic::pathfinding::PathRoute, start: Option<usize>) -> (Option<usize>, f32) {
-        let mut best_d2 = f32::MAX;
-        let mut best_seg = None;
-        let mut best_t = 0.0f32;
-        let mut positions = path.iter_from_raw(start);
-        let Some((mut a_index, first)) = positions.next() else {
-            return (best_seg, best_t);
-        };
-        let mut a = &first.position;
-        for (b_index, node) in positions {
-            let b = &node.position;
-            let sx = b.x - a.x;
-            let sz = b.z - a.z;
-            let len_sqr = sx * sx + sz * sz;
-            let t = if len_sqr <= 1.0e-8 {
-                0.0
-            } else {
-                let tx = pos.x - a.x;
-                let tz = pos.z - a.z;
-                ((tx * sx + tz * sz) / len_sqr).clamp(0.0, 1.0)
-            };
-            let px = a.x + sx * t;
-            let pz = a.z + sz * t;
-            let dx = pos.x - px;
-            let dz = pos.z - pz;
-            let d2 = dx * dx + dz * dz;
-            if d2 < best_d2 {
-                best_d2 = d2;
-                best_seg = Some(a_index);
-                best_t = t;
-            }
-            a = b;
-            a_index = b_index;
-        }
-        (best_seg, best_t)
+        generals_sim::object::path_progression::closest_segment_projection(pos, path, start)
     }
 
     /// C++ tracks the path by closest segment with forward projection
     /// (AIPathfind.cpp:769-860): intermediate nodes have no arrival radius —
     /// only the final goal uses closeEnoughDist (AIStates.cpp:1885-1904).
-    fn advance_path_index_by_projection(path: &crate::game_logic::pathfinding::PathRoute, mut cursor: crate::game_logic::pathfinding::PathCursor, pos: Vec3) -> crate::game_logic::pathfinding::PathCursor {
-        let start = cursor.previous().or(cursor.current());
-        let (best_seg, best_t) = Self::closest_segment_projection(pos, path, start);
-        let Some(segment) = best_seg else { return cursor };
-        let Some(next) = path.node(segment).and_then(|n| n.next_optimized) else { return cursor };
-        let target = if best_t >= 1.0 {
-            path.node(next).and_then(|n| n.next_optimized).unwrap_or(next)
-        } else {
-            next
-        };
-        while cursor.current().is_some_and(|i| i < target) {
-            cursor.advance(path);
-        }
-        cursor
+    fn advance_path_index_by_projection(path: &crate::game_logic::pathfinding::PathRoute, cursor: crate::game_logic::pathfinding::PathCursor, pos: Vec3) -> crate::game_logic::pathfinding::PathCursor {
+        generals_sim::object::path_progression::advance_path_cursor_by_projection(path, cursor, pos)
     }
     /// C++ `Pathfinder::updateGoal` on path acceptance. Last node, not the click.
     /// Prefer the installed PathNode layer (AIStates.cpp:1783 getLastNode()->getLayer).
