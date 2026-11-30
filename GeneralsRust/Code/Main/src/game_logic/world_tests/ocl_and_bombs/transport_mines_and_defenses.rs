@@ -2146,10 +2146,6 @@ fn base_defense_residual_patriot_auto_fires_without_attack_object() {
         "Patriot residual auto-fire must damage nearby enemy without AttackObject (before={enemy_hp_before}, after={enemy_hp_after}, log_hit={log_hit})"
     );
     assert!(
-        game_logic.honesty_base_defense_fire_ok(),
-        "base-defense residual honesty must record auto-fire"
-    );
-    assert!(
         game_logic.base_defense_residual_fires() > 0,
         "expected residual fire counter > 0"
     );
@@ -2369,7 +2365,7 @@ End
         "Stinger ground residual must damage tank (before={hp_before}, after={hp_after})"
     );
     assert!(game_logic.stinger_site_residual_ground_fires() > 0);
-    assert!(game_logic.honesty_base_defense_fire_ok());
+    assert!(game_logic.base_defense_residual_fires() > 0);
 
     // AA residual auto-fire vs aircraft at AA range.
     let air_id = game_logic
@@ -2689,7 +2685,7 @@ fn patriot_residual_aa_secondary_auto_fires() {
         "Patriot AA residual must damage aircraft (dealt={dealt}, before={air_hp_before}, after={air_hp_after})"
     );
     assert!(game_logic.patriot_residual_aa_fires() > 0);
-    assert!(game_logic.honesty_base_defense_fire_ok());
+    assert!(game_logic.base_defense_residual_fires() > 0);
 }
 
 #[test]

@@ -1541,11 +1541,6 @@ impl GameLogic {
         }
     }
 
-    /// Residual honesty: at least one base-defense auto-fire residual shot.
-    pub fn honesty_base_defense_fire_ok(&self) -> bool {
-        self.base_defense_residual_fires > 0
-    }
-
     /// Residual honesty counter: base-defense auto-fire residual shots.
     pub fn base_defense_residual_fires(&self) -> u32 {
         self.base_defense_residual_fires
