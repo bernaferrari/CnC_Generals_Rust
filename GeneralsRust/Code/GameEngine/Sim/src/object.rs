@@ -10,6 +10,7 @@ mod geometry;
 pub use geometry::{GeometryInfo, GeometryShape, GeometryType, sphere_edge_distance_squared};
 mod ids;
 pub mod lifetime;
+pub mod locomotor;
 mod movement;
 mod roster;
 pub use generals_game_domain::body::BodyDamageType;

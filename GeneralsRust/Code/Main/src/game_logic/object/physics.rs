@@ -827,25 +827,19 @@ impl Object {
 
     /// Advance wander angle offset residual (legs).
     pub fn tick_wander_angle_offset(&mut self, actual_speed: f32) -> f32 {
-        if self.wander_width_factor == 0.0 {
-            return 0.0;
-        }
-        if self.wander_offset_increment == 0.0 {
-            self.wander_offset_increment = std::f32::consts::PI / 40.0;
-        }
-        let angle_limit = std::f32::consts::PI / 8.0 * self.wander_width_factor;
-        if self.wander_offset_increasing {
-            self.wander_angle_offset += self.wander_offset_increment * actual_speed;
-            if self.wander_angle_offset > angle_limit {
-                self.wander_offset_increasing = false;
-            }
-        } else {
-            self.wander_angle_offset -= self.wander_offset_increment * actual_speed;
-            if self.wander_angle_offset < -angle_limit {
-                self.wander_offset_increasing = true;
-            }
-        }
-        self.wander_angle_offset
+        let decision = generals_sim::object::locomotor::evaluate_wander_angle_tick(
+            generals_sim::object::locomotor::WanderAngleFacts {
+                width_factor: self.wander_width_factor,
+                angle_offset: self.wander_angle_offset,
+                offset_increment: self.wander_offset_increment,
+                offset_increasing: self.wander_offset_increasing,
+            },
+            actual_speed,
+        );
+        self.wander_angle_offset = decision.angle_offset;
+        self.wander_offset_increment = decision.offset_increment;
+        self.wander_offset_increasing = decision.offset_increasing;
+        decision.applied_offset
     }
 
     /// C++ `Locomotor::handleBehaviorZ` (`Locomotor.cpp:2196-2323`).
@@ -1121,27 +1115,21 @@ impl Object {
             crate::game_logic::locomotor_bootstrap::valid_locomotor_surfaces_for_cell_type(
                 cell_type,
             );
-        let chosen =
-            crate::game_logic::locomotor_bootstrap::choose_best_locomotor_name_for_surfaces_in(
-                &self.locomotor_set_names,
-                acceptable,
-                store,
-            )
-            .or_else(|| {
-                self.cur_locomotor_name
-                    .clone()
-                    .filter(|name| !name.is_empty())
-            })
-            .or_else(|| {
-                crate::game_logic::locomotor_bootstrap::choose_best_locomotor_name_for_surfaces_in(
-                    &self.locomotor_set_names,
-                    crate::game_logic::object::LOCO_SURFACE_GROUND,
-                    store,
+        let Some(selection) = generals_sim::object::locomotor::select_good_locomotor_name(
+            &self.locomotor_set_names,
+            acceptable,
+            self.cur_locomotor_name.as_deref(),
+            crate::game_logic::object::LOCO_SURFACE_GROUND,
+            |name| {
+                crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(
+                    store, name,
                 )
-            });
-        let Some(name) = chosen else {
+                .map(|binding| binding.locomotor_surfaces)
+            },
+        ) else {
             return;
         };
+        let name = selection.name;
         if self
             .cur_locomotor_name
             .as_deref()
@@ -1183,70 +1171,51 @@ impl Object {
 
     /// C++ `AIUpdateInterface::needToRotate` (AIUpdate.cpp:1380-1403).
     pub fn need_to_rotate(&self) -> bool {
-        if self.waiting_for_path {
-            return true;
-        }
-        if self.wander_width_factor > 0.0 {
-            return false;
-        }
-        let Some(tgt) = self.movement.target_position else {
-            return false;
-        };
-        let us = self.get_position();
-        let dx = tgt.x - us.x;
-        let dz = tgt.z - us.z;
-        if dx * dx + dz * dz < 1.0e-6 {
-            return false;
-        }
-        let desired = (-dz).atan2(dx);
-        let mut delta = desired - self.get_orientation();
-        while delta > std::f32::consts::PI {
-            delta -= std::f32::consts::TAU;
-        }
-        while delta < -std::f32::consts::PI {
-            delta += std::f32::consts::TAU;
-        }
-        delta.abs() > std::f32::consts::PI / 30.0
+        generals_sim::object::locomotor::evaluate_need_to_rotate(
+            self.waiting_for_path,
+            self.wander_width_factor,
+            self.get_position(),
+            self.movement.target_position,
+            self.get_orientation(),
+        )
     }
 
     /// C++ doLocomotor blocked-frame bookkeeping (AIUpdate.cpp:2116-2127).
     pub fn tick_do_locomotor_blocked_frames(&mut self) {
         // C++ doLocomotor (AIUpdate.cpp:2116-2125) only increments or zeroes.
         // The rotate reset to 1 lives in the collision scan, not here.
-        if self.is_blocked {
-            self.num_frames_blocked = self.num_frames_blocked.saturating_add(1);
-        } else {
-            self.num_frames_blocked = 0;
+        let decision = generals_sim::object::locomotor::evaluate_blocked_frames(
+            self.is_blocked,
+            self.num_frames_blocked,
+        );
+        self.num_frames_blocked = decision.blocked_frames;
+        if decision.clear_blocked {
+            self.is_blocked = false;
         }
-        self.is_blocked = false;
     }
 
     /// C++ doLocomotor desiredSpeed then bumpSpeedLimit cap
     /// (`AIUpdate.cpp:2144-2217`). Formation/team/column stamp
     /// `group_speed_factor` from AIGroup::getSpeed / FAST_AS_POSSIBLE.
-    pub fn apply_do_locomotor_blocked_speed(&mut self, mut speed: f32) -> f32 {
-        speed *= self.group_speed_factor.clamp(0.0, 1.0);
-        let blocked = self.num_frames_blocked > 0;
-        if blocked && speed > self.cur_max_blocked_speed {
-            speed = self.cur_max_blocked_speed;
-            if self.bump_speed_limit > speed {
-                self.bump_speed_limit = speed;
-            }
-            self.bump_speed_limit *= 0.95;
-            speed = self.bump_speed_limit;
-        } else {
-            // C++ FAST_AS_POSSIBLE (999999), not f32::MAX.
-            if self.bump_speed_limit < 999_999.0 {
-                if self.bump_speed_limit < speed * 0.2 {
-                    self.bump_speed_limit = speed * 0.2;
-                }
-                self.bump_speed_limit *= 1.05;
-            }
-            if speed > self.bump_speed_limit {
-                speed = self.bump_speed_limit;
-            }
-        }
-        speed.max(0.0)
+    pub(crate) fn decide_do_locomotor_blocked_speed(
+        &mut self,
+        speed: f32,
+    ) -> generals_sim::object::locomotor::BlockedSpeedDecision {
+        let decision = generals_sim::object::locomotor::evaluate_do_locomotor_blocked_speed(
+            generals_sim::object::locomotor::BlockedSpeedFacts {
+                speed,
+                group_speed_factor: self.group_speed_factor,
+                blocked_frames: self.num_frames_blocked,
+                cur_max_blocked_speed: self.cur_max_blocked_speed,
+                bump_speed_limit: self.bump_speed_limit,
+            },
+        );
+        self.bump_speed_limit = decision.bump_speed_limit;
+        decision
+    }
+
+    pub fn apply_do_locomotor_blocked_speed(&mut self, speed: f32) -> f32 {
+        self.decide_do_locomotor_blocked_speed(speed).speed
     }
 
     /// Wings/thrust hold the last waypoint by circling instead of `stop_moving`.
