@@ -800,10 +800,10 @@ impl ControlBarCallbacks {
             if publish_host_select_next_idle_worker(effects.input_provenance(), effects.ui_mut()) {
                 return;
             }
-            // Standalone GameClient retains its existing legacy route.
-            effects
-                .emitted_messages
-                .push(GameMessage::new(GameMessageType::MetaSelectNextWorker));
+            // Ownerless standalone GameClient keeps the documented ambient
+            // fallback, but still performs the direct retail action rather
+            // than confusing this button with the broader worker hotkey.
+            super::ingame_callbacks::select_next_idle_worker_receiving(effects);
             return;
         }
 
