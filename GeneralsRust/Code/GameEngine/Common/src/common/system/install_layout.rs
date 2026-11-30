@@ -156,11 +156,52 @@ fn find_dir_case_insensitive(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
+fn zh_install_dirs_in_downloads(
+    downloads: &Path,
+    scan: &mut scan::DirectoryScan,
+) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut frontier = vec![(downloads.to_path_buf(), 0usize)];
+    while let Some((parent, depth)) = frontier.pop() {
+        if depth >= 3 {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&parent) else {
+            continue;
+        };
+        let mut children: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_dir()
+                    && path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.to_ascii_lowercase().contains("generals"))
+            })
+            .collect();
+        children.sort_by_key(|path| path_key(path));
+        for child in children.into_iter().take(64) {
+            if scan.looks_like_install(&child) {
+                found.push(child.clone());
+            }
+            frontier.push((child, depth + 1));
+        }
+    }
+    found
+}
+
 /// Zero Hour install dirs that actually contain `.big` archives.
 pub fn zh_install_roots() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let mut scan = scan::DirectoryScan::default();
+
+    if let Some(downloads) = home_dir().map(|home| home.join("Downloads")) {
+        for install in zh_install_dirs_in_downloads(&downloads, &mut scan) {
+            push_unique(&mut out, &mut seen, install);
+        }
+    }
 
     for root in discovery_roots() {
         if scan.looks_like_install(&root) {
