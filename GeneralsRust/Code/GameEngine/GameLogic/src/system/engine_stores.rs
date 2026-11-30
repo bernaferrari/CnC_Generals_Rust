@@ -208,10 +208,16 @@ impl WorldServices {
 
     fn with_common(common: Arc<CommonServices>) -> Self {
         let object_registry = std::sync::Arc::new(crate::object::registry::ObjectRegistry::default());
+        let players = Arc::new(RwLock::new(crate::player::PlayerList::new()));
+        let team_factory = crate::team::TeamFactoryHandle::new();
         let selection = Arc::new(RwLock::new(crate::commands::selection::SelectionManager::new()));
         if let Ok(mut manager) = selection.write() {
             manager.set_object_lookup(Arc::new(
-                crate::commands::selection::ExactWorldObjectLookup::new(Arc::clone(&object_registry)),
+                crate::commands::selection::ExactWorldObjectLookup::new(
+                    Arc::clone(&object_registry),
+                    Arc::clone(&players),
+                    team_factory.clone(),
+                ),
             ));
         }
         let services = Self {
@@ -226,7 +232,7 @@ impl WorldServices {
             common,
             client_random: Mutex::new(Default::default()),
             logic_managers: WorldLogicManagers::default(),
-            players: Arc::new(RwLock::new(crate::player::PlayerList::new())),
+            players,
             objects: Arc::new(RwLock::new(crate::object_manager::ObjectManager::new())),
             in_game_ui: RwLock::new(InGameUIState::default()),
             eva: Arc::new(Mutex::new(EvaState::new_enabled())),
@@ -268,7 +274,7 @@ impl WorldServices {
             transport_statuses: Mutex::new(Vec::new()),
             pending_team_script_events: Mutex::new(Vec::new()),
             named_evac_disposition: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            team_factory: crate::team::TeamFactoryHandle::new(),
+            team_factory,
             player_money: Arc::new(RwLock::new(crate::special_power_module::player_money::PlayerMoneyManager::new())),
             player_science: Arc::new(RwLock::new(crate::special_power_module::player_science::PlayerScienceManager::new())),
             special_power_integration: Arc::new(RwLock::new(crate::special_power_module::integration::SpecialPowerIntegrationContext::new())),

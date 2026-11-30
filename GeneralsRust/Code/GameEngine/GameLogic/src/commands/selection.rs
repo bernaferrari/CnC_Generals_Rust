@@ -210,6 +210,15 @@ pub trait ObjectLookup: Send + Sync {
     fn get_object_owner(&self, id: ObjectID) -> Option<Int>;
     fn get_object_kind(&self, id: ObjectID) -> Option<ObjectKind>;
     fn can_player_control(&self, player_id: Int, object_id: ObjectID) -> bool;
+    /// Relationship from `player_id` to `object_id`'s team in the lookup's world.
+    ///
+    /// C++ `SelectionInfo.cpp:103` and `:143` classify foreign objects with
+    /// `localPlayer->getRelationship(obj->getTeam())`; team-specific overrides
+    /// therefore win over the controlling player's relationship entry
+    /// (`Player.cpp:542-572`). Implementations must fail closed to `Neutral`
+    /// rather than consulting another world when the player, object, or team
+    /// cannot be resolved.
+    fn player_relationship_to_object(&self, player_id: Int, object_id: ObjectID) -> Relationship;
     fn set_object_selected(&self, object_id: ObjectID, selected: bool);
     /// Resolve selection clicks/box hits on contained, unselectable objects into a selectable target.
     /// Mirrors C++ `SelectionInfo::addDrawableToList` behavior for visible riders.
@@ -346,7 +355,7 @@ impl PlayerSelection {
                         }
 
                         if !can_control {
-                            let rel = self.relationship_to_owner(obj_info.owner_id);
+                            let rel = self.relationship_to_object_owner(object_id, obj_info.owner_id);
                             if !lookup.is_object_visible_to_player(self.player_id, object_id) {
                                 continue;
                             }
@@ -648,7 +657,7 @@ impl PlayerSelection {
                 continue;
             }
 
-            match self.relationship_to_owner(selected_obj.owner_id) {
+            match self.relationship_to_object_owner(selected_obj.object_id, selected_obj.owner_id) {
                 Relationship::Enemies => info.current_count_enemies += 1,
                 Relationship::Neutral => info.current_count_civilians += 1,
                 Relationship::Allies => {
@@ -696,7 +705,7 @@ impl PlayerSelection {
                     info.new_count_mine_buildings += 1;
                 }
             } else {
-                match self.relationship_to_owner(obj_info.owner_id) {
+                match self.relationship_to_object_owner(object_id, obj_info.owner_id) {
                     Relationship::Enemies => info.new_count_enemies += 1,
                     Relationship::Neutral => info.new_count_civilians += 1,
                     Relationship::Allies => {
@@ -762,7 +771,7 @@ impl PlayerSelection {
             if obj_info.owner_id == self.player_id {
                 new_mine.get_or_insert((object_id, obj_info.position));
             } else {
-                match self.relationship_to_owner(obj_info.owner_id) {
+                match self.relationship_to_object_owner(object_id, obj_info.owner_id) {
                     Relationship::Enemies => {
                         new_enemy.get_or_insert((object_id, obj_info.position));
                     }
@@ -830,11 +839,19 @@ impl PlayerSelection {
         selection_is_point
     }
 
-    fn relationship_to_owner(&self, owner_id: Int) -> Relationship {
+    fn relationship_to_object_owner(&self, object_id: ObjectID, owner_id: Int) -> Relationship {
         if owner_id == self.player_id {
             return Relationship::Allies;
         }
 
+        if let Some(lookup) = &self.object_lookup {
+            return lookup.player_relationship_to_object(self.player_id, object_id);
+        }
+
+        // Ownerless compatibility harnesses may construct a PlayerSelection without
+        // an object lookup. Preserve the legacy player-to-player fallback there only;
+        // production world-owned selections always carry an ObjectLookup and use the
+        // C++ player-to-team query above.
         let __player_list_arc = player_list();
         let Ok(list) = __player_list_arc.read() else {
             return Relationship::Neutral;
@@ -1280,15 +1297,43 @@ impl RegistryObjectLookup {
 ///
 /// C++ selection resolves against the match that owns TheInGameUI. This lookup
 /// performs the same object reads as [`RegistryObjectLookup`] without asking the
-/// process-active compatibility registry which world to use. Constructing it
-/// publishes nothing; misses fail closed inside the captured registry.
+/// process-active compatibility registry which world to use. Player/team
+/// relationships come from the same owning world's roster and team factory.
+/// Constructing it publishes nothing; misses fail closed inside the captured
+/// registry.
 pub struct ExactWorldObjectLookup {
     registry: Arc<ObjectRegistry>,
+    players: Arc<RwLock<crate::player::PlayerList>>,
+    team_factory: crate::team::TeamFactoryHandle,
 }
 
 impl ExactWorldObjectLookup {
-    pub(crate) fn new(registry: Arc<ObjectRegistry>) -> Self {
-        Self { registry }
+    pub(crate) fn new(
+        registry: Arc<ObjectRegistry>,
+        players: Arc<RwLock<crate::player::PlayerList>>,
+        team_factory: crate::team::TeamFactoryHandle,
+    ) -> Self {
+        Self {
+            registry,
+            players,
+            team_factory,
+        }
+    }
+
+    fn exact_team_for_object(
+        &self,
+        object_id: ObjectID,
+    ) -> Option<Arc<RwLock<crate::team::Team>>> {
+        let (retained, team_id) = self.registry.with_object(object_id, |object| {
+            (object.retained_team(), object.get_team_id())
+        })?;
+        retained.or_else(|| {
+            team_id.and_then(|team_id| {
+                self.team_factory
+                    .with_read_without_flushing(|factory| factory.find_team_by_id(team_id))
+                    .unwrap_or_else(|error| error.into_inner())
+            })
+        })
     }
 }
 
@@ -1440,6 +1485,24 @@ impl ObjectLookup for ExactWorldObjectLookup {
                         .contains(crate::common::ObjectStatusMaskType::UNSELECTABLE)
             })
             .unwrap_or(false)
+    }
+
+    fn player_relationship_to_object(&self, player_id: Int, object_id: ObjectID) -> Relationship {
+        let Some(team) = self.exact_team_for_object(object_id) else {
+            return Relationship::Neutral;
+        };
+        let Some(player) = self
+            .players
+            .read()
+            .ok()
+            .and_then(|players| players.get_player(player_id).cloned())
+        else {
+            return Relationship::Neutral;
+        };
+        let (Ok(player), Ok(team)) = (player.read(), team.read()) else {
+            return Relationship::Neutral;
+        };
+        player.get_relationship_with_team(&team)
     }
 
     fn set_object_selected(&self, object_id: ObjectID, selected: bool) {
@@ -1709,6 +1772,31 @@ impl ObjectLookup for RegistryObjectLookup {
             .unwrap_or(false)
     }
 
+    fn player_relationship_to_object(&self, player_id: Int, object_id: ObjectID) -> Relationship {
+        // Legacy ownerless compatibility lookup: object and team resolution remain
+        // process-active here. Exact match-owned selection uses ExactWorldObjectLookup.
+        if dual_world_registry_unavailable() {
+            return Relationship::Neutral;
+        }
+        let Some(team) = OBJECT_REGISTRY
+            .with_object(object_id, |object| object.get_team())
+            .flatten()
+        else {
+            return Relationship::Neutral;
+        };
+        let Some(player) = player_list()
+            .read()
+            .ok()
+            .and_then(|players| players.get_player(player_id).cloned())
+        else {
+            return Relationship::Neutral;
+        };
+        let (Ok(player), Ok(team)) = (player.read(), team.read()) else {
+            return Relationship::Neutral;
+        };
+        player.get_relationship_with_team(&team)
+    }
+
     fn set_object_selected(&self, object_id: ObjectID, selected: bool) {
         // Wave 278: empty dual-world → no factory object walks.
         if dual_world_registry_unavailable() {
@@ -1795,3 +1883,160 @@ impl ObjectLookup for RegistryObjectLookup {
 }
 
 // Mock-based tests removed to avoid mocks in fidelity-critical code.
+
+#[cfg(test)]
+mod selection_relationship_tests {
+    use super::*;
+    use crate::system::engine_stores::{new_world_services, with_world_services, WorldServices};
+
+    fn add_player(world: &Arc<WorldServices>, index: crate::player::PlayerIndex) {
+        let player = crate::player::Player::new_for_world(index, world);
+        world
+            .players()
+            .write()
+            .unwrap()
+            .add_player(Arc::new(RwLock::new(player)));
+    }
+
+    fn set_player_relationship(
+        world: &Arc<WorldServices>,
+        from: crate::player::PlayerIndex,
+        to: crate::player::PlayerIndex,
+        relationship: Relationship,
+    ) {
+        world
+            .players()
+            .read()
+            .unwrap()
+            .get_player(from)
+            .unwrap()
+            .write()
+            .unwrap()
+            .set_player_relationship_by_index(to, relationship);
+    }
+
+    fn admit_selection_object(
+        world: &Arc<WorldServices>,
+        id: ObjectID,
+        controller: UnsignedInt,
+    ) -> Arc<RwLock<crate::team::Team>> {
+        let mut template = crate::common::DefaultThingTemplate::new(
+            format!("SelectionRelationshipObject{id}").into(),
+        );
+        template.add_kind_of(crate::common::KindOf::AlwaysVisible);
+        template.add_kind_of(crate::common::KindOf::Selectable);
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(template),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("SelectionRelationshipTeam{id}").into(),
+            id.wrapping_add(1),
+        )));
+        team.write()
+            .unwrap()
+            .set_controlling_player_id(Some(controller));
+        // Object::setTeam still consults the legacy player list for its inactive-owner
+        // neutral substitution. Scope only this setup mutation to the world being built;
+        // the exercised selection query below performs no active-world lookup.
+        with_world_services(world, || {
+            object
+                .write()
+                .unwrap()
+                .set_team(Some(Arc::clone(&team)))
+                .unwrap();
+        });
+        world.object_registry().register_object(id, &object);
+        team
+    }
+
+    fn select_and_info(
+        world: &Arc<WorldServices>,
+        player_id: Int,
+        object_id: ObjectID,
+    ) -> SelectionInfo {
+        world
+            .selection()
+            .write()
+            .unwrap()
+            .initialize_player(player_id);
+        let changed = world
+            .selection()
+            .write()
+            .unwrap()
+            .get_player_selection(player_id)
+            .unwrap()
+            .select_objects(vec![object_id], SelectionType::Replace);
+        assert!(changed, "fixture object must be selectable");
+        world
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(player_id)
+            .unwrap()
+            .get_selection_info()
+    }
+
+    #[test]
+    fn selection_relationship_uses_owner_world_with_same_object_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D201;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        for world in [&owner, &foreign] {
+            add_player(world, 0);
+            add_player(world, 1);
+        }
+        set_player_relationship(&owner, 0, 1, Relationship::Allies);
+        set_player_relationship(&foreign, 0, 1, Relationship::Enemies);
+        admit_selection_object(&owner, OBJECT_ID, 1);
+        admit_selection_object(&foreign, OBJECT_ID, 1);
+        foreign.selection().write().unwrap().initialize_player(0);
+
+        let info = with_world_services(&foreign, || select_and_info(&owner, 0, OBJECT_ID));
+
+        assert_eq!(info.current_count_friends, 1);
+        assert_eq!(info.current_count_enemies, 0);
+        assert_eq!(info.current_count_civilians, 0);
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(0)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty(),
+            "owner-world selection must not mutate the foreign world's selection"
+        );
+    }
+
+    #[test]
+    fn selection_relationship_prefers_cpp_team_override_over_player_relation() {
+        const OBJECT_ID: ObjectID = 0x00A7_D202;
+        let owner = new_world_services();
+        add_player(&owner, 0);
+        add_player(&owner, 1);
+        set_player_relationship(&owner, 0, 1, Relationship::Enemies);
+        let team = admit_selection_object(&owner, OBJECT_ID, 1);
+        {
+            let team = team.read().unwrap();
+            owner
+                .players()
+                .read()
+                .unwrap()
+                .get_player(0)
+                .unwrap()
+                .write()
+                .unwrap()
+                .set_team_relationship(&team, Relationship::Allies);
+        }
+
+        let info = select_and_info(&owner, 0, OBJECT_ID);
+
+        assert_eq!(info.current_count_friends, 1);
+        assert_eq!(info.current_count_enemies, 0);
+        assert_eq!(info.current_count_civilians, 0);
+    }
+}

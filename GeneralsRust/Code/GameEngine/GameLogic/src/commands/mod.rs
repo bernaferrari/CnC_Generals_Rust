@@ -146,8 +146,11 @@ pub fn initialize_command_system(max_players: i32) -> Result<(), String> {
             .write()
             .map_err(|_| "Failed to lock selection manager")?;
 
+        let services = crate::system::engine_stores::active_services();
         manager.set_object_lookup(Arc::new(selection::ExactWorldObjectLookup::new(
-            Arc::clone(crate::system::engine_stores::active_services().object_registry()),
+            Arc::clone(services.object_registry()),
+            Arc::clone(services.players()),
+            services.team_factory().clone(),
         )));
 
         // Initialize player selections
