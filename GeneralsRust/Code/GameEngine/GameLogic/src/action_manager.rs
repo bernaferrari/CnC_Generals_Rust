@@ -1669,6 +1669,52 @@ impl TheActionManager {
         false
     }
 
+    /// Instance-bound form of C++ `ActionManager::canDoSpecialPowerAtLocation`
+    /// (`ActionManager.cpp:1436`). The object facts come from `obj`, while the
+    /// underwater, shroud, and map-extent queries are read from the terrain and
+    /// partition manager owned by the same logic world; those location queries do
+    /// not resolve the active world. This preserves the lazy query ordering of the
+    /// original: `allows_location` invokes only the closures its power type
+    /// needs. A missing partition manager means the shroud answer is
+    /// unavailable, so shroud-restricted powers fail closed exactly as the
+    /// legacy helper did when it could not acquire the global manager.
+    pub fn can_do_special_power_at_location_in_world(
+        obj: &Object,
+        loc: &crate::common::Coord3D,
+        _command_source: CommandSourceType,
+        sp_template: &SpecialPowerTemplate,
+        _object_in_way: Option<&Object>,
+        _options: u32,
+        check_source_requirements: bool,
+        terrain: &crate::terrain::TerrainLogic,
+        partition: Option<&crate::object::collide::partition_manager::PartitionManager>,
+    ) -> bool {
+        if !special_power_source_ok(obj, sp_template, check_source_requirements) {
+            return false;
+        }
+
+        let player_index = controlling_player_index(obj);
+        generals_sim::special_power::allows_location(
+            sp_template.get_special_power_type(),
+            || terrain.is_underwater(loc.x, loc.y, None, None),
+            || {
+                partition
+                    .map(|partition| {
+                        partition.get_shroud_status_for_player(player_index, loc)
+                            == game_engine::common::system::radar::CellShroudStatus::Shrouded
+                    })
+                    .unwrap_or(true)
+            },
+            || {
+                let extent = terrain.get_extent();
+                loc.x >= extent.lo.x
+                    && loc.x <= extent.hi.x
+                    && loc.y >= extent.lo.y
+                    && loc.y <= extent.hi.y
+            },
+        )
+    }
+
     /// Can `obj` fire weapon in slot at location (C++ ActionManager::canFireWeaponAtLocation).
     pub fn can_fire_weapon_at_location(
         obj: &Object,

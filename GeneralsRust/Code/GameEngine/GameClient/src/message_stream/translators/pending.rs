@@ -181,14 +181,23 @@ pub(super) fn pending_fire_weapon_can_target_object(
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
     target_id: ObjectID,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> bool {
+    let slot = pending_weapon_slot(pending);
+    if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+        return port.pending_fire_weapon_can_target_object(
+            local_player,
+            selection,
+            target_id,
+            slot,
+        );
+    }
     let Some(target) = OBJECT_REGISTRY.get_object(target_id) else {
         return false;
     };
     let Ok(target_guard) = target.read() else {
         return false;
     };
-    let slot = pending_weapon_slot(pending);
     let mut saw_owned_source = false;
 
     for &id in selection {
@@ -230,9 +239,19 @@ pub(super) fn pending_fire_weapon_can_target_position(
     selection: &HashSet<ObjectID>,
     position: &Coord3D,
     object_in_way: Option<ObjectID>,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> bool {
     let slot = pending_weapon_slot(pending);
     let logic_pos = LogicCoord3D::new(position.x, position.y, position.z);
+    if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+        return port.pending_fire_weapon_can_target_position(
+            local_player,
+            selection,
+            &logic_pos,
+            object_in_way,
+            slot,
+        );
+    }
     let object_in_way_obj = object_in_way.and_then(|id| OBJECT_REGISTRY.get_object(id));
     let mut saw_owned_source = false;
 
@@ -272,12 +291,27 @@ pub(super) fn pending_fire_weapon_can_target_position(
 }
 
 pub(super) fn pending_special_power_can_target_object(
-    pending: &PendingCommand,
+    _pending: &PendingCommand,
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
     target_id: ObjectID,
     ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> bool {
+    if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+        let Some(power) = ui.get_pending_special_power() else {
+            return true;
+        };
+        return port
+            .pending_special_power_can_target_object(
+                local_player,
+                selection,
+                target_id,
+                power.power_id,
+                power.source_object_id,
+                power.options,
+            )
+            .unwrap_or(true);
+    }
     let Some(target) = OBJECT_REGISTRY.get_object(target_id) else {
         return false;
     };
@@ -338,6 +372,23 @@ pub(super) fn pending_special_power_can_target_position(
     object_in_way: Option<ObjectID>,
     ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> bool {
+    if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+        let Some(power) = ui.get_pending_special_power() else {
+            return true;
+        };
+        let logic_pos = LogicCoord3D::new(position.x, position.y, position.z);
+        return port
+            .pending_special_power_can_target_position(
+                local_player,
+                selection,
+                &logic_pos,
+                power.power_id,
+                power.source_object_id,
+                object_in_way,
+                power.options,
+            )
+            .unwrap_or(true);
+    }
     let Some((power, template)) = pending_special_power_payload(ui) else {
         // Keep legacy permissive behavior when special-power metadata isn't available yet.
         return true;
