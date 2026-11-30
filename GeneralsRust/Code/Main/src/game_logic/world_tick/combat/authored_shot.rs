@@ -262,36 +262,49 @@ impl GameLogic {
             object.stamp_auto_reload_when_idle_from_slot(slot, self.frame);
             return;
         };
-        if object.consecutive_shot_target == target || self.frame < object.continuous_fire_coast_until_frame {
-            object.consecutive_shots_at_target = object.consecutive_shots_at_target.saturating_add(1);
-        } else {
-            object.consecutive_shots_at_target = 1;
-        }
-        object.consecutive_shot_target = target;
+        // C++ has exactly one FiringTracker::shotFired notification per
+        // accepted shot (Object.cpp:1457-1467, FiringTracker.cpp:60-160).
+        // Structure gattling's specialized lane applies that notification in
+        // advance_gattling_building_continuous_fire after this shared shot
+        // operation returns. Running the generic derivation here as well
+        // double-counted the shot and alternately promoted/demoted the same
+        // tracker; leave victim/count/coast/level to that lane.
+        let specialized_structure_gattling =
+            crate::game_logic::host_base_defense::is_authored_gattling_building(
+                object.weapon_name_for_slot(0),
+            );
         object.pre_attack_ready_at = 0.0;
         object.stamp_auto_reload_when_idle_from_slot(slot, self.frame);
-        let next = object.weapon_slot(slot).map_or(self.frame, |weapon| weapon.next_fire_frame);
-        object.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
-            0
-        } else { next.wrapping_add(rule.continuous_fire_coast_frames) };
-        let count = i64::from(object.consecutive_shots_at_target);
-        let one = i64::from(rule.continuous_fire_one_shots_needed);
-        let two = i64::from(rule.continuous_fire_two_shots_needed);
-        let level = object.continuous_fire_level;
-        let cool = (level == 1 && count < one) || (level == 2 && count < two);
-        let speed = (level == 0 && count > one) || (level == 1 && count > two);
-        if cool {
-            self.cool_down_owned_firing_tracker(id);
-        } else if speed {
-            if level == 1 {
-                // FAST set while MEAN is still present, then MEAN cleared.
-                self.objects.get_mut(&id).unwrap().continuous_fire_level = 3;
-                self.notify_owned_weapon_bonus_change(id);
-                self.objects.get_mut(&id).unwrap().continuous_fire_level = 2;
-                self.notify_owned_weapon_bonus_change(id);
+        if !specialized_structure_gattling {
+            if object.consecutive_shot_target == target || self.frame < object.continuous_fire_coast_until_frame {
+                object.consecutive_shots_at_target = object.consecutive_shots_at_target.saturating_add(1);
             } else {
-                self.objects.get_mut(&id).unwrap().continuous_fire_level = 1;
-                self.notify_owned_weapon_bonus_change(id);
+                object.consecutive_shots_at_target = 1;
+            }
+            object.consecutive_shot_target = target;
+            let next = object.weapon_slot(slot).map_or(self.frame, |weapon| weapon.next_fire_frame);
+            object.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
+                0
+            } else { next.wrapping_add(rule.continuous_fire_coast_frames) };
+            let count = i64::from(object.consecutive_shots_at_target);
+            let one = i64::from(rule.continuous_fire_one_shots_needed);
+            let two = i64::from(rule.continuous_fire_two_shots_needed);
+            let level = object.continuous_fire_level;
+            let cool = (level == 1 && count < one) || (level == 2 && count < two);
+            let speed = (level == 0 && count > one) || (level == 1 && count > two);
+            if cool {
+                self.cool_down_owned_firing_tracker(id);
+            } else if speed {
+                if level == 1 {
+                    // FAST set while MEAN is still present, then MEAN cleared.
+                    self.objects.get_mut(&id).unwrap().continuous_fire_level = 3;
+                    self.notify_owned_weapon_bonus_change(id);
+                    self.objects.get_mut(&id).unwrap().continuous_fire_level = 2;
+                    self.notify_owned_weapon_bonus_change(id);
+                } else {
+                    self.objects.get_mut(&id).unwrap().continuous_fire_level = 1;
+                    self.notify_owned_weapon_bonus_change(id);
+                }
             }
         }
         let Some(object) = self.objects.get_mut(&id) else { return };

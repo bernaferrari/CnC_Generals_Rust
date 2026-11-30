@@ -320,6 +320,40 @@ fn reaction_clip_params(name: &str) -> (u32, u32, bool) {
 
 /// Residual splash peel for known FireWeaponWhenDamaged weapons.
 /// Returns (primary_damage, primary_radius, secondary_damage, secondary_radius).
+/// Ensure the compatibility WeaponStore has the authored row needed by splash.
+///
+/// Retail Weapon.ini supplies this in C++. Mapless Rust fixtures can run before
+/// retail archives are admitted; without the row the shared splash receiver has
+/// no DamageType and fail-closes before iterating victims. Register only the
+/// exact missing BattleshipTargetDamagedWeapon row (retail Weapon.ini), never
+/// an invented substitute for arbitrary weapon names.
+pub fn ensure_fire_when_damaged_weapon_compat_registration(name: &str) {
+    if !name.eq_ignore_ascii_case("BattleshipTargetDamagedWeapon") {
+        return;
+    }
+    if crate::game_logic::armor::host_damage_type_for_weapon_name(name).is_some() {
+        return;
+    }
+    let _ = crate::game_logic::weapon_bootstrap::register_weapons_from_ini_text(
+        "Weapon BattleshipTargetDamagedWeapon
+           PrimaryDamage = 100.0
+           PrimaryDamageRadius = 30.0
+           SecondaryDamage = 30.0
+           SecondaryDamageRadius = 65.0
+           AttackRange = 0.0
+           DamageType = EXPLOSION
+           DeathType = EXPLODED
+           WeaponSpeed = 999999
+           ProjectileObject = NONE
+           RadiusDamageAffects = ALLIES ENEMIES NEUTRALS
+           DelayBetweenShots = 0
+           ClipSize = 0
+           ClipReloadTime = 0
+         End
+",
+    );
+}
+
 pub fn fire_when_damaged_weapon_splash(name: &str) -> (f32, f32, f32, f32) {
     let n = name.to_ascii_lowercase();
     if n.contains("battleshiptargetdamaged") {

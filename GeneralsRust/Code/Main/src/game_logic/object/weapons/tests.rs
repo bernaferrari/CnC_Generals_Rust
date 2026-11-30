@@ -365,6 +365,32 @@ fn weaponset_change_unlocks_unless_shared_across_sets() {
 }
 
 #[test]
+fn stop_attack_preserves_firing_tracker_count_and_victim() {
+    let mut attacker = Object::new(
+        ThingTemplate::new("TrackerStopAttacker"),
+        ObjectId(1),
+        Team::USA,
+    );
+    let victim = ObjectId(2);
+    attacker.consecutive_shot_target = Some(victim);
+    attacker.consecutive_shots_at_target = 4;
+    attacker.continuous_fire_level = 1;
+    attacker.continuous_fire_coast_until_frame = 100;
+    attacker.target = Some(victim);
+
+    attacker.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+
+    // AIAttackState::onExit clears the AI victim/status, not FiringTracker
+    // (AIStates.cpp:5668-5691). The tracker victim/count restart only in
+    // coolDown (FiringTracker.cpp:319-321).
+    assert_eq!(attacker.target, None);
+    assert_eq!(attacker.consecutive_shot_target, Some(victim));
+    assert_eq!(attacker.consecutive_shots_at_target, 4);
+    assert_eq!(attacker.continuous_fire_level, 1);
+    assert_eq!(attacker.continuous_fire_coast_until_frame, 100);
+}
+
+#[test]
 fn retarget_inside_continuous_fire_coast_keeps_consecutive_shots() {
     let mut attacker = Object::new(
         ThingTemplate::new("ChinaGattlingTank"),
