@@ -17,14 +17,20 @@ fn empty_world() -> GameLogic {
         template_index: 0,
     };
     let mut world = GameLogic::new();
+    // C++ GameLogic::startNewGame requires the receiving Object roster; admit
+    // the fixture unit through the ordered INI channel so the baseline that
+    // NewGame restores (and save/load re-admits) actually contains it.
+    world
+        .admit_object_ini_sources([(
+            "SaveFixture.ini".into(),
+            "Object SaveTestUnit\n KindOf = INFANTRY\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n".into(),
+        )])
+        .unwrap();
     world
         .admit_player_template_definitions(definitions)
         .unwrap();
     apply_skirmish_config(&mut world, &config).unwrap();
     world.add_player(Player::new(2, Team::China, "Second", true));
-    let mut template = ThingTemplate::new("SaveTestUnit");
-    template.set_health(100.0).add_kind_of(KindOf::Infantry);
-    world.templates.insert(template.name.clone(), template);
     world
 }
 

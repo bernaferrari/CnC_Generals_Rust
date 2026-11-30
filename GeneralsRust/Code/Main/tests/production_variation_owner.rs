@@ -9,7 +9,8 @@ fn world(variation_one: &str, variation_two: &str) -> (GameLogic, ObjectId) {
         "Object {PRODUCER}\n\
          KindOf = STRUCTURE FS_BARRACKS SELECTABLE\n\
          BuildCost = 500\n\
-         Body = ActiveBody BarracksBody\n MaxHealth = 1000\n InitialHealth = 1000\n End\nEnd\n\
+         Body = ActiveBody BarracksBody\n MaxHealth = 1000\n InitialHealth = 1000\n End\n\
+         Behavior = ProductionUpdate BarracksProduction\n End\nEnd\n\
          Object {BASE}\n\
          KindOf = INFANTRY SELECTABLE SCORE\n\
          BuildCost = 100\n BuildTime = 0.1\n\
