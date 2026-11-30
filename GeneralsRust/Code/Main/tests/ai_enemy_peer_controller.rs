@@ -8,7 +8,7 @@ use game_engine::common::{
         key_player_faction, key_player_is_human, key_player_is_skirmish, key_player_name,
     },
 };
-use generals_main::ai::{AIDifficulty, AIManager};
+use generals_main::ai::AIDifficulty;
 use generals_main::game_logic::{GameLogic, GameMode, KindOf, Player, Team, ThingTemplate};
 use glam::Vec3;
 
@@ -87,21 +87,15 @@ fn selected_enemy(peer_is_skirmish: bool) -> Option<u32> {
             .unwrap();
     }
 
-    let mut manager = AIManager::new();
-    manager.add_ai_player(1, Team::USA, AIDifficulty::Medium);
-    manager.add_ai_player(2, Team::USA, AIDifficulty::Medium);
-    let owner = manager.ai_players.get_mut(&1).unwrap();
-    owner.base_center = Vec3::ZERO;
-    owner.next_building_time = f32::MAX;
-    owner.next_team_time = f32::MAX;
-    owner.next_team_queue_time = f32::MAX;
-    let peer = manager.ai_players.get_mut(&2).unwrap();
-    peer.is_active = false;
-    // Retain a target even for the ordinary-controller case to exercise the
-    // class guard independently of how a real controller acquires that value.
-    peer.enemy_player_id = Some(3);
-    manager.update(&mut world, 0.0);
-    manager.ai_players[&1].enemy_player_id
+    // C++ Player::getCurrentEnemy is the query site: it invokes the installed
+    // controller's virtual getAiEnemy. A bare AI update must not acquire, so
+    // install the receiving world's controllers and make the query explicitly.
+    world.add_ai_opponent(1, Team::USA, AIDifficulty::Medium);
+    world.relocate_host_ai_base(1, Vec3::ZERO);
+    if peer_is_skirmish {
+        world.add_ai_opponent(2, Team::USA, AIDifficulty::Medium);
+    }
+    world.query_owned_ai_enemy(1)
 }
 
 #[test]

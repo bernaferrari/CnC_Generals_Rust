@@ -504,7 +504,7 @@ fn duplicate_default_team(world: &mut GameLogic, player: u32) -> (u32, u32) {
 
 #[test]
 fn strategic_ai_uses_each_players_exact_default_team() {
-    use generals_main::ai::{AIDifficulty, AIPlayer};
+    use generals_main::ai::AIDifficulty;
     use generals_main::game_logic::Team;
 
     let root = tempfile::tempdir().unwrap();
@@ -521,19 +521,13 @@ fn strategic_ai_uses_each_players_exact_default_team() {
         player.set_team_relationship_override(original, other_relation);
         player.set_team_relationship_override(selected, selected_relation);
     }
-    let make_ai = || {
-        let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
-        ai.next_building_time = f32::MAX;
-        ai.next_team_time = f32::MAX;
-        ai.next_team_queue_time = f32::MAX;
-        ai
-    };
-    let mut first_ai = make_ai();
-    let mut peer_ai = make_ai();
-    peer_ai.update(&mut peer, 0.0);
-    first_ai.update(&mut owner, 0.0);
-    assert_eq!(first_ai.enemy_player_id, Some(2));
-    assert_eq!(peer_ai.enemy_player_id, None);
+    for game in [&mut owner, &mut peer] {
+        game.add_ai_opponent(1, Team::USA, AIDifficulty::Medium);
+    }
+    // Player::getCurrentEnemy is the acquisition query in C++; a detached or
+    // bare AI update is not licensed to perform this assessment.
+    assert_eq!(owner.query_owned_ai_enemy(1), Some(2));
+    assert_eq!(peer.query_owned_ai_enemy(1), None);
 
     // A missing default Team is not permission to pick a same-named instance.
     // Player::getRelationship(nullptr) is NEUTRAL in the original.
@@ -551,9 +545,8 @@ fn strategic_ai_uses_each_players_exact_default_team() {
         .host_default_team_id = None;
     generals_main::save_load::snapshot::apply_pending_player_team_chunks(&mut no_default, &chunks)
         .unwrap();
-    let mut no_default_ai = make_ai();
-    no_default_ai.update(&mut no_default, 0.0);
-    assert_eq!(no_default_ai.enemy_player_id, None);
+    no_default.add_ai_opponent(1, Team::USA, AIDifficulty::Medium);
+    assert_eq!(no_default.query_owned_ai_enemy(1), None);
 }
 
 #[test]

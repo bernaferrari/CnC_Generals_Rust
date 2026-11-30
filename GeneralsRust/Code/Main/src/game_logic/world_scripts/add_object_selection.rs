@@ -792,6 +792,11 @@ impl GameLogic {
         self.with_own_services_mut(|this| {
             this.ensure_ai_faction_templates(team);
             this.ai_manager.add_ai_player(player_id, team, difficulty);
+            if let Some(player) = this.get_player_mut(player_id) {
+                // C++ Player::isSkirmishAIPlayer dispatches on the installed
+                // AISkirmishPlayer subclass (Player.cpp:1156-1159).
+                player.map_side.is_skirmish_ai = true;
+            }
             crate::ai::AIManager::apply_ctor_can_build_units(this, player_id);
             // C++ AISkirmishPlayer ctor runs after the AIPlayer base ctor and
             // re-enables production (AISkirmishPlayer.cpp:61).
