@@ -38,12 +38,18 @@ impl ControlBar {
                         )
                     })
                     .collect();
+                let inventory_id = context.selected_objects[0];
+                let (exact_bound, exact_scan, exact_occupants) =
+                    self.exact_control_bar_inventory_facts(inventory_id);
                 super::control_bar_structure_inventory::do_transport_inventory_ui(
                     context,
                     self.presentation_max_garrison,
                     self.presentation_garrisoned_count,
                     &self.presentation_occupants,
                     Some(self.presentation_availability.unmanned),
+                    exact_scan.as_ref(),
+                    exact_occupants.as_deref(),
+                    exact_bound,
                 )?;
             }
             return Ok(());
@@ -123,12 +129,17 @@ impl ControlBar {
             context.available_commands.push(cmd);
         }
 
+        let (exact_bound, exact_scan, exact_occupants) =
+            self.exact_control_bar_inventory_facts(first_id);
         super::control_bar_structure_inventory::do_transport_inventory_ui(
             context,
             self.presentation_max_garrison,
             self.presentation_garrisoned_count,
             &self.presentation_occupants,
             None,
+            exact_scan.as_ref(),
+            exact_occupants.as_deref(),
+            exact_bound,
         )?;
         super::control_bar_beacon::append_beacon_commands_with_presentation(
             context,
@@ -312,6 +323,9 @@ impl ControlBar {
         &self,
         context: &mut ControlBarContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let inventory_id = context.selected_objects[0];
+        let (exact_bound, exact_scan, exact_occupants) =
+            self.exact_control_bar_inventory_facts(inventory_id);
         super::control_bar_structure_inventory::append_structure_inventory_commands_with_presentation(
             context,
             self.presentation_max_garrison,
@@ -320,6 +334,9 @@ impl ControlBar {
             self.receiving_upgrade_actions.as_deref(),
             self.presentation_selected_context.is_some(),
             self.command_definitions.as_ref(),
+            exact_scan.as_ref(),
+            exact_occupants.as_deref(),
+            exact_bound,
         )?;
         Ok(())
     }

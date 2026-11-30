@@ -1735,6 +1735,57 @@ impl ClientControlBarRosterPort {
             .map(Self::control_bar_input_upgrade_template)
     }
 
+    fn control_bar_resolved_portrait_upgrade_template(
+        &self,
+        input: &ClientControlBarUpgradeInput,
+    ) -> Option<crate::upgrade::UpgradeTemplate> {
+        if input.name.is_empty() {
+            return None;
+        }
+        if let Some(template) = self
+            .stores
+            .common()
+            .system
+            .upgrade_center_lifetime
+            .read()
+            .ok()
+            .and_then(|center| center.find_upgrade(input.name.as_str()))
+        {
+            return Some((*template).clone());
+        }
+        Some(Self::control_bar_input_upgrade_template(input))
+    }
+
+    /// C++ `ControlBar::setPortraitByObject` upgrade completion test for one
+    /// authored cameo: object `hasUpgrade` first, then the controlling player's
+    /// `hasUpgradeComplete` (ControlBar.cpp:2618-2654). Only the boolean
+    /// crosses into GameClient; the object, player, and upgrade template stay
+    /// in this owning world. The client-copied mask input is used only when a
+    /// minimal owner world has no catalog copy, matching the documented
+    /// ownerless harness compatibility pattern.
+    pub fn control_bar_portrait_upgrade_complete(
+        &self,
+        id: ObjectID,
+        input: &ClientControlBarUpgradeInput,
+    ) -> Option<bool> {
+        let object = self.stores.object_registry().get_object(id)?;
+        let object = object.read().ok()?;
+        let upgrade = self.control_bar_resolved_portrait_upgrade_template(input)?;
+        if object.has_upgrade(&upgrade) {
+            return Some(true);
+        }
+        let player_complete = object
+            .get_controlling_player()
+            .and_then(|player| {
+                player
+                    .read()
+                    .ok()
+                    .map(|player| player.has_upgrade_complete(&upgrade))
+            })
+            .unwrap_or(false);
+        Some(player_complete)
+    }
+
     fn control_bar_with_production<R>(
         object: &crate::object::Object,
         f: impl FnOnce(&dyn crate::modules::ProductionUpdateInterface) -> R,
@@ -9335,6 +9386,152 @@ mod radius_cursor_port_tests {
         assert!(with_world_services(&foreign, || port
             .control_bar_production_scan(OBJECT_ID))
         .is_none());
+    }
+
+    fn control_bar_named_object(
+        id: ObjectID,
+        template_name: &str,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(DefaultThingTemplate::new(template_name.into())),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )))
+    }
+
+    fn control_bar_install_single_occupant_contain(
+        container: &Arc<RwLock<crate::object::Object>>,
+        occupant: ObjectID,
+    ) {
+        let contain: Arc<Mutex<dyn crate::modules::ContainModuleInterface>> =
+            Arc::new(Mutex::new(ActionAdmissionContain {
+                admission: crate::modules::ContainAdmissionTarget::LiteralOwner,
+                valid: true,
+                objects: vec![occupant],
+            }));
+        container.write().unwrap().set_contain(Some(contain));
+    }
+
+    fn control_bar_container_world(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        container_id: ObjectID,
+        occupant_id: ObjectID,
+        occupant_template: &str,
+    ) {
+        let occupant = control_bar_named_object(occupant_id, occupant_template);
+        admit_object(world, &occupant);
+        let container = control_bar_named_object(container_id, "ExactControlBarContainer");
+        control_bar_install_single_occupant_contain(&container, occupant_id);
+        admit_object(world, &container);
+    }
+
+    #[test]
+    fn control_bar_inventory_scan_uses_owner_world_with_same_id_foreign_active() {
+        const CONTAINER: ObjectID = 0x00A7_D021;
+        const OCCUPANT: ObjectID = 0x00A7_D022;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        control_bar_container_world(&owner, CONTAINER, OCCUPANT, "OwnerInventoryOccupant");
+        control_bar_container_world(&foreign, CONTAINER, OCCUPANT, "ForeignInventoryOccupant");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (scan, occupants) = with_world_services(&foreign, || {
+            (
+                port.control_bar_object_scan(CONTAINER),
+                port.control_bar_contained_occupants(CONTAINER),
+            )
+        });
+        let scan = scan.expect("owner container scan");
+        let contain = scan.contain.expect("owner contain scan");
+        assert_eq!(contain.max_capacity, 1);
+        assert_eq!(contain.contained_object_ids, vec![OCCUPANT]);
+        let occupants = occupants.expect("owner occupant scans");
+        assert_eq!(occupants.len(), 1);
+        assert_eq!(occupants[0].object_id, OCCUPANT);
+        assert_eq!(occupants[0].template_name, "OwnerInventoryOccupant");
+    }
+
+    #[test]
+    fn control_bar_inventory_scan_empty_owner_never_uses_foreign_active_world() {
+        const CONTAINER: ObjectID = 0x00A7_D023;
+        const OCCUPANT: ObjectID = 0x00A7_D024;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        control_bar_container_world(&foreign, CONTAINER, OCCUPANT, "ForeignInventoryOccupant");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (scan, occupants) = with_world_services(&foreign, || {
+            (
+                port.control_bar_object_scan(CONTAINER),
+                port.control_bar_contained_occupants(CONTAINER),
+            )
+        });
+        assert!(scan.is_none());
+        assert!(occupants.is_none());
+    }
+
+    fn control_bar_portrait_upgrade_input() -> ClientControlBarUpgradeInput {
+        ClientControlBarUpgradeInput {
+            name: "Upgrade_ControlBarPortraitProbe".to_string(),
+            upgrade_type: crate::upgrade::UpgradeType::Object,
+            cost: 0,
+            mask_bits: 1u128 << 77,
+        }
+    }
+
+    fn control_bar_portrait_upgrade_template(
+        input: &ClientControlBarUpgradeInput,
+    ) -> crate::upgrade::UpgradeTemplate {
+        let mut template = crate::upgrade::UpgradeTemplate::new(AsciiString::from(input.name.as_str()));
+        template.set_upgrade_type(input.upgrade_type);
+        template.set_cost(input.cost);
+        template.friend_set_upgrade_mask(crate::upgrade::UpgradeMask::from_bits_retain(input.mask_bits));
+        template
+    }
+
+    #[test]
+    fn control_bar_portrait_upgrade_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D025;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let input = control_bar_portrait_upgrade_input();
+        let template = control_bar_portrait_upgrade_template(&input);
+        let owner_object = control_bar_scan_test_object(OBJECT_ID, 1, "OwnerPortraitSet");
+        with_world_services(&owner, || {
+            owner_object.write().unwrap().give_upgrade(&template);
+        });
+        admit_object(&owner, &owner_object);
+        admit_object(
+            &foreign,
+            &control_bar_scan_test_object(OBJECT_ID, 1, "ForeignPortraitSet"),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let complete = with_world_services(&foreign, || {
+            port.control_bar_portrait_upgrade_complete(OBJECT_ID, &input)
+        });
+        assert_eq!(complete, Some(true));
+    }
+
+    #[test]
+    fn control_bar_portrait_upgrade_empty_owner_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_D026;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let input = control_bar_portrait_upgrade_input();
+        let template = control_bar_portrait_upgrade_template(&input);
+        let foreign_object = control_bar_scan_test_object(OBJECT_ID, 1, "ForeignPortraitSet");
+        with_world_services(&foreign, || {
+            foreign_object.write().unwrap().give_upgrade(&template);
+        });
+        admit_object(&foreign, &foreign_object);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let complete = with_world_services(&foreign, || {
+            port.control_bar_portrait_upgrade_complete(OBJECT_ID, &input)
+        });
+        assert_eq!(complete, None);
     }
 
     fn control_bar_availability_input(

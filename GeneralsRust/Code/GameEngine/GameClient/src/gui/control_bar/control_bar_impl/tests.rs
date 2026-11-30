@@ -1217,4 +1217,200 @@ if let Ok(mut list) = __arc_bind.write() {
             "the foreign object is script-disabled, but the bound owner object is not"
         );
     }
+
+    #[derive(Debug)]
+    struct ExactInventoryContain {
+        objects: Vec<u32>,
+    }
+
+    impl gamelogic::modules::ContainModuleInterface for ExactInventoryContain {
+        fn can_contain(&self, _object_id: u32) -> bool {
+            true
+        }
+        fn contain_object(&mut self, object_id: u32) -> Result<(), String> {
+            self.objects.push(object_id);
+            Ok(())
+        }
+        fn release_object(&mut self, object_id: u32) -> Result<(), String> {
+            self.objects.retain(|id| *id != object_id);
+            Ok(())
+        }
+        fn get_contained_objects(&self) -> std::borrow::Cow<'_, [u32]> {
+            std::borrow::Cow::Borrowed(&self.objects)
+        }
+        fn get_contained_count(&self) -> usize {
+            self.objects.len()
+        }
+        fn get_max_capacity(&self) -> usize {
+            1
+        }
+    }
+
+    fn exact_control_bar_test_object(
+        world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+        id: u32,
+        template_name: &str,
+        contained: Option<Vec<u32>>,
+    ) {
+        use gamelogic::common::{DefaultThingTemplate, ObjectStatusMaskType};
+        let object = std::sync::Arc::new(std::sync::RwLock::new(
+            gamelogic::object::Object::new_raw(
+                std::sync::Arc::new(DefaultThingTemplate::new(template_name.into())),
+                id,
+                ObjectStatusMaskType::none(),
+                None,
+            ),
+        ));
+        if let Some(objects) = contained {
+            let contain: std::sync::Arc<std::sync::Mutex<dyn gamelogic::modules::ContainModuleInterface>> =
+                std::sync::Arc::new(std::sync::Mutex::new(ExactInventoryContain { objects }));
+            object.write().unwrap().set_contain(Some(contain));
+        }
+        gamelogic::system::engine_stores::with_world_services(world, || {
+            gamelogic::helpers::TheGameLogic::register_object(std::sync::Arc::clone(&object))
+                .unwrap();
+        });
+    }
+
+    /// Two-world wiring regression for selected-object portrait facts: the
+    /// bound owner object's template wins even when a same-ID foreign object is
+    /// process-active.
+    #[test]
+    fn control_bar_portrait_reads_the_bound_world_object() {
+        crate::test_support::ensure_ambient_host();
+        const OBJECT_ID: u32 = 0x00A7_E021;
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        exact_control_bar_test_object(&owner, OBJECT_ID, "OwnerPortraitTemplate", None);
+        exact_control_bar_test_object(&foreign, OBJECT_ID, "ForeignPortraitTemplate", None);
+
+        let mut bar = ControlBar::new();
+        bar.bind_logic_world(Some(&owner));
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            bar.update_portrait_for_object(OBJECT_ID);
+        });
+        assert_eq!(
+            bar.get_portrait_state().portrait_image,
+            "OwnerPortraitTemplate"
+        );
+    }
+
+    /// Two-world wiring regression for structure inventory: the owner world's
+    /// contained occupant enables the exit slot while the same-ID foreign
+    /// container is empty.
+    #[test]
+    fn control_bar_inventory_reads_the_bound_world_contain_scan() {
+        crate::test_support::ensure_ambient_host();
+        const CONTAINER: u32 = 0x00A7_E022;
+        const OCCUPANT: u32 = 0x00A7_E023;
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        exact_control_bar_test_object(&owner, OCCUPANT, "OwnerInventoryOccupant", None);
+        exact_control_bar_test_object(&owner, CONTAINER, "OwnerInventoryContainer", Some(vec![OCCUPANT]));
+        exact_control_bar_test_object(&foreign, OCCUPANT, "ForeignInventoryOccupant", None);
+        exact_control_bar_test_object(&foreign, CONTAINER, "ForeignInventoryContainer", Some(Vec::new()));
+
+        let bar = {
+            let mut bar = ControlBar::new();
+            bar.bind_logic_world(Some(&owner));
+            bar
+        };
+        let mut context = ControlBarContext {
+            selected_objects: vec![CONTAINER],
+            ..ControlBarContext::default()
+        };
+        context.available_commands.push(CommandButton {
+            command_name: "Command_StructureExit".to_string(),
+            command_type: CommandType::Exit,
+            ..CommandButton::default()
+        });
+        let (exact_bound, exact_scan, exact_occupants) =
+            bar.exact_control_bar_inventory_facts(CONTAINER);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            super::super::control_bar_structure_inventory::do_transport_inventory_ui(
+                &mut context,
+                0,
+                0,
+                &[],
+                None,
+                exact_scan.as_ref(),
+                exact_occupants.as_deref(),
+                exact_bound,
+            )
+            .unwrap();
+        });
+        let button = &context.available_commands[0];
+        assert_eq!(button.exit_object_id, Some(OCCUPANT));
+        assert!(button.button_enabled);
+    }
+
+    /// Empty-owner structure inventory fail-closed wiring: a foreign occupied
+    /// container with the same ObjectID must not enable the owner's exit slot.
+    #[test]
+    fn control_bar_inventory_empty_owner_never_uses_foreign_contain_scan() {
+        crate::test_support::ensure_ambient_host();
+        const CONTAINER: u32 = 0x00A7_E025;
+        const OCCUPANT: u32 = 0x00A7_E026;
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        exact_control_bar_test_object(&foreign, OCCUPANT, "ForeignInventoryOccupant", None);
+        exact_control_bar_test_object(&foreign, CONTAINER, "ForeignInventoryContainer", Some(vec![OCCUPANT]));
+
+        let mut bar = ControlBar::new();
+        bar.bind_logic_world(Some(&owner));
+        let mut context = ControlBarContext {
+            selected_objects: vec![CONTAINER],
+            ..ControlBarContext::default()
+        };
+        context.available_commands.push(CommandButton {
+            command_name: "Command_StructureExit".to_string(),
+            command_type: CommandType::Exit,
+            ..CommandButton::default()
+        });
+        let (exact_bound, exact_scan, exact_occupants) =
+            bar.exact_control_bar_inventory_facts(CONTAINER);
+        assert!(exact_bound);
+        assert!(exact_scan.is_none());
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            super::super::control_bar_structure_inventory::do_transport_inventory_ui(
+                &mut context,
+                1,
+                0,
+                &[],
+                None,
+                exact_scan.as_ref(),
+                exact_occupants.as_deref(),
+                exact_bound,
+            )
+            .unwrap();
+        });
+        let button = &context.available_commands[0];
+        assert_eq!(button.exit_object_id, None);
+        assert!(!button.button_enabled);
+    }
+
+    /// A bound owner with no object must not probe the foreign process-active
+    /// registry as a substitute portrait/inventory object.
+    #[test]
+    fn control_bar_selected_object_empty_owner_never_uses_foreign_active_world() {
+        crate::test_support::ensure_ambient_host();
+        const OBJECT_ID: u32 = 0x00A7_E024;
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        exact_control_bar_test_object(&foreign, OBJECT_ID, "ForeignPortraitTemplate", None);
+
+        let mut bar = ControlBar::new();
+        bar.bind_logic_world(Some(&owner));
+        bar.portrait_state.is_visible = true;
+        bar.portrait_state.portrait_image = "StalePresentation".to_string();
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            bar.update_portrait_for_object(OBJECT_ID);
+        });
+        assert_ne!(
+            bar.get_portrait_state().portrait_image,
+            "ForeignPortraitTemplate",
+            "empty owner must not substitute the foreign same-ID object"
+        );
+    }
+
 }
