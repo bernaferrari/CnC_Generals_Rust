@@ -22,6 +22,29 @@ pub(super) fn pick_and_play_unit_voice_response(
         return;
     };
 
+    if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+        let selection: Vec<ObjectID> = selection.into_iter().collect();
+        let command = client_voice_command(msg);
+        let target_id = match msg {
+            GameMessageType::Enter(_, target_id) => Some(*target_id),
+            _ => info.target_id,
+        };
+        if let Some((event_name, object_id)) = port.voice_response_event(
+            &selection,
+            command,
+            target_id,
+            ui.is_in_waypoint_mode(),
+            ui.is_in_force_move_to_mode(),
+            info.air,
+        ) {
+            let mut event = AudioEventRts::with_event_name(&event_name);
+            event.set_object_id(object_id);
+            audio.add_audio_event(&event);
+        }
+        return;
+    }
+
+    // Ownerless compatibility harness: preserve the legacy active-world lookup.
     let mut chosen: Option<(String, ObjectID)> = None;
 
     for object_id in selection {
@@ -133,6 +156,45 @@ pub(super) fn pick_and_play_unit_voice_response(
     let mut event = AudioEventRts::with_event_name(&event_name);
     event.set_object_id(object_id);
     audio.add_audio_event(&event);
+}
+
+fn client_voice_command(msg: &GameMessageType) -> gamelogic::helpers::ClientVoiceCommand {
+    use gamelogic::helpers::ClientVoiceCommand as Voice;
+    match msg {
+        GameMessageType::Dock(_) => Voice::Supply,
+        GameMessageType::CreateSelectedGroup(_, _) | GameMessageType::SelectTeamSlot(_) => {
+            Voice::Select
+        }
+        GameMessageType::Evacuate | GameMessageType::EvacuateAtLocation(_) => Voice::Unload,
+        GameMessageType::DoRepair(_) => Voice::Repair,
+        GameMessageType::CombatDropAtLocation(_) | GameMessageType::CombatDropAtObject(_) => {
+            Voice::CombatDrop
+        }
+        GameMessageType::Enter(_, _) => Voice::Enter,
+        GameMessageType::DoSalvage(_) => Voice::Salvage,
+        GameMessageType::DoMoveTo(_)
+        | GameMessageType::DoAttackMoveTo(_)
+        | GameMessageType::DoForceMoveTO(_)
+        | GameMessageType::GetRepaired(_)
+        | GameMessageType::GetHealed(_) => Voice::Move,
+        GameMessageType::ResumeConstruction(_)
+        | GameMessageType::DozerConstruct(_, _, _)
+        | GameMessageType::DozerConstructLine(_, _, _, _) => Voice::Build,
+        GameMessageType::DoForceAttackGround(_) => Voice::ForceAttackGround,
+        GameMessageType::DoForceAttackObject(_)
+        | GameMessageType::DoAttackObject(_)
+        | GameMessageType::DoWeaponAtObject(_, _)
+        | GameMessageType::DoWeaponAtLocation(_, _) => Voice::Attack,
+        GameMessageType::DoGuardPosition(_, _) | GameMessageType::DoGuardObject(_, _) => {
+            Voice::Guard
+        }
+        GameMessageType::InternetHack => Voice::HackInternet,
+        GameMessageType::SwitchWeapons(slot) => Voice::SwitchWeapons(*slot),
+        GameMessageType::DoSpecialPower(_, _, _)
+        | GameMessageType::DoSpecialPowerAtLocation(_, _, _, _, _, _)
+        | GameMessageType::DoSpecialPowerAtObject(_, _, _, _) => Voice::SpecialPower,
+        _ => Voice::Unsupported,
+    }
 }
 
 pub(crate) fn play_voice_for_command(

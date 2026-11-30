@@ -115,7 +115,7 @@ impl GUICommandTranslator {
         let mut translated: Vec<GameMessageType> = Vec::new();
         if let Some(target_id) = target {
             if pending_command_accepts_object(pending.options)
-                && pending_command_target_allowed(pending.options, local_player, target_id)
+                && pending_command_target_allowed(pending.options, local_player, target_id, ui)
                 && pending_command_selection_valid(
                     &pending,
                     local_player_u32,
@@ -130,9 +130,19 @@ impl GUICommandTranslator {
             }
 
             if translated.is_empty() && pending_command_accepts_position(pending.options) {
-                if let Some(obj) = OBJECT_REGISTRY.get_object(target_id) {
-                    if let Ok(obj_guard) = obj.read() {
-                        let position = logic_to_message_coord(obj_guard.get_position());
+                let exact_position_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
+                let position = if let Some(port) = exact_position_port {
+                    port.object_position(target_id)
+                        .map(|pos| logic_to_message_coord(&pos))
+                } else {
+                    OBJECT_REGISTRY.get_object(target_id).and_then(|obj| {
+                        obj.read()
+                            .ok()
+                            .map(|obj_guard| logic_to_message_coord(obj_guard.get_position()))
+                    })
+                };
+                if let Some(position) = position {
+                    {
                         if pending_command_position_valid(
                             &pending,
                             local_player_u32,
