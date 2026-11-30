@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 mod missile_motion;
 pub(crate) use generals_sim::combat::missile_motion::MissileMotion;
-pub(in crate::game_logic) use missile_motion::launch as launch_missile_motion;
-pub(in crate::game_logic) use missile_motion::MissileInitialVelocity;
+pub(in crate::game_logic) use missile_motion::{
+    LaunchedMissileMotion, launch as launch_missile_motion,
+};
 
 pub use generals_sim::combat::{
     PendingCombatSnapshot, PendingProjectile, ProjectileLaunchContext, ProjectileSpeedUnit,

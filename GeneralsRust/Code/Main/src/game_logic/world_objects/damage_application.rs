@@ -1902,7 +1902,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<MaterializedShot> {
         use crate::game_logic::combat::{
-            MaterializedWeaponShot, MissileInitialVelocity, ProjectilePlacement,
+            MaterializedWeaponShot, ProjectilePlacement,
         };
         use crate::game_logic::weapon_bootstrap::HostProjectileFlight;
 
@@ -2039,28 +2039,26 @@ impl GameLogic {
                 ) {
                     (Some(profile), Some(transform), Some(projectile), Some(actor)) => {
                         let launch_target = projectile.flight_runtime.original_target_pos;
-                        crate::game_logic::combat::MissileMotion::launch_pose(
-                            transform, launch_target,
-                        ).and_then(|pose| {
+                        crate::game_logic::combat::launch_missile_motion(
+                            actor,
+                            profile,
+                            transform,
+                            velocity,
+                            inherited_velocity_per_frame,
+                            launch_target,
+                            projectile.speed,
+                            self.frame,
+                        )
+                        .map(|launched| {
+                            // MissileAIUpdate.cpp:228-245 applies the motive
+                            // force before installing the computed launch
+                            // transform. The force direction is already fixed
+                            // in the sim launch plan, so this ordering is
+                            // observational rather than input-dependent.
                             actor.set_transform_matrix_with_partition_owner(
-                                pose, self.frame, effects, &mut self.partition_manager,
+                                launched.pose, self.frame, effects, &mut self.partition_manager,
                             );
-                            let initial_velocity = match inherited_velocity_per_frame {
-                                Some(distance_per_frame) => {
-                                    MissileInitialVelocity::InheritAsMotiveForce { distance_per_frame }
-                                }
-                                None => MissileInitialVelocity::Existing(velocity),
-                            };
-                            crate::game_logic::combat::launch_missile_motion(
-                                actor,
-                                profile,
-                                transform,
-                                initial_velocity,
-                                launch_target,
-                                projectile.speed,
-                                self.frame,
-                            )
-                            .map(|motion| (motion, actor.get_position(), actor.movement.velocity))
+                            (launched.motion, launched.position, launched.velocity)
                         })
                     }
                     _ => None,
