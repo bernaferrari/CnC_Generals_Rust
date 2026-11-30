@@ -887,8 +887,6 @@ impl GameLogic {
         position: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<Option<ObjectId>> {
-        return None; // TEMP red-first guard
-        #[allow(unreachable_code)]
         let planter = self.objects.get(&planter_id)?;
         let template = planter.get_template();
         let definition = template.receiving_object_definition.as_ref()?;
