@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct TransportMovementPersist {
-    object_id: u32,
-    state: Option<crate::game_logic::host_transport_return::TransportReturnState>,
-    temporary_move_frames: u32,
-    temporary_move_saved_dest: Option<glam::Vec3>,
-    temporary_move_saved_path_goal: Option<glam::Vec3>,
-    pending_evacuate: bool,
-    pending_exit: bool,
-    pending_stream: bool,
+    pub(super) object_id: u32,
+    pub(super) state: Option<crate::game_logic::host_transport_return::TransportReturnState>,
+    pub(super) temporary_move_frames: u32,
+    pub(super) temporary_move_saved_dest: Option<glam::Vec3>,
+    pub(super) temporary_move_saved_path_goal: Option<glam::Vec3>,
+    pub(super) pending_evacuate: bool,
+    pub(super) pending_exit: bool,
+    pub(super) pending_stream: bool,
 }
 
 pub(super) fn capture(game_logic: &GameLogic) -> Vec<TransportMovementPersist> {
