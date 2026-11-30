@@ -1026,6 +1026,11 @@ impl BattlePlanUpdate {
             BattlePlanStatus::None
         }
     }
+
+    /// C++ `BattlePlanUpdate::getCommandOption` as a read-only behavior fact.
+    pub fn battle_plan_command_option(&self) -> SpecialPowerCommandOptions {
+        SpecialPowerUpdateInterface::get_command_option(self)
+    }
 }
 
 impl BattlePlanUpdate {
@@ -1289,6 +1294,16 @@ impl BattlePlanUpdateModule {
 
     pub fn behavior_mut(&mut self) -> &mut BattlePlanUpdate {
         &mut self.behavior
+    }
+
+    /// C++ `BattlePlanUpdate::getActiveBattlePlan` for read-only UI queries.
+    pub fn active_battle_plan(&self) -> BattlePlanStatus {
+        self.behavior.get_active_battle_plan()
+    }
+
+    /// C++ `BattlePlanUpdate::getCommandOption` for read-only UI queries.
+    pub fn battle_plan_command_option(&self) -> SpecialPowerCommandOptions {
+        self.behavior.battle_plan_command_option()
     }
 
     /// Object's onDestroy already owns its mutable state. Preserve onDelete

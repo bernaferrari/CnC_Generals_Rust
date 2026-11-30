@@ -825,6 +825,67 @@ impl ClientRadiusCursorPort {
 }
 
 
+/// C++ `CommandAvailability` reduced to plain values for the client control bar.
+///
+/// The enum order and names mirror `ControlBarCommand.cpp`; presentation maps
+/// `NotReady` plus the inverse-clock percent separately because C++ draws that
+/// clock as a side effect of availability evaluation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientControlBarCommandAvailability {
+    Hidden,
+    Restricted,
+    NotReady,
+    CantAfford,
+    Available,
+    Active,
+}
+
+/// Upgrade facts copied from the client catalog into one owner-world query.
+/// No `UpgradeTemplate` or catalog object crosses the logic/client boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientControlBarUpgradeInput {
+    pub name: String,
+    pub upgrade_type: crate::upgrade::UpgradeType,
+    pub cost: Int,
+    pub mask_bits: u128,
+}
+
+/// Command-button facts needed by `ControlBar::getCommandAvailability`.
+///
+/// C++ reads the button's immutable CommandButton.ini fields while evaluating
+/// mutable object/player/module state. GameClient already owns those immutable
+/// fields; this input carries only their plain values into the owning world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientControlBarCommandInput {
+    pub command_type: crate::commands::command::CommandType,
+    /// Exact GUI token (`DOZER_CONSTRUCT`, `UNIT_BUILD`, `PLAYER_UPGRADE`,
+    /// `OBJECT_UPGRADE`, ...), needed because several GUI commands share one
+    /// network `CommandType` in Rust.
+    pub gui_command: String,
+    pub options: u32,
+    pub weapon_slot: crate::weapon::WeaponSlotType,
+    pub sciences: Vec<crate::common::science::ScienceType>,
+    /// Exact `Upgrade =` token. Owner worlds resolve this name in their own
+    /// UpgradeCenter; `upgrade` is only the client-copied fallback for
+    /// minimal harnesses whose owner catalog is not populated.
+    pub upgrade_name: String,
+    pub upgrade: Option<ClientControlBarUpgradeInput>,
+    pub special_power: String,
+    pub object_template_name: String,
+    /// `(resource name, cost)` pairs parsed from the command button. Only the
+    /// positive cash/money costs are used by C++ availability.
+    pub purchase_cost: Vec<(String, Int)>,
+}
+
+/// Result of one owner-world `getCommandAvailability` evaluation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClientControlBarCommandAvailabilityResult {
+    pub availability: ClientControlBarCommandAvailability,
+    /// C++ `GadgetButtonDrawInverseClock` percent for fire-weapon and
+    /// special-power `COMMAND_NOT_READY` results.
+    pub inverse_clock_percent: Option<u8>,
+}
+
 /// Production queue entry snapshot for the client control bar.
 ///
 /// C++ `ControlBar::populateBuildQueue` reads `ProductionUpdateInterface`
@@ -1627,6 +1688,825 @@ impl ClientControlBarRosterPort {
                 false
             })
             .unwrap_or(false)
+    }
+
+    const CONTROL_BAR_MAX_BUILD_QUEUE_BUTTONS: usize = 9;
+    const CONTROL_BAR_NEED_UPGRADE: u32 = 0x00000040;
+    const CONTROL_BAR_NOT_QUEUEABLE: u32 = 0x00010000;
+    const CONTROL_BAR_IGNORES_UNDERPOWERED: u32 = 0x00100000;
+    const CONTROL_BAR_USES_MINE_CLEARING_WEAPONSET: u32 = 0x00200000;
+    const CONTROL_BAR_MUST_BE_STOPPED: u32 = 0x00800000;
+    const CONTROL_BAR_OPTION_ONE: u32 = 0x00002000;
+    const CONTROL_BAR_OPTION_TWO: u32 = 0x00004000;
+    const CONTROL_BAR_OPTION_THREE: u32 = 0x00008000;
+
+    fn control_bar_input_upgrade_template(
+        input: &ClientControlBarUpgradeInput,
+    ) -> crate::upgrade::UpgradeTemplate {
+        let mut template = crate::upgrade::UpgradeTemplate::new(AsciiString::from(input.name.as_str()));
+        template.set_upgrade_type(input.upgrade_type);
+        template.set_cost(input.cost);
+        template.friend_set_upgrade_mask(crate::upgrade::UpgradeMask::from_bits_retain(input.mask_bits));
+        template
+    }
+
+
+    fn control_bar_resolved_upgrade_template(
+        &self,
+        input: &ClientControlBarCommandInput,
+    ) -> Option<crate::upgrade::UpgradeTemplate> {
+        if input.upgrade_name.is_empty() {
+            return None;
+        }
+        if let Some(template) = self
+            .stores
+            .common()
+            .system
+            .upgrade_center_lifetime
+            .read()
+            .ok()
+            .and_then(|center| center.find_upgrade(input.upgrade_name.as_str()))
+        {
+            return Some((*template).clone());
+        }
+        input
+            .upgrade
+            .as_ref()
+            .map(Self::control_bar_input_upgrade_template)
+    }
+
+    fn control_bar_with_production<R>(
+        object: &crate::object::Object,
+        f: impl FnOnce(&dyn crate::modules::ProductionUpdateInterface) -> R,
+    ) -> Option<R> {
+        let mut behavior = object.get_production_update_interface()?;
+        let mut guard = behavior.access().ok()?;
+        let production = guard.get_production_update_interface()?;
+        Some(f(production))
+    }
+
+    fn control_bar_command_evaluable_when_disabled(
+        command_type: crate::commands::command::CommandType,
+    ) -> bool {
+        use crate::commands::command::CommandType;
+        matches!(
+            command_type,
+            CommandType::Sell
+                | CommandType::Evacuate
+                | CommandType::Exit
+                | CommandType::RemoveBeacon
+                | CommandType::SetRallyPoint
+                | CommandType::DoStop
+                | CommandType::SwitchWeapons
+        )
+    }
+
+    fn control_bar_player(
+        stores: &Arc<crate::system::engine_stores::WorldServices>,
+        object: &crate::object::Object,
+        fallback_player_index: crate::player::PlayerIndex,
+    ) -> Option<Arc<RwLock<crate::player::Player>>> {
+        let index = object
+            .get_controlling_player_id()
+            .map(|id| id as crate::player::PlayerIndex)
+            .unwrap_or(fallback_player_index);
+        let players = stores.players().read().ok()?;
+        players.get_player(index).cloned()
+    }
+
+    fn control_bar_player_is_computer(player: &Arc<RwLock<crate::player::Player>>) -> bool {
+        player
+            .read()
+            .map(|player| player.get_player_type() == crate::player::PlayerType::Computer)
+            .unwrap_or(false)
+    }
+
+    /// C++ ControlBarCommand.cpp:1112-1122 / 1170-1178. The template lookup is
+    /// deliberately in this world's Common ThingFactory namespace.
+    fn control_bar_buildable_hidden(
+        &self,
+        object_template_name: &str,
+        player: &Arc<RwLock<crate::player::Player>>,
+    ) -> bool {
+        if object_template_name.is_empty() {
+            return false;
+        }
+        let Some(template) = TheThingFactory::find_template_in(self.stores.common(), object_template_name) else {
+            return false;
+        };
+        let Some(status) = template.get_buildable_status() else {
+            return false;
+        };
+        match status {
+            game_engine::common::thing::BuildableStatus::No => true,
+            game_engine::common::thing::BuildableStatus::OnlyByAi => {
+                !Self::control_bar_player_is_computer(player)
+            }
+            _ => false,
+        }
+    }
+
+    fn control_bar_required_sciences_owned(
+        player: &Arc<RwLock<crate::player::Player>>,
+        sciences: &[crate::common::science::ScienceType],
+    ) -> bool {
+        let Ok(player) = player.read() else {
+            return false;
+        };
+        sciences.iter().all(|science| player.has_science(*science))
+    }
+
+    fn control_bar_active_battle_plan(
+        object: &crate::object::Object,
+    ) -> Option<crate::object::behavior::battle_plan_update::BattlePlanStatus> {
+        for mut module in object.get_behavior_modules() {
+            let Ok(guard) = module.access() else {
+                continue;
+            };
+            if let Some(plan) = guard
+                .as_any()
+                .downcast_ref::<crate::object::behavior::battle_plan_update::BattlePlanUpdateModule>()
+            {
+                return Some(plan.active_battle_plan());
+            }
+        }
+        None
+    }
+
+    fn control_bar_hacking_packing_or_unpacking(object: &crate::object::Object) -> bool {
+        let Some(ai) = object.get_ai() else {
+            return false;
+        };
+        let Ok(mut guard) = ai.lock() else {
+            return false;
+        };
+        guard
+            .get_hack_internet_ai_update_interface()
+            .map(|hack| hack.is_hacking_packing_or_unpacking())
+            .unwrap_or(false)
+    }
+
+
+    fn control_bar_dozer_ai_present(object: &crate::object::Object) -> bool {
+        let Some(ai) = object.get_ai_update_interface() else {
+            return false;
+        };
+        let Ok(mut guard) = ai.lock() else {
+            return false;
+        };
+        guard.get_dozer_ai_update_interface_mut().is_some()
+    }
+
+    /// C++ `getRappellerCount` for `GUI_COMMAND_COMBATDROP`, evaluated wholly
+    /// through the already owner-scoped object registry.
+    fn control_bar_rappeller_count(&self, object: &crate::object::Object) -> usize {
+        let Some(contain) = object.get_contain() else {
+            return 0;
+        };
+        let Ok(guard) = contain.lock() else {
+            return 0;
+        };
+        let ids: Vec<_> = guard.get_contained_objects().into_owned();
+        drop(guard);
+        ids.into_iter()
+            .filter(|&id| {
+                self.stores
+                    .object_registry()
+                    .with_object(id, |inner| inner.is_kind_of(KindOf::CanRappel))
+                    .unwrap_or(false)
+            })
+            .count()
+    }
+
+    /// C++ `Weapon::getPercentReadyToFire` evaluated at a frame supplied by
+    /// this owning world. This is a pure read; unlike the legacy zero-argument
+    /// weapon helper it cannot publish or consult another world's clock.
+    fn control_bar_weapon_percent_ready_at(
+        weapon: &crate::weapon::Weapon,
+        current_frame: UnsignedInt,
+    ) -> f32 {
+        match weapon.peek_status_at(current_frame) {
+            crate::weapon::WeaponStatus::ReadyToFire => 1.0,
+            crate::weapon::WeaponStatus::OutOfAmmo | crate::weapon::WeaponStatus::PreAttack => 0.0,
+            crate::weapon::WeaponStatus::BetweenFiringShots
+            | crate::weapon::WeaponStatus::ReloadingClip => {
+                let ready_frame = weapon.get_possible_next_shot_frame();
+                if current_frame >= ready_frame {
+                    return 1.0;
+                }
+                let reload_started = weapon.get_last_reload_started_frame();
+                let total_time = ready_frame.saturating_sub(reload_started);
+                if total_time == 0 {
+                    1.0
+                } else {
+                    current_frame.saturating_sub(reload_started) as f32 / total_time as f32
+                }
+            }
+        }
+    }
+
+    fn control_bar_fire_weapon_availability(
+        object: &crate::object::Object,
+        input: &ClientControlBarCommandInput,
+        current_frame: UnsignedInt,
+    ) -> ClientControlBarCommandAvailabilityResult {
+        use crate::commands::command::CommandType;
+        let _ = CommandType::FireWeapon;
+        if object.get_ai_update_interface().is_none() {
+            return ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Restricted,
+                inverse_clock_percent: None,
+            };
+        }
+        let weapon = object.get_weapon_in_weapon_slot(input.weapon_slot);
+        if let Some(weapon) = weapon {
+            if weapon.get_clip_reload_time(object.get_id()) == 0 {
+                return ClientControlBarCommandAvailabilityResult {
+                    availability: ClientControlBarCommandAvailability::Available,
+                    inverse_clock_percent: None,
+                };
+            }
+            let next = weapon.get_possible_next_shot_frame();
+            let status = weapon.peek_status_at(current_frame);
+            if status != crate::weapon::WeaponStatus::ReadyToFire
+                || next == current_frame
+                || next == current_frame.saturating_sub(1)
+            {
+                let inverse_clock_percent = (status == crate::weapon::WeaponStatus::ReloadingClip)
+                    .then(|| {
+                        (Self::control_bar_weapon_percent_ready_at(&weapon, current_frame) * 100.0)
+                            .clamp(0.0, 100.0) as u8
+                    });
+                return ClientControlBarCommandAvailabilityResult {
+                    availability: ClientControlBarCommandAvailability::NotReady,
+                    inverse_clock_percent,
+                };
+            }
+            return ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Available,
+                inverse_clock_percent: None,
+            };
+        }
+        if (input.options & Self::CONTROL_BAR_USES_MINE_CLEARING_WEAPONSET) != 0
+            && !object.test_weapon_set_flag(crate::weapon::WeaponSetType::MineClearingDetail)
+        {
+            return ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Available,
+                inverse_clock_percent: None,
+            };
+        }
+        ClientControlBarCommandAvailabilityResult {
+            availability: ClientControlBarCommandAvailability::Restricted,
+            inverse_clock_percent: None,
+        }
+    }
+
+    fn control_bar_special_power_update_in_use(
+        object: &crate::object::Object,
+        common_power_type: crate::common::types::SpecialPowerType,
+        probe: &crate::command_button::CommandButton,
+    ) -> bool {
+        for mut module in object.get_behavior_modules() {
+            let Ok(mut guard) = module.access() else {
+                continue;
+            };
+            let matches = guard
+                .as_any()
+                .downcast_ref::<crate::object::behavior::special_ability_update::SpecialAbilityUpdateModule>()
+                .and_then(|update| update.special_power_type())
+                .map(|power_type| power_type == common_power_type)
+                .unwrap_or(false);
+            if !matches {
+                continue;
+            }
+            if let Some(update) = guard.get_special_power_update_interface() {
+                return update.is_power_currently_in_use(Some(probe));
+            }
+        }
+        false
+    }
+
+    fn control_bar_special_power_availability(
+        &self,
+        object: &crate::object::Object,
+        input: &ClientControlBarCommandInput,
+    ) -> ClientControlBarCommandAvailabilityResult {
+        if input.special_power.is_empty() {
+            return ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Restricted,
+                inverse_clock_percent: None,
+            };
+        }
+        let current_frame = self.stores.logic_frame();
+        let Some((ready, percent, template)) = object.with_special_power_module_interface_by_name(
+            input.special_power.as_str(),
+            |power| {
+                let ready_frame = Self::shortcut_ready_frame(object, power, current_frame);
+                let ready = current_frame >= ready_frame;
+                let percent = if ready {
+                    1.0
+                } else {
+                    power
+                        .get_special_power_template_full()
+                        .map(|template| {
+                            let reload_time = template.get_reload_time() as f32;
+                            if reload_time > 0.0 {
+                                1.0 - ready_frame.saturating_sub(current_frame) as f32 / reload_time
+                            } else {
+                                0.0
+                            }
+                        })
+                        .unwrap_or(0.0)
+                };
+                (ready, percent, power.get_special_power_template_full())
+            },
+        ) else {
+            // C++ emits DEBUG_CRASH for a missing module and then falls through
+            // to COMMAND_AVAILABLE.
+            return ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Available,
+                inverse_clock_percent: None,
+            };
+        };
+        if !ready {
+            return ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::NotReady,
+                inverse_clock_percent: Some((percent * 100.0).clamp(0.0, 100.0) as u8),
+            };
+        }
+        if let Some(template) = template.clone() {
+            let power_type_value = template.get_special_power_type() as u32;
+            if let Some(common_power_type) = crate::common::types::SpecialPowerType::from_u32(power_type_value) {
+                let probe = crate::command_button::CommandButton::availability_probe(
+                    input.options,
+                    Some(template.clone()),
+                );
+                if Self::control_bar_special_power_update_in_use(object, common_power_type, &probe) {
+                    return ClientControlBarCommandAvailabilityResult {
+                        availability: ClientControlBarCommandAvailability::Restricted,
+                        inverse_clock_percent: None,
+                    };
+                }
+            }
+            if template.get_special_power_type()
+                == crate::object::special_power_types::SpecialPowerType::ChangeBattlePlans
+            {
+                // C++ compares the update's desired-plan command option with
+                // the button option bits (`getCommandOption() & getOptions()`),
+                // not the currently active transition state.
+                let command_option = object.get_behavior_modules().into_iter().find_map(|mut module| {
+                    let guard = module.access().ok()?;
+                    guard
+                        .as_any()
+                        .downcast_ref::<crate::object::behavior::battle_plan_update::BattlePlanUpdateModule>()
+                        .map(|plan| plan.battle_plan_command_option().bits())
+                });
+                if command_option
+                    .map(|bits| bits & input.options != 0)
+                    .unwrap_or(false)
+                {
+                    return ClientControlBarCommandAvailabilityResult {
+                        availability: ClientControlBarCommandAvailability::Active,
+                        inverse_clock_percent: None,
+                    };
+                }
+            }
+        }
+        ClientControlBarCommandAvailabilityResult {
+            availability: ClientControlBarCommandAvailability::Available,
+            inverse_clock_percent: None,
+        }
+    }
+
+    fn control_bar_switch_weapon_availability(
+        &self,
+        input: &ClientControlBarCommandInput,
+        selected_object_ids: &[ObjectID],
+    ) -> ClientControlBarCommandAvailability {
+        let primary_id = selected_object_ids.first().copied().unwrap_or(INVALID_ID);
+        let primary_has_slot = self
+            .stores
+            .object_registry()
+            .with_object(primary_id, |object| {
+                object.get_weapon_in_weapon_slot(input.weapon_slot).is_some()
+            })
+            .unwrap_or(false);
+        if !primary_has_slot {
+            return ClientControlBarCommandAvailability::Restricted;
+        }
+        for &id in selected_object_ids {
+            let locally_controlled_and_other_slot = self
+                .stores
+                .object_registry()
+                .with_object(id, |object| {
+                    object.is_locally_controlled()
+                        && object
+                            .get_current_weapon()
+                            .map(|(_, slot)| slot != input.weapon_slot)
+                            .unwrap_or(false)
+                })
+                .unwrap_or(false);
+            if locally_controlled_and_other_slot {
+                return ClientControlBarCommandAvailability::Available;
+            }
+        }
+        ClientControlBarCommandAvailability::Active
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn control_bar_command_availability_scoped(
+        &self,
+        object_id: ObjectID,
+        fallback_player_index: crate::player::PlayerIndex,
+        selected_object_ids: &[ObjectID],
+        input: &ClientControlBarCommandInput,
+        force_disabled_evaluation: bool,
+    ) -> Option<ClientControlBarCommandAvailabilityResult> {
+        use crate::commands::command::CommandType;
+        // C++ ControlBarCommand.cpp:997-1008: shortcut special-power buttons
+        // do not evaluate the initially selected object. They first redirect
+        // to the local player's most-ready object carrying that power type;
+        // no such object means COMMAND_HIDDEN before every other gate.
+        let mut object_id = object_id;
+        if input.gui_command.eq_ignore_ascii_case("SPECIAL_POWER_FROM_SHORTCUT")
+            || input
+                .gui_command
+                .eq_ignore_ascii_case("SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT")
+        {
+            let power_type = self
+                .stores
+                .special_power_store()
+                .read()
+                .ok()
+                .and_then(|store| {
+                    store
+                        .find_special_power_template(input.special_power.as_str())
+                        .map(|template| template.get_special_power_type())
+                })?;
+            object_id = self.most_ready_shortcut_object(power_type)?;
+        }
+        let object_arc = self.stores.object_registry().get_object(object_id)?;
+        let object = object_arc.read().ok()?;
+        let player = Self::control_bar_player(&self.stores, &object, fallback_player_index)?;
+
+        // C++ ControlBarCommand.cpp:1032-1078 common gates.
+        if object.test_script_status_bit(crate::common::ObjectScriptStatusBit::ScriptDisabled)
+            || object.test_script_status_bit(crate::common::ObjectScriptStatusBit::ScriptUnderpowered)
+        {
+            return Some(ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Hidden,
+                inverse_clock_percent: None,
+            });
+        }
+        if object.is_disabled_by_type(DisabledType::DisabledUnmanned) {
+            return Some(ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Hidden,
+                inverse_clock_percent: None,
+            });
+        }
+        if object.has_single_use_command_been_used() {
+            return Some(ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Restricted,
+                inverse_clock_percent: None,
+            });
+        }
+        if (input.options & Self::CONTROL_BAR_MUST_BE_STOPPED) != 0 && object.is_moving() {
+            return Some(ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Restricted,
+                inverse_clock_percent: None,
+            });
+        }
+
+        let mut disabled = object.is_disabled();
+        if disabled
+            && (input.options & Self::CONTROL_BAR_IGNORES_UNDERPOWERED) != 0
+            && object
+                .get_disabled_flags()
+                .test(DisabledType::DisabledUnderpowered)
+            && object.get_disabled_flags().bits().count_ones() == 1
+        {
+            disabled = false;
+        }
+        if disabled && !force_disabled_evaluation {
+            if !Self::control_bar_command_evaluable_when_disabled(input.command_type) {
+                if matches!(input.command_type, CommandType::DozerConstruct | CommandType::QueueUnitCreate)
+                    && self.control_bar_buildable_hidden(input.object_template_name.as_str(), &player)
+                {
+                    return Some(ClientControlBarCommandAvailabilityResult {
+                        availability: ClientControlBarCommandAvailability::Hidden,
+                        inverse_clock_percent: None,
+                    });
+                }
+                return Some(ClientControlBarCommandAvailabilityResult {
+                    availability: ClientControlBarCommandAvailability::Restricted,
+                    inverse_clock_percent: None,
+                });
+            }
+        }
+
+        if (input.options & Self::CONTROL_BAR_NEED_UPGRADE) != 0 {
+            if let Some(upgrade) = self.control_bar_resolved_upgrade_template(input) {
+                let has_upgrade = match upgrade.get_upgrade_type() {
+                    crate::upgrade::UpgradeType::Player => player
+                        .read()
+                        .map(|player| player.has_upgrade_complete(&upgrade))
+                        .unwrap_or(false),
+                    crate::upgrade::UpgradeType::Object => object.has_upgrade(&upgrade),
+                };
+                if !has_upgrade {
+                    return Some(ClientControlBarCommandAvailabilityResult {
+                        availability: ClientControlBarCommandAvailability::Restricted,
+                        inverse_clock_percent: None,
+                    });
+                }
+            }
+        }
+
+        let production_present = Self::control_bar_with_production(&object, |_| ()).is_some();
+        let production_count = Self::control_bar_with_production(&object, |production| {
+            production.get_queue_size()
+        })
+        .unwrap_or(0);
+        let first_production = Self::control_bar_with_production(&object, |production| {
+            production.is_producing() || production.get_queue_size() > 0
+        })
+        .unwrap_or(false);
+        if production_present
+            && first_production
+            && (input.options & Self::CONTROL_BAR_NOT_QUEUEABLE) != 0
+        {
+            return Some(ClientControlBarCommandAvailabilityResult {
+                availability: ClientControlBarCommandAvailability::Restricted,
+                inverse_clock_percent: None,
+            });
+        }
+        let queue_maxed = production_present
+            && production_count == Self::CONTROL_BAR_MAX_BUILD_QUEUE_BUTTONS;
+
+        let plain = |availability| ClientControlBarCommandAvailabilityResult {
+            availability,
+            inverse_clock_percent: None,
+        };
+        let result = match input.command_type {
+            CommandType::DozerConstruct => {
+                if self.control_bar_buildable_hidden(input.object_template_name.as_str(), &player) {
+                    ClientControlBarCommandAvailability::Hidden
+                } else if !object.is_kind_of(KindOf::Dozer)
+                    || !Self::control_bar_dozer_ai_present(&object)
+                    || object.is_dozer_task_pending()
+                {
+                    ClientControlBarCommandAvailability::Restricted
+                } else if input.object_template_name.is_empty() {
+                    ClientControlBarCommandAvailability::Restricted
+                } else {
+                    let template = TheThingFactory::find_template_in(
+                        self.stores.common(),
+                        input.object_template_name.as_str(),
+                    );
+                    let Some(template) = template else {
+                        return Some(plain(ClientControlBarCommandAvailability::Restricted));
+                    };
+                    let (can_build, can_afford) = player
+                        .read()
+                        .map(|player| {
+                            (
+                                player.can_build_template(template.as_ref()),
+                                player.get_money().can_afford(
+                                    template.calc_cost_to_build(Some(&*player)),
+                                ),
+                            )
+                        })
+                        .unwrap_or((false, false));
+                    if !can_build || !can_afford {
+                        ClientControlBarCommandAvailability::Restricted
+                    } else {
+                        ClientControlBarCommandAvailability::Available
+                    }
+                }
+            }
+            CommandType::QueueUnitCreate => {
+                if self.control_bar_buildable_hidden(input.object_template_name.as_str(), &player) {
+                    ClientControlBarCommandAvailability::Hidden
+                } else if queue_maxed {
+                    ClientControlBarCommandAvailability::Restricted
+                } else if input.object_template_name.is_empty() {
+                    ClientControlBarCommandAvailability::Restricted
+                } else {
+                    let template = TheThingFactory::find_template_in(
+                        self.stores.common(),
+                        input.object_template_name.as_str(),
+                    );
+                    let Some(template) = template else {
+                        return Some(plain(ClientControlBarCommandAvailability::Restricted));
+                    };
+                    let (can_build, calc_affordable) = player
+                        .read()
+                        .map(|player| {
+                            (
+                                player.can_build_template(template.as_ref()),
+                                player.get_money().can_afford(
+                                    template.calc_cost_to_build(Some(&*player)),
+                                ),
+                            )
+                        })
+                        .unwrap_or((false, false));
+                    // C++ also asks BuildAssistant::canMakeUnit for maxed-out,
+                    // parking-place, and money denial. Player::canBuild and the
+                    // exact template cost cover those same owner-world facts in
+                    // the Rust port; a separate backend is not always installed
+                    // for headless owner worlds. CommandButton PurchaseCost is
+                    // science UI data and is not part of this C++ availability
+                    // branch.
+                    if !can_build || !calc_affordable {
+                        ClientControlBarCommandAvailability::Restricted
+                    } else {
+                        ClientControlBarCommandAvailability::Available
+                    }
+                }
+            }
+            CommandType::QueueUpgrade => {
+                if queue_maxed {
+                    ClientControlBarCommandAvailability::Restricted
+                } else if let Some(upgrade) = self.control_bar_resolved_upgrade_template(input) {
+                    let object_upgrade = input.gui_command.eq_ignore_ascii_case("OBJECT_UPGRADE")
+                        || (!input.gui_command.eq_ignore_ascii_case("PLAYER_UPGRADE")
+                            && upgrade.get_upgrade_type() == crate::upgrade::UpgradeType::Object);
+                    if object_upgrade && !production_present {
+                        ClientControlBarCommandAvailability::Restricted
+                    } else if object_upgrade {
+                        let queued = Self::control_bar_with_production(&object, |production| {
+                            production.is_upgrade_in_queue(upgrade.get_name().as_str())
+                        })
+                        .unwrap_or(false);
+                        if object.has_upgrade(&upgrade) || queued || !object.affected_by_upgrade(&upgrade) {
+                            ClientControlBarCommandAvailability::CantAfford
+                        } else {
+                            let can_afford = player
+                                .read()
+                                .map(|player| player.get_money().can_afford(upgrade.get_cost()))
+                                .unwrap_or(false);
+                            if !can_afford
+                                || !Self::control_bar_required_sciences_owned(&player, &input.sciences)
+                            {
+                                ClientControlBarCommandAvailability::Restricted
+                            } else {
+                                ClientControlBarCommandAvailability::Available
+                            }
+                        }
+                    } else {
+                        let (completed, in_production, can_afford) = player
+                            .read()
+                            .map(|player| {
+                                (
+                                    player.has_upgrade_complete(&upgrade),
+                                    player.has_upgrade_in_production(&upgrade),
+                                    player.get_money().can_afford(upgrade.get_cost()),
+                                )
+                            })
+                            .unwrap_or((false, false, false));
+                        if completed || in_production {
+                            ClientControlBarCommandAvailability::CantAfford
+                        } else if !can_afford
+                            || !Self::control_bar_required_sciences_owned(&player, &input.sciences)
+                        {
+                            ClientControlBarCommandAvailability::Restricted
+                        } else {
+                            ClientControlBarCommandAvailability::Available
+                        }
+                    }
+                } else {
+                    ClientControlBarCommandAvailability::Restricted
+                }
+            }
+            CommandType::Sell => {
+                if object.is_script_unsellable() {
+                    ClientControlBarCommandAvailability::Hidden
+                } else if object.is_disabled_by_type(DisabledType::DisabledSubdued) {
+                    ClientControlBarCommandAvailability::Restricted
+                } else {
+                    ClientControlBarCommandAvailability::Available
+                }
+            }
+            CommandType::Evacuate => {
+                if !object.has_contained_objects()
+                    || object.is_disabled_by_type(DisabledType::DisabledSubdued)
+                {
+                    ClientControlBarCommandAvailability::Restricted
+                } else {
+                    ClientControlBarCommandAvailability::Available
+                }
+            }
+            CommandType::Exit => {
+                if object.is_disabled_by_type(DisabledType::DisabledSubdued) {
+                    ClientControlBarCommandAvailability::Restricted
+                } else {
+                    ClientControlBarCommandAvailability::Available
+                }
+            }
+            CommandType::FireWeapon => {
+                return Some(Self::control_bar_fire_weapon_availability(
+                    &object,
+                    input,
+                    self.stores.logic_frame(),
+                ));
+            }
+            CommandType::DoSpecialPower => {
+                return Some(self.control_bar_special_power_availability(&object, input));
+            }
+            CommandType::ToggleOvercharge => {
+                if object
+                    .with_overcharge_behavior_interface(|overcharge| overcharge.is_overcharge_active())
+                    .unwrap_or(false)
+                {
+                    ClientControlBarCommandAvailability::Active
+                } else {
+                    ClientControlBarCommandAvailability::Available
+                }
+            }
+            CommandType::SwitchWeapons => {
+                let primary_only = [object_id];
+                let scan_ids = if selected_object_ids.is_empty() {
+                    &primary_only[..]
+                } else {
+                    selected_object_ids
+                };
+                return Some(plain(self.control_bar_switch_weapon_availability(input, scan_ids)));
+            }
+            CommandType::InternetHack => {
+                if Self::control_bar_hacking_packing_or_unpacking(&object) {
+                    ClientControlBarCommandAvailability::Restricted
+                } else {
+                    ClientControlBarCommandAvailability::Available
+                }
+            }
+            CommandType::CombatDropAtLocation | CommandType::CombatDropAtObject => {
+                if self.control_bar_rappeller_count(&object) == 0 {
+                    ClientControlBarCommandAvailability::Restricted
+                } else {
+                    ClientControlBarCommandAvailability::Available
+                }
+            }
+            CommandType::ExecuteRailedTransport => {
+                let dock_open = object
+                    .with_dock_update_interface(|dock| dock.is_dock_open().unwrap_or(false))
+                    .unwrap_or(false);
+                if dock_open {
+                    ClientControlBarCommandAvailability::Available
+                } else {
+                    ClientControlBarCommandAvailability::Restricted
+                }
+            }
+            CommandType::DoStop => {
+                if (input.options & Self::CONTROL_BAR_OPTION_ONE) == 0 {
+                    ClientControlBarCommandAvailability::Available
+                } else {
+                    use crate::object::behavior::battle_plan_update::BattlePlanStatus;
+                    match Self::control_bar_active_battle_plan(&object) {
+                        Some(BattlePlanStatus::Bombardment) | None => {
+                            ClientControlBarCommandAvailability::Available
+                        }
+                        _ => ClientControlBarCommandAvailability::Restricted,
+                    }
+                }
+            }
+            CommandType::MetaSelectMatchingUnits => ClientControlBarCommandAvailability::Available,
+            _ => ClientControlBarCommandAvailability::Available,
+        };
+        Some(plain(result))
+    }
+
+    /// Evaluate C++ `ControlBar::getCommandAvailability` wholly inside this
+    /// port's owning world.
+    ///
+    /// This is the exact-world replacement for GameClient's legacy reads of
+    /// `OBJECT_REGISTRY`, `logic_player_list()`, and `TheThingFactory` in
+    /// `impl_command_context.rs`. Immutable CommandButton fields arrive as
+    /// plain input values; mutable object, player, production, weapon,
+    /// special-power, contain, dock, battle-plan, and upgrade state is read
+    /// only from `self.stores` while that world is scoped. The return value is
+    /// plain presentation data. Missing objects or controlling players fail
+    /// closed as `None` rather than consulting a process-active foreign world.
+    ///
+    /// C++ evidence: `ControlBarCommand.cpp:1032-1514` (common hidden/
+    /// restricted gates, disabled graying with the single-flag
+    /// `IGNORES_UNDERPOWERED` exception, `NEED_UPGRADE`, `NOT_QUEUEABLE`, and
+    /// the per-command switch).
+    pub fn control_bar_command_availability(
+        &self,
+        object_id: ObjectID,
+        fallback_player_index: crate::player::PlayerIndex,
+        selected_object_ids: &[ObjectID],
+        input: &ClientControlBarCommandInput,
+    ) -> Option<ClientControlBarCommandAvailabilityResult> {
+        crate::system::engine_stores::with_world_services(&self.stores, || {
+            self.control_bar_command_availability_scoped(
+                object_id,
+                fallback_player_index,
+                selected_object_ids,
+                input,
+                false,
+            )
+        })
     }
 
     /// Dispatch a command button to each selected object in exactly this
@@ -8454,6 +9334,196 @@ mod radius_cursor_port_tests {
         let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
         assert!(with_world_services(&foreign, || port
             .control_bar_production_scan(OBJECT_ID))
+        .is_none());
+    }
+
+    fn control_bar_availability_input(
+        command_type: crate::commands::command::CommandType,
+    ) -> ClientControlBarCommandInput {
+        ClientControlBarCommandInput {
+            command_type,
+            gui_command: String::new(),
+            options: 0,
+            weapon_slot: crate::weapon::WeaponSlotType::Primary,
+            sciences: Vec::new(),
+            upgrade_name: String::new(),
+            upgrade: None,
+            special_power: String::new(),
+            object_template_name: String::new(),
+            purchase_cost: Vec::new(),
+        }
+    }
+
+    fn control_bar_availability_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+        script_disabled: bool,
+    ) {
+        let object = owned_object(id, 1);
+        if script_disabled {
+            object.write().unwrap().set_script_status(
+                crate::common::ObjectScriptStatusBit::ScriptDisabled,
+                true,
+            );
+        }
+        admit_object(world, &object);
+    }
+
+    #[test]
+    fn control_bar_command_availability_uses_owner_object_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D011;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&owner, 1, Color::default());
+        add_roster_player(&foreign, 1, Color::default());
+        control_bar_availability_object(&owner, OBJECT_ID, false);
+        control_bar_availability_object(&foreign, OBJECT_ID, true);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let input = control_bar_availability_input(crate::commands::command::CommandType::DoStop);
+        let result = with_world_services(&foreign, || {
+            port.control_bar_command_availability(OBJECT_ID, 1, &[OBJECT_ID], &input)
+        })
+        .expect("owner availability");
+        assert_eq!(
+            result.availability,
+            ClientControlBarCommandAvailability::Available
+        );
+    }
+
+    #[test]
+    fn control_bar_command_availability_hides_owner_script_disabled_with_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D012;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&owner, 1, Color::default());
+        add_roster_player(&foreign, 1, Color::default());
+        control_bar_availability_object(&owner, OBJECT_ID, true);
+        control_bar_availability_object(&foreign, OBJECT_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let input = control_bar_availability_input(crate::commands::command::CommandType::DoStop);
+        let result = with_world_services(&foreign, || {
+            port.control_bar_command_availability(OBJECT_ID, 1, &[OBJECT_ID], &input)
+        })
+        .expect("owner availability");
+        assert_eq!(
+            result.availability,
+            ClientControlBarCommandAvailability::Hidden
+        );
+    }
+
+    fn control_bar_seed_upgrade_definition(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        name: &str,
+        cost: u32,
+    ) {
+        let source = format!("Upgrade {name}\nType = PLAYER\nBuildCost = {cost}\nBuildTime = 1\nEnd\n");
+        let mut ini = game_engine::common::ini::INI::new();
+        ini.with_inline_source(&source, |ini| {
+            ini.read_line()?;
+            world
+                .common()
+                .system
+                .upgrade_center_lifetime
+                .write()
+                .unwrap()
+                .parse_upgrade_definition(ini)
+        })
+        .expect("seed owner upgrade definition");
+    }
+
+    #[test]
+    fn control_bar_command_availability_upgrade_money_uses_owner_player_with_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D013;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&owner, 1, Color::default());
+        add_roster_player(&foreign, 1, Color::default());
+        for (world, money) in [(&owner, 100), (&foreign, 100)] {
+            let player = world.players().read().unwrap().get_player(1).unwrap().clone();
+            player.write().unwrap().get_money_mut().set_money(money);
+        }
+        control_bar_seed_upgrade_definition(&owner, "Upgrade_OwnerMoneyProbe", 100);
+        control_bar_seed_upgrade_definition(&foreign, "Upgrade_OwnerMoneyProbe", 10_000);
+        control_bar_availability_object(&owner, OBJECT_ID, false);
+        control_bar_availability_object(&foreign, OBJECT_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let mut input = control_bar_availability_input(
+            crate::commands::command::CommandType::QueueUpgrade,
+        );
+        input.gui_command = "PLAYER_UPGRADE".to_string();
+        input.upgrade_name = "Upgrade_OwnerMoneyProbe".to_string();
+        let result = with_world_services(&foreign, || {
+            port.control_bar_command_availability(OBJECT_ID, 1, &[OBJECT_ID], &input)
+        })
+        .expect("owner availability");
+        assert_eq!(
+            result.availability,
+            ClientControlBarCommandAvailability::Available
+        );
+    }
+
+    #[test]
+    fn control_bar_command_availability_shortcut_redirect_uses_owner_roster_with_foreign_active() {
+        const POWER_OBJECT: ObjectID = 0x00A7_D015;
+        const SELECTED_OBJECT: ObjectID = 0x00A7_D016;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_template = prepare_shortcut_world(&owner, &[POWER_OBJECT]);
+        let foreign_template = prepare_shortcut_world(&foreign, &[POWER_OBJECT]);
+        shortcut_object(
+            &owner,
+            POWER_OBJECT,
+            &owner_template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
+        let foreign_object = shortcut_object(
+            &foreign,
+            POWER_OBJECT,
+            &foreign_template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
+        foreign_object.write().unwrap().set_script_status(
+            crate::common::ObjectScriptStatusBit::ScriptDisabled,
+            true,
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let mut input = control_bar_availability_input(
+            crate::commands::command::CommandType::DoSpecialPower,
+        );
+        input.gui_command = "SPECIAL_POWER_FROM_SHORTCUT".to_string();
+        input.special_power = "RadiusCursorShortcutPower".to_string();
+        let result = with_world_services(&foreign, || {
+            port.control_bar_command_availability(SELECTED_OBJECT, 1, &[SELECTED_OBJECT], &input)
+        })
+        .expect("owner shortcut availability");
+        assert_eq!(
+            result.availability,
+            ClientControlBarCommandAvailability::Available,
+            "C++ redirects shortcut buttons to the local player's most-ready owner-world object"
+        );
+    }
+
+    #[test]
+    fn control_bar_command_availability_empty_owner_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_D014;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&foreign, 1, Color::default());
+        control_bar_availability_object(&foreign, OBJECT_ID, false);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let input = control_bar_availability_input(crate::commands::command::CommandType::DoStop);
+        assert!(with_world_services(&foreign, || {
+            port.control_bar_command_availability(OBJECT_ID, 1, &[OBJECT_ID], &input)
+        })
         .is_none());
     }
 }

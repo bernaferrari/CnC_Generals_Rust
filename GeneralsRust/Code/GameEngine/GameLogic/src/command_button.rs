@@ -206,6 +206,21 @@ impl CommandButton {
         }
     }
 
+    /// Construct the minimal command object passed to
+    /// `SpecialPowerUpdateInterface::isPowerCurrentlyInUse` by
+    /// `ControlBar::getCommandAvailability`. Only option bits and the special
+    /// power template are observable to that interface; the availability probe
+    /// is not admitted to any command-set catalog.
+    pub fn availability_probe(
+        options_bits: u32,
+        special_power_template: Option<Arc<crate::object::special_power_template::SpecialPowerTemplate>>,
+    ) -> Self {
+        let mut button = Self::new(0, String::new(), String::new(), 0);
+        button.options_bits = options_bits;
+        button.special_power_template = special_power_template;
+        button
+    }
+
     /// Override the mapped GUI command type (tests and synthetic buttons).
     pub fn with_command_type(
         mut self,

@@ -1151,4 +1151,70 @@ if let Ok(mut list) = __arc_bind.write() {
             "owner local player is an observer; the bound bar must detect that even with foreign active"
         );
     }
+
+    /// Two-world wiring regression for the exact command-availability port:
+    /// the client button evaluation itself must use the bar's bound owner world,
+    /// not the process-active foreign object registry.
+    #[test]
+    fn control_bar_command_availability_reads_the_bound_world_object() {
+        use gamelogic::common::{DefaultThingTemplate, ObjectStatusMaskType};
+        use gamelogic::player::Player;
+        crate::test_support::ensure_ambient_host();
+        const OBJECT_ID: u32 = 0x00A7_D021;
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let admit = |world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+                     script_disabled: bool| {
+            let player = Player::new_for_world(1, world);
+            let mut list = world.players().write().unwrap();
+            list.add_player(std::sync::Arc::new(std::sync::RwLock::new(player)));
+            list.set_local_player_index(1);
+            drop(list);
+
+            let mut template = DefaultThingTemplate::new("ControlBarAvailabilityObject".into());
+            template.add_kind_of(gamelogic::common::KindOf::AlwaysVisible);
+            let object = std::sync::Arc::new(std::sync::RwLock::new(
+                gamelogic::object::Object::new_raw(
+                    std::sync::Arc::new(template),
+                    OBJECT_ID,
+                    ObjectStatusMaskType::none(),
+                    None,
+                ),
+            ));
+            let team = std::sync::Arc::new(std::sync::RwLock::new(gamelogic::team::Team::new(
+                format!("ControlBarAvailabilityTeam{OBJECT_ID}").into(),
+                OBJECT_ID + 1,
+            )));
+            team.write().unwrap().set_controlling_player_id(Some(1));
+            object.write().unwrap().set_team(Some(team)).unwrap();
+            if script_disabled {
+                object.write().unwrap().set_script_status(
+                    gamelogic::common::ObjectScriptStatusBit::ScriptDisabled,
+                    true,
+                );
+            }
+            gamelogic::system::engine_stores::with_world_services(world, || {
+                gamelogic::helpers::TheGameLogic::register_object(std::sync::Arc::clone(&object))
+                    .unwrap();
+            });
+        };
+        admit(&owner, false);
+        admit(&foreign, true);
+
+        let mut bar = ControlBar::new();
+        bar.bind_logic_world(Some(&owner));
+        bar.context.selected_objects.push(OBJECT_ID);
+        bar.context.player_id = 1;
+        let mut button = CommandButton::default();
+        button.command_type = CommandType::DoStop;
+        button.gui_command = "STOP".to_string();
+        let availability = gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            bar.get_command_availability(&button, OBJECT_ID, 1).unwrap()
+        });
+        assert_eq!(
+            availability,
+            CommandAvailability::Available,
+            "the foreign object is script-disabled, but the bound owner object is not"
+        );
+    }
 }
