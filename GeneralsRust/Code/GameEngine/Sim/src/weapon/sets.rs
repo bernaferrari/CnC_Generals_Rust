@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use super::{Weapon, WeaponCatalog, WeaponDefinition, WeaponSetType, WeaponSlotType};
+use super::{
+    Weapon, WeaponCatalog, WeaponDefinition, WeaponSetType, WeaponSlotType,
+    command_source_mask_allows_weapon,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeaponChoicePolicy {
@@ -19,15 +22,18 @@ impl Default for WeaponChoicePolicy {
 }
 
 impl WeaponChoicePolicy {
-    pub fn allows_automatic_choice(&self, slot: u8, command_source: u32) -> bool {
-        // WeaponSet.cpp:815-823. DEFAULT_SWITCH_WEAPON admits every source.
-        use game_engine::common::game_common::CommandSourceType;
+    pub fn command_source_mask(&self, slot: u8) -> Option<u32> {
+        self.auto_choose_masks.get(usize::from(slot)).copied()
+    }
 
-        let source = 1u32.checked_shl(command_source).unwrap_or(0);
-        let default_switch = 1 << CommandSourceType::DefaultSwitchWeapon as u32;
-        self.auto_choose_masks
-            .get(usize::from(slot))
-            .is_some_and(|mask| mask & (source | default_switch) != 0)
+    pub fn preferred_against_mask(&self, slot: u8) -> Option<u128> {
+        self.preferred_against_masks.get(usize::from(slot)).copied()
+    }
+
+    pub fn allows_automatic_choice(&self, slot: u8, command_source: u32) -> bool {
+        // WeaponSet.cpp:815-823, including the literal enum-value fallback test.
+        self.command_source_mask(slot)
+            .is_some_and(|mask| command_source_mask_allows_weapon(mask, command_source))
     }
 
     pub fn prefers(&self, slot: u8, victim_kinds: u128) -> bool {

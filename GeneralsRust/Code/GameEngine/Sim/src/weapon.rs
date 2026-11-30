@@ -30,7 +30,10 @@ pub use ini::{
     parse_weapon_definitions_ini_into,
 };
 pub use selection::{
-    WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, weapon_damage_is_eligible,
+    WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSelectionDecision,
+    WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,
+    WeaponSlotSelectionFacts, command_source_mask_allows_weapon, evaluate_weapon_selection,
+    weapon_damage_is_eligible,
 };
 pub use set_flags::{WeaponSetFlags, WeaponSetType};
 pub use sets::{
