@@ -2,10 +2,12 @@
 //! `lifecycle_tail` blob. SPCD v4 additionally records public timer registration.
 //! Older versions remain readable, including the v1 optional pause table.
 
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 const SPCD_MAGIC: &[u8; 4] = b"SPCD";
 /// v2: the pauses table is always encoded (possibly empty). v1 omitted the
@@ -22,19 +24,21 @@ const SPCD_MAX_TABLE_ENTRIES: u32 = 1 << 20;
 /// every sibling suffix magic is uppercase ASCII (`>= "AAAA"` = 0x41414141).
 const SPCD_V1_ABSENT_PAUSES_COUNT: u32 = 1 << 16;
 
+/// Schema-85 typed C++ Player::xfer general display-name row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerGeneralNameSnapshot {
+    pub player_id: u32,
+    pub general_name: String,
+}
+
 /// C++ Player::xfer's general display name, kept in a separate framed record
 /// so historical PlayerSnapshot and SPCD payloads remain readable.
 pub fn append_player_general_names(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let mut players: Vec<_> = game_logic.get_players().iter().collect();
-    players.sort_by_key(|(id, _)| **id);
-    if players.is_empty() { return; }
-    let mut payload = Vec::new();
-    append_u32(&mut payload, players.len() as u32);
-    for (id, player) in players {
-        append_u32(&mut payload, *id);
-        append_u32(&mut payload, player.general_name.len() as u32);
-        payload.extend_from_slice(player.general_name.as_bytes());
+    let rows = capture_player_general_names(game_logic);
+    if rows.is_empty() {
+        return;
     }
+    let payload = encode_player_general_names(&rows);
     bytes.extend_from_slice(b"PGNM");
     append_u32(bytes, 1);
     append_u32(bytes, payload.len() as u32);
@@ -46,25 +50,119 @@ pub(super) fn apply_player_general_names(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(record) = records.get(b"PGNM") else {
+        clear_player_general_names(game_logic);
         return Ok(());
     };
-    let version = record.version();
-    if version != 1 {
-        return Err(SaveLoadError::Corrupted(format!("unknown PGNM suffix version {version}")));
+    if record.version() != 1 {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown PGNM suffix version {}",
+            record.version()
+        )));
     }
-    let mut payload = record.payload();
+    let rows = match record.typed_payload() {
+        Some(LifecycleRecordPayload::PlayerGeneralNames(rows)) => rows.clone(),
+        Some(_) => {
+            return Err(SaveLoadError::Corrupted(
+                "invalid typed player-general-name representation".into(),
+            ));
+        }
+        None => decode_player_general_names(record.payload())?,
+    };
+    validate_player_general_names(&rows)?;
+    clear_player_general_names(game_logic);
+    for row in rows {
+        if let Some(player) = game_logic.get_player_mut(row.player_id) {
+            player.general_name = row.general_name;
+        }
+    }
+    Ok(())
+}
+
+fn capture_player_general_names(game_logic: &GameLogic) -> Vec<PlayerGeneralNameSnapshot> {
+    let mut players: Vec<_> = game_logic.get_players().iter().collect();
+    players.sort_by_key(|(id, _)| **id);
+    players
+        .into_iter()
+        .map(|(player_id, player)| PlayerGeneralNameSnapshot {
+            player_id: *player_id,
+            general_name: player.general_name.clone(),
+        })
+        .collect()
+}
+
+fn clear_player_general_names(game_logic: &mut GameLogic) {
+    let ids: Vec<u32> = game_logic.get_players().keys().copied().collect();
+    for id in ids {
+        if let Some(player) = game_logic.get_player_mut(id) {
+            player.general_name.clear();
+        }
+    }
+}
+
+/// Re-encode the exact legacy PGNM body: u32 row count, then u32 player id,
+/// u32 byte length, and raw UTF-8 bytes. This record predates bincode framing.
+pub(super) fn encode_player_general_names(rows: &[PlayerGeneralNameSnapshot]) -> Vec<u8> {
+    let mut rows = rows.to_vec();
+    rows.sort_by_key(|row| row.player_id);
+    let mut payload = Vec::new();
+    append_u32(&mut payload, rows.len() as u32);
+    for row in rows {
+        append_u32(&mut payload, row.player_id);
+        append_u32(&mut payload, row.general_name.len() as u32);
+        payload.extend_from_slice(row.general_name.as_bytes());
+    }
+    payload
+}
+
+/// Decode the exact legacy PGNM body. Trailing bytes cannot belong to PGNM.
+pub(super) fn decode_player_general_names(
+    mut payload: &[u8],
+) -> SaveLoadResult<Vec<PlayerGeneralNameSnapshot>> {
     let count = take_u32(&mut payload)?;
     if count > SPCD_MAX_TABLE_ENTRIES {
-        return Err(SaveLoadError::Corrupted("PGNM player count exceeds bound".into()));
+        return Err(SaveLoadError::Corrupted(
+            "PGNM player count exceeds bound".into(),
+        ));
     }
+    let mut rows = Vec::with_capacity(count as usize);
     for _ in 0..count {
-        let id = take_u32(&mut payload)?;
+        let player_id = take_u32(&mut payload)?;
         let length = take_u32(&mut payload)? as usize;
-        let name = payload.get(..length).ok_or_else(|| SaveLoadError::Corrupted("PGNM name truncated".into()))?;
-        let name = std::str::from_utf8(name).map_err(|_| SaveLoadError::Corrupted("PGNM name is not utf-8".into()))?;
+        let name = payload
+            .get(..length)
+            .ok_or_else(|| SaveLoadError::Corrupted("PGNM name truncated".into()))?;
+        let general_name = std::str::from_utf8(name)
+            .map_err(|_| SaveLoadError::Corrupted("PGNM name is not utf-8".into()))?
+            .to_owned();
         payload = &payload[length..];
-        if let Some(player) = game_logic.get_player_mut(id) {
-            player.general_name = name.to_owned();
+        rows.push(PlayerGeneralNameSnapshot {
+            player_id,
+            general_name,
+        });
+    }
+    if !payload.is_empty() {
+        return Err(SaveLoadError::Corrupted(
+            "PGNM trailing payload or duplicate frame".into(),
+        ));
+    }
+    validate_player_general_names(&rows)?;
+    Ok(rows)
+}
+
+pub(super) fn validate_player_general_names(
+    rows: &[PlayerGeneralNameSnapshot],
+) -> SaveLoadResult<()> {
+    if rows.len() > SPCD_MAX_TABLE_ENTRIES as usize {
+        return Err(SaveLoadError::Corrupted(
+            "PGNM player count exceeds bound".into(),
+        ));
+    }
+    let mut seen = HashSet::with_capacity(rows.len());
+    for row in rows {
+        if row.general_name.len() > u32::MAX as usize || !seen.insert(row.player_id) {
+            return Err(SaveLoadError::Corrupted(
+                "invalid or duplicate PGNM player".into(),
+            ));
         }
     }
     Ok(())
@@ -876,5 +974,80 @@ mod tests {
                 < 1e-4
         );
         assert!(object.is_special_power_countdown_paused(&SpecialPowerType::ParticleCannon));
+    }
+
+    fn sample_general_names() -> Vec<PlayerGeneralNameSnapshot> {
+        vec![PlayerGeneralNameSnapshot {
+            player_id: 1,
+            general_name: "将軍".into(),
+        }]
+    }
+
+    #[test]
+    fn typed_pgnm_round_trips_exact_legacy_bytes_and_rejects_trailing() {
+        let rows = sample_general_names();
+        let bytes = encode_player_general_names(&rows);
+        assert_eq!(decode_player_general_names(&bytes).unwrap(), rows);
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(decode_player_general_names(&trailing).is_err());
+    }
+
+    #[test]
+    fn duplicate_pgnm_players_are_rejected_before_mutation() {
+        let mut rows = sample_general_names();
+        rows.push(rows[0].clone());
+        assert!(validate_player_general_names(&rows).is_err());
+        let mut world = GameLogic::new();
+        world.add_player(crate::game_logic::Player::new(
+            1,
+            crate::game_logic::Team::USA,
+            "USA",
+            true,
+        ));
+        world.get_player_mut(1).unwrap().general_name = "old".into();
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.player_general_names = Some(
+            crate::save_load::snapshot::LifecycleRecordSnapshot::player_general_names(1, rows),
+        );
+        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+            Err(error) => error,
+            Ok(_) => panic!("duplicate typed PGNM rows must be rejected"),
+        };
+        assert!(error.to_string().contains("duplicate"), "{error}");
+        assert_eq!(world.get_player(1).unwrap().general_name, "old");
+    }
+
+    #[test]
+    fn absent_pgnm_clears_stale_names_and_wrong_tag_is_rejected() {
+        let mut world = GameLogic::new();
+        world.add_player(crate::game_logic::Player::new(
+            1,
+            crate::game_logic::Team::USA,
+            "USA",
+            true,
+        ));
+        world.get_player_mut(1).unwrap().general_name = "old".into();
+        apply_player_general_names(&LifecycleRecords::parse(&[]).unwrap(), &mut world).unwrap();
+        assert!(world.get_player(1).unwrap().general_name.is_empty());
+
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
+        snapshot
+            .lifecycle_records
+            .combat_projectile
+            .as_mut()
+            .unwrap()
+            .payload = LifecycleRecordPayload::PlayerGeneralNames(sample_general_names());
+        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+            Err(error) => error,
+            Ok(_) => panic!("wrong-tag PGNM payload must be rejected"),
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("semantic payload on the wrong record"),
+            "{error}"
+        );
     }
 }
