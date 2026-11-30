@@ -1359,4 +1359,51 @@ mod tests {
             bincode_legacy::serialize(&input).unwrap()
         );
     }
+
+    fn carpet_bomb_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.carpet_bomb_flight_reg.pending_drops.push(
+            crate::game_logic::host_carpet_bomb_flight::PendingCarpetBombDrop {
+                drop_frame: 80,
+                target: glam::Vec3::new(120.0, 0.0, 40.0),
+                source_id: 7,
+                faction: crate::game_logic::Team::USA,
+                bomb_index: 4,
+                transport_id: 11,
+            },
+        );
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn schema81_detached_cbpd_lifts_and_drains_exactly() {
+        let mut snapshot = carpet_bomb_snapshot();
+        let typed_before = snapshot.lifecycle_records.carpet_bomb.clone().unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot.lifecycle_records.carpet_bomb.as_ref().unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn schema81_duplicate_typed_and_legacy_cbpd_is_rejected() {
+        let mut snapshot = carpet_bomb_snapshot();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
 }

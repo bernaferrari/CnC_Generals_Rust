@@ -1103,7 +1103,7 @@ impl SnapshotBuilder {
         super::super::battle_plan_persist::apply(&records, game_logic)?;
         super::super::subdual_persist::apply(subdual, game_logic)?;
         super::super::booby_trap_persist::apply(&records, game_logic)?;
-        super::super::carpet_bomb_persist::apply(carpet_delivery, game_logic);
+        super::super::carpet_bomb_persist::apply(carpet_delivery, game_logic)?;
         super::super::production_door_persist::apply(&records, game_logic)?;
         super::super::rebuild_hole_persist::apply(&records, game_logic)?;
         let drawable_conditions = super::super::weapon_set_persist::apply(weapon_sets, game_logic);

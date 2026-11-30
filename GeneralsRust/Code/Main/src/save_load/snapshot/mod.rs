@@ -161,6 +161,7 @@ pub use angry_mob_persist::{AngryMobRecordSnapshot, AngryMobSnapshot};
 pub use firewall_persist::{FireWallRecordSnapshot, FireWallSegmentSnapshot, FireWallSnapshot};
 pub use helix_napalm_persist::{HelixFirestormSnapshot, HelixNapalmRecordSnapshot};
 pub use body_kind_persist::{BodyKindRecordSnapshot, BodyKindSnapshot};
+pub use carpet_bomb_persist::{CarpetBombDropSnapshot, CarpetBombRecordSnapshot};
 pub use cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 pub use builder::*;
 pub use client_drawable::*;

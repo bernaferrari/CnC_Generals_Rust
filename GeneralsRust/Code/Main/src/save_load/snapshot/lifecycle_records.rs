@@ -11,13 +11,15 @@
 //! turret-aim and STLG stealth-grant rows; schema 76 adds INFR inferno-fire
 //! rows; schema 77 adds GPSG GPS-scrambler rows; schema 78 adds AMOB
 //! angry-mob rows; schema 79 adds FWAL firewall rows; schema 80 adds FSGM
-//! Helix-napalm rows. Tags, positional
+//! Helix-napalm rows; schema 81 adds CBPD
+//! carpet-bomb rows. Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
 //! part of the typed wire value.
 
 use super::angry_mob_persist::AngryMobRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
+use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::firewall_persist::FireWallRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
@@ -125,6 +127,9 @@ pub enum LifecycleRecordPayload {
     /// Schema-80 typed Helix napalm registry state; positions/radii/damage retain
     /// exact IEEE bits.
     HelixNapalm(HelixNapalmRecordSnapshot),
+    /// Schema-81 typed CarpetBomb registry state; target positions retain exact
+    /// IEEE bits.
+    CarpetBombDrops(CarpetBombRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -293,6 +298,13 @@ impl LifecycleRecordSnapshot {
         }
     }
 
+    pub fn carpet_bomb_drops(version: u32, payload: CarpetBombRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::CarpetBombDrops(payload),
+        }
+    }
+
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
     pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
@@ -318,7 +330,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::GpsScramblers(_)
             | LifecycleRecordPayload::AngryMobs(_)
             | LifecycleRecordPayload::FireWalls(_)
-            | LifecycleRecordPayload::HelixNapalm(_) => None,
+            | LifecycleRecordPayload::HelixNapalm(_)
+            | LifecycleRecordPayload::CarpetBombDrops(_) => None,
         }
     }
 
@@ -345,7 +358,8 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::GpsScramblers(_)
             | LifecycleRecordPayload::AngryMobs(_)
             | LifecycleRecordPayload::FireWalls(_)
-            | LifecycleRecordPayload::HelixNapalm(_) => None,
+            | LifecycleRecordPayload::HelixNapalm(_)
+            | LifecycleRecordPayload::CarpetBombDrops(_) => None,
         }
     }
 
@@ -564,6 +578,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::HelixNapalm(record) => {
                 let payload = super::helix_napalm_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::CarpetBombDrops(record) => {
+                let payload = super::carpet_bomb_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1035,6 +1059,11 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::helix_napalm_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"CBPD" {
+                    LifecycleRecordSnapshot::carpet_bomb_drops(
+                        record.version(),
+                        super::carpet_bomb_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1355,6 +1384,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::AngryMobs(_)
             | LifecycleRecordPayload::FireWalls(_)
             | LifecycleRecordPayload::HelixNapalm(_)
+            | LifecycleRecordPayload::CarpetBombDrops(_)
     )
 }
 
@@ -1551,6 +1581,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::helix_napalm_persist::validate_typed_payload,
         );
     }
+    if &tag == b"CBPD" {
+        return validate_promoted(
+            tag,
+            record,
+            "carpet-bomb",
+            |payload| match payload {
+                LifecycleRecordPayload::CarpetBombDrops(record) => Some(record),
+                _ => None,
+            },
+            super::carpet_bomb_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -1648,7 +1690,8 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::GpsScramblers(_)
             | LifecycleRecordPayload::AngryMobs(_)
             | LifecycleRecordPayload::FireWalls(_)
-            | LifecycleRecordPayload::HelixNapalm(_),
+            | LifecycleRecordPayload::HelixNapalm(_)
+            | LifecycleRecordPayload::CarpetBombDrops(_),
             _,
         ) => {
             unreachable!("handled above")
