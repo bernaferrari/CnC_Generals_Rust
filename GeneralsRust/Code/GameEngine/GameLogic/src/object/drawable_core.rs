@@ -185,7 +185,9 @@ impl Drawable {
     }
 
     pub fn set_drawable_id(&mut self, drawable_id: DrawableID) {
-        self.drawable_id = normalize_drawable_id(drawable_id);
+        // Drawable.cpp:4100-4119 assigns the incoming id verbatim; Object::xfer
+        // relies on that exact behavior to restore INVALID_DRAWABLE_ID (zero).
+        self.drawable_id = drawable_id;
     }
 
     pub fn get_object_id(&self) -> ObjectID {

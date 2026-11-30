@@ -397,6 +397,7 @@ pub(super) fn execute(case: &str) {
             .unwrap()
     };
     let receiving_world = Arc::clone(receiving_stores.services());
+    let mut receiving_probe = None;
     gamelogic::system::engine_stores::with_active_stores(&receiving_stores, || {
         // The receiving CommonServices owner has an independent module catalog.
         // Provision the same real body/AI constructors and fixture sentinel there
@@ -430,7 +431,33 @@ pub(super) fn execute(case: &str) {
             1,
             "the receiving world must own the template used by the object records"
         );
+        // Reparsing the same Object name copy-on-writes a receiving template. Its
+        // sentinel ModuleData owns a fresh probe; the writer probe intentionally
+        // remains silent and proves the loader is not reusing writer state.
+        let receiving_template = get_thing_factory()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .find_template(NATIVE_NAME, false)
+            .unwrap();
+        assert!(!Arc::ptr_eq(&receiving_template, &native));
+        receiving_probe = Some(
+            receiving_template.get_behavior_module_info()
+                .iter()
+                .nth(2)
+                .unwrap()
+                .data
+                .read()
+                .as_any()
+                .downcast_ref::<SentinelData>()
+                .unwrap()
+                .probe
+                .clone(),
+        );
     });
+    let receiving_probe = receiving_probe.unwrap();
+    let receiving_created_before = receiving_probe.created.load(Ordering::SeqCst);
+    let receiving_loaded_before = receiving_probe.loaded.load(Ordering::SeqCst);
     let mut receiver = NativeLogic::new_with_engine_stores(receiving_stores);
     assert_eq!(receiver.get_object_count(), 0);
     // C++ GameLogic.cpp:4732-4785 passes the neutral player's default team to
@@ -467,13 +494,15 @@ pub(super) fn execute(case: &str) {
         assert_eq!(receiver.get_object_count(), 1);
         assert!(receiver.find_object_by_id(SECOND_ID).is_some());
         assert!(receiver.find_object_by_id(ID).is_none());
+        assert_eq!(probe.created.load(Ordering::SeqCst) - created_before, 0);
+        assert_eq!(probe.loaded.load(Ordering::SeqCst) - loaded_before, 0);
         assert_eq!(
-            probe.created.load(Ordering::SeqCst) - created_before,
-            0,
-            "the receiving world's parsed sentinel owns a separate probe; first destination construction is proven by the receiving registry above"
+            receiving_probe.created.load(Ordering::SeqCst) - receiving_created_before,
+            1,
+            "Object construction creates the first destination's sentinel before the malformed AI payload stops the transfer"
         );
         assert_eq!(
-            probe.loaded.load(Ordering::SeqCst) - loaded_before,
+            receiving_probe.loaded.load(Ordering::SeqCst) - receiving_loaded_before,
             0,
             "following module not transferred"
         );
@@ -514,9 +543,25 @@ pub(super) fn execute(case: &str) {
                 &object.read().unwrap().get_team().unwrap(),
                 &receiving_team
             ));
+            // C++ Object::xfer and Drawable::setID restore INVALID_DRAWABLE_ID
+            // verbatim; normalizing it to a live id breaks multi-object loads.
+            let drawable_id = object
+                .read()
+                .unwrap()
+                .get_drawable()
+                .map(|drawable| drawable.read().unwrap().get_drawable_id());
+            assert_eq!(drawable_id, Some(0));
         }
-        assert_eq!(probe.created.load(Ordering::SeqCst) - created_before, 2);
-        assert_eq!(probe.loaded.load(Ordering::SeqCst) - loaded_before, 2);
+        assert_eq!(probe.created.load(Ordering::SeqCst) - created_before, 0);
+        assert_eq!(probe.loaded.load(Ordering::SeqCst) - loaded_before, 0);
+        assert_eq!(
+            receiving_probe.created.load(Ordering::SeqCst) - receiving_created_before,
+            2
+        );
+        assert_eq!(
+            receiving_probe.loaded.load(Ordering::SeqCst) - receiving_loaded_before,
+            2
+        );
         assert_eq!(queued.load(Ordering::SeqCst), 1);
         let mut outer = 0;
         load.xfer_unsigned_int(&mut outer).unwrap();
