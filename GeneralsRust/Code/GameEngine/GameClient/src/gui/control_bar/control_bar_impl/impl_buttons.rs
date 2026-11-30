@@ -806,7 +806,7 @@ impl ControlBar {
         player_id: i32,
         command: Command,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let current_frame = TheGameLogic::get_frame();
+        let current_frame = self.control_bar_logic_frame();
         let queued = QueuedCommand::new(command, CommandPriority::Normal, current_frame);
 
         let queue_manager = get_command_queue_manager();

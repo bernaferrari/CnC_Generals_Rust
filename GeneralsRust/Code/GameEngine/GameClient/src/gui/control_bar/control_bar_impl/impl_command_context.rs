@@ -617,7 +617,7 @@ impl ControlBar {
             if weapon.get_clip_reload_time(obj.get_id()) == 0 {
                 return (CommandAvailability::Available, None);
             }
-            let now = TheGameLogic::get_frame();
+            let now = self.control_bar_logic_frame();
             let next = weapon.get_possible_next_shot_frame();
             let status = weapon.get_status();
             if status != generals_sim::weapon::WeaponFireStatus::ReadyToFire
@@ -1257,9 +1257,13 @@ impl ControlBar {
         input_provenance: super::HostControlBarInputProvenance,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // C++ processCommandUI plays UnitSpecificSound before dispatch.
+        let exact_sound_player = self
+            .control_bar_roster_port()
+            .map(|port| port.local_player_index());
         crate::gui::control_bar::commands::play_command_button_unit_specific_sound(
             button,
             ui.the_audio().as_ref(),
+            exact_sound_player,
         );
 
         // Main owns the authoritative Rust simulation.  When it has explicitly

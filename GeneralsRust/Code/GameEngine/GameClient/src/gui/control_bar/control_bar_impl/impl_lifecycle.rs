@@ -71,6 +71,35 @@ impl ControlBar {
             .map(|world| gamelogic::helpers::ClientVisualHandle::new(world).control_bar_roster_port())
     }
 
+    /// C++ `TheGameLogic->getFrame()` for this bar's owning world. The legacy
+    /// process-active read remains only for ownerless harnesses.
+    pub(crate) fn control_bar_logic_frame(&self) -> u32 {
+        self.control_bar_roster_port()
+            .map(|port| port.logic_frame())
+            .unwrap_or_else(TheGameLogic::get_frame)
+    }
+
+    /// C++ `TheGameLogic->getGameMode()` for this bar's owning world.
+    pub(crate) fn control_bar_game_mode(&self) -> i32 {
+        self.control_bar_roster_port()
+            .and_then(|port| port.game_mode())
+            .unwrap_or_else(TheGameLogic::get_game_mode)
+    }
+
+    /// C++ `TheGameLogic->isInReplayGame()` for this bar's owning world.
+    pub(crate) fn control_bar_is_replay_game(&self) -> bool {
+        self.control_bar_roster_port()
+            .and_then(|port| port.is_replay_game())
+            .unwrap_or_else(TheGameLogic::is_in_replay_game)
+    }
+
+    /// C++ `TheScriptEngine->isGameEnding()` for this bar's owning world.
+    pub(crate) fn control_bar_script_game_ending(&self) -> bool {
+        self.control_bar_roster_port()
+            .map(|port| port.script_is_game_ending())
+            .unwrap_or_else(gamelogic::helpers::TheScriptEngine::is_game_ending)
+    }
+
     /// The owning world's resolved ControlBar catalog; an unbound bar has none.
     pub fn control_bar_bridge(&self) -> Option<std::sync::Arc<gamelogic::control_bar::ControlBarBridge>> {
         self.control_bar_bridge.clone()
@@ -380,7 +409,7 @@ impl ControlBar {
         }
 
         self.current_frame =
-            native_roster.map_or_else(TheGameLogic::get_frame, |roster| roster.frame);
+            native_roster.map_or_else(|| self.control_bar_logic_frame(), |roster| roster.frame);
         self.update_star_image(receiving_manager);
         self.update_radar_attack_glow(receiving_manager);
         if let Some(videos) = videos {
@@ -740,7 +769,7 @@ impl ControlBar {
         self.apply_live_hook_events_receiving(
             standalone_viewport,
             upgrade_source,
-            gamelogic::helpers::TheScriptEngine::is_game_ending(),
+            self.control_bar_script_game_ending(),
             None,
             receiving_manager,
             effects,

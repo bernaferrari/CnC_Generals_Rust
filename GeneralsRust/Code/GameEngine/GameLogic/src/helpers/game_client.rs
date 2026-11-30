@@ -890,6 +890,49 @@ impl ClientControlBarRosterPort {
         (index >= 0).then_some(index)
     }
 
+    /// C++ `TheGameLogic->getFrame()` for this captured world. The value is
+    /// scalar and safe to cross into presentation code.
+    pub fn logic_frame(&self) -> UnsignedInt {
+        self.stores.logic_frame()
+    }
+
+    /// C++ `TheGameLogic->getGameMode()` for this captured world.
+    pub fn game_mode(&self) -> Option<Int> {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .ok()
+            .map(|logic| logic.get_game_mode())
+    }
+
+    /// C++ `TheGameLogic->isInReplayGame()` for this captured world.
+    pub fn is_replay_game(&self) -> Option<Bool> {
+        self.game_mode()
+            .map(|mode| mode == crate::system::game_logic::GAME_REPLAY)
+    }
+
+    /// C++ `TheGameLogic->isInMultiplayerGame()` for this captured world.
+    pub fn is_multiplayer_game(&self) -> Option<Bool> {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .ok()
+            .map(|logic| logic.is_in_multiplayer_game())
+    }
+
+    /// C++ `TheScriptEngine->isGameEnding()` for this captured world. A world
+    /// without an initialized script engine is not ending, matching the legacy
+    /// accessor's false fallback.
+    pub fn script_is_game_ending(&self) -> Bool {
+        self.stores
+            .scripts()
+            .engine()
+            .read()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|engine| engine.is_game_ending()))
+            .unwrap_or(false)
+    }
+
     fn with_local_player<R>(&self, f: impl FnOnce(&crate::player::Player) -> R) -> Option<R> {
         let index = self.local_player_index()?;
         let player = self.stores.players().read().ok()?.get_player(index)?.clone();
@@ -7874,6 +7917,96 @@ mod radius_cursor_port_tests {
         assert_eq!(rank, None);
         assert_eq!(science, None);
         assert_eq!(presentation, None);
+    }
+
+    #[test]
+    fn control_bar_roster_world_scalar_facts_use_owner_world_with_foreign_active() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        owner
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(32, std::sync::atomic::Ordering::Relaxed);
+        foreign
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(72, std::sync::atomic::Ordering::Relaxed);
+        owner
+            .game_logic_mutex()
+            .lock()
+            .unwrap()
+            .set_game_mode(crate::system::game_logic::GAME_LAN);
+        foreign
+            .game_logic_mutex()
+            .lock()
+            .unwrap()
+            .set_game_mode(crate::system::game_logic::GAME_SINGLE_PLAYER);
+        owner.scripts().initialize_engine(&owner).unwrap();
+        foreign.scripts().initialize_engine(&foreign).unwrap();
+        owner
+            .scripts()
+            .engine()
+            .read()
+            .unwrap()
+            .as_ref()
+            .expect("owner script engine")
+            .start_end_game_timer();
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (frame, mode, replay, multiplayer, ending) = with_world_services(&foreign, || {
+            (
+                port.logic_frame(),
+                port.game_mode(),
+                port.is_replay_game(),
+                port.is_multiplayer_game(),
+                port.script_is_game_ending(),
+            )
+        });
+
+        assert_eq!(frame, 31);
+        assert_eq!(mode, Some(crate::system::game_logic::GAME_LAN));
+        assert_eq!(replay, Some(false));
+        assert_eq!(multiplayer, Some(true));
+        assert!(ending);
+    }
+
+    #[test]
+    fn control_bar_roster_world_scalar_facts_empty_owner_never_use_foreign_active_world() {
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        foreign
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(72, std::sync::atomic::Ordering::Relaxed);
+        foreign
+            .game_logic_mutex()
+            .lock()
+            .unwrap()
+            .set_game_mode(crate::system::game_logic::GAME_LAN);
+        foreign.scripts().initialize_engine(&foreign).unwrap();
+        foreign
+            .scripts()
+            .engine()
+            .read()
+            .unwrap()
+            .as_ref()
+            .expect("foreign script engine")
+            .start_end_game_timer();
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
+        let (frame, mode, multiplayer, ending) = with_world_services(&foreign, || {
+            (
+                port.logic_frame(),
+                port.game_mode(),
+                port.is_multiplayer_game(),
+                port.script_is_game_ending(),
+            )
+        });
+
+        assert_eq!(frame, 0);
+        assert_eq!(mode, Some(crate::system::game_logic::GAME_NONE));
+        assert_eq!(multiplayer, Some(false));
+        assert!(!ending);
     }
 
 }

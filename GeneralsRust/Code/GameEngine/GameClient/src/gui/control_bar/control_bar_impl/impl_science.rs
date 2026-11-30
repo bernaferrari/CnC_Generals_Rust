@@ -556,7 +556,7 @@ impl ControlBar {
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
         self.show_purchase_science_receiving(
-            gamelogic::helpers::TheScriptEngine::is_game_ending(),
+            self.control_bar_script_game_ending(),
             receiving_manager,
             effects,
         );
@@ -612,7 +612,7 @@ impl ControlBar {
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
         self.toggle_purchase_science_receiving(
-            gamelogic::helpers::TheScriptEngine::is_game_ending(),
+            self.control_bar_script_game_ending(),
             receiving_manager,
             effects,
         );
@@ -1156,7 +1156,7 @@ impl ControlBar {
         self.switch_control_bar_stage_on_window_owned(
             stage,
             &mut viewport,
-            TheGameLogic::is_in_replay_game(),
+            self.control_bar_is_replay_game(),
             parent,
             receiving_manager,
         );
@@ -1725,7 +1725,7 @@ impl ControlBar {
         // C++ setControlBarSchemeByPlayer (ControlBar.cpp:2756-2761): the
         // beacon-placement button only exists in LAN/Internet multiplayer;
         // hide it in skirmish, single-player, and observer sessions.
-        let game_mode = gamelogic::helpers::TheGameLogic::get_game_mode();
+        let game_mode = self.control_bar_game_mode();
         leftover_hide_window(
             "ControlBar.wnd:ButtonPlaceBeacon",
             game_mode != generals_game_domain::primitives::GAME_LAN
@@ -2660,7 +2660,7 @@ impl ControlBar {
     ) {
         self.show_special_power_shortcut_receiving(
             upgrade_source,
-            gamelogic::helpers::TheScriptEngine::is_game_ending(),
+            self.control_bar_script_game_ending(),
             receiving_manager,
             effects,
         );

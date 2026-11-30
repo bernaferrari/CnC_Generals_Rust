@@ -172,7 +172,7 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let native_target = native_roster.is_some();
-        let frame = native_roster.map_or_else(TheGameLogic::get_frame, |roster| roster.frame);
+        let frame = native_roster.map_or_else(|| self.control_bar_logic_frame(), |roster| roster.frame);
         if !frame.is_multiple_of(15) {
             return Ok(());
         }

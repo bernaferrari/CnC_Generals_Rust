@@ -23,11 +23,21 @@ fn local_player_index() -> Option<PlayerIndex> {
 /// `AudioEventRTS sound = *commandButton->getUnitSpecificSound();`
 /// `sound.setPlayerIndex(localPlayer); TheAudio->addAudioEvent(&sound);`
 /// `audio` is the TheAudio of the engine the clicking UI presents.
+fn resolve_unit_specific_sound_player_index(
+    exact_player_index: Option<Option<PlayerIndex>>,
+) -> Option<PlayerIndex> {
+    // `Some(None)` is an authoritative bound world with no local player and
+    // must fail closed; only the outer `None` ownerless harness uses the legacy
+    // process-active roster.
+    exact_player_index.unwrap_or_else(local_player_index)
+}
+
 pub(crate) fn play_command_button_unit_specific_sound(
     button: &CommandButton,
     audio: Option<&gamelogic::helpers::TheAudio>,
+    exact_player_index: Option<Option<PlayerIndex>>,
 ) {
-    let Some(player_index) = local_player_index() else {
+    let Some(player_index) = resolve_unit_specific_sound_player_index(exact_player_index) else {
         return;
     };
     let Some(audio) = audio else {
@@ -57,7 +67,7 @@ mod tests {
         button.command_name = "Command_BlackLotusHackBuilding".into();
         button.unit_specific_sound =
             game_engine::ini::AudioEventRTS::from_event_name("BlackLotusVoiceModeBuilding".into());
-        play_command_button_unit_specific_sound(&button, None);
+        play_command_button_unit_specific_sound(&button, None, None);
         assert_eq!(
             button.unit_specific_sound.playable_event_name(),
             "BlackLotusVoiceModeBuilding"
@@ -74,10 +84,22 @@ mod tests {
             list.set_local_player_index(0);
         }
         let button = CommandButton::default();
-        play_command_button_unit_specific_sound(&button, None);
+        play_command_button_unit_specific_sound(&button, None, None);
         assert!(button.unit_specific_sound.playable_event_name().is_empty());
         if let Ok(mut list) = logic_player_list().write() {
             list.set_local_player_index(PLAYER_INDEX_INVALID);
         }
+    }
+
+    #[test]
+    fn unit_specific_sound_exact_player_index_never_reads_process_roster() {
+        // No world is published here: if the exact branch ever fell through to
+        // the process-active compatibility roster this test would panic instead
+        // of silently passing.
+        assert_eq!(
+            resolve_unit_specific_sound_player_index(Some(Some(7))),
+            Some(7)
+        );
+        assert_eq!(resolve_unit_specific_sound_player_index(Some(None)), None);
     }
 }
