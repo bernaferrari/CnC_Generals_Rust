@@ -235,6 +235,23 @@ pub struct DamageVictimHitPlan<Id> {
     pub shock_wave_taper_off: f32,
 }
 
+/// Weapon.cpp:1411-1430 shock input construction. A positive shock amount
+/// carries the victim-minus-source direction, with the exact WWMATH_EPSILON
+/// zero-vector guard replaced by straight up in canonical C++ Z-up coordinates.
+pub fn build_shock_wave_vector(damage_direction: Vec3, shock_wave_amount: f32) -> Vec3 {
+    if shock_wave_amount <= 0.0 {
+        return Vec3::ZERO;
+    }
+    let mut shock_wave_vector = damage_direction;
+    if shock_wave_vector.x.abs() < WWMATH_EPSILON
+        && shock_wave_vector.y.abs() < WWMATH_EPSILON
+        && shock_wave_vector.z.abs() < WWMATH_EPSILON
+    {
+        shock_wave_vector.z = 1.0;
+    }
+    shock_wave_vector
+}
+
 /// Construct the per-victim DamageInfo inputs in Weapon.cpp:1378-1468. The
 /// caller has already applied the radius/affects and cone admissions. Amount
 /// selection uses the frozen iterator distance, while direction/shock use the
@@ -248,16 +265,7 @@ pub fn build_damage_victim_hit<Id: Copy + PartialEq>(
     weapon: DamageHitWeaponFacts<Id>,
 ) -> DamageVictimHitPlan<Id> {
     let damage_direction = source.map_or(Vec3::ZERO, |source| victim_position - source.position);
-    let mut shock_wave_vector = Vec3::ZERO;
-    if weapon.shock_wave_amount > 0.0 {
-        shock_wave_vector = damage_direction;
-        if shock_wave_vector.x.abs() < WWMATH_EPSILON
-            && shock_wave_vector.y.abs() < WWMATH_EPSILON
-            && shock_wave_vector.z.abs() < WWMATH_EPSILON
-        {
-            shock_wave_vector.z = 1.0;
-        }
-    }
+    let shock_wave_vector = build_shock_wave_vector(damage_direction, weapon.shock_wave_amount);
     let mut amount = if victim_distance_squared <= weapon.primary_radius * weapon.primary_radius {
         weapon.primary_damage
     } else {

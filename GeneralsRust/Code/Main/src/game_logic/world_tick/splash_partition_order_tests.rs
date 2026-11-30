@@ -178,6 +178,38 @@ fn instant_splash_radius_damage_angle_keeps_front_and_skips_rear() {
     );
 }
 
+/// Weapon.cpp:1470 calls attemptDamage for every admitted victim even when
+/// amount selection lands on zero. Object.cpp:1794-1835 then still consumes
+/// the DamageInfo shock input, so zero damage must not suppress shock.
+#[test]
+fn instant_splash_zero_damage_admitted_victim_still_receives_shock() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "instant_splash_zero_damage_admitted_victim_still_receives_shock",
+        || {
+            let (mut world, source, behind, ahead) = cone_world();
+            let hits = world
+                .apply_instant_hit_splash_at(
+                    Vec3::new(50.0, 0.0, 0.0),
+                    0.0,
+                    0.0,
+                    20.0,
+                    0.0,
+                    source,
+                    Team::China,
+                    ObjectId(0),
+                    Some("ConeBlast"),
+                )
+                .unwrap();
+            assert_eq!(hits, 1);
+            assert_eq!(world.objects[&ahead].health.current, 500.0);
+            assert_eq!(world.objects[&behind].health.current, 500.0);
+            assert_eq!(world.objects[&ahead].shock_stun_frames, u32::MAX);
+            assert_eq!(world.objects[&behind].shock_stun_frames, 0);
+        },
+    );
+}
+
 /// The same authored cone gates the scatter-miss splash route.
 #[test]
 fn scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear() {
