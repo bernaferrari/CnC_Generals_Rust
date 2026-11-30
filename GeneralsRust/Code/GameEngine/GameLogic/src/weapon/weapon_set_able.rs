@@ -221,294 +221,453 @@ impl WeaponSet {
             return Ok(CanAttackResult::NotPossible);
         }
 
-        let (target_anti_mask, resolved_pos) = if let Some(target_id) = target_obj {
-            if let Some((_, target)) = objects {
-                (
-                    get_victim_anti_mask_for_object(target),
-                    Some(*target.get_position()),
-                )
-            } else {
-                let pos = crate::object::registry::OBJECT_REGISTRY
-                    .with_object(target_id, |obj| *obj.get_position())
-                    .or_else(|| target_pos.copied());
-                (get_victim_anti_mask(target_id), pos)
-            }
+        let source_facts = if let Some((source, _)) = objects {
+            source_eligibility_facts_for_object(source)
         } else {
-            (WeaponAntiMask::GROUND, target_pos.copied())
+            let Some(facts) = crate::object::registry::OBJECT_REGISTRY
+                .with_object(source_obj, source_eligibility_facts_for_object)
+            else {
+                return Ok(CanAttackResult::NotPossible);
+            };
+            facts
         };
+
+        let victim_facts = target_obj.map(|target_id| {
+            if let Some((_, target)) = objects {
+                victim_eligibility_facts_for_object(target)
+            } else {
+                crate::object::registry::OBJECT_REGISTRY
+                    .with_object(target_id, victim_eligibility_facts_for_object)
+                    .unwrap_or_else(|| victim_eligibility_facts_fallback(target_pos.copied()))
+            }
+        });
+        let resolved_pos = victim_facts
+            .map(|facts| coord_from_eligibility(facts.position))
+            .or_else(|| target_pos.copied());
         let Some(resolved_pos) = resolved_pos else {
             return Ok(CanAttackResult::NotPossible);
         };
 
-        let contained_by = objects.map_or_else(
-            || {
-                crate::object::registry::OBJECT_REGISTRY
-                    .with_object(source_obj, |src| src.get_contained_by())
-                    .flatten()
-            },
-            |(source, _)| source.get_contained_by(),
-        );
-
-        let mut within_attack_range = false;
-        let mut has_a_weapon = false;
-        let mut has_a_weapon_in_range = false;
-
-        if let Some(weapon) = self.get_weapon_in_slot(self.current_weapon) {
-            has_a_weapon = true;
-            if (self.total_anti_mask & target_anti_mask) != 0 {
-                // None: not an enclosing garrison, use the normal range test.
-                // Some(None): enclosing garrison, but calcBestGarrisonPosition
-                // failed. C++ WeaponSet.cpp:631-647 does not fall through.
-                // Some(Some): fake-move range from that fire point.
-                match contained_by.and_then(|container_id| {
-                    if let Some((source, target)) = objects {
-                        garrison_fire_goal_for_objects(
-                            container_id,
-                            source,
-                            target,
-                            &resolved_pos,
-                            world,
-                        )
-                    } else {
-                        garrison_fire_goal(container_id, source_obj, &resolved_pos)
-                    }
-                }) {
-                    Some(Some(goal)) => {
-                        within_attack_range = if let Some((source, target)) = objects {
-                            weapon.is_source_object_with_goal_position_within_attack_range_for_objects(
-                                source,
-                                &goal,
-                                Some(target),
-                                Some(&resolved_pos),
-                            )
-                        } else {
-                            weapon.is_source_object_with_goal_position_within_attack_range(
-                                source_obj,
-                                &goal,
-                                target_obj,
-                                Some(&resolved_pos),
-                            )
-                        };
-                    }
-                    Some(None) => {
-                        within_attack_range = false;
-                    }
-                    None => {
-                        within_attack_range = if let Some((source, target)) = objects {
-                            match world {
-                                Some(world) => world.weapon_in_attack_range(
-                                    source,
-                                    weapon,
-                                    Some(target),
-                                    None,
-                                )?,
-                                None => weapon.is_within_attack_range_for_objects(
-                                    source,
-                                    Some(target),
-                                    None,
-                                ),
-                            }
-                        } else {
-                            weapon.is_within_attack_range(
-                                source_obj,
-                                target_obj,
-                                if target_obj.is_some() {
-                                    None
-                                } else {
-                                    Some(&resolved_pos)
-                                },
-                            )
-                        };
-                    }
-                }
-                if within_attack_range {
-                    has_a_weapon_in_range = true;
-                }
-            }
-        }
-
-        let immobile_or_spawn_or_contained = objects.map_or_else(
-            || {
-                crate::object::registry::OBJECT_REGISTRY
-                    .with_object(source_obj, |src| {
-                        src.is_kind_of(KindOf::Immobile)
-                            || src.is_kind_of(KindOf::SpawnsAreTheWeapons)
-                            || src.get_contained_by().is_some()
-                    })
-                    .unwrap_or(false)
-            },
-            |(source, _)| {
-                source.is_kind_of(KindOf::Immobile)
-                    || source.is_kind_of(KindOf::SpawnsAreTheWeapons)
-                    || source.get_contained_by().is_some()
-            },
-        );
-        if immobile_or_spawn_or_contained
-            && has_a_weapon
-            && !has_a_weapon_in_range
-            && attack_type != AbleToAttackType::TunnelNetworkGuard
+        let mut weapons = [None; 3];
+        for (index, slot) in [
+            WeaponSlotType::Primary,
+            WeaponSlotType::Secondary,
+            WeaponSlotType::Tertiary,
+        ]
+        .into_iter()
+        .enumerate()
         {
-            return Ok(CanAttackResult::InvalidShot);
+            if let Some(weapon) = self.get_weapon_in_slot(slot) {
+                weapons[index] = Some(weapon_slot_eligibility_facts(
+                    weapon,
+                    source_obj,
+                    objects.map(|(source, _)| source),
+                    world,
+                )?);
+            }
         }
 
-        let mut ok_result = if within_attack_range {
-            CanAttackResult::Possible
-        } else {
-            CanAttackResult::PossibleAfterMoving
+        let query = generals_sim::weapon::WeaponEligibilityQuery {
+            attack_type,
+            command_source,
+            victim: victim_facts,
+            position: eligibility_position(&resolved_pos),
+            source: source_facts,
+            weapon_set: generals_sim::weapon::WeaponSetEligibilityFacts {
+                current_slot: self.current_weapon,
+                current_weapon_locked: self.is_current_weapon_locked(),
+                specific_slot,
+                total_anti_mask: self.total_anti_mask,
+                has_damage_weapon: self.has_any_damage_weapon(),
+                has_pitch_limit: self.has_pitch_limit,
+                weapons,
+            },
         };
-
-        if self.has_any_damage_weapon() {
-            if (self.total_anti_mask & target_anti_mask) == 0 {
-                return Ok(CanAttackResult::InvalidShot);
-            }
-            if target_obj.is_none() {
-                return Ok(ok_result);
-            }
-            let victim_id = target_obj.unwrap();
-            let within_pitch = objects.map_or_else(
-                || self.is_any_within_target_pitch(source_obj, victim_id),
-                |(source, target)| self.is_any_within_target_pitch_for_objects(source, target),
-            );
-            if !within_pitch {
-                return Ok(CanAttackResult::InvalidShot);
-            }
-
-            let (first, last) = if self.is_current_weapon_locked() {
-                let cur = self.current_weapon as usize;
-                (cur, cur)
-            } else if let Some(slot) = specific_slot {
-                let idx = slot as usize;
-                (idx, idx)
-            } else {
-                (2, 0)
-            };
-
-            let mut i = first as i32;
-            let last_i = last as i32;
-            while i >= last_i {
-                let slot = match i {
-                    0 => WeaponSlotType::Primary,
-                    1 => WeaponSlotType::Secondary,
-                    _ => WeaponSlotType::Tertiary,
-                };
-                if let Some(weapon) = self.get_weapon_in_slot(slot) {
-                    let damage = match objects {
-                        Some((source, target)) => match world {
-                            Some(world) => {
-                                let status = weapon.peek_status_at(world.frame());
-                                if status == super::WeaponStatus::OutOfAmmo
-                                    && !weapon.get_template().get_auto_reloads_clip()
-                                {
-                                    0.0
-                                } else {
-                                    let bonus = world.weapon_bonus(source, weapon)?;
-                                    weapon.estimate_weapon_damage_for_objects_with_bonus(
-                                        source, target, &bonus, status,
-                                    )
-                                }
-                            }
-                            None => weapon.estimate_weapon_damage_for_objects(source, target),
-                        },
-                        None => weapon.estimate_weapon_damage(
-                            source_obj,
-                            target_obj,
-                            Some(&resolved_pos),
-                        ),
-                    };
-                    if damage != 0.0 {
-                        if weapon.get_damage_type() == DamageType::KillPilot
-                            && objects.map_or_else(
-                                || {
-                                    crate::object::registry::OBJECT_REGISTRY
-                                        .with_object(source_obj, |src| src.is_kind_of(KindOf::Hero))
-                                        .unwrap_or(false)
-                                },
-                                |(source, _)| source.is_kind_of(KindOf::Hero),
-                            )
-                            && self.current_weapon == WeaponSlotType::Primary
-                            && specific_slot.is_none()
-                        {
-                            i -= 1;
-                            continue;
-                        }
-                        return Ok(ok_result);
-                    }
-                }
-                i -= 1;
-            }
+        let mut host = BorrowedWeaponEligibilityHost {
+            set: self,
+            source_obj,
+            target_obj,
+            resolved_pos,
+            objects,
+            world,
+            source_position: source_facts.position,
+            source_geometry: objects.map_or_else(
+                || {
+                    crate::object::registry::OBJECT_REGISTRY
+                        .with_object(source_obj, |source| *source.get_geometry_info())
+                        .unwrap_or_default()
+                },
+                |(source, _)| *source.get_geometry_info(),
+            ),
+            borrowed_positions: objects.map_or_else(Vec::new, |(source, target)| {
+                vec![
+                    (source.get_id(), *source.get_position()),
+                    (target.get_id(), *target.get_position()),
+                ]
+            }),
+            error: None,
+        };
+        let result = generals_sim::weapon::evaluate_weapon_eligibility(query, &mut host);
+        if let Some(error) = host.error {
+            return Err(error);
         }
-
-        let passenger_result = objects.map_or_else(
-            || {
-                passenger_fire_result(
-                    source_obj,
-                    attack_type,
-                    target_obj,
-                    &resolved_pos,
-                    command_source,
-                )
-            },
-            |(source, target)| {
-                passenger_fire_result_for_objects(
-                    source,
-                    target,
-                    attack_type,
-                    &resolved_pos,
-                    command_source,
-                )
-            },
-        );
-        if let Some(passenger_result) = passenger_result {
-            return Ok(passenger_result);
-        }
-
-        let slave_result = objects.map_or_else(
-            || {
-                spawn_slave_result(
-                    source_obj,
-                    attack_type,
-                    target_obj,
-                    &resolved_pos,
-                    command_source,
-                )
-            },
-            |(source, target)| {
-                spawn_slave_result_for_objects(
-                    source,
-                    target,
-                    attack_type,
-                    &resolved_pos,
-                    command_source,
-                )
-            },
-        );
-        if let Some(slave_result) = slave_result {
-            // C++ WeaponSet.cpp:744 enters only when slaves return POSSIBLE.
-            if slave_result == CanAttackResult::Possible {
-                let source_is_immobile_spawn = objects.map_or_else(
-                    || {
-                        crate::object::registry::OBJECT_REGISTRY
-                            .with_object(source_obj, |src| {
-                                src.is_kind_of(KindOf::Immobile)
-                                    && src.is_kind_of(KindOf::SpawnsAreTheWeapons)
-                            })
-                            .unwrap_or(false)
-                    },
-                    |(source, _)| {
-                        source.is_kind_of(KindOf::Immobile)
-                            && source.is_kind_of(KindOf::SpawnsAreTheWeapons)
-                    },
-                );
-                if source_is_immobile_spawn && ok_result == CanAttackResult::PossibleAfterMoving {
-                    ok_result = CanAttackResult::Possible;
-                }
-                return Ok(ok_result);
-            }
-        }
-
-        Ok(CanAttackResult::InvalidShot)
+        Ok(result)
     }
 }
+
+fn eligibility_position(pos: &Coord3D) -> generals_sim::weapon::WeaponEligibilityPosition {
+    generals_sim::weapon::WeaponEligibilityPosition::new(pos.x, pos.y, pos.z)
+}
+
+fn coord_from_eligibility(
+    pos: generals_sim::weapon::WeaponEligibilityPosition,
+) -> Coord3D {
+    Coord3D::new(pos.ground_x, pos.ground_y, pos.height)
+}
+
+fn victim_anti_mask_facts_for_object(victim: &crate::object::Object) -> VictimAntiMaskFacts {
+    VictimAntiMaskFacts {
+        small_missile: victim.is_kind_of(KindOf::SmallMissile),
+        ballistic_missile: victim.is_kind_of(KindOf::BallisticMissile),
+        projectile: victim.is_kind_of(KindOf::Projectile),
+        mine: victim.is_kind_of(KindOf::Mine),
+        demo_trap: victim.is_kind_of(KindOf::Demotrap),
+        airborne_target: victim.is_airborne_target(),
+        vehicle: victim.is_kind_of(KindOf::Vehicle),
+        infantry: victim.is_kind_of(KindOf::Infantry),
+        parachute: victim.is_kind_of(KindOf::Parachute),
+    }
+}
+
+fn victim_eligibility_facts_for_object(
+    victim: &crate::object::Object,
+) -> generals_sim::weapon::WeaponVictimEligibilityFacts {
+    generals_sim::weapon::WeaponVictimEligibilityFacts {
+        anti_mask: victim_anti_mask_facts_for_object(victim),
+        position: eligibility_position(victim.get_position()),
+        bounding_circle_radius: victim.get_geometry_info().get_bounding_circle_radius(),
+        bridge: victim.is_kind_of(KindOf::Bridge),
+        structure: victim.is_kind_of(KindOf::Structure),
+    }
+}
+
+fn victim_eligibility_facts_fallback(
+    position: Option<Coord3D>,
+) -> generals_sim::weapon::WeaponVictimEligibilityFacts {
+    generals_sim::weapon::WeaponVictimEligibilityFacts {
+        anti_mask: VictimAntiMaskFacts::default(),
+        position: position
+            .as_ref()
+            .map(eligibility_position)
+            .unwrap_or_default(),
+        bounding_circle_radius: 0.0,
+        bridge: false,
+        structure: false,
+    }
+}
+
+fn source_eligibility_facts_for_object(
+    source: &crate::object::Object,
+) -> generals_sim::weapon::WeaponSourceEligibilityFacts {
+    generals_sim::weapon::WeaponSourceEligibilityFacts {
+        position: eligibility_position(source.get_position()),
+        bounding_circle_radius: source.get_geometry_info().get_bounding_circle_radius(),
+        immobile: source.is_kind_of(KindOf::Immobile),
+        spawns_are_the_weapons: source.is_kind_of(KindOf::SpawnsAreTheWeapons),
+        contained: source.get_contained_by().is_some(),
+        hero: source.is_kind_of(KindOf::Hero),
+    }
+}
+
+fn weapon_slot_eligibility_facts(
+    weapon: &super::Weapon,
+    source_obj: ObjectID,
+    source: Option<&crate::object::Object>,
+    world: Option<&dyn AiWorld>,
+) -> Result<generals_sim::weapon::WeaponSlotEligibilityFacts, String> {
+    let attack_range = if let Some(world) = world {
+        let source = source.ok_or("supplied weapon range requires exact source object")?;
+        let bonus = world.weapon_bonus(source, weapon)?;
+        weapon.get_template().get_attack_range(&bonus)
+    } else if let Some(source) = source {
+        weapon.get_attack_range_for_object(source)
+    } else {
+        weapon.get_attack_range(source_obj)
+    };
+    Ok(generals_sim::weapon::WeaponSlotEligibilityFacts {
+        attack_range,
+        minimum_attack_range: weapon.get_minimum_attack_range(),
+        contact_weapon: weapon.is_contact_weapon(),
+        damage_type: weapon.get_damage_type(),
+    })
+}
+
+struct BorrowedWeaponEligibilityHost<'a> {
+    set: &'a WeaponSet,
+    source_obj: ObjectID,
+    target_obj: Option<ObjectID>,
+    resolved_pos: Coord3D,
+    objects: Option<(&'a crate::object::Object, &'a crate::object::Object)>,
+    world: Option<&'a dyn AiWorld>,
+    source_position: generals_sim::weapon::WeaponEligibilityPosition,
+    source_geometry: crate::common::GeometryInfo,
+    borrowed_positions: Vec<(ObjectID, Coord3D)>,
+    error: Option<String>,
+}
+
+impl BorrowedWeaponEligibilityHost<'_> {
+    fn object_source(&self) -> Option<&crate::object::Object> {
+        self.objects.map(|(source, _)| source)
+    }
+
+    fn object_target(&self) -> Option<&crate::object::Object> {
+        self.objects.map(|(_, target)| target)
+    }
+
+    fn fail(&mut self, message: &str) {
+        if self.error.is_none() {
+            self.error = Some(message.to_string());
+        }
+    }
+}
+
+impl generals_sim::weapon::WeaponEligibilityHost for BorrowedWeaponEligibilityHost<'_> {
+    type MemberId = ObjectID;
+
+    fn enclosing_garrison_goal(
+        &mut self,
+    ) -> Option<Option<generals_sim::weapon::WeaponEligibilityPosition>> {
+        let contained_by = self.object_source().map_or_else(
+            || {
+                crate::object::registry::OBJECT_REGISTRY
+                    .with_object(self.source_obj, |src| src.get_contained_by())
+                    .flatten()
+            },
+            |source| source.get_contained_by(),
+        )?;
+        let goal = if let Some((source, target)) = self.objects {
+            garrison_fire_goal_for_objects(
+                contained_by,
+                source,
+                target,
+                &self.resolved_pos,
+                self.world,
+            )
+        } else {
+            garrison_fire_goal(contained_by, self.source_obj, &self.resolved_pos)
+        }?;
+        Some(goal.map(|pos| eligibility_position(&pos)))
+    }
+
+    fn bridge_attack_points(
+        &mut self,
+    ) -> Option<(
+        generals_sim::weapon::WeaponEligibilityPosition,
+        generals_sim::weapon::WeaponEligibilityPosition,
+    )> {
+        let target_id = self.target_obj?;
+        let mut info = crate::terrain::BridgeAttackInfo::new();
+        if let Ok(terrain) = crate::terrain::get_terrain_logic().try_read() {
+            terrain.get_bridge_attack_points(target_id, &mut info);
+        }
+        Some((
+            eligibility_position(&info.attack_point1),
+            eligibility_position(&info.attack_point2),
+        ))
+    }
+
+    fn contact_collision(&mut self) -> bool {
+        if self.world.is_some() {
+            self.fail("native contact-weapon geometry callback not admitted");
+            return false;
+        }
+        crate::helpers::ThePartitionManager::get().is_some_and(|partition| {
+            partition
+                .iterate_potential_collisions_with_borrowed_positions(
+                    &coord_from_eligibility(self.source_position),
+                    &self.source_geometry,
+                    0.0,
+                    &self.borrowed_positions,
+                )
+                .contains(&self.target_obj.unwrap_or(0))
+        })
+    }
+
+    fn slot_within_target_pitch(&mut self, slot: WeaponSlotType) -> bool {
+        let Some(weapon) = self.set.get_weapon_in_slot(slot) else {
+            return false;
+        };
+        match (self.object_source(), self.object_target(), self.target_obj) {
+            (Some(source), Some(target), _) => {
+                weapon.is_within_target_pitch_for_objects(source, target)
+            }
+            (_, _, Some(target_id)) => {
+                weapon.is_within_target_pitch(self.source_obj, target_id)
+            }
+            _ => false,
+        }
+    }
+
+    fn estimate_slot_damage(&mut self, slot: WeaponSlotType) -> f32 {
+        let Some(weapon) = self.set.get_weapon_in_slot(slot) else {
+            return 0.0;
+        };
+        if let Some((source, target)) = self.objects {
+            return match self.world {
+                Some(world) => {
+                    let status = weapon.peek_status_at(world.frame());
+                    if status == super::WeaponStatus::OutOfAmmo
+                        && !weapon.get_template().get_auto_reloads_clip()
+                    {
+                        0.0
+                    } else {
+                        match world.weapon_bonus(source, weapon) {
+                            Ok(bonus) => weapon.estimate_weapon_damage_for_objects_with_bonus(
+                                source, target, &bonus, status,
+                            ),
+                            Err(error) => {
+                                self.fail(&error);
+                                0.0
+                            }
+                        }
+                    }
+                }
+                None => weapon.estimate_weapon_damage_for_objects(source, target),
+            };
+        }
+        weapon.estimate_weapon_damage(
+            self.source_obj,
+            self.target_obj,
+            Some(&self.resolved_pos),
+        )
+    }
+
+    fn passenger_fire_members(&mut self) -> Option<Vec<ObjectID>> {
+        if self.world.is_some() {
+            return None;
+        }
+        let source_contains = |source: &crate::object::Object| {
+            let contain = source.get_contain()?;
+            let contain_guard = contain.try_lock().ok()?;
+            if !contain_guard.is_passenger_allowed_to_fire(None) {
+                return None;
+            }
+            Some(contain_guard.get_contained_objects().into_owned())
+        };
+        if let Some(source) = self.object_source() {
+            source_contains(source)
+        } else {
+            crate::object::registry::OBJECT_REGISTRY
+                .with_object(self.source_obj, source_contains)
+                .flatten()
+        }
+    }
+
+    fn passenger_member_can_attack(&mut self, member: ObjectID) -> bool {
+        if self
+            .object_target()
+            .is_some_and(|target| target.get_id() == member)
+        {
+            return self.object_target().is_some_and(|target| target.is_able_to_attack());
+        }
+        crate::object::registry::OBJECT_REGISTRY
+            .with_object(member, |object| object.is_able_to_attack())
+            .unwrap_or(false)
+    }
+
+    fn passenger_member_weapon_eligibility(
+        &mut self,
+        member: ObjectID,
+        attack_type: AbleToAttackType,
+        command_source: CommandSourceType,
+    ) -> CanAttackResult {
+        if let Some((_, target)) = self.objects {
+            if member == target.get_id() {
+                return use_weapon_with_objects(
+                    target,
+                    target,
+                    attack_type,
+                    &self.resolved_pos,
+                    command_source,
+                );
+            }
+            return crate::object::registry::OBJECT_REGISTRY
+                .with_object(member, |member_object| {
+                    use_weapon_with_objects(
+                        member_object,
+                        target,
+                        attack_type,
+                        &self.resolved_pos,
+                        command_source,
+                    )
+                })
+                .unwrap_or(CanAttackResult::NotPossible);
+        }
+        crate::object::registry::OBJECT_REGISTRY
+            .with_object(member, |member_object| {
+                member_object
+                    .weapon_set
+                    .get_able_to_use_weapon_against_target(
+                        attack_type,
+                        member,
+                        self.target_obj,
+                        Some(&self.resolved_pos),
+                        command_source,
+                        None,
+                    )
+            })
+            .unwrap_or(CanAttackResult::NotPossible)
+    }
+
+    fn spawn_members(&mut self) -> Option<Vec<ObjectID>> {
+        if self.world.is_some() {
+            return None;
+        }
+        let ids_for_source = |source: &crate::object::Object| {
+            let mut spawn_mod = source.get_spawn_behavior_interface_public()?;
+            let mut spawn_guard = spawn_mod.access().ok()?;
+            if let Some(spawn) = spawn_guard.get_spawn_behavior_full_interface() {
+                return Some(spawn.slave_ids());
+            }
+            let spawn = spawn_guard.get_spawn_behavior_interface()?;
+            Some(
+                (0..spawn.get_spawn_count())
+                    .filter_map(|index| spawn.get_spawn_object(index))
+                    .collect(),
+            )
+        };
+        if let Some(source) = self.object_source() {
+            ids_for_source(source)
+        } else {
+            crate::object::registry::OBJECT_REGISTRY
+                .with_object(self.source_obj, ids_for_source)
+                .flatten()
+        }
+    }
+
+    fn spawn_member_weapon_eligibility(
+        &mut self,
+        member: ObjectID,
+        attack_type: AbleToAttackType,
+        command_source: CommandSourceType,
+    ) -> CanAttackResult {
+        crate::object::registry::OBJECT_REGISTRY
+            .with_object(member, |member_object| {
+                member_object
+                    .weapon_set
+                    .get_able_to_use_weapon_against_target(
+                        attack_type,
+                        member,
+                        self.target_obj,
+                        Some(&self.resolved_pos),
+                        command_source,
+                        None,
+                    )
+            })
+            .unwrap_or(CanAttackResult::NotPossible)
+    }
+}
+
 
 fn attack_object_legality(
     source: &crate::object::Object,
