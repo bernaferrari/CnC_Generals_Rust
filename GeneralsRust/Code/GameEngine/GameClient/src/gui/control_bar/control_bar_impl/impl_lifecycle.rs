@@ -71,6 +71,28 @@ impl ControlBar {
             .map(|world| gamelogic::helpers::ClientVisualHandle::new(world).control_bar_roster_port())
     }
 
+    /// Plain exact-world contain/occupant facts for structure-inventory UI.
+    /// The boolean records whether this bar is bound to an owner world at all:
+    /// a bound-but-empty owner must not fall through to the process-active
+    /// OBJECT_REGISTRY compatibility path.
+    pub(crate) fn exact_control_bar_inventory_facts(
+        &self,
+        obj_id: u32,
+    ) -> (
+        bool,
+        Option<gamelogic::helpers::ClientControlBarObjectScan>,
+        Option<Vec<gamelogic::helpers::ClientControlBarOccupantScan>>,
+    ) {
+        let Some(port) = self.control_bar_roster_port() else {
+            return (false, None, None);
+        };
+        (
+            true,
+            port.control_bar_object_scan(obj_id),
+            port.control_bar_contained_occupants(obj_id),
+        )
+    }
+
     /// C++ `TheGameLogic->getFrame()` for this bar's owning world. The legacy
     /// process-active read remains only for ownerless harnesses.
     pub(crate) fn control_bar_logic_frame(&self) -> u32 {

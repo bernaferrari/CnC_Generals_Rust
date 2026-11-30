@@ -51,6 +51,16 @@ fn veterancy_overlay_for_level(level: generals_sim::object::VeterancyLevel) -> O
     }
 }
 
+fn occupant_from_exact_scan(
+    scan: &gamelogic::helpers::ClientControlBarOccupantScan,
+) -> StructureInventoryOccupant {
+    StructureInventoryOccupant {
+        object_id: scan.object_id,
+        button_image: button_image_from_template_name(&scan.template_name),
+        overlay_image: veterancy_overlay_for_level(scan.veterancy_level),
+    }
+}
+
 /// C++ `ControlBar::doTransportInventoryUI` (ControlBarCommand.cpp:124-241).
 /// Overlay EXIT_CONTAINER slots onto the existing CommandSet. Do not wipe Move/Attack.
 pub(super) fn do_transport_inventory_ui(
@@ -59,6 +69,9 @@ pub(super) fn do_transport_inventory_ui(
     presentation_garrisoned_count: usize,
     presentation_occupants: &[StructureInventoryOccupant],
     receiving_unmanned: Option<bool>,
+    exact_scan: Option<&gamelogic::helpers::ClientControlBarObjectScan>,
+    exact_occupants: Option<&[gamelogic::helpers::ClientControlBarOccupantScan]>,
+    exact_owner_bound: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if context.selected_objects.len() != 1 {
         return Ok(());
@@ -70,7 +83,33 @@ pub(super) fn do_transport_inventory_ui(
     let mut used_registry = false;
     let mut unmanned = receiving_unmanned.unwrap_or(false);
 
-    if receiving_unmanned.is_none() {
+    if let Some(scan) = exact_scan {
+        unmanned = scan.disabled_unmanned;
+        let Some(contain) = scan.contain.as_ref() else {
+            return Ok(());
+        };
+        if !contain.displayed_on_control_bar || contain.max_capacity == 0 {
+            return Ok(());
+        }
+        max_capacity = contain.max_capacity;
+        extra_slots = (contain.pip_full as usize).saturating_sub(contain.contained_object_ids.len());
+        if contain.pip_max > 0 {
+            max_capacity = contain.pip_max as usize;
+        }
+        if let Some(exact_occupants) = exact_occupants {
+            occupants = exact_occupants.iter().map(occupant_from_exact_scan).collect();
+        } else {
+            occupants = contain
+                .contained_object_ids
+                .iter()
+                .map(|&object_id| StructureInventoryOccupant {
+                    object_id,
+                    ..StructureInventoryOccupant::default()
+                })
+                .collect();
+        }
+        used_registry = true;
+    } else if receiving_unmanned.is_none() && !exact_owner_bound {
         if let Some(object_arc) = OBJECT_REGISTRY.get_object(context.selected_objects[0]) {
             if let Ok(object) = object_arc.read() {
                 unmanned = object.is_disabled_by_type(DisabledType::DisabledUnmanned);
@@ -211,6 +250,9 @@ pub(super) fn append_structure_inventory_commands_with_presentation(
     >,
     receiving_frame: bool,
     definitions: Option<&game_engine::common::ini::command_definitions::CommandDefinitions>,
+    exact_scan: Option<&gamelogic::helpers::ClientControlBarObjectScan>,
+    exact_occupants: Option<&[gamelogic::helpers::ClientControlBarOccupantScan]>,
+    exact_owner_bound: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if context.selected_objects.len() != 1 {
         return Ok(());
@@ -220,7 +262,28 @@ pub(super) fn append_structure_inventory_commands_with_presentation(
     let mut occupants: Vec<StructureInventoryOccupant> = Vec::new();
     let mut used_registry = false;
 
-    if !receiving_frame {
+    if let Some(scan) = exact_scan {
+        let Some(contain) = scan.contain.as_ref() else {
+            return Ok(());
+        };
+        if !contain.displayed_on_control_bar || contain.max_capacity == 0 {
+            return Ok(());
+        }
+        max_capacity = contain.max_capacity;
+        if let Some(exact_occupants) = exact_occupants {
+            occupants = exact_occupants.iter().map(occupant_from_exact_scan).collect();
+        } else {
+            occupants = contain
+                .contained_object_ids
+                .iter()
+                .map(|&object_id| StructureInventoryOccupant {
+                    object_id,
+                    ..StructureInventoryOccupant::default()
+                })
+                .collect();
+        }
+        used_registry = true;
+    } else if !receiving_frame && !exact_owner_bound {
         if let Some(object_arc) = OBJECT_REGISTRY.get_object(context.selected_objects[0]) {
             if let Ok(object) = object_arc.read() {
                 if let Some(contain) = object.get_contain() {

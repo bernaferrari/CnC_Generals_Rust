@@ -348,6 +348,82 @@ impl ControlBar {
             }
             return;
         }
+        if let Some(port) = self.control_bar_roster_port() {
+            if let Some(scan) = port.control_bar_object_scan(obj_id) {
+                if scan.show_portrait_when_controlled && !scan.locally_controlled {
+                    self.portrait_state = PortraitDisplayState::default();
+                    return;
+                }
+
+                let template_name = scan.template_name.clone();
+                let veterancy_overlay = match scan.veterancy_level {
+                    generals_sim::object::VeterancyLevel::Veteran => Some("SSChevron1L".to_string()),
+                    generals_sim::object::VeterancyLevel::Elite => Some("SSChevron2L".to_string()),
+                    generals_sim::object::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
+                    _ => None,
+                };
+                let upgrade_inputs = leftover_authored_upgrade_cameo_names(&template_name)
+                    .into_iter()
+                    .map(|name| {
+                        let upgrade = self
+                            .receiving_upgrade_catalog
+                            .as_ref()
+                            .and_then(|catalog| catalog.find_upgrade(&name));
+                        let input = upgrade.as_deref().map(|template| {
+                            gamelogic::helpers::ClientControlBarUpgradeInput {
+                                name: name.clone(),
+                                upgrade_type: template.get_upgrade_type(),
+                                cost: template.get_cost(),
+                                mask_bits: template.get_mask().bits(),
+                            }
+                        });
+                        (name, upgrade, input)
+                    })
+                    .collect::<Vec<_>>();
+                let upgrade_cameos = upgrade_inputs
+                    .into_iter()
+                    .map(|(name, upgrade, input)| {
+                        let is_completed = input
+                            .as_ref()
+                            .and_then(|input| port.control_bar_portrait_upgrade_complete(obj_id, input))
+                            .unwrap_or(false);
+                        UpgradeCameoState {
+                            button_image: upgrade
+                                .as_deref()
+                                .map(upgrade_cameo_image_name)
+                                .unwrap_or_default(),
+                            upgrade_name: name,
+                            is_completed,
+                            is_visible: upgrade.is_some(),
+                        }
+                    })
+                    .collect();
+                self.portrait_state = PortraitDisplayState {
+                    portrait_image: template_name,
+                    veterancy_overlay,
+                    upgrade_cameos,
+                    is_visible: true,
+                    health_current: 0.0,
+                    health_maximum: 0.0,
+                    selected_count: 1,
+                    production_progress: None,
+                    production_template: None,
+                    production_paused: false,
+                    special_power_ready: false,
+                    special_power_cooldown_remaining: 0.0,
+                    special_power_cooldown_total: 0.0,
+                    rally_point: None,
+                };
+                return;
+            }
+            // A bound bar never probes the process-active registry for a
+            // same-ID foreign object. Preserve the existing presentation
+            // residual exactly as the legacy missing-object branch did.
+            if !self.portrait_state.is_visible {
+                self.portrait_state = PortraitDisplayState::default();
+            }
+            return;
+        }
         let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
             // Presentation residual already owns portrait/health/queue via
             // sync_selection_display_from_presentation — do not wipe it.
@@ -927,6 +1003,9 @@ impl ControlBar {
             self.mark_ui_dirty();
             return;
         }
+        let inventory_id = self.context.selected_objects.first().copied().unwrap_or(0);
+        let (exact_bound, exact_scan, exact_occupants) =
+            self.exact_control_bar_inventory_facts(inventory_id);
         let mut inventory_synced = false;
         {
             let mut context = &mut self.context;
@@ -954,6 +1033,9 @@ impl ControlBar {
                         None,
                         false,
                         self.command_definitions.as_ref(),
+                        exact_scan.as_ref(),
+                        exact_occupants.as_deref(),
+                        exact_bound,
                     );
                 } else {
                     let _ = super::control_bar_structure_inventory::do_transport_inventory_ui(
@@ -962,6 +1044,9 @@ impl ControlBar {
                         garrisoned_count,
                         &self.presentation_occupants,
                         None,
+                        exact_scan.as_ref(),
+                        exact_occupants.as_deref(),
+                        exact_bound,
                     );
                 }
                 context.ui_dirty = true;
