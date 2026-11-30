@@ -5,6 +5,17 @@
 //!
 //! Implements smart missile behavior including tracking, homing, fuel management,
 //! countermeasure resistance, and multi-stage flight patterns.
+//!
+//! Production reachability quarantine (hq-z1ahpj.2 slice 33): this is the
+//! legacy GameLogic module-stack implementation, not the Main production
+//! missile implementation. Main admits authored `MissileAIUpdate` blocks as
+//! immutable projectile profiles and executes flight through `generals-sim`;
+//! production does not call Common `ThingFactory::new_object` or the legacy
+//! `WeaponTemplate::fire_weapon_template` path that could instantiate this
+//! module. Keep it for the legacy GameLogic harnesses only: the inline tests
+//! in this file, strict module-data/factory tests, and legacy object-module
+//! xfer/assembly tests. Do not add production callers here; migrate missing
+//! behavior to `generals-sim` instead.
 
 use crate::GameLogicResult;
 use crate::common::{
