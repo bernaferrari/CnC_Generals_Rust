@@ -1982,19 +1982,9 @@ impl GameLogic {
         self.comanche_rocket_pod_residual_units_hit
     }
 
-    /// Residual honesty: Sentry Drone auto-fire residual shot.
-    pub fn honesty_sentry_drone_auto_fire_ok(&self) -> bool {
-        self.sentry_drone_residual_auto_fires > 0
-    }
-
     /// Residual honesty counter: Sentry auto-fire residual shots.
     pub fn sentry_drone_residual_auto_fires(&self) -> u32 {
         self.sentry_drone_residual_auto_fires
-    }
-
-    /// Residual honesty: Sentry detector residual revealed at least one unit.
-    pub fn honesty_sentry_drone_detect_ok(&self) -> bool {
-        self.sentry_drone_residual_detects > 0
     }
 
     /// Residual honesty counter: Sentry detector residual reveals.
@@ -2002,46 +1992,9 @@ impl GameLogic {
         self.sentry_drone_residual_detects
     }
 
-    /// Residual honesty: Pathfinder detector residual revealed at least one unit.
-    pub fn honesty_pathfinder_detect_ok(&self) -> bool {
-        self.pathfinder_residual_detects > 0
-    }
-
     /// Residual honesty counter: Pathfinder detector residual reveals.
     pub fn pathfinder_residual_detects(&self) -> u32 {
         self.pathfinder_residual_detects
-    }
-
-    /// Residual honesty: Pathfinder sniper residual fired at least once.
-    pub fn honesty_pathfinder_sniper_ok(&self) -> bool {
-        self.pathfinder_residual_sniper_fires > 0
-    }
-
-    /// Residual honesty: Scout drone detector residual revealed at least one unit.
-    pub fn honesty_scout_drone_detect_ok(&self) -> bool {
-        self.scout_drone_residual_detects > 0
-    }
-
-    /// Residual honesty: Scout drone attach residual succeeded.
-    pub fn honesty_scout_drone_attach_ok(&self) -> bool {
-        self.scout_drone_residual_attaches > 0
-    }
-
-    /// Residual honesty: Hellfire drone auto-fire residual shot.
-    pub fn honesty_hellfire_drone_auto_fire_ok(&self) -> bool {
-        self.hellfire_drone_residual_auto_fires > 0
-            || self.hellfire_scatter_applied > 0
-            || self.hellfire_scatter_misses > 0
-    }
-
-    /// Residual honesty: Hellfire ScatterRadiusVsInfantry peels applied.
-    pub fn honesty_hellfire_scatter_ok(&self) -> bool {
-        self.hellfire_scatter_applied > 0 || self.hellfire_scatter_misses > 0
-    }
-
-    /// Residual honesty: Hellfire drone attach residual succeeded.
-    pub fn honesty_hellfire_drone_attach_ok(&self) -> bool {
-        self.hellfire_drone_residual_attaches > 0
     }
 
     /// Residual honesty: Rocket Buggy long-range rocket residual fired.

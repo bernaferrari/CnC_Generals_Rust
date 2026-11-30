@@ -237,7 +237,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
         );
     }
     assert!(
-        game_logic.honesty_sentry_drone_detect_ok(),
+        game_logic.sentry_drone_residual_detects() > 0,
         "sentry detect honesty residual must fire"
     );
 
@@ -245,7 +245,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
     game_logic.frame = 2;
     game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
     assert!(
-        !game_logic.honesty_sentry_drone_auto_fire_ok(),
+        game_logic.sentry_drone_residual_auto_fires() == 0,
         "fail-closed: unarmed sentry must not auto-fire"
     );
 
@@ -648,7 +648,7 @@ fn sentry_drone_residual_skips_non_sentry_units() {
     game_logic.set_current_frame(10);
     game_logic.update_combat(&[tank_id, enemy_id], LOGIC_FRAME_TIMESTEP);
     assert!(
-        !game_logic.honesty_sentry_drone_auto_fire_ok(),
+        game_logic.sentry_drone_residual_auto_fires() == 0,
         "fail-closed: ordinary tank must not use Sentry auto-fire residual"
     );
 }
@@ -739,7 +739,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
             "master must receive scout upgrade tag residual"
         );
     }
-    assert!(game_logic.honesty_scout_drone_attach_ok());
+    assert!(game_logic.scout_drone_residual_attaches > 0);
 
     // Scout detects stealthed enemy.
     let stealth_id = game_logic
@@ -761,7 +761,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
             "scout detector residual must reveal stealthed enemy"
         );
     }
-    assert!(game_logic.honesty_scout_drone_detect_ok());
+    assert!(game_logic.scout_drone_residual_detects > 0);
 
     // Attach Hellfire residual to same master (fail-closed: no ConflictsWith skip).
     game_logic
@@ -794,7 +794,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         let m = game_logic.host_object(master_id).unwrap();
         assert!(m.has_upgrade_tag(UPGRADE_AMERICA_HELLFIRE_DRONE));
     }
-    assert!(game_logic.honesty_hellfire_drone_attach_ok());
+    assert!(game_logic.hellfire_drone_residual_attaches > 0);
 
     // Complete the Scout detection phase without leaving its Infantry
     // victim in Hellfire's acquisition range. C++ Weapon.cpp:954-989 and
@@ -878,7 +878,9 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert!(
-        game_logic.honesty_hellfire_drone_auto_fire_ok(),
+        game_logic.hellfire_drone_residual_auto_fires > 0
+            || game_logic.hellfire_scatter_applied > 0
+            || game_logic.hellfire_scatter_misses > 0,
         "hellfire auto-fire residual honesty must fire"
     );
     assert_eq!(
@@ -1131,5 +1133,9 @@ fn hellfire_scatter_misses_infantry_residual() {
         hp_before,
         hp_after
     );
-    assert!(logic.honesty_hellfire_scatter_ok() || logic.hellfire_drone_residual_auto_fires > 0);
+    assert!(
+        logic.hellfire_scatter_applied > 0
+            || logic.hellfire_scatter_misses > 0
+            || logic.hellfire_drone_residual_auto_fires > 0
+    );
 }
