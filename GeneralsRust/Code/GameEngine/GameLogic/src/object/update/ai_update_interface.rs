@@ -2197,6 +2197,15 @@ impl Module for AIUpdateInterfaceModule {
     fn get_module_data(&self) -> ModuleDataRead<'_> {
         ModuleDataRead::shared(&self.data)
     }
+
+    fn on_object_created(&mut self) {
+        if let Some(runtime_ai) = &self.runtime_ai {
+            let mut runtime = runtime_ai
+                .lock()
+                .expect("construction AI runtime poisoned");
+            crate::modules::AIUpdateInterface::on_object_created(&mut *runtime);
+        }
+    }
 }
 
 impl Snapshotable for AIUpdateInterfaceModule {

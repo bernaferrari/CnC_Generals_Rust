@@ -173,6 +173,10 @@ impl AIUpdateInterface for UnitAIUpdate {
         UnitAIUpdate::load_post_process_path_cells(self);
     }
 
+    fn on_object_created(&mut self) {
+        UnitAIUpdate::on_object_created(self)
+    }
+
     fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         UnitAIUpdate::update(self)
     }

@@ -1,9 +1,11 @@
-//! Actual Object/module error propagation, deliberately limited to the runtime-free
-//! AIUpdateInterface wrapper. Its runtime-free payload contains the version,
-//! inherited module versions, and the update scheduling clock.
-//! This does not exercise nested AI state machines, old pickup saves, the native
-//! GameLogic registration bridge, or whole-load rollback. C++ Object.cpp:4264-4356
-//! supplies the tagged module framing; Common/System/Xfer.cpp rejects newer versions.
+//! Actual Object/module error propagation. Direct Object controls deliberately use
+//! the runtime-free AIUpdateInterface wrapper: its payload contains the version,
+//! inherited module versions, and the update scheduling clock. Native loader
+//! controls use factory-born records because C++ AIUpdateInterface::xfer
+//! unconditionally transfers the constructed AI state machine after the waypoint
+//! IDs (AIUpdate.cpp:4995-5008). Old pickup saves and whole-load rollback remain
+//! outside this target. C++ Object.cpp:4264-4356 supplies the tagged module
+//! framing; Common/System/Xfer.cpp rejects newer versions.
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::xfer_load::XferLoad;
 use game_engine::common::system::xfer_save::XferSave;
@@ -21,6 +23,7 @@ use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemp
 use gamelogic::common::{AsciiString, DefaultThingTemplate, GeometryInfo, KindOf, Real, Snapshot, TemplateModuleInfo, ThingTemplate};
 use generals_sim::object::ObjectStatusMaskType;
 use gamelogic::object::Object;
+use gamelogic::object::object_factory::{ObjectCreationFlags, ObjectFactory};
 use gamelogic::object::armor::{TheArmorStore, load_armor_templates_from_str};
 use gamelogic::object::body::active_body::ActiveBodyModuleData;
 use gamelogic::object::registry::OBJECT_REGISTRY;

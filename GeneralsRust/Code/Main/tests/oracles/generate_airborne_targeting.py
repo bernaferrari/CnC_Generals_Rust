@@ -99,6 +99,7 @@ struct AIUpdate {
     }
 };
 std::uint32_t bits(Real value) { std::uint32_t r; std::memcpy(&r,&value,4); return r; }
+Real real_from_bits(std::uint32_t value) { Real r; std::memcpy(&r,&value,4); return r; }
 int main() {
     std::string token;
     while (std::getline(std::cin, token)) {
@@ -113,7 +114,7 @@ int main() {
         std::vector<std::uint32_t> seen;
         for (Real height : {std::nextafter(threshold, -std::numeric_limits<Real>::infinity()),
                             threshold, std::nextafter(threshold, std::numeric_limits<Real>::infinity()),
-                            Real(0), Real(1)}) {
+                            Real(0), Real(1), real_from_bits(0x3f6dcbaa)}) {
             bool duplicate = false;
             for (auto previous : seen) if (previous == bits(height)) duplicate = true;
             if (duplicate) continue;

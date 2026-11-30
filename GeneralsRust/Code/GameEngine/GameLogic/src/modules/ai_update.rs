@@ -99,6 +99,11 @@ pub trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
     ) -> Result<UpdateSleepTime, String> {
         Err("scheduled AI owner callback domain unavailable".into())
     }
+    /// C++ AIUpdateInterface::onObjectCreated initializes the virtual state
+    /// machine after module construction. Runtimes without that machine keep
+    /// the default no-op.
+    fn on_object_created(&mut self) {}
+
     /// Update AI logic
     fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
     /// Run the cached implementation with the driving world's explicit services.
