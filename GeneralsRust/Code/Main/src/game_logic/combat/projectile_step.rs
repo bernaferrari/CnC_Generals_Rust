@@ -280,13 +280,9 @@ impl CombatSystem {
                         .and_then(|target_id| objects.get(&target_id));
                     let target_exists = projectile.target_id.is_none() || target.is_some();
                     // CPP getGoalObject uses registry presence even for a dead object.
-                    // Refresh the registered target pose before this callback steps.
-                    // C++ AIMoveToState::onEnter lifts projectile goals by target height.
-                    if projectile.is_homing
-                        && let Some(target) = target
-                    {
-                        projectile.target_position = projectile_goal_on_object(target);
-                    }
+                    // Sample the target row here; generals-sim owns whether and
+                    // how the MoveTo goal is refreshed inside advance_flight.
+                    let homing_goal_target = target.map(missile_goal_object_facts);
                     let kill_target = if projectile.is_homing
                         && projectile.completed_missile_kill_move()
                     {
@@ -344,11 +340,12 @@ impl CombatSystem {
                         } else {
                             None
                         };
-                        advance_projectile_flight(
+                        advance_projectile_flight_with_goal_facts(
                             projectile,
                             dt,
                             target_exists,
                             kill_target,
+                            homing_goal_target,
                             terrain,
                             actor,
                             partition.as_deref_mut(),

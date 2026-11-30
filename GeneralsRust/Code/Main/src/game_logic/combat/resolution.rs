@@ -25,15 +25,32 @@ fn dumb_projectile_target_center(target: &Object) -> Vec3 {
     center
 }
 
-fn projectile_goal_on_object(target: &Object) -> Vec3 {
-    let pos = target.get_position();
-    let mut goal = pos;
-    let half = (*target.geometry_info()).max_height_above_position() * 0.5;
-    goal.y += half;
-    if pos.y < goal.y {
-        goal.y += half;
+fn missile_goal_object_facts(
+    target: &Object,
+) -> generals_sim::combat::missile_goal::MissileGoalObjectFacts {
+    generals_sim::combat::missile_goal::MissileGoalObjectFacts {
+        position: target.get_position(),
+        max_height_above_position: (*target.geometry_info()).max_height_above_position(),
+        velocity_magnitude: target.movement.velocity.length()
+            * generals_sim::time::LOGIC_FRAME_TIMESTEP,
+        direction: target
+            .get_transform_matrix()
+            .x_axis
+            .truncate()
+            .normalize_or_zero(),
+        // Hand-built legacy fixtures have no receiving template proof; treat
+        // their always-present host physics continuation as present rather
+        // than inventing absence. Admitted templates use exact module data.
+        has_physics: target
+            .thing()
+            .template
+            .receiving_client_template
+            .as_ref()
+            .map_or(true, |template| {
+                template.has_behavior_module("PhysicsBehavior")
+            }),
+        immobile: target.is_kind_of(KindOf::Immobile),
     }
-    goal
 }
 
 impl CombatSystem {

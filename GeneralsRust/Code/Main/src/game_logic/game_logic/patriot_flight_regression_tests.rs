@@ -188,11 +188,22 @@ fn retail_patriot_tracked_kill_resumes_move_or_snaps_to_target_origin() {
     let target_ground = world.objects[&target].get_position().with_y(0.0);
     world.set_fixture_object_position(target, target_ground);
     launch(&mut world, source, target);
+    assert_eq!(
+        world.combat_system.projectiles_snapshot()[0].target_position,
+        world.objects[&target].get_position() + 8.0 * Vec3::Y,
+        "AIMoveToState::onEnter consumes both cylinder half-height additions"
+    );
     let id = advance_to_kill(&mut world);
     // Isolate the MissileAI callback from the earlier object-contact path.
     world.objects.get_mut(&id).unwrap().set_status_no_collisions(true);
     let aim = world.combat_system.projectiles_snapshot()[0].target_position;
-    assert_eq!(aim, world.objects[&target].get_position() + 8.0 * Vec3::Y);
+    // AIMoveToState::onEnter initially adds cylinder half-height twice
+    // (AIStates.cpp:2022-2030), but the ordinary object-goal update first
+    // adds half-height and then adds the missile-relative positive zDelta
+    // only when uphill (AIStates.cpp:2069-2079). By KILL entry this missile
+    // is above target+half-height, so the shipped goal is target+4, not the
+    // stale repeated-onEnter target+8.
+    assert_eq!(aim, world.objects[&target].get_position() + 4.0 * Vec3::Y);
     world.set_fixture_object_position(id, aim);
     let _ = world.update_with_dt(1.0 / 30.0);
     assert!(!world.combat_system.projectiles_snapshot()[0].missile_drawable_hidden());
@@ -202,7 +213,12 @@ fn retail_patriot_tracked_kill_resumes_move_or_snaps_to_target_origin() {
     let _ = world.update_with_dt(1.0 / 30.0);
     let shot = world.combat_system.projectiles_snapshot()[0];
     assert!(!shot.missile_drawable_hidden(), "target left one frame's reach");
+    // MissileAIUpdate.cpp:585-602 re-enters MoveToObject from KILL when the
+    // victim is out of reach. That re-entry consumes the new victim position
+    // immediately; the ordinary AIUpdateInterface tail then resolves the
+    // updated goal height captured in this snapshot.
     assert!(shot.position.z > aim.z, "KILL issues another MoveToObject");
+    assert_eq!(shot.target_position, new_origin + 4.0 * Vec3::Y);
     let new_aim = shot.target_position;
     world.set_fixture_object_position(id, new_aim);
     let _ = world.update_with_dt(1.0 / 30.0);

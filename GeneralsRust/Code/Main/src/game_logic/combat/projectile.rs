@@ -183,10 +183,37 @@ fn advance_projectile_flight(
     world_frame: Option<u32>,
     presentation: &mut dyn ProjectilePresentationRuntime,
 ) -> ProjectileStep {
+    advance_projectile_flight_with_goal_facts(
+        projectile,
+        dt,
+        target_is_live,
+        kill_target,
+        None,
+        terrain,
+        actor,
+        partition,
+        world_frame,
+        presentation,
+    )
+}
+
+fn advance_projectile_flight_with_goal_facts(
+    projectile: &mut Projectile,
+    dt: f32,
+    target_is_live: bool,
+    kill_target: Option<MissileKillTarget>,
+    homing_goal_target: Option<generals_sim::combat::missile_goal::MissileGoalObjectFacts>,
+    terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
+    actor: Option<&mut Object>,
+    partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
+    world_frame: Option<u32>,
+    presentation: &mut dyn ProjectilePresentationRuntime,
+) -> ProjectileStep {
     projectile.advance_flight(
         dt,
         target_is_live,
         kill_target,
+        homing_goal_target,
         world_frame,
         &mut ProjectileWorld {
             actor,

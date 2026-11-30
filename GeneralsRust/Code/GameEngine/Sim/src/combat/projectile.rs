@@ -1,5 +1,9 @@
 //! Live projectile state and flight for the receiving simulation.
 
+use super::missile_goal::{
+    MissileGoalObjectFacts, MissileGoalOwnerFacts, missile_goal_object_on_enter,
+    missile_goal_object_update,
+};
 use super::missile_motion::{MissileMotion, MissileSteering};
 use super::projectile_contact::ProjectileCollision;
 use super::projectile_flight::{
@@ -201,6 +205,20 @@ impl Projectile {
 
     pub fn is_dumb_flight(&self) -> bool {
         matches!(self.flight, Some(ProjectileFlight::Dumb(_)))
+    }
+
+    /// Whether this is the C++ MissileAI object-goal path whose initial
+    /// AIMoveToState::onEnter goal uses projectile height lifting.
+    pub fn uses_missile_object_goal(&self) -> bool {
+        self.is_homing
+            && self.target_id.is_some()
+            && matches!(
+                self.projectile_lifecycle,
+                Some(ProjectileLifecycle::Missile {
+                    try_to_follow_target: true,
+                    ..
+                })
+            )
     }
 
     /// DumbProjectileBehavior.cpp:611–643 uses the first tangent on the
@@ -500,12 +518,56 @@ impl Projectile {
     pub fn is_instant_speed(speed: f32) -> bool {
         super::is_instant_weapon_speed(speed)
     }
+
+    /// Refresh the state-machine MoveTo goal for an object-targeted homing
+    /// projectile. The target lookup itself remains host-owned; `target` is
+    /// the host-sampled fact row for the current `target_id`.
+    pub fn refresh_homing_goal_position(&mut self, target: Option<MissileGoalObjectFacts>) {
+        if !self.is_homing || self.target_id.is_none() {
+            return;
+        }
+        let Some(target) = target else {
+            return;
+        };
+        self.target_position = missile_goal_object_update(
+            MissileGoalOwnerFacts {
+                position: self.position,
+                velocity_magnitude: self.velocity.length() * LOGIC_FRAME_TIMESTEP,
+                // A receiving missile actor exists only when its authored
+                // PhysicsBehavior was resolved. Virtual shots therefore do
+                // not gain C++ physics target lead.
+                has_physics: self.missile_motion.is_some(),
+            },
+            target,
+        );
+    }
+
+    /// AIUpdateInterface's tail both refreshes a projectile MoveToObject goal
+    /// and runs the parent move-state update against that refreshed goal. The
+    /// locomotor/physics body has already consumed the prior goal earlier in
+    /// MissileAIUpdate::update; this second `update_move` changes only the
+    /// retained move-state bit for the next missile callback.
+    fn refresh_homing_goal_after_flight(
+        &mut self,
+        target: Option<MissileGoalObjectFacts>,
+        world: &mut impl ProjectileFlightWorld,
+    ) {
+        self.refresh_homing_goal_position(target);
+        if target.is_some() && self.missile_motion.is_some() {
+            let close_enough = world.missile_close_enough_distance();
+            if let Some(motion) = &mut self.missile_motion {
+                motion.update_move(self.position, self.target_position, close_enough);
+            }
+        }
+    }
+
     /// Step projectile behavior through its receiving world synchronously.
     pub fn advance_flight(
         &mut self,
         dt: f32,
         target_is_live: bool,
         kill_target: Option<MissileKillTarget>,
+        homing_goal_target: Option<MissileGoalObjectFacts>,
         world_frame: Option<u32>,
         world: &mut impl ProjectileFlightWorld,
     ) -> ProjectileStep {
@@ -541,6 +603,11 @@ impl Projectile {
                     .missile_kinematics()
                     .expect("missile motion requires its world Object");
             }
+            // MissileAIUpdate.cpp:669-711 extends every live missile update
+            // with AIUpdateInterface::update, so the MoveToObject state
+            // refreshes only after LAUNCH/IGNITION movement has consumed the
+            // current goal (including the immediate onEnter goal).
+            self.refresh_homing_goal_after_flight(homing_goal_target, world);
             return ProjectileStep::Alive;
         }
 
@@ -616,12 +683,15 @@ impl Projectile {
                     && self.flight_runtime.missile_phase != MissilePhase::Kill
                     && missile.lock_distance > 0.0
                 {
+                    // MissileAIUpdate.cpp:266-269 seeds coordinate flight at
+                    // APPROACH_HEIGHT above the victim position.
                     goal.y += 10.0;
                 }
             }
             let expired =
                 missile_fuel_expired(self.projectile_lifecycle, self.flight.as_ref(), frame);
             let mut impact = None;
+            let mut restarted_for_target = false;
             if completed_move {
                 match kill_target {
                     None => impact = Some(self.position),
@@ -634,11 +704,25 @@ impl Projectile {
                             impact = Some(target.origin);
                         } else {
                             motion.restart_move();
+                            restarted_for_target = true;
+                            if let Some(facts) = homing_goal_target {
+                                // MissileAIUpdate.cpp:600-602 re-enters
+                                // MoveToObject immediately when an idle KILL
+                                // missile is outside the victim. That re-entry
+                                // invokes AIMoveToState::onEnter now
+                                // (AIStates.cpp:2022-2030); it must not wait
+                                // for this frame's ordinary update refresh.
+                                self.target_position = missile_goal_object_on_enter(
+                                    facts.position,
+                                    facts.max_height_above_position,
+                                );
+                                goal = self.target_position;
+                            }
                         }
                     }
                 }
             }
-            if impact.is_none() {
+            if impact.is_none() && !restarted_for_target {
                 let (position, _) = world
                     .missile_kinematics()
                     .expect("missile motion requires its world Object");
@@ -677,7 +761,7 @@ impl Projectile {
                     return self.detonation_step(None);
                 }
             }
-            return self.finish_flight_step(world);
+            return self.finish_flight_step(world, homing_goal_target);
         }
 
         let mut kinematics = ProjectileKinematics {
@@ -696,13 +780,17 @@ impl Projectile {
         self.position = kinematics.position;
         self.velocity = kinematics.velocity;
         match step {
-            VirtualFlightStep::Advanced => self.finish_flight_step(world),
+            VirtualFlightStep::Advanced => self.finish_flight_step(world, homing_goal_target),
             VirtualFlightStep::PathExhausted => ProjectileStep::DETONATE,
             VirtualFlightStep::MissileAtGoal => self.detonation_step(None),
         }
     }
 
-    fn finish_flight_step(&mut self, world: &mut impl ProjectileFlightWorld) -> ProjectileStep {
+    fn finish_flight_step(
+        &mut self,
+        world: &mut impl ProjectileFlightWorld,
+        homing_goal_target: Option<MissileGoalObjectFacts>,
+    ) -> ProjectileStep {
         let armed = self.is_warhead_armed();
         let (snapped, new_layer) =
             world.bridge_deck(self.position, self.flight_runtime.layer, armed);
@@ -712,6 +800,11 @@ impl Projectile {
             self.position = snapped;
             return self.detonation_step(None);
         }
+        // AIStates.cpp:2067-2100 runs in the AIUpdateInterface tail of
+        // MissileAIUpdate::update, after this frame's missile state dispatch.
+        // This ordering lets the first step consume the immediate onEnter
+        // goal and makes the post-step snapshot hold the refreshed goal.
+        self.refresh_homing_goal_after_flight(homing_goal_target, world);
         ProjectileStep::Alive
     }
 

@@ -918,6 +918,19 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
                 |start, end| partition.and_then(|owner| owner.terrain_high_along_line(start, end)),
             );
         }
+        if proj.uses_missile_object_goal()
+            && let Some(target) = proj.target_id.and_then(|id| objects.lookup(&id))
+        {
+            // MissileAIUpdate.cpp:251-259 enters MoveToObject for the victim;
+            // AIStates.cpp:2022-2030 lifts that initial projectile goal by
+            // target geometry height. `flight_runtime.original_target_pos`
+            // remains the raw victim position bound above.
+            let facts = missile_goal_object_facts(target);
+            proj.target_position = generals_sim::combat::missile_goal::missile_goal_object_on_enter(
+                facts.position,
+                facts.max_height_above_position,
+            );
+        }
         proj.is_small_missile = profile.is_some_and(|profile| profile.is_small_missile);
 
         // Weapon.cpp:1144-1155 reports synchronously at launch. The sim owns
