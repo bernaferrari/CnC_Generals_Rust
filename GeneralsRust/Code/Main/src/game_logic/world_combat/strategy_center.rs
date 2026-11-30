@@ -1671,10 +1671,6 @@ impl GameLogic {
         }
     }
 
-    pub fn honesty_weapon_laser_beam_object_ok(&self) -> bool {
-        self.weapon_laser_beams_spawned > 0
-    }
-
     pub fn spawn_point_defense_laser_beam(
         &mut self,
         carrier_id: ObjectId,
@@ -1798,10 +1794,6 @@ impl GameLogic {
             }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
-    }
-
-    pub fn honesty_point_defense_laser_beam_ok(&self) -> bool {
-        self.point_defense_laser_beams_spawned > 0
     }
 
     /// One scan only. Callers decide whether the acquired target may be fired
@@ -1939,11 +1931,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    /// Residual honesty: at least one PDL intercept residual shot.
-    pub fn honesty_point_defense_intercept_ok(&self) -> bool {
-        self.point_defense_residual_intercepts > 0
     }
 
     /// Residual honesty counter: PDL intercept residual shots.

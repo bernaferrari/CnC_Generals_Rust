@@ -782,7 +782,7 @@ fn avenger_air_laser_spawns_laser_beam_object() {
     let bid = logic
         .spawn_weapon_laser_beam_object(AVENGER_LASER_NAME, shooter, Some(target), from, to)
         .expect("AvengerLaserBeam");
-    assert!(logic.honesty_weapon_laser_beam_object_ok());
+    assert!(logic.weapon_laser_beams_spawned > 0);
     let beam = logic.host_object(bid).unwrap();
     assert_eq!(beam.template_name, AVENGER_LASER_NAME);
     assert!(beam.weapon_laser_beam);
