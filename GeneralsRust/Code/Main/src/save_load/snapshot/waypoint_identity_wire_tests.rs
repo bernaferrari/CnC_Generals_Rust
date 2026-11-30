@@ -193,18 +193,26 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         .get(TMAI_MAGIC)
         .unwrap();
     assert_eq!(record.version(), TMAI_VERSION);
-    let mut payload: AiTeamPersistPayloadV19 =
-        bincode_legacy::deserialize(record.payload()).unwrap();
+    let Some(LifecycleRecordPayload::AiTeams(typed)) = record.typed_payload() else {
+        panic!("TMAI must be typed")
+    };
+    let mut payload = match typed_to_legacy_envelope(typed) {
+        LegacyAiTeamEnvelope::V19(payload) => payload,
+        _ => panic!("current TMAI capture must use v19"),
+    };
     corrupt(payload.orders_mut());
-    let owner = encode_tmai_owner(&payload);
-    *malformed
+    let typed = AiTeamRecordSnapshot::V19(v19_to_typed(&payload));
+    malformed
         .lifecycle_records
         .ai_teams
         .as_mut()
         .unwrap()
-        .opaque_payload_bytes_mut().unwrap() = owner[TMAI_MAGIC.len() + 8..].to_vec();
+        .payload = LifecycleRecordPayload::AiTeams(typed);
     let bytes = bincode_legacy::serialize(&malformed).unwrap();
-    let malformed = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+    // Deliberately bypass archive decode validation so the restore preflight
+    // itself proves that receiver identity/Terrain checks precede mutation.
+    let malformed: crate::save_load::snapshot::WorldSnapshot =
+        bincode_legacy::deserialize(&bytes).unwrap();
     let (mut receiving, old_id) = world();
     receiving.destroy_object(old_id).unwrap();
     receiving.process_destroy_list();

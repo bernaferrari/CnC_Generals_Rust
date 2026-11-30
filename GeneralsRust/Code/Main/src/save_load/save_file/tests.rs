@@ -3682,3 +3682,206 @@ fn brbh_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(anim.vertical_speed.to_bits(), (-0.0f32).to_bits());
     assert_eq!(receiving.bridge_behavior.span_id_for(ObjectId(21)), Some(span));
 }
+
+#[test]
+fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    for name in ["ArchiveTmaiRanger", "ArchiveTmaiDepot"] {
+        source.templates.insert(name.into(), ThingTemplate::new(name));
+    }
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let ranger = source
+        .create_object("ArchiveTmaiRanger", Team::USA, Vec3::new(4.0, 0.0, 6.0))
+        .expect("ranger");
+    let depot = source
+        .create_object("ArchiveTmaiDepot", Team::USA, Vec3::new(20.0, 0.0, 6.0))
+        .expect("depot");
+    {
+        let object = source.host_object_mut(ranger).expect("ranger");
+        object.do_final_position = true;
+        object.final_position = Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42);
+        object.ignored_obstacle_id = Some(depot);
+        object.path_extra_distance = 1.0e-42;
+        object.group_speed_factor = -0.0;
+        object.locomotor_goal_type = crate::game_logic::LocoGoalType::Angle;
+        object.locomotor_goal_angle = f32::MIN_POSITIVE;
+        object.desired_speed = 1.0e-42;
+        object.can_path_through_units = true;
+        object.is_final_goal = true;
+        object.pathfind_goal_cell = (3, 4);
+        object.pathfind_cur_cell = (8, 9);
+        object.pathfind_goal_layer = 3;
+        object.pathfind_goal_on_ground = false;
+        object.pending_quick_path_goal = true;
+        object.set_movement_goal_object(Some(depot));
+        object.path_goal_position = Some(Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42));
+        object.path_timestamp = 555;
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .ai_teams
+        .clone()
+        .expect("typed TMAI record");
+    let crate::save_load::snapshot::LifecycleRecordPayload::AiTeams(
+        crate::save_load::snapshot::AiTeamRecordSnapshot::V19(tmai),
+    ) = &typed.payload
+    else {
+        panic!("TMAI must emit typed v19 state")
+    };
+    let v11 = &tmai
+        .previous
+        .previous
+        .previous
+        .previous
+        .previous
+        .previous
+        .previous;
+    let order = v11
+        .ai
+        .orders
+        .iter()
+        .find(|row| row.object_id == ranger.0)
+        .expect("seeded TMAI order");
+    assert_eq!(order.group_speed_factor.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(order.final_position[0].to_bits(), (-0.0f32).to_bits());
+    assert_eq!(order.final_position[1].to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(order.final_position[2].to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(order.path_extra_distance.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(order.locomotor_goal_angle.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(order.desired_speed.to_bits(), 1.0e-42f32.to_bits());
+    let movement = v11
+        .movement_runtime
+        .iter()
+        .find(|row| row.receiver == ranger.0)
+        .expect("movement row");
+    assert_eq!(movement.goal_object, Some(depot.0));
+    assert_eq!(movement.path_goal_position.unwrap()[0].to_bits(), (-0.0f32).to_bits());
+    assert_eq!(movement.path_timestamp, 555);
+    assert_eq!(tmai.position_cells[0].cell, (8, 9));
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"TMAI"),
+        "typed-only current emission must drain TMAI from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.ai_teams,
+        snapshot.lifecycle_records.ai_teams
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed TMAI decode"
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "USA", true));
+    receiving.templates = source.templates.clone();
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    let restored = receiving.host_object(ranger).expect("restored ranger");
+    assert!(restored.do_final_position);
+    assert_eq!(restored.final_position.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored.final_position.y.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(restored.final_position.z.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(restored.ignored_obstacle_id, Some(depot));
+    assert_eq!(restored.path_extra_distance.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(restored.group_speed_factor.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored.locomotor_goal_angle.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(restored.desired_speed.to_bits(), 1.0e-42f32.to_bits());
+    assert!(restored.can_path_through_units);
+    assert!(restored.is_final_goal);
+    assert_eq!(restored.pathfind_goal_cell, (3, 4));
+    assert_eq!(restored.pathfind_cur_cell, (8, 9));
+    assert_eq!(restored.pathfind_goal_layer, 3);
+    assert!(!restored.pathfind_goal_on_ground);
+    assert!(restored.pending_quick_path_goal);
+    assert_eq!(restored.movement_goal_object(), Some(depot));
+    let goal = restored.path_goal_position.expect("path goal");
+    assert_eq!(goal.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(goal.y.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(goal.z.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(restored.path_timestamp, 555);
+}
+
+
+#[test]
+fn oxfr_archive_round_trip_uses_typed_record_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source
+        .templates
+        .insert("ArchiveOxfrBus".into(), ThingTemplate::new("ArchiveOxfrBus"));
+    source.add_player(Player::new(0, Team::USA, "USA", true));
+    let bus = source
+        .create_object("ArchiveOxfrBus", Team::USA, Vec3::new(4.0, 0.0, 6.0))
+        .expect("bus");
+    {
+        let object = source.host_object_mut(bus).expect("bus");
+        object.armor_set_second_life = true;
+        let mut body = crate::game_logic::host_battle_bus::HostBattleBusBodyData::default();
+        body.throw_vz = -0.0;
+        body.ground_check_frame = 77;
+        object.battle_bus_body = Some(body);
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let typed = snapshot
+        .lifecycle_records
+        .object_module_xfer
+        .clone()
+        .expect("typed OXFR record");
+    assert_eq!(typed.version, 13);
+    assert!(matches!(
+        typed.payload,
+        crate::save_load::snapshot::LifecycleRecordPayload::ObjectModuleXfer(
+            crate::save_load::snapshot::ObjectModuleXferRecordSnapshot::V13(_)
+        )
+    ));
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"OXFR"),
+        "typed-only current emission must drain OXFR from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.object_module_xfer,
+        snapshot.lifecycle_records.object_module_xfer
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive,
+        "compressed archive must re-encode to exact bits after typed OXFR decode"
+    );
+
+    let mut restored = GameLogic::new();
+    restored
+        .templates
+        .insert("ArchiveOxfrBus".into(), ThingTemplate::new("ArchiveOxfrBus"));
+    restored.add_player(Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&snapshot, &mut restored)
+        .unwrap();
+    let body = restored
+        .host_object(bus)
+        .expect("restored bus")
+        .battle_bus_body
+        .as_ref()
+        .expect("restored battle-bus body");
+    assert_eq!(body.throw_vz.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(body.ground_check_frame, 77);
+}

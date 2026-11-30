@@ -2661,4 +2661,111 @@ mod tests {
         });
     }
 
+
+    #[test]
+    fn schema111_detached_tmai_lifts_and_drains_exactly_preserving_record_version() {
+        use crate::save_load::snapshot::ai_team_persist::{
+            AiTeamPayloadV11Snapshot, AiTeamRecordSnapshot, F32Bits, MovementRuntimeSnapshot,
+        };
+        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+
+        let tmai = AiTeamRecordSnapshot::V11(AiTeamPayloadV11Snapshot {
+            movement_runtime: vec![MovementRuntimeSnapshot {
+                receiver: 7,
+                goal_object: Some(9),
+                path_goal_position: Some([
+                    F32Bits::from_f32(-0.0),
+                    F32Bits::from_f32(f32::MIN_POSITIVE),
+                    F32Bits::from_f32(1.0e-42),
+                ]),
+                path_timestamp: 123,
+                wander_width_override: Some(F32Bits::from_f32(-0.0)),
+            }],
+            ..Default::default()
+        });
+        let records = detached_records_after_migration(|records| {
+            records.ai_teams = Some(LifecycleRecordSnapshot::ai_teams(11, tmai.clone()));
+        });
+        let typed = records.ai_teams.as_ref().unwrap();
+        assert_eq!(typed.version, 11);
+        let LifecycleRecordPayload::AiTeams(payload) = &typed.payload else {
+            panic!("TMAI must lift to typed state")
+        };
+        assert_eq!(payload, &tmai);
+    }
+
+    #[test]
+    fn schema111_duplicate_typed_and_legacy_tmai_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.ai_teams = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::ai_teams(
+                    11,
+                    crate::save_load::snapshot::ai_team_persist::AiTeamRecordSnapshot::V11(
+                        Default::default(),
+                    ),
+                ),
+            );
+        });
+    }
+
+
+    fn schema112_oxfr_sample(
+        version: u32,
+    ) -> crate::save_load::snapshot::ObjectModuleXferRecordSnapshot {
+        use crate::save_load::snapshot::ObjectModuleXferRecordSnapshot as Snapshot;
+        match version {
+            4 => Snapshot::V4(Default::default()),
+            5 => Snapshot::V5(Default::default()),
+            6 => Snapshot::V6(Default::default()),
+            7 => Snapshot::V7(Default::default()),
+            8 | 9 => Snapshot::V9(Default::default()),
+            13 => Snapshot::V13(Default::default()),
+            _ => panic!("unsupported accepted OXFR test version"),
+        }
+    }
+
+    #[test]
+    fn schema112_detached_oxfr_lifts_and_drains_exactly_preserving_record_versions() {
+        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+
+        for version in [4, 5, 6, 7, 8, 9, 13] {
+            let sample = schema112_oxfr_sample(version);
+            let expected =
+                crate::save_load::snapshot::object_module_xfer_persist::encode_typed_payload(
+                    version, &sample,
+                )
+                .unwrap();
+            let records = detached_records_after_migration(|records| {
+                records.object_module_xfer = Some(
+                    LifecycleRecordSnapshot::object_module_xfer(version, sample.clone()),
+                );
+            });
+            let typed = records.object_module_xfer.as_ref().unwrap();
+            assert_eq!(typed.version, version);
+            let LifecycleRecordPayload::ObjectModuleXfer(payload) = &typed.payload else {
+                panic!("OXFR must lift to typed state")
+            };
+            assert_eq!(
+                crate::save_load::snapshot::object_module_xfer_persist::encode_typed_payload(
+                    version, payload,
+                )
+                .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn schema112_duplicate_typed_and_legacy_oxfr_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.object_module_xfer = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::object_module_xfer(
+                    9,
+                    schema112_oxfr_sample(9),
+                ),
+            );
+        });
+    }
+
+
 }
