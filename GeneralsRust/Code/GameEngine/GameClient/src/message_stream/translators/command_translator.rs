@@ -518,6 +518,11 @@ impl CommandTranslator {
         world: Coord3D,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Option<GameMessageType> {
+        let actions = SelectionActionEvaluator::new(
+            local_player_u32,
+            &self.current_selection,
+            crate::gui::ingame_ui::InGameUI::selection_port(ui),
+        );
         if selection_can_override_special_power_destination(
             local_player_u32,
             &self.current_selection,
@@ -530,62 +535,50 @@ impl CommandTranslator {
             ));
         }
 
-        if selection_can_resume_construction_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_resume_construction_target(target_id) {
             return Some(GameMessageType::ResumeConstruction(target_id));
         }
 
-        if selection_can_dock_at_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_dock_at_target(target_id) {
             return Some(GameMessageType::Dock(target_id));
         }
 
-        if selection_can_repair_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_repair_target(target_id) {
             return Some(GameMessageType::DoRepair(target_id));
         }
 
-        if selection_can_get_repaired_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_get_repaired_target(target_id) {
             return Some(GameMessageType::GetRepaired(target_id));
         }
 
-        if selection_can_get_healed_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_get_healed_target(target_id) {
             return Some(GameMessageType::GetHealed(target_id));
         }
 
-        if selection_can_hijack_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_hijack_target(target_id) {
             return Some(GameMessageType::Enter(0, target_id));
         }
 
-        if selection_can_convert_to_carbomb_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_convert_to_carbomb_target(target_id) {
             return Some(GameMessageType::ConvertToCarbomb(
                 selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
 
-        if selection_can_sabotage_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_sabotage_target(target_id) {
             return Some(GameMessageType::Enter(0, target_id));
         }
 
-        if let Some(dest) =
-            selection_can_pickup_crate_target(local_player_u32, &self.current_selection, target_id)
-        {
+        if let Some(dest) = actions.pickup_crate_target(target_id) {
             return Some(GameMessageType::DoMoveTo(dest));
         }
 
-        if let Some(dest) =
-            selection_can_salvage_target(local_player_u32, &self.current_selection, target_id)
-        {
+        if let Some(dest) = actions.salvage_target(target_id) {
             return Some(GameMessageType::DoSalvage(dest));
         }
 
-        if selection_can_enter_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_enter_target(target_id) {
             return Some(GameMessageType::Enter(0, target_id));
         }
 
@@ -600,53 +593,35 @@ impl CommandTranslator {
             CanAttackResult::NotPossible => {}
         }
 
-        if selection_can_capture_building_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_capture_building_target(target_id) {
             return Some(GameMessageType::CaptureBuilding(
                 selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
 
-        if selection_can_disable_vehicle_hack_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_disable_vehicle_hack_target(target_id) {
             return Some(GameMessageType::DisableVehicleHack(
                 selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
 
-        if selection_can_steal_cash_hack_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_steal_cash_hack_target(target_id) {
             return Some(GameMessageType::StealCashHack(
                 selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
 
-        if selection_can_disable_building_hack_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_disable_building_hack_target(target_id) {
             return Some(GameMessageType::DisableBuildingHack(
                 selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
 
-        if let Some(dest) =
-            selection_can_pickup_crate_target(local_player_u32, &self.current_selection, target_id)
-        {
+        if let Some(dest) = actions.pickup_crate_target(target_id) {
             return Some(GameMessageType::DoMoveTo(dest));
         }
 
@@ -661,6 +636,11 @@ impl CommandTranslator {
         world: Coord3D,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Option<GameMessageType> {
+        let actions = SelectionActionEvaluator::new(
+            local_player_u32,
+            &self.current_selection,
+            crate::gui::ingame_ui::InGameUI::selection_port(ui),
+        );
         if selection_can_override_special_power_destination(
             local_player_u32,
             &self.current_selection,
@@ -674,59 +654,47 @@ impl CommandTranslator {
         let attack_result =
             selection_attack_result(local_player_u32, &self.current_selection, target_id);
 
-        if selection_can_resume_construction_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_resume_construction_target(target_id) {
             return Some(GameMessageType::ResumeConstructionHint(target_id));
         }
 
-        if selection_can_dock_at_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_dock_at_target(target_id) {
             return Some(GameMessageType::DockHint(target_id));
         }
 
-        if selection_can_repair_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_repair_target(target_id) {
             return Some(GameMessageType::DoRepairHint(target_id));
         }
 
-        if selection_can_get_repaired_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_get_repaired_target(target_id) {
             return Some(GameMessageType::GetRepairedHint(target_id));
         }
 
-        if selection_can_get_healed_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_get_healed_target(target_id) {
             return Some(GameMessageType::GetHealedHint(target_id));
         }
 
-        if selection_can_hijack_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_hijack_target(target_id) {
             return Some(GameMessageType::HijackHint(target_id));
         }
 
-        if selection_can_convert_to_carbomb_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_convert_to_carbomb_target(target_id) {
             return Some(GameMessageType::ConvertToCarbombHint(target_id));
         }
 
-        if selection_can_sabotage_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_sabotage_target(target_id) {
             return Some(GameMessageType::SabotageHint(target_id));
         }
 
-        if selection_can_pickup_crate_target(local_player_u32, &self.current_selection, target_id)
-            .is_some()
-        {
+        if actions.pickup_crate_target(target_id).is_some() {
             return Some(self.resolve_move_hint(world, ui));
         }
 
-        if let Some(dest) =
-            selection_can_salvage_target(local_player_u32, &self.current_selection, target_id)
-        {
+        if let Some(dest) = actions.salvage_target(target_id) {
             return Some(GameMessageType::DoSalvageHint(dest));
         }
 
-        if selection_can_enter_target(local_player_u32, &self.current_selection, target_id) {
+        if actions.can_enter_target(target_id) {
             return Some(GameMessageType::EnterHint(target_id));
         }
 
@@ -740,27 +708,14 @@ impl CommandTranslator {
             CanAttackResult::InvalidShot | CanAttackResult::NotPossible => {}
         }
 
-        if selection_can_capture_building_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_capture_building_target(target_id) {
             return Some(GameMessageType::CaptureBuildingHint(target_id));
         }
 
-        if selection_can_disable_vehicle_hack_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) || selection_can_steal_cash_hack_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) || selection_can_disable_building_hack_target(
-            local_player_u32,
-            &self.current_selection,
-            target_id,
-        ) {
+        if actions.can_disable_vehicle_hack_target(target_id)
+            || actions.can_steal_cash_hack_target(target_id)
+            || actions.can_disable_building_hack_target(target_id)
+        {
             return Some(GameMessageType::HackHint(target_id));
         }
 
@@ -1241,6 +1196,11 @@ impl CommandTranslator {
                 && current_count_mine > 0;
 
             if allow_context {
+                let actions = SelectionActionEvaluator::new(
+                    local_player_u32,
+                    &self.current_selection,
+                    crate::gui::ingame_ui::InGameUI::selection_port(ui),
+                );
                 // Enemy click becomes an action (typically attack) rather than selecting the enemy.
                 if is_enemy_target(local_player, object_id)
                     && selection_can_attack_target(
@@ -1253,52 +1213,29 @@ impl CommandTranslator {
                 }
 
                 // Clicking a garrison/transport-capable container with infantry selected issues Enter.
-                if current_count_mine_infantry > 0
-                    && selection_can_enter_target(
-                        local_player_u32,
-                        &self.current_selection,
-                        object_id,
-                    )
-                {
+                if current_count_mine_infantry > 0 && actions.can_enter_target(object_id) {
                     return vec![GameMessageType::Enter(0, object_id)];
                 }
 
                 // Clicking a damaged friendly object with a dozer selected issues DoRepair.
-                if selection_can_repair_target(local_player_u32, &self.current_selection, object_id)
-                {
+                if actions.can_repair_target(object_id) {
                     return vec![GameMessageType::DoRepair(object_id)];
                 }
 
-                if selection_can_resume_construction_target(
-                    local_player_u32,
-                    &self.current_selection,
-                    object_id,
-                ) {
+                if actions.can_resume_construction_target(object_id) {
                     return vec![GameMessageType::ResumeConstruction(object_id)];
                 }
 
-                if selection_can_dock_at_target(
-                    local_player_u32,
-                    &self.current_selection,
-                    object_id,
-                ) {
+                if actions.can_dock_at_target(object_id) {
                     return vec![GameMessageType::Dock(object_id)];
                 }
 
-                if let Some(dest) = selection_can_pickup_crate_target(
-                    local_player_u32,
-                    &self.current_selection,
-                    object_id,
-                ) {
+                if let Some(dest) = actions.pickup_crate_target(object_id) {
                     return vec![GameMessageType::DoMoveTo(dest)];
                 }
 
                 // Salvage (hulks): C++ issues MSG_DO_SALVAGE with the target's position.
-                if let Some(dest) = selection_can_salvage_target(
-                    local_player_u32,
-                    &self.current_selection,
-                    object_id,
-                ) {
+                if let Some(dest) = actions.salvage_target(object_id) {
                     return vec![GameMessageType::DoSalvage(dest)];
                 }
             }
