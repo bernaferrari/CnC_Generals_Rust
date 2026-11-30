@@ -27,7 +27,7 @@
 //! adds NDIE native die receipts, schema 102 adds SPCD special-power cooldown
 //! tables, and schema 103 adds HSQD hotkey-squad rows. Schema 104 adds
 //! BTRY booby-trap rows, schema 105 adds WSFL weapon-set rows, and schema 106
-//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows.
+//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows; schema 111 adds TMAI AI/team/order/path runtime rows.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
@@ -58,6 +58,7 @@ use super::jet_ai_persist::JetAiRecordSnapshot;
 use super::money_crate_persist::MoneyCrateRegistrySnapshot;
 use super::module_runtime_persist::ModuleRuntimeRecordSnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
+use super::ai_team_persist::AiTeamRecordSnapshot;
 use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
 use super::native_die_persist::NativeDieRecordSnapshot;
@@ -233,6 +234,8 @@ pub enum LifecycleRecordPayload {
     ScoreKeepers(ScoreKeeperRecordSnapshot),
     /// Schema-110 typed bridge-behavior state; exact IEEE bits.
     BridgeBehavior(BridgeBehaviorRecordSnapshot),
+    /// Schema-111 typed TMAI AI/team/order/path runtime state; exact IEEE bits.
+    AiTeams(AiTeamRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -341,6 +344,13 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::BridgeBehavior(payload),
+        }
+    }
+
+    pub fn ai_teams(version: u32, payload: AiTeamRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::AiTeams(payload),
         }
     }
 
@@ -676,6 +686,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_) => None,
@@ -733,6 +744,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_) => None,
@@ -1230,6 +1242,16 @@ impl LifecycleRecordSnapshot {
             }
             LifecycleRecordPayload::DeliverPayloads(record) => {
                 let payload = super::deliver_payload_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::AiTeams(record) => {
+                let payload = super::ai_team_persist::encode_typed_payload(self.version, record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1907,6 +1929,14 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::deliver_payload_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"TMAI" {
+                    LifecycleRecordSnapshot::ai_teams(
+                        record.version(),
+                        super::ai_team_persist::decode_legacy_payload(
+                            record.version(),
+                            record.payload(),
+                        )?,
+                    )
                 } else if **tag == *b"MSRT" {
                     LifecycleRecordSnapshot::module_runtimes(
                         record.version(),
@@ -2262,6 +2292,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_)
@@ -2351,6 +2382,18 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::deliver_payload_persist::validate_typed_payload(record.version, row),
+        );
+    }
+    if &tag == b"TMAI" {
+        return validate_promoted(
+            tag,
+            record,
+            "AI-team",
+            |payload| match payload {
+                LifecycleRecordPayload::AiTeams(record) => Some(record),
+                _ => None,
+            },
+            |row| super::ai_team_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"MSRT" {
@@ -2946,6 +2989,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::WeaponSets(_)
             | LifecycleRecordPayload::AbilityHijacks(_)
             | LifecycleRecordPayload::DeliverPayloads(_)
+            | LifecycleRecordPayload::AiTeams(_)
             | LifecycleRecordPayload::ModuleRuntimes(_)
             | LifecycleRecordPayload::ScoreKeepers(_)
             | LifecycleRecordPayload::BridgeBehavior(_),

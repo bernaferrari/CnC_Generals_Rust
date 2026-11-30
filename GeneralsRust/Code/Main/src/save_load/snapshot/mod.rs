@@ -157,6 +157,7 @@ mod lifecycle_save_file;
 #[cfg(test)]
 mod tests;
 pub use ai::*;
+pub use ai_team_persist::AiTeamRecordSnapshot;
 pub use angry_mob_persist::{AngryMobRecordSnapshot, AngryMobSnapshot};
 pub use firewall_persist::{FireWallRecordSnapshot, FireWallSegmentSnapshot, FireWallSnapshot};
 pub use helix_napalm_persist::{HelixFirestormSnapshot, HelixNapalmRecordSnapshot};

@@ -2661,4 +2661,52 @@ mod tests {
         });
     }
 
+
+    #[test]
+    fn schema111_detached_tmai_lifts_and_drains_exactly_preserving_record_version() {
+        use crate::save_load::snapshot::ai_team_persist::{
+            AiTeamPayloadV11Snapshot, AiTeamRecordSnapshot, F32Bits, MovementRuntimeSnapshot,
+        };
+        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+
+        let tmai = AiTeamRecordSnapshot::V11(AiTeamPayloadV11Snapshot {
+            movement_runtime: vec![MovementRuntimeSnapshot {
+                receiver: 7,
+                goal_object: Some(9),
+                path_goal_position: Some([
+                    F32Bits::from_f32(-0.0),
+                    F32Bits::from_f32(f32::MIN_POSITIVE),
+                    F32Bits::from_f32(1.0e-42),
+                ]),
+                path_timestamp: 123,
+                wander_width_override: Some(F32Bits::from_f32(-0.0)),
+            }],
+            ..Default::default()
+        });
+        let records = detached_records_after_migration(|records| {
+            records.ai_teams = Some(LifecycleRecordSnapshot::ai_teams(11, tmai.clone()));
+        });
+        let typed = records.ai_teams.as_ref().unwrap();
+        assert_eq!(typed.version, 11);
+        let LifecycleRecordPayload::AiTeams(payload) = &typed.payload else {
+            panic!("TMAI must lift to typed state")
+        };
+        assert_eq!(payload, &tmai);
+    }
+
+    #[test]
+    fn schema111_duplicate_typed_and_legacy_tmai_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.ai_teams = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::ai_teams(
+                    11,
+                    crate::save_load::snapshot::ai_team_persist::AiTeamRecordSnapshot::V11(
+                        Default::default(),
+                    ),
+                ),
+            );
+        });
+    }
+
+
 }
