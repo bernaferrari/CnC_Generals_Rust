@@ -2512,4 +2512,153 @@ mod tests {
         });
     }
 
+
+    #[test]
+    fn schema108_109_detached_msrt_sckp_lift_and_drain_exactly() {
+        use crate::game_logic::host_checkpoint_update::CheckpointDoorAnim;
+        use crate::game_logic::{ObjectId, Player, Team};
+        use crate::save_load::snapshot::module_runtime_persist::{
+            CheckpointSnapshot, ModuleRuntimeRecordSnapshot,
+        };
+        use crate::save_load::snapshot::score_keeper_persist::{
+            ScoreKeeperPlayerSnapshot, ScoreKeeperRecordSnapshot,
+        };
+        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+
+        let msrt = ModuleRuntimeRecordSnapshot {
+            checkpoints: vec![CheckpointSnapshot {
+                object_id: ObjectId(7),
+                enemy_near: false,
+                ally_near: true,
+                scan_delay: 17,
+                scan_delay_time: 30,
+                max_minor_radius_bits: (-0.0f32).to_bits(),
+                path_radius_bits: 1.0e-42f32.to_bits(),
+                door_anim: CheckpointDoorAnim::Opening,
+                open: true,
+                vision_range_bits: f32::MIN_POSITIVE.to_bits(),
+            }],
+            ..Default::default()
+        };
+        let player = Player::new(0, Team::USA, "USA", true);
+        let sckp = ScoreKeeperRecordSnapshot {
+            players: vec![ScoreKeeperPlayerSnapshot {
+                player_id: 0,
+                leftover_bytes: player.statistics.score_keeper().serialize(),
+                money_earned: 1,
+                ..Default::default()
+            }],
+        };
+        let records = detached_records_after_migration(|records| {
+            records.module_runtimes = Some(LifecycleRecordSnapshot::module_runtimes(1, msrt.clone()));
+            records.score_keeper = Some(LifecycleRecordSnapshot::score_keepers(1, sckp.clone()));
+        });
+        let typed = records.module_runtimes.as_ref().unwrap();
+        let LifecycleRecordPayload::ModuleRuntimes(payload) = &typed.payload else {
+            panic!("MSRT must lift to typed state")
+        };
+        assert_eq!(payload, &msrt);
+        let typed = records.score_keeper.as_ref().unwrap();
+        let LifecycleRecordPayload::ScoreKeepers(payload) = &typed.payload else {
+            panic!("SCKP must lift to typed state")
+        };
+        assert_eq!(payload, &sckp);
+    }
+
+    #[test]
+    fn schema108_109_duplicate_typed_and_legacy_records_are_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.module_runtimes = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::module_runtimes(
+                    1,
+                    Default::default(),
+                ),
+            );
+        });
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.score_keeper = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::score_keepers(
+                    1,
+                    Default::default(),
+                ),
+            );
+        });
+    }
+
+
+    #[test]
+    fn schema108_109_wrong_semantic_payload_on_record_is_rejected() {
+        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
+        snapshot.lifecycle_records.module_runtimes = Some(
+            crate::save_load::snapshot::LifecycleRecordSnapshot::score_keepers(
+                1,
+                Default::default(),
+            ),
+        );
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
+    }
+
+
+    #[test]
+    fn schema110_detached_brbh_lifts_and_drains_exactly() {
+        use crate::game_logic::ObjectId;
+        use crate::save_load::snapshot::bridge_behavior_persist::{
+            BridgeBehaviorRecordSnapshot, BridgeRegistrySnapshot, BridgeSpanEntrySnapshot,
+            BridgeSpanSnapshot,
+        };
+        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
+
+        let brbh = BridgeBehaviorRecordSnapshot {
+            registry: BridgeRegistrySnapshot {
+                spans: vec![BridgeSpanEntrySnapshot {
+                    key: 20,
+                    span: BridgeSpanSnapshot {
+                        object_id: ObjectId(20),
+                        from_left_bits: [
+                            (-0.0f32).to_bits(),
+                            f32::MIN_POSITIVE.to_bits(),
+                            1.0e-42f32.to_bits(),
+                        ],
+                        from_right_bits: [0; 3],
+                        to_left_bits: [0; 3],
+                        to_right_bits: [0; 3],
+                        was_rubble: false,
+                        scaffold_present: true,
+                        scaffold_motion_frames: 12,
+                        scaffold_ids: Vec::new(),
+                        tower_ids: [ObjectId(0); 4],
+                        death_frame: 90,
+                        last_body_state: 1,
+                        die_fx_fired_mask: 3,
+                        die_ocl_fired_mask: 1,
+                        scaffold_anims: Vec::new(),
+                    },
+                }],
+                ..Default::default()
+            },
+            map_bridges: Vec::new(),
+        };
+        let records = detached_records_after_migration(|records| {
+            records.bridge_behavior = Some(LifecycleRecordSnapshot::bridge_behavior(2, brbh.clone()));
+        });
+        let typed = records.bridge_behavior.as_ref().unwrap();
+        let LifecycleRecordPayload::BridgeBehavior(payload) = &typed.payload else {
+            panic!("BRBH must lift to typed state")
+        };
+        assert_eq!(payload, &brbh);
+    }
+
+    #[test]
+    fn schema110_duplicate_typed_and_legacy_brbh_is_rejected() {
+        assert_duplicate_typed_and_legacy_rejected(|records| {
+            records.bridge_behavior = Some(
+                crate::save_load::snapshot::LifecycleRecordSnapshot::bridge_behavior(
+                    2,
+                    Default::default(),
+                ),
+            );
+        });
+    }
+
 }

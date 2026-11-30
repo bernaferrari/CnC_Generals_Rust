@@ -11,16 +11,16 @@
 //! drops ENEMYNEAR until the next scan.
 //!
 //! Append a tagged suffix after the historical v9 contain/producer payload so
-//! older decoders ignore the extra bytes. No WorldSnapshot version bump.
+//! older decoders ignore the extra bytes. World schema 108 types this record.
 
-use super::lifecycle_records::LifecycleRecords;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_checkpoint_update::HostCheckpointUpdateData;
 use crate::game_logic::host_countermeasures::{
     HostCountermeasuresState, PendingCountermeasureFlareSpawn,
 };
 use crate::game_logic::host_enemy_near::{ENEMY_NEAR_MODEL_CONDITION, HostEnemyNearData};
 use crate::game_logic::{GameLogic, ObjectId};
-use crate::save_load::SaveLoadResult;
+use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
 const MSRT_MAGIC: &[u8; 4] = b"MSRT";
@@ -52,6 +52,259 @@ struct EnemyNearPersist {
     data: HostEnemyNearData,
 }
 
+
+/// Schema-108 typed MSRT continuation. Row order is the owner's canonical
+/// sorted order; finite f32 values retain exact IEEE bits, including -0.0 and
+/// subnormals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ModuleRuntimeRecordSnapshot {
+    pub countermeasures: Vec<CountermeasuresSnapshot>,
+    pub checkpoints: Vec<CheckpointSnapshot>,
+    pub enemy_near: Vec<EnemyNearSnapshot>,
+    pub pending_flares: Vec<PendingFlareSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountermeasuresSnapshot {
+    pub object_id: ObjectId,
+    pub available: u32,
+    pub active: u32,
+    pub incoming_missiles: u32,
+    pub diverted_missiles: u32,
+    pub volleys_fired: u32,
+    pub reaction_frame: u32,
+    pub reaction_armed: bool,
+    pub next_volley_frame: u32,
+    pub number_of_volleys: u32,
+    pub flare_ids: Vec<ObjectId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointSnapshot {
+    pub object_id: ObjectId,
+    pub enemy_near: bool,
+    pub ally_near: bool,
+    pub scan_delay: u32,
+    pub scan_delay_time: u32,
+    pub max_minor_radius_bits: u32,
+    pub path_radius_bits: u32,
+    pub door_anim: crate::game_logic::host_checkpoint_update::CheckpointDoorAnim,
+    pub open: bool,
+    pub vision_range_bits: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnemyNearSnapshot {
+    pub object_id: ObjectId,
+    pub enemy_near: bool,
+    pub scan_delay: u32,
+    pub scan_delay_time: u32,
+    pub model_enemy_near: bool,
+    pub vision_range_bits: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingFlareSnapshot {
+    pub aircraft_id: ObjectId,
+    pub frame: u32,
+    pub volley_index: u32,
+}
+
+fn countermeasures_to_typed(entry: &CountermeasuresPersist) -> CountermeasuresSnapshot {
+    let state = &entry.state;
+    CountermeasuresSnapshot {
+        object_id: ObjectId(entry.object_id),
+        available: state.available,
+        active: state.active,
+        incoming_missiles: state.incoming_missiles,
+        diverted_missiles: state.diverted_missiles,
+        volleys_fired: state.volleys_fired,
+        reaction_frame: state.reaction_frame,
+        reaction_armed: state.reaction_armed,
+        next_volley_frame: state.next_volley_frame,
+        number_of_volleys: state.number_of_volleys,
+        flare_ids: state.flare_ids.clone(),
+    }
+}
+
+fn countermeasures_to_legacy(row: &CountermeasuresSnapshot) -> CountermeasuresPersist {
+    CountermeasuresPersist {
+        object_id: row.object_id.0,
+        state: HostCountermeasuresState {
+            available: row.available,
+            active: row.active,
+            incoming_missiles: row.incoming_missiles,
+            diverted_missiles: row.diverted_missiles,
+            volleys_fired: row.volleys_fired,
+            reaction_frame: row.reaction_frame,
+            reaction_armed: row.reaction_armed,
+            next_volley_frame: row.next_volley_frame,
+            number_of_volleys: row.number_of_volleys,
+            flare_ids: row.flare_ids.clone(),
+        },
+    }
+}
+
+fn checkpoint_to_typed(entry: &CheckpointPersist) -> CheckpointSnapshot {
+    let data = &entry.data;
+    CheckpointSnapshot {
+        object_id: ObjectId(entry.object_id),
+        enemy_near: data.enemy_near,
+        ally_near: data.ally_near,
+        scan_delay: data.scan_delay,
+        scan_delay_time: data.scan_delay_time,
+        max_minor_radius_bits: data.max_minor_radius.to_bits(),
+        path_radius_bits: data.path_radius.to_bits(),
+        door_anim: data.door_anim,
+        open: data.open,
+        vision_range_bits: data.vision_range.to_bits(),
+    }
+}
+
+fn checkpoint_to_legacy(row: &CheckpointSnapshot) -> CheckpointPersist {
+    CheckpointPersist {
+        object_id: row.object_id.0,
+        data: HostCheckpointUpdateData {
+            enemy_near: row.enemy_near,
+            ally_near: row.ally_near,
+            scan_delay: row.scan_delay,
+            scan_delay_time: row.scan_delay_time,
+            max_minor_radius: f32::from_bits(row.max_minor_radius_bits),
+            path_radius: f32::from_bits(row.path_radius_bits),
+            door_anim: row.door_anim,
+            open: row.open,
+            vision_range: f32::from_bits(row.vision_range_bits),
+        },
+    }
+}
+
+fn enemy_near_to_typed(entry: &EnemyNearPersist) -> EnemyNearSnapshot {
+    let data = &entry.data;
+    EnemyNearSnapshot {
+        object_id: ObjectId(entry.object_id),
+        enemy_near: data.enemy_near,
+        scan_delay: data.scan_delay,
+        scan_delay_time: data.scan_delay_time,
+        model_enemy_near: data.model_enemy_near,
+        vision_range_bits: data.vision_range.to_bits(),
+    }
+}
+
+fn enemy_near_to_legacy(row: &EnemyNearSnapshot) -> EnemyNearPersist {
+    EnemyNearPersist {
+        object_id: row.object_id.0,
+        data: HostEnemyNearData {
+            enemy_near: row.enemy_near,
+            scan_delay: row.scan_delay,
+            scan_delay_time: row.scan_delay_time,
+            model_enemy_near: row.model_enemy_near,
+            vision_range: f32::from_bits(row.vision_range_bits),
+        },
+    }
+}
+
+fn flare_to_typed(row: &PendingCountermeasureFlareSpawn) -> PendingFlareSnapshot {
+    PendingFlareSnapshot {
+        aircraft_id: row.aircraft_id,
+        frame: row.frame,
+        volley_index: row.volley_index,
+    }
+}
+
+fn flare_to_legacy(row: &PendingFlareSnapshot) -> PendingCountermeasureFlareSpawn {
+    PendingCountermeasureFlareSpawn {
+        aircraft_id: row.aircraft_id,
+        frame: row.frame,
+        volley_index: row.volley_index,
+    }
+}
+
+fn legacy_to_typed(payload: ModuleRuntimePersistPayload) -> ModuleRuntimeRecordSnapshot {
+    ModuleRuntimeRecordSnapshot {
+        countermeasures: payload.countermeasures.iter().map(countermeasures_to_typed).collect(),
+        checkpoints: payload.checkpoints.iter().map(checkpoint_to_typed).collect(),
+        enemy_near: payload.enemy_near.iter().map(enemy_near_to_typed).collect(),
+        pending_flares: payload.pending_flares.iter().map(flare_to_typed).collect(),
+    }
+}
+
+fn typed_to_legacy(payload: &ModuleRuntimeRecordSnapshot) -> ModuleRuntimePersistPayload {
+    ModuleRuntimePersistPayload {
+        countermeasures: payload.countermeasures.iter().map(countermeasures_to_legacy).collect(),
+        checkpoints: payload.checkpoints.iter().map(checkpoint_to_legacy).collect(),
+        enemy_near: payload.enemy_near.iter().map(enemy_near_to_legacy).collect(),
+        pending_flares: payload.pending_flares.iter().map(flare_to_legacy).collect(),
+    }
+}
+
+/// Re-encode the exact legacy MSRT bincode payload.
+pub(crate) fn encode_typed_payload(
+    payload: &ModuleRuntimeRecordSnapshot,
+) -> SaveLoadResult<Vec<u8>> {
+    validate_rows(payload)?;
+    bincode_legacy::serialize(&typed_to_legacy(payload)).map_err(corrupted)
+}
+
+/// Decode exact legacy MSRT bytes; trailing bytes cannot belong to this record.
+pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<ModuleRuntimeRecordSnapshot> {
+    let (legacy, used): (ModuleRuntimePersistPayload, usize) =
+        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
+    if used != bytes.len() {
+        return Err(corrupted("trailing payload or duplicate frame"));
+    }
+    let typed = legacy_to_typed(legacy);
+    validate_rows(&typed)?;
+    Ok(typed)
+}
+
+pub(crate) fn validate_typed_payload(
+    version: u32,
+    payload: &ModuleRuntimeRecordSnapshot,
+) -> SaveLoadResult<()> {
+    if version != MSRT_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown MSRT suffix version {version}"
+        )));
+    }
+    validate_rows(payload)
+}
+
+fn validate_rows(payload: &ModuleRuntimeRecordSnapshot) -> SaveLoadResult<()> {
+    let mut ids = std::collections::HashSet::new();
+    for row in &payload.countermeasures {
+        if !ids.insert(row.object_id) {
+            return Err(corrupted("duplicate MSRT countermeasures object"));
+        }
+    }
+    let mut ids = std::collections::HashSet::new();
+    for row in &payload.checkpoints {
+        if !ids.insert(row.object_id)
+            || !f32::from_bits(row.max_minor_radius_bits).is_finite()
+            || !f32::from_bits(row.path_radius_bits).is_finite()
+            || !f32::from_bits(row.vision_range_bits).is_finite()
+        {
+            return Err(corrupted("invalid or duplicate MSRT checkpoint row"));
+        }
+    }
+    let mut ids = std::collections::HashSet::new();
+    for row in &payload.enemy_near {
+        if !ids.insert(row.object_id) || !f32::from_bits(row.vision_range_bits).is_finite() {
+            return Err(corrupted("invalid or duplicate MSRT enemy-near row"));
+        }
+    }
+    let mut flares = std::collections::HashSet::new();
+    for row in &payload.pending_flares {
+        if !flares.insert((row.aircraft_id, row.frame, row.volley_index)) {
+            return Err(corrupted("duplicate MSRT pending flare"));
+        }
+    }
+    Ok(())
+}
+
+fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
+    SaveLoadError::Corrupted(format!("module-runtime continuation: {error}"))
+}
+
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.countermeasures.is_empty()
@@ -61,7 +314,7 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     {
         return;
     }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
+    let Ok(encoded) = encode_typed_payload(&payload) else {
         return;
     };
     bytes.extend_from_slice(MSRT_MAGIC);
@@ -74,17 +327,30 @@ pub(super) fn apply(
     records: &LifecycleRecords<'_>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    // Fail-closed: a reused GameLogic must not keep pre-load flare states.
-    game_logic.countermeasures.clear();
     let Some(record) = records.get(MSRT_MAGIC) else {
+        // Fail-closed: a reused GameLogic must not keep pre-load flare states.
+        game_logic.countermeasures.clear();
         return Ok(());
     };
-    let payload: ModuleRuntimePersistPayload = record.decode(MSRT_VERSION)?;
-    apply_payload(game_logic, payload);
+    if record.version() != MSRT_VERSION {
+        return Err(SaveLoadError::Corrupted(format!(
+            "unknown MSRT suffix version {}",
+            record.version()
+        )));
+    }
+    let typed = match record.typed_payload() {
+        Some(LifecycleRecordPayload::ModuleRuntimes(payload)) => payload.clone(),
+        Some(_) => return Err(corrupted("invalid typed module-runtime representation")),
+        None => decode_legacy_payload(record.payload())?,
+    };
+    validate_typed_payload(record.version(), &typed)?;
+    // Validation is complete; only now may the receiving registry be cleared.
+    game_logic.countermeasures.clear();
+    apply_payload(game_logic, typed_to_legacy(&typed));
     Ok(())
 }
 
-fn capture(game_logic: &GameLogic) -> ModuleRuntimePersistPayload {
+fn capture(game_logic: &GameLogic) -> ModuleRuntimeRecordSnapshot {
     let mut ids: Vec<ObjectId> = game_logic
         .host_objects()
         .registered_keys()
@@ -124,12 +390,12 @@ fn capture(game_logic: &GameLogic) -> ModuleRuntimePersistPayload {
         }
     }
 
-    ModuleRuntimePersistPayload {
+    legacy_to_typed(ModuleRuntimePersistPayload {
         countermeasures,
         checkpoints,
         enemy_near,
         pending_flares: game_logic.countermeasures.pending_flare_spawns().to_vec(),
-    }
+    })
 }
 
 fn apply_payload(game_logic: &mut GameLogic, payload: ModuleRuntimePersistPayload) {
@@ -358,5 +624,74 @@ mod tests {
                 "wall must keep ENEMYNEAR pose after load"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_wire_tests {
+    use super::*;
+    use crate::game_logic::host_checkpoint_update::CheckpointDoorAnim;
+
+    fn sample() -> ModuleRuntimeRecordSnapshot {
+        ModuleRuntimeRecordSnapshot {
+            checkpoints: vec![CheckpointSnapshot {
+                object_id: ObjectId(7),
+                enemy_near: false,
+                ally_near: true,
+                scan_delay: 17,
+                scan_delay_time: 30,
+                max_minor_radius_bits: (-0.0f32).to_bits(),
+                path_radius_bits: 1.0e-42f32.to_bits(),
+                door_anim: CheckpointDoorAnim::Opening,
+                open: true,
+                vision_range_bits: f32::MIN_POSITIVE.to_bits(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn typed_payload_reencodes_exactly_and_rejects_bad_shapes() {
+        let sample = sample();
+        let encoded = encode_typed_payload(&sample).unwrap();
+        assert_eq!(decode_legacy_payload(&encoded).unwrap(), sample);
+        assert_eq!(encode_typed_payload(&decode_legacy_payload(&encoded).unwrap()).unwrap(), encoded);
+
+        let mut trailing = encoded.clone();
+        trailing.push(0);
+        assert!(decode_legacy_payload(&trailing).is_err());
+
+        let mut duplicate = sample.clone();
+        duplicate.checkpoints.push(duplicate.checkpoints[0].clone());
+        assert!(validate_typed_payload(MSRT_VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(MSRT_VERSION + 1, &sample).is_err());
+
+        let mut nan = sample;
+        nan.checkpoints[0].path_radius_bits = f32::NAN.to_bits();
+        assert!(validate_typed_payload(MSRT_VERSION, &nan).is_err());
+    }
+
+
+    #[test]
+    fn malformed_legacy_payload_rejects_before_receiver_mutation() {
+        let mut receiving = GameLogic::new();
+        let owner = ObjectId(7);
+        let mut state = HostCountermeasuresState::full_load();
+        state.available = 12;
+        receiving.countermeasures.restore_state(owner, state);
+        let before = receiving.countermeasures.get(owner).unwrap().clone();
+
+        let mut legacy = typed_to_legacy(&sample());
+        legacy.checkpoints[0].data.path_radius = f32::NAN;
+        let encoded = bincode_legacy::serialize(&legacy).unwrap();
+        let mut framed = MSRT_MAGIC.to_vec();
+        append_u32(&mut framed, MSRT_VERSION);
+        append_u32(&mut framed, encoded.len() as u32);
+        framed.extend_from_slice(&encoded);
+
+        let records = LifecycleRecords::parse(&framed).unwrap();
+        assert!(apply(&records, &mut receiving).is_err());
+        assert_eq!(receiving.countermeasures.get(owner).unwrap().available, before.available);
+        assert_eq!(receiving.countermeasures.get(owner).unwrap().active, before.active);
     }
 }

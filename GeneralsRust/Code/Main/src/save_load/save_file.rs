@@ -72,6 +72,17 @@ fn map_leaf_name(path: &str) -> String {
         .to_string()
 }
 
+/// C++ has no persisted display-name field: `GameState::xfer` round-trips only
+/// `SaveGameInfo::description`, and the save/load list derives its display
+/// label from that description (falling back to the map label when empty).
+fn cpp_display_label(info: &SaveGameInfo) -> String {
+    if info.description.is_empty() {
+        map_leaf_name(&info.map_name)
+    } else {
+        info.description.clone()
+    }
+}
+
 pub(crate) fn campaign_state_requires_owner(
     state: &game_engine::System::CampaignManagerXferState,
 ) -> bool {
@@ -174,6 +185,7 @@ pub(crate) fn parse_named_chunk_save_info(data: &[u8]) -> SaveLoadResult<SaveGam
         if let Some(campaign) = archive.campaign_state.as_ref() {
             info.difficulty = campaign_difficulty(campaign);
         }
+        info.display_name = cpp_display_label(&info);
         return Ok(info);
     }
     Err(SaveLoadError::InvalidFormat)
@@ -975,6 +987,9 @@ impl SaveFileManager {
         campaign_state: &game_engine::System::CampaignManagerXferState,
         map_intent: MapAdmissionIntent,
     ) -> SaveLoadResult<()> {
+        let mut normalized_save_info = save_info.clone();
+        normalized_save_info.display_name = cpp_display_label(&normalized_save_info);
+        let save_info = &normalized_save_info;
         let mission = save_info.save_type == SaveFileType::Mission;
         let empty_snapshot;
         let mut map_archive = None;
@@ -1054,6 +1069,7 @@ impl SaveFileManager {
                 save_info.campaign_side = Some(campaign.campaign.clone());
             }
         }
+        save_info.display_name = cpp_display_label(&save_info);
 
         let mut world_snapshot = archive.snapshot;
         let mut saved_game_mode = archive.saved_game_mode;
