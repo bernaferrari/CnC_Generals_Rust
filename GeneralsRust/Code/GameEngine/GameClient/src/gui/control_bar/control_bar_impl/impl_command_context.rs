@@ -230,12 +230,87 @@ impl ControlBar {
     // C++ ControlBarCommand.cpp:993-1516
     // ---------------------------------------------------------------------------
 
+    /// Copy the client-owned immutable CommandButton fields into the plain
+    /// input consumed by the exact owner-world availability port.
+    fn exact_control_bar_command_input(
+        &self,
+        command: &CommandButton,
+    ) -> gamelogic::helpers::ClientControlBarCommandInput {
+        let upgrade = if command.upgrade.is_empty() {
+            None
+        } else {
+            self.receiving_upgrade_catalog
+                .as_ref()
+                .and_then(|center| center.find_upgrade(command.upgrade.as_str()))
+                .map(|template| gamelogic::helpers::ClientControlBarUpgradeInput {
+                    name: command.upgrade.clone(),
+                    upgrade_type: template.get_upgrade_type(),
+                    cost: template.get_cost(),
+                    mask_bits: template.get_mask().bits(),
+                })
+        };
+        gamelogic::helpers::ClientControlBarCommandInput {
+            command_type: command.command_type,
+            gui_command: command.gui_command.clone(),
+            options: command.options,
+            weapon_slot: command.weapon_slot,
+            sciences: command.sciences_ids.clone(),
+            upgrade_name: command.upgrade.clone(),
+            upgrade,
+            special_power: command.special_power.clone(),
+            object_template_name: command.object.clone(),
+            purchase_cost: command
+                .purchase_cost
+                .iter()
+                .map(|(resource, cost)| (resource.clone(), *cost))
+                .collect(),
+        }
+    }
+
+    fn exact_control_bar_command_result(
+        &self,
+        command: &CommandButton,
+        obj_id: u32,
+        player_id: u32,
+    ) -> Option<gamelogic::helpers::ClientControlBarCommandAvailabilityResult> {
+        let port = self.control_bar_roster_port()?;
+        let input = self.exact_control_bar_command_input(command);
+        port.control_bar_command_availability(
+            obj_id,
+            player_id as gamelogic::player::PlayerIndex,
+            &self.context.selected_objects,
+            &input,
+        )
+    }
+
+    fn exact_control_bar_availability(
+        result: gamelogic::helpers::ClientControlBarCommandAvailability,
+    ) -> CommandAvailability {
+        use gamelogic::helpers::ClientControlBarCommandAvailability as Exact;
+        match result {
+            Exact::Hidden => CommandAvailability::Hidden,
+            Exact::Restricted => CommandAvailability::Restricted,
+            Exact::NotReady => CommandAvailability::NotReady,
+            Exact::CantAfford => CommandAvailability::CantAfford,
+            Exact::Available => CommandAvailability::Available,
+            Exact::Active => CommandAvailability::Active,
+        }
+    }
+
     fn get_command_availability(
         &self,
         command: &CommandButton,
         obj_id: u32,
         player_id: u32,
     ) -> Result<CommandAvailability, Box<dyn std::error::Error>> {
+        // Exact owner-world evaluation. In a dual-world process the ambient
+        // OBJECT_REGISTRY below can belong to a foreign world, so a bound port
+        // answer always wins. `None` means this owner has no such object (or
+        // no controlling player) and preserves the documented ownerless/host
+        // fallbacks.
+        if let Some(result) = self.exact_control_bar_command_result(command, obj_id, player_id) {
+            return Ok(Self::exact_control_bar_availability(result.availability));
+        }
         if let Some(facts) = self.presentation_selected_context {
             if command.button_hidden || leftover_presentation_command_set_hidden(self) {
                 return Ok(CommandAvailability::Hidden);
@@ -734,6 +809,13 @@ impl ControlBar {
     }
 
     fn command_not_ready_clock(&self, command: &CommandButton, obj_id: u32) -> Option<u8> {
+        if let Some(result) = self.exact_control_bar_command_result(
+            command,
+            obj_id,
+            self.context.player_id,
+        ) {
+            return result.inverse_clock_percent;
+        }
         if self.presentation_selected_context.is_none() {
             if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
                 if let Ok(obj) = obj_arc.read() {

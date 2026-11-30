@@ -2538,6 +2538,11 @@ impl SpecialAbilityUpdateModule {
     pub fn behavior_mut(&mut self) -> &mut SpecialAbilityUpdate {
         &mut self.behavior
     }
+
+    /// Read-only power identity for UI availability probes.
+    pub fn special_power_type(&self) -> Option<CommonSpecialPowerType> {
+        self.behavior.get_special_power_type()
+    }
 }
 
 impl Snapshotable for SpecialAbilityUpdateModule {
