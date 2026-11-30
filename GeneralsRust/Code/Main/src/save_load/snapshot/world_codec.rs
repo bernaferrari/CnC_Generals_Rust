@@ -1539,4 +1539,38 @@ mod tests {
         assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
+    #[test]
+    fn schema85_detached_pgnm_lifts_and_drains_exactly() {
+        let mut source = crate::game_logic::GameLogic::new();
+        source.add_player(crate::game_logic::Player::new(
+            0,
+            crate::game_logic::Team::USA,
+            "USA",
+            true,
+        ));
+        source.get_player_mut(0).unwrap().general_name = "将軍".into();
+        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
+        let typed_before = snapshot
+            .lifecycle_records
+            .player_general_names
+            .clone()
+            .unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot
+                .lifecycle_records
+                .player_general_names
+                .as_ref()
+                .unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
 }

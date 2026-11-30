@@ -1603,3 +1603,44 @@ fn supply_drop_archive_round_trip_uses_typed_oclt_without_legacy_frame() {
         150
     );
 }
+
+#[test]
+fn player_general_name_archive_round_trip_uses_typed_pgnm_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source.add_player(crate::game_logic::Player::new(
+        0,
+        crate::game_logic::Team::USA,
+        "USA",
+        true,
+    ));
+    source.get_player_mut(0).unwrap().general_name = "将軍".into();
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.player_general_names.is_some());
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"PGNM"),
+        "typed-only current emission must drain PGNM from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.player_general_names,
+        snapshot.lifecycle_records.player_general_names
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(crate::game_logic::Player::new(0, Team::USA, "USA", true));
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    assert_eq!(receiving.get_player(0).unwrap().general_name, "将軍");
+}

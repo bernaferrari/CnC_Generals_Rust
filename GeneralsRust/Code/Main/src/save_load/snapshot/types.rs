@@ -95,8 +95,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version82 decodes the NMSD neutron-slow-death record payload into typed rows.
 /// Version83 decodes the SUBD subdual record payload into typed rows.
 /// Version84 decodes the OCLT supply-drop record payload into typed rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 84;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 84;
+/// Version85 decodes the PGNM player-general-name record payload into typed rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 85;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 85;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
