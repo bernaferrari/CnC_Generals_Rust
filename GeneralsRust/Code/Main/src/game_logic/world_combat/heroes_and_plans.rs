@@ -1096,8 +1096,32 @@ impl GameLogic {
                             building_bonus = true;
                         }
                         HostBattlePlan::Bombardment => {
-                            // C++ enableTurret(true) after unpack ACTIVE.
+                            use crate::game_logic::host_strategy_center::{
+                                STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG,
+                                STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG,
+                                STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME,
+                            };
+
+                            // C++ AIUpdateInterface already owns the authored Strategy
+                            // Center TurretAI; BattlePlanUpdate only enableTurret(true)'s
+                            // it after unpack ACTIVE.  Hand-built host templates carry no
+                            // typed AI module, so seed the same retail facts here rather
+                            // than leaving the generic TurretAiState defaults behind.
                             center.turret_ai.turret_enabled = true;
+                            center.turret_ai.turret_turn_rate_rad =
+                                STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME.to_radians();
+                            center.turret_ai.turret_angle_deg =
+                                STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+                            center.turret_ai.turret_pitch_deg =
+                                STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+                            center.turret_ai.turret_natural_angle_deg =
+                                STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+                            center.turret_ai.turret_natural_pitch_deg =
+                                STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+                            center.turret_runtime.pitch_rate = center.turret_ai.turret_turn_rate_rad;
+                            center.turret_runtime.allows_pitch = true;
+                            center.turret_runtime.fire_pitch =
+                                STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG.to_radians();
                             let _ = center.replace_weapon_set_slot(0, Some(
                                 crate::game_logic::host_strategy_center::strategy_center_gun_weapon(
                                 ),
