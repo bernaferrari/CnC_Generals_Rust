@@ -50,7 +50,7 @@ fn apply_single_selection(id: ObjectID, local_player: i32) {
         return;
     }
     let __arc_bind = get_selection_manager();
-if let Ok(mut manager) = __arc_bind.write() {
+    if let Ok(mut manager) = __arc_bind.write() {
         if let Some(selection) = manager.get_player_selection(local_player) {
             selection.select_objects(
                 vec![id],
@@ -61,7 +61,10 @@ if let Ok(mut manager) = __arc_bind.write() {
 }
 
 /// C++ CommandXlat.cpp:2346-2451 / 2456-2570.
-pub(super) fn handle_select_next_or_prev_unit(next: bool, local_player_id: i32) -> Vec<GameMessageType> {
+pub(super) fn handle_select_next_or_prev_unit(
+    next: bool,
+    local_player_id: i32,
+) -> Vec<GameMessageType> {
     let candidates = collect_select_next_candidates();
     if candidates.is_empty() {
         return Vec::new();
@@ -118,7 +121,10 @@ fn collect_select_worker_candidates(require_mobile: bool) -> Vec<(ObjectID, Coor
 /// C++ CommandXlat.cpp:2573-2798 `MSG_META_SELECT_NEXT/PREV_WORKER`.
 /// Next walks the prepended drawable list backwards and accepts KINDOF_DOZER.
 /// Prev also requires `isMobile()`. Neither path includes harvesters.
-pub(super) fn handle_select_next_or_prev_worker(next: bool, local_player_id: i32) -> Vec<GameMessageType> {
+pub(super) fn handle_select_next_or_prev_worker(
+    next: bool,
+    local_player_id: i32,
+) -> Vec<GameMessageType> {
     let candidates = collect_select_worker_candidates(!next);
     if candidates.is_empty() {
         return Vec::new();
@@ -170,20 +176,31 @@ pub(super) fn handle_select_all(
     ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> Vec<GameMessageType> {
     let local_player_id = ui.local_player_id();
-    for id in current_selected_ids(local_player_id) {
-        if let Some(obj_ref) = OBJECT_REGISTRY.get_object(id) {
-            if let Ok(obj) = obj_ref.read() {
-                if object_disqualifies_select_all(&obj, aircraft_only) {
-                    let local_player = ui.local_player_id();
-                    if local_player >= 0 {
-                        let __arc_bind = get_selection_manager();
-if let Ok(mut manager) = __arc_bind.write() {
-                            if let Some(selection) = manager.get_player_selection(local_player) {
-                                selection.clear_selection();
+    if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+        if port
+            .selection_has_select_all_disqualifier(local_player_id, aircraft_only)
+            .unwrap_or(false)
+        {
+            let _ = port.clear_selection(local_player_id);
+        }
+    } else {
+        // Ownerless compatibility harness: preserve the legacy active-world lookup.
+        for id in current_selected_ids(local_player_id) {
+            if let Some(obj_ref) = OBJECT_REGISTRY.get_object(id) {
+                if let Ok(obj) = obj_ref.read() {
+                    if object_disqualifies_select_all(&obj, aircraft_only) {
+                        let local_player = ui.local_player_id();
+                        if local_player >= 0 {
+                            let __arc_bind = get_selection_manager();
+                            if let Ok(mut manager) = __arc_bind.write() {
+                                if let Some(selection) = manager.get_player_selection(local_player)
+                                {
+                                    selection.clear_selection();
+                                }
                             }
                         }
+                        break;
                     }
-                    break;
                 }
             }
         }

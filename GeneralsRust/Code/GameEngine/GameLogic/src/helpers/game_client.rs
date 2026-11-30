@@ -419,10 +419,7 @@ impl ClientObjectFxPort {
     /// Resolve a live object in exactly this world for the object-form FX
     /// compatibility path. Callers still borrow the returned object at the
     /// original callback point; this port only pins world identity.
-    pub fn find_object_by_id(
-        &self,
-        id: ObjectID,
-    ) -> Option<Arc<RwLock<crate::object::Object>>> {
+    pub fn find_object_by_id(&self, id: ObjectID) -> Option<Arc<RwLock<crate::object::Object>>> {
         self.stores.object_registry().get_object(id)
     }
 
@@ -471,7 +468,11 @@ impl ClientRadiusCursorPort {
         Self { stores }
     }
 
-    fn with_object<R>(&self, id: ObjectID, f: impl FnOnce(&crate::object::Object) -> R) -> Option<R> {
+    fn with_object<R>(
+        &self,
+        id: ObjectID,
+        f: impl FnOnce(&crate::object::Object) -> R,
+    ) -> Option<R> {
         self.stores.object_registry().with_object(id, f)
     }
 
@@ -655,6 +656,18 @@ impl ClientRadiusCursorPort {
             .find_special_power_template_by_id(power_id)
             .map(|template| template.get_radius_cursor_radius())
     }
+}
+
+/// Plain result of a C++ matching-unit enumeration in one logic world.
+///
+/// `has_local_seed` distinguishes C++'s `-1` result (no locally controlled
+/// selected object usable as a template seed) from a real zero-match pass.
+/// Only IDs and booleans cross into GameClient; template identity and object
+/// facts remain inside the owning world.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClientMatchingUnits {
+    pub has_local_seed: bool,
+    pub object_ids: Vec<ObjectID>,
 }
 
 /// Narrow selection-state operations exposed to GameClient UI for one admitted
@@ -867,6 +880,224 @@ impl ClientSelectionPort {
         }
         Some(())
     }
+
+    fn selected_ids(&self, player_id: Int) -> Option<Vec<ObjectID>> {
+        Some(
+            self.stores
+                .selection()
+                .read()
+                .ok()?
+                .get_player_selection_ref(player_id)?
+                .get_selected_objects(),
+        )
+    }
+
+    /// C++ `kindOfUnitSelection` enumeration for select-all, pinned to this
+    /// world's object registry. `candidate_ids` is the client-supplied screen
+    /// enumeration order; `None` is the C++ across-map pass over this world's
+    /// object roster. Selection state is read only to skip already-selected
+    /// objects, matching `!object->getDrawable()->isSelected()` without
+    /// exposing drawables across the boundary.
+    pub fn select_all_unit_ids(
+        &self,
+        player_id: Int,
+        required_kindofs: crate::common::KindOfMaskType,
+        disqualifying_kindofs: crate::common::KindOfMaskType,
+        candidate_ids: Option<&[ObjectID]>,
+    ) -> Option<Vec<ObjectID>> {
+        let selected: HashSet<ObjectID> = self.selected_ids(player_id)?.into_iter().collect();
+        let registry = self.stores.object_registry();
+        let ids = candidate_ids
+            .map(|ids| ids.to_vec())
+            .unwrap_or_else(|| registry.get_all_object_ids());
+        Some(
+            ids.into_iter()
+                .filter(|id| {
+                    if selected.contains(id) {
+                        return false;
+                    }
+                    registry
+                        .with_object(*id, |object| {
+                            object.get_controlling_player_id().map(|owner| owner as Int)
+                                == Some(player_id)
+                                && !object.is_contained()
+                                && !object.is_effectively_dead()
+                                && !object.is_off_map()
+                                && object.is_mass_selectable()
+                                && object.is_kind_of_multi(required_kindofs, disqualifying_kindofs)
+                        })
+                        .unwrap_or(false)
+                })
+                .collect(),
+        )
+    }
+
+    /// C++ CommandXlat SCUDSTORM exploit guard: whether any current selection
+    /// is incompatible with the requested select-all kind bucket.
+    pub fn selection_has_select_all_disqualifier(
+        &self,
+        player_id: Int,
+        aircraft_only: bool,
+    ) -> Option<bool> {
+        let selected = self.selected_ids(player_id)?;
+        let registry = self.stores.object_registry();
+        let disqualifying = KindOf::Dozer.cpp_mask()
+            | KindOf::Harvester.cpp_mask()
+            | KindOf::IgnoresSelectAll.cpp_mask();
+        Some(selected.into_iter().any(|id| {
+            registry
+                .with_object(id, |object| {
+                    let disqualified = object.is_kind_of_mask(disqualifying);
+                    if aircraft_only {
+                        disqualified || !object.is_kind_of(KindOf::Aircraft)
+                    } else {
+                        disqualified || object.is_kind_of(KindOf::Structure)
+                    }
+                })
+                .unwrap_or(false)
+        }))
+    }
+
+    /// C++ `selectMatchingAcrossRegion`: enumerate unselected locally
+    /// controlled mass-selectable objects equivalent to the templates of the
+    /// current local selection. `region` is the world-space projection of the
+    /// tactical screen rectangle; `None` is the across-map pass. Template
+    /// equivalence is evaluated inside this world and never crosses into the
+    /// client as object/template state.
+    pub fn matching_units_for_current_selection(
+        &self,
+        player_id: Int,
+        region: Option<&crate::common::IRegion2D>,
+    ) -> Option<ClientMatchingUnits> {
+        let selected = self.selected_ids(player_id)?;
+        let registry = self.stores.object_registry();
+        let mut templates = Vec::new();
+        let mut template_names = HashSet::new();
+        let mut is_car_bomb = false;
+
+        for id in &selected {
+            let seed = registry.with_object(*id, |object| {
+                if object.get_controlling_player_id().map(|owner| owner as Int) == Some(player_id) {
+                    is_car_bomb |= object.test_status(crate::common::ObjectStatusTypes::IsCarBomb);
+                    if template_names.insert(object.get_template_name().to_string()) {
+                        templates.push(Arc::clone(object.get_template()));
+                    }
+                }
+            });
+            if seed.is_none() {
+                continue;
+            }
+        }
+
+        if templates.is_empty() {
+            return Some(ClientMatchingUnits {
+                has_local_seed: false,
+                object_ids: Vec::new(),
+            });
+        }
+
+        let selected_set: HashSet<ObjectID> = selected.iter().copied().collect();
+        let object_ids = registry
+            .get_all_object_ids()
+            .into_iter()
+            .filter(|id| {
+                if selected_set.contains(id) {
+                    return false;
+                }
+                registry
+                    .with_object(*id, |object| {
+                        if object.get_controlling_player_id().map(|owner| owner as Int)
+                            != Some(player_id)
+                            || !object.is_selectable()
+                            || object.is_contained()
+                            || !object.is_mass_selectable()
+                            || object.is_off_map()
+                        {
+                            return false;
+                        }
+                        if let Some(region) = region {
+                            let pos = object.get_position();
+                            if pos.x < region.lo.x as Real
+                                || pos.x > region.hi.x as Real
+                                || pos.y < region.lo.y as Real
+                                || pos.y > region.hi.y as Real
+                            {
+                                return false;
+                            }
+                        }
+                        templates.iter().any(|template| {
+                            template.is_equivalent_to(object.get_template().as_ref())
+                        }) || (is_car_bomb
+                            && object.test_status(crate::common::ObjectStatusTypes::IsCarBomb))
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+
+        Some(ClientMatchingUnits {
+            has_local_seed: true,
+            object_ids,
+        })
+    }
+
+    /// C++ `areSelectedObjectsControllable` using this world's controller
+    /// facts. The legacy Rust manager stores IDs unordered; this preserves the
+    /// existing first-ID behavior rather than inventing selection ordering.
+    pub fn selected_objects_controllable(&self, player_id: Int) -> Option<bool> {
+        let selected = self.selected_ids(player_id)?;
+        let Some(first) = selected.first() else {
+            return Some(false);
+        };
+        Some(
+            self.stores
+                .object_registry()
+                .with_object(*first, |object| {
+                    object.get_controlling_player_id().map(|owner| owner as Int) == Some(player_id)
+                })
+                .unwrap_or(false),
+        )
+    }
+
+    /// C++ `isAnySelectedKindOf` / `isAllSelectedKindOf` against this world's
+    /// object templates. Missing objects are skipped exactly as the prior
+    /// client-side lookup skipped registry misses; empty selections preserve
+    /// C++'s false-for-any / true-for-all loop results.
+    pub fn selected_objects_kind_of(
+        &self,
+        player_id: Int,
+        kind_of: KindOf,
+        require_all: bool,
+    ) -> Option<bool> {
+        let selected = self.selected_ids(player_id)?;
+        let registry = self.stores.object_registry();
+        let matches = selected.iter().map(|id| {
+            registry
+                .with_object(*id, |object| object.is_kind_of(kind_of))
+                .unwrap_or(false)
+        });
+        Some(if require_all {
+            matches.into_iter().all(|value| value)
+        } else {
+            matches.into_iter().any(|value| value)
+        })
+    }
+
+    /// First selected dozer in this world, falling back to the first selected
+    /// object as the legacy placement helper did. The outer `None` means the
+    /// player selection itself is unavailable; `Some(None)` means no selection.
+    pub fn selected_builder_or_first(&self, player_id: Int) -> Option<Option<ObjectID>> {
+        let selected = self.selected_ids(player_id)?;
+        let registry = self.stores.object_registry();
+        for id in &selected {
+            let is_dozer = registry
+                .with_object(*id, |object| object.is_kind_of(KindOf::Dozer))
+                .unwrap_or(false);
+            if is_dozer {
+                return Some(Some(*id));
+            }
+        }
+        Some(selected.first().copied())
+    }
 }
 
 /// Narrow local/observer player status input exposed to GameClient UI for one
@@ -887,7 +1118,10 @@ impl ClientPlayerStatusPort {
         Self { players }
     }
 
-    fn player(&self, index: crate::player::PlayerIndex) -> Option<Arc<RwLock<crate::player::Player>>> {
+    fn player(
+        &self,
+        index: crate::player::PlayerIndex,
+    ) -> Option<Arc<RwLock<crate::player::Player>>> {
         self.players
             .read()
             .ok()
@@ -964,16 +1198,13 @@ impl ClientPlayerStatusPort {
     /// Local player indicator color, selecting the night color exactly where
     /// the legacy caller did.
     pub fn local_indicator_color(&self, night: bool) -> Option<Color> {
-        self.local_player()?
-            .read()
-            .ok()
-            .map(|player| {
-                if night {
-                    player.get_player_night_color()
-                } else {
-                    player.get_player_color()
-                }
-            })
+        self.local_player()?.read().ok().map(|player| {
+            if night {
+                player.get_player_night_color()
+            } else {
+                player.get_player_color()
+            }
+        })
     }
 }
 
@@ -1194,7 +1425,12 @@ impl ClientVisualHookPort {
         }
     }
 
-    pub fn bind_terrain_track(&self, object_id: ObjectID, width: Real, texture: &str) -> Option<u32> {
+    pub fn bind_terrain_track(
+        &self,
+        object_id: ObjectID,
+        width: Real,
+        texture: &str,
+    ) -> Option<u32> {
         self.terrain_track_client()
             .and_then(|client| client.bind_track(object_id, width, texture))
     }
@@ -1317,7 +1553,9 @@ impl std::fmt::Debug for DrawableVisualOwner {
 }
 
 impl DrawableVisualOwner {
-    pub(crate) fn world_services(&self) -> Option<Arc<crate::system::engine_stores::WorldServices>> {
+    pub(crate) fn world_services(
+        &self,
+    ) -> Option<Arc<crate::system::engine_stores::WorldServices>> {
         self.stores.upgrade()
     }
 
@@ -2050,7 +2288,11 @@ impl TheGameClient {
         drop(tree_map);
 
         if removed {
-            let hook = stores.terrain_tree_hook().lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let hook = stores
+                .terrain_tree_hook()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone();
             if let Some(hook) = hook {
                 hook(TerrainTreeEvent::Remove(id));
             }
@@ -2458,7 +2700,10 @@ impl TheGameClient {
     /// or rebound.  This is separate from `destroy_drawable`, because a
     /// DrawableID is not an ObjectID.
     pub fn clear_object_model_draws(&self, object_id: ObjectID) {
-        Self::clear_object_model_draws_in(&crate::system::engine_stores::active_services(), object_id);
+        Self::clear_object_model_draws_in(
+            &crate::system::engine_stores::active_services(),
+            object_id,
+        );
     }
 
     pub(crate) fn clear_object_model_draws_in(
@@ -3030,7 +3275,6 @@ mod model_draw_bridge_tests {
     }
 }
 
-
 #[cfg(test)]
 mod radius_cursor_port_tests {
     use super::*;
@@ -3393,12 +3637,13 @@ mod radius_cursor_port_tests {
         {
             let mut guard = object.write().unwrap();
             guard.set_vision_range(100.0);
-            guard.set_ai_update_interface(Some(Arc::new(std::sync::Mutex::new(
-                GuardRangeAi,
-            ))));
+            guard.set_ai_update_interface(Some(Arc::new(std::sync::Mutex::new(GuardRangeAi))));
             guard.bind_pathfinding_owner(runtime).unwrap();
         }
-        runtime.services().object_registry().register_object(id, &object);
+        runtime
+            .services()
+            .object_registry()
+            .register_object(id, &object);
         object
     }
 
@@ -3463,7 +3708,13 @@ mod radius_cursor_port_tests {
             .team_factory()
             .lock()
             .unwrap()
-            .init_team_owned("ShortcutRoster".into(), "Owner".into(), false, None, Some(1))
+            .init_team_owned(
+                "ShortcutRoster".into(),
+                "Owner".into(),
+                false,
+                None,
+                Some(1),
+            )
             .unwrap();
         {
             let players = world.players().read().unwrap();
@@ -3520,8 +3771,22 @@ mod radius_cursor_port_tests {
         let foreign = new_world_services();
         add_roster_player(&foreign, 1, Color::default());
         let template = prepare_shortcut_world(&owner, &[ROSTER_FIRST, ROSTER_SECOND]);
-        shortcut_object(&owner, ROSTER_FIRST, &template, 0, false, crate::common::ObjectStatusMaskType::empty());
-        shortcut_object(&owner, ROSTER_SECOND, &template, 0, false, crate::common::ObjectStatusMaskType::empty());
+        shortcut_object(
+            &owner,
+            ROSTER_FIRST,
+            &template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
+        shortcut_object(
+            &owner,
+            ROSTER_SECOND,
+            &template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
 
         let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
         let selected = with_world_services(&foreign, || {
@@ -3540,23 +3805,140 @@ mod radius_cursor_port_tests {
         let owner = new_world_services();
         let template = prepare_shortcut_world(
             &owner,
-            &[SCRIPT_ONLY, UNDER_CONSTRUCTION, SOLD, DISABLED, FUTURE_READY],
+            &[
+                SCRIPT_ONLY,
+                UNDER_CONSTRUCTION,
+                SOLD,
+                DISABLED,
+                FUTURE_READY,
+            ],
         );
-        shortcut_object(&owner, SCRIPT_ONLY, &template, 0, true, crate::common::ObjectStatusMaskType::empty());
-        shortcut_object(&owner, UNDER_CONSTRUCTION, &template, 0, false, crate::common::ObjectStatusMaskType::UNDER_CONSTRUCTION);
-        shortcut_object(&owner, SOLD, &template, 0, false, crate::common::ObjectStatusMaskType::SOLD);
-        let disabled = shortcut_object(&owner, DISABLED, &template, 0, false, crate::common::ObjectStatusMaskType::empty());
+        shortcut_object(
+            &owner,
+            SCRIPT_ONLY,
+            &template,
+            0,
+            true,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
+        shortcut_object(
+            &owner,
+            UNDER_CONSTRUCTION,
+            &template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::UNDER_CONSTRUCTION,
+        );
+        shortcut_object(
+            &owner,
+            SOLD,
+            &template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::SOLD,
+        );
+        let disabled = shortcut_object(
+            &owner,
+            DISABLED,
+            &template,
+            0,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
         disabled
             .write()
             .unwrap()
             .set_disabled(crate::common::DisabledType::DisabledScriptDisabled);
-        shortcut_object(&owner, FUTURE_READY, &template, 50, false, crate::common::ObjectStatusMaskType::empty());
+        shortcut_object(
+            &owner,
+            FUTURE_READY,
+            &template,
+            50,
+            false,
+            crate::common::ObjectStatusMaskType::empty(),
+        );
 
         let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
         assert_eq!(
             port.most_ready_shortcut_object(SHORTCUT_TEMPLATE_ID),
             Some(FUTURE_READY)
         );
+    }
+
+    #[test]
+    fn selection_queries_use_owner_world_facts_with_same_id_foreign_active() {
+        const SEED: ObjectID = 0x00A7_C520;
+        const MATCH: ObjectID = 0x00A7_C521;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+
+        fn query_object(
+            id: ObjectID,
+            controller: UnsignedInt,
+            template_name: &str,
+            infantry: bool,
+        ) -> Arc<RwLock<crate::object::Object>> {
+            let mut template = DefaultThingTemplate::new(template_name.into());
+            template.add_kind_of(KindOf::AlwaysVisible);
+            template.add_kind_of(KindOf::Selectable);
+            if infantry {
+                template.add_kind_of(KindOf::Infantry);
+            }
+            let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+                Arc::new(template),
+                id,
+                crate::common::ObjectStatusMaskType::none(),
+                None,
+            )));
+            let team = Arc::new(RwLock::new(crate::team::Team::new(
+                format!("SelectionQueryTeam{id}{controller}").into(),
+                id.wrapping_add(controller),
+            )));
+            team.write()
+                .unwrap()
+                .set_controlling_player_id(Some(controller));
+            object.write().unwrap().set_team(Some(team)).unwrap();
+            object
+        }
+
+        admit_object(&owner, &query_object(SEED, 1, "OwnerTank", true));
+        admit_object(&owner, &query_object(MATCH, 1, "OwnerTank", true));
+        admit_object(&foreign, &query_object(SEED, 2, "ForeignTank", false));
+        admit_object(&foreign, &query_object(MATCH, 2, "ForeignTank", false));
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+
+        let (select_all, matching, controllable, any_infantry, all_infantry) =
+            with_world_services(&foreign, || {
+                assert_eq!(
+                    port.select_objects(1, vec![SEED], SelectionType::Replace),
+                    Some(true)
+                );
+                (
+                    port.select_all_unit_ids(1, 0, 0, None),
+                    port.matching_units_for_current_selection(1, None),
+                    port.selected_objects_controllable(1),
+                    port.selected_objects_kind_of(1, KindOf::Infantry, false),
+                    port.selected_objects_kind_of(1, KindOf::Infantry, true),
+                )
+            });
+
+        assert_eq!(select_all, Some(vec![MATCH]));
+        let matching = matching.expect("matching result");
+        assert!(matching.has_local_seed);
+        assert_eq!(matching.object_ids, vec![MATCH]);
+        assert_eq!(controllable, Some(true));
+        assert_eq!(any_infantry, Some(true));
+        assert_eq!(all_infantry, Some(true));
+        assert!(foreign
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(1)
+            .unwrap()
+            .get_selected_objects()
+            .is_empty());
     }
 }
 
