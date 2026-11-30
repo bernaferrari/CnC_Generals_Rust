@@ -16,6 +16,71 @@ pub(in crate::game_logic) struct ThrustStep {
     pub reaction: Option<super::PositionReaction>,
     force: Option<(glam::Vec3, f32, f32)>,
 }
+struct ObjectBlockedByHost<'a> {
+    actor: &'a Object,
+    obstacle: &'a Object,
+    is_ally: bool,
+}
+
+impl generals_sim::object::collision_avoidance::BlockedByHost for ObjectBlockedByHost<'_> {
+    fn can_crush_or_squish(&mut self) -> bool {
+        self.actor.can_crush_or_squish(self.obstacle, self.is_ally)
+    }
+
+    fn obstacle_doing_ground_movement(&mut self) -> bool {
+        crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(
+            self.obstacle,
+        )
+    }
+}
+
+struct ObjectCollisionProcessHost<'a> {
+    actor: &'a Object,
+    obstacle: &'a Object,
+    is_ally: bool,
+    obstacle_sees_actor_as_ally: bool,
+}
+
+impl generals_sim::object::collision_avoidance::CollisionProcessHost
+    for ObjectCollisionProcessHost<'_>
+{
+    fn actor_can_crush_or_squish_obstacle(&mut self) -> bool {
+        self.actor.can_crush_or_squish(self.obstacle, self.is_ally)
+    }
+
+    fn obstacle_doing_ground_movement(&mut self) -> bool {
+        crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(
+            self.obstacle,
+        )
+    }
+
+    fn obstacle_can_crush_or_squish_actor(&mut self) -> bool {
+        self.obstacle
+            .can_crush_or_squish(self.actor, self.obstacle_sees_actor_as_ally)
+    }
+
+    fn actor_doing_ground_movement(&mut self) -> bool {
+        crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(self.actor)
+    }
+
+    fn actor_need_to_rotate(&mut self) -> bool {
+        self.actor.need_to_rotate()
+    }
+
+    fn obstacle_need_to_rotate(&mut self) -> bool {
+        self.obstacle.need_to_rotate()
+    }
+
+    fn obstacle_can_squish_actor(&mut self) -> bool {
+        // Shipped host form of TEST_SQUISH_ONLY for this branch: relationship,
+        // unmanned state, crusher level, and the victim-side squish module.
+        !self.obstacle_sees_actor_as_ally
+            && !self.obstacle.status.disabled_unmanned
+            && self.obstacle.crusher_level > 0
+            && self.obstacle.has_squish_collide
+    }
+}
+
 impl Object {
     pub fn take_damage(
         &mut self,
@@ -210,207 +275,85 @@ impl Object {
         glam::Vec2::new(x, z)
     }
 
-    /// C++ AIUpdateInterface::blockedBy (AIUpdate.cpp:1272-1376).
-    ///
-    /// Near-goal, reverse, path-priority, and off-angle yield match leftover
-    /// `collision_system` / C++. Infantry-infantry still uses C++ `dot<=0.25`
-    /// (not leftover always-false). `is_ally` is the crusher's
-    /// `getRelationship == ALLIES` (Object.cpp:1096).
-    pub fn ai_blocked_by(&self, other: &Object, is_ally: bool) -> bool {
-        let cell = self.pathfind_goal_cell;
-        if cell.0 > 0 && cell.1 > 0 {
-            if let Some(goal) = self.host_blocked_by_goal() {
-                let us = self.get_position();
-                let dx = (goal.x - us.x).abs();
-                let dz = (goal.z - us.z).abs();
-                if dx < PATHFIND_CELL_SIZE_F_RESIDUAL && dz < PATHFIND_CELL_SIZE_F_RESIDUAL {
-                    return false;
-                }
-            }
-        }
-
-        if self.can_crush_or_squish(other, is_ally) {
-            return false;
-        }
-        if !crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(other) {
-            return false;
-        }
-        if self.moving_backwards
-            && self
+    fn collision_unit_facts(
+        &self,
+    ) -> generals_sim::object::collision_avoidance::CollisionUnitFacts {
+        generals_sim::object::collision_avoidance::CollisionUnitFacts {
+            id: self.id,
+            position: self.get_position(),
+            orientation: self.get_orientation(),
+            velocity: self.movement.velocity,
+            pathfind_goal_cell: self.pathfind_goal_cell,
+            path_last: self.movement.path.last().copied(),
+            path_goal_position: self.path_goal_position,
+            requested_destination: self.requested_destination,
+            moving_backwards: self.moving_backwards,
+            has_current_locomotor: self
                 .cur_locomotor_name
                 .as_ref()
-                .is_some_and(|name| !name.is_empty())
-        {
-            return false;
+                .is_some_and(|name| !name.is_empty()),
+            infantry: self.is_kind_of(crate::game_logic::KindOf::Infantry),
+            vehicle: self.is_kind_of(crate::game_logic::KindOf::Vehicle),
+            dozer: self.is_kind_of(crate::game_logic::KindOf::Dozer),
+            locomotor_goal_active: self.locomotor_goal_type != super::LocoGoalType::None,
+            num_frames_blocked: self.num_frames_blocked,
+            destroyed: self.status.destroyed,
+            alive: self.is_alive(),
+            formation_id: self.formation_id,
+            cur_max_blocked_speed: self.cur_max_blocked_speed,
+            allow_collide_force: self.allow_collide_force,
+            can_path_through_units: self.can_path_through_units,
+            ignore_collisions_until_frame: self.ignore_collisions_until_frame,
+            mobile: self.is_mobile(),
+            ai_idle: self.ai_state() == AIState::Idle,
+            artillery_wing_physics: self
+                .artillery_barrage_transport
+                .as_ref()
+                .is_some_and(|flight| flight.uses_wing_physics()),
+            status_moving: self.status.moving,
+            ai_panic: self.ai_state() == super::AIState::Panic,
+            waiting_for_path: self.waiting_for_path,
+            move_away_frames: self.move_away_frames,
+            move_away_from: self.move_away_from,
+            move_away_from_2: self.move_away_from_2,
+            using_ability: self.status.using_ability,
+            ai_busy: matches!(
+                self.ai_state(),
+                super::AIState::Constructing
+                    | super::AIState::Repairing
+                    | super::AIState::SpecialAbility
+                    | super::AIState::Capturing
+            ),
         }
-
-        let us = self.get_position();
-        let them = other.get_position();
-        let dx = them.x - us.x;
-        let dz = them.z - us.z; // host XZ ground plane (C++ XY)
-        let dsqr = dx * dx + dz * dz;
-
-        let our_dir = self.unit_direction_vector_2d();
-        let their_dir = other.unit_direction_vector_2d();
-        let dir_dot = our_dir.x * their_dir.x + our_dir.y * their_dir.y;
-
-        // Infantry vs infantry: only block if same-ish heading.
-        if self.is_kind_of(crate::game_logic::KindOf::Infantry)
-            && other.is_kind_of(crate::game_logic::KindOf::Infantry)
-            && dir_dot <= 0.25
-        {
-            return false;
-        }
-
-        // Same-cell: C++ hasHigherPathPriority (dozer > vehicle > infantry,
-        // then heading, then lower ObjectId).
-        if dsqr < PATHFIND_CELL_SIZE_F_RESIDUAL * PATHFIND_CELL_SIZE_F_RESIDUAL * 0.0001 {
-            return self.has_higher_path_priority(other);
-        }
-
-        // C++ blocked > 1s and not the same heading: pass through before angles.
-        if self.num_frames_blocked > 30 && dir_dot <= 0.0 {
-            return false;
-        }
-        // Relative angle of other from us along our facing.
-        let collision_angle = self.relative_angle_2d_to(them);
-        let other_angle = other.relative_angle_2d_to(us);
-        let mut angle_limit = std::f32::consts::FRAC_PI_4; // 45 deg
-        // C++ otherMoving is locomotorGoalType != NONE, not current velocity.
-        let other_moving = other.locomotor_goal_type != super::LocoGoalType::None;
-        if !other_moving {
-            angle_limit *= 0.75;
-        }
-        if collision_angle > std::f32::consts::FRAC_PI_2
-            || collision_angle < -std::f32::consts::FRAC_PI_2
-        {
-            return false; // moving away
-        }
-        if collision_angle > angle_limit || collision_angle < -angle_limit {
-            if dir_dot <= 0.0 {
-                return false;
-            }
-            if other_moving && (other_angle > angle_limit || other_angle < -angle_limit) {
-                // C++ uses pos-otherPos (self-other) plus heading delta.
-                let sep_x = us.x - them.x;
-                let sep_z = us.z - them.z;
-                let adjust_dx = sep_x + our_dir.x - their_dir.x;
-                let adjust_dz = sep_z + our_dir.y - their_dir.y;
-                if dsqr > adjust_dx * adjust_dx + adjust_dz * adjust_dz {
-                    if self.has_higher_path_priority(other) {
-                        return false;
-                    }
-                } else {
-                    return false;
-                }
-            } else {
-                return false;
-            }
-        }
-        !other.status.destroyed && other.is_alive()
     }
 
-    /// C++ AIUpdateInterface::hasHigherPathPriority (AIUpdate.cpp:1191-1228).
-    fn has_higher_path_priority(&self, other: &Object) -> bool {
-        let self_dozer = self.is_kind_of(crate::game_logic::KindOf::Dozer);
-        let other_dozer = other.is_kind_of(crate::game_logic::KindOf::Dozer);
-        if self_dozer && !other_dozer {
-            return true;
-        }
-        if !self_dozer && other_dozer {
-            return false;
-        }
-        let self_vehicle = self.is_kind_of(crate::game_logic::KindOf::Vehicle);
-        let other_inf = other.is_kind_of(crate::game_logic::KindOf::Infantry);
-        if self_vehicle && other_inf {
-            return true;
-        }
-        if self.is_kind_of(crate::game_logic::KindOf::Infantry)
-            && other.is_kind_of(crate::game_logic::KindOf::Vehicle)
-        {
-            return false;
-        }
-
-        let our_dir = self.unit_direction_vector_2d();
-        let their_dir = other.unit_direction_vector_2d();
-        if our_dir.x * their_dir.x + our_dir.y * their_dir.y <= 0.0 {
-            return self.id.0 < other.id.0;
-        }
-        let us = self.get_position();
-        let them = other.get_position();
-        let combined_x = our_dir.x + their_dir.x;
-        let combined_z = our_dir.y + their_dir.y;
-        let vx = them.x - us.x;
-        let vz = them.z - us.z;
-        let dot_product = combined_x * vx + combined_z * vz;
-        if dot_product > 0.0 {
-            return false;
-        }
-        if dot_product < 0.0 {
-            return true;
-        }
-        self.id.0 < other.id.0
-    }
-
-    /// Leftover / C++ path destination used by the near-goal ignore.
-    fn host_blocked_by_goal(&self) -> Option<glam::Vec3> {
-        self.movement
-            .path
-            .last()
-            .copied()
-            .or(self.path_goal_position)
-            .or(self.requested_destination)
+    /// C++ AIUpdateInterface::blockedBy (AIUpdate.cpp:1272-1376). The sim owns
+    /// the geometry/priority decision; crushability and ground movement stay
+    /// lazy host facts in the original read order.
+    pub fn ai_blocked_by(&self, other: &Object, is_ally: bool) -> bool {
+        let actor = self.collision_unit_facts();
+        let obstacle = other.collision_unit_facts();
+        let mut host = ObjectBlockedByHost {
+            actor: self,
+            obstacle: other,
+            is_ally,
+        };
+        generals_sim::object::collision_avoidance::evaluate_blocked_by(&actor, &obstacle, &mut host)
     }
 
     /// C++ AIUpdateInterface::calculateMaxBlockedSpeed residual.
     pub fn calculate_max_blocked_speed(&self, other: &Object) -> f32 {
-        let us = self.get_position();
-        let them = other.get_position();
-        let mut vx = them.x - us.x;
-        let mut vz = them.z - us.z;
-        let len = (vx * vx + vz * vz).sqrt();
-        if len < 1.0e-4 {
-            return self.cur_max_blocked_speed;
-        }
-        vx /= len;
-        vz /= len;
-        let other_dir = other.unit_direction_vector_2d();
-        let speed_factor = vx * other_dir.x + vz * other_dir.y;
-        if speed_factor < 0.0 {
-            return 0.0; // they run into us
-        }
-        let other_vel = other.movement.velocity;
-        let other_speed_2d = (other_vel.x * other_vel.x + other_vel.z * other_vel.z).sqrt();
-        let away_speed = other_speed_2d * speed_factor;
-        let our_dir = self.unit_direction_vector_2d();
-        let toward = vx * our_dir.x + vz * our_dir.y;
-        if toward <= 0.0 {
-            return self.cur_max_blocked_speed;
-        }
-        let mut max_speed = away_speed / toward;
-        // C++ AIUpdate.cpp:1262-1265: formation members do not crowd.
-        if self.formation_id != 0 && self.formation_id == other.formation_id {
-            max_speed *= 0.55;
-        }
-        if max_speed > self.cur_max_blocked_speed {
-            return self.cur_max_blocked_speed;
-        }
-        max_speed
+        generals_sim::object::collision_avoidance::evaluate_max_blocked_speed(
+            &self.collision_unit_facts(),
+            &other.collision_unit_facts(),
+        )
     }
 
     /// C++ `AIUpdateInterface::isMoving` (AIUpdate.cpp:3169-3180).
     pub fn host_ai_is_moving(&self) -> bool {
-        // Artillery owns its MoveTo leg in the delivery driver. Its
-        // locomotor goal is live even while the generic machine is idle.
-        if self.ai_state() == AIState::Idle
-            && !self
-                .artillery_barrage_transport
-                .as_ref()
-                .is_some_and(|flight| flight.uses_wing_physics())
-        {
-            return false;
-        }
-        self.locomotor_goal_type != super::LocoGoalType::None || self.status.moving
+        generals_sim::object::collision_avoidance::evaluate_ai_is_moving(
+            &self.collision_unit_facts(),
+        )
     }
 
     /// C++ AIUpdateInterface::setCanPathThroughUnits.
@@ -423,8 +366,9 @@ impl Object {
 
     /// C++ AIUpdateInterface::processCollision residual (force-apply gate + blocked).
     ///
-    /// Returns true if physics should apply bounce force. Sets is_blocked /
-    /// cur_max_blocked_speed when self is moving into other.
+    /// Returns true if physics should apply bounce force. The sim chooses the
+    /// blocked/stuck/yield/unstack outcome; this adapter applies object writes
+    /// and GameLogic executes pathfinding, movement, and physics effects.
     pub fn ai_process_collision(
         &mut self,
         other: &Object,
@@ -432,120 +376,45 @@ impl Object {
         is_ally: bool,
         other_sees_us_as_ally: bool,
     ) -> bool {
-        if !self.allow_collide_force {
-            return false;
-        }
-        if self.can_path_through_units {
-            return false;
-        }
-        if self.ignore_collisions_until_frame > 0
-            && current_frame < self.ignore_collisions_until_frame
-        {
-            return false;
-        }
-        // C++ AIUpdate.cpp:1423-1425: aiOther==NULL → FALSE (buildings/props).
-        // is_mobile is the live stand-in for getAI() (infantry/vehicle/aircraft).
-        if !other.is_mobile() {
-            return false;
-        }
-        if !crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(self)
-            || !crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement_full(
-                other,
+        let actor = self.collision_unit_facts();
+        let obstacle = other.collision_unit_facts();
+        let decision = {
+            let actor_ref: &Object = self;
+            let mut host = ObjectCollisionProcessHost {
+                actor: actor_ref,
+                obstacle: other,
+                is_ally,
+                obstacle_sees_actor_as_ally: other_sees_us_as_ally,
+            };
+            generals_sim::object::collision_avoidance::evaluate_process_collision(
+                &actor,
+                &obstacle,
+                current_frame,
+                &mut host,
             )
-        {
-            return false;
+        };
+        if decision.set_blocked {
+            self.is_blocked = true;
         }
-
-        let self_moving = self.host_ai_is_moving();
-        if self_moving {
-            let blocked = self.ai_blocked_by(other, is_ally);
-            if blocked {
-                // C++ AIUpdate::processCollision (AIUpdate.cpp:1410-1444):
-                // a panicking infantry unit bounces before m_isBlocked is set.
-                if self.ai_state() == super::AIState::Panic
-                    && self.is_kind_of(crate::game_logic::KindOf::Infantry)
-                {
-                    return true;
-                }
-                self.is_blocked = true;
-                if other.host_ai_is_moving() && other.waiting_for_path {
-                    return false;
-                }
-                let max_speed = self.calculate_max_blocked_speed(other);
-                if max_speed < self.cur_max_blocked_speed {
-                    self.cur_max_blocked_speed = max_speed;
-                }
-                let already_yielding = other.move_away_frames > 0
-                    && (other.move_away_from == Some(self.id)
-                        || other.move_away_from_2 == Some(self.id));
-                if !already_yielding
-                    && other.is_kind_of(crate::game_logic::KindOf::Infantry)
-                    && !self.is_kind_of(crate::game_logic::KindOf::Infantry)
-                {
-                    let other_busy = matches!(
-                        other.ai_state(),
-                        super::AIState::Constructing
-                            | super::AIState::Repairing
-                            | super::AIState::SpecialAbility
-                            | super::AIState::Capturing
-                    );
-                    if !other.status.using_ability && !other_busy {
-                        self.request_other_move_away = Some(other.id);
-                    }
-                    return false;
-                }
-                if self.num_frames_blocked == 0 {
-                    self.num_frames_blocked = 1;
-                }
-                if !self.need_to_rotate() {
-                    // C++ isMoving: idle is not moving; else goal or m_isMoving.
-                    let other_moving = other.host_ai_is_moving();
-                    if !other_moving {
-                        self.is_blocked_and_stuck = true;
-                    } else if other.ai_blocked_by(self, other_sees_us_as_ally)
-                        && !other.need_to_rotate()
-                        && !self.has_higher_path_priority(other)
-                    {
-                        self.request_self_yield_from = Some(other.id);
-                    }
-                } else {
-                    self.num_frames_blocked = 1;
-                }
-                return false;
-            }
-        } else if !self.is_alive()
-            && self.is_kind_of(crate::game_logic::KindOf::Infantry)
-            && !other_sees_us_as_ally
-            && !other.status.disabled_unmanned
-            && other.crusher_level > 0
-            && other.has_squish_collide
-        {
-            return true;
-        } else if !other.host_ai_is_moving() {
-            let us = self.get_position();
-            let them = other.get_position();
-            let dx = us.x - them.x;
-            let dz = us.z - them.z;
-            let cell = PATHFIND_CELL_SIZE_F_RESIDUAL;
-            if dx * dx + dz * dz < cell * cell * 0.25 {
-                let busy = matches!(
-                    self.ai_state(),
-                    super::AIState::Constructing
-                        | super::AIState::Repairing
-                        | super::AIState::SpecialAbility
-                        | super::AIState::Capturing
-                );
-                if busy || self.status.using_ability {
-                    return false;
-                }
-                if self.ai_state() == super::AIState::Idle
-                    || other.ai_state() == super::AIState::Idle
-                {
-                    self.unstack_partner = Some(other.id);
-                }
-            }
+        if let Some(max_speed) = decision.cur_max_blocked_speed {
+            self.cur_max_blocked_speed = max_speed;
         }
-        false
+        if let Some(other_id) = decision.request_other_move_away {
+            self.request_other_move_away = Some(other_id);
+        }
+        if let Some(frames) = decision.num_frames_blocked {
+            self.num_frames_blocked = frames;
+        }
+        if decision.set_blocked_and_stuck {
+            self.is_blocked_and_stuck = true;
+        }
+        if let Some(other_id) = decision.request_self_yield_from {
+            self.request_self_yield_from = Some(other_id);
+        }
+        if let Some(other_id) = decision.unstack_partner {
+            self.unstack_partner = Some(other_id);
+        }
+        decision.apply_force
     }
 
     /// Apply cur_max_blocked_speed cap residual (2D XZ).
