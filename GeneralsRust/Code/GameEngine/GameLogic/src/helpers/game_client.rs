@@ -721,6 +721,32 @@ pub struct ClientSelectionCycleTarget {
     pub position: Coord3D,
 }
 
+/// Semantic voice command input for one exact logic world.
+///
+/// GameClient owns `GameMessageType`; GameLogic must not depend on that client
+/// type. These variants preserve the branches already present in the Rust port
+/// of C++ `pickAndPlayUnitVoiceResponse` (`CommandXlat.cpp:271-731`). Only
+/// strings and object IDs cross back into GameClient.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientVoiceCommand {
+    Supply,
+    Select,
+    Unload,
+    Repair,
+    CombatDrop,
+    Enter,
+    Move,
+    Salvage,
+    Build,
+    ForceAttackGround,
+    Attack,
+    Guard,
+    HackInternet,
+    SwitchWeapons(u32),
+    SpecialPower,
+    Unsupported,
+}
+
 /// Narrow selection-state operations exposed to GameClient UI for one admitted
 /// logic world.
 ///
@@ -1028,10 +1054,9 @@ impl ClientSelectionPort {
             .filter_map(|id| {
                 registry
                     .with_object(id, |object| {
-                        let locally_controlled = object
-                            .get_controlling_player_id()
-                            .map(|owner| owner as Int)
-                            == Some(player_id);
+                        let locally_controlled =
+                            object.get_controlling_player_id().map(|owner| owner as Int)
+                                == Some(player_id);
                         let eligible = locally_controlled
                             && !object.is_contained()
                             && if worker {
@@ -1078,6 +1103,260 @@ impl ClientSelectionPort {
         Some(target)
     }
 
+    /// Position of one object in exactly this world.
+    pub fn object_position(&self, object_id: ObjectID) -> Option<Coord3D> {
+        self.stores
+            .object_registry()
+            .with_object(object_id, |object| *object.get_position())
+    }
+
+    /// Whether one object in exactly this world is using an airborne locomotor.
+    /// Missing objects fail closed to `None`; callers preserve their legacy
+    /// non-airborne default explicitly.
+    pub fn object_uses_airborne_locomotor(&self, object_id: ObjectID) -> Option<bool> {
+        self.stores
+            .object_registry()
+            .with_object(object_id, |object| object.is_using_airborne_locomotor())
+    }
+
+    /// Pending-command prisoner target kinds in exactly this world.
+    pub fn object_is_prisoner_target(&self, object_id: ObjectID) -> Option<bool> {
+        self.stores
+            .object_registry()
+            .with_object(object_id, |object| {
+                object.is_kind_of(KindOf::CanSurrender)
+                    || object.is_kind_of(KindOf::Prison)
+                    || object.is_kind_of(KindOf::PowTruck)
+            })
+    }
+
+    /// C++ pending-context target relationship (`CommandXlat.cpp:1503-1531`)
+    /// resolved from the receiving local player to the target object's team in
+    /// exactly this world. Team overrides keep precedence through
+    /// `Player::get_relationship_with_team`; missing facts fail closed.
+    pub fn player_relationship_to_object(
+        &self,
+        player_id: Int,
+        object_id: ObjectID,
+    ) -> Option<Relationship> {
+        if player_id < 0 {
+            return None;
+        }
+        let (retained, team_id) = self
+            .stores
+            .object_registry()
+            .with_object(object_id, |object| {
+                (object.retained_team(), object.get_team_id())
+            })?;
+        let team = retained.or_else(|| {
+            team_id.and_then(|team_id| {
+                self.stores
+                    .team_factory()
+                    .with_read_without_flushing(|factory| factory.find_team_by_id(team_id))
+                    .unwrap_or_else(|error| error.into_inner())
+            })
+        })?;
+        let player = self
+            .stores
+            .players()
+            .read()
+            .ok()?
+            .get_player(player_id)
+            .cloned()?;
+        let (Ok(player), Ok(team)) = (player.read(), team.read()) else {
+            return None;
+        };
+        Some(player.get_relationship_with_team(&team))
+    }
+
+    /// First supplied object controlled by `player_id` in exactly this world.
+    /// The input order is the caller's compatibility order; only the chosen ID
+    /// crosses the client boundary.
+    pub fn first_locally_controlled_object(
+        &self,
+        player_id: Int,
+        object_ids: &[ObjectID],
+    ) -> Option<ObjectID> {
+        if player_id < 0 {
+            return None;
+        }
+        let registry = self.stores.object_registry();
+        object_ids.iter().copied().find(|id| {
+            registry
+                .with_object(*id, |object| {
+                    object.get_controlling_player_id().map(|owner| owner as Int) == Some(player_id)
+                })
+                .unwrap_or(false)
+        })
+    }
+
+    /// Pick the voice event name for the existing Rust branches of C++
+    /// `pickAndPlayUnitVoiceResponse` (`CommandXlat.cpp:271-731`) using only
+    /// objects admitted to this world. `selection` preserves the caller's
+    /// iteration order. Missing objects are skipped, and an empty exact roster
+    /// is authoritative rather than a reason to consult the active world.
+    ///
+    /// The return value is the event-name string plus the object ID that owns
+    /// it. Templates, objects, players, upgrades, and audio events remain
+    /// inside the logic world/client owner boundary.
+    pub fn voice_response_event(
+        &self,
+        selection: &[ObjectID],
+        command: ClientVoiceCommand,
+        target_id: Option<ObjectID>,
+        waypoint_mode: bool,
+        force_move_mode: bool,
+        air: bool,
+    ) -> Option<(String, ObjectID)> {
+        let registry = self.stores.object_registry();
+        let mut chosen: Option<(String, ObjectID)> = None;
+
+        for object_id in selection {
+            let Some((voice_name, break_after)) = registry.with_object(*object_id, |object| {
+                if object.is_kind_of(KindOf::IgnoredInGui) {
+                    return None;
+                }
+
+                let voice_name = match command {
+                    ClientVoiceCommand::Supply => Some("VoiceSupply"),
+                    ClientVoiceCommand::Select => Some("VoiceSelect"),
+                    ClientVoiceCommand::Unload => Some("VoiceUnload"),
+                    ClientVoiceCommand::Repair => Some("VoiceRepair"),
+                    ClientVoiceCommand::CombatDrop => Some("VoiceCombatDrop"),
+                    ClientVoiceCommand::Enter => Some(if let Some(target_id) = target_id {
+                        registry.with_object(target_id, |target| {
+                            if target.is_kind_of(KindOf::HealPad) {
+                                "VoiceGetHealed"
+                            } else if target.is_kind_of(KindOf::Structure) {
+                                if object.relationship_to(target) == Relationship::Enemies {
+                                    "VoiceEnterHostile"
+                                } else {
+                                    "VoiceGarrison"
+                                }
+                            } else if object.relationship_to(target) != Relationship::Allies {
+                                "VoiceEnterHostile"
+                            } else {
+                                "VoiceEnter"
+                            }
+                        }).unwrap_or("VoiceEnter")
+                    } else {
+                        "VoiceEnter"
+                    }),
+                    ClientVoiceCommand::Move | ClientVoiceCommand::Salvage => {
+                        if waypoint_mode && object.is_moving() {
+                            return None;
+                        }
+                        if force_move_mode {
+                            if let Some(target_id) = target_id {
+                                let can_crush = registry
+                                    .with_object(target_id, |target| {
+                                        object.can_crush_or_squish(
+                                            target,
+                                            generals_game_domain::primitives::CrushSquishTestType::TestCrushOrSquish,
+                                        )
+                                    })
+                                    .unwrap_or(false);
+                                if can_crush {
+                                    Some("VoiceCrush")
+                                } else if command == ClientVoiceCommand::Salvage {
+                                    Some("VoiceSalvage")
+                                } else {
+                                    Some("VoiceMove")
+                                }
+                            } else if command == ClientVoiceCommand::Salvage {
+                                Some("VoiceSalvage")
+                            } else {
+                                Some("VoiceMove")
+                            }
+                        } else if object.is_kind_of(KindOf::Infantry)
+                            && object.is_kind_of(KindOf::Dozer)
+                            && object.is_kind_of(KindOf::Harvester)
+                            && self.object_or_controller_has_worker_shoes(object)
+                        {
+                            Some("VoiceMoveUpgraded")
+                        } else if command == ClientVoiceCommand::Salvage {
+                            Some("VoiceSalvage")
+                        } else {
+                            Some("VoiceMove")
+                        }
+                    }
+                    ClientVoiceCommand::Build => Some("VoiceBuildResponse"),
+                    ClientVoiceCommand::ForceAttackGround => {
+                        let bombard = object
+                            .get_template()
+                            .get_per_unit_sound("VoiceBombard")
+                            .filter(|event| !event.get_event_name().is_empty());
+                        if bombard.is_some() {
+                            Some("VoiceBombard")
+                        } else if air {
+                            Some("VoiceAttackAir")
+                        } else {
+                            Some("VoiceAttack")
+                        }
+                    }
+                    ClientVoiceCommand::Attack => Some(if air { "VoiceAttackAir" } else { "VoiceAttack" }),
+                    ClientVoiceCommand::Guard => Some("VoiceGuard"),
+                    ClientVoiceCommand::HackInternet => Some("VoiceHackInternet"),
+                    ClientVoiceCommand::SwitchWeapons(0) => Some("VoicePrimaryWeaponMode"),
+                    ClientVoiceCommand::SwitchWeapons(1) => Some("VoiceSecondaryWeaponMode"),
+                    ClientVoiceCommand::SwitchWeapons(2) => Some("VoiceTertiaryWeaponMode"),
+                    ClientVoiceCommand::SpecialPower => Some("VoiceSpecialPower"),
+                    ClientVoiceCommand::SwitchWeapons(_) | ClientVoiceCommand::Unsupported => None,
+                }?;
+
+                let template = object.get_template();
+                let event_name = template
+                    .get_per_unit_sound(voice_name)
+                    .filter(|event| !event.get_event_name().is_empty())
+                    .or_else(|| match voice_name {
+                        "VoiceSelect" => Some(template.get_voice_select()),
+                        "VoiceMove" => Some(template.get_voice_move()),
+                        "VoiceAttack" => Some(template.get_voice_attack()),
+                        "VoiceAttackAir" => Some(template.get_voice_attack_air()),
+                        "VoiceGuard" => Some(template.get_voice_guard()),
+                        "VoiceEnter" | "VoiceEnterHostile" => Some(template.get_voice_enter()),
+                        "VoiceGarrison" => Some(template.get_voice_garrison()),
+                        _ => None,
+                    })
+                    .filter(|event| !event.get_event_name().is_empty())
+                    .map(|event| event.get_event_name().to_string())
+                    .unwrap_or_else(|| voice_name.to_string());
+
+                let break_after = !matches!(
+                    command,
+                    ClientVoiceCommand::Move | ClientVoiceCommand::Attack
+                );
+                Some((event_name, break_after))
+            }).flatten() else {
+                continue;
+            };
+
+            chosen = Some((voice_name, *object_id));
+            if break_after {
+                break;
+            }
+        }
+
+        chosen.filter(|(event_name, _)| !event_name.is_empty())
+    }
+
+    fn object_or_controller_has_worker_shoes(&self, object: &crate::object::Object) -> bool {
+        let Some(upgrade) = crate::upgrade::center::with_upgrade_center(|center| {
+            center.find_upgrade("Upgrade_GLAWorkerShoes")
+        }) else {
+            return false;
+        };
+        if object.has_upgrade(upgrade.as_ref()) {
+            return true;
+        }
+        object.get_controlling_player().is_some_and(|player_arc| {
+            player_arc
+                .read()
+                .ok()
+                .is_some_and(|player| player.has_upgrade_complete(upgrade.as_ref()))
+        })
+    }
+
     fn selected_ids(&self, player_id: Int) -> Option<Vec<ObjectID>> {
         Some(
             self.stores
@@ -1108,7 +1387,9 @@ impl ClientSelectionPort {
                         .map(|controller| controller as Int);
                     let garrisonable = object
                         .get_contain()
-                        .and_then(|contain| contain.lock().ok().map(|guard| guard.is_garrisonable()))
+                        .and_then(|contain| {
+                            contain.lock().ok().map(|guard| guard.is_garrisonable())
+                        })
                         .unwrap_or(false);
                     ClientSelectionObjectFact {
                         object_id: id,
@@ -1130,7 +1411,8 @@ impl ClientSelectionPort {
                         garrisonable,
                         destroyed: object.is_destroyed(),
                         effectively_dead: object.is_effectively_dead(),
-                        unselectable: status.contains(crate::common::ObjectStatusMaskType::UNSELECTABLE),
+                        unselectable: status
+                            .contains(crate::common::ObjectStatusMaskType::UNSELECTABLE),
                         masked: status.contains(crate::common::ObjectStatusMaskType::MASKED),
                         hidden_for_player: matches!(
                             object.get_shrouded_status(player_id),
@@ -3678,14 +3960,16 @@ mod radius_cursor_port_tests {
         });
         assert_eq!(changed, Some(true));
         assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
-        assert!(foreign
-            .selection()
-            .read()
-            .unwrap()
-            .get_player_selection_ref(1)
-            .unwrap()
-            .get_selected_objects()
-            .is_empty());
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3722,14 +4006,16 @@ mod radius_cursor_port_tests {
         });
         assert_eq!(added, Some(()));
         assert_eq!(port.control_group_objects(1, 3), Some(vec![OBJECT_ID]));
-        assert!(foreign
-            .selection()
-            .read()
-            .unwrap()
-            .get_player_selection_ref(1)
-            .unwrap()
-            .get_control_group_objects(3)
-            .is_empty());
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_control_group_objects(3)
+                .is_empty()
+        );
 
         // Mirror InGameUI::select_control_group's narrow ID operations. Even
         // with the foreign world active, both the group read and replacement
@@ -3740,14 +4026,16 @@ mod radius_cursor_port_tests {
         });
         assert_eq!(changed, Some(true));
         assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
-        assert!(foreign
-            .selection()
-            .read()
-            .unwrap()
-            .get_player_selection_ref(1)
-            .unwrap()
-            .get_selected_objects()
-            .is_empty());
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3786,6 +4074,133 @@ mod radius_cursor_port_tests {
         assert!(port.selection_info(1).is_none());
         assert!(port.selection_info_for_new_selection(1, &[1]).is_none());
         assert!(with_world_services(&foreign, || port.selection_info(1)).is_none());
+    }
+
+    fn voice_move_object(
+        id: ObjectID,
+        controller: UnsignedInt,
+        event_name: &str,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let mut template = DefaultThingTemplate::new(format!("ExactVoiceObject{id}").into());
+        template.add_kind_of(KindOf::AlwaysVisible);
+        template.set_per_unit_sound(
+            "VoiceMove",
+            crate::common::audio::AudioEventRts::with_event_name(event_name),
+        );
+        let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
+            Arc::new(template),
+            id,
+            crate::common::ObjectStatusMaskType::none(),
+            None,
+        )));
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("ExactVoiceTeam{id}").into(),
+            id.wrapping_add(1),
+        )));
+        team.write()
+            .unwrap()
+            .set_controlling_player_id(Some(controller));
+        object.write().unwrap().set_team(Some(team)).unwrap();
+        object
+    }
+
+    #[test]
+    fn voice_response_uses_the_port_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C509;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(&owner, &voice_move_object(OBJECT_ID, 1, "OwnerVoiceMove"));
+        admit_object(
+            &foreign,
+            &voice_move_object(OBJECT_ID, 1, "ForeignVoiceMove"),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let response = with_world_services(&foreign, || {
+            port.voice_response_event(
+                &[OBJECT_ID],
+                ClientVoiceCommand::Move,
+                None,
+                false,
+                false,
+                false,
+            )
+        });
+        assert_eq!(
+            response,
+            Some(("OwnerVoiceMove".to_string(), OBJECT_ID)),
+            "the exact owner object must supply the voice template"
+        );
+    }
+
+    #[test]
+    fn voice_response_empty_owner_world_is_authoritative_with_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C50A;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &foreign,
+            &voice_move_object(OBJECT_ID, 1, "ForeignVoiceMove"),
+        );
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        assert!(
+            with_world_services(&foreign, || {
+                port.voice_response_event(
+                    &[OBJECT_ID],
+                    ClientVoiceCommand::Move,
+                    None,
+                    false,
+                    false,
+                    false,
+                )
+            })
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn pending_target_relationship_uses_owner_world_team_facts_with_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C50B;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&owner, 1, Color::new(1, 1, 1, 255));
+        add_roster_player(&owner, 2, Color::new(2, 2, 2, 255));
+        add_roster_player(&foreign, 1, Color::new(3, 3, 3, 255));
+        add_roster_player(&foreign, 2, Color::new(4, 4, 4, 255));
+        if let Some(player) = owner.players().read().unwrap().get_player(1) {
+            player
+                .write()
+                .unwrap()
+                .set_player_relationship_by_index(2, crate::common::Relationship::Enemies);
+        }
+
+        admit_object(&owner, &owned_object(OBJECT_ID, 2));
+        admit_object(&foreign, &owned_object(OBJECT_ID, 2));
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let relationship = with_world_services(&foreign, || {
+            port.player_relationship_to_object(1, OBJECT_ID)
+        });
+        assert_eq!(relationship, Some(crate::common::Relationship::Enemies));
+    }
+
+    #[test]
+    fn pending_target_relationship_empty_owner_world_fails_closed_with_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C50C;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&foreign, 1, Color::new(3, 3, 3, 255));
+        add_roster_player(&foreign, 2, Color::new(4, 4, 4, 255));
+        admit_object(&foreign, &owned_object(OBJECT_ID, 2));
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        assert!(
+            with_world_services(&foreign, || {
+                port.player_relationship_to_object(1, OBJECT_ID)
+            })
+            .is_none()
+        );
     }
 
     struct SelectedLookup {
@@ -3870,10 +4285,12 @@ mod radius_cursor_port_tests {
             let mut selection = world.selection().write().unwrap();
             selection.set_object_lookup(Arc::new(SelectedLookup { id }));
             selection.initialize_player(1);
-            assert!(selection
-                .get_player_selection(1)
-                .unwrap()
-                .select_objects(vec![id], SelectionType::Replace));
+            assert!(
+                selection
+                    .get_player_selection(1)
+                    .unwrap()
+                    .select_objects(vec![id], SelectionType::Replace)
+            );
         }
 
         let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
@@ -4204,14 +4621,16 @@ mod radius_cursor_port_tests {
         assert_eq!(controllable, Some(true));
         assert_eq!(any_infantry, Some(true));
         assert_eq!(all_infantry, Some(true));
-        assert!(foreign
-            .selection()
-            .read()
-            .unwrap()
-            .get_player_selection_ref(1)
-            .unwrap()
-            .get_selected_objects()
-            .is_empty());
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -4237,14 +4656,16 @@ mod radius_cursor_port_tests {
         assert_eq!(target.object_id, OBJECT_ID);
         assert_eq!(target.position, owner_position);
         assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
-        assert!(foreign
-            .selection()
-            .read()
-            .unwrap()
-            .get_player_selection_ref(1)
-            .unwrap()
-            .get_selected_objects()
-            .is_empty());
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -4260,12 +4681,7 @@ mod radius_cursor_port_tests {
         );
         admit_object(
             &foreign,
-            &cycling_object(
-                OBJECT_ID,
-                1,
-                Coord3D::new(300.0, 400.0, 0.0),
-                &kinds,
-            ),
+            &cycling_object(OBJECT_ID, 1, Coord3D::new(300.0, 400.0, 0.0), &kinds),
         );
         owner.selection().write().unwrap().initialize_player(1);
         foreign.selection().write().unwrap().initialize_player(1);
@@ -4276,14 +4692,16 @@ mod radius_cursor_port_tests {
         assert_eq!(target.object_id, OBJECT_ID);
         assert_eq!(target.position, owner_position);
         assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
-        assert!(foreign
-            .selection()
-            .read()
-            .unwrap()
-            .get_player_selection_ref(1)
-            .unwrap()
-            .get_selected_objects()
-            .is_empty());
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -4308,14 +4726,16 @@ mod radius_cursor_port_tests {
         assert_eq!(unit, None);
         assert_eq!(worker, None);
         assert_eq!(port.selected_objects(1), Some(Vec::new()));
-        assert!(foreign
-            .selection()
-            .read()
-            .unwrap()
-            .get_player_selection_ref(1)
-            .unwrap()
-            .get_selected_objects()
-            .is_empty());
+        assert!(
+            foreign
+                .selection()
+                .read()
+                .unwrap()
+                .get_player_selection_ref(1)
+                .unwrap()
+                .get_selected_objects()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -4334,15 +4754,18 @@ mod radius_cursor_port_tests {
         let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
 
         assert_eq!(
-            port.select_cycled_unit(1, true).map(|target| target.object_id),
+            port.select_cycled_unit(1, true)
+                .map(|target| target.object_id),
             Some(THIRD)
         );
         assert_eq!(
-            port.select_cycled_unit(1, true).map(|target| target.object_id),
+            port.select_cycled_unit(1, true)
+                .map(|target| target.object_id),
             Some(SECOND)
         );
         assert_eq!(
-            port.select_cycled_unit(1, false).map(|target| target.object_id),
+            port.select_cycled_unit(1, false)
+                .map(|target| target.object_id),
             Some(THIRD)
         );
     }
@@ -4369,7 +4792,8 @@ mod radius_cursor_port_tests {
         let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
 
         assert_eq!(
-            port.select_cycled_worker(1, true).map(|target| target.object_id),
+            port.select_cycled_worker(1, true)
+                .map(|target| target.object_id),
             Some(OBJECT_ID)
         );
         assert_eq!(port.clear_selection(1), Some(()));

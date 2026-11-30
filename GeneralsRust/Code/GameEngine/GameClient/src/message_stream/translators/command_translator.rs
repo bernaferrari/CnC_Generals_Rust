@@ -264,7 +264,7 @@ impl CommandTranslator {
 
         if let Some(object_id) = target {
             if pending_command_accepts_object(pending.options)
-                && pending_command_target_allowed(pending.options, local_player, object_id)
+                && pending_command_target_allowed(pending.options, local_player, object_id, ui)
                 && pending_command_selection_valid(
                     &pending,
                     local_player_u32,
@@ -281,33 +281,41 @@ impl CommandTranslator {
             }
 
             if pending_command_accepts_position(pending.options) {
-                if let Some(obj) = OBJECT_REGISTRY.get_object(object_id) {
-                    if let Ok(obj_guard) = obj.read() {
-                        let position = logic_to_message_coord(obj_guard.get_position());
-                        if pending_command_position_valid(
+                let exact_position_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
+                let position = if let Some(port) = exact_position_port {
+                    port.object_position(object_id)
+                        .map(|pos| logic_to_message_coord(&pos))
+                } else {
+                    OBJECT_REGISTRY.get_object(object_id).and_then(|obj| {
+                        obj.read()
+                            .ok()
+                            .map(|obj_guard| logic_to_message_coord(obj_guard.get_position()))
+                    })
+                };
+                if let Some(position) = position {
+                    if pending_command_position_valid(
+                        &pending,
+                        local_player_u32,
+                        &self.current_selection,
+                        &position,
+                        Some(object_id),
+                        ui,
+                    ) {
+                        let messages = pending_command_messages_for_position(
                             &pending,
-                            local_player_u32,
+                            position,
                             &self.current_selection,
-                            &position,
                             Some(object_id),
                             ui,
-                        ) {
-                            let messages = pending_command_messages_for_position(
-                                &pending,
-                                position,
-                                &self.current_selection,
-                                Some(object_id),
+                        );
+                        if !messages.is_empty() {
+                            play_voice_for_command(
+                                self.current_selection.iter().copied(),
+                                &messages[0],
                                 ui,
                             );
-                            if !messages.is_empty() {
-                                play_voice_for_command(
-                                    self.current_selection.iter().copied(),
-                                    &messages[0],
-                                    ui,
-                                );
-                                self.clear_targeting_modes(ui);
-                                return messages;
-                            }
+                            self.clear_targeting_modes(ui);
+                            return messages;
                         }
                     }
                 }
@@ -508,6 +516,7 @@ impl CommandTranslator {
         local_player_u32: Option<u32>,
         target_id: ObjectID,
         world: Coord3D,
+        ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> Option<GameMessageType> {
         if selection_can_override_special_power_destination(
             local_player_u32,
@@ -555,7 +564,7 @@ impl CommandTranslator {
             target_id,
         ) {
             return Some(GameMessageType::ConvertToCarbomb(
-                selection_source_object_id(&self.current_selection, local_player_u32),
+                selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
@@ -597,7 +606,7 @@ impl CommandTranslator {
             target_id,
         ) {
             return Some(GameMessageType::CaptureBuilding(
-                selection_source_object_id(&self.current_selection, local_player_u32),
+                selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
@@ -608,7 +617,7 @@ impl CommandTranslator {
             target_id,
         ) {
             return Some(GameMessageType::DisableVehicleHack(
-                selection_source_object_id(&self.current_selection, local_player_u32),
+                selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
@@ -619,7 +628,7 @@ impl CommandTranslator {
             target_id,
         ) {
             return Some(GameMessageType::StealCashHack(
-                selection_source_object_id(&self.current_selection, local_player_u32),
+                selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
@@ -630,7 +639,7 @@ impl CommandTranslator {
             target_id,
         ) {
             return Some(GameMessageType::DisableBuildingHack(
-                selection_source_object_id(&self.current_selection, local_player_u32),
+                selection_source_object_id(&self.current_selection, local_player_u32, ui),
                 target_id,
             ));
         }
@@ -835,7 +844,13 @@ impl CommandTranslator {
         let command = if force_attack_active {
             self.evaluate_force_attack_command(local_player_u32, target, world.clone())
         } else if let Some(target_id) = target {
-            self.evaluate_context_action(local_player, local_player_u32, target_id, world.clone())
+            self.evaluate_context_action(
+                local_player,
+                local_player_u32,
+                target_id,
+                world.clone(),
+                ui,
+            )
         } else if selection_can_override_special_power_destination(
             local_player_u32,
             &self.current_selection,
@@ -887,11 +902,20 @@ impl CommandTranslator {
                 target_id: target,
             };
             if let Some(target_id) = target {
-                if let Some(target_obj) = OBJECT_REGISTRY.get_object(target_id) {
-                    if let Ok(target_guard) = target_obj.read() {
-                        info.air = target_guard.is_using_airborne_locomotor();
-                    }
-                }
+                info.air = if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+                    port.object_uses_airborne_locomotor(target_id)
+                        .unwrap_or(false)
+                } else {
+                    OBJECT_REGISTRY
+                        .get_object(target_id)
+                        .and_then(|target_obj| {
+                            target_obj
+                                .read()
+                                .ok()
+                                .map(|target_guard| target_guard.is_using_airborne_locomotor())
+                        })
+                        .unwrap_or(false)
+                };
             }
             pick_and_play_unit_voice_response(
                 self.current_selection.iter().copied(),
@@ -1000,7 +1024,7 @@ impl CommandTranslator {
 
         if let Some(pending) = ui.get_pending_command() {
             if pending_command_accepts_object(pending.options) {
-                if pending_command_target_allowed(pending.options, local_player, target_id)
+                if pending_command_target_allowed(pending.options, local_player, target_id, ui)
                     && pending_command_selection_valid(
                         &pending,
                         local_player_u32,
@@ -1336,7 +1360,6 @@ impl CommandTranslator {
                 }
                 continue;
             }
-
 
             let Some(obj) = OBJECT_REGISTRY.get_object(id) else {
                 continue;

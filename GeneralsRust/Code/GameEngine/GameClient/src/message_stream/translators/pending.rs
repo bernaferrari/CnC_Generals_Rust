@@ -16,9 +16,15 @@ pub(super) fn pending_command_accepts_position(options: u32) -> bool {
 pub(super) fn relationship_to_target(
     local_player_id: i32,
     target_id: ObjectID,
+    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
 ) -> Option<Relationship> {
     if local_player_id < 0 {
         return None;
+    }
+    if let Some(port) = exact_selection_port {
+        // C++ CommandXlat.cpp:1503-1531 evaluates the local player's
+        // relationship to the target object's team in the receiving world.
+        return port.player_relationship_to_object(local_player_id, target_id);
     }
     // Wave 973/1043: host empty dual-world → team residual relationship.
     // Disguised units present apparent team to non-allied viewers (C++ InGameUI).
@@ -56,7 +62,6 @@ pub(super) fn relationship_to_target(
 
     let __arc_bind = player_list();
 
-
     let list = __arc_bind.read().ok()?;
     let me = list.get_player(local_player_id)?;
     let them = list.get_player(owner as i32)?;
@@ -67,7 +72,13 @@ pub(super) fn relationship_to_target(
     Some(me_guard.get_relationship(&them_guard))
 }
 
-pub(super) fn is_prisoner_target(target_id: ObjectID) -> bool {
+pub(super) fn is_prisoner_target(
+    target_id: ObjectID,
+    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+) -> bool {
+    if let Some(port) = exact_selection_port {
+        return port.object_is_prisoner_target(target_id).unwrap_or(false);
+    }
     // Wave 973/1049: host empty dual-world → presentation catalog residual.
     if dual_world_registry_unavailable() {
         let Some(e) = translator_catalog_entry(target_id) else {
@@ -106,7 +117,9 @@ pub(super) fn pending_command_target_allowed(
     options: u32,
     local_player_id: i32,
     target_id: ObjectID,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> bool {
+    let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
     let needs_enemy = options & CMD_NEED_TARGET_ENEMY_OBJECT != 0;
     let needs_neutral = options & CMD_NEED_TARGET_NEUTRAL_OBJECT != 0;
     let needs_ally = options & CMD_NEED_TARGET_ALLY_OBJECT != 0;
@@ -116,11 +129,13 @@ pub(super) fn pending_command_target_allowed(
         return true;
     }
 
-    if needs_prisoner && is_prisoner_target(target_id) {
+    if needs_prisoner && is_prisoner_target(target_id, exact_selection_port.as_ref()) {
         return true;
     }
 
-    let Some(relationship) = relationship_to_target(local_player_id, target_id) else {
+    let Some(relationship) =
+        relationship_to_target(local_player_id, target_id, exact_selection_port.as_ref())
+    else {
         return false;
     };
 
@@ -580,7 +595,14 @@ pub(super) fn pending_command_messages_for_position(
 pub(super) fn selection_source_object_id(
     selection: &HashSet<ObjectID>,
     local_player_u32: Option<u32>,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) -> ObjectID {
+    if let Some(port) = crate::gui::ingame_ui::InGameUI::selection_port(ui) {
+        let ids: Vec<ObjectID> = selection.iter().copied().collect();
+        return local_player_u32
+            .and_then(|player| port.first_locally_controlled_object(player as i32, &ids))
+            .unwrap_or(generals_game_domain::primitives::INVALID_ID);
+    }
     // Wave 973: host empty dual-world → prefer local-team catalog residual.
     if selection.is_empty() {
         return 0;
