@@ -335,6 +335,25 @@ impl LocomotorAppearance {
             _ => LocomotorAppearance::Other,
         }
     }
+
+    /// Decision-input view consumed by generals-sim. Persistence remains the
+    /// host ordinal above; this mapping carries no behavior of its own.
+    pub(crate) fn sim_motion(
+        self,
+    ) -> generals_sim::object::locomotor_motion::LocomotorMotionAppearance {
+        use generals_sim::object::locomotor_motion::LocomotorMotionAppearance as Sim;
+        match self {
+            LocomotorAppearance::Other => Sim::Other,
+            LocomotorAppearance::LegsTwo => Sim::LegsTwo,
+            LocomotorAppearance::WheelsFour => Sim::WheelsFour,
+            LocomotorAppearance::Treads => Sim::Treads,
+            LocomotorAppearance::Hover => Sim::Hover,
+            LocomotorAppearance::Wings => Sim::Wings,
+            LocomotorAppearance::Thrust => Sim::Thrust,
+            LocomotorAppearance::Motorcycle => Sim::Motorcycle,
+            LocomotorAppearance::Climber => Sim::Climber,
+        }
+    }
 }
 fn default_unset_pathfind_cell() -> (i32, i32) {
     (-1, -1)
