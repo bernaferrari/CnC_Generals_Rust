@@ -455,7 +455,9 @@ pub fn flare_volley_motive_force(
     (rx * scale, 0.0, rz * scale)
 }
 
-/// C++ `calculateCountermeasureToDivertTo`: closest 2D of the newest volley.
+/// C++ `calculateCountermeasureToDivertTo` newest-volley diversion selection.
+/// The selection rule is owned by generals-sim; this adapter supplies the
+/// receiving registry's recorded flare IDs and caller-resolved object facts.
 pub fn calculate_countermeasure_to_divert_to(
     reg: &HostCountermeasuresRegistry,
     aircraft_id: ObjectId,
@@ -463,23 +465,12 @@ pub fn calculate_countermeasure_to_divert_to(
     flare_xz: &[(ObjectId, f32, f32)],
 ) -> Option<ObjectId> {
     let st = reg.get(aircraft_id)?;
-    let max_check = VOLLEY_SIZE.max(1) as usize;
-    let newest: Vec<ObjectId> = st.flare_ids.iter().rev().copied().take(max_check).collect();
-    let mut best_id = None;
-    let mut best_d2 = f32::INFINITY;
-    for (fid, fx, fz) in flare_xz {
-        if !newest.iter().any(|id| id == fid) {
-            continue;
-        }
-        let dx = fx - aircraft_xz.0;
-        let dz = fz - aircraft_xz.1;
-        let d2 = dx * dx + dz * dz;
-        if d2 < best_d2 {
-            best_d2 = d2;
-            best_id = Some(*fid);
-        }
-    }
-    best_id
+    generals_sim::combat::countermeasure_diversion::select_newest_volley_countermeasure(
+        &st.flare_ids,
+        VOLLEY_SIZE,
+        aircraft_xz,
+        flare_xz,
+    )
 }
 
 #[cfg(test)]

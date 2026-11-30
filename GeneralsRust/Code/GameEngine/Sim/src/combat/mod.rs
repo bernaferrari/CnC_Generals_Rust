@@ -1,6 +1,7 @@
 //! Weapon delivery, projectile flight, and impacts for one simulation.
 
 pub mod bezier;
+pub mod countermeasure_diversion;
 pub mod damage_admission;
 mod damage_event;
 pub mod missile_motion;

@@ -1025,53 +1025,69 @@ impl CombatSystem {
     }
 }
 
+/// Lazy host object/registry facts for the sim-owned missile decoy decision.
+struct HostCountermeasureDiversionWorld<'objects, 'registry> {
+    objects: HostObjectRead<'objects>,
+    registry: &'registry crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+}
+
+impl generals_sim::combat::countermeasure_diversion::CountermeasureDiversionWorld
+    for HostCountermeasureDiversionWorld<'_, '_>
+{
+    fn victim_exists(&mut self, victim_id: ObjectId) -> bool {
+        self.objects.lookup(&victim_id).is_some()
+    }
+
+    fn select_diversion_target(&mut self, victim_id: ObjectId) -> Option<(ObjectId, Vec3)> {
+        use crate::game_logic::host_countermeasures::calculate_countermeasure_to_divert_to;
+
+        let victim = self.objects.lookup(&victim_id)?;
+        let victim_pos = victim.get_position();
+        let aircraft_xz = (victim_pos.x, victim_pos.z);
+        let flare_xz: Vec<(ObjectId, f32, f32)> = self
+            .objects
+            .registered()
+            .filter(|(_, object)| {
+                object.countermeasure_flare
+                    && object.producer_id == Some(victim_id)
+                    && object.is_alive()
+            })
+            .map(|(id, object)| {
+                let position = object.get_position();
+                (*id, position.x, position.z)
+            })
+            .collect();
+        let flare_id = calculate_countermeasure_to_divert_to(
+            self.registry,
+            victim_id,
+            aircraft_xz,
+            &flare_xz,
+        )?;
+        self.objects
+            .lookup(&flare_id)
+            .map(|flare| (flare_id, flare.get_position()))
+    }
+}
+
 /// Weapon.cpp:1144-1155 reporting is complete at launch. This update half is
-/// only MissileAIUpdate.cpp:638-660: when the decoy timer expires, choose a flare.
+/// only MissileAIUpdate.cpp:638-660. The timer gate, no-damage ordering,
+/// tracked-victim requirement, retarget state mutation, and newest-volley
+/// selection rule are sim-owned; this adapter supplies lazy receiving-world
+/// object facts and performs no decision of its own.
 fn apply_countermeasure_report_and_decoy(
     projectile: &mut Projectile,
     _proj_id: ObjectId,
     objects: HostObjectRead<'_>,
-    _reg: &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+    reg: &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
     frame: u32,
 ) {
-    use crate::game_logic::host_countermeasures::calculate_countermeasure_to_divert_to;
-
-    if projectile.frames_till_decoyed > 0 && projectile.frames_till_decoyed <= frame {
-        projectile.frames_till_decoyed = 0;
-        projectile.no_damage = true;
-        // MissileAIUpdate only retains m_victimID when it acquired an
-        // object-following goal at launch (or during an earlier diversion).
-        if let (true, Some(victim_id)) = (projectile.is_homing, projectile.target_id) {
-            let aircraft_xz = objects.lookup(&victim_id).map(|o| {
-                let p = o.get_position();
-                (p.x, p.z)
-            });
-            if let Some(axz) = aircraft_xz {
-                let flare_xz: Vec<(ObjectId, f32, f32)> = objects
-                    .registered()
-                    .filter(|(_, o)| {
-                        o.countermeasure_flare && o.producer_id == Some(victim_id) && o.is_alive()
-                    })
-                    .map(|(id, o)| {
-                        let p = o.get_position();
-                        (*id, p.x, p.z)
-                    })
-                    .collect();
-                if let Some(fid) =
-                    calculate_countermeasure_to_divert_to(_reg, victim_id, axz, &flare_xz)
-                {
-                    projectile.target_id = Some(fid);
-                    projectile.is_homing = true;
-                    if let Some(motion) = &mut projectile.missile_motion {
-                        motion.restart_move();
-                    }
-                    if let Some(flare) = objects.lookup(&fid) {
-                        projectile.target_position = flare.get_position();
-                    }
-                }
-            }
-        }
-    }
+    projectile.countermeasure_diversion_step(
+        frame,
+        &mut HostCountermeasureDiversionWorld {
+            objects,
+            registry: reg,
+        },
+    );
 }
 
 /// Weapon.cpp's FROM_BOUNDINGSPHERE_3D measures from the impact coordinate
