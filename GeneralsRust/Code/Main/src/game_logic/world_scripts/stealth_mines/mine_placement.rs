@@ -99,7 +99,16 @@ impl GameLogic {
         // strip, KindOf add, stealth grant, or invented place audio.
         {
             let object = self.objects.get_mut(&id)?;
-            if object.get_template().receiving_object_definition.is_some() {
+            if object
+                .get_template()
+                .receiving_object_definition
+                .as_deref()
+                .is_some_and(|definition| {
+                    definition.behavior_modules.iter().any(|module| {
+                        module.class_name.eq_ignore_ascii_case("DemoTrapUpdate")
+                    })
+                })
+            {
                 object.producer_id = producer;
                 if let Some(data) = object
                     .mine_data
@@ -750,7 +759,15 @@ impl GameLogic {
             && self
                 .host_object(id)
                 .is_some_and(|object| {
-                    object.get_template().receiving_object_definition.is_some()
+                    object
+                        .get_template()
+                        .receiving_object_definition
+                        .as_deref()
+                        .is_some_and(|definition| {
+                            definition.behavior_modules.iter().any(|module| {
+                                module.class_name.eq_ignore_ascii_case("MinefieldBehavior")
+                            })
+                        })
                 })
         {
             let start =

@@ -304,9 +304,7 @@ fn receiving_armor_for_object(obj: &crate::game_logic::Object) -> Option<&ArmorT
 /// Programmatic fixtures can use default armor by unit class. An authored None or miss uses neutral armor.
 fn mapless_armor(obj: &crate::game_logic::Object) -> ArmorTemplate {
     use crate::game_logic::KindOf;
-    if obj.thing().template.armor_definitions.is_some()
-        || !obj.thing().template.armor_sets.is_empty()
-    {
+    if !obj.thing().template.armor_sets.is_empty() {
         return ArmorTemplate::new();
     }
     if obj.is_kind_of(KindOf::Aircraft) {
