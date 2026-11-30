@@ -60,6 +60,16 @@ impl TerrainLogic {
         self.waypoints.add_link(from, to);
     }
 
+    #[cfg(test)]
+    pub(crate) fn admit_waypoint_from_map_for_test(&mut self, waypoint: &MapWaypoint) {
+        self.add_waypoint_from_map(waypoint);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn admit_waypoint_link_for_test(&mut self, from: WaypointID, to: WaypointID) {
+        self.add_waypoint_link(from, to);
+    }
+
     // ============================================================================
     // TRIGGER AREA METHODS
     // Matches C++ ThePolygonTriggerListPtr interface
