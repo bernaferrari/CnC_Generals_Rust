@@ -6610,12 +6610,17 @@ impl TheGameClient {
             .drawables
             .lock()
             .map_err(|_| "Drawable index poisoned")?;
-        if drawables.contains_key(&saved)
-            || !drawables
-                .get(&provisional)
-                .and_then(|state| state.drawable.as_ref())
-                .is_some_and(|registered| Arc::ptr_eq(registered, drawable))
-        {
+        let provisional_is_registered = drawables
+            .get(&provisional)
+            .and_then(|state| state.drawable.as_ref())
+            .is_some_and(|registered| Arc::ptr_eq(registered, drawable));
+        if saved == INVALID_ID {
+            if provisional_is_registered {
+                drawables.remove(&provisional);
+            }
+            return Ok(());
+        }
+        if !provisional_is_registered || drawables.contains_key(&saved) {
             drop(drawables);
             drawable
                 .write()
