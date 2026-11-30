@@ -711,6 +711,16 @@ pub struct ClientSelectionObjectFact {
     pub off_map: bool,
 }
 
+/// Plain target chosen by select-next/previous cycling in one logic world.
+///
+/// Only the object ID and frozen position cross into GameClient. The object,
+/// selection object, player, and drawable remain inside the owning world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClientSelectionCycleTarget {
+    pub object_id: ObjectID,
+    pub position: Coord3D,
+}
+
 /// Narrow selection-state operations exposed to GameClient UI for one admitted
 /// logic world.
 ///
@@ -920,6 +930,99 @@ impl ClientSelectionPort {
             }
         }
         Some(())
+    }
+
+    /// C++ `MSG_META_SELECT_NEXT/PREV_UNIT` (`CommandXlat.cpp:2346-2570`) cycles
+    /// mobile, locally controlled, uncontained objects. The existing Rust
+    /// compatibility path enumerates the object registry in ObjectID order
+    /// rather than the client drawable linked list; this port preserves that
+    /// ordering while resolving both roster and selection manager in exactly
+    /// this world. Only the chosen ID/position cross into GameClient.
+    pub fn select_cycled_unit(
+        &self,
+        player_id: Int,
+        next: bool,
+    ) -> Option<ClientSelectionCycleTarget> {
+        self.select_cycled_object(player_id, next, false)
+    }
+
+    /// C++ `MSG_META_SELECT_NEXT/PREV_WORKER` (`CommandXlat.cpp:2573-2798`)
+    /// cycles locally controlled uncontained dozers; previous additionally
+    /// requires `isMobile()`. As with unit cycling, ObjectID order is the
+    /// existing Rust compatibility ordering, now pinned to exactly this world.
+    pub fn select_cycled_worker(
+        &self,
+        player_id: Int,
+        next: bool,
+    ) -> Option<ClientSelectionCycleTarget> {
+        self.select_cycled_object(player_id, next, true)
+    }
+
+    fn select_cycled_object(
+        &self,
+        player_id: Int,
+        next: bool,
+        worker: bool,
+    ) -> Option<ClientSelectionCycleTarget> {
+        let current = self.selected_ids(player_id)?;
+        let registry = self.stores.object_registry();
+        let mut ids = registry.get_all_object_ids();
+        // Preserve OBJECT_REGISTRY::get_all_objects ordering used by the
+        // ownerless compatibility implementation.
+        ids.sort_unstable();
+        let candidates: Vec<ClientSelectionCycleTarget> = ids
+            .into_iter()
+            .filter_map(|id| {
+                registry
+                    .with_object(id, |object| {
+                        let locally_controlled = object
+                            .get_controlling_player_id()
+                            .map(|owner| owner as Int)
+                            == Some(player_id);
+                        let eligible = locally_controlled
+                            && !object.is_contained()
+                            && if worker {
+                                object.is_kind_of(KindOf::Dozer) && (next || object.is_mobile())
+                            } else {
+                                object.is_mobile()
+                                    && !object.is_kind_of(KindOf::NoSelect)
+                                    && !object.is_effectively_dead()
+                            };
+                        eligible.then_some(ClientSelectionCycleTarget {
+                            object_id: id,
+                            position: *object.get_position(),
+                        })
+                    })
+                    .flatten()
+            })
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+
+        let len = candidates.len();
+        let index = current
+            .first()
+            .and_then(|current_id| {
+                candidates
+                    .iter()
+                    .position(|target| target.object_id == *current_id)
+            })
+            .map(|index| {
+                if next {
+                    (index + len - 1) % len
+                } else {
+                    (index + 1) % len
+                }
+            })
+            .unwrap_or(if next { len - 1 } else { 0 });
+        let target = candidates[index];
+        let _ = self.select_objects(
+            player_id,
+            vec![target.object_id],
+            crate::commands::selection::SelectionType::Replace,
+        )?;
+        Some(target)
     }
 
     fn selected_ids(&self, player_id: Int) -> Option<Vec<ObjectID>> {
@@ -3454,9 +3557,24 @@ mod radius_cursor_port_tests {
         controller: UnsignedInt,
         position: Coord3D,
     ) -> Arc<RwLock<crate::object::Object>> {
+        cycling_object(
+            id,
+            controller,
+            position,
+            &[KindOf::AlwaysVisible, KindOf::Selectable],
+        )
+    }
+
+    fn cycling_object(
+        id: ObjectID,
+        controller: UnsignedInt,
+        position: Coord3D,
+        kinds: &[KindOf],
+    ) -> Arc<RwLock<crate::object::Object>> {
         let mut template = DefaultThingTemplate::new(format!("ExactSelectionObject{id}").into());
-        template.add_kind_of(KindOf::AlwaysVisible);
-        template.add_kind_of(KindOf::Selectable);
+        for kind in kinds {
+            template.add_kind_of(*kind);
+        }
         let object = Arc::new(RwLock::new(crate::object::Object::new_raw(
             Arc::new(template),
             id,
@@ -4041,6 +4159,168 @@ mod radius_cursor_port_tests {
             .unwrap()
             .get_selected_objects()
             .is_empty());
+    }
+
+    #[test]
+    fn selection_cycling_unit_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C540;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_position = Coord3D::new(10.0, 20.0, 0.0);
+        admit_object(
+            &owner,
+            &selectable_owned_object(OBJECT_ID, 1, owner_position),
+        );
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(100.0, 200.0, 0.0)),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let target = with_world_services(&foreign, || port.select_cycled_unit(1, true))
+            .expect("owner-world cycle target");
+        assert_eq!(target.object_id, OBJECT_ID);
+        assert_eq!(target.position, owner_position);
+        assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
+        assert!(foreign
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(1)
+            .unwrap()
+            .get_selected_objects()
+            .is_empty());
+    }
+
+    #[test]
+    fn selection_cycling_worker_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C541;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        let owner_position = Coord3D::new(30.0, 40.0, 0.0);
+        let kinds = [KindOf::AlwaysVisible, KindOf::Selectable, KindOf::Dozer];
+        admit_object(
+            &owner,
+            &cycling_object(OBJECT_ID, 1, owner_position, &kinds),
+        );
+        admit_object(
+            &foreign,
+            &cycling_object(
+                OBJECT_ID,
+                1,
+                Coord3D::new(300.0, 400.0, 0.0),
+                &kinds,
+            ),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let target = with_world_services(&foreign, || port.select_cycled_worker(1, true))
+            .expect("owner-world worker cycle target");
+        assert_eq!(target.object_id, OBJECT_ID);
+        assert_eq!(target.position, owner_position);
+        assert_eq!(port.selected_objects(1), Some(vec![OBJECT_ID]));
+        assert!(foreign
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(1)
+            .unwrap()
+            .get_selected_objects()
+            .is_empty());
+    }
+
+    #[test]
+    fn selection_cycling_empty_owner_world_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_C542;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(100.0, 100.0, 0.0)),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        foreign.selection().write().unwrap().initialize_player(1);
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let (unit, worker) = with_world_services(&foreign, || {
+            (
+                port.select_cycled_unit(1, true),
+                port.select_cycled_worker(1, true),
+            )
+        });
+        assert_eq!(unit, None);
+        assert_eq!(worker, None);
+        assert_eq!(port.selected_objects(1), Some(Vec::new()));
+        assert!(foreign
+            .selection()
+            .read()
+            .unwrap()
+            .get_player_selection_ref(1)
+            .unwrap()
+            .get_selected_objects()
+            .is_empty());
+    }
+
+    #[test]
+    fn selection_cycling_next_and_prev_preserve_existing_roster_direction() {
+        const FIRST: ObjectID = 0x00A7_C543;
+        const SECOND: ObjectID = 0x00A7_C544;
+        const THIRD: ObjectID = 0x00A7_C545;
+        let owner = new_world_services();
+        for id in [FIRST, SECOND, THIRD] {
+            admit_object(
+                &owner,
+                &selectable_owned_object(id, 1, Coord3D::new(id as f32, 0.0, 0.0)),
+            );
+        }
+        owner.selection().write().unwrap().initialize_player(1);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+
+        assert_eq!(
+            port.select_cycled_unit(1, true).map(|target| target.object_id),
+            Some(THIRD)
+        );
+        assert_eq!(
+            port.select_cycled_unit(1, true).map(|target| target.object_id),
+            Some(SECOND)
+        );
+        assert_eq!(
+            port.select_cycled_unit(1, false).map(|target| target.object_id),
+            Some(THIRD)
+        );
+    }
+
+    #[test]
+    fn selection_cycling_worker_previous_preserves_cpp_mobile_requirement() {
+        const OBJECT_ID: ObjectID = 0x00A7_C546;
+        let owner = new_world_services();
+        admit_object(
+            &owner,
+            &cycling_object(
+                OBJECT_ID,
+                1,
+                Coord3D::new(50.0, 60.0, 0.0),
+                &[
+                    KindOf::AlwaysVisible,
+                    KindOf::Selectable,
+                    KindOf::Dozer,
+                    KindOf::Immobile,
+                ],
+            ),
+        );
+        owner.selection().write().unwrap().initialize_player(1);
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+
+        assert_eq!(
+            port.select_cycled_worker(1, true).map(|target| target.object_id),
+            Some(OBJECT_ID)
+        );
+        assert_eq!(port.clear_selection(1), Some(()));
+        assert_eq!(port.select_cycled_worker(1, false), None);
     }
 
     #[test]
