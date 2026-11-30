@@ -14,6 +14,26 @@ fn tomahawk_single_shot_clip_reloads_after_210_frames() {
     .unwrap()
     .expect("Tomahawk weapon definition");
     let mut game = GameLogic::new();
+    let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
+    locomotors
+        .apply_source(
+            r#"
+Locomotor TomahawkMissileLocomotor
+  Surfaces = AIR
+  Speed = 200
+  MinSpeed = 100
+  Acceleration = 675
+  Braking = 0
+  TurnRate = 540
+  MaxThrustAngle = 45
+  AllowAirborneMotiveForce = Yes
+  Appearance = THRUST
+  CloseEnoughDist3D = No
+End
+"#,
+        )
+        .unwrap();
+    game.admit_locomotor_definitions(locomotors).unwrap();
     game.admit_receiving_weapon_snapshot(vec![(TOMAHAWK_MISSILE_WEAPON.into(), rule)])
         .unwrap();
     game.admit_object_ini_sources([(
