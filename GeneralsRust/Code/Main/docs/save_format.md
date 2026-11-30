@@ -78,7 +78,11 @@ Rules:
   bits); schema 92 stores PJST as typed projectile-stream rows (exact point
   and target bits); schema 93 stores ADPS as typed AutoDeposit registry state
   (exact floating-text position bits); schema 94 stores ODIS as typed
-  original-disabled continuation rows, instead of their opaque byte vectors. SLSR/PTSC/SINI store their
+  original-disabled continuation rows; schema 95 stores JTAI as typed JetAI
+  rows (exact IEEE bits); schema 96 stores CHNK as typed ChinookAI rows (exact
+  IEEE bits); schema 97 stores HKIN as typed hacker-income registry state
+  (exact floating-text/command position bits and legacy row order), instead of
+  their opaque byte vectors. SLSR/PTSC/SINI store their
   unescaped module bodies; their historical lowercase
   hex existed only to protect positional byte scanning. Each capsule's version
   is owned by its module; readers reject unknown versions before touching the
@@ -242,10 +246,10 @@ validation lifts each recognized frame exactly once into the corresponding
 `lifecycle_footers` field, validates the typed body, drains exactly that byte
 range, preserves the order of any remaining bytes, and rejects duplicate
 legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
-is not part of typed schema-94 state. Restore still prepares/applies module
+is not part of typed schema-97 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
 compatibility-migration machinery itself, not current save state. The next deeper inventory is semantic decoding of the still-opaque v61 record
-payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN, TRAI, STLG, INFR, GPSG, AMOB, FWAL, FSGM, CBPD, NMSD, SUBD, OCLT, PGNM, PDLS, MCRT, DSCR, BPPL, DCKQ, GFPT, PJST, ADPS and ODIS, footer capsule bodies other than BDRF, opaque
+payload byte vectors other than BDKD, OLST, OLYR, GMSH, RDCK, TXEB, WLCH, WHCR, CLHA, PPRD, RHBH, PDRP, SDEN, TRAI, STLG, INFR, GPSG, AMOB, FWAL, FSGM, CBPD, NMSD, SUBD, OCLT, PGNM, PDLS, MCRT, DSCR, BPPL, DCKQ, GFPT, PJST, ADPS, ODIS, JTAI, CHNK and HKIN, footer capsule bodies other than BDRF, opaque
 entity/module payload bytes, the direct-Xfer positional compatibility mirror,
 and legacy in-memory migration paths.

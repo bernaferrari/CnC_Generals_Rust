@@ -20,7 +20,8 @@
 //! Strategy Center battle-plan state; schema 90 adds DCKQ dock queue
 //! continuation state; schema 91 adds GFPT garrison firepoint rows; schema 92 adds PJST
 //! projectile-stream rows; schema 93 adds ADPS AutoDeposit registry state; schema 94
-//! adds ODIS original-disabled rows.
+//! adds ODIS original-disabled rows; schema 95 adds JTAI JetAI rows;
+//! schema 96 adds CHNK ChinookAI rows; schema 97 adds HKIN hacker-income state.
 //! Tags, positional
 //! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
 //! locator are representation details of the legacy byte container and are not
@@ -31,6 +32,7 @@ use super::auto_deposit_persist::AutoDepositRecordSnapshot;
 use super::battle_plan_persist::BattlePlanRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
+use super::chinook_ai_persist::ChinookAiRecordSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::dock_queue_persist::DockQueueRecordSnapshot;
 use super::dynamic_shroud_persist::DynamicShroudRegistrySnapshot;
@@ -38,16 +40,18 @@ use super::firewall_persist::FireWallRecordSnapshot;
 use super::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot;
 use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::gps_scrambler_persist::GpsScramblerRecordSnapshot;
+use super::hacker_income_persist::HackerIncomeRecordSnapshot;
 use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
+use super::jet_ai_persist::JetAiRecordSnapshot;
 use super::money_crate_persist::MoneyCrateRegistrySnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
 use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::original_disabled_persist::OriginalDisabledSnapshot;
 use super::point_defense_persist::PointDefenseRecordSnapshot;
-use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
+use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
 use super::special_power_cooldown_persist::PlayerGeneralNameSnapshot;
@@ -179,6 +183,12 @@ pub enum LifecycleRecordPayload {
     AutoDeposits(AutoDepositRecordSnapshot),
     /// Schema-94 typed original-disabled rows.
     OriginalDisabled(OriginalDisabledSnapshot),
+    /// Schema-95 typed JetAI rows; exact IEEE bits.
+    JetAis(JetAiRecordSnapshot),
+    /// Schema-96 typed ChinookAI rows; exact IEEE bits.
+    ChinookAis(ChinookAiRecordSnapshot),
+    /// Schema-97 typed hacker-income registry state; exact IEEE bits.
+    HackerIncome(HackerIncomeRecordSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -427,10 +437,7 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    pub fn projectile_streams(
-        version: u32,
-        payload: Vec<ProjectileStreamRecordSnapshot>,
-    ) -> Self {
+    pub fn projectile_streams(version: u32, payload: Vec<ProjectileStreamRecordSnapshot>) -> Self {
         Self {
             version,
             payload: LifecycleRecordPayload::ProjectileStreams(payload),
@@ -448,6 +455,27 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::OriginalDisabled(payload),
+        }
+    }
+
+    pub fn jet_ais(version: u32, payload: JetAiRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::JetAis(payload),
+        }
+    }
+
+    pub fn chinook_ais(version: u32, payload: ChinookAiRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::ChinookAis(payload),
+        }
+    }
+
+    pub fn hacker_income(version: u32, payload: HackerIncomeRecordSnapshot) -> Self {
+        Self {
+            version,
+            payload: LifecycleRecordPayload::HackerIncome(payload),
         }
     }
 
@@ -490,7 +518,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::GarrisonFirepoints(_)
             | LifecycleRecordPayload::ProjectileStreams(_)
             | LifecycleRecordPayload::AutoDeposits(_)
-            | LifecycleRecordPayload::OriginalDisabled(_) => None,
+            | LifecycleRecordPayload::OriginalDisabled(_)
+            | LifecycleRecordPayload::JetAis(_)
+            | LifecycleRecordPayload::ChinookAis(_)
+            | LifecycleRecordPayload::HackerIncome(_) => None,
         }
     }
 
@@ -531,7 +562,10 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::GarrisonFirepoints(_)
             | LifecycleRecordPayload::ProjectileStreams(_)
             | LifecycleRecordPayload::AutoDeposits(_)
-            | LifecycleRecordPayload::OriginalDisabled(_) => None,
+            | LifecycleRecordPayload::OriginalDisabled(_)
+            | LifecycleRecordPayload::JetAis(_)
+            | LifecycleRecordPayload::ChinookAis(_)
+            | LifecycleRecordPayload::HackerIncome(_) => None,
         }
     }
 
@@ -892,6 +926,36 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::OriginalDisabled(record) => {
                 let payload =
                     super::original_disabled_persist::encode_typed_payload(self.version, record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::JetAis(record) => {
+                let payload = super::jet_ai_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::ChinookAis(record) => {
+                let payload = super::chinook_ai_persist::encode_typed_payload(record)?;
+                let len = u32::try_from(payload.len()).map_err(|_| {
+                    SaveLoadError::Corrupted(
+                        "lifecycle record payload exceeds legacy u32 framing".into(),
+                    )
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::HackerIncome(record) => {
+                let payload = super::hacker_income_persist::encode_typed_payload(record)?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1454,6 +1518,21 @@ impl LifecycleRecordSnapshots {
                             record.payload(),
                         )?,
                     )
+                } else if **tag == *b"JTAI" {
+                    LifecycleRecordSnapshot::jet_ais(
+                        record.version(),
+                        super::jet_ai_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"CHNK" {
+                    LifecycleRecordSnapshot::chinook_ais(
+                        record.version(),
+                        super::chinook_ai_persist::decode_legacy_payload(record.payload())?,
+                    )
+                } else if **tag == *b"HKIN" {
+                    LifecycleRecordSnapshot::hacker_income(
+                        record.version(),
+                        super::hacker_income_persist::decode_legacy_payload(record.payload())?,
+                    )
                 } else if **tag == *b"PPRD" {
                     LifecycleRecordSnapshot::power_plant_rods(
                         record.version(),
@@ -1788,6 +1867,9 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::ProjectileStreams(_)
             | LifecycleRecordPayload::AutoDeposits(_)
             | LifecycleRecordPayload::OriginalDisabled(_)
+            | LifecycleRecordPayload::JetAis(_)
+            | LifecycleRecordPayload::ChinookAis(_)
+            | LifecycleRecordPayload::HackerIncome(_)
     )
 }
 
@@ -2152,6 +2234,42 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::projectile_stream_persist::validate_typed_payload,
         );
     }
+    if &tag == b"JTAI" {
+        return validate_promoted(
+            tag,
+            record,
+            "JetAI",
+            |payload| match payload {
+                LifecycleRecordPayload::JetAis(record) => Some(record),
+                _ => None,
+            },
+            super::jet_ai_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"CHNK" {
+        return validate_promoted(
+            tag,
+            record,
+            "ChinookAI",
+            |payload| match payload {
+                LifecycleRecordPayload::ChinookAis(record) => Some(record),
+                _ => None,
+            },
+            super::chinook_ai_persist::validate_typed_payload,
+        );
+    }
+    if &tag == b"HKIN" {
+        return validate_promoted(
+            tag,
+            record,
+            "hacker-income",
+            |payload| match payload {
+                LifecycleRecordPayload::HackerIncome(record) => Some(record),
+                _ => None,
+            },
+            super::hacker_income_persist::validate_typed_payload,
+        );
+    }
     if &tag == b"STLG" {
         return validate_promoted(
             tag,
@@ -2263,7 +2381,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::GarrisonFirepoints(_)
             | LifecycleRecordPayload::ProjectileStreams(_)
             | LifecycleRecordPayload::AutoDeposits(_)
-            | LifecycleRecordPayload::OriginalDisabled(_),
+            | LifecycleRecordPayload::OriginalDisabled(_)
+            | LifecycleRecordPayload::JetAis(_)
+            | LifecycleRecordPayload::ChinookAis(_)
+            | LifecycleRecordPayload::HackerIncome(_),
             _,
         ) => {
             unreachable!("handled above")
