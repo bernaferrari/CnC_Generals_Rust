@@ -578,13 +578,36 @@ impl ClientRadiusCursorPort {
         .flatten()
     }
 
-    /// Guard radius. The object identity is exact-world at this boundary; the
-    /// legacy AI vision adjustment behind this value is still process ambient
-    /// and remains in the broader ownership inventory.
+    /// Guard radius for exactly this world's object.
+    ///
+    /// C++ `AIGuardMachine::getStdGuardRange` computes the value when the UI
+    /// asks for it, from the live object and the GameEngine AI that owns that
+    /// object. Freezing it at bind time would miss attitude, containment,
+    /// weapon-range, and controller changes. Rust therefore keeps this as an
+    /// on-demand logic-side query: the exact object supplies its admitted Core
+    /// runtime (`EngineStores`), whose AI performs the existing borrowed-source
+    /// vision calculation. No object, AI, or runtime crosses into GameClient.
+    ///
+    /// Main's native host worlds have no Core `EngineStores` AI. In that case
+    /// the port fails closed (`None`) so the host-supplied requested radius —
+    /// already computed by the driving host world — remains the fallback.
+    /// Ownerless harnesses stay on the legacy ambient wrapper in GameClient.
     pub fn guard_radius(&self, id: ObjectID) -> Option<Real> {
-        self.with_object(id, |_| {
-            crate::ai::guard::AIGuardMachine::get_std_guard_range(id)
+        self.with_object(id, |object| {
+            let runtime = object.owning_pathfinding_runtime()?;
+            let attitude = object
+                .get_ai_update_interface()
+                .and_then(|ai| ai.lock().ok().map(|ai| ai.get_attitude()));
+            let ai = runtime.ai().read().ok()?;
+            Some(ai.get_adjusted_vision_range_for_source(
+                object,
+                crate::ai::vision_factors::OWNER_TYPE
+                    | crate::ai::vision_factors::MOOD
+                    | crate::ai::vision_factors::GUARD_INNER,
+                attitude,
+            ))
         })
+        .flatten()
     }
 
     /// Radius-cursor radius from this world's special-power template store.
@@ -2906,6 +2929,75 @@ mod radius_cursor_port_tests {
         let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
         let selected = with_world_services(&foreign, || port.first_selected_object(1));
         assert_eq!(selected, Some(OWNER_OBJECT));
+    }
+
+    #[derive(Debug)]
+    struct GuardRangeAi;
+
+    impl crate::modules::AIUpdateInterface for GuardRangeAi {
+        fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Ok(())
+        }
+
+        fn is_moving(&self) -> bool {
+            false
+        }
+
+        fn is_idle(&self) -> bool {
+            true
+        }
+
+        fn set_movement_target(&mut self, _target: &Coord3D) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn core_guard_object(
+        id: ObjectID,
+        runtime: &Arc<crate::system::engine_stores::EngineStores>,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let object = owned_object(id, 1);
+        {
+            let mut guard = object.write().unwrap();
+            guard.set_vision_range(100.0);
+            guard.set_ai_update_interface(Some(Arc::new(std::sync::Mutex::new(
+                GuardRangeAi,
+            ))));
+            guard.bind_pathfinding_owner(runtime).unwrap();
+        }
+        runtime.services().object_registry().register_object(id, &object);
+        object
+    }
+
+    #[test]
+    fn guard_radius_uses_the_objects_owning_core_ai_with_a_foreign_world_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C504;
+        let owner = Arc::new(crate::system::engine_stores::EngineStores::new_for_world());
+        let foreign = Arc::new(crate::system::engine_stores::EngineStores::new_for_world());
+        owner.ai().write().unwrap().update_ai_data(|data| {
+            data.guard_inner_modifier_ai = 2.0;
+        });
+        foreign.ai().write().unwrap().update_ai_data(|data| {
+            data.guard_inner_modifier_ai = 7.0;
+        });
+        core_guard_object(OBJECT_ID, &owner);
+        core_guard_object(OBJECT_ID, &foreign);
+
+        let port = ClientVisualHandle::new(Arc::clone(owner.services())).radius_cursor_port();
+        let radius = crate::system::engine_stores::with_active_stores(&foreign, || {
+            port.guard_radius(OBJECT_ID)
+        });
+        assert_eq!(radius, Some(200.0));
+    }
+
+    #[test]
+    fn guard_radius_without_a_core_runtime_fails_closed_for_host_worlds() {
+        const OBJECT_ID: ObjectID = 0x00A7_C505;
+        let owner = new_world_services();
+        admit_object(&owner, &owned_object(OBJECT_ID, 1));
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).radius_cursor_port();
+        assert_eq!(port.guard_radius(OBJECT_ID), None);
     }
 }
 
