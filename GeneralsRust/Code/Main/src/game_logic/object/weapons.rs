@@ -2,8 +2,101 @@ use super::*;
 use game_engine::common::bit_flags::WeaponSetFlags;
 use gamelogic::common::TurretType;
 use generals_sim::weapon::{
-    WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSlotType, weapon_damage_is_eligible,
+    WeaponBonus, WeaponBonusField, WeaponChoiceCriteria, WeaponSelectionDecision,
+    WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,
+    WeaponSlotSelectionFacts, WeaponSlotType, evaluate_weapon_selection,
+    weapon_damage_is_eligible,
 };
+
+struct MainWeaponSelectionHost<'a, F> {
+    source: &'a Object,
+    target: &'a Object,
+    current_time: f32,
+    frame: u32,
+    bonus_fields: &'a F,
+}
+
+impl<F> MainWeaponSelectionHost<'_, F>
+where
+    F: Fn(&generals_sim::weapon::WeaponDefinition) -> (f32, f32, f32, f32, f32),
+{
+    fn rule(
+        &self,
+        slot: WeaponSlotType,
+    ) -> Option<&generals_sim::weapon::WeaponDefinition> {
+        self.source.borrow_selected_native_weapon_rule(slot as u8)
+    }
+
+    fn bonus(&self, rule: &generals_sim::weapon::WeaponDefinition) -> WeaponBonus {
+        let fields = (self.bonus_fields)(rule);
+        let mut bonus = WeaponBonus::new();
+        for (field, value) in [
+            (WeaponBonusField::Damage, fields.0),
+            (WeaponBonusField::Radius, fields.1),
+            (WeaponBonusField::Range, fields.2),
+            (WeaponBonusField::RateOfFire, fields.3),
+            (WeaponBonusField::PreAttack, fields.4),
+        ] {
+            bonus.set_field(field, value);
+        }
+        bonus
+    }
+}
+
+impl<F> WeaponSelectionHost for MainWeaponSelectionHost<'_, F>
+where
+    F: Fn(&generals_sim::weapon::WeaponDefinition) -> (f32, f32, f32, f32, f32),
+{
+    fn weapon_status(&mut self, slot: WeaponSlotType) -> WeaponFireStatus {
+        let slot = slot as u8;
+        let Some(weapon) = self.source.weapon_slot(slot) else {
+            return WeaponFireStatus::OutOfAmmo;
+        };
+        if self.source.active_weapon_slot == slot
+            && self.source.pre_attack_ready_at > self.current_time
+        {
+            WeaponFireStatus::PreAttack
+        } else {
+            weapon.frame_status_at(self.frame)
+        }
+    }
+
+    fn slot_within_target_pitch(&mut self, slot: WeaponSlotType) -> bool {
+        self.rule(slot)
+            .is_some_and(|rule| self.source.is_native_weapon_within_target_pitch(rule, self.target))
+    }
+
+    fn estimate_slot_damage(&mut self, slot: WeaponSlotType) -> f32 {
+        let Some(rule) = self.rule(slot) else { return 0.0 };
+        Object::estimate_native_weapon_damage(
+            rule,
+            self.target,
+            rule.primary_damage * (self.bonus_fields)(rule).0,
+        )
+    }
+
+    fn slot_attack_range(&mut self, slot: WeaponSlotType) -> f32 {
+        self.rule(slot)
+            .map(|rule| rule.get_attack_range(&self.bonus(rule)))
+            .unwrap_or(0.0)
+    }
+
+    fn weapon_slot_turret_aiming_at_target(&mut self, slot: WeaponSlotType) -> bool {
+        self.source
+            .is_weapon_slot_on_turret_and_aiming_at_target(slot as u8, self.target)
+    }
+}
+
+fn main_command_source_type(command_source: u32) -> game_engine::common::game_common::CommandSourceType {
+    use game_engine::common::game_common::CommandSourceType;
+    match command_source {
+        0 => CommandSourceType::FromPlayer,
+        1 => CommandSourceType::FromScript,
+        2 => CommandSourceType::FromAi,
+        3 => CommandSourceType::FromDozer,
+        _ => CommandSourceType::DefaultSwitchWeapon,
+    }
+}
 
 impl Object {
     /// Loan each same-owner damaged module's live state and immutable rules
@@ -937,7 +1030,6 @@ impl Object {
                     &generals_sim::weapon::WeaponBonusSet::new(),
                     rule.extra_bonus.as_ref(),
                 )
-                .0
             },
         )
     }
@@ -948,7 +1040,7 @@ impl Object {
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         command_source: u32,
-        damage_multiplier: impl Fn(&generals_sim::weapon::WeaponDefinition) -> f32,
+        bonus_fields: impl Fn(&generals_sim::weapon::WeaponDefinition) -> (f32, f32, f32, f32, f32),
     ) -> Option<u8> {
         // C++ WeaponSet.cpp:782-783 / leftover weapon_set.rs:683-685 —
         // locked current slot stays until someone unlocks. A reloading
@@ -958,7 +1050,7 @@ impl Object {
         }
         if let Some(row) = self.selected_authored_weapon_row() {
             return self.select_authored_combat_weapon_slot(
-                row, target, current_time, command_source, damage_multiplier,
+                row, target, current_time, command_source, bonus_fields,
             );
         }
         self.select_legacy_combat_weapon_slot(target, current_time, solo_set)
@@ -1152,58 +1244,48 @@ impl Object {
         target: &Object,
         current_time: f32,
         command_source: u32,
-        damage_multiplier: impl Fn(&generals_sim::weapon::WeaponDefinition) -> f32,
+        bonus_fields: impl Fn(&generals_sim::weapon::WeaponDefinition) -> (f32, f32, f32, f32, f32),
     ) -> Option<u8> {
         let policy = row.choice()?;
         let frame = (current_time * 30.0).round() as u32;
-        let anti_mask = target.weapon_target_anti_mask();
-        let victim_kinds = target.kind_of_cpp_mask();
-        let mut selection = WeaponSelection::new(WeaponChoiceCriteria::PreferMostDamage);
-        for candidate_slot in WeaponSlotType::DESCENDING {
-            let slot = candidate_slot as u8;
-            if !policy.allows_automatic_choice(slot, command_source) {
-                continue;
-            }
-            let (Some(weapon), Some(rule)) = (self.weapon_slot(slot), row.native_rule(slot)) else {
-                continue;
-            };
-            let status = if self.active_weapon_slot == slot
-                && self.pre_attack_ready_at > current_time
-            {
-                WeaponFireStatus::PreAttack
-            } else {
-                weapon.frame_status_at(frame)
-            };
-            if (status == WeaponFireStatus::OutOfAmmo && !rule.get_auto_reloads_clip())
-                || rule.get_anti_mask() & anti_mask == 0
-                || !self.is_native_weapon_within_target_pitch(rule, target)
-            {
-                continue;
-            }
-            // Weapon.cpp:2371–2384 computes the receiving bonus before the
-            // body estimates damage. The estimator's special 0/1 results
-            // are eligibility values and must not themselves be multiplied.
-            let damage = Self::estimate_native_weapon_damage(
-                rule,
-                target,
-                rule.primary_damage * damage_multiplier(rule),
-            );
-            if !weapon_damage_is_eligible(damage, rule.damage_type) {
-                continue;
-            }
-            let preferred = policy.prefers(slot, victim_kinds);
-            let turret_aiming = !preferred
-                && status == WeaponFireStatus::ReadyToFire
-                && self.is_weapon_slot_on_turret_and_aiming_at_target(slot, target);
-            selection.consider(WeaponCandidate {
-                slot: candidate_slot,
-                score: damage,
-                status,
-                preferred,
-                turret_aiming,
-            });
+        let slots = std::array::from_fn(|index| {
+            let slot = index as u8;
+            let rule = row.native_rule(slot)?;
+            self.weapon_slot(slot)?;
+            Some(WeaponSlotSelectionFacts {
+                command_source_mask: policy.command_source_mask(slot).unwrap_or(u32::MAX),
+                anti_mask: rule.get_anti_mask(),
+                damage_type: rule.damage_type,
+                auto_reloads_clip: rule.get_auto_reloads_clip(),
+                preferred_against_mask: policy.preferred_against_mask(slot).unwrap_or(0),
+            })
+        });
+        let query = WeaponSelectionQuery {
+            criteria: WeaponChoiceCriteria::PreferMostDamage,
+            command_source: main_command_source_type(command_source),
+            current_weapon_locked: self.weapon_lock_type != WeaponLockType::NotLocked,
+            victim: Some(WeaponSelectionVictimFacts {
+                anti_mask: target.weapon_target_anti_mask(),
+                kind_of_mask: target.kind_of_cpp_mask(),
+            }),
+            slots,
+        };
+        let mut host = MainWeaponSelectionHost {
+            source: self,
+            target,
+            current_time,
+            frame,
+            bonus_fields: &bonus_fields,
+        };
+        match evaluate_weapon_selection(query, &mut host) {
+            WeaponSelectionDecision::Victim {
+                slot_to_commit,
+                found: true,
+            } => Some(slot_to_commit as u8),
+            WeaponSelectionDecision::Victim { found: false, .. } => None,
+            WeaponSelectionDecision::LockedCurrentWeapon => Some(self.weapon_lock_slot),
+            WeaponSelectionDecision::ResetPrimaryForGround => Some(0),
         }
-        selection.selected_slot().map(|slot| slot as u8)
     }
 
     /// Leftover chooseBest fitness: AutoChoose + OUT_OF_AMMO+!autoReload

@@ -1743,7 +1743,7 @@ impl GameLogic {
             current_time,
             Some(&self.solo_weapon_bonus_set),
             source.last_command_source,
-            |rule| self.receiving_weapon_bonus_fields(source, Some(rule)).0,
+            |rule| self.receiving_weapon_bonus_fields(source, Some(rule)),
         )
     }
 
