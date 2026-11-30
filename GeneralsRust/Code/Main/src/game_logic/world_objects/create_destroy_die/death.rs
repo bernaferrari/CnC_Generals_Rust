@@ -1561,6 +1561,9 @@ impl GameLogic {
             Some(o) => (o.get_position(), o.team),
             None => return Ok(0),
         };
+        crate::game_logic::host_fire_weapon_when_damaged::ensure_fire_when_damaged_weapon_compat_registration(
+            weapon_name,
+        );
         let (pd, pr, sd, sr) =
             crate::game_logic::host_fire_weapon_when_damaged::fire_when_damaged_weapon_splash(
                 weapon_name,
