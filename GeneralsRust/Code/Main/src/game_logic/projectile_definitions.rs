@@ -21,7 +21,6 @@ pub(in crate::game_logic) struct ProjectileLocomotorSet {
 pub(in crate::game_logic) struct ProjectileMissileLaunch {
     pub(in crate::game_logic) initial_velocity_per_frame: f32,
     pub(in crate::game_logic) use_weapon_speed: bool,
-    pub(in crate::game_logic) detonate_calls_kill: bool,
     pub(in crate::game_logic) distance_before_turning: f32,
     pub(in crate::game_logic) distance_before_diving: f32,
 }
@@ -179,7 +178,6 @@ impl ProjectileDefinitions {
                 missile_launch = Some(ProjectileMissileLaunch {
                     initial_velocity_per_frame: real("InitialVelocity")? / 30.0,
                     use_weapon_speed: boolean("UseWeaponSpeed")?,
-                    detonate_calls_kill: boolean("DetonateCallsKill")?,
                     distance_before_turning: real("DistanceToTravelBeforeTurning")?,
                     distance_before_diving: real("DistanceToTargetBeforeDiving")?,
                 });

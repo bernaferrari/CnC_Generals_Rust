@@ -761,6 +761,7 @@ fn registered_dead_target_is_not_missile_target_disappearance() {
         try_to_follow_target: true,
         fuel_lifetime_frames: 0,
         detonate_on_no_fuel: false,
+        detonate_calls_kill: false,
         kill_self_delay_frames: 30,
     });
     owner.combat_system.projectiles.insert_fixture(id, missile);

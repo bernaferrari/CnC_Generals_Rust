@@ -21,6 +21,9 @@ pub enum ProjectileLifecycle {
         /// Zero is C++'s unlimited-fuel value.
         fuel_lifetime_frames: u32,
         detonate_on_no_fuel: bool,
+        /// MissileAIUpdate.cpp:413-430 chooses Object::kill instead of
+        /// destroyObject when KILL_SELF retires with this authored flag.
+        detonate_calls_kill: bool,
         kill_self_delay_frames: u32,
     },
 }
@@ -30,6 +33,20 @@ impl ProjectileLifecycle {
         matches!(
             self,
             Self::DumbProjectile {
+                detonate_calls_kill: true,
+                ..
+            }
+        )
+    }
+
+    /// Whether C++ MissileAIUpdate::doKillSelfState retires this missile with
+    /// Object::kill rather than destroyObject (MissileAIUpdate.cpp:413-430).
+    /// This is deliberately separate from detonation-time self damage: the
+    /// authored flag is consumed only after the KILL_SELF delay expires.
+    pub fn kill_self_retirement_calls_kill(self) -> bool {
+        matches!(
+            self,
+            Self::Missile {
                 detonate_calls_kill: true,
                 ..
             }
@@ -78,12 +95,16 @@ pub fn parse_missile_lifecycle(data: &dyn EngineModuleData) -> Option<Projectile
     let try_to_follow_target = optional_bool(data, "TryToFollowTarget")?.unwrap_or(true);
     let fuel_lifetime_frames = optional_duration_frames(data, "FuelLifetime")?.unwrap_or(0);
     let detonate_on_no_fuel = optional_bool(data, "DetonateOnNoFuel")?.unwrap_or(false);
+    // MissileAIUpdate.cpp:57 initializes this false; INI parse is registered
+    // at line 84 and consumed by KILL_SELF retirement at lines 413-430.
+    let detonate_calls_kill = optional_bool(data, "DetonateCallsKill")?.unwrap_or(false);
     let kill_self_delay_frames = optional_duration_frames(data, "KillSelfDelay")?
         .unwrap_or(MISSILE_DEFAULT_KILL_SELF_DELAY_FRAMES);
     Some(ProjectileLifecycle::Missile {
         try_to_follow_target,
         fuel_lifetime_frames,
         detonate_on_no_fuel,
+        detonate_calls_kill,
         kill_self_delay_frames,
     })
 }

@@ -177,6 +177,18 @@ pub struct Projectile {
     pub computed_bonus_mask: Option<u64>,
 }
 
+/// Host-effect choice selected when an authored missile actually retires from
+/// C++ KILL_SELF. The flight state and timing remain in `Projectile`; Main
+/// performs only the named object-removal effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissileKillSelfRetirementAction {
+    /// MissileAIUpdate.cpp:423-429 uses destroyObject without the authored flag.
+    Destroy,
+    /// MissileAIUpdate.cpp:423-429 uses Object::kill when DetonateCallsKill is
+    /// true, so ordinary Die modules run before removal.
+    KillWithNormalDeath,
+}
+
 impl Projectile {
     pub fn detonate_calls_kill(&self) -> bool {
         self.projectile_lifecycle
@@ -416,6 +428,26 @@ impl Projectile {
             self.projectile_lifecycle,
             Some(ProjectileLifecycle::Missile { .. })
         ) && self.missile_kill_self_started_frame.is_some()
+    }
+
+    /// Decide the C++ KILL_SELF retirement effect for the current missile
+    /// state. Returning `None` means this projectile is not an authored
+    /// missile in KILL_SELF; callers still own their separate impact-retirement
+    /// frame boundary.
+    pub fn missile_kill_self_retirement_action(&self) -> Option<MissileKillSelfRetirementAction> {
+        if self.missile_motion.is_none() || !self.is_missile_kill_self_holding() {
+            return None;
+        }
+        Some(
+            if self
+                .projectile_lifecycle
+                .is_some_and(ProjectileLifecycle::kill_self_retirement_calls_kill)
+            {
+                MissileKillSelfRetirementAction::KillWithNormalDeath
+            } else {
+                MissileKillSelfRetirementAction::Destroy
+            },
+        )
     }
 
     /// A detonated missile retains its object and exhaust, but not its drawable.
