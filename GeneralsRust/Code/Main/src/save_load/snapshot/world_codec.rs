@@ -1406,4 +1406,58 @@ mod tests {
             "{error}"
         );
     }
+
+    fn neutron_slow_death_snapshot() -> WorldSnapshot {
+        let mut source = crate::game_logic::GameLogic::new();
+        source
+            .special_power_strikes_mut()
+            .spawn_neutron_slow_death_field(
+                crate::game_logic::ObjectId(4),
+                crate::game_logic::Team::USA,
+                glam::Vec3::new(10.0, 0.0, 8.0),
+                20,
+                1,
+            );
+        crate::save_load::snapshot::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+    }
+
+    #[test]
+    fn schema82_detached_nmsd_lifts_and_drains_exactly() {
+        let mut snapshot = neutron_slow_death_snapshot();
+        let typed_before = snapshot
+            .lifecycle_records
+            .neutron_slow_death
+            .clone()
+            .unwrap();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let footer_tail = snapshot.lifecycle_tail.clone();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        snapshot.lifecycle_records = Default::default();
+        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        assert_eq!(
+            snapshot
+                .lifecycle_records
+                .neutron_slow_death
+                .as_ref()
+                .unwrap(),
+            &typed_before
+        );
+        assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn schema82_duplicate_typed_and_legacy_nmsd_is_rejected() {
+        let mut snapshot = neutron_slow_death_snapshot();
+        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
+        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+    }
 }

@@ -186,6 +186,9 @@ pub use hotkey_squad_persist::{
     ClientSaveState, ControlGroupSave, read_control_groups, read_typed_control_groups,
     write_control_groups,
 };
+pub use neutron_slow_death_persist::{
+    NeutronSlowDeathFieldSnapshot, NeutronSlowDeathMetaSnapshot, NeutronSlowDeathRecordSnapshot,
+};
 pub use lifecycle_footers::{
     A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
     BodyRulesPayloadSnapshot, CombatParticleAttachmentsFooterSnapshot,

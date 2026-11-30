@@ -1447,7 +1447,10 @@ fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
         decoded.snapshot.lifecycle_records.carpet_bomb,
         snapshot.lifecycle_records.carpet_bomb
     );
-    assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive
+    );
 
     let mut receiving = GameLogic::new();
     builder
@@ -1457,4 +1460,51 @@ fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
     assert_eq!(drops.len(), 1);
     assert_eq!(drops[0].transport_id, 11);
     assert_eq!(drops[0].target, Vec3::new(120.0, 0.0, 40.0));
+}
+
+#[test]
+fn neutron_slow_death_archive_round_trip_uses_typed_nmsd_without_legacy_frame() {
+    let mut source = GameLogic::new();
+    source
+        .special_power_strikes_mut()
+        .spawn_neutron_slow_death_field(
+            crate::game_logic::ObjectId(4),
+            Team::USA,
+            Vec3::new(10.0, 0.0, 8.0),
+            20,
+            1,
+        );
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    assert!(snapshot.lifecycle_records.neutron_slow_death.is_some());
+    assert!(
+        !snapshot
+            .lifecycle_tail
+            .windows(4)
+            .any(|window| window == b"NMSD"),
+        "typed-only current emission must drain NMSD from lifecycle_tail"
+    );
+
+    let save_info = fixture_save_info();
+    let archive = encode_snapshot_archive(&snapshot, &save_info);
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        decoded.snapshot.lifecycle_records.neutron_slow_death,
+        snapshot.lifecycle_records.neutron_slow_death
+    );
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &save_info),
+        archive
+    );
+
+    let mut receiving = GameLogic::new();
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+    let fields = receiving
+        .special_power_strikes()
+        .neutron_slow_death_fields();
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].activation_frame, 20);
+    assert!(fields[0].activated);
 }
