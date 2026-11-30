@@ -2298,96 +2298,76 @@ impl Weapon {
             rolled_scatter
         };
 
-        let mut damage_victim = victim_id;
-        let mut laser_victim = victim_id;
-        if self.template.is_laser() {
-            let primary_r = self.template.get_primary_damage_radius(bonus);
-            let secondary_r = self.template.get_secondary_damage_radius(bonus);
-            if rolled_scatter <= primary_r || rolled_scatter <= secondary_r {
-                if let Some(tid) = victim_id {
-                    if let Some(arc) = TheGameLogic::find_object_by_id(tid) {
-                        if let Ok(guard) = arc.try_read() {
-                            target_position = *guard.get_position();
+        let primary_damage_radius = self.template.get_primary_damage_radius(bonus);
+        let secondary_damage_radius = self.template.get_secondary_damage_radius(bonus);
+        let projectile_name = self.template.projectile_name.trim();
+        let delivery = generals_sim::weapon::evaluate_weapon_delivery(
+            generals_sim::weapon::WeaponDeliveryFacts {
+                has_projectile_template: !projectile_name.is_empty()
+                    && !projectile_name.eq_ignore_ascii_case("NONE"),
+                is_projectile_detonation,
+                is_laser: self.template.is_laser(),
+                scatter_radius: rolled_scatter,
+                primary_damage_radius,
+                secondary_damage_radius,
+                damage_dealt_at_self_position: self.template.damage_dealt_at_self_position,
+                source_victim_distance: source_pos.distance(flight_position),
+                weapon_speed: self.template.weapon_speed,
+                victim_exists: victim_id.is_some(),
+                inflict_damage,
+                current_frame: TheGameLogic::get_frame(),
+            },
+        );
+
+        match delivery {
+            generals_sim::weapon::WeaponDeliveryDecision::CreateProjectile => {
+                let speed = self.template.weapon_speed;
+                let lifetime = if speed > 0.0 {
+                    (self.template.attack_range / speed).max(0.0)
+                } else {
+                    0.0
+                };
+                let projectile_id = self.create_projectile(
+                    source_obj_id,
+                    &source_pos,
+                    &target_position,
+                    victim_id,
+                    speed,
+                    lifetime,
+                    bonus,
+                )?;
+                self.last_projectile_id = projectile_id;
+                self.new_projectile_fired(
+                    source_obj_id,
+                    projectile_id,
+                    victim_id,
+                    Some(&target_position),
+                );
+            }
+            generals_sim::weapon::WeaponDeliveryDecision::Laser { direct_object_hit } => {
+                if direct_object_hit {
+                    if let Some(tid) = victim_id {
+                        if let Some(arc) = TheGameLogic::find_object_by_id(tid) {
+                            if let Ok(guard) = arc.try_read() {
+                                target_position = *guard.get_position();
+                            }
                         }
                     }
                 }
-            } else {
-                damage_victim = None;
-                laser_victim = None;
-            }
-        }
-
-        if is_projectile_detonation {
-            if inflict_damage {
-                self.deal_damage_internal_with_source(
-                    source_obj_id,
-                    damage_victim,
-                    &target_position,
-                    bonus,
-                    true,
-                    borrowed_source.as_deref_mut(),
-                    base_targeter,
-                )?;
-            }
-            return Ok(false);
-        }
-
-        match self.determine_fire_mode() {
-            FireMode::InstantImpact { splash_radius: _ } => {
-                if inflict_damage {
-                    self.deal_damage_internal_with_source(
-                        source_obj_id,
-                        damage_victim,
-                        &target_position,
-                        bonus,
-                        is_projectile_detonation,
-                        borrowed_source.as_deref_mut(),
-                        base_targeter,
-                    )?;
-                }
-            }
-            FireMode::Projectile { speed, lifetime } => {
-                if self.template.projectile_name.trim().is_empty() {
-                    self.handle_projectileless_flight_damage_with_source(
-                        source_obj_id,
-                        &source_pos,
-                        damage_victim,
-                        &flight_position,
-                        speed,
-                        bonus,
-                        inflict_damage,
-                        borrowed_source.as_deref_mut(),
-                        base_targeter,
-                    )?;
-                } else {
-                    let projectile_id = self.create_projectile(
-                        source_obj_id,
-                        &source_pos,
-                        &target_position,
-                        victim_id,
-                        speed,
-                        lifetime,
-                        bonus,
-                    )?;
-                    self.last_projectile_id = projectile_id;
-                    self.new_projectile_fired(
-                        source_obj_id,
-                        projectile_id,
-                        victim_id,
-                        Some(&target_position),
-                    );
-                }
-            }
-            FireMode::ContinuousBeam {
-                duration,
-                damage_per_frame,
-            } => {
+                let laser_victim = if direct_object_hit { victim_id } else { None };
+                let damage_victim =
+                    if direct_object_hit && !self.template.damage_dealt_at_self_position {
+                        victim_id
+                    } else {
+                        None
+                    };
+                let damage_per_frame = self.template.primary_damage / LOGICFRAMES_PER_SECOND as f32;
                 let _ = self.create_laser_object(
                     source_obj_id,
                     laser_victim,
                     &target_position,
                     damage_per_frame,
-                    duration,
+                    1.0,
                 );
                 self.inflict_damage_if_requested_with_source(
                     source_obj_id,
@@ -2398,6 +2378,33 @@ impl Weapon {
                     inflict_damage,
                     borrowed_source.as_deref_mut(),
                     base_targeter,
+                )?;
+            }
+            generals_sim::weapon::WeaponDeliveryDecision::ImmediateDamage { .. }
+            | generals_sim::weapon::WeaponDeliveryDecision::DelayedDamage { .. } => {
+                self.execute_projectileless_delivery_with_queue(
+                    delivery,
+                    source_obj_id,
+                    &source_pos,
+                    victim_id,
+                    &flight_position,
+                    bonus,
+                    inflict_damage,
+                    borrowed_source.as_deref_mut(),
+                    base_targeter,
+                    |template, position, delay, source, victim, bonus| {
+                        let when = TheGameLogic::get_frame().wrapping_add(delay);
+                        let result = super::store::with_weapon_store_mut(|store| {
+                            store.set_delayed_damage(template, position, when, source, victim, bonus);
+                        });
+                        if let Err(error) = result {
+                            // Weapon.cpp:1057: an absent store skips the delayed hit.
+                            log::warn!(
+                                "Failed to queue delayed damage for '{}' (source {}, delay {}): {:?}; not applying early",
+                                template.name, source, delay, error
+                            );
+                        }
+                    },
                 )?;
             }
         }

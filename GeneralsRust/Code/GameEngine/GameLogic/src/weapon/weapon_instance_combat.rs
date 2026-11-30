@@ -118,9 +118,9 @@ impl Weapon {
         )
     }
 
-    /// The firing calculation is shared by ambient adapters and explicit
-    /// match-owned queues. The queue is called only for a delayed hit, at the
-    /// original firing boundary; immediate damage retains its source borrow.
+    /// Compatibility entry for direct projectileless callers. It supplies the
+    /// same facts to the sim delivery decision as the production fire path,
+    /// then executes only the admitted effect.
     pub(super) fn handle_projectileless_flight_damage_with_queue(
         &mut self,
         source_obj_id: ObjectId,
@@ -134,46 +134,107 @@ impl Weapon {
         base_targeter: Option<crate::object::unit::BaseAimTargeter<'_>>,
         queue: impl FnOnce(&Arc<super::WeaponTemplate>, &Coord3D, u32, ObjectId, ObjectId, &WeaponBonus),
     ) -> Result<(), WeaponError> {
+        let decision = generals_sim::weapon::evaluate_weapon_delivery(
+            generals_sim::weapon::WeaponDeliveryFacts {
+                has_projectile_template: false,
+                is_projectile_detonation: false,
+                is_laser: false,
+                scatter_radius: 0.0,
+                primary_damage_radius: self.template.get_primary_damage_radius(bonus),
+                secondary_damage_radius: self.template.get_secondary_damage_radius(bonus),
+                damage_dealt_at_self_position: self.template.damage_dealt_at_self_position,
+                source_victim_distance: source_pos.distance(*target_position),
+                weapon_speed: speed,
+                victim_exists: target_obj_id.is_some(),
+                inflict_damage,
+                current_frame: TheGameLogic::get_frame(),
+            },
+        );
+        self.execute_projectileless_delivery_with_queue(
+            decision,
+            source_obj_id,
+            source_pos,
+            target_obj_id,
+            target_position,
+            bonus,
+            inflict_damage,
+            borrowed_source,
+            base_targeter,
+            queue,
+        )
+    }
+
+    /// Execute a sim-admitted projectileless immediate/delayed damage effect.
+    /// The queue is a host effect and is invoked only for delayed delivery.
+    pub(super) fn execute_projectileless_delivery_with_queue(
+        &mut self,
+        decision: generals_sim::weapon::WeaponDeliveryDecision,
+        source_obj_id: ObjectId,
+        source_pos: &Coord3D,
+        target_obj_id: Option<ObjectId>,
+        target_position: &Coord3D,
+        bonus: &WeaponBonus,
+        inflict_damage: bool,
+        borrowed_source: Option<&mut crate::object::Object>,
+        base_targeter: Option<crate::object::unit::BaseAimTargeter<'_>>,
+        queue: impl FnOnce(&Arc<super::WeaponTemplate>, &Coord3D, u32, ObjectId, ObjectId, &WeaponBonus),
+    ) -> Result<(), WeaponError> {
+        use generals_sim::weapon::WeaponDeliveryDecision;
+
         if !inflict_damage {
             return Ok(());
         }
 
-        let delay_in_frames = if speed > 0.0 {
-            source_pos.distance(*target_position) / speed
+        let (damage_at_source, damage_id_is_victim, delay_whole_frames) = match decision {
+            WeaponDeliveryDecision::ImmediateDamage {
+                damage_at_source,
+                damage_id_is_victim,
+            } => (damage_at_source, damage_id_is_victim, None),
+            WeaponDeliveryDecision::DelayedDamage {
+                whole_frames,
+                damage_at_source,
+                damage_id_is_victim,
+                ..
+            } => (damage_at_source, damage_id_is_victim, Some(whole_frames)),
+            _ => {
+                return Err(WeaponError::SystemError(
+                    "non-projectileless delivery reached damage executor".into(),
+                ));
+            }
+        };
+        let damage_id = if damage_at_source || !damage_id_is_victim {
+            INVALID_OBJECT_ID
         } else {
-            0.0
+            target_obj_id.unwrap_or(INVALID_OBJECT_ID)
+        };
+        let damage_position = if damage_at_source {
+            *source_pos
+        } else {
+            *target_position
         };
 
-        let (damage_id, damage_position) = if self.template.damage_dealt_at_self_position {
-            (INVALID_OBJECT_ID, *source_pos)
-        } else {
-            (target_obj_id.unwrap_or(INVALID_OBJECT_ID), *target_position)
-        };
-
-        if delay_in_frames < 1.0 {
-            let victim = (damage_id != INVALID_OBJECT_ID).then_some(damage_id);
-            self.deal_damage_internal_with_source(
-                source_obj_id,
-                victim,
+        if let Some(delay_whole_frames) = delay_whole_frames {
+            queue(
+                &self.template,
                 &damage_position,
+                delay_whole_frames,
+                source_obj_id,
+                damage_id,
                 bonus,
-                false,
-                borrowed_source,
-                base_targeter,
-            )?;
+            );
             return Ok(());
         }
 
-        let delay_whole_frames = game_engine::base_type::real_to_int_ceil(delay_in_frames) as u32;
-        queue(
-            &self.template,
-            &damage_position,
-            delay_whole_frames,
+        let victim = (damage_id != INVALID_OBJECT_ID).then_some(damage_id);
+        self.deal_damage_internal_with_source(
             source_obj_id,
-            damage_id,
+            victim,
+            &damage_position,
             bonus,
-        );
-
+            false,
+            borrowed_source,
+            base_targeter,
+        )?;
         Ok(())
     }
 
@@ -587,7 +648,10 @@ impl Weapon {
                 let is_primary_victim = primary_victim_id == Some(obj_id);
                 let kill_self = !is_primary_victim
                     && obj_id == source_obj_id
-                    && self.template.affects_mask.contains(WeaponAffectsMask::KILLS_SELF);
+                    && self
+                        .template
+                        .affects_mask
+                        .contains(WeaponAffectsMask::KILLS_SELF);
                 if !is_primary_victim
                     && !kill_self
                     && !generals_sim::combat::projectile_impact::radius_damage_affects_victim(
@@ -764,7 +828,10 @@ impl Weapon {
             || distance_squared <= secondary_radius * secondary_radius
         {
             generals_sim::combat::projectile_impact::damage_in_radius(
-                distance_squared, primary_radius, primary_damage, secondary_damage,
+                distance_squared,
+                primary_radius,
+                primary_damage,
+                secondary_damage,
             )
         } else {
             0.0
@@ -1628,7 +1695,9 @@ impl Weapon {
     ) -> Result<Vec<RadiusDamageTarget>, WeaponError> {
         // Mounted collision populates these COIs. Core's separate GameLogic
         // centre index tracks positions without the original COI traversal.
-        let candidates = world.logic_managers().partition
+        let candidates = world
+            .logic_managers()
+            .partition
             .try_read()
             .map_err(|error| {
                 WeaponError::SystemError(format!("Blast partition unavailable: {error}"))
@@ -1701,11 +1770,13 @@ impl Weapon {
 
         if let Some(result) =
             crate::object::registry::OBJECT_REGISTRY.with_object_mut(obj_id, |obj| {
-                obj.attempt_damage_with_attacker_targeter(damage_info, borrowed_source, base_targeter)
-                    .map(|_| damage_info.output.actual_damage_dealt)
-                    .map_err(|err| {
-                        WeaponError::SystemError(format!("Failed to apply damage: {}", err))
-                    })
+                obj.attempt_damage_with_attacker_targeter(
+                    damage_info,
+                    borrowed_source,
+                    base_targeter,
+                )
+                .map(|_| damage_info.output.actual_damage_dealt)
+                .map_err(|err| WeaponError::SystemError(format!("Failed to apply damage: {}", err)))
             })
         {
             return result;
@@ -1724,7 +1795,9 @@ impl Weapon {
         base.write()
             .map_err(|_| WeaponError::SystemError("Failed to acquire base object lock".into()))?
             .attempt_damage(&mut engine_damage_info)
-            .map_err(|error| WeaponError::SystemError(format!("Failed to apply damage: {error}")))?;
+            .map_err(|error| {
+                WeaponError::SystemError(format!("Failed to apply damage: {error}"))
+            })?;
         damage_info.output.actual_damage_dealt = engine_damage_info.output.actual_damage_dealt;
         damage_info.output.actual_damage_clipped = engine_damage_info.output.actual_damage_clipped;
         damage_info.output.no_effect = engine_damage_info.output.no_effect;
