@@ -7,15 +7,6 @@
 use crate::common::ObjectID;
 use std::sync::{Arc, RwLock};
 
-fn resolve_crate_object(
-    id: ObjectID,
-) -> Option<std::sync::Arc<std::sync::RwLock<crate::object::Object>>> {
-    if id == crate::common::INVALID_ID {
-        return None;
-    }
-    crate::object::registry::OBJECT_REGISTRY.get_object(id)
-}
-
 use crate::common::{
     FieldParse, FieldType, KindOf, ObjectStatusMaskType, ObjectStatusTypes, kindof_from_name,
 };
@@ -287,7 +278,7 @@ impl ConvertToCarBombCrateCollide {
     }
 
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -327,7 +318,7 @@ impl ConvertToCarBombCrateCollide {
     }
 
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -462,7 +453,7 @@ impl LegacyCollideAdapter for ConvertToCarBombCrateCollide {
 
 impl CrateCollideModule for ConvertToCarBombCrateCollide {
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -470,7 +461,7 @@ impl CrateCollideModule for ConvertToCarBombCrateCollide {
     }
 
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 

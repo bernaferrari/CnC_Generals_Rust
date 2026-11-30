@@ -9,15 +9,6 @@ use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
-fn resolve_crate_object(
-    id: ObjectID,
-) -> Option<std::sync::Arc<std::sync::RwLock<crate::object::Object>>> {
-    if id == crate::common::INVALID_ID {
-        return None;
-    }
-    crate::object::registry::OBJECT_REGISTRY.get_object(id)
-}
-
 // Import types that would be defined in other modules
 use crate::ai::*;
 use crate::common::*;
@@ -285,7 +276,7 @@ impl SabotageMilitaryFactoryCrateCollide {
 
     /// Check if this is a valid target for execution
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -332,7 +323,7 @@ impl SabotageMilitaryFactoryCrateCollide {
 
     /// Execute the crate behavior
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -414,7 +405,7 @@ impl LegacyCollideAdapter for SabotageMilitaryFactoryCrateCollide {
 
 impl CrateCollideModule for SabotageMilitaryFactoryCrateCollide {
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -422,7 +413,7 @@ impl CrateCollideModule for SabotageMilitaryFactoryCrateCollide {
     }
 
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 

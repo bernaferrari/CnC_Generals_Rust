@@ -10,15 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::cmp;
 use std::sync::{Arc, RwLock};
 
-fn resolve_crate_object(
-    id: ObjectID,
-) -> Option<std::sync::Arc<std::sync::RwLock<crate::object::Object>>> {
-    if id == crate::common::INVALID_ID {
-        return None;
-    }
-    crate::object::registry::OBJECT_REGISTRY.get_object(id)
-}
-
 // Import types that would be defined in other modules
 use super::format_cash_template;
 use crate::ai::*;
@@ -287,7 +278,7 @@ impl SabotageSupplyDropzoneCrateCollide {
 
     /// Check if this is a valid target for execution
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -326,7 +317,7 @@ impl SabotageSupplyDropzoneCrateCollide {
 
     /// Execute the crate behavior
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -374,7 +365,7 @@ impl SabotageSupplyDropzoneCrateCollide {
 
     /// Reset the timer on the dropzone by finding and resetting its OCL update
     fn reset_dropzone_timer(&self, other_id: ObjectID) -> Result<(), GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(());
         };
 
@@ -398,7 +389,7 @@ impl SabotageSupplyDropzoneCrateCollide {
 
     /// Steal cash from the target and give to the attacker
     fn steal_cash(&self, other_id: ObjectID) -> Result<u32, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(0);
         };
 
@@ -534,7 +525,7 @@ impl LegacyCollideAdapter for SabotageSupplyDropzoneCrateCollide {
 
 impl CrateCollideModule for SabotageSupplyDropzoneCrateCollide {
     fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 
@@ -542,7 +533,7 @@ impl CrateCollideModule for SabotageSupplyDropzoneCrateCollide {
     }
 
     fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = resolve_crate_object(other_id) else {
+        let Some(other) = self.base.resolve_owned_object(other_id) else {
             return Ok(false);
         };
 

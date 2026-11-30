@@ -18,7 +18,7 @@ use crate::helpers::TheTerrainLogic;
 use crate::modules::SpecialPowerModuleInterface;
 use crate::object::Object;
 use crate::object::behavior::spawn_behavior::SpawnBehaviorInterface;
-use crate::object::collide::world_collision_manager;
+use crate::object::collide::{CollisionManager, world_collision_manager};
 use crate::object::production::supply_warehouse_dock::SupplyWarehouseDockUpdate;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::SpecialPowerTemplate;
@@ -1027,6 +1027,41 @@ impl TheActionManager {
         )
     }
 
+    /// Admission evaluated entirely against one receiving world's roster and
+    /// collide-module table. The ownerless compatibility entry points above
+    /// retain their published-world fallback; this exact path never does.
+    pub(crate) fn can_enter_object_in_world(
+        obj: &Object,
+        object_to_enter: &Object,
+        command_source: CommandSourceType,
+        mode: CanEnterType,
+        world: &crate::system::engine_stores::WorldServices,
+    ) -> bool {
+        Self::can_enter_object_with_services(
+            obj,
+            object_to_enter,
+            command_source,
+            mode,
+            &|id| world.object_registry().get_object(id),
+            &is_object_shrouded_for_action,
+            &|source, target| {
+                world
+                    .object_registry()
+                    .get_object(target.get_id())
+                    .is_some_and(|other| {
+                        world
+                            .logic_managers()
+                            .collision_manager
+                            .would_like_to_collide_with(source.get_id(), &other)
+                            .unwrap_or(false)
+                    })
+            },
+            &|contain, passenger, owner, capacity| {
+                contain.is_valid_container_for_with_owner(passenger, owner, capacity)
+            },
+        )
+    }
+
     /// The original predicate with store-selected observation services.
     pub fn can_enter_object_with_services(
         obj: &Object,
@@ -1227,7 +1262,40 @@ impl TheActionManager {
         if dual_world_registry_unavailable() {
             return false;
         }
+        let collision_manager = world_collision_manager();
+        Self::can_convert_object_to_car_bomb_with_services(
+            obj,
+            object_to_convert,
+            command_source,
+            &|id| OBJECT_REGISTRY.get_object(id),
+            &collision_manager,
+        )
+    }
 
+    /// Car-bomb validation against one receiving world's object identities and
+    /// collide-module table. Empty owner rosters are authoritative.
+    pub(crate) fn can_convert_object_to_car_bomb_in_world(
+        obj: &Object,
+        object_to_convert: &Object,
+        command_source: CommandSourceType,
+        world: &crate::system::engine_stores::WorldServices,
+    ) -> bool {
+        Self::can_convert_object_to_car_bomb_with_services(
+            obj,
+            object_to_convert,
+            command_source,
+            &|id| world.object_registry().get_object(id),
+            &world.logic_managers().collision_manager,
+        )
+    }
+
+    fn can_convert_object_to_car_bomb_with_services(
+        obj: &Object,
+        object_to_convert: &Object,
+        command_source: CommandSourceType,
+        lookup: &dyn Fn(ObjectID) -> Option<Arc<RwLock<Object>>>,
+        collision_manager: &Arc<CollisionManager>,
+    ) -> bool {
         if object_to_convert.is_effectively_dead() {
             return false;
         }
@@ -1236,11 +1304,11 @@ impl TheActionManager {
             return false;
         }
 
-        let Some(other_handle) = TheGameLogic::find_object_by_id(object_to_convert.get_id()) else {
+        let Some(other_handle) = lookup(object_to_convert.get_id()) else {
             return false;
         };
 
-        world_collision_manager()
+        collision_manager
             .would_like_to_collide_with_matching(obj.get_id(), &other_handle, |module| {
                 module.is_car_bomb_crate_collide()
             })
@@ -1257,7 +1325,40 @@ impl TheActionManager {
         if dual_world_registry_unavailable() {
             return false;
         }
+        let collision_manager = world_collision_manager();
+        Self::can_hijack_vehicle_with_services(
+            obj,
+            object_to_hijack,
+            command_source,
+            &|id| OBJECT_REGISTRY.get_object(id),
+            &collision_manager,
+        )
+    }
 
+    /// Hijack validation against one receiving world's object identities and
+    /// collide-module table. Empty owner rosters are authoritative.
+    pub(crate) fn can_hijack_vehicle_in_world(
+        obj: &Object,
+        object_to_hijack: &Object,
+        command_source: CommandSourceType,
+        world: &crate::system::engine_stores::WorldServices,
+    ) -> bool {
+        Self::can_hijack_vehicle_with_services(
+            obj,
+            object_to_hijack,
+            command_source,
+            &|id| world.object_registry().get_object(id),
+            &world.logic_managers().collision_manager,
+        )
+    }
+
+    fn can_hijack_vehicle_with_services(
+        obj: &Object,
+        object_to_hijack: &Object,
+        command_source: CommandSourceType,
+        lookup: &dyn Fn(ObjectID) -> Option<Arc<RwLock<Object>>>,
+        collision_manager: &Arc<CollisionManager>,
+    ) -> bool {
         if object_to_hijack.is_effectively_dead() {
             return false;
         }
@@ -1282,11 +1383,11 @@ impl TheActionManager {
             return false;
         }
 
-        let Some(other_handle) = TheGameLogic::find_object_by_id(object_to_hijack.get_id()) else {
+        let Some(other_handle) = lookup(object_to_hijack.get_id()) else {
             return false;
         };
 
-        world_collision_manager()
+        collision_manager
             .would_like_to_collide_with_matching(obj.get_id(), &other_handle, |module| {
                 module.is_hijacked_vehicle_crate_collide()
             })
@@ -1303,7 +1404,40 @@ impl TheActionManager {
         if dual_world_registry_unavailable() {
             return false;
         }
+        let collision_manager = world_collision_manager();
+        Self::can_sabotage_building_with_services(
+            obj,
+            object_to_sabotage,
+            command_source,
+            &|id| OBJECT_REGISTRY.get_object(id),
+            &collision_manager,
+        )
+    }
 
+    /// Sabotage validation against one receiving world's object identities and
+    /// collide-module table. Empty owner rosters are authoritative.
+    pub(crate) fn can_sabotage_building_in_world(
+        obj: &Object,
+        object_to_sabotage: &Object,
+        command_source: CommandSourceType,
+        world: &crate::system::engine_stores::WorldServices,
+    ) -> bool {
+        Self::can_sabotage_building_with_services(
+            obj,
+            object_to_sabotage,
+            command_source,
+            &|id| world.object_registry().get_object(id),
+            &world.logic_managers().collision_manager,
+        )
+    }
+
+    fn can_sabotage_building_with_services(
+        obj: &Object,
+        object_to_sabotage: &Object,
+        command_source: CommandSourceType,
+        lookup: &dyn Fn(ObjectID) -> Option<Arc<RwLock<Object>>>,
+        collision_manager: &Arc<CollisionManager>,
+    ) -> bool {
         if object_to_sabotage.is_effectively_dead() {
             return false;
         }
@@ -1316,12 +1450,11 @@ impl TheActionManager {
             return false;
         }
 
-        let Some(other_handle) = TheGameLogic::find_object_by_id(object_to_sabotage.get_id())
-        else {
+        let Some(other_handle) = lookup(object_to_sabotage.get_id()) else {
             return false;
         };
 
-        world_collision_manager()
+        collision_manager
             .would_like_to_collide_with_matching(obj.get_id(), &other_handle, |module| {
                 module.is_sabotage_building_crate_collide()
             })

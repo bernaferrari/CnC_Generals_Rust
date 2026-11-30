@@ -224,22 +224,46 @@ impl CrateCollide {
         self.module_data.read()
     }
 
+    /// Resolve an object in the world this crate module was assembled in.
+    ///
+    /// A bound world is authoritative even when its roster is empty. Only the
+    /// ownerless compatibility construction path falls back to the published
+    /// legacy registry, preserving existing harness behavior.
+    pub(crate) fn resolve_owned_object(&self, object_id: ObjectId) -> Option<Arc<RwLock<Object>>> {
+        if object_id == crate::common::INVALID_ID {
+            return None;
+        }
+        if let Some(bound) = self.owning_world.as_ref() {
+            return bound
+                .upgrade()
+                .and_then(|world| world.object_registry().get_object(object_id));
+        }
+        crate::object::registry::OBJECT_REGISTRY.get_object(object_id)
+    }
+
+    fn owning_player_list(&self) -> Option<Arc<RwLock<crate::player::PlayerList>>> {
+        self.owning_world
+            .as_ref()
+            .and_then(|world| world.upgrade())
+            .map(|world| Arc::clone(world.players()))
+    }
+
     pub fn get_object(&self) -> Result<Arc<RwLock<Object>>, CollisionError> {
         let object_id = self.base_module.get_object_id();
-        crate::object::registry::OBJECT_REGISTRY.get_object(object_id)
-            .ok_or_else(|| {
-                CollisionError::InvalidObject(format!(
-                    "crate collide object {} unavailable",
-                    object_id
-                ))
-            })
+        self.resolve_owned_object(object_id).ok_or_else(|| {
+            CollisionError::InvalidObject(format!("crate collide object {} unavailable", object_id))
+        })
     }
 
     fn with_object<R>(&self, f: impl FnOnce(&Object) -> R) -> Result<R, CollisionError> {
         let object_id = self.base_module.get_object_id();
-        OBJECT_REGISTRY.with_object(object_id, f).ok_or_else(|| {
+        let object = self.resolve_owned_object(object_id).ok_or_else(|| {
             CollisionError::InvalidObject(format!("crate collide object {} unavailable", object_id))
-        })
+        })?;
+        let guard = object.read().map_err(|_| {
+            CollisionError::InvalidObject(format!("crate collide object {} locked", object_id))
+        })?;
+        Ok(f(&guard))
     }
 
     pub fn is_collected(&self) -> Result<bool, CollisionError> {
@@ -484,18 +508,20 @@ impl CrateCollide {
     }
 
     fn get_controlling_player_for_object(&self, _object_id: ObjectId) -> Option<PlayerId> {
-        TheGameLogic::find_object_by_id(_object_id)
+        self.resolve_owned_object(_object_id)
             .and_then(|obj| obj.read().ok().and_then(|guard| guard.get_player_id()))
             .or_else(|| {
-                OBJECT_REGISTRY
-                    .with_object(_object_id, |obj| obj.get_player_id())
-                    .flatten()
+                if self.owning_world.is_some() {
+                    return None;
+                }
+                TheGameLogic::find_object_by_id(_object_id)
+                    .and_then(|obj| obj.read().ok().and_then(|guard| guard.get_player_id()))
             })
     }
 
     fn is_human_player(&self, _player_id: PlayerId) -> bool {
         let index = _player_id.value() as PlayerIndex;
-        let __player_list_arc = player_list();
+        let __player_list_arc = self.owning_player_list().unwrap_or_else(player_list);
         let Ok(list) = __player_list_arc.read() else {
             return false;
         };
@@ -515,7 +541,7 @@ impl CrateCollide {
         }
 
         let index = _player_id.value() as PlayerIndex;
-        let __player_list_arc = player_list();
+        let __player_list_arc = self.owning_player_list().unwrap_or_else(player_list);
         let Ok(list) = __player_list_arc.read() else {
             return false;
         };
