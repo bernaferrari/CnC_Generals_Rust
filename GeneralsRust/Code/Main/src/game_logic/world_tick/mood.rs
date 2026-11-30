@@ -1228,6 +1228,29 @@ impl GameLogic {
     ) -> Option<(generals_sim::damage::DamageType, f32)> {
         use crate::game_logic::weapon_bootstrap::{damage_estimate_from_rule, host_estimate_named_weapon};
 
+        // Hand-authored test/compatibility weapons have no C++ WeaponTemplate.
+        // Their air/ground booleans are therefore part of the host damage-estimate
+        // fact. Exact native/authored templates do not get this invented gate:
+        // C++ WeaponSet.cpp:698-712 tests damage without per-slot anti-mask intersection.
+        let exact_template = source.borrow_selected_native_weapon_rule(slot).is_some()
+            || source
+                .authored_weapon_name_for_slot(slot)
+                .and_then(|name| {
+                    gamelogic::weapon::weapon_anti_mask_for_services(&self.world_services, name)
+                })
+                .is_some();
+        if !exact_template {
+            let weapon = source.weapon_slot(slot)?;
+            if !source.weapon_allows_target_anti_mask_for_services(
+                &self.world_services,
+                weapon,
+                Some(slot),
+                victim.weapon_target_anti_mask(),
+            ) {
+                return None;
+            }
+        }
+
         let estimate = if let Some(rule) = source.borrow_selected_native_weapon_rule(slot) {
             Some((rule.damage_type, damage_estimate_from_rule(rule, rule.primary_damage)))
         } else {
