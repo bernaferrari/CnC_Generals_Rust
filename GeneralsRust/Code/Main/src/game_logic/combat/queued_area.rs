@@ -109,7 +109,7 @@ impl<'a> AreaDamage<'a> {
             shock_wave_amount,
             shock_wave_radius,
             shock_wave_taper_off,
-            shooter_id: _,
+            shooter_id,
             radius_damage_affects,
             radius_source_present,
             radius_source_id,
@@ -131,15 +131,12 @@ impl<'a> AreaDamage<'a> {
         let shooter_dir_xz = self.shooter_dir_xz;
         let op = obj.get_position();
         let is_primary = self.primary_victim == Some(vid);
-        // Weapon.cpp compares the victim with the detonation source before
-        // it substitutes the launcher as the damage-credit source.
-        let kills_self = *radius_source_present
-            && vid == *radius_source_id
-            && (*radius_damage_affects & generals_sim::weapon::WeaponAffectsMask::KILLS_SELF) != 0;
-        if *radius_source_present && !is_primary && !kills_self {
-            let airborne = obj.is_significantly_above_terrain();
-            use game_engine::common::game_common::Relationship;
-            let relationship = if obj.is_undetected_defector() {
+        use game_engine::common::game_common::Relationship;
+        // Weapon.cpp:1313-1376. Sim owns the exact short-circuit order. The
+        // closures retain this host's residual player/team identity lookup but
+        // are evaluated only at the same point as the C++ gate.
+        let victim_to_source = || {
+            if obj.is_undetected_defector() {
                 Relationship::Neutral
             } else if self.source_is_defector {
                 Relationship::Allies
@@ -154,77 +151,109 @@ impl<'a> AreaDamage<'a> {
                     *radius_source_team_id,
                     shooter_team_instance_name,
                 )
-            };
-            let doesnt_affect_similar = generals_sim::weapon::WeaponAffectsMask::DOESNT_AFFECT_SIMILAR;
-            let similar_template = (*radius_damage_affects & doesnt_affect_similar) != 0
-                && crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
+            }
+        };
+        let source_to_victim = || {
+            // Weapon.cpp checks source->getRelationship(victim) here; the
+            // ALLIES/ENEMIES mask below uses the reverse direction.
+            if self.source_is_defector {
+                Relationship::Neutral
+            } else if obj.is_undetected_defector() {
+                Relationship::Allies
+            } else {
+                crate::game_logic::GameLogic::object_relationship_from_identities(
+                    team_factory,
+                    players,
+                    *shooter_owner_player_id,
+                    *radius_source_team_id,
+                    shooter_team_instance_name,
+                    obj.owner_player_id,
+                    obj.team_instance_id,
+                    &obj.team_instance_name,
+                )
+            }
+        };
+        let admission = generals_sim::combat::damage_admission::evaluate_radius_victim_admission(
+            *radius_damage_affects,
+            *radius_source_present,
+            *radius_source_id,
+            vid,
+            is_primary,
+            shooter_producer,
+            || {
+                crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
                     templates,
                     shooter_template,
                     &obj.template_name,
-                );
-            let source_to_similar_victim = similar_template.then(|| {
-                // Weapon.cpp checks source->getRelationship(victim) here;
-                // the ALLIES/ENEMIES mask below uses the reverse direction.
-                if self.source_is_defector {
-                    Relationship::Neutral
-                } else if obj.is_undetected_defector() {
-                    Relationship::Allies
-                } else {
-                    crate::game_logic::GameLogic::object_relationship_from_identities(
-                        team_factory,
-                        players,
-                        *shooter_owner_player_id,
-                        *radius_source_team_id,
-                        shooter_team_instance_name,
-                        obj.owner_player_id,
-                        obj.team_instance_id,
-                        &obj.team_instance_name,
-                    )
-                }
-            });
-            let allowed = generals_sim::combat::projectile_impact::radius_damage_affects_victim(
-                *radius_damage_affects,
-                relationship,
-                *radius_source_id,
-                vid,
-                shooter_producer,
-                || airborne,
-                source_to_similar_victim,
-            );
-            if !allowed {
-                return None;
-            }
-        }
-        if !leftover_radius_damage_cone_allows(
+                )
+            },
+            source_to_victim,
+            || obj.is_significantly_above_terrain(),
+            victim_to_source,
+        );
+        let kills_self = match admission {
+            generals_sim::combat::damage_admission::RadiusVictimAdmission::Admit => false,
+            generals_sim::combat::damage_admission::RadiusVictimAdmission::KillSelf => true,
+            generals_sim::combat::damage_admission::RadiusVictimAdmission::Skip => return None,
+        };
+        let host_to_cpp = |v: Vec3| Vec3::new(v.x, v.z, v.y);
+        let cpp_to_host = |v: Vec3| Vec3::new(v.x, v.z, v.y);
+        let source_position = shooter_pos.map(host_to_cpp);
+        let source_x_axis = shooter_dir_xz.map(|(x, z)| host_to_cpp(Vec3::new(x, 0.0, z)));
+        // Weapon.cpp:1393-1408. Missing source facts reject directional damage
+        // instead of silently falling back to a full circle.
+        if !generals_sim::combat::damage_admission::radius_damage_cone_allows(
             self.radius_damage_angle,
-            shooter_pos,
-            shooter_dir_xz,
-            op,
+            source_position,
+            source_x_axis,
+            host_to_cpp(op),
         ) {
             return None;
         }
-        let area_damage = if kills_self && !is_primary {
-            HUGE_DAMAGE_AMOUNT
-        } else {
-            generals_sim::combat::projectile_impact::damage_in_radius(
-                distance_squared, *radius, *damage, *secondary_damage,
-            )
-        };
+        // Weapon.cpp:1378-1468. Sim owns amount-band selection, KILLS_SELF,
+        // shock-vector input construction, launcher attribution, and mask
+        // population. Main already carries launcher attribution in shooter_id;
+        // player-mask object effects remain a host residual.
+        let hit = generals_sim::combat::damage_admission::build_damage_victim_hit(
+            vid,
+            host_to_cpp(op),
+            distance_squared,
+            kills_self,
+            if *radius_source_present {
+                source_position.map(|position| {
+                    generals_sim::combat::damage_admission::DamageSourceFacts {
+                        position,
+                        x_axis: source_x_axis.unwrap_or(Vec3::ZERO),
+                        producer_id: shooter_producer,
+                        controlling_player_mask: 0,
+                        projectile_launcher_id: (*shooter_id != *radius_source_id)
+                            .then_some(*shooter_id),
+                    }
+                })
+            } else {
+                None
+            },
+            generals_sim::combat::damage_admission::DamageHitWeaponFacts {
+                source_id: *radius_source_id,
+                primary_damage: *damage,
+                secondary_damage: *secondary_damage,
+                primary_radius: *radius,
+                shock_wave_amount: *shock_wave_amount,
+                shock_wave_radius: *shock_wave_radius,
+                shock_wave_taper_off: *shock_wave_taper_off,
+            },
+        );
         // Capture the force before body callbacks; apply after owned completion.
-        let shock_amt = (*shock_wave_amount).max(0.0);
-        let shock_r = (*shock_wave_radius).max(0.0);
-        let shock_taper = (*shock_wave_taper_off).clamp(0.0, 1.0);
-        let shock = if shock_amt > 0.0 && shock_r > 0.0 {
-            crate::game_logic::weapon_bootstrap::compute_shock_wave_force(
-                shooter_pos.unwrap_or(self.position),
-                op,
-                shock_amt,
-                shock_r,
-                shock_taper,
-            )
-        } else {
-            None
-        };
+        // Object.cpp:1811-1822 arithmetic is sim-owned and intentionally uses
+        // the authored taper without host clamping.
+        let shock = generals_sim::combat::damage_admission::evaluate_shockwave_force(
+            hit.shock_wave_vector,
+            *shock_wave_amount,
+            *shock_wave_radius,
+            *shock_wave_taper_off,
+        )
+        .map(cpp_to_host);
+        let area_damage = hit.amount;
         Some((area_damage, shock))
     }
 }

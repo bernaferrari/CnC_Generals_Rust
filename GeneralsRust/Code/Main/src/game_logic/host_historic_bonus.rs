@@ -58,43 +58,53 @@ impl HostHistoricBonus {
         }
         self.impacts_recorded = self.impacts_recorded.saturating_add(1);
         let list = self.samples.entry(weapon_key.to_string()).or_default();
-        // C++ UnsignedInt subtraction wraps, including early logic frames.
-        let expiration = frame.wrapping_sub(historic_damage_limit);
-        while list
-            .front()
-            .is_some_and(|sample| sample.frame <= expiration)
-        {
+        while list.front().is_some_and(|sample| {
+            !generals_sim::combat::damage_admission::historic_sample_retained(
+                sample.frame,
+                frame,
+                historic_damage_limit,
+            )
+        }) {
             list.pop_front();
         }
-        let oldest = frame.wrapping_sub(peel.time_frames);
-        let rad_sqr = peel.radius * peel.radius;
-        let count = list
-            .iter()
-            .filter(|sample| {
-                let dx = sample.pos.x - pos.x;
-                let dz = sample.pos.z - pos.z;
-                sample.frame >= oldest && dx * dx + dz * dz <= rad_sqr
-            })
-            .count() as i32;
-
-        // C++ includes the current impact implicitly; it is not appended
-        // before checking the threshold. Host bonus dispatch remains the
-        // existing deferred FirestormSmall/OCL residual.
-        if count >= peel.count - 1 {
-            self.pending.push(PendingHistoricFirestorm {
-                source_id,
-                source_team,
-                position: pos,
-                black_napalm: peel.is_black_napalm_bonus(),
-                bonus_weapon: peel.bonus_weapon.clone(),
-                trigger_frame: frame,
-            });
-            self.bonuses_triggered = self.bonuses_triggered.saturating_add(1);
-            list.clear();
-            true
-        } else {
-            list.push_back(HistoricSample { frame, pos });
-            false
+        let samples = list.iter().map(|sample| {
+            generals_sim::combat::damage_admission::HistoricDamageSample {
+                frame: sample.frame,
+                ground_x: sample.pos.x,
+                ground_y: sample.pos.z,
+            }
+        });
+        // Weapon.cpp:1216-1251 trim/count/append-or-clear ordering is
+        // sim-owned. Host bonus dispatch remains the deferred FirestormSmall/OCL
+        // residual; only the mutable sample list and pending spawn stay here.
+        match generals_sim::combat::damage_admission::evaluate_historic_bonus(
+            true,
+            peel.count,
+            peel.time_frames,
+            peel.radius,
+            frame,
+            pos.x,
+            pos.z,
+            samples,
+        ) {
+            generals_sim::combat::damage_admission::HistoricDamageDecision::FireBonusAndClear => {
+                self.pending.push(PendingHistoricFirestorm {
+                    source_id,
+                    source_team,
+                    position: pos,
+                    black_napalm: peel.is_black_napalm_bonus(),
+                    bonus_weapon: peel.bonus_weapon.clone(),
+                    trigger_frame: frame,
+                });
+                self.bonuses_triggered = self.bonuses_triggered.saturating_add(1);
+                list.clear();
+                true
+            }
+            generals_sim::combat::damage_admission::HistoricDamageDecision::RecordSample => {
+                list.push_back(HistoricSample { frame, pos });
+                false
+            }
+            generals_sim::combat::damage_admission::HistoricDamageDecision::Inactive => false,
         }
     }
 

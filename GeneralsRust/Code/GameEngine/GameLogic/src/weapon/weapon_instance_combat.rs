@@ -485,16 +485,27 @@ impl Weapon {
         borrowed_source: Option<&mut crate::object::Object>,
         base_targeter: Option<crate::object::unit::BaseAimTargeter<'_>>,
     ) -> Result<u32, WeaponError> {
-        if source_obj_id == INVALID_OBJECT_ID {
-            return Ok(0);
-        }
-
-        if Self::projectile_name_launches_object(&self.template.projectile_name)
-            && !is_projectile_detonation
-        {
-            return Err(WeaponError::SystemError(
-                "Projectile weapons should not call deal_damage_internal directly".to_string(),
-            ));
+        // Weapon.cpp:1199-1203 and :1265/:1476-1479 entry admission is
+        // sim-owned. The Rust API always carries a position reference, so the
+        // C++ null-position rejection cannot occur inside this compatibility
+        // entry point.
+        match generals_sim::combat::damage_admission::admit_deal_damage_internal(
+            source_obj_id == INVALID_OBJECT_ID,
+            target_obj_id.map_or(true, |id| id == INVALID_OBJECT_ID),
+            true,
+            Self::projectile_name_launches_object(&self.template.projectile_name),
+            is_projectile_detonation,
+        ) {
+            generals_sim::combat::damage_admission::DealDamageInternalAdmission::MissingSource
+            | generals_sim::combat::damage_admission::DealDamageInternalAdmission::MissingDestination => {
+                return Ok(0);
+            }
+            generals_sim::combat::damage_admission::DealDamageInternalAdmission::ProjectileWeaponNotDetonation => {
+                return Err(WeaponError::SystemError(
+                    "Projectile weapons should not call deal_damage_internal directly".to_string(),
+                ));
+            }
+            generals_sim::combat::damage_admission::DealDamageInternalAdmission::Execute => {}
         }
 
         let mut borrowed_source = borrowed_source.filter(|source| source.get_id() == source_obj_id);
@@ -604,164 +615,177 @@ impl Weapon {
                 } else {
                     source_arc.as_ref().and_then(|arc| arc.try_read().ok())
                 };
-                let source_known =
-                    obj_id == source_obj_id || borrowed_source.is_some() || source_now.is_some();
-                let (producer_id, relationship, similar_skip, source_pos, x_axis) = if obj_id
-                    == source_obj_id
-                {
-                    let rel = if victim_guard.is_undetected_defector() {
-                        Relationship::Neutral
-                    } else {
-                        Relationship::Allies
-                    };
-                    (
-                        victim_guard.get_producer_id(),
-                        rel,
-                        matches!(rel, Relationship::Allies),
-                        *victim_guard.get_position(),
-                        victim_guard.get_transform_matrix().x_axis,
-                    )
-                } else if let Some(source) = borrowed_source.as_deref().or(source_now.as_deref()) {
-                    let rel = source.relationship_to(&victim_guard);
-                    let similar = matches!(rel, Relationship::Allies)
-                        && source
-                            .get_template()
-                            .is_equivalent_to(victim_guard.get_template().as_ref());
-                    (
-                        source.get_producer_id(),
-                        victim_guard.relationship_to(source),
-                        similar,
-                        *source.get_position(),
-                        source.get_transform_matrix().x_axis,
-                    )
+                let source_ref = if obj_id == source_obj_id {
+                    Some(&*victim_guard)
                 } else {
-                    (
-                        INVALID_OBJECT_ID,
-                        Relationship::Neutral,
-                        false,
-                        glam::Vec3::ZERO,
-                        victim_guard.get_transform_matrix().x_axis,
-                    )
+                    borrowed_source.as_deref().or(source_now.as_deref())
                 };
-                drop(source_now);
-
                 let is_primary_victim = primary_victim_id == Some(obj_id);
-                let kill_self = !is_primary_victim
-                    && obj_id == source_obj_id
-                    && self
-                        .template
-                        .affects_mask
-                        .contains(WeaponAffectsMask::KILLS_SELF);
-                if !is_primary_victim
-                    && !kill_self
-                    && !generals_sim::combat::projectile_impact::radius_damage_affects_victim(
+                let source_producer_id = source_ref.and_then(|source| {
+                    let producer = source.get_producer_id();
+                    (producer != INVALID_OBJECT_ID).then_some(producer)
+                });
+                // Weapon.cpp:1313-1376. Sim owns the exact short-circuit order:
+                // primary-victim exemption, KILLS_SELF, self/producer,
+                // similar-template+ally, airborne, then victim-to-source
+                // relationship. These closures preserve the same laziness.
+                let admission =
+                    generals_sim::combat::damage_admission::evaluate_radius_victim_admission(
                         self.template.affects_mask.bits(),
-                        relationship,
+                        source_ref.is_some(),
                         source_obj_id,
                         obj_id,
-                        Some(producer_id),
+                        is_primary_victim,
+                        source_producer_id,
+                        || {
+                            source_ref.is_some_and(|source| {
+                                source
+                                    .get_template()
+                                    .is_equivalent_to(victim_guard.get_template().as_ref())
+                            })
+                        },
+                        || {
+                            source_ref.map_or(Relationship::Neutral, |source| {
+                                source.relationship_to(victim_guard)
+                            })
+                        },
                         || victim_guard.is_significantly_above_terrain(),
-                        similar_skip.then_some(Relationship::Allies),
-                    )
-                {
+                        || {
+                            source_ref.map_or(Relationship::Neutral, |source| {
+                                victim_guard.relationship_to(source)
+                            })
+                        },
+                    );
+                let kill_self = match admission {
+                    generals_sim::combat::damage_admission::RadiusVictimAdmission::Admit => false,
+                    generals_sim::combat::damage_admission::RadiusVictimAdmission::KillSelf => true,
+                    generals_sim::combat::damage_admission::RadiusVictimAdmission::Skip => {
+                        drop(source_now);
+                        continue;
+                    }
+                };
+
+                let coord_to_sim = |pos: Coord3D| glam::Vec3::new(pos.x, pos.y, pos.z);
+                let sim_to_coord = |pos: glam::Vec3| Coord3D::new(pos.x, pos.y, pos.z);
+                let source_position = source_ref.map(|source| coord_to_sim(*source.get_position()));
+                let source_x_axis = source_ref.map(|source| {
+                    let axis = source.get_transform_matrix().x_axis;
+                    glam::Vec3::new(axis.x, axis.y, axis.z)
+                });
+                // Weapon.cpp:1393-1408. A directional weapon with no live
+                // source rejects even zero-length/zero-vector candidates in sim.
+                if !generals_sim::combat::damage_admission::radius_damage_cone_allows(
+                    self.template.radius_damage_angle,
+                    source_position,
+                    source_x_axis,
+                    coord_to_sim(obj_pos),
+                ) {
+                    drop(source_now);
                     continue;
                 }
 
-                // Directional radius damage check (cone)
-                if self.template.radius_damage_angle < std::f32::consts::PI {
-                    if !source_known {
-                        continue;
+                let source_player_mask = source_ref
+                    .and_then(|source| source.get_controlling_player())
+                    .and_then(|player| {
+                        player
+                            .read()
+                            .ok()
+                            .map(|player| player.get_player_mask().bits())
+                    })
+                    .unwrap_or(0);
+                let source_facts = source_ref.map(|source| {
+                    let axis = source.get_transform_matrix().x_axis;
+                    generals_sim::combat::damage_admission::DamageSourceFacts {
+                        position: coord_to_sim(*source.get_position()),
+                        x_axis: glam::Vec3::new(axis.x, axis.y, axis.z),
+                        producer_id: source_producer_id,
+                        controlling_player_mask: source_player_mask,
+                        projectile_launcher_id: (damage_source_id != source_obj_id)
+                            .then_some(damage_source_id),
                     }
-                    let dx = obj_pos.x - source_pos.x;
-                    let dy = obj_pos.y - source_pos.y;
-                    let dz = obj_pos.z - source_pos.z;
-                    let dlen = (dx * dx + dy * dy + dz * dz).sqrt();
-                    if dlen <= f32::EPSILON {
-                        continue;
-                    }
-                    let slen =
-                        (x_axis.x * x_axis.x + x_axis.y * x_axis.y + x_axis.z * x_axis.z).sqrt();
-                    if slen <= f32::EPSILON {
-                        continue;
-                    }
-                    let dot = (x_axis.x * dx + x_axis.y * dy + x_axis.z * dz) / (slen * dlen);
-                    if dot < self.template.radius_damage_angle.cos() {
-                        continue;
-                    }
-                }
-
-                let damage_amount = self.calculate_radius_damage_falloff(
+                });
+                drop(source_now);
+                // Weapon.cpp:1378-1468. Amount-band selection, KILLS_SELF
+                // escalation, shock-input construction, projectile-launcher
+                // attribution, and source-player-mask population are sim-owned.
+                // C++ attempts even a zero-damage victim hit; Body decides
+                // whether it has an effect.
+                let hit = generals_sim::combat::damage_admission::build_damage_victim_hit(
+                    obj_id,
+                    coord_to_sim(obj_pos),
                     target.distance_squared,
-                    primary_radius,
-                    secondary_radius,
-                    self.template.get_primary_damage(bonus),
-                    self.template.get_secondary_damage(bonus),
+                    kill_self,
+                    source_facts,
+                    generals_sim::combat::damage_admission::DamageHitWeaponFacts {
+                        source_id: source_obj_id,
+                        primary_damage: self.template.get_primary_damage(bonus),
+                        secondary_damage: self.template.get_secondary_damage(bonus),
+                        primary_radius,
+                        shock_wave_amount: self.template.shock_wave_amount,
+                        shock_wave_radius: self.template.shock_wave_radius,
+                        shock_wave_taper_off: self.template.shock_wave_taper_off,
+                    },
                 );
+                let mut target_damage_info = damage_info.clone();
+                target_damage_info.input.amount = hit.amount;
+                target_damage_info.input.source_id = hit.attributed_source_id;
+                target_damage_info.input.source_player_mask =
+                    crate::damage::PlayerMaskType::from_bits_truncate(hit.source_player_mask);
+                target_damage_info.input.shock_wave_vector = sim_to_coord(hit.shock_wave_vector);
+                target_damage_info.input.shock_wave_radius = hit.shock_wave_radius;
+                target_damage_info.input.shock_wave_taper_off = hit.shock_wave_taper_off;
+                target_damage_info.sync_from_input();
 
-                // C++ applies the KILLS_SELF override after selecting the
-                // primary/secondary amount, even when that amount is zero
-                // (Weapon.cpp:1438-1453). Keep ordinary zero-damage radius
-                // hits gated out while allowing this explicit self-kill.
-                if damage_amount > 0.0 || kill_self {
-                    let mut target_damage_info = damage_info.clone();
-                    target_damage_info.input.amount = if kill_self {
-                        HUGE_DAMAGE_AMOUNT
-                    } else {
-                        damage_amount
-                    };
-                    if self.template.shock_wave_amount > 0.0 {
-                        let mut shock_wave_vector = Coord3D::new(
-                            obj_pos.x - source_pos.x,
-                            obj_pos.y - source_pos.y,
-                            obj_pos.z - source_pos.z,
-                        );
-                        if shock_wave_vector.x.abs() < f32::EPSILON
-                            && shock_wave_vector.y.abs() < f32::EPSILON
-                            && shock_wave_vector.z.abs() < f32::EPSILON
-                        {
-                            shock_wave_vector.z = 1.0;
-                        }
-                        target_damage_info.input.shock_wave_vector = shock_wave_vector;
-                    }
-
-                    drop(victim_lease);
-                    let actual_damage = if let Some(victim) = victim_arc
-                        && self.caller_source(obj_id).is_none()
-                    {
-                        victim.write().ok().and_then(|mut victim| {
-                            victim
-                                .attempt_damage_with_attacker_targeter(
-                                    &mut target_damage_info,
-                                    borrowed_source.as_deref_mut(),
-                                    base_targeter,
-                                )
-                                .ok()?;
-                            Some(target_damage_info.output.actual_damage_dealt)
-                        })
-                    } else {
-                        self.apply_damage_to_object_with_source(
-                            obj_id,
-                            &mut target_damage_info,
-                            borrowed_source.as_deref_mut(),
-                            base_targeter,
-                        )
-                        .ok()
-                    };
-                    if let Some(actual_damage) = actual_damage {
-                        total_damage += actual_damage as u32;
-                    }
+                drop(victim_lease);
+                let actual_damage = if let Some(victim) = victim_arc
+                    && self.caller_source(obj_id).is_none()
+                {
+                    victim.write().ok().and_then(|mut victim| {
+                        victim
+                            .attempt_damage_with_attacker_targeter(
+                                &mut target_damage_info,
+                                borrowed_source.as_deref_mut(),
+                                base_targeter,
+                            )
+                            .ok()?;
+                        Some(target_damage_info.output.actual_damage_dealt)
+                    })
+                } else {
+                    self.apply_damage_to_object_with_source(
+                        obj_id,
+                        &mut target_damage_info,
+                        borrowed_source.as_deref_mut(),
+                        base_targeter,
+                    )
+                    .ok()
+                };
+                if let Some(actual_damage) = actual_damage {
+                    total_damage += actual_damage as u32;
                 }
             }
         } else {
-            if borrowed_source.is_some()
+            // Weapon.cpp:1291-1307: a radius-zero KILLS_SELF weapon damages
+            // the source immediately and returns. This early DamageInfo does
+            // not carry shock input, projectile-launcher substitution, or a
+            // source-player mask; those are populated only in the victim loop.
+            let source_available = borrowed_source.is_some() || source_guard.is_some();
+            if source_available
                 && self
                     .template
                     .affects_mask
                     .contains(WeaponAffectsMask::KILLS_SELF)
             {
                 drop(source_guard);
+                drop(damage_source_guard);
                 let mut self_damage = damage_info.clone();
+                self_damage.input.source_id = source_obj_id;
+                self_damage.input.source_player_mask = crate::damage::PlayerMaskType::none();
                 self_damage.input.amount = HUGE_DAMAGE_AMOUNT;
+                self_damage.input.shock_wave_vector = Coord3D::new(0.0, 0.0, 0.0);
+                self_damage.input.shock_wave_amount = 0.0;
+                self_damage.input.shock_wave_radius = 0.0;
+                self_damage.input.shock_wave_taper_off = 0.0;
+                self_damage.sync_from_input();
                 return self
                     .apply_damage_to_object_with_source(
                         source_obj_id,
@@ -771,43 +795,92 @@ impl Weapon {
                     )
                     .map(|actual| actual as u32);
             }
-            // SINGLE TARGET DAMAGE. Drop the firer read before attempt_damage
-            // write-locks that object.
+
+            // Weapon.cpp:1286-1303 leaves the radius-zero primary victim in
+            // the same victim loop as splash candidates. Recreate that single
+            // iteration here: primary victims bypass affects, but the cone,
+            // amount selection, shock input, source mask, and projectile
+            // attribution still use the sim-owned hit plan.
             if let Some(target_id) = target_obj_id {
-                if self
-                    .template
-                    .affects_mask
-                    .contains(WeaponAffectsMask::KILLS_SELF)
-                {
-                    let self_id = borrowed_source
-                        .as_deref()
-                        .or(source_guard.as_deref())
-                        .map(|source| source.get_id());
-                    drop(source_guard);
-                    if let Some(self_id) = self_id {
-                        let mut self_damage = damage_info.clone();
-                        self_damage.input.amount = HUGE_DAMAGE_AMOUNT;
-                        if let Ok(actual_damage) = self.apply_damage_to_object_with_source(
-                            self_id,
-                            &mut self_damage,
-                            borrowed_source.as_deref_mut(),
-                            base_targeter,
-                        ) {
-                            total_damage = actual_damage as u32;
-                        }
-                        return Ok(total_damage);
-                    }
-                    return Ok(total_damage);
-                }
-                drop(source_guard);
-                if let Ok(actual_damage) = self.apply_damage_to_object_with_source(
-                    target_id,
-                    &mut damage_info,
-                    borrowed_source.as_deref_mut(),
-                    base_targeter,
+                let coord_to_sim = |pos: Coord3D| glam::Vec3::new(pos.x, pos.y, pos.z);
+                let sim_to_coord = |pos: glam::Vec3| Coord3D::new(pos.x, pos.y, pos.z);
+                let source_ref = borrowed_source.as_deref().or(source_guard.as_deref());
+                let source_position = source_ref.map(|source| coord_to_sim(*source.get_position()));
+                let source_x_axis = source_ref.map(|source| {
+                    let axis = source.get_transform_matrix().x_axis;
+                    glam::Vec3::new(axis.x, axis.y, axis.z)
+                });
+                if generals_sim::combat::damage_admission::radius_damage_cone_allows(
+                    self.template.radius_damage_angle,
+                    source_position,
+                    source_x_axis,
+                    coord_to_sim(impact_pos),
                 ) {
-                    total_damage = actual_damage as u32;
+                    let source_player_mask = source_ref
+                        .and_then(|source| source.get_controlling_player())
+                        .and_then(|player| {
+                            player
+                                .read()
+                                .ok()
+                                .map(|player| player.get_player_mask().bits())
+                        })
+                        .unwrap_or(0);
+                    let source_facts = source_ref.map(|source| {
+                        let axis = source.get_transform_matrix().x_axis;
+                        let producer = source.get_producer_id();
+                        generals_sim::combat::damage_admission::DamageSourceFacts {
+                            position: coord_to_sim(*source.get_position()),
+                            x_axis: glam::Vec3::new(axis.x, axis.y, axis.z),
+                            producer_id: (producer != INVALID_OBJECT_ID).then_some(producer),
+                            controlling_player_mask: source_player_mask,
+                            projectile_launcher_id: (damage_source_id != source_obj_id)
+                                .then_some(damage_source_id),
+                        }
+                    });
+                    let hit = generals_sim::combat::damage_admission::build_damage_victim_hit(
+                        target_id,
+                        coord_to_sim(impact_pos),
+                        0.0,
+                        false,
+                        source_facts,
+                        generals_sim::combat::damage_admission::DamageHitWeaponFacts {
+                            source_id: source_obj_id,
+                            primary_damage: self.template.get_primary_damage(bonus),
+                            secondary_damage: self.template.get_secondary_damage(bonus),
+                            primary_radius,
+                            shock_wave_amount: self.template.shock_wave_amount,
+                            shock_wave_radius: self.template.shock_wave_radius,
+                            shock_wave_taper_off: self.template.shock_wave_taper_off,
+                        },
+                    );
+                    damage_info.input.amount = hit.amount;
+                    damage_info.input.source_id = hit.attributed_source_id;
+                    damage_info.input.source_player_mask =
+                        crate::damage::PlayerMaskType::from_bits_truncate(hit.source_player_mask);
+                    damage_info.input.shock_wave_vector = sim_to_coord(hit.shock_wave_vector);
+                    damage_info.input.shock_wave_radius = hit.shock_wave_radius;
+                    damage_info.input.shock_wave_taper_off = hit.shock_wave_taper_off;
+                    damage_info.sync_from_input();
+
+                    // Drop the firer read before attempt_damage write-locks
+                    // that object.
+                    drop(source_guard);
+                    drop(damage_source_guard);
+                    if let Ok(actual_damage) = self.apply_damage_to_object_with_source(
+                        target_id,
+                        &mut damage_info,
+                        borrowed_source.as_deref_mut(),
+                        base_targeter,
+                    ) {
+                        total_damage = actual_damage as u32;
+                    }
+                } else {
+                    drop(source_guard);
+                    drop(damage_source_guard);
                 }
+            } else {
+                drop(source_guard);
+                drop(damage_source_guard);
             }
         }
 
