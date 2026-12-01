@@ -11,12 +11,19 @@ fn corrupt(message: &str) -> SaveLoadError {
     SaveLoadError::Corrupted(message.into())
 }
 
+pub(super) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::BodyRulesFooterSnapshot> {
+    let footer = policy_footer(world.body_damage_policy());
+    validate_typed_payload(&footer.payload)?;
+    Ok(footer)
+}
+
 pub(super) fn policy_footer(policy: BodyDamagePolicy) -> super::BodyRulesFooterSnapshot {
     super::BodyRulesFooterSnapshot {
         frame_version: VERSION,
         payload: typed_policy(policy),
     }
 }
+#[cfg(test)]
 pub(super) fn append_policy(bytes: &mut Vec<u8>, policy: BodyDamagePolicy) {
     let (receiving, rules) = match policy {
         BodyDamagePolicy::StandaloneRetail => (0u8, BodyDamageRules::standalone_retail()),
