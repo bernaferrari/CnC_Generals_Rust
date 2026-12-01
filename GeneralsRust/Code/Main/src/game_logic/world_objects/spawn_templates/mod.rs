@@ -126,7 +126,7 @@ fn leftover_thing_template_for_prereq(
 ) -> Option<std::sync::Arc<game_engine::common::thing::thing_template::ThingTemplate>> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    factory.find_template(name, false)
+    factory.find_effective_template(name)
 }
 
 /// Leftover `parseHeightToSpeed` / `height_to_speed`: `sqrt(|2*g*h|)`.

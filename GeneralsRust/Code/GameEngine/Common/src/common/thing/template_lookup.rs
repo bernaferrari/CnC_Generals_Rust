@@ -14,7 +14,7 @@ pub fn find_template_or_initialize(name: &str) -> Option<Arc<ThingTemplate>> {
         let guard = get_thing_factory().ok();
         let factory = guard.as_ref().and_then(|guard| guard.as_ref());
         if let Some(template) =
-            factory.and_then(|factory| factory.find_template(key.as_str(), false))
+            factory.and_then(|factory| factory.find_effective_template(key.as_str()))
         {
             return Some(template);
         }
@@ -23,7 +23,7 @@ pub fn find_template_or_initialize(name: &str) -> Option<Arc<ThingTemplate>> {
 
     if needs_initialization && init_thing_factory().is_ok() {
         let guard = get_thing_factory().ok()?;
-        return guard.as_ref()?.find_template(key.as_str(), false);
+        return guard.as_ref()?.find_effective_template(key.as_str());
     }
     None
 }
