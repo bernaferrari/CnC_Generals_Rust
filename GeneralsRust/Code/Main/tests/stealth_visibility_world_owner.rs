@@ -31,7 +31,7 @@ fn world(map: &std::path::Path) -> GameLogic {
     world
         .admit_object_ini_sources([(
             "StealthVisibilityOwner.ini".into(),
-            "Object VisibilityTarget\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n\
+            "Object VisibilityTarget\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = StealthUpdate StealthTag\n StealthDelay = 0\n InnateStealth = No\n End\nEnd\n\
              Object VisibilityDetector\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n".into(),
         )])
         .unwrap();
