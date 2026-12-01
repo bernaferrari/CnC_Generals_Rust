@@ -781,7 +781,6 @@ impl AStarPathfinder {
             layer: start_layer,
             g_score: 0,
             f_score: h_score,
-            parent: None,
             enqueue_order: 0,
         };
 
@@ -1064,7 +1063,6 @@ impl AStarPathfinder {
                     layer: current.layer,
                     g_score: tentative_g,
                     f_score,
-                    parent: Some(current_key),
                     enqueue_order: 0,
                 };
 
@@ -1189,33 +1187,11 @@ impl AStarPathfinder {
                 layer: to_layer,
                 g_score: new_g,
                 f_score: new_g.saturating_add(h_score),
-                parent: Some((from, from_layer)),
                 enqueue_order: 0,
             });
             from_g = new_g;
             true
         });
-    }
-
-    /// Reconstruct path from came_from map
-    /// Matches C++ buildActualPath() at AIPathfind.cpp:8954-9071
-    /// Layer transitions stay at the same xy; collapse those duplicates.
-    fn reconstruct_path(
-        &self,
-        came_from: &HashMap<SearchKey, SearchKey>,
-        mut current: SearchKey,
-    ) -> Vec<GridCoord> {
-        let mut path = vec![current.0];
-
-        while let Some(&parent) = came_from.get(&current) {
-            if parent.0 != current.0 {
-                path.push(parent.0);
-            }
-            current = parent;
-        }
-
-        path.reverse();
-        path
     }
 
     fn reconstruct_path_with_layers(
@@ -1290,7 +1266,6 @@ impl AStarPathfinder {
             layer: resolved_connect,
             g_score: parent_g,
             f_score: parent_f,
-            parent: Some(parent_key),
             enqueue_order: 0,
         });
         true

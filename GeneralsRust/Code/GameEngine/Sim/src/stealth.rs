@@ -83,9 +83,6 @@ impl StealthStrength {
 /// Per-player stealth tracking for an object
 #[derive(Debug, Clone)]
 struct ObjectStealthState {
-    /// Object ID being tracked
-    object_id: ObjectID,
-
     /// Current stealth strength (0.0-100.0)
     stealth_strength: StealthStrength,
 
@@ -101,9 +98,8 @@ struct ObjectStealthState {
 
 impl ObjectStealthState {
     /// Create new stealth state for object
-    fn new(object_id: ObjectID) -> Self {
+    fn new() -> Self {
         Self {
-            object_id,
             stealth_strength: StealthStrength::none(),
             player_stealth_status: [StealthStatus::Hidden; MAX_PLAYER_COUNT],
             revealed_frame: 0,
@@ -148,7 +144,7 @@ impl StealthManager {
             return Err(format!("Object {} already registered", object_id));
         }
         self.object_stealth
-            .insert(object_id, ObjectStealthState::new(object_id));
+            .insert(object_id, ObjectStealthState::new());
         trace!("Registered object {} for stealth tracking", object_id);
         Ok(())
     }

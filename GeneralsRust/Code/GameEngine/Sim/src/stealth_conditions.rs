@@ -115,33 +115,9 @@ impl StealthCondition {
 /// Each bit represents whether a specific condition is active.
 pub type StealthConditionFlags = u16;
 
-/// Per-object stealth conditions tracking
-#[derive(Debug, Clone)]
-struct ObjectConditions {
-    /// Object ID being tracked
-    object_id: ObjectID,
-
-    /// Bitmask of active conditions for this object
-    condition_flags: StealthConditionFlags,
-}
-
-impl ObjectConditions {
-    /// Create new condition tracker for object
-    fn new(object_id: ObjectID) -> Self {
-        Self {
-            object_id,
-            condition_flags: 0,
-        }
-    }
-}
-
-/// Stealth Conditions Manager
-///
-/// Manages stealth-breaking conditions for all game objects.
-/// Thread-safe access via singleton pattern with Mutex.
+/// Active stealth-breaking flags for each registered object.
 pub struct StealthConditionsManager {
-    /// Per-object condition tracking
-    object_conditions: HashMap<ObjectID, ObjectConditions>,
+    object_conditions: HashMap<ObjectID, StealthConditionFlags>,
 }
 
 impl StealthConditionsManager {
@@ -163,8 +139,7 @@ impl StealthConditionsManager {
                 object_id
             ));
         }
-        self.object_conditions
-            .insert(object_id, ObjectConditions::new(object_id));
+        self.object_conditions.insert(object_id, 0);
         trace!(
             "Registered object {} for stealth condition tracking",
             object_id
@@ -208,7 +183,7 @@ impl StealthConditionsManager {
             .get_mut(&object_id)
             .ok_or_else(|| format!("Object {} not registered for stealth conditions", object_id))?;
 
-        conditions.condition_flags = flags;
+        *conditions = flags;
         trace!(
             "Set condition flags for object {}: 0x{:04X}",
             object_id, flags
@@ -224,12 +199,10 @@ impl StealthConditionsManager {
         &self,
         object_id: ObjectID,
     ) -> Result<StealthConditionFlags, String> {
-        let conditions = self
-            .object_conditions
+        self.object_conditions
             .get(&object_id)
-            .ok_or_else(|| format!("Object {} not registered for stealth conditions", object_id))?;
-
-        Ok(conditions.condition_flags)
+            .copied()
+            .ok_or_else(|| format!("Object {} not registered for stealth conditions", object_id))
     }
 
     /// Check if condition is active for object
@@ -259,7 +232,7 @@ impl StealthConditionsManager {
             .get_mut(&object_id)
             .ok_or_else(|| format!("Object {} not registered for stealth conditions", object_id))?;
 
-        conditions.condition_flags |= condition.bitmask();
+        *conditions |= condition.bitmask();
         trace!(
             "Added {} condition to object {}",
             condition.as_str(),
@@ -282,7 +255,7 @@ impl StealthConditionsManager {
             .get_mut(&object_id)
             .ok_or_else(|| format!("Object {} not registered for stealth conditions", object_id))?;
 
-        conditions.condition_flags &= !condition.bitmask();
+        *conditions &= !condition.bitmask();
         trace!(
             "Removed {} condition from object {}",
             condition.as_str(),
@@ -301,7 +274,7 @@ impl StealthConditionsManager {
             .get_mut(&object_id)
             .ok_or_else(|| format!("Object {} not registered for stealth conditions", object_id))?;
 
-        conditions.condition_flags = 0;
+        *conditions = 0;
         trace!("Cleared all conditions for object {}", object_id);
         Ok(())
     }
