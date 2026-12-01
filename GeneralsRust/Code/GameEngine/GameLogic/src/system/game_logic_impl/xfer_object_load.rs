@@ -132,12 +132,14 @@ fn restore_core_neutral_object(
     let template =
         crate::helpers::TheThingFactory::resolve_build_variation_in(world.common(), template);
     let provisional = logic.allocate_object_id();
+    let birth_frame = logic.frame;
     let actor = crate::object::object_factory::ObjectFactory::assemble_core_restore(
         template,
         provisional,
         team,
-        logic.frame,
+        birth_frame,
         world,
+        &mut logic.cave_system,
     )
     .map_err(|error| invalid(&error))?;
     logic

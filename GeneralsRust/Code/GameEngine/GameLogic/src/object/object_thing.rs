@@ -157,18 +157,10 @@ pub struct ObjectWorld {
 }
 
 impl ObjectWorld {
-    /// The world's own services; its canonical CaveSystem remains owned by
-    /// that world's logic managers rather than duplicated into this handle.
+    /// The world's own services. Cave state is not reachable through this
+    /// handle; the driving GameLogic lends its CaveSystem at explicit boundaries.
     pub fn of(world: &Arc<crate::system::engine_stores::WorldServices>) -> Self {
         Self { world: Arc::downgrade(world) }
-    }
-
-    /// Borrow the receiving world's canonical cave handle for one assembly or
-    /// compatibility callback. Callers must not retain it in module state.
-    pub fn cave(&self) -> Option<Arc<Mutex<crate::system::cave_system::CaveSystem>>> {
-        self.world
-            .upgrade()
-            .map(|world| Arc::clone(&world.logic_managers().cave))
     }
 
     pub fn world(&self) -> &Weak<crate::system::engine_stores::WorldServices> {

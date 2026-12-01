@@ -304,6 +304,27 @@ impl ScriptExecutionDriver for CoreBoundaryScriptDriver<'_> {
         }
     }
 
+    fn set_named_cave_index(
+        &mut self,
+        name: &str,
+        index: i32,
+        this_object: Option<ObjectID>,
+    ) -> Option<()> {
+        let world = self.0.owning_world_services()?;
+        let object_id = if name == generals_sim::scripting::program::THIS_OBJECT {
+            this_object?
+        } else {
+            world.scripts().named_objects().get_object_id(name).ok()??
+        };
+        let object = world.object_registry().get_object(object_id)?;
+        let contain = object.read().ok()?.get_contain()?;
+        let mut contain = contain.lock().ok()?;
+        contain
+            .try_to_set_cave_index(index, &mut self.0.cave_system)
+            .ok()?;
+        Some(())
+    }
+
     fn set_show_behind_building_markers(
         &mut self,
         enabled: bool,

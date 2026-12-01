@@ -510,9 +510,10 @@ impl AiWorld for BorrowedAiWorld<'_> {
         &self,
         index: i32,
     ) -> Option<Arc<RwLock<crate::tunnel_tracker::TunnelTracker>>> {
-        let system = self.update_scheduler.owned_cave_system()?;
-        let system = system.lock().ok()?;
-        system.get_tunnel_tracker_for_cave_index(index).ok()
+        self.update_scheduler
+            .cave_system()
+            .get_tunnel_tracker_for_cave_index(index)
+            .ok()
     }
     fn cave_capacity(&self) -> Option<i32> {
         self.update_scheduler.owned_cave_capacity()

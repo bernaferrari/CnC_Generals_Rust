@@ -255,6 +255,28 @@ impl GameLogic {
             self.next_object_id = 1;
         }
         self.rebuild_sleepy_updates_after_load();
+        self.rebind_cave_trackers_after_restore()?;
+        Ok(())
+    }
+
+    /// Object blocks transfer before CaveSystem. Once both are present, rebind
+    /// each cave module's weak tracker identity against this logic's restored
+    /// tracker slots rather than resolving an owning or active world.
+    fn rebind_cave_trackers_after_restore(&mut self) -> Result<(), XferStatus> {
+        let objects: Vec<_> = self.objects.values().cloned().collect();
+        for object in objects {
+            let contain = object
+                .read()
+                .map_err(|_| XferStatus::InvalidData)?
+                .get_contain();
+            let Some(contain) = contain else {
+                continue;
+            };
+            let mut contain = contain.lock().map_err(|_| XferStatus::InvalidData)?;
+            if let Some(result) = contain.rebind_after_cave_restore(&self.cave_system) {
+                result.map_err(|_| XferStatus::InvalidData)?;
+            }
+        }
         Ok(())
     }
 

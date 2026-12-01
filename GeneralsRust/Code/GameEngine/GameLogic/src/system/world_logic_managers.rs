@@ -2,13 +2,12 @@
 //!
 //! Formerly process `OnceLock` / `Lazy` singletons under `system/` and
 //! `commands/command_queue`. Each `WorldServices` owns a fresh bundle so
-//! parallel instances never share stealth, detection, beacon, cave, or
-//! command-queue state.
+//! parallel instances never share stealth, detection, beacon, or
+//! command-queue state. Cave networks belong to each driving GameLogic.
 
 use crate::commands::command_queue::CommandQueueManager;
 use crate::common::{Int, MAX_PLAYER_COUNT};
 use crate::system::beacon_manager::BeaconManager;
-use crate::system::cave_system::CaveSystem;
 use crate::system::detection_events::DetectionEventManager;
 use crate::system::detection_manager::DetectionManager;
 use crate::system::detection_modifiers::DetectionModifierCalculator;
@@ -34,7 +33,6 @@ pub struct WorldLogicManagers {
     pub detection_modifiers: Arc<Mutex<DetectionModifierCalculator>>,
     pub explored_territory: Arc<Mutex<ExploredTerritoryManager>>,
     pub beacon: Arc<Mutex<BeaconManager>>,
-    pub cave: Arc<Mutex<CaveSystem>>,
     pub stealth_integration_layer: Arc<Mutex<StealthIntegrationLayer>>,
     pub stealth_integration: Arc<Mutex<StealthSystemManager>>,
     pub command_queue: Arc<Mutex<CommandQueueManager>>,
@@ -85,7 +83,6 @@ impl WorldLogicManagers {
             detection_modifiers: Arc::new(Mutex::new(DetectionModifierCalculator::new())),
             explored_territory: Arc::new(Mutex::new(ExploredTerritoryManager::new())),
             beacon: Arc::new(Mutex::new(BeaconManager::new())),
-            cave: Arc::new(Mutex::new(CaveSystem::new())),
             stealth_integration_layer: Arc::new(Mutex::new(StealthIntegrationLayer::new(
                 StealthSystemConfig::default(),
             ))),

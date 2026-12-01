@@ -311,6 +311,7 @@ impl ObjectFactory {
             None,
             None,
             None,
+            None,
             borrowed_head,
         )
     }
@@ -334,6 +335,10 @@ impl ObjectFactory {
         let module_factory = module_catalog
             .as_ref()
             .and_then(|catalog| catalog.as_ref());
+        let object_id = game_logic.allocate_object_id();
+        let birth_frame = game_logic.get_frame();
+        let object_world = game_logic.owned_object_world();
+        let player_list = game_logic.owned_player_list();
         let id = self.create_object_inner(
             &name,
             position,
@@ -341,14 +346,15 @@ impl ObjectFactory {
             flags | ObjectCreationFlags::NO_DRAWABLE,
             ObjectStatusMaskType::NONE,
             false,
-            Some(game_logic.allocate_object_id()),
-            Some(game_logic.get_frame()),
+            Some(object_id),
+            Some(birth_frame),
             None,
             None,
             module_factory,
-            game_logic.owned_object_world(),
-            game_logic.owned_player_list(),
+            object_world,
+            player_list,
             None,
+            Some(game_logic.cave_system_mut()),
             None,
         )?;
         let owner = self
@@ -376,6 +382,10 @@ impl ObjectFactory {
     ) -> Result<ObjectID, Box<dyn std::error::Error + Send + Sync>> {
         let name = template.get_name().to_string();
         self.template_cache.insert(name.clone(), template);
+        let object_id = game_logic.allocate_object_id();
+        let birth_frame = game_logic.get_frame();
+        let object_world = game_logic.owned_object_world();
+        let player_list = game_logic.owned_player_list();
         let id = self.create_object_inner(
             &name,
             position,
@@ -383,14 +393,15 @@ impl ObjectFactory {
             flags | ObjectCreationFlags::NO_DRAWABLE,
             ObjectStatusMaskType::NONE,
             false,
-            Some(game_logic.allocate_object_id()),
-            Some(game_logic.get_frame()),
+            Some(object_id),
+            Some(birth_frame),
             Some(lookup),
             Some(body_definitions),
             Some(module_factory),
-            game_logic.owned_object_world(),
-            game_logic.owned_player_list(),
+            object_world,
+            player_list,
             repulsors_enabled,
+            Some(game_logic.cave_system_mut()),
             None,
         )?;
         let owner = self
@@ -438,6 +449,7 @@ impl ObjectFactory {
             None,
             repulsors_enabled,
             None,
+            None,
         )
     }
 
@@ -457,6 +469,7 @@ impl ObjectFactory {
         mut cave_system: Option<crate::object::ObjectWorld>,
         mut owner_roster: Option<Arc<RwLock<crate::player::PlayerList>>>,
         repulsors_enabled: Option<bool>,
+        caves: Option<&mut crate::system::cave_system::CaveSystem>,
         borrowed_head: Option<&mut Object>,
     ) -> Result<ObjectID, Box<dyn std::error::Error + Send + Sync>> {
         // Get template. C++ Object::Object immediately reselects the final
@@ -547,6 +560,7 @@ impl ObjectFactory {
             owner_roster,
             module_birth_frame,
             repulsors_enabled,
+            caves,
         )?;
         drop(receiving_module_catalog);
 
@@ -658,6 +672,7 @@ impl ObjectFactory {
         team: Arc<RwLock<Team>>,
         frame: u32,
         world: &Arc<crate::system::engine_stores::WorldServices>,
+        caves: &mut crate::system::cave_system::CaveSystem,
     ) -> Result<Arc<RwLock<Object>>, Box<dyn std::error::Error + Send + Sync>> {
         let prepare_ai = Self::determine_object_type(template.as_ref()) == ObjectType::Unit
             || template
@@ -680,6 +695,7 @@ impl ObjectFactory {
             Some(Arc::clone(world.players())),
             Some(frame),
             None,
+            Some(caves),
         )?;
         actor
             .write()

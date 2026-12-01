@@ -66,12 +66,6 @@ impl ScriptEngine {
         &self.named_evac
     }
 
-    pub(crate) fn cave_action_owners(
-        &self,
-    ) -> (&NamedObjectTracker, &crate::object::registry::ObjectRegistry, &Mutex<crate::system::cave_system::CaveSystem>) {
-        (&self.named_objects, &self.object_registry, &self.cave_system)
-    }
-
     pub(crate) fn authored_waypoint_position(&self, name: &str) -> Option<Coord3D> {
         self.terrain
             .read()
@@ -169,7 +163,6 @@ impl ScriptEngine {
             players: Arc::clone(services.players()),
             team_factory: services.team_factory().clone(),
             common: Arc::clone(services.common()),
-            cave_system: Arc::clone(&services.logic_managers().cave),
             object_registry: Arc::clone(services.object_registry()),
             terrain: Arc::clone(services.terrain()),
             named_objects: Arc::clone(services.scripts().named_objects()),
@@ -511,7 +504,6 @@ mod script_object_context_tests {
                 let bare = ScriptEngine::new().expect("bare engine");
                 for world in [published, other] {
                     assert!(!Arc::ptr_eq(bare.players(), world.services().players()));
-                    assert!(!Arc::ptr_eq(&bare.cave_system, &world.services().logic_managers().cave));
                 }
                 let owned = ScriptEngine::new_with_services(other.services()).expect("owned engine");
                 assert!(Arc::ptr_eq(owned.players(), other.services().players()));

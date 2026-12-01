@@ -110,8 +110,7 @@ pub struct ScriptEngine {
     players: Arc<RwLock<crate::player::PlayerList>>,
     team_factory: crate::team::TeamFactoryHandle,
     common: Arc<game_engine::common::common_services::CommonServices>,
-    /// Exact world owners for Core cave-index actions and Xfer fixups.
-    cave_system: Arc<Mutex<crate::system::cave_system::CaveSystem>>,
+    /// Exact world owner for Core named-object actions and Xfer fixups.
     object_registry: Arc<crate::object::registry::ObjectRegistry>,
     /// Waypoints for standalone script actions belong to this engine's terrain.
     terrain: Arc<RwLock<crate::terrain::TerrainLogic>>,

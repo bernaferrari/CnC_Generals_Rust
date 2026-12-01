@@ -295,6 +295,9 @@ pub struct GameLogic {
     pathfinding_owner: Option<Arc<crate::system::engine_stores::EngineStores>>,
     /// Main's service owner when there is no Core EngineStores owner.
     world_services: Option<std::sync::Weak<crate::system::engine_stores::WorldServices>>,
+    /// C++ `TheCaveSystem` of this driving GameLogic. The trackers are part
+    /// of this value; callbacks receive a borrow instead of selecting a world.
+    cave_system: crate::system::cave_system::CaveSystem,
 
     // Player/Team management (references only)
     // Actual player list is managed by player_list() singleton
@@ -412,6 +415,7 @@ impl GameLogic {
             objects: HashMap::new(),
             pathfinding_owner: None,
             world_services: None,
+            cave_system: crate::system::cave_system::CaveSystem::new(),
             partition,
             physics_world: PhysicsWorld::new(),
             event_queue: Vec::new(),

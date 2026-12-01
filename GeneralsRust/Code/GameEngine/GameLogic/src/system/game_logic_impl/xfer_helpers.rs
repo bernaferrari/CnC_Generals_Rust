@@ -385,15 +385,13 @@ fn xfer_game_logic_state_with_campaign(
     Ok(())
 }
 
-fn xfer_cave_system_snapshot(logic: &GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
+fn xfer_cave_system_snapshot(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
     // C++ xferSnapshot(TheCaveSystem) — CaveSystem::xfer v1. The cave system
-    // belongs to the driving GameLogic's world, not the ambient active world.
-    let cave = logic.owned_cave_system().ok_or(XferStatus::InvalidData)?;
+    // is physically owned by the driving GameLogic, not resolved from a world.
     let current_version: XferVersion = 1;
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
-    let mut guard = cave.lock().map_err(|_| XferStatus::InvalidData)?;
-    guard.xfer_game_logic(xfer)
+    logic.cave_system.xfer_game_logic(xfer)
 }
 
 fn xfer_polygon_triggers(logic: &GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {

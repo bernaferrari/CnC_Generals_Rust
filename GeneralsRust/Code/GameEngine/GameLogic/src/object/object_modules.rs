@@ -618,7 +618,7 @@ impl Object {
     /// after helpers + template modules are all installed.
     pub(super) fn invoke_on_object_created_after_install(
         object: &Arc<RwLock<Self>>,
-        cave_system: Option<&Arc<Mutex<crate::system::cave_system::CaveSystem>>>,
+        mut cave_system: Option<&mut crate::system::cave_system::CaveSystem>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // C++ callbacks can resolve and mutate their owner. Snapshot only the
         // installed module handles, releasing the owner before entering them.
@@ -642,13 +642,12 @@ impl Object {
                     )
                 {
                     if let (Some(system), Some(contain)) = (
-                        cave_system,
+                        cave_system.as_deref_mut(),
                         crate::contain_module_overrides::contain_handle_for_module(module),
                     ) {
                         let result: Result<(), String> = (|| {
                             let mut contain = contain.lock().map_err(|_| "cave contain poisoned".to_string())?;
-                            let mut system = system.lock().map_err(|_| "cave system poisoned".to_string())?;
-                            contain.on_owner_created_with_cave(&mut system)
+                            contain.on_owner_created_with_cave(system)
                                 .ok_or_else(|| "cave creation callback absent".to_string())?
                                 .map_err(|error| error.to_string())
                         })();
@@ -999,6 +998,7 @@ impl Object {
             None,
             None,
             None,
+            None,
         )
     }
 
@@ -1012,6 +1012,7 @@ impl Object {
         cave_system: Option<crate::object::ObjectWorld>,
         module_birth_frame: Option<u32>,
         repulsors_enabled: Option<bool>,
+        caves: Option<&mut crate::system::cave_system::CaveSystem>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let unpublished = !object
             .read()
@@ -1382,10 +1383,7 @@ impl Object {
 
         // C++ Object.cpp:458-471 — inter-module resolution after the full list
         // exists and before modulesReady, without recursively locking Object.
-        let cave_handle = cave_system
-            .as_ref()
-            .and_then(crate::object::ObjectWorld::cave);
-        Self::invoke_on_object_created_after_install(object, cave_handle.as_ref())?;
+        Self::invoke_on_object_created_after_install(object, caves)?;
         object
             .write()
             .map_err(|_| "object lock poisoned after creation callbacks")?

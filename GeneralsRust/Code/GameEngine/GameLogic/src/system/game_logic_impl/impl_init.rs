@@ -38,11 +38,17 @@ impl GameLogic {
             .or_else(|| self.world_services.as_ref().and_then(std::sync::Weak::upgrade))
     }
 
-    pub(crate) fn owned_cave_system(
-        &self,
-    ) -> Option<Arc<Mutex<crate::system::cave_system::CaveSystem>>> {
-        self.owning_world_services()
-            .map(|services| Arc::clone(&services.logic_managers().cave))
+    /// Borrow this driving logic's cave system. There is no ownerless or
+    /// compatibility cave selection: every cave operation reaches this value
+    /// through the GameLogic driving the operation.
+    pub(crate) fn cave_system(&self) -> &crate::system::cave_system::CaveSystem {
+        &self.cave_system
+    }
+
+    /// Mutable counterpart used at construction, script, death/delete and
+    /// snapshot boundaries already synchronized by this driving GameLogic.
+    pub(crate) fn cave_system_mut(&mut self) -> &mut crate::system::cave_system::CaveSystem {
+        &mut self.cave_system
     }
 
     /// The receiving world Objects built by this logic are assembled in.

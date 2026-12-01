@@ -100,6 +100,11 @@ pub struct CaveContain {
     /// Exact owner supplied at construction; an equal ID in another world
     /// must never select a different cave entrance.
     object: Weak<RwLock<Object>>,
+    /// Non-owning identity of the tracker assigned by the driving GameLogic at
+    /// an explicit creation, cave-switch, or restore boundary. Weakness matters:
+    /// resetting the owning CaveSystem retires this alias instead of leaving a
+    /// second owner of mutable tracker state.
+    tracker: Option<Weak<RwLock<TunnelTracker>>>,
 }
 
 impl CaveContain {
@@ -129,6 +134,7 @@ impl CaveContain {
                 .and_then(|arc| arc.read().ok().map(|g| g.get_id()))
                 .unwrap_or(crate::common::INVALID_ID),
             object,
+            tracker: None,
         })
     }
 
@@ -149,49 +155,26 @@ impl CaveContain {
         system.unregister_cave(self.cave_index)
     }
 
-    /// The owning world's cave system handle, resolved only for the duration
-    /// of one compatibility operation. CaveContain does not retain this alias;
-    /// production callbacks receive the driving world's borrow explicitly.
-    fn owning_cave_system(&self) -> GameResult<Arc<Mutex<CaveSystem>>> {
-        self.base
-            .owning_world()
-            .map(|world| Arc::clone(&world.logic_managers().cave))
+    /// Remember the exact tracker assigned by the driving GameLogic. This is
+    /// a weak identity, not a copied roster or a second owner of CaveSystem.
+    fn bind_tracker(&mut self, tracker: &Arc<RwLock<TunnelTracker>>) {
+        self.tracker = Some(Arc::downgrade(tracker));
+    }
+
+    /// This cave's currently assigned tracker. Operations that change the
+    /// assignment (creation, cave-index switch and snapshot restore) rebind it
+    /// through an explicit `CaveSystem` borrow.
+    fn tracker(&self) -> GameResult<Arc<RwLock<TunnelTracker>>> {
+        self.tracker
+            .as_ref()
+            .and_then(Weak::upgrade)
             .ok_or_else(|| GameError::LockError.into())
     }
 
-    /// Run `f` with the owning world's cave system borrowed immutably. The
-    /// borrow must not be held across tracker/object callbacks.
-    fn with_cave_system<R>(
-        &self,
-        f: impl FnOnce(&CaveSystem) -> GameResult<R>,
-    ) -> GameResult<R> {
-        let handle = self.owning_cave_system()?;
-        let system = handle.lock().map_err(|_| GameError::LockError)?;
-        f(&system)
-    }
-
-    /// Mutable counterpart of [`Self::with_cave_system`].
-    fn with_cave_system_mut<R>(
-        &self,
-        f: impl FnOnce(&mut CaveSystem) -> GameResult<R>,
-    ) -> GameResult<R> {
-        let handle = self.owning_cave_system()?;
-        let mut system = handle.lock().map_err(|_| GameError::LockError)?;
-        f(&mut system)
-    }
-
-    /// This cave's tracker via the owning world's cave system.
-    fn tracker(&self) -> GameResult<Arc<RwLock<TunnelTracker>>> {
-        self.with_cave_system(|system| self.tracker_in(system))
-    }
-
-    /// Non-blocking [`Self::tracker`]: a busy cave system is a `LockError`.
+    /// Non-blocking [`Self::tracker`]: an unbound or retired tracker is a
+    /// `LockError`; no owning-world or active-world fallback is consulted.
     fn try_tracker(&self) -> GameResult<Arc<RwLock<TunnelTracker>>> {
-        let handle = self.owning_cave_system()?;
-        let Ok(system) = handle.try_lock() else {
-            return Err(GameError::LockError.into());
-        };
-        self.tracker_in(&system)
+        self.tracker()
     }
 
     /// Get the object this module belongs to
@@ -647,21 +630,31 @@ impl CaveContain {
             return Ok(());
         }
 
-        let tracker = self.with_cave_system_mut(|system| {
-            self.unregister_in(system)?;
-            self.tracker_in(system)
-        })?;
+        let tracker = self.tracker()?;
         if let Ok(mut tunnel) = tracker.write() {
             let owner_id = self.get_object_id();
             if owner_id != crate::common::INVALID_ID {
                 tunnel.on_tunnel_destroyed_id(owner_id)?;
             }
         }
-        if self.get_contain_count()? == 0 {
+        if self.get_contain_count_in(&tracker)? == 0 {
             self.contained_object_ids.clear();
         }
 
         Ok(())
+    }
+
+    /// Death at a driving-GameLogic boundary. `unregisterCave` is retained for
+    /// C++ ordering even though the legacy operation intentionally preserves
+    /// tracker slots; the actual ordered roster mutation is tracker-local.
+    pub fn on_die_in(
+        &mut self,
+        owner: Option<&Object>,
+        damage_info: Option<&DamageInfo>,
+        system: &mut CaveSystem,
+    ) -> GameResult<()> {
+        self.unregister_in(system)?;
+        self.on_die_for_owner(owner, damage_info)
     }
 
     /// Handle creation event
@@ -678,8 +671,7 @@ impl CaveContain {
 
         self.need_to_run_on_build_complete = false;
 
-        let tracker = self.with_cave_system_mut(|system| self.register_in(system))?;
-
+        let tracker = self.tracker()?;
         self.finish_tracker_creation(&tracker)
     }
 
@@ -690,6 +682,7 @@ impl CaveContain {
         }
         self.need_to_run_on_build_complete = false;
         let tracker = self.register_in(system)?;
+        self.bind_tracker(&tracker);
         self.finish_tracker_creation(&tracker)
     }
 
@@ -735,6 +728,7 @@ impl CaveContain {
 
         self.cave_index = new_index;
         let new_tracker = self.register_in(system)?;
+        self.bind_tracker(&new_tracker);
         {
             let mut tunnel = new_tracker.write().map_err(|_| GameError::LockError)?;
             let owner_id = self.get_object_id();
@@ -984,6 +978,20 @@ impl CaveContain {
     }
 }
 
+impl CaveContain {
+    /// Rebind the weak tracker identity after the driving GameLogic has loaded
+    /// its CaveSystem snapshot. Object snapshots transfer before CaveSystem in
+    /// C++ order, so this belongs to GameLogic's load-post-process boundary.
+    pub(crate) fn rebind_tracker_after_restore(
+        &mut self,
+        system: &CaveSystem,
+    ) -> GameResult<()> {
+        let tracker = self.tracker_in(system)?;
+        self.bind_tracker(&tracker);
+        Ok(())
+    }
+}
+
 impl Snapshotable for CaveContain {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         Snapshotable::crc(&self.base, xfer)
@@ -1199,6 +1207,13 @@ impl ContainModuleInterface for CaveContain {
         system: &mut CaveSystem,
     ) -> Option<Result<(), Box<dyn std::error::Error + Send + Sync>>> {
         Some(self.on_build_complete_in(system))
+    }
+
+    fn rebind_after_cave_restore(
+        &mut self,
+        system: &CaveSystem,
+    ) -> Option<Result<(), Box<dyn std::error::Error + Send + Sync>>> {
+        Some(self.rebind_tracker_after_restore(system).map_err(|e| e.into()))
     }
 
     fn on_create(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

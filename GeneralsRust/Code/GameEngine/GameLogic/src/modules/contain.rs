@@ -276,6 +276,15 @@ pub trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
         None
     }
 
+    /// Rebind a restored cave module after the driving GameLogic has loaded
+    /// the CaveSystem block. Non-cave contains have no tracker identity.
+    fn rebind_after_cave_restore(
+        &mut self,
+        _caves: &crate::system::cave_system::CaveSystem,
+    ) -> Option<Result<(), Box<dyn std::error::Error + Send + Sync>>> {
+        None
+    }
+
     /// Containment reaction to owner damage.
     fn on_damage(
         &mut self,
