@@ -188,6 +188,21 @@ pub struct ObjectFactory {
 
     /// Memory pool statistics
     pool_stats: HashMap<ObjectType, PoolStats>,
+
+    /// Receiving module catalog owned by this factory's world. Standalone
+    /// harness factories retain an empty detached slot rather than resolving a
+    /// published world's catalog at object birth.
+    module_factory_slot: Arc<parking_lot::Mutex<Option<ModuleFactory>>>,
+}
+
+impl std::fmt::Debug for ObjectFactory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ObjectFactory")
+            .field("objects", &self.object_registry.len())
+            .field("total_objects_created", &self.total_objects_created)
+            .field("total_objects_destroyed", &self.total_objects_destroyed)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Memory pool statistics
@@ -201,6 +216,15 @@ pub struct PoolStats {
 impl ObjectFactory {
     /// Create a new ObjectFactory
     pub fn new() -> Self {
+        Self::with_module_factory_slot(Arc::new(parking_lot::Mutex::new(None)))
+    }
+
+    /// Create the object factory bound to its receiving module catalog slot.
+    /// The slot is shared with the world's CommonServices, so descriptor
+    /// registration and object construction observe the same catalog owner.
+    pub(crate) fn with_module_factory_slot(
+        module_factory_slot: Arc<parking_lot::Mutex<Option<ModuleFactory>>>,
+    ) -> Self {
         ObjectFactory {
             object_registry: HashMap::new(),
             template_cache: HashMap::new(),
@@ -209,7 +233,21 @@ impl ObjectFactory {
             total_objects_created: 0,
             total_objects_destroyed: 0,
             pool_stats: HashMap::new(),
+            module_factory_slot,
         }
+    }
+
+    /// Clear runtime construction state while retaining this factory as the
+    /// same receiving owner. ObjectManager::reset replaces factory contents;
+    /// it must not sever a world-shared factory handle.
+    pub(crate) fn reset_runtime(&mut self) {
+        self.object_registry.clear();
+        self.template_cache.clear();
+        self.weapon_template_cache.clear();
+        self.destruction_queue.clear();
+        self.total_objects_created = 0;
+        self.total_objects_destroyed = 0;
+        self.pool_stats.clear();
     }
 
     /// Create object from template
@@ -421,10 +459,18 @@ impl ObjectFactory {
         repulsors_enabled: Option<bool>,
         borrowed_head: Option<&mut Object>,
     ) -> Result<ObjectID, Box<dyn std::error::Error + Send + Sync>> {
-        // Get template
-        let template = self.get_or_load_template(template_name)?;
+        // Get template. C++ Object::Object immediately reselects the final
+        // override and every subsequent module/data read uses that template.
+        // The Rust-only wrapper/drawable seam must observe the same template;
+        // retaining the originally supplied master here would split object
+        // classification, wrapper construction, and draw module assembly from
+        // the authoritative Object contents.
+        let supplied_template = self.get_or_load_template(template_name)?;
+        let template = supplied_template
+            .constructor_final_override()
+            .unwrap_or(supplied_template);
 
-        // Determine object type from template
+        // Determine object type from the constructor-effective template.
         let object_type = Self::determine_object_type(template.as_ref());
 
         // Allocate object ID
@@ -475,6 +521,14 @@ impl ObjectFactory {
         if lookup.is_some() && module_factory.is_none() {
             return Err("native Object construction module catalog absent".into());
         }
+        // Compatibility births no longer select whichever world is published at
+        // module construction time when this factory itself has a receiving
+        // catalog. Detached legacy factories still carry an empty slot; their
+        // remaining ambient fallback is isolated in object assembly and is not
+        // used by world-owned ObjectManagers.
+        let module_factory_slot = Arc::clone(&self.module_factory_slot);
+        let receiving_module_catalog = module_factory_slot.lock();
+        let module_factory = module_factory.or(receiving_module_catalog.as_ref());
         let base_object = Object::new_with_id_admission(
             template.clone(),
             object_id,
@@ -494,6 +548,7 @@ impl ObjectFactory {
             module_birth_frame,
             repulsors_enabled,
         )?;
+        drop(receiving_module_catalog);
 
         // Set object ID and position
         {
@@ -995,17 +1050,31 @@ impl ObjectFactory {
         };
 
         let mut installed = false;
-        match get_module_factory() {
-            Ok(factory_guard) => {
-                if let Some(factory) = factory_guard.as_ref() {
-                    install_drawable_modules(factory);
-                    installed = true;
-                }
+        let has_receiving_catalog = {
+            let receiving = self.module_factory_slot.lock();
+            if let Some(factory) = receiving.as_ref() {
+                install_drawable_modules(factory);
+                installed = true;
             }
-            Err(_) => warn!("Failed to lock ModuleFactory when creating draw modules"),
+            receiving.is_some()
+        };
+
+        // Detached legacy factories have no receiving catalog. Preserve their
+        // test-harness ambient fallback there only; a world-owned factory must
+        // never cross into whichever world happens to be published.
+        if !installed && !has_receiving_catalog {
+            match get_module_factory() {
+                Ok(factory_guard) => {
+                    if let Some(factory) = factory_guard.as_ref() {
+                        install_drawable_modules(factory);
+                        installed = true;
+                    }
+                }
+                Err(_) => warn!("Failed to lock ModuleFactory when creating draw modules"),
+            }
         }
 
-        if !installed {
+        if !installed && !has_receiving_catalog {
             if init_module_factory().is_ok() {
                 match get_module_factory() {
                     Ok(factory_guard) => {
