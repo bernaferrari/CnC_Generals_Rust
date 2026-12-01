@@ -419,7 +419,7 @@ impl GameLogic {
                         && child.has_ai_update_interface()
                 });
             if admitted
-                && self.unit_command_spawn_force_attack_with_effects(
+                && self.unit_command_direct_force_attack_with_effects(
                     child_id,
                     target_id,
                     max_shots,
@@ -441,9 +441,10 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         self.unit_command_force_attack_with_effects(id, target_id, &mut Default::default())
     }
-    /// AIGroup's SpawnBehavior dispatch calls the child's AI directly, without
-    /// the passenger/command-translator weapon eligibility preflight.
-    fn unit_command_spawn_force_attack_with_effects(
+    /// Direct `AIUpdateInterface::aiForceAttackObject` entry used by SpawnBehavior
+    /// slave orders and script force attacks. Unlike command-translator dispatch,
+    /// this path has no passenger/WeaponSet eligibility preflight.
+    pub(crate) fn unit_command_direct_force_attack_with_effects(
         &mut self,
         id: ObjectId,
         target_id: ObjectId,
@@ -482,6 +483,7 @@ impl GameLogic {
             return Ok(false);
         };
         unit.mark_jet_command_for_reload_interrupt(false);
+        unit.pending_move = None;
         unit.clear_guard_chase();
         end_hunt_on_player_parent_order(unit);
         unit.set_target_with_operation(

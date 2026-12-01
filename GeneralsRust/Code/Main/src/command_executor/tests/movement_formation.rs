@@ -1397,12 +1397,9 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
     use crate::save_load::SnapshotBuilder;
     use glam::Vec3;
 
-    fn session() -> (GameLogic, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
+    fn session(invert_free_will: bool) -> (GameLogic, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
         let mut world = GameLogic::new();
-        world
-            .admit_object_ini_sources([(
-                "SpawnOrders.ini".into(),
-                r#"
+        let source = r#"
 Object OrderLockedNest
   KindOf = STRUCTURE SELECTABLE
   Body = ActiveBody Body
@@ -1455,9 +1452,17 @@ Object OrderVictim
   Behavior = AIUpdateInterface Brain
   End
 End
-"#
-                .into(),
-            )])
+"#;
+        let source = if invert_free_will {
+            source
+                .replace("SlavesHaveFreeWill = No", "SlavesHaveFreeWill = InvertedLocked")
+                .replace("SlavesHaveFreeWill = Yes", "SlavesHaveFreeWill = No")
+                .replace("SlavesHaveFreeWill = InvertedLocked", "SlavesHaveFreeWill = Yes")
+        } else {
+            source.to_owned()
+        };
+        world
+            .admit_object_ini_sources([("SpawnOrders.ini".into(), source)])
             .unwrap();
         world.add_player(Player::new(1, Team::USA, "Owner", true));
         world.add_player(Player::new(2, Team::GLA, "Enemy", false));
@@ -1504,8 +1509,10 @@ End
         assert_eq!(result, CommandResult::Success);
     }
 
-    let (mut owner, victim, parents, children) = session();
-    let (peer, peer_victim, peer_parents, peer_children) = session();
+    let (mut owner, victim, parents, children) = session(false);
+    // The same numeric ObjectIds in an independent world may carry the opposite
+    // authored free-will values. Neither roster nor module data may leak across.
+    let (mut peer, peer_victim, peer_parents, peer_children) = session(true);
     assert_eq!(
         (victim, parents, children),
         (peer_victim, peer_parents, peer_children)
@@ -1527,9 +1534,31 @@ End
     assert_eq!(owner.host_object(children[1]).unwrap().target_location, None);
     assert_eq!(peer.host_object(children[0]).unwrap().target_location, None);
 
+    // Same IDs, different receiving authored values: in the peer the first
+    // nest is free-will and the second is locked, so the same position order
+    // reaches only the second child there while the owner's first child keeps
+    // its independent locked order.
+    order(
+        &mut peer,
+        CommandType::AttackPosition {
+            location: Some(ground),
+            max_shots: 3,
+        },
+        peer_parents,
+    );
+    assert_eq!(peer.host_object(children[0]).unwrap().target_location, None);
+    assert_eq!(
+        peer.host_object(children[1]).unwrap().target_location,
+        Some(ground)
+    );
+    assert_eq!(
+        owner.host_object(children[0]).unwrap().target_location,
+        Some(ground)
+    );
+
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let (mut restored, _, _, _) = session();
+    let (mut restored, _, _, _) = session(false);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();

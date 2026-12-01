@@ -649,17 +649,17 @@ impl GameLogic {
                 unreachable!("non-attack command handled above")
             }
             ScriptNamedCommand::ForceAttack { .. } => {
-                self.host_object_mut(id)
-                    .expect("resolved script unit")
-                    .last_command_source =
-                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
-                if self.unit_command_force_attack_with_effects(id, target_id, effects)? {
-                    // CPP privateForceAttackObject applies the limit after
-                    // entering the state because onEnter resets the weapon.
-                    let unit = self.host_object_mut(id).expect("resolved script unit");
-                    unit.pending_move = None;
-                    unit.set_max_shots_to_fire(-1);
-                }
+                // ScriptActions::doNamedAttack reaches aiForceAttackObject directly.
+                // Like SpawnBehavior::orderSlavesToAttackTarget, that AI command
+                // enters the force-attack state without the command-translator's
+                // WeaponSet eligibility preflight (AIUpdate.cpp:3421-3438).
+                self.unit_command_direct_force_attack_with_effects(
+                    id,
+                    target_id,
+                    -1,
+                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT,
+                    effects,
+                )?;
             }
         }
         Ok(())
