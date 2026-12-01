@@ -67,10 +67,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
-use web_time::Instant;
 use ww3d_animation::{initialize_animated_sound_mgr, set_sound_library, SoundLibraryBridge};
 use ww3d_core::errors::{W3DError, W3DResult};
 
