@@ -20,6 +20,9 @@ use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 use glam::Vec3;
 use std::time::{Duration, UNIX_EPOCH};
 
+#[path = "common/save_migration.rs"]
+mod save_migration;
+
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {
     map_file_with_area(root, 0)
 }
@@ -649,9 +652,16 @@ fn current_hunt_and_named_guard_continue_after_save_load() {
     }
     hunt(&mut original);
     hunt(&mut restored);
+    // C++ Team::loadPostProcess deliberately leaves the object-xfer prepended
+    // roster order in place (its reverse call is commented out). Loading
+    // therefore reverses the pre-save team order before TeamHunt scans it.
     assert_eq!(
-        original.ai_group_members_of(first),
-        restored.ai_group_members_of(first)
+        original.ai_group_members_of(first).as_deref(),
+        Some(&[second, first][..])
+    );
+    assert_eq!(
+        restored.ai_group_members_of(first).as_deref(),
+        Some(&[first, second][..])
     );
     for id in [first, second] {
         let a = original.host_object(id).unwrap();
@@ -1460,22 +1470,26 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     let mut invalid = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let marker = invalid
-        .lifecycle_tail
-        .windows(4)
-        .rposition(|tag| tag == b"OXOB")
-        .unwrap();
+    save_migration::detach_lifecycle_records(&mut invalid);
+    let range = save_migration::record_range(&invalid, b"OXOB");
+    let marker = range.start;
     let length = u32::from_le_bytes(
         invalid.lifecycle_tail[marker + 8..marker + 12]
             .try_into()
             .unwrap(),
     ) as usize;
     let end = marker + 12 + length;
-    assert_eq!(&invalid.lifecycle_tail[end - encoded.len()..end], &encoded);
+    let payload = &invalid.lifecycle_tail[marker + 12..end];
+    let encoded_pos = payload
+        .windows(encoded.len())
+        .position(|window| window == encoded)
+        .expect("OXOB typed body should contain the cleared-attacker vector");
+    assert_eq!(&payload[encoded_pos..encoded_pos + encoded.len()], &encoded);
     let pos = cleared.iter().position(|id| *id == actor.0).unwrap();
     cleared[pos] = 0;
     let malformed = bincode_legacy::serialize(&cleared).unwrap();
-    invalid.lifecycle_tail[end - malformed.len()..end].copy_from_slice(&malformed);
+    invalid.lifecycle_tail[marker + 12 + encoded_pos..marker + 12 + encoded_pos + malformed.len()]
+        .copy_from_slice(&malformed);
     let before_frame = peer.get_current_frame();
     assert!(
         generals_main::save_load::SnapshotBuilder::new()
@@ -1496,19 +1510,22 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     let mut v22 = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
+    save_migration::detach_lifecycle_records(&mut v22);
     v22.lifecycle_tail.drain(end - encoded.len()..end);
     v22.lifecycle_tail[marker + 4..marker + 8].copy_from_slice(&22u32.to_le_bytes());
     v22.lifecycle_tail[marker + 8..marker + 12]
         .copy_from_slice(&((length - encoded.len()) as u32).to_le_bytes());
-    generals_main::save_load::SnapshotBuilder::new()
-        .restore_from_snapshot(&v22, &mut peer)
-        .unwrap();
+    // The current OXOB migration window starts at v27; v22 is obsolete and
+    // must be rejected before touching the receiver.
+    let v22_result = generals_main::save_load::SnapshotBuilder::new()
+        .restore_from_snapshot(&v22, &mut peer);
+    assert!(
+        matches!(&v22_result, Err(generals_main::save_load::SaveLoadError::Corrupted(message)) if message == "unknown OXOB suffix version 22"),
+        "unexpected v22 restore result: {v22_result:?}"
+    );
+    assert_eq!(peer.get_current_frame(), before_frame);
     assert_eq!(
         peer.host_object(actor).unwrap().last_damage_source,
-        Some(attacker)
-    );
-    assert_eq!(
-        peer.host_object(actor).unwrap().clearable_last_attacker(),
         Some(attacker)
     );
     generals_main::save_load::SnapshotBuilder::new()
