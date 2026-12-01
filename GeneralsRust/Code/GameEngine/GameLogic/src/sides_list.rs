@@ -14,6 +14,59 @@ use std::sync::{Arc, RwLock};
 
 pub use generals_sim::sides::{SidesInfo, SidesList, TeamsInfo, TeamsInfoRec};
 
+
+/// Prepare skirmish sides entirely within the receiving world's name-key
+/// namespace and script-template catalog. The standard SCB decode borrows that
+/// namespace for its DataChunkInput; no published engine or copied key mirror
+/// participates in named-record rematching.
+pub fn prepare_legacy_skirmish_sides_in(
+    sides: &mut SidesList,
+    world: &Arc<crate::system::engine_stores::WorldServices>,
+) {
+    let templates = world
+        .scripts()
+        .engine()
+        .read()
+        .ok()
+        .and_then(|engine| engine.as_ref().map(|engine| engine.script_template_lookup()))
+        .unwrap_or_default();
+    let key_world = Arc::clone(world);
+    let key = move |name: &str| {
+        key_world
+            .common()
+            .name_key_namespace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .name_to_key(name)
+    };
+    sides.prepare_for_skirmish(key, || {
+        let data = world
+            .common()
+            .application
+            .file_system
+            .lock()
+            .ok()?
+            .open_file(
+                STANDARD_SKIRMISH_SCRIPTS,
+                FileAccess::READ.combine(FileAccess::BINARY),
+            )?
+            .read_entire_and_close()
+            .ok()?;
+        let reader_world = Arc::clone(world);
+        let reader = crate::scripting::chunk_codec::ScriptListReadInfo::with_templates(
+            templates,
+            move || reader_world.allocate_script_group(),
+        );
+        let mut names = world
+            .common()
+            .name_key_namespace
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut input = DataChunkInput::with_namespace(data, &mut names);
+        read_standard_skirmish_scripts(&mut input, reader)
+    });
+}
+
 pub fn prepare_legacy_skirmish_sides(sides: &mut SidesList) {
     sides.prepare_for_skirmish(NameKeyGenerator::name_to_key, || {
         let files = get_file_system();

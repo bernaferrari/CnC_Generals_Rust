@@ -27,7 +27,7 @@ use crate::player::{
     GameDifficulty as LogicGameDifficulty, Player as LogicPlayer, PlayerList as LogicPlayerList,
     PlayerType as LogicPlayerType, ThePlayerList,
 };
-use crate::sides_list::{SidesList, get_sides_list, prepare_legacy_skirmish_sides};
+use crate::sides_list::{SidesList, get_sides_list, prepare_legacy_skirmish_sides_in};
 use crate::team::MAX_GENERIC_SCRIPTS;
 use crate::team::get_team_factory;
 use game_engine::System::get_game_state;
@@ -235,7 +235,7 @@ impl GameInitializer {
                 .update_load_screen(LOAD_PROGRESS_POST_LOAD_MAP)
                 .map_err(std::io::Error::other)?;
         }
-        Self::prepare_sides_for_new_game(&params);
+        Self::prepare_sides_for_new_game(&params, &owner);
 
         // PHASE 2: PLAYER INITIALIZATION
         // =====================================================================
@@ -392,21 +392,28 @@ impl GameInitializer {
 
     /// C++ GameLogic.cpp:1289-1461 — prepareForMP_or_Skirmish, add lobby
     /// slots, always add ReplayObserver, then validateSides.
-    fn prepare_sides_for_new_game(params: &GameInitParams) {
+    fn prepare_sides_for_new_game(params: &GameInitParams, owner: &std::sync::Arc<EngineStores>) {
         let is_mp_or_skirmish = matches!(
             params.game_mode,
             GameMode::Skirmish | GameMode::Multiplayer | GameMode::Replay
         );
-        let sides_list = get_sides_list();
+        let sides_list = owner.services().sides();
         let Ok(mut sides) = sides_list.write() else {
             return;
         };
         if is_mp_or_skirmish {
-            prepare_legacy_skirmish_sides(&mut sides);
+            prepare_legacy_skirmish_sides_in(&mut sides, owner.services());
             Self::add_occupied_session_sides(&mut sides, params);
         }
         Self::add_replay_observer_side(&mut sides);
-        sides.validate_sides(NameKeyGenerator::name_to_key);
+        let common = owner.services().common();
+        sides.validate_sides(|name| {
+            common
+                .name_key_namespace
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .name_to_key(name)
+        });
     }
 
     fn add_occupied_session_sides(sides: &mut SidesList, params: &GameInitParams) {
