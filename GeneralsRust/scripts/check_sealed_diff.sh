@@ -14,14 +14,15 @@ if [[ -z "$BASE" ]]; then
 fi
 
 python3 - "$REPO" "$BASE" <<'PYTHON'
-import re, sys, subprocess
+import re, sys, subprocess, tomllib
+from pathlib import Path
 
 repo, base = sys.argv[1:]
 git = ["git", "-C", repo]
 registry = "GeneralsRust/sealed_modules.toml"
 merge_base = subprocess.check_output(git + ["merge-base", base, "HEAD"], text=True).strip()
 
-def sealed_paths_at(revision):
+def sealed_modules_at(revision):
     # Older commits may predate the registry. If HEAD removes an entry,
     # the committed base registry still supplies the protected path.
     result = subprocess.run(
@@ -30,16 +31,50 @@ def sealed_paths_at(revision):
         text=True,
     )
     return {
-        match.group(1).strip().strip("/")
-        for match in re.finditer(r'^\s*path\s*=\s*"([^"]+)"', result.stdout, re.MULTILINE)
+        row["path"].strip("/"): row
+        for row in tomllib.loads(result.stdout).get("module", [])
     }
 
-previous_paths = sealed_paths_at(merge_base)
-current_paths = sealed_paths_at("HEAD")
+previous_paths = set(sealed_modules_at(merge_base))
+modules = sealed_modules_at("HEAD")
+current_paths = set(modules)
 sealed_paths = previous_paths | current_paths
 if not sealed_paths:
     print("no sealed modules; diff check ok")
     sys.exit(0)
+
+# A new seal must carry the C++ comparison and be free of local TLS,
+# including test-only fallbacks. Inspect committed sources, as for the diff.
+added = current_paths - previous_paths
+if added:
+    sys.path.insert(0, str(Path(repo) / "GeneralsRust/Code/Main/scripts"))
+    from check_unsafe_contracts import strip_comments_and_literals
+
+    disallowed = re.compile(
+        r"\bthread_local\s*!|\b(?:allow|expect)\s*\([^)]*?\bdead_code\b"
+    )
+    def tracked_files(path):
+        paths = subprocess.check_output(git + ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", path])
+        return [p.decode() for p in paths.split(b"\0") if p]
+
+    errors = []
+    for path in sorted(added):
+        row = modules[path]
+        for field in ("cpp", "evidence"):
+            value = row.get(field, "")
+            if not value or not tracked_files(value):
+                errors.append(f"{path}: {field} must name a tracked comparison source or artifact")
+        sources = [p for p in tracked_files("GeneralsRust/" + path) if p.endswith(".rs")]
+        if not sources:
+            errors.append(f"{path}: seal has no tracked Rust sources")
+        for source in sources:
+            content = subprocess.check_output(git + ["show", "HEAD:" + source], text=True)
+            code = strip_comments_and_literals(content)
+            for match in disallowed.finditer(code):
+                line = code.count("\n", 0, match.start()) + 1
+                errors.append(f"{source}:{line}: {match.group().strip()} in proposed seal")
+    if errors:
+        sys.exit("\n".join(errors))
 
 # Changed files under GeneralsRust/ relative to GeneralsRust
 diff = subprocess.check_output(
@@ -54,7 +89,7 @@ changed = [
 
 touched = {(path, path) for path in previous_paths - current_paths}
 for path in changed:
-    for sealed in sealed_paths:
+    for sealed in previous_paths:
         if path == sealed or path.startswith(sealed + "/"):
             touched.add((path, sealed))
 

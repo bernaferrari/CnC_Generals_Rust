@@ -30,6 +30,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check seal changes and comparison evidence
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          SEAL_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$SEAL_BASE" != 0000000000000000000000000000000000000000 ]]; then
+            scripts/check_sealed_diff.sh "$SEAL_BASE"
+          fi
 
       - name: Enforce shrinking Rust LOC ratchet
         run: python3 Code/Main/scripts/check_rust_loc.py
