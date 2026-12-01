@@ -285,7 +285,74 @@ legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
 is not part of typed schema-116 state. Restore still prepares/applies module
 state in the same owner order as before; only record/footer identity and
 storage are typed. The remaining positional-byte inventory is therefore the
-compatibility-migration machinery itself, not current save state. The next
-deeper inventory is semantic decoding of footer capsule bodies other than BDRF, GOTS, and A10F,
-opaque entity/module payload bytes, the direct-Xfer positional compatibility
-mirror, and legacy in-memory migration paths.
+compatibility-migration machinery itself, not current save state.
+
+### Footer payload-body census (schema 116)
+
+The seven footer bodies already have owner validators, but their typed serde
+representation is not yet a schema-row migration. Their exact current bodies
+are:
+
+- `NMLF` v1: `u32 count`, then `count` rows of `u32 byte_len + UTF-8 bytes`.
+  Rows are unique nonempty names without NUL, sorted by the historical
+  projection. This is Rust-only legacy/test projection state; exact named-unit
+  history is owned by the script tail, and restore intentionally does not
+  mutate the named cache from NMLF.
+- `APRO` v1: `u32 player_count`, then rows of `u32 player_id + u32 state_len +
+  AcademyStats wire bytes`. Player IDs are unique and must cover the receiving
+  roster exactly when applied. Nested AcademyStats bytes must re-encode
+  canonically byte-for-byte; truncation or trailing bytes are invalid.
+- `CPAT` v1: `u32 count`, then fixed 32-byte rows: particle `u32 id`, owner
+  `ObjectID`, exact IEEE bit words for local offset x/y/z, `u32
+  has_lifetime` (0/1), `u32 lifetime` (zero when absent), and exact IEEE bits
+  for local z rotation. IDs are unique and nonzero; owner IDs are nonzero;
+  floats must be finite. These are Rust-native host attachment descriptors,
+  not client particle-system tokens.
+- `CPAD` v1/v2: `u32 count`, then v1 rows of `u32 object_id` or v2 rows of
+  `u32 object_id + u32 flags`. IDs are unique and must exist at apply time.
+  v1 means only construction-power admission. v2 flag bits are 1 admission,
+  2 sold, 4 reconstructing; other bits are invalid.
+- `SLSR` v1: one bounded legacy-bincode `SideScriptContinuation` body,
+  consumed exactly with no trailing bytes and validated by the receiving side
+  script owner. Historical hex existed only for positional scanning.
+- `PTSC`: one bounded legacy-bincode `PlayerTeamChunks` capsule containing the
+  versioned `CHUNK_Players` and `CHUNK_TeamFactory` decoded persist structs.
+  It is Rust snapshot metadata mirroring C++ PlayerList/TeamFactory ownership;
+  historical hex was only positional escaping.
+- `SINI`: one bounded legacy-bincode `(u32 version=1,
+  InitialAdmissionRecord)` body, consumed exactly. `InitialAdmissionRecord`
+  is either Native `SavedSkirmishAdmission` or Original `SkirmishGameInfo`.
+  Historical hex was only positional escaping.
+
+A future schema-117 migration can store NMLF names, CPAT/CPAD rows, SLSR
+continuation state, PTSC chunk structs, and SINI admission records directly
+instead of byte capsules. APRO additionally needs a field-exact typed
+AcademyStats shape before its nested wire bytes can be retired.
+
+### Legacy compatibility inventory
+
+Current-schema writers leave `lifecycle_tail` empty. The remaining byte-tail
+machinery is deliberately split by reachability:
+
+1. `LifecycleFooters::parse`, footer migration methods, and the CPRJ-prefix
+   migration in `world_codec` are compatibility inputs for detached or
+   in-memory pre-schema-116 values. They validate and lift data once, reject
+   duplicate typed plus legacy forms, and are not emitted by current writers.
+   They can be eliminated only when those detached migration inputs are
+   declared unsupported.
+2. PTSC/SINI/SLSR lowercase-hex decoders belong only to that migration
+   boundary. They are not current wire state and have the same elimination
+   precondition.
+3. `load_post_process.rs` and exact legacy Xfer encoders/decoders are the
+   intentional C++ old-save compatibility surface. They are port behavior,
+   not Rust-internal scaffolding, and must not be removed while old-format
+   C++ saves remain supported.
+4. `bincode_legacy` is the serde encoding implementation used by current
+   versioned Rust archive/replay/campaign/module state. Its name does not by
+   itself mean old-format compatibility; each call site must be classified
+   before removal. No production save path currently emits positional footer
+   frames merely because it uses `bincode_legacy`.
+5. `capture_lifecycle_tail` / `apply_lifecycle_tail_to_host` operate on the
+   typed `LifecycleTail` struct stored in current snapshots. Despite the
+   historical name, they are not byte-tail compatibility shims and are not
+   elimination targets under the no-legacy directive.
