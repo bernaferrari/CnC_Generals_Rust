@@ -1307,6 +1307,30 @@ mod tests {
         logic
     }
 
+    /// A resumed ordinary campaign map admits an ordinary controller, not an
+    /// AISkirmishPlayer. Keep the same template/prototype seeding as the
+    /// skirmish fixture without marking the receiving Player as skirmish AI.
+    fn china_ordinary_receiving_logic() -> GameLogic {
+        let mut logic = GameLogic::new();
+        logic.templates.insert(
+            "ChinaTankBattleMaster".into(),
+            ThingTemplate::new("ChinaTankBattleMaster"),
+        );
+        logic
+            .templates
+            .insert("ChinaDozer".into(), ThingTemplate::new("ChinaDozer"));
+        logic.templates.insert(
+            "ChinaSupplyWarehouse".into(),
+            ThingTemplate::new("ChinaSupplyWarehouse"),
+        );
+        let mut player = Player::new(1, Team::China, "China AI", false);
+        player.can_build_base = false;
+        player.can_build_units = false;
+        logic.add_player(player);
+        logic.admit_direct_map_ai_controllers(Some(generals_game_domain::AIDifficulty::Hard));
+        logic
+    }
+
     #[test]
     fn encoded_snapshot_restores_ordinary_ai_paused_timers_and_ordered_build_list() {
         let mut source = GameLogic::new();
@@ -1392,7 +1416,7 @@ mod tests {
         let saved = builder.create_world_snapshot(&source).unwrap();
         let bytes = bincode_legacy::serialize(&saved).unwrap();
         let decoded = bincode_legacy::deserialize(&bytes).unwrap();
-        let mut receiving = china_ai_logic();
+        let mut receiving = china_ordinary_receiving_logic();
         // As with a real resumed map, the receiving TeamFactory already has
         // each authored default prototype before the save applies the roster.
         receiving.add_player(civilian());
