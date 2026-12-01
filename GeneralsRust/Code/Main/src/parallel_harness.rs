@@ -292,7 +292,7 @@ impl SharedSkirmishAssets {
                     .ensure_backend(BigArchiveBackend::new)
                     .add_search_path(install);
             }
-            crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system)
+            crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system, &application)
                 .map_err(|error| error.to_string())?;
             drop(file_system);
             GameLogic::in_application(&application)

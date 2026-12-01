@@ -8,6 +8,10 @@ use std::cell::RefCell;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use super::archive_file_system::ArchiveFileSystem;
+use crate::common::common_services::ApplicationChannels;
+use crate::common::owned_lock::OwnedMutexGuard;
 
 use crate::common::ascii_string::AsciiString;
 use crate::common::system::{
@@ -68,6 +72,7 @@ pub struct LocalFileSystem {
     search_paths: Vec<PathBuf>,
     /// Whether the file system has been initialized
     initialized: bool,
+    archives: Option<Arc<parking_lot::Mutex<ArchiveFileSystem>>>,
 }
 
 impl LocalFileSystem {
@@ -125,6 +130,25 @@ impl LocalFileSystem {
             state: SubsystemState::Uninitialized,
             search_paths: Vec::new(),
             initialized: false,
+            archives: None,
+        }
+    }
+
+    /// Bind disk-miss lookups and BIG discovery to the same application as
+    /// the FileSystem containing this backend. Independently constructed
+    /// legacy backends still use their caller's published archive registry.
+    pub fn bind_archives(&mut self, application: &ApplicationChannels) {
+        let index = application.archives.get_or_init(Default::default);
+        if !self.archives.as_ref().is_some_and(|old| Arc::ptr_eq(old, index)) {
+            self.archives = Some(Arc::clone(index));
+            self.initialized = false;
+        }
+    }
+
+    fn archive_index(&self) -> Option<OwnedMutexGuard<ArchiveFileSystem>> {
+        match &self.archives {
+            Some(index) => Some(index.lock_arc()),
+            None => super::archive_file_system::get_archive_file_system(),
         }
     }
 
@@ -282,16 +306,7 @@ impl LocalFileSystem {
     }
 }
 
-fn load_common_archives_from_search_paths(search_paths: &[PathBuf]) {
-    use crate::common::system::archive_file_system::{
-        get_archive_file_system, init_archive_file_system,
-    };
-    if get_archive_file_system().is_none() {
-        init_archive_file_system();
-    }
-    let Some(mut archive) = get_archive_file_system() else {
-        return;
-    };
+fn load_common_archives_from_search_paths(archive: &mut ArchiveFileSystem, search_paths: &[PathBuf]) {
     if archive.total_virtual_files() > 0 {
         return;
     }
@@ -358,7 +373,12 @@ impl FileSystemBackend for LocalFileSystem {
             for extracted in crate::common::system::install_layout::extracted_asset_roots() {
                 self.add_search_path(extracted);
             }
-            load_common_archives_from_search_paths(&self.search_paths);
+            if self.archives.is_none() && self.archive_index().is_none() {
+                super::archive_file_system::init_archive_file_system();
+            }
+            if let Some(mut archive) = self.archive_index() {
+                load_common_archives_from_search_paths(&mut archive, &self.search_paths);
+            }
             self.initialized = true;
         }
         self.state = SubsystemState::Running;
@@ -385,7 +405,7 @@ impl FileSystemBackend for LocalFileSystem {
             return None;
         }
 
-        let mut archive = crate::common::system::archive_file_system::get_archive_file_system()?;
+        let mut archive = self.archive_index()?;
         let mut reader = archive.open_file(filename, 1).ok()?;
         let mut bytes = Vec::new();
         use std::io::Read;
@@ -398,7 +418,7 @@ impl FileSystemBackend for LocalFileSystem {
         if self.find_file_path(filename, true).is_some() {
             return true;
         }
-        crate::common::system::archive_file_system::get_archive_file_system()
+        self.archive_index()
             .is_some_and(|archive| archive.does_file_exist(filename))
     }
 
@@ -465,7 +485,7 @@ impl FileSystemBackend for LocalFileSystem {
                 return Some(Self::metadata_to_file_info(&metadata));
             }
         }
-        if let Some(archive) = crate::common::system::archive_file_system::get_archive_file_system()
+        if let Some(archive) = self.archive_index()
         {
             let mut archived = crate::common::system::archive_file::FileInfo {
                 size: 0,
@@ -867,6 +887,53 @@ mod tests {
         );
 
         fs::remove_dir_all(test_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn bound_archive_reads_ignore_the_published_application() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::common::common_services::CommonServicesScope;
+        use std::io::Write;
+
+        fn mount(value: &[u8]) -> Result<(tempfile::TempDir, LocalFileSystem), Box<dyn std::error::Error>> {
+            let root = tempfile::tempdir()?;
+            let name = "trace-owner.bin";
+            let offset = (24 + name.len() + 1) as u32;
+            let mut big = fs::File::create(root.path().join("owner.big"))?;
+            big.write_all(b"BIGF")?;
+            big.write_all(&(offset + value.len() as u32).to_le_bytes())?;
+            big.write_all(&1u32.to_be_bytes())?;
+            big.write_all(&offset.to_be_bytes())?;
+            big.write_all(&offset.to_be_bytes())?;
+            big.write_all(&(value.len() as u32).to_be_bytes())?;
+            big.write_all(name.as_bytes())?;
+            big.write_all(&[0])?;
+            big.write_all(value)?;
+            drop(big);
+            let mut local = LocalFileSystem::new();
+            local.bind_archives(&ApplicationChannels::new());
+            local.add_search_path(root.path());
+            FileSystemBackend::init(&mut local);
+            Ok((root, local))
+        }
+
+        let (_a_root, mut a) = mount(b"a")?;
+        let (b_root, mut b) = mount(b"BBB")?;
+        let _foreign = CommonServicesScope::new();
+        fn read(local: &mut LocalFileSystem) -> Vec<u8> {
+            let name = "trace-owner.bin";
+            assert!(local.does_file_exist(name));
+            let size = local.get_file_info(&AsciiString::from(name)).unwrap().size_low as usize;
+            let mut file = local.open_file(name, FileAccess::READ).unwrap();
+            let mut bytes = vec![0; size];
+            assert_eq!(file.read(&mut bytes).unwrap(), size);
+            bytes
+        }
+        assert_eq!(read(&mut b), b"BBB");
+        assert_eq!(read(&mut a), b"a");
+        fs::write(b_root.path().join("trace-owner.bin"), b"loose")?;
+        assert_eq!(read(&mut b), b"loose");
+        assert_eq!(read(&mut a), b"a");
         Ok(())
     }
 

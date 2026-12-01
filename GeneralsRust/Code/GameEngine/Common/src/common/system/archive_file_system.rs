@@ -222,27 +222,14 @@ impl ArchiveFileSystem {
 /// Initialize the archive file system for the published CommonServices instance.
 pub fn init_archive_file_system() {
     let services = crate::common::common_services::common_services();
-    *services
-        .system
-        .archive_file_system
-        .lock() = ArchiveFileSystem::new();
-    services
-        .system
-        .archive_file_system_ready
-        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let index = services.application.archives.get_or_init(Default::default);
+    *index.lock() = ArchiveFileSystem::new();
 }
 
 /// Fetch a mutable reference to the instance archive file system.
 pub fn get_archive_file_system() -> Option<crate::common::owned_lock::OwnedMutexGuard<ArchiveFileSystem>> {
     let services = crate::common::common_services::common_services();
-    if !services
-        .system
-        .archive_file_system_ready
-        .load(std::sync::atomic::Ordering::SeqCst)
-    {
-        return None;
-    }
-    Some(services.system.archive_file_system.lock_arc())
+    Some(services.application.archives.get()?.lock_arc())
 }
 
 #[cfg(test)]

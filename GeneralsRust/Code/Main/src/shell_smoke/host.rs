@@ -35,7 +35,7 @@ pub(super) fn run_host_session(
                 "cannot lock the shell filesystem: {error}"
             ))
         })?;
-        crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system)
+        crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system, &common.application)
             .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
     }
     let definitions = crate::parallel_harness::RetailWorldDefinitions::load()
