@@ -1407,6 +1407,15 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
         .unwrap()
         .get_ai_update_interface()
         .unwrap();
+    let peer_initial_state = peer
+        .source
+        .read()
+        .unwrap()
+        .get_ai_update_interface()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .get_current_state_id();
     let goal = first.target.read().unwrap().get_id();
     let mut enter = AiCommandParams::new(AiCommandType::Enter, CommandSourceType::FromScript);
     enter.obj = Some(goal);
@@ -1478,7 +1487,8 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
             .lock()
             .unwrap()
             .get_current_state_id(),
-        None
+        peer_initial_state,
+        "the peer fixture must remain at its own birth state"
     );
     assert_eq!(peer.target.read().unwrap().get_position().x, 190.0);
 }
