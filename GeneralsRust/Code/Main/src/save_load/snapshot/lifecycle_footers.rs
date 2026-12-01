@@ -10,6 +10,8 @@
 //! trailer lengths, byte positions, and positional escaping cease to be wire
 //! state. Since schema 114 the embedded AITQ tag, length, and bincode framing
 //! are redundant in typed storage: `aitq` is the decoded semantic v1-v9 payload.
+//! Schema 116 likewise removes the A10F bincode capsule: registry rows are
+//! semantic save state and lighting floats are exact IEEE bit rows.
 
 use super::ai_player_queue_persist::AiPlayerQueuePayloadSnapshot;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -25,12 +27,13 @@ pub struct AiPlayerQueueFooterSnapshot {
 }
 
 /// A10F footer continuation without its positional frame. `frame_version` is
-/// the A10F trailer version (currently 2); `payload` remains the module-owned
-/// bincode capsule body validated by `a10_flight_persist`.
+/// the A10F trailer version (currently 2); `payload` is the decoded semantic
+/// registry plus exact-bit lighting continuation validated by
+/// `a10_flight_persist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct A10FlightFooterSnapshot {
     pub frame_version: u32,
-    pub payload: Vec<u8>,
+    pub(crate) payload: super::a10_flight_persist::A10FlightPayloadSnapshot,
 }
 
 /// Decoded schema-67 BDRF capsule body. Thresholds are stored as exact IEEE
@@ -57,12 +60,12 @@ pub struct BodyRulesFooterSnapshot {
 }
 
 /// GOTS footer continuation without its positional frame. `frame_version` is
-/// the GOTS trailer version (currently 1); `payload` remains the module-owned
-/// bincode row capsule validated by `garrison_team_identity_persist`.
+/// the GOTS trailer version (currently 1); `payload` is the decoded ordered
+/// original-Garrison-Team row state validated by `garrison_team_identity_persist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GarrisonTeamIdentityFooterSnapshot {
     pub frame_version: u32,
-    pub payload: Vec<u8>,
+    pub payload: Vec<super::ObjectGarrisonOriginalTeamSnapshot>,
 }
 
 /// NMLF legacy/test-only named-unit projection without its positional frame.
@@ -279,7 +282,7 @@ impl LifecycleFooterSnapshots {
         }
         typed.a10_flight = Some(A10FlightFooterSnapshot {
             frame_version: frame.version,
-            payload: frame.payload.to_vec(),
+            payload: super::a10_flight_persist::decode_legacy_payload(frame.payload)?,
         });
         validate_a10_flight(typed.a10_flight.as_ref().expect("just stored"))?;
         lifecycle_tail.drain(frame.start..frame.end);
@@ -327,7 +330,7 @@ impl LifecycleFooterSnapshots {
         }
         typed.garrison_team_identity = Some(GarrisonTeamIdentityFooterSnapshot {
             frame_version: frame.version,
-            payload: frame.payload.to_vec(),
+            payload: super::garrison_team_identity_persist::decode_legacy_payload(frame.payload)?,
         });
         validate_garrison_team_identity(
             typed.garrison_team_identity.as_ref().expect("just stored"),
@@ -663,6 +666,7 @@ mod tests {
         let a10_len;
         let mut bytes = legacy_a10f_bytes();
         a10_len = bytes.len();
+        let legacy_payload = bytes[..a10_len - 12].to_vec();
         super::super::body_rules_persist::append_policy(
             &mut bytes,
             crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
@@ -675,7 +679,11 @@ mod tests {
         assert_eq!(bytes, later);
         let a10 = typed.a10_flight.as_ref().expect("typed A10 flight footer");
         assert_eq!(a10.frame_version, 2);
-        assert_eq!(a10.payload.len() + 12 + later.len(), original_len);
+        assert!(a10.payload.registry.deliveries.is_empty());
+        let reencoded = super::super::a10_flight_persist::encode_legacy_payload(&a10.payload)
+            .unwrap();
+        assert_eq!(reencoded, legacy_payload);
+        assert_eq!(reencoded.len() + 12 + later.len(), original_len);
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
     }
 
@@ -707,7 +715,8 @@ mod tests {
             .as_mut()
             .unwrap()
             .payload
-            .push(0);
+            .lighting
+            .version = u32::MAX;
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
 
@@ -786,8 +795,12 @@ mod tests {
             .as_ref()
             .expect("typed Garrison Team identity footer");
         assert_eq!(garrison.frame_version, 1);
-        assert!(!garrison.payload.is_empty());
-        assert_eq!(garrison.payload.len() + 12 + later.len(), original_len);
+        assert_eq!(garrison.payload.len(), 1);
+        assert_eq!(garrison.payload[0].object_id, crate::game_logic::ObjectId(7));
+        let reencoded = bincode_legacy::serialize(&garrison.payload).unwrap();
+        let payload_len = reencoded.len();
+        assert_eq!(reencoded.as_slice(), &legacy_gots_bytes()[..payload_len]);
+        assert!(payload_len + 12 + later.len() == original_len);
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
     }
 
@@ -822,8 +835,8 @@ mod tests {
             .garrison_team_identity
             .as_mut()
             .unwrap()
-            .payload
-            .pop();
+            .payload[0]
+            .team_instance_id = 0;
         assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
     }
 

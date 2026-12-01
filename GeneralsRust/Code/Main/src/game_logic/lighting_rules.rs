@@ -236,6 +236,66 @@ pub(crate) struct LightingContinuationV1 {
     use_draw_module_lod: bool,
     use_tree_sway: bool,
 }
+
+/// Exact serde representation of `LightingContinuationV1` used by typed save
+/// state. Every float is stored as its IEEE binary32 bits so `-0.0`,
+/// subnormals, and NaN payloads remain distinguishable until validation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct LightingContinuationBitsV1 {
+    pub(crate) version: u32,
+    pub(crate) time_of_day: u8,
+    pub(crate) terrain: [[[u32; 9]; 3]; 5],
+    pub(crate) objects: [[[u32; 9]; 3]; 5],
+    pub(crate) num_global_lights: i32,
+    pub(crate) infantry_light_scale: [u32; 5],
+    pub(crate) infantry_override: u32,
+    pub(crate) force_models_to_follow_time_of_day: Option<bool>,
+    pub(crate) force_models_to_follow_weather: bool,
+    pub(crate) use_draw_module_lod: bool,
+    pub(crate) use_tree_sway: bool,
+}
+
+impl LightingContinuationV1 {
+    pub(crate) fn to_exact_bits(&self) -> LightingContinuationBitsV1 {
+        LightingContinuationBitsV1 {
+            version: self.version,
+            time_of_day: self.time_of_day,
+            terrain: std::array::from_fn(|tod| {
+                std::array::from_fn(|i| self.terrain[tod][i].map(f32::to_bits))
+            }),
+            objects: std::array::from_fn(|tod| {
+                std::array::from_fn(|i| self.objects[tod][i].map(f32::to_bits))
+            }),
+            num_global_lights: self.num_global_lights,
+            infantry_light_scale: self.infantry_light_scale.map(f32::to_bits),
+            infantry_override: self.infantry_override.to_bits(),
+            force_models_to_follow_time_of_day: self.force_models_to_follow_time_of_day,
+            force_models_to_follow_weather: self.force_models_to_follow_weather,
+            use_draw_module_lod: self.use_draw_module_lod,
+            use_tree_sway: self.use_tree_sway,
+        }
+    }
+
+    pub(crate) fn from_exact_bits(bits: &LightingContinuationBitsV1) -> Self {
+        Self {
+            version: bits.version,
+            time_of_day: bits.time_of_day,
+            terrain: std::array::from_fn(|tod| {
+                std::array::from_fn(|i| bits.terrain[tod][i].map(f32::from_bits))
+            }),
+            objects: std::array::from_fn(|tod| {
+                std::array::from_fn(|i| bits.objects[tod][i].map(f32::from_bits))
+            }),
+            num_global_lights: bits.num_global_lights,
+            infantry_light_scale: bits.infantry_light_scale.map(f32::from_bits),
+            infantry_override: f32::from_bits(bits.infantry_override),
+            force_models_to_follow_time_of_day: bits.force_models_to_follow_time_of_day,
+            force_models_to_follow_weather: bits.force_models_to_follow_weather,
+            use_draw_module_lod: bits.use_draw_module_lod,
+            use_tree_sway: bits.use_tree_sway,
+        }
+    }
+}
 fn row(light: &TerrainLighting) -> [f32; 9] {
     [
         light.ambient.r,
