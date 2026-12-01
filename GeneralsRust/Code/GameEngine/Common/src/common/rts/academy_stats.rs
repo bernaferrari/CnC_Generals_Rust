@@ -156,28 +156,33 @@ impl AcademyClassificationType {
 ///
 /// Tracks various player behaviors and provides advice for improvement.
 /// Organizes advice into three tiers: basic, intermediate, and advanced.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AcademyStats {
     /// Player this stats tracker belongs to
+    #[serde(skip)]
     player: PlayerHandle,
     /// Frame number for next update
     next_update_frame: FrameNumber,
     /// Last frame any academy-relevant event was recorded
+    #[serde(skip)]
     last_event_frame: FrameNumber,
     /// Whether this is the first update
     first_update: bool,
     /// Dozer command set for analysis
+    #[serde(skip)]
     dozer_command_set: CommandSetHandle,
     /// Whether the side is unknown
     unknown_side: bool,
     /// Cached template base side for faction-specific advice.
     base_side: String,
     /// Command center template for this player's faction
+    #[serde(skip)]
     command_center_template: ThingTemplateHandle,
 
     // Tier 1 (Basic advice) statistics
     spent_cash_before_building_supply_center: bool,
     supply_centers_built: u32,
+    #[serde(skip)]
     supply_center_template: ThingTemplateHandle,
     supply_center_cost: u32,
 
@@ -230,6 +235,18 @@ pub struct AcademyStats {
 }
 
 impl AcademyStats {
+    /// Copy persisted counters without handles into the current session.
+    pub fn snapshot(&self) -> Self {
+        Self {
+            player: PlayerHandle::INVALID,
+            last_event_frame: 0,
+            dozer_command_set: CommandSetHandle::INVALID,
+            command_center_template: ThingTemplateHandle::INVALID,
+            supply_center_template: ThingTemplateHandle::INVALID,
+            ..self.clone()
+        }
+    }
+
     /// Create a new AcademyStats instance
     pub fn new() -> Self {
         Self {

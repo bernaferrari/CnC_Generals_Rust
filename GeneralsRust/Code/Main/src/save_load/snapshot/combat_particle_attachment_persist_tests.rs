@@ -20,7 +20,7 @@ fn fixture() -> (GameLogic, u32, CombatParticleAttachment) {
     );
     let attachment = CombatParticleAttachment {
         owner,
-        local_offset: Vec3::new(2.5, -3.25, 8.0),
+        local_offset: Vec3::new(2.5, -3.25, -0.0),
         lifetime: Some(45),
         local_z_rotation: 0.75,
         bone_name: None,
@@ -52,7 +52,12 @@ fn combat_particle_attachment_native_and_serde_round_trip_preserve_exact_descrip
             .is_none(),
         "nested positional entry must retain historical shape"
     );
-    assert_eq!(decode_and_validate(&decoded).unwrap()[&id], expected);
+    let attachments = decode_and_validate(&decoded).unwrap();
+    assert_eq!(attachments[&id], expected);
+    assert_eq!(
+        attachments[&id].local_offset.z.to_bits(),
+        (-0.0f32).to_bits()
+    );
     let mut restored = GameLogic::new();
     restored.templates = world.templates.clone();
     SnapshotBuilder::new()
@@ -71,67 +76,37 @@ fn combat_particle_attachment_native_and_serde_round_trip_preserve_exact_descrip
 }
 
 #[test]
-fn combat_particle_attachment_absent_historical_capsule_keeps_unattached_semantics() {
+fn combat_particle_attachment_absent_rows_keep_unattached_semantics() {
     let (world, _, _) = fixture();
-    let mut legacy_tail = Vec::new();
-    append(&mut legacy_tail, &world).unwrap();
-    super::super::construction_completion_persist::append_to_lifecycle_tail(
-        &mut legacy_tail,
-        &world,
-    );
-    let range = {
-        let footers =
-            super::super::lifecycle_records::LifecycleFooters::parse(&legacy_tail).unwrap();
-        let footer = footers.get(super::MAGIC).expect("explicit legacy CPAT footer");
-        footer.start..footer.end
-    };
-    legacy_tail.drain(range);
-
     let mut snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
     snapshot.lifecycle_footers.combat_particle_attachments = None;
-    snapshot.lifecycle_footers.construction_completion = None;
-    snapshot.lifecycle_tail = legacy_tail;
     assert!(decode_and_validate(&snapshot).unwrap().is_empty());
-    assert!(
-        super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
-            .unwrap()
-            .get(b"CPAD")
-            .is_some()
-    );
 }
 
 #[test]
 fn combat_particle_attachment_rejects_malformed_keyed_descriptors_before_restore() {
     let (world, _, _) = fixture();
-    let mut baseline = SnapshotBuilder::new()
+    let baseline = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let mut legacy_tail = Vec::new();
-    append(&mut legacy_tail, &world).unwrap();
-    baseline.lifecycle_footers.combat_particle_attachments = None;
-    baseline.lifecycle_tail = legacy_tail;
-    let start = super::super::lifecycle_records::LifecycleFooters::parse(&baseline.lifecycle_tail)
-        .unwrap()
-        .get(super::MAGIC)
-        .expect("explicit legacy CPAT footer")
-        .start;
-    // Host id, owner id, nonfinite offset, invalid optional lifetime, nonfinite rotation.
-    for (offset, value) in [
-        (4, u32::MAX),
-        (8, u32::MAX),
-        (12, f32::NAN.to_bits()),
-        (24, 2),
-        (32, f32::INFINITY.to_bits()),
-    ] {
+    let changes: [fn(&mut CombatParticleAttachmentRow); 4] = [
+        |row| row.particle_id = u32::MAX,
+        |row| row.owner = ObjectId(u32::MAX),
+        |row| row.offset_bits[0] = f32::NAN.to_bits(),
+        |row| row.rotation_bits = f32::INFINITY.to_bits(),
+    ];
+    for change in changes {
         let mut snapshot = copied_snapshot(&baseline);
-        snapshot.lifecycle_tail[start + offset..start + offset + 4]
-            .copy_from_slice(&value.to_le_bytes());
-        assert!(
-            decode_and_validate(&snapshot).is_err(),
-            "accepted offset {offset}"
-        );
+        let rows = &mut snapshot
+            .lifecycle_footers
+            .combat_particle_attachments
+            .as_mut()
+            .unwrap()
+            .rows;
+        change(&mut rows[0]);
+        assert!(decode_and_validate(&snapshot).is_err());
     }
     let mut duplicate_entry = copied_snapshot(&baseline);
     duplicate_entry
@@ -142,37 +117,19 @@ fn combat_particle_attachment_rejects_malformed_keyed_descriptors_before_restore
 }
 
 #[test]
-fn combat_particle_attachment_rejects_duplicate_records_and_footer_corruption() {
+fn combat_particle_attachment_rejects_duplicate_records() {
     let (world, _, _) = fixture();
     let mut baseline = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let mut legacy_tail = Vec::new();
-    append(&mut legacy_tail, &world).unwrap();
-    baseline.lifecycle_footers.combat_particle_attachments = None;
-    baseline.lifecycle_tail = legacy_tail;
-    let (start, footer) = {
-        let footers = super::super::lifecycle_records::LifecycleFooters::parse(
-            &baseline.lifecycle_tail,
-        )
-        .unwrap();
-        let frame = footers
-            .get(super::MAGIC)
-            .expect("explicit legacy CPAT footer");
-        (frame.start, frame.end - 12)
-    };
-    let mut duplicate = copied_snapshot(&baseline);
-    let record = duplicate.lifecycle_tail[start + 4..footer].to_vec();
-    duplicate.lifecycle_tail.splice(footer..footer, record);
-    duplicate.lifecycle_tail[start..start + 4].copy_from_slice(&2u32.to_le_bytes());
-    duplicate.lifecycle_tail[footer + RECORD_BYTES + 4..footer + RECORD_BYTES + 8]
-        .copy_from_slice(&(4u32 + 2 * RECORD_BYTES as u32).to_le_bytes());
-    assert!(decode_and_validate(&duplicate).is_err());
-    for (offset, value) in [(footer, 99u32), (footer + 4, u32::MAX)] {
-        let mut malformed = copied_snapshot(&baseline);
-        malformed.lifecycle_tail[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-        assert!(decode_and_validate(&malformed).is_err());
-    }
+    let rows = &mut baseline
+        .lifecycle_footers
+        .combat_particle_attachments
+        .as_mut()
+        .unwrap()
+        .rows;
+    rows.push(rows[0].clone());
+    assert!(decode_and_validate(&baseline).is_err());
 }
 
 #[test]

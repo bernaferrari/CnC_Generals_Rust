@@ -1507,7 +1507,6 @@ mod tests {
         let mut bytes = b"earlierAITQname".to_vec();
         append_to_lifecycle_tail(&mut bytes, &source);
         let frame_end = bytes.len();
-        super::super::player_academy_persist::append_to_lifecycle_tail(&mut bytes, &source);
         super::super::construction_completion_persist::append_to_lifecycle_tail(
             &mut bytes, &source,
         );

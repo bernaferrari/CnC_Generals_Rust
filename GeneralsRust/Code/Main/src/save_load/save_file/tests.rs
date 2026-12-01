@@ -108,6 +108,15 @@ fn test_save_file_paths() {
 }
 
 #[test]
+fn previous_archive_version_is_rejected_before_decoding_its_body() {
+    let encoded = generals_save::encode(&6_u32).unwrap();
+    assert!(matches!(
+        decode_versioned_save_archive(&encoded),
+        Err(SaveLoadError::VersionMismatch { expected: 7, actual: 6 })
+    ));
+}
+
+#[test]
 fn default_save_directory_is_user_data_save_like_popup() {
     let host = SaveLoadManager::default_save_directory();
     let popup = crate::subsystem_manager::resolve_save_directory();
@@ -1289,99 +1298,65 @@ fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
 }
 
 #[test]
-fn schema66_typed_footer_validation_duplicates_and_legacy_migration() {
+fn malformed_typed_footer_rows_are_rejected_before_restore() {
     let source = GameLogic::new();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let make_snapshot = || builder.create_world_snapshot(&source).unwrap();
-    let snapshot = make_snapshot();
-
     // Malformed typed bodies are rejected by snapshot validation before any
     // restore phase can mutate a receiver.
     for corrupt in [
         |bad: &mut WorldSnapshot| {
-            bad.lifecycle_footers
+            let players = &mut bad.lifecycle_footers
                 .player_academy
                 .as_mut()
                 .unwrap()
-                .payload
-                .clear()
+                .players;
+            let stats = game_engine::common::rts::academy_stats::AcademyStats::new();
+            players.extend([(1, stats.clone()), (1, stats)]);
         },
         |bad: &mut WorldSnapshot| {
-            bad.lifecycle_footers
+            let rows = &mut bad.lifecycle_footers
                 .combat_particle_attachments
                 .as_mut()
                 .unwrap()
-                .payload
-                .clear()
+                .rows;
+            rows.push(crate::save_load::snapshot::CombatParticleAttachmentRow {
+                particle_id: 0,
+                owner: crate::game_logic::ObjectId(1),
+                offset_bits: [0; 3],
+                lifetime: None,
+                rotation_bits: 0,
+            });
         },
         |bad: &mut WorldSnapshot| {
-            bad.lifecycle_footers
+            let rows = &mut bad.lifecycle_footers
                 .construction_completion
                 .as_mut()
                 .unwrap()
-                .payload
-                .clear()
-        },
-        |bad: &mut WorldSnapshot| {
-            bad.lifecycle_footers
-                .side_script_lists
-                .as_mut()
-                .unwrap()
-                .payload
-                .clear()
+                .rows;
+            let row = crate::save_load::snapshot::ConstructionCompletionRow {
+                object_id: crate::game_logic::ObjectId(1),
+                power_admitted: true,
+                sold: false,
+                reconstructing: false,
+            };
+            rows.extend([row.clone(), row]);
         },
         |bad: &mut WorldSnapshot| {
             bad.lifecycle_footers
                 .player_team_chunks
                 .as_mut()
                 .unwrap()
-                .payload
-                .clear()
+                .players
+                .as_mut()
+                .unwrap()
+                .host_starting_cash_source = None;
         },
     ] {
         let mut bad = make_snapshot();
         corrupt(&mut bad);
         assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&mut bad).is_err());
     }
-
-    // A detached legacy APRO frame remains a migration aid: validation lifts
-    // exactly that frame back into typed state and drains the positional bytes.
-    let typed_academy = snapshot
-        .lifecycle_footers
-        .player_academy
-        .clone()
-        .expect("typed APRO continuation");
-    let mut legacy = make_snapshot();
-    legacy.lifecycle_footers.player_academy = None;
-    legacy
-        .lifecycle_tail
-        .extend_from_slice(&typed_academy.payload);
-    legacy.lifecycle_tail.extend_from_slice(&1u32.to_le_bytes());
-    legacy
-        .lifecycle_tail
-        .extend_from_slice(&(typed_academy.payload.len() as u32).to_le_bytes());
-    legacy.lifecycle_tail.extend_from_slice(b"APRO");
-    crate::save_load::snapshot::validate_decoded_world_snapshot(&mut legacy).unwrap();
-    assert_eq!(
-        legacy.lifecycle_footers.player_academy.as_ref(),
-        Some(&typed_academy)
-    );
-    assert!(legacy.lifecycle_tail.is_empty());
-
-    // The same frame in both representations is ambiguous and rejected.
-    let mut duplicate = make_snapshot();
-    duplicate.lifecycle_tail = b"APRO duplicate legacy frame".to_vec();
-    duplicate
-        .lifecycle_tail
-        .extend_from_slice(&typed_academy.payload);
-    duplicate
-        .lifecycle_tail
-        .extend_from_slice(&1u32.to_le_bytes());
-    duplicate
-        .lifecycle_tail
-        .extend_from_slice(&(typed_academy.payload.len() as u32).to_le_bytes());
-    duplicate.lifecycle_tail.extend_from_slice(b"APRO");
-    assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&mut duplicate).is_err());
 }
 
 #[test]

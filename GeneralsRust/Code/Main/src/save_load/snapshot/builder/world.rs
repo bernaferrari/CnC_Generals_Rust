@@ -294,21 +294,18 @@ impl SnapshotBuilder {
             )?;
             super::super::ai_player_queue_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
 
-            // A10 registry and immutable Body rules are framed before the APRO
-            // / particle / CPAD footer chain; actor payload schemas stay unchanged.
+            // Capture the remaining tagged registry state.
             super::super::a10_flight_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
             super::super::body_rules_persist::append(&mut bytes, game_logic);
             super::super::garrison_team_identity_persist::append_to_lifecycle_tail(
                 &mut bytes, game_logic,
             )?;
-            // Academy begins the terminal footer chain; preserve the
-            // exact ordering consumed by CPAT and CPAD.
-            super::super::player_academy_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::combat_particle_attachment_persist::append(&mut bytes, game_logic)?;
-            super::super::construction_completion_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
-            super::super::script_lists_persist::append(&mut bytes, game_logic)?;
+            let player_academy = super::super::player_academy_persist::capture(game_logic);
+            let combat_particle_attachments =
+                super::super::combat_particle_attachment_persist::capture(game_logic)?;
+            let construction_completion =
+                super::super::construction_completion_persist::capture(game_logic);
+            let side_script_lists = super::super::script_lists_persist::capture(game_logic)?;
             let (records, prefix_len) =
                 super::super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes_at_frame(
                     &bytes,
@@ -320,6 +317,10 @@ impl SnapshotBuilder {
                 &mut bytes,
                 &mut footers,
             )?;
+            footers.player_academy = Some(player_academy);
+            footers.combat_particle_attachments = Some(combat_particle_attachments);
+            footers.construction_completion = Some(construction_completion);
+            footers.side_script_lists = Some(side_script_lists);
             (records, bytes, footers)
         };
 
@@ -528,44 +529,19 @@ impl SnapshotBuilder {
             &snapshot.special_power_strikes,
             game_logic,
         )?;
-        // The same validated capsule supplies Team ownership and the original
-        // ScriptEngine continuation, including raw WorldSnapshot callers.
-        let (player_team_chunks, encoded_script_tail) =
-            super::super::player_team_chunks::decode_world_capsule(snapshot)?;
-        let direct_script_tail = snapshot.persist_v18.script_engine_tail.as_ref();
-        super::super::persist_v18::check_named_script_continuation(
-            direct_script_tail,
-            encoded_script_tail.as_ref(),
-        )?;
-        let script_tail = direct_script_tail.or(encoded_script_tail.as_ref());
+        let player_team_chunks = super::super::player_team_chunks::chunks_from_world(snapshot)?;
+        let script_tail = snapshot.persist_v18.script_engine_tail.as_ref();
         let side_scripts =
             super::super::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
-        let legacy_names =
-            super::super::named_unit_history_persist::read_projection_from_snapshot(snapshot)?;
-        match script_tail {
-            Some(tail) if !tail.first_update && !legacy_names.is_empty() => {
-                let names: std::collections::HashSet<_> = tail
-                    .named_objects
-                    .iter()
-                    .map(|(name, _)| name.as_str())
-                    .collect();
-                if legacy_names
-                    .iter()
-                    .any(|name| !names.contains(name.as_str()))
-                {
-                    return Err(SaveLoadError::Corrupted("unsupported old Rust named history: name-only projection has no exact ordered cache row".into()));
-                }
-            }
-            Some(_) => {} // Original first update rebuilds the actual registered roster.
-            None if !legacy_names.is_empty()
-                || snapshot
-                    .object_instance_guards
-                    .iter()
-                    .any(|object| !object.instance_name.is_empty()) =>
-            {
-                return Err(SaveLoadError::Corrupted("unsupported old Rust named history: missing original ordered ScriptEngine cache".into()));
-            }
-            None => {}
+        if script_tail.is_none()
+            && snapshot
+                .object_instance_guards
+                .iter()
+                .any(|object| !object.instance_name.is_empty())
+        {
+            return Err(SaveLoadError::Corrupted(
+                "named objects require the saved ScriptEngine cache".into(),
+            ));
         }
         if let Some(tail) = script_tail {
             if tail.named_objects.len() > u16::MAX as usize
@@ -1204,9 +1180,6 @@ impl SnapshotBuilder {
             &original_disabled.script_disables,
             game_logic,
         );
-        // OXOB's active Guard deadline must agree with the immutable nested
-        // continuation; neither record may silently repair a conflicting save.
-        super::super::named_unit_history_persist::apply_from_snapshot(snapshot)?;
         super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::inferno_fire_persist::apply(&records, game_logic)?;
         super::super::firewall_persist::apply(&records, game_logic)?;
@@ -1229,7 +1202,7 @@ impl SnapshotBuilder {
                 .recover_legacy_named_reveal_lookers()
                 .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
         }
-        if let Some(saved) = &side_scripts {
+        if let Some(saved) = side_scripts {
             super::super::script_lists_persist::restore(saved, game_logic)?;
         }
         // Terrain's saved active boundary is restored after the shroud grid.

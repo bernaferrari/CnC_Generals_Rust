@@ -21,7 +21,7 @@ use generals_sim::science::normalize_science_name;
 
 /// Admission identity is independent of faction, display name and observer state.
 /// C++ gives occupied GameSlots, the reserved neutral and ReplayObserver distinct owners.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum PlayerSideRole {
     #[default]
     Participant,

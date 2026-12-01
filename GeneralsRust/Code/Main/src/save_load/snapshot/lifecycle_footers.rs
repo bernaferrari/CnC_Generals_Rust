@@ -14,7 +14,13 @@
 //! semantic save state and lighting floats are exact IEEE bit rows.
 
 use super::ai_player_queue_persist::AiPlayerQueuePayloadSnapshot;
+use super::combat_particle_attachment_persist::CombatParticleAttachmentRow;
+use super::construction_completion_persist::ConstructionCompletionRow;
+use super::initial_skirmish::InitialAdmissionRecord;
+use super::player_team_chunks::PlayerTeamChunks;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use game_engine::common::rts::academy_stats::AcademyStats;
+use generals_sim::scripting::side_scripts::SideScriptContinuation;
 use serde::{Deserialize, Serialize};
 
 /// AIQF footer continuation without its positional frame. `frame_version` is
@@ -68,63 +74,28 @@ pub struct GarrisonTeamIdentityFooterSnapshot {
     pub payload: Vec<super::ObjectGarrisonOriginalTeamSnapshot>,
 }
 
-/// NMLF legacy/test-only named-unit projection without its positional frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NamedUnitHistoryFooterSnapshot {
-    pub frame_version: u32,
-    pub payload: Vec<u8>,
-}
-
-/// APRO Player Academy continuation without its positional frame.
+/// Academy counters in player-ID order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerAcademyFooterSnapshot {
-    pub frame_version: u32,
-    pub payload: Vec<u8>,
+    pub players: Vec<(u32, AcademyStats)>,
 }
 
-/// CPAT particle attachment continuation without its positional frame.
+/// Particle attachment descriptors in particle-ID order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CombatParticleAttachmentsFooterSnapshot {
-    pub frame_version: u32,
-    pub payload: Vec<u8>,
+    pub rows: Vec<CombatParticleAttachmentRow>,
 }
 
-/// CPAD construction completion continuation without its positional frame.
+/// Construction completion flags in object-ID order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConstructionCompletionFooterSnapshot {
-    pub frame_version: u32,
-    pub payload: Vec<u8>,
-}
-
-/// SLSR side-script continuation. `payload` is the module-owned bincode body;
-/// legacy hex was positional escaping and is not typed wire state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SideScriptListsFooterSnapshot {
-    pub frame_version: u32,
-    pub payload: Vec<u8>,
-}
-
-/// PTSC Players/TeamFactory continuation. `payload` is the unescaped capsule
-/// envelope; legacy hex was positional escaping and is not typed wire state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlayerTeamChunksFooterSnapshot {
-    pub payload: Vec<u8>,
-}
-
-/// SINI initial Skirmish admission continuation. `payload` is the unescaped
-/// versioned admission record; legacy hex was positional escaping.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InitialSkirmishFooterSnapshot {
-    pub payload: Vec<u8>,
+    pub rows: Vec<ConstructionCompletionRow>,
 }
 
 /// Footer continuations promoted out of `lifecycle_tail`, in canonical legacy
 /// wire order as fields are added module by module.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LifecycleFooterSnapshots {
-    /// Schema-66 typed NMLF legacy/test-only projection.
-    #[serde(default)]
-    pub named_unit_history: Option<NamedUnitHistoryFooterSnapshot>,
     /// Schema-62 typed AIQF/AITQ continuation.
     #[serde(default)]
     pub ai_player_queue: Option<AiPlayerQueueFooterSnapshot>,
@@ -137,24 +108,24 @@ pub struct LifecycleFooterSnapshots {
     /// Schema-65 typed GOTS original Garrison Team identity continuation.
     #[serde(default)]
     pub garrison_team_identity: Option<GarrisonTeamIdentityFooterSnapshot>,
-    /// Schema-66 typed APRO Player Academy continuation.
+    /// Academy counters stored directly since schema 117.
     #[serde(default)]
     pub player_academy: Option<PlayerAcademyFooterSnapshot>,
-    /// Schema-66 typed CPAT particle attachment continuation.
+    /// Particle attachment rows stored directly since schema 117.
     #[serde(default)]
     pub combat_particle_attachments: Option<CombatParticleAttachmentsFooterSnapshot>,
-    /// Schema-66 typed CPAD construction completion continuation.
+    /// Construction completion rows stored directly since schema 117.
     #[serde(default)]
     pub construction_completion: Option<ConstructionCompletionFooterSnapshot>,
-    /// Schema-66 typed SLSR side-script continuation.
+    /// Side-script state stored directly since schema 117.
     #[serde(default)]
-    pub side_script_lists: Option<SideScriptListsFooterSnapshot>,
-    /// Schema-66 typed PTSC Players/TeamFactory continuation.
+    pub side_script_lists: Option<SideScriptContinuation>,
+    /// Players and TeamFactory state stored directly since schema 117.
     #[serde(default)]
-    pub player_team_chunks: Option<PlayerTeamChunksFooterSnapshot>,
-    /// Schema-66 typed SINI initial Skirmish admission continuation.
+    pub player_team_chunks: Option<PlayerTeamChunks>,
+    /// Initial session admission stored directly since schema 117.
     #[serde(default)]
-    pub initial_skirmish: Option<InitialSkirmishFooterSnapshot>,
+    pub(crate) initial_skirmish: Option<Box<InitialAdmissionRecord>>,
 }
 
 impl LifecycleFooterSnapshots {
@@ -172,26 +143,20 @@ impl LifecycleFooterSnapshots {
         if let Some(garrison) = &self.garrison_team_identity {
             validate_garrison_team_identity(garrison)?;
         }
-        if let Some(named) = &self.named_unit_history {
-            validate_named_unit_history(named)?;
-        }
         if let Some(academy) = &self.player_academy {
-            validate_player_academy(academy)?;
+            super::player_academy_persist::validate(academy)?;
         }
         if let Some(attachments) = &self.combat_particle_attachments {
-            validate_combat_particle_attachments(attachments)?;
+            super::combat_particle_attachment_persist::validate(attachments)?;
         }
         if let Some(completion) = &self.construction_completion {
-            validate_construction_completion(completion)?;
-        }
-        if let Some(scripts) = &self.side_script_lists {
-            validate_side_script_lists(scripts)?;
+            super::construction_completion_persist::validate(completion)?;
         }
         if let Some(chunks) = &self.player_team_chunks {
-            validate_player_team_chunks(chunks)?;
+            super::player_team_chunks::validate_typed_chunks(chunks)?;
         }
         if let Some(initial) = &self.initial_skirmish {
-            validate_initial_skirmish(initial)?;
+            initial.validate()?;
         }
         Ok(())
     }
@@ -203,6 +168,9 @@ impl LifecycleFooterSnapshots {
         lifecycle_tail: &[u8],
         typed: &Self,
     ) -> SaveLoadResult<()> {
+        if lifecycle_tail.is_empty() {
+            return typed.validate();
+        }
         let mut tail = lifecycle_tail.to_vec();
         let mut migrated = typed.clone();
         Self::migrate_typed_from_legacy_tail(&mut tail, &mut migrated)?;
@@ -215,17 +183,14 @@ impl LifecycleFooterSnapshots {
         lifecycle_tail: &mut Vec<u8>,
         typed: &mut Self,
     ) -> SaveLoadResult<()> {
+        if lifecycle_tail.is_empty() {
+            return Ok(());
+        }
         Self::migrate_ai_player_queue_from_legacy_tail(lifecycle_tail, typed)?;
         Self::migrate_a10_flight_from_legacy_tail(lifecycle_tail, typed)?;
         Self::migrate_body_rules_from_legacy_tail(lifecycle_tail, typed)?;
         Self::migrate_garrison_team_identity_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_named_unit_history_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_player_academy_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_combat_particle_attachments_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_construction_completion_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_side_script_lists_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_player_team_chunks_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_initial_skirmish_from_legacy_tail(lifecycle_tail, typed)
+        Ok(())
     }
 
     /// Lift the legacy AIQF frame once out of a byte tail. Any later footer
@@ -339,161 +304,6 @@ impl LifecycleFooterSnapshots {
         Ok(())
     }
 
-    fn migrate_raw_footer<Set, Validate>(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-        tag: &[u8; 4],
-        duplicate: &'static str,
-        set: Set,
-        validate: Validate,
-    ) -> SaveLoadResult<()>
-    where
-        Set: FnOnce(&mut Self, u32, Vec<u8>) -> bool,
-        Validate: FnOnce(&Self) -> SaveLoadResult<()>,
-    {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(tag) else {
-            return Ok(());
-        };
-        if !set(typed, frame.version, frame.payload.to_vec()) {
-            return Err(SaveLoadError::Serialization(duplicate.to_string()));
-        }
-        validate(typed)?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
-
-    pub(super) fn migrate_named_unit_history_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        Self::migrate_raw_footer(
-            lifecycle_tail,
-            typed,
-            b"NMLF",
-            "duplicate legacy and typed named unit history footer",
-            |typed, frame_version, payload| {
-                let duplicate = typed.named_unit_history.is_some();
-                if !duplicate {
-                    typed.named_unit_history = Some(NamedUnitHistoryFooterSnapshot { frame_version, payload });
-                }
-                !duplicate
-            },
-            |typed| validate_named_unit_history(typed.named_unit_history.as_ref().expect("just stored")),
-        )
-    }
-
-    pub(super) fn migrate_player_academy_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        Self::migrate_raw_footer(
-            lifecycle_tail,
-            typed,
-            b"APRO",
-            "duplicate legacy and typed Player Academy footer",
-            |typed, frame_version, payload| {
-                let duplicate = typed.player_academy.is_some();
-                if !duplicate {
-                    typed.player_academy = Some(PlayerAcademyFooterSnapshot { frame_version, payload });
-                }
-                !duplicate
-            },
-            |typed| validate_player_academy(typed.player_academy.as_ref().expect("just stored")),
-        )
-    }
-
-    pub(super) fn migrate_combat_particle_attachments_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        Self::migrate_raw_footer(
-            lifecycle_tail,
-            typed,
-            b"CPAT",
-            "duplicate legacy and typed particle attachment footer",
-            |typed, frame_version, payload| {
-                let duplicate = typed.combat_particle_attachments.is_some();
-                if !duplicate {
-                    typed.combat_particle_attachments = Some(CombatParticleAttachmentsFooterSnapshot { frame_version, payload });
-                }
-                !duplicate
-            },
-            |typed| validate_combat_particle_attachments(typed.combat_particle_attachments.as_ref().expect("just stored")),
-        )
-    }
-
-    pub(super) fn migrate_construction_completion_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        Self::migrate_raw_footer(
-            lifecycle_tail,
-            typed,
-            b"CPAD",
-            "duplicate legacy and typed construction completion footer",
-            |typed, frame_version, payload| {
-                let duplicate = typed.construction_completion.is_some();
-                if !duplicate {
-                    typed.construction_completion = Some(ConstructionCompletionFooterSnapshot { frame_version, payload });
-                }
-                !duplicate
-            },
-            |typed| validate_construction_completion(typed.construction_completion.as_ref().expect("just stored")),
-        )
-    }
-
-    pub(super) fn migrate_side_script_lists_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(b"SLSR") else { return Ok(()); };
-        if typed.side_script_lists.is_some() {
-            return Err(SaveLoadError::Serialization("duplicate legacy and typed side script footer".to_string()));
-        }
-        typed.side_script_lists = Some(SideScriptListsFooterSnapshot {
-            frame_version: frame.version,
-            payload: super::script_lists_persist::decode_legacy_payload(frame.payload)?,
-        });
-        validate_side_script_lists(typed.side_script_lists.as_ref().expect("just stored"))?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
-
-    pub(super) fn migrate_player_team_chunks_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(b"PTSC") else { return Ok(()); };
-        if typed.player_team_chunks.is_some() {
-            return Err(SaveLoadError::Serialization("duplicate legacy and typed Players/teams footer".to_string()));
-        }
-        typed.player_team_chunks = Some(PlayerTeamChunksFooterSnapshot {
-            payload: super::player_team_chunks::decode_legacy_payload(frame.payload)?,
-        });
-        validate_player_team_chunks(typed.player_team_chunks.as_ref().expect("just stored"))?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
-
-    pub(super) fn migrate_initial_skirmish_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(b"SINI") else { return Ok(()); };
-        if typed.initial_skirmish.is_some() {
-            return Err(SaveLoadError::Serialization("duplicate legacy and typed initial Skirmish footer".to_string()));
-        }
-        typed.initial_skirmish = Some(InitialSkirmishFooterSnapshot {
-            payload: super::initial_skirmish::decode_legacy_payload(frame.payload)?,
-        });
-        validate_initial_skirmish(typed.initial_skirmish.as_ref().expect("just stored"))?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
 }
 
 pub(super) fn validate_ai_player_queue(
@@ -523,54 +333,6 @@ pub(super) fn validate_garrison_team_identity(
         garrison.frame_version,
         &garrison.payload,
     )
-}
-
-pub(super) fn validate_named_unit_history(
-    named: &NamedUnitHistoryFooterSnapshot,
-) -> SaveLoadResult<()> {
-    super::named_unit_history_persist::validate_typed_capsule(named.frame_version, &named.payload)
-}
-
-pub(super) fn validate_player_academy(
-    academy: &PlayerAcademyFooterSnapshot,
-) -> SaveLoadResult<()> {
-    super::player_academy_persist::validate_typed_capsule(academy.frame_version, &academy.payload)
-}
-
-pub(super) fn validate_combat_particle_attachments(
-    attachments: &CombatParticleAttachmentsFooterSnapshot,
-) -> SaveLoadResult<()> {
-    super::combat_particle_attachment_persist::validate_typed_capsule(
-        attachments.frame_version,
-        &attachments.payload,
-    )
-}
-
-pub(super) fn validate_construction_completion(
-    completion: &ConstructionCompletionFooterSnapshot,
-) -> SaveLoadResult<()> {
-    super::construction_completion_persist::validate_typed_capsule(
-        completion.frame_version,
-        &completion.payload,
-    )
-}
-
-pub(super) fn validate_side_script_lists(
-    scripts: &SideScriptListsFooterSnapshot,
-) -> SaveLoadResult<()> {
-    super::script_lists_persist::validate_typed_capsule(scripts.frame_version, &scripts.payload)
-}
-
-pub(super) fn validate_player_team_chunks(
-    chunks: &PlayerTeamChunksFooterSnapshot,
-) -> SaveLoadResult<()> {
-    super::player_team_chunks::validate_typed_capsule(&chunks.payload)
-}
-
-pub(super) fn validate_initial_skirmish(
-    initial: &InitialSkirmishFooterSnapshot,
-) -> SaveLoadResult<()> {
-    super::initial_skirmish::validate_typed_capsule(&initial.payload)
 }
 
 #[cfg(test)]
@@ -781,7 +543,7 @@ mod tests {
         let mut bytes = legacy_gots_bytes();
         let gots_len = bytes.len();
         let logic = crate::game_logic::GameLogic::new();
-        super::super::player_academy_persist::append_to_lifecycle_tail(&mut bytes, &logic);
+        super::super::construction_completion_persist::append_to_lifecycle_tail(&mut bytes, &logic);
         let later = bytes[gots_len..].to_vec();
         let original_len = bytes.len();
         let mut typed = LifecycleFooterSnapshots::default();

@@ -124,7 +124,6 @@ mod inferno_fire_persist;
 mod jet_ai_persist;
 mod module_runtime_persist;
 mod money_crate_persist;
-mod named_unit_history_persist;
 mod neutron_slow_death_persist;
 mod object_module_xfer_persist;
 mod object_xfer_persist;
@@ -197,12 +196,14 @@ pub use supply_drop_persist::{
     SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
 };
 pub use special_power_cooldown_persist::PlayerGeneralNameSnapshot;
+pub use combat_particle_attachment_persist::CombatParticleAttachmentRow;
+pub use construction_completion_persist::ConstructionCompletionRow;
 pub use lifecycle_footers::{
     A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
     BodyRulesPayloadSnapshot, CombatParticleAttachmentsFooterSnapshot,
     ConstructionCompletionFooterSnapshot, GarrisonTeamIdentityFooterSnapshot,
-    InitialSkirmishFooterSnapshot, LifecycleFooterSnapshots, NamedUnitHistoryFooterSnapshot,
-    PlayerAcademyFooterSnapshot, PlayerTeamChunksFooterSnapshot, SideScriptListsFooterSnapshot,
+    LifecycleFooterSnapshots,
+    PlayerAcademyFooterSnapshot,
 };
 pub use lifecycle_records::{
     LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecordSnapshots,

@@ -1,17 +1,14 @@
 //! Immutable Players/TeamFactory continuation owned by one decoded snapshot.
-//! The footer is Rust snapshot metadata, not the original C++ wire format.
+//! The live archive stores these values through Serde.
 use super::WorldSnapshot;
 use super::player_team_persist::*;
 use crate::game_logic::{GameLogic, ObjectId, Player, PlayerSideRole};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use game_engine::common::{fast_hash::FxHashMap, system::xfer_save::XferSave};
+use game_engine::common::fast_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::io::Cursor;
 
-const MAGIC: &[u8; 4] = b"PTSC";
-const MAX_ENCODED_BYTES: usize = 64 * 1024 * 1024;
-
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerTeamChunks {
     pub players: Option<PlayersChunkPersist>,
     pub teams: Option<TeamFactoryChunkPersist>,
@@ -125,144 +122,41 @@ pub(crate) fn validate_host_alliances(
 }
 
 pub(crate) fn chunks_from_world(world: &WorldSnapshot) -> SaveLoadResult<PlayerTeamChunks> {
-    Ok(decode_world_capsule(world)?.0)
-}
-
-pub(super) fn validate_lifecycle_capsule(bytes: &[u8]) -> SaveLoadResult<()> {
-    chunks_and_script_from_lifecycle_tail(bytes).map(|_| ())
+    validate_world_capsule(world)?;
+    Ok(world
+        .lifecycle_footers
+        .player_team_chunks
+        .clone()
+        .unwrap_or_default())
 }
 
 pub(super) fn validate_world_capsule(world: &WorldSnapshot) -> SaveLoadResult<()> {
-    decode_world_capsule(world).map(|_| ())
+    world
+        .lifecycle_footers
+        .player_team_chunks
+        .as_ref()
+        .map_or(Ok(()), validate_typed_chunks)
 }
 
-pub(super) fn decode_world_capsule(
-    world: &WorldSnapshot,
-) -> SaveLoadResult<(
-    PlayerTeamChunks,
-    Option<generals_sim::scripting::continuation::ScriptContinuation>,
-)> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(&world.lifecycle_tail)?;
-    let legacy = footers.get(MAGIC);
-    if let Some(typed) = world.lifecycle_footers.player_team_chunks.as_ref() {
-        if legacy.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed Players/teams footer".to_string(),
-            ));
+pub(super) fn validate_typed_chunks(chunks: &PlayerTeamChunks) -> SaveLoadResult<()> {
+    if let Some(players) = &chunks.players {
+        if players.host_starting_cash_source.is_none() {
+            return Err(SaveLoadError::Corrupted("Missing current cash source".into()));
         }
-        super::lifecycle_footers::validate_player_team_chunks(typed)?;
-        return chunks_and_script_from_capsule_bytes(&typed.payload);
-    }
-    let Some(footer) = legacy else {
-        return Ok((PlayerTeamChunks::default(), None));
-    };
-    let decoded = decode_legacy_payload(footer.payload)?;
-    chunks_and_script_from_capsule_bytes(&decoded)
-}
-
-/// Hex was positional-frame escaping, not owner state. Decode it only at the
-/// legacy migration boundary; typed schema-66 state stores the capsule body.
-pub(super) fn decode_legacy_payload(encoded: &[u8]) -> SaveLoadResult<Vec<u8>> {
-    if encoded.len() > MAX_ENCODED_BYTES {
-        return Err(SaveLoadError::Corrupted(
-            "Players/teams capsule exceeds 64 MiB".into(),
-        ));
-    }
-    if encoded.len() % 2 != 0 {
-        return Err(SaveLoadError::Corrupted(
-            "Odd Players/teams capsule length".into(),
-        ));
-    }
-    let mut bytes = Vec::with_capacity(encoded.len() / 2);
-    for pair in encoded.chunks_exact(2) {
-        let digit = |b: u8| -> SaveLoadResult<u8> {
-            match b {
-                b'0'..=b'9' => Ok(b - b'0'),
-                b'a'..=b'f' => Ok(b - b'a' + 10),
-                _ => Err(SaveLoadError::Corrupted(
-                    "Invalid Players/teams capsule digit".into(),
-                )),
+        for player in &players.players {
+            if player.hotkey_squads.len() != Player::HOTKEY_SQUAD_COUNT
+                || player
+                    .hotkey_squads
+                    .iter()
+                    .any(|squad| squad.len() > u16::MAX as usize)
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "invalid saved hotkey squad count".into(),
+                ));
             }
-        };
-        bytes.push(digit(pair[0])? * 16 + digit(pair[1])?);
+        }
     }
-    Ok(bytes)
-}
-
-/// Validate the schema-66 typed representation before restore.
-pub(super) fn validate_typed_capsule(payload: &[u8]) -> SaveLoadResult<()> {
-    if payload.len() > MAX_ENCODED_BYTES / 2 {
-        return Err(SaveLoadError::Corrupted(
-            "Players/teams capsule exceeds 64 MiB encoded".into(),
-        ));
-    }
-    chunks_and_script_from_capsule_bytes(payload).map(|_| ())
-}
-
-fn chunks_and_script_from_capsule_bytes(
-    bytes: &[u8],
-) -> SaveLoadResult<(
-    PlayerTeamChunks,
-    Option<generals_sim::scripting::continuation::ScriptContinuation>,
-)> {
-    // Original capsules contain two Option<Vec<u8>> values; the optional
-    // third block carries the original ScriptEngine xfer payload.
-    // Parse the envelope with borrowed slices: an untrusted vector length must
-    // not allocate, and the generic legacy decoder accepts trailing bytes.
-    let mut remaining = bytes;
-    let players = read_capsule_block(&mut remaining)?;
-    let teams = read_capsule_block(&mut remaining)?;
-    let script = if remaining.is_empty() {
-        None
-    } else {
-        remaining = remaining.strip_prefix(b"SESC").ok_or_else(|| {
-            SaveLoadError::Corrupted("Unknown original-chunk capsule extension".into())
-        })?;
-        read_capsule_block(&mut remaining)?
-    };
-    let tail = script
-        .map(super::persist_v18::parse_script_engine_block)
-        .transpose()?
-        .and_then(|continuation| continuation.tail);
-    if !remaining.is_empty() {
-        return Err(SaveLoadError::Corrupted(
-            "Trailing Players/teams capsule bytes".into(),
-        ));
-    }
-    Ok((stash_loaded_chunks(players, teams)?, tail))
-}
-
-fn chunks_and_script_from_lifecycle_tail(
-    bytes: &[u8],
-) -> SaveLoadResult<(
-    PlayerTeamChunks,
-    Option<generals_sim::scripting::continuation::ScriptContinuation>,
-)> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    let Some(encoded) = footers.get(MAGIC).map(|footer| footer.payload) else {
-        return Ok((PlayerTeamChunks::default(), None));
-    };
-    let decoded = decode_legacy_payload(encoded)?;
-    chunks_and_script_from_capsule_bytes(&decoded)
-}
-
-fn read_capsule_block<'a>(remaining: &mut &'a [u8]) -> SaveLoadResult<Option<&'a [u8]>> {
-    let invalid = || SaveLoadError::Corrupted("Invalid Players/teams capsule envelope".into());
-    let (&present, rest) = remaining.split_first().ok_or_else(invalid)?;
-    *remaining = rest;
-    if present == 0 {
-        return Ok(None);
-    }
-    if present != 1 {
-        return Err(invalid());
-    }
-    let length = remaining.get(..8).ok_or_else(invalid)?;
-    let length = u64::from_le_bytes(length.try_into().map_err(|_| invalid())?);
-    let length = usize::try_from(length).map_err(|_| invalid())?;
-    let rest = &remaining[8..];
-    let block = rest.get(..length).ok_or_else(invalid)?;
-    *remaining = &rest[length..];
-    Ok(Some(block))
+    Ok(())
 }
 
 pub(crate) fn bind_chunks_to_world(
@@ -287,49 +181,8 @@ pub(crate) fn bind_chunks_to_world(
         migrated
     });
     let chunks = historical.as_ref().unwrap_or(chunks);
-    let encode = |players: bool| -> SaveLoadResult<Vec<u8>> {
-        let mut cursor = Cursor::new(Vec::new());
-        let mut xfer = XferSave::new(&mut cursor, 1);
-        if players {
-            write_players_block(&mut xfer, chunks)?;
-        } else {
-            write_team_factory_block(&mut xfer, chunks)?;
-        }
-        Ok(cursor.into_inner())
-    };
-    let players = chunks.players.as_ref().map(|_| encode(true)).transpose()?;
-    let teams = chunks.teams.as_ref().map(|_| encode(false)).transpose()?;
-    let script = if world.persist_v18.script_engine_tail.is_some() {
-        let mut cursor = Cursor::new(Vec::new());
-        let mut xfer = XferSave::new(&mut cursor, 1);
-        super::persist_v18::write_script_engine_block(&mut xfer, &world.persist_v18)?;
-        Some(cursor.into_inner())
-    } else {
-        None
-    };
-    let mut bytes = bincode_legacy::serialize(&(players, teams))
-        .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
-    if let Some(script) = script {
-        bytes.extend_from_slice(b"SESC");
-        bytes.extend_from_slice(
-            &bincode_legacy::serialize(&Some(script))
-                .map_err(|e| SaveLoadError::Serialization(e.to_string()))?,
-        );
-    }
-    // The unescaped capsule body is the typed schema-66 representation. Hex
-    // framing existed only to protect positional lifecycle byte scanning.
-    if bytes.len() > MAX_ENCODED_BYTES / 2 {
-        return Err(SaveLoadError::Serialization(
-            "Players/teams capsule exceeds 64 MiB encoded".into(),
-        ));
-    }
-    let typed = super::lifecycle_footers::PlayerTeamChunksFooterSnapshot { payload: bytes };
-    super::lifecycle_footers::validate_player_team_chunks(&typed)?;
-    let footers = super::lifecycle_records::LifecycleFooters::parse(&world.lifecycle_tail)?;
-    if let Some(frame) = footers.get(MAGIC) {
-        world.lifecycle_tail.drain(frame.start..frame.end);
-    }
-    world.lifecycle_footers.player_team_chunks = Some(typed);
+    validate_typed_chunks(chunks)?;
+    world.lifecycle_footers.player_team_chunks = Some(chunks.clone());
     Ok(())
 }
 

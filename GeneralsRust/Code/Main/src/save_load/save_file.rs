@@ -23,7 +23,7 @@ use decoded::{SaveArchiveRef, SaveMapArchive};
 /// `VERSIONED_SAVE_ARCHIVE_VERSION` is the schema version decoded *inside*
 /// that envelope.
 pub(crate) const VERSIONED_SAVE_MAGIC: &[u8; 8] = generals_save::SAVE_MAGIC;
-pub(crate) const VERSIONED_SAVE_ARCHIVE_VERSION: u32 = 6;
+pub(crate) const VERSIONED_SAVE_ARCHIVE_VERSION: u32 = 7;
 
 /// Stored game-mode integers written by `GameStateMap::xfer` v2
 /// (`GameLogic.h`, `GameStateMap.cpp:324-329`).
@@ -253,17 +253,28 @@ fn extract_archived_map(
 }
 
 fn encode_versioned_save_archive(archive: &SaveArchiveRef<'_>) -> SaveLoadResult<Vec<u8>> {
+    if !archive.snapshot.lifecycle_tail.is_empty() {
+        return Err(SaveLoadError::Serialization(
+            "positional lifecycle data must be captured as typed state before saving".into(),
+        ));
+    }
     generals_save::encode(archive).map_err(SaveLoadError::from)
 }
 
 fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
-    let mut archive: SaveArchive = generals_save::decode(data).map_err(SaveLoadError::from)?;
-    if archive.version != VERSIONED_SAVE_ARCHIVE_VERSION {
+    let payload = generals_save::decompress_payload(data)?;
+    // `version` is the first fixed-width field of SaveArchive. Check it before
+    // asking Serde to interpret the positional layout of the rest.
+    let (version, _): (u32, usize) =
+        bincode::serde::decode_from_slice(&payload, bincode::config::legacy())
+            .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+    if version != VERSIONED_SAVE_ARCHIVE_VERSION {
         return Err(SaveLoadError::VersionMismatch {
             expected: VERSIONED_SAVE_ARCHIVE_VERSION,
-            actual: archive.version,
+            actual: version,
         });
     }
+    let mut archive: SaveArchive = generals_save::deserialize_plain(&payload)?;
     validate_direct_world_snapshot_version(archive.snapshot.version)?;
     // Companions are archive-owned on disk but snapshot-owned at runtime.
     archive.snapshot.w3d_ghost_archive = archive.ghost_object_archive.take();

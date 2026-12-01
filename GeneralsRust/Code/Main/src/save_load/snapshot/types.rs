@@ -110,8 +110,10 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version114 decodes the embedded AITQ footer payload into typed semantic v1-v9 shapes.
 /// Version115 decodes the GOTS footer payload into typed ordered original-Garrison-Team rows.
 /// Version116 decodes the A10F footer payload into typed semantic registry rows plus exact-bit lighting state.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 116;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = 116;
+/// Version117 stores the remaining lifecycle continuations directly with Serde
+/// and omits positional lifecycle bytes.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 117;
+pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
@@ -311,12 +313,8 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
-    /// Footer-owned lifecycle capsules still awaiting typed promotion. Schema 61
-    /// removed every independent prefix record into `lifecycle_records`; schema 62
-    /// removes AIQF/AITQ into `lifecycle_footers`; schema 63 removes A10F;
-    /// schema 64 removes BDRF, schema 65 removes GOTS, and schema 66 removes
-    /// every remaining footer, so current writers leave this byte field empty.
-    #[serde(default)]
+    /// Temporary capture and fixture data used by the remaining positional codecs.
+    #[serde(skip)]
     pub lifecycle_tail: Vec<u8>,
 
     /// C++ `Player::xfer` rank/skill/science-purchase-point residuals.

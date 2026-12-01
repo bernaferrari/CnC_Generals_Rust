@@ -723,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn registry_capsule_roundtrips_before_apro_footer() {
+    fn registry_capsule_roundtrips_before_later_footer() {
         let mut source = GameLogic::new();
         let id = source
             .a10_strike_flight_reg
@@ -737,8 +737,6 @@ mod tests {
         source.a10_strike_flight_reg.complete_delivery_if_final(id);
         let mut bytes = Vec::new();
         append_to_lifecycle_tail(&mut bytes, &source).unwrap();
-        super::super::player_academy_persist::append_to_lifecycle_tail(&mut bytes, &source);
-        super::super::combat_particle_attachment_persist::append(&mut bytes, &source).unwrap();
         super::super::construction_completion_persist::append_to_lifecycle_tail(
             &mut bytes, &source,
         );

@@ -236,7 +236,7 @@ impl ScriptInterpreter {
 }
 
 /// C++ `ScriptEngine::xfer` fields after counters/flags (`ScriptEngine.cpp:8812+`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScriptContinuation {
     pub attack_priorities: Vec<(String, i32, Vec<(String, i32)>)>,
     pub object_attack_priority_sets: Vec<(u32, String)>,

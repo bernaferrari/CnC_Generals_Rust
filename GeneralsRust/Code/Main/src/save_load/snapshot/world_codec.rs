@@ -51,8 +51,6 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> S
         .validate_launch_transforms()
         .map_err(SaveLoadError::Serialization)?;
     validate_world_path_links(snapshot)?;
-    snapshot.persist_v18.script_engine_tail =
-        super::player_team_chunks::decode_world_capsule(snapshot)?.1;
     Ok(())
 }
 

@@ -1,25 +1,59 @@
 //! Persist owned construction admission and status continuation flags.
 //! C++ Object::xfer preserves status independently of BuildAssistant sellList.
-//! Restoring this framed suffix never calls Player or CreateModules.
+//! Restoring these flags never calls Player or CreateModules.
+use super::lifecycle_footers::ConstructionCompletionFooterSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-const MAGIC: &[u8; 4] = b"CPAD";
+use serde::{Deserialize, Serialize};
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, world: &GameLogic) {
-    let mut rows: Vec<(u32, u32)> = world
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConstructionCompletionRow {
+    pub object_id: ObjectId,
+    pub power_admitted: bool,
+    pub sold: bool,
+    pub reconstructing: bool,
+}
+
+pub(super) fn capture(world: &GameLogic) -> ConstructionCompletionFooterSnapshot {
+    let mut rows: Vec<_> = world
         .host_objects()
         .registered_values()
-        .filter_map(|object| {
-            let flags = u32::from(object.construction_power_admitted)
-                | (u32::from(object.status.sold) << 1)
-                | (u32::from(object.status.reconstructing) << 2);
-            (flags != 0).then_some((object.id.0, flags))
+        .filter(|object| {
+            object.construction_power_admitted || object.status.sold || object.status.reconstructing
+        })
+        .map(|object| ConstructionCompletionRow {
+            object_id: object.id,
+            power_admitted: object.construction_power_admitted,
+            sold: object.status.sold,
+            reconstructing: object.status.reconstructing,
         })
         .collect();
-    rows.sort_unstable_by_key(|row| row.0);
+    rows.sort_unstable_by_key(|row| row.object_id);
+    ConstructionCompletionFooterSnapshot { rows }
+}
+
+pub(super) fn validate(saved: &ConstructionCompletionFooterSnapshot) -> SaveLoadResult<()> {
+    if !saved
+        .rows
+        .is_sorted_by(|first, second| first.object_id < second.object_id)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+const MAGIC: &[u8; 4] = b"CPAD";
+
+#[cfg(test)]
+pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, world: &GameLogic) {
+    let rows = capture(world).rows;
     bytes.extend_from_slice(&(rows.len() as u32).to_le_bytes());
-    for (id, flags) in &rows {
-        bytes.extend_from_slice(&id.to_le_bytes());
+    for row in &rows {
+        let flags = u32::from(row.power_admitted)
+            | (u32::from(row.sold) << 1)
+            | (u32::from(row.reconstructing) << 2);
+        bytes.extend_from_slice(&row.object_id.0.to_le_bytes());
         bytes.extend_from_slice(&flags.to_le_bytes());
     }
     bytes.extend_from_slice(&2_u32.to_le_bytes());
@@ -31,6 +65,7 @@ fn invalid() -> SaveLoadError {
     SaveLoadError::Corrupted("invalid CPAD construction admission footer".into())
 }
 
+#[cfg(test)]
 fn decode_rows(
     version: u32,
     payload: &[u8],
@@ -65,13 +100,7 @@ fn decode_rows(
     Ok(rows)
 }
 
-/// Validate the schema-66 typed representation before restore. The payload
-/// remains the module-owned CPAD row capsule; only the tag, length, and byte
-/// position are removed from wire state.
-pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
-    decode_rows(frame_version, payload, None).map(|_| ())
-}
-
+#[cfg(test)]
 fn apply_payload(version: u32, payload: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
     // Validate the complete capsule before touching any receiving Object.
     let rows = decode_rows(version, payload, Some(world))?;
@@ -97,6 +126,7 @@ fn apply_absent(world: &mut GameLogic) -> SaveLoadResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoadResult<()> {
     let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
     let Some(footer_frame) = footers.get(MAGIC) else {
@@ -105,32 +135,32 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], world: &mut GameLogic) -> SaveLoa
     apply_payload(footer_frame.version, footer_frame.payload, world)
 }
 
-/// Apply the schema-66 typed continuation when present. Legacy byte input is
-/// still accepted as a migration aid for detached/in-memory values, but both
-/// representations together are ambiguous and rejected before mutation.
 pub fn apply_from_snapshot(
     snapshot: &super::WorldSnapshot,
     world: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
-    let legacy = footers.get(MAGIC);
-    if let Some(typed) = snapshot
-        .lifecycle_footers
-        .construction_completion
-        .as_ref()
-    {
-        if legacy.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed construction completion footer".to_string(),
-            ));
-        }
-        super::lifecycle_footers::validate_construction_completion(typed)?;
-        return apply_payload(typed.frame_version, &typed.payload, world);
-    }
-    let Some(footer_frame) = legacy else {
+    let Some(saved) = &snapshot.lifecycle_footers.construction_completion else {
         return apply_absent(world);
     };
-    apply_payload(footer_frame.version, footer_frame.payload, world)
+    validate(saved)?;
+    if saved
+        .rows
+        .iter()
+        .any(|row| world.host_object(row.object_id).is_none())
+    {
+        return Err(invalid());
+    }
+    for object in world.host_objects_mut().registered_values_mut() {
+        let row = saved
+            .rows
+            .binary_search_by_key(&object.id, |row| row.object_id)
+            .ok()
+            .map(|index| &saved.rows[index]);
+        object.construction_power_admitted = row.is_some_and(|state| state.power_admitted);
+        object.status.sold = row.is_some_and(|state| state.sold);
+        object.status.reconstructing = row.is_some_and(|state| state.reconstructing);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

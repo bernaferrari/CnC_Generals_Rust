@@ -167,8 +167,8 @@ fn original_minus_two_observer_survives_native_initial_capsule_and_reconstructio
             );
             assert_eq!(admission.local_slot, Some(3));
             let mut snapshot = crate::save_load::WorldSnapshot::default();
-            crate::save_load::snapshot::initial_skirmish::append(
-                &mut snapshot.lifecycle_tail,
+            crate::save_load::snapshot::initial_skirmish::append_to_world(
+                &mut snapshot,
                 &admission,
             )
             .unwrap();
@@ -308,8 +308,8 @@ fn occupied_observer_random_color_survives_save_and_actual_rep_header_admission(
                 "observer day/night must use the selected authored definition"
             );
             let mut snapshot = crate::save_load::WorldSnapshot::default();
-            crate::save_load::snapshot::initial_skirmish::append(
-                &mut snapshot.lifecycle_tail,
+            crate::save_load::snapshot::initial_skirmish::append_to_world(
+                &mut snapshot,
                 admission,
             )
             .unwrap();

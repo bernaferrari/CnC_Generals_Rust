@@ -72,13 +72,13 @@ pub(super) fn append_to_lifecycle_tail(
 
 /// Ensure a current-format snapshot carries the empty capsule when there are
 /// no original Garrison Team rows. The capsule belongs immediately before the
-/// APRO/CPAT/CPAD footer chain, after all lifecycle prefix records.
+/// remaining footer chain, after all lifecycle prefix records.
 pub(super) fn ensure_empty_capsule(bytes: &mut Vec<u8>) -> SaveLoadResult<()> {
     let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
     if footers.get(MAGIC).is_some() {
         return Ok(());
     }
-    let boundary = footers.start_at_or_after(b"APRO");
+    let boundary = footers.start_at_or_after(MAGIC);
     let capsule = encode_capsule(&[])?;
     bytes.splice(boundary..boundary, capsule);
     Ok(())

@@ -242,9 +242,7 @@ pub struct WorldPersistV18 {
     pub camera_target: [f32; 3],
     pub camera_zoom: f32,
     pub drawable_xfer: Vec<DrawableXferPersist>,
-    /// Leftover ScriptEngine xfer tail. Skipped in WorldSnapshot bincode so
-    /// CHUNK_ScriptEngine can grow without a v21 snapshot migration.
-    #[serde(skip)]
+    /// Script state once stored in a nested Xfer block. Serde owns it since schema 117.
     pub script_engine_tail: Option<ScriptContinuation>,
 }
 

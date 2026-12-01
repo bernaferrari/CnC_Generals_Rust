@@ -81,8 +81,7 @@ pub const SAVE_FILE_VERSION: u32 = 1;
 /// Maximum save file slots
 pub const MAX_SAVE_SLOTS: usize = 10;
 
-/// Save file extensions
-/// Popup and host both write Common CHUNK_*.sav (C++ TheGameState container).
+/// Extension for the versioned GeneralsRust save archive.
 pub const SAVE_EXTENSION: &str = "sav";
 pub const REPLAY_EXTENSION: &str = "rep";
 pub const CAMPAIGN_EXTENSION: &str = "cam";

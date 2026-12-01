@@ -512,14 +512,7 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             // from that genuine record, never the currently published lobby.
             save(&mut saves, "source_only", &previous);
             rewrite_logic(&saves.get_save_path("source_only"), |w| {
-                let end = w.lifecycle_tail.len();
-                assert_eq!(&w.lifecycle_tail[end - 4..], b"SINI");
-                let n = u32::from_le_bytes(w.lifecycle_tail[end - 8..end - 4].try_into().unwrap())
-                    as usize;
-                w.lifecycle_tail.truncate(end - 8 - n);
-                // The direct WorldSnapshot envelope accepts only the current
-                // version (validate_direct_world_snapshot_version), so the
-                // capsule-less save stays at the current version.
+                assert!(w.lifecycle_footers.initial_skirmish.take().is_some());
             });
             let crate::save_load::DecodedGameSave {
                 snapshot: original_snapshot,
@@ -564,22 +557,16 @@ fn rejected_initial_records_and_unknown_authored_definition_preserve_running_own
             save(&mut saves, "historic", &source);
             save(&mut saves, "malformed", &source);
             rewrite_logic(&saves.get_save_path("historic"), |w| {
-                let end = w.lifecycle_tail.len();
-                assert_eq!(&w.lifecycle_tail[end - 4..], b"SINI");
-                let n = u32::from_le_bytes(w.lifecycle_tail[end - 8..end - 4].try_into().unwrap())
-                    as usize;
-                w.lifecycle_tail.truncate(end - 8 - n);
-                // The direct WorldSnapshot envelope accepts only the current
-                // version (validate_direct_world_snapshot_version), so the
-                // capsule-less save stays at the current version.
+                assert!(w.lifecycle_footers.initial_skirmish.take().is_some());
             });
             rewrite_logic(&saves.get_save_path("malformed"), |w| {
-                let end = w.lifecycle_tail.len();
-                let n = u32::from_le_bytes(w.lifecycle_tail[end - 8..end - 4].try_into().unwrap())
-                    as usize;
-                let start = end - 8 - n;
-                assert_eq!(&w.lifecycle_tail[start..start + 8], b"01000000");
-                w.lifecycle_tail[start..start + 8].copy_from_slice(b"02000000");
+                use crate::save_load::snapshot::initial_skirmish::InitialAdmissionRecord;
+                let Some(InitialAdmissionRecord::Native(saved)) =
+                    w.lifecycle_footers.initial_skirmish.as_deref_mut()
+                else {
+                    panic!("expected saved native admission");
+                };
+                saved.config.rules.game_speed = f32::NAN;
             });
             let before = persisted(&source);
             let peer_before = persisted(&peer);
@@ -594,7 +581,7 @@ fn rejected_initial_records_and_unknown_authored_definition_preserve_running_own
                 stage(&mut saves, "malformed", &source)
                     .err()
                     .unwrap()
-                    .contains("initial Skirmish admission version 2")
+                    .contains("invalid saved initial Skirmish map/rules")
             );
             assert_eq!(persisted(&source), before);
             assert_eq!(persisted(&peer), peer_before);
@@ -777,8 +764,8 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
             let before = persisted(&source);
             save(&mut saves, "unresolved_original", &source);
             rewrite_logic(&saves.get_save_path("unresolved_original"), |snapshot| {
-                crate::save_load::snapshot::initial_skirmish::append_original(
-                    &mut snapshot.lifecycle_tail,
+                crate::save_load::snapshot::initial_skirmish::append_original_to_world(
+                    snapshot,
                     raw.clone(),
                 )
                 .unwrap();

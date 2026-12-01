@@ -13,8 +13,8 @@ Four version numbers exist; they are independent and must not be conflated.
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 6 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 114 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 7 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 117 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -23,8 +23,9 @@ Rules:
   `zstd::bulk` level 3 over a `bincode_legacy` (bincode 1 fixed-int LE layout)
   serialization. If the framing itself ever changes, change `SAVE_MAGIC`; old
   readers then reject with `InvalidFormat` instead of mis-parsing.
-- **Archive schema**: bump `VERSIONED_SAVE_ARCHIVE_VERSION` when
-  `SaveArchive`'s field set changes. Mismatched version → `VersionMismatch`.
+- **Archive schema**: bump `VERSIONED_SAVE_ARCHIVE_VERSION` when the archive's
+  serialized layout changes. The reader checks the version before decoding
+  the rest of the archive and returns `VersionMismatch` for older versions.
 - **World schema**: bump `WORLD_SNAPSHOT_BINCODE_VERSION` /
   `WORLD_SNAPSHOT_DIRECT_XFER_VERSION` when `WorldSnapshot` fields change in a
   way older readers cannot interpret. `validate_direct_world_snapshot_version`
@@ -113,11 +114,8 @@ Rules:
   AITQ embedded AI queue state as typed v1-v9 shapes; schema 115 stores GOTS
   as typed ordered original-Garrison-Team rows; and schema 116 stores A10F as
   typed semantic delivery/binding rows plus exact-bit lighting continuation
-  state. SLSR/PTSC/SINI store their
-  unescaped module bodies; their historical lowercase
-  hex existed only to protect positional byte scanning. Each capsule's version
-  is owned by its module; readers reject unknown versions before touching the
-  payload.
+  state. Schema 117 stores the remaining footer payloads as typed fields and
+  drops the name-only projection.
 
 ## Determinism contract
 
@@ -149,16 +147,17 @@ bincode must consume the payload exactly.
 
 ## Migration policy
 
-- Retail C++ `.sav` binary compatibility is intentionally broken (Phase 2
-  authorization); the named-chunk `CHUNK_*` container is rejected with
-  `InvalidFormat` at the info-scan boundary.
-- GeneralsRust v6 archives keep decoding while `VERSIONED_SAVE_ARCHIVE_VERSION`
-  stays 6; bumping it is a deliberate break that must be recorded here and in
-  the bead tracker.
-- `#[serde(default)]` fields on `WorldSnapshot` are the in-schema
-  compatibility mechanism: they let older v6 bodies decode while new fields
-  still reach the wire. A field that older readers could not safely ignore
-  requires a `WORLD_SNAPSHOT_BINCODE_VERSION` bump instead.
+- The live save-slot reader and info scanner accept the GeneralsRust
+  `GZHRSAV` archive. They reject the retail C++ named-chunk `.sav` container
+  with `InvalidFormat`.
+- Archive 7 and world schema 117 are the only supported save versions. This
+  release drops the positional `lifecycle_tail` field from the Serde layout
+  and stores scripts, Players and Teams, construction flags, particle
+  attachments, initial admission and Academy counters directly.
+  Record changes to either version here and in the bead tracker.
+- `#[serde(default)]` supplies values where the deserializer reports a field
+  missing. The positional bincode layout still requires matching field order
+  and types. Bump the world version for layout changes.
 - `#[serde(skip)]` fields (`w3d_ghost_archive`, `particle_system_archive`,
   `garrison_original_team_instances`) are archive-owned companions moved into
   the snapshot at decode time; they are not part of the world body schema.
@@ -180,20 +179,10 @@ Four former regions are already promoted to typed `WorldSnapshot` fields:
   are no longer wire state. `AITQ` is not one of these fields because it is
   the payload of the footer-owned `AIQF` continuation. `DZRP` is not one
   either: the v60 indexer tolerated that tag, but no writer ever emitted it.
-- `WorldSnapshot.lifecycle_footers: LifecycleFooterSnapshots` (v62-v67, v115-v116) —
-  every footer-owned lifecycle continuation: AIQF/AITQ AI queue, A10F flight
-  registry, BDRF Body rules, GOTS original Garrison Team identity, NMLF
-  legacy named-unit projection, APRO Player Academy, CPAT particle
-  attachments, CPAD construction completion, SLSR side scripts, PTSC
-  Players/TeamFactory chunks, and SINI initial Skirmish admission. The typed
-  fields own module frame versions where present plus module-owned bodies;
-  footer tags, trailer lengths, hex escaping, and byte positions are no
-  longer wire state. Since v67 the BDRF body itself is decoded typed state:
-  `StandaloneRetail`, or `Receiving` with exact finite f32 threshold bits. Since
-  v115 the GOTS body is decoded ordered original-Garrison-Team rows rather
-  than a bincode byte capsule. Since v116 the A10F body is decoded semantic
-  delivery/binding rows plus exact-bit lighting continuation state rather
-  than a bincode byte capsule.
+- `WorldSnapshot.lifecycle_footers` owns the AI queue, flight registry, Body
+  rules, original Garrison Team identity, Academy counters, particle
+  attachments, construction completion, side scripts, Players and Teams,
+  and initial session admission. Serde stores the typed values directly.
 
 **v61/v62/v63/v64/v65/v66/v67 compatibility boundary:** appending `lifecycle_records` changed the
 positional `WorldSnapshot` body length, so v60 (and older) world bodies are
@@ -236,123 +225,57 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break: `validate_direct_world_snapshot_version` accepts exactly world schema 116
-and rejects v115 and older with `VersionMismatch` before body decode. The archive
-schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
-decode validates the direct world version before using the body. For
-in-memory/tooling values that bypass archive framing, decode validation
-(and direct snapshot restore, on a cloned migration candidate)
-recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
-index once, strips each redundant length prefix while lifting records into
-schema-116 `lifecycle_records`, and drains exactly the parsed prefix,
-preserving footer bytes. It also recognizes a legacy AIQF footer, validates
-its embedded AITQ length, strips the redundant AIQF/AITQ tags, lifts the
-frame version plus decoded semantic AITQ payload into `lifecycle_footers.ai_player_queue`,
-and drains exactly that frame. It recognizes a legacy A10F footer, validates
-the module payload with the same eager decoder used by the positional peel,
-lifts the frame version plus decoded semantic rows and exact-bit lighting
-state into `lifecycle_footers.a10_flight`, and drains exactly that frame. It recognizes a legacy BDRF footer, validates the
-frame version plus nine-byte Body rules payload with the same owner decoder
-used by the positional peel, lifts the frame version plus decoded semantic
-payload into `lifecycle_footers.body_rules`, and drains exactly that frame.
-It recognizes a legacy GOTS footer, validates
-the frame version plus module row payload with exact-consumption/trailing-byte
-rejection, lifts the frame version plus decoded ordered rows into
-`lifecycle_footers.garrison_team_identity`, and drains exactly that frame.
-Each migration rejects duplicate legacy plus typed state. These are migration
-aids, not dual wire compatibility: current writers never emit tagged prefix
-records or any lifecycle footer frame in `lifecycle_tail`.
+break. `validate_direct_world_snapshot_version` accepts exactly world schema 117.
+Archive readers reject archive versions older than 7 before decoding the
+world body. The save writer requires the temporary `lifecycle_tail` to be
+empty before encoding. The remaining tagged capture helpers and detached
+fixtures use it to pass `CPRJ`-prefixed records and `AIQF`, `A10F`, `BDRF`,
+and `GOTS` frames to their typed owners.
 
-A schema-116 writer leaves `lifecycle_tail` empty. The historical positional
-layout, retained only as a migration aid for detached/in-memory values, was:
+### Footer payloads
 
-```text
-[NMLF?]  (legacy/test only)
-[APRO][CPAT][CPAD][SLSR]  (versioned footers)
-[PTSC]   (players/team chunks, hex-encoded)
-[SINI]   (initial skirmish admission, hex-encoded)
-```
-
-Legacy footer frames were `payload + u32 ver + u32 len + MAGIC` (SINI/PTSC
-used a versionless `u32 len + MAGIC` trailer). `LifecycleFooters::parse` still
-indexes that form for migration tests and byte-level compatibility helpers:
-it peels the canonical tag sequence back from EOF applying owner validation,
-then walks the region back-to-front labeling every frame by tag. Decode
-validation lifts each recognized frame exactly once into the corresponding
-`lifecycle_footers` field, validates the typed body, drains exactly that byte
-range, preserves the order of any remaining bytes, and rejects duplicate
-legacy plus typed state. PTSC/SINI/SLSR hex is decoded at this boundary; it
-is not part of typed schema-116 state. Restore still prepares/applies module
-state in the same owner order as before; only record/footer identity and
-storage are typed. The remaining positional-byte inventory is therefore the
-compatibility-migration machinery itself, not current save state.
-
-### Footer payload-body census (schema 116)
-
-The seven footer bodies already have owner validators, but their typed serde
-representation is not yet a schema-row migration. Their exact current bodies
-are:
-
-- `NMLF` v1: `u32 count`, then `count` rows of `u32 byte_len + UTF-8 bytes`.
-  Rows are unique nonempty names without NUL, sorted by the historical
-  projection. This is Rust-only legacy/test projection state; exact named-unit
-  history is owned by the script tail, and restore intentionally does not
-  mutate the named cache from NMLF.
-- `APRO` v1: `u32 player_count`, then rows of `u32 player_id + u32 state_len +
-  AcademyStats wire bytes`. Player IDs are unique and must cover the receiving
-  roster exactly when applied. Nested AcademyStats bytes must re-encode
-  canonically byte-for-byte; truncation or trailing bytes are invalid.
-- `CPAT` v1: `u32 count`, then fixed 32-byte rows: particle `u32 id`, owner
-  `ObjectID`, exact IEEE bit words for local offset x/y/z, `u32
-  has_lifetime` (0/1), `u32 lifetime` (zero when absent), and exact IEEE bits
-  for local z rotation. IDs are unique and nonzero; owner IDs are nonzero;
-  floats must be finite. These are Rust-native host attachment descriptors,
-  not client particle-system tokens.
-- `CPAD` v1/v2: `u32 count`, then v1 rows of `u32 object_id` or v2 rows of
-  `u32 object_id + u32 flags`. IDs are unique and must exist at apply time.
-  v1 means only construction-power admission. v2 flag bits are 1 admission,
-  2 sold, 4 reconstructing; other bits are invalid.
-- `SLSR` v1: one bounded legacy-bincode `SideScriptContinuation` body,
-  consumed exactly with no trailing bytes and validated by the receiving side
-  script owner. Historical hex existed only for positional scanning.
-- `PTSC`: one bounded legacy-bincode `PlayerTeamChunks` capsule containing the
-  versioned `CHUNK_Players` and `CHUNK_TeamFactory` decoded persist structs.
-  It is Rust snapshot metadata mirroring C++ PlayerList/TeamFactory ownership;
-  historical hex was only positional escaping.
-- `SINI`: one bounded legacy-bincode `(u32 version=1,
-  InitialAdmissionRecord)` body, consumed exactly. `InitialAdmissionRecord`
-  is either Native `SavedSkirmishAdmission` or Original `SkirmishGameInfo`.
-  Historical hex was only positional escaping.
-
-A future schema-117 migration can store NMLF names, CPAT/CPAD rows, SLSR
-continuation state, PTSC chunk structs, and SINI admission records directly
-instead of byte capsules. APRO additionally needs a field-exact typed
-AcademyStats shape before its nested wire bytes can be retired.
+- The script engine stores the ordered named-object cache, including
+  tombstones. Schema 117 removes the redundant name-only NMLF projection.
+- Academy counters use sorted player IDs and typed `AcademyStats` values.
+  Restore validates the complete receiving roster before applying any row.
+  Schema 117 drops the APRO payload and excludes runtime handles.
+- Particle attachments use rows keyed by particle ID with the owner ID,
+  exact IEEE bits for local offset and rotation, and an optional lifetime.
+  Restore validates the row against the active particle and its saved source.
+  Schema 117 drops the CPAT payload.
+- Construction completion uses sorted rows of object IDs and three booleans
+  for power admission, sold and reconstructing. Restore checks all referenced
+  objects before applying the flags. Schema 117 drops the CPAD payload.
+- Side-script lists use `SideScriptContinuation` directly since schema 117.
+  The receiving owner checks the saved slot and script order before applying
+  the active flags and deadlines. This drops the SLSR wrapper and hex codec.
+- Players and Teams use `PlayerTeamChunks` directly. The script engine's
+  continuation is its own Serde field. Schema 117 drops the PTSC capsule and
+  its nested Players, TeamFactory and ScriptEngine Xfer encoding.
+- Initial admission uses `InitialAdmissionRecord` directly. The value holds
+  either native `SavedSkirmishAdmission` or source `SkirmishGameInfo` and
+  keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
 
-Current-schema writers leave `lifecycle_tail` empty. The remaining byte-tail
-machinery is deliberately split by reachability:
+The archive writer requires an empty `lifecycle_tail`. Some owners still
+write temporary tagged bytes during snapshot capture and lift those bytes
+into the fields the archive actually serializes.
 
-1. `LifecycleFooters::parse`, footer migration methods, and the CPRJ-prefix
-   migration in `world_codec` are compatibility inputs for detached or
-   in-memory pre-schema-116 values. They validate and lift data once, reject
-   duplicate typed plus legacy forms, and are not emitted by current writers.
-   They can be eliminated only when those detached migration inputs are
-   declared unsupported.
-2. PTSC/SINI/SLSR lowercase-hex decoders belong only to that migration
-   boundary. They are not current wire state and have the same elimination
-   precondition.
-3. `load_post_process.rs` and exact legacy Xfer encoders/decoders are the
-   intentional C++ old-save compatibility surface. They are port behavior,
-   not Rust-internal scaffolding, and must not be removed while old-format
-   C++ saves remain supported.
-4. `bincode_legacy` is the serde encoding implementation used by current
+1. `LifecycleFooters::parse` and the footer lifters still serve tagged
+   capture helpers, direct Xfer callers and detached fixtures. Move each
+   capture helper to construct its typed state before deleting the parser.
+2. `load_post_process.rs` implements the `Snapshot` trait on `WorldSnapshot`.
+   The versioned archive restores the live world through `SnapshotBuilder`.
+   Preserve the restore order and reference fixups when retiring a codec.
+   Check each Xfer caller before deleting it. Current Rust saves still use
+   some Xfer encodings for module state and decoded chunk payloads.
+3. `bincode_legacy` is the serde encoding implementation used by current
    versioned Rust archive/replay/campaign/module state. Its name does not by
    itself mean old-format compatibility; each call site must be classified
    before removal. No production save path currently emits positional footer
    frames merely because it uses `bincode_legacy`.
-5. `capture_lifecycle_tail` / `apply_lifecycle_tail_to_host` operate on the
+4. `capture_lifecycle_tail` / `apply_lifecycle_tail_to_host` operate on the
    typed `LifecycleTail` struct stored in current snapshots. Despite the
    historical name, they are not byte-tail compatibility shims and are not
    elimination targets under the no-legacy directive.

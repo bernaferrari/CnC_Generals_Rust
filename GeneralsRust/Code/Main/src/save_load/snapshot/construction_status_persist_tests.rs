@@ -62,10 +62,11 @@ fn flags_restore_without_sale_queue_or_peer_mutation() {
     }
     // No sale command or sell_list admission: only canonical Object flags.
     receiving.host_object_mut(control).unwrap().status.sold = true;
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source);
-    assert_eq!(bytes, capsule(2, &[(id.0, 7)]));
-    apply_from_lifecycle_tail(&bytes, &mut receiving).unwrap();
+    let mut saved = crate::save_load::WorldSnapshot::default();
+    saved.lifecycle_footers.construction_completion = Some(capture(&source));
+    let bytes = generals_save::encode(&saved).unwrap();
+    let decoded = generals_save::decode(&bytes).unwrap();
+    apply_from_snapshot(&decoded, &mut receiving).unwrap();
     assert_eq!(state(&receiving), state(&source));
     assert_eq!(state(&peer), peer_before);
     assert_eq!(

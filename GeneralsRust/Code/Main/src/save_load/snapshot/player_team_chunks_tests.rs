@@ -8,20 +8,6 @@ fn snapshot() -> WorldSnapshot {
         .unwrap()
 }
 
-fn raw_footer(world: &mut WorldSnapshot, bytes: &[u8]) {
-    world.lifecycle_tail.clear();
-    for b in bytes {
-        world
-            .lifecycle_tail
-            .extend_from_slice(format!("{b:02x}").as_bytes());
-    }
-    let length = world.lifecycle_tail.len() as u32;
-    world
-        .lifecycle_tail
-        .extend_from_slice(&length.to_le_bytes());
-    world.lifecycle_tail.extend_from_slice(MAGIC);
-}
-
 #[test]
 fn replace_capsule_preserves_prior_positional_bytes_in_typed_state() {
     let mut world = snapshot();
@@ -42,13 +28,7 @@ fn replace_capsule_preserves_prior_positional_bytes_in_typed_state() {
     bind_chunks_to_world(&mut world, &chunks).unwrap();
     assert_eq!(chunks_from_world(&world).unwrap(), chunks);
     assert_eq!(world.lifecycle_tail, prefix);
-    assert!(
-        world
-            .lifecycle_footers
-            .player_team_chunks
-            .as_ref()
-            .is_some_and(|typed| !typed.payload.is_empty())
-    );
+    assert_eq!(world.lifecycle_footers.player_team_chunks.as_ref(), Some(&chunks));
     bind_chunks_to_world(&mut world, &PlayerTeamChunks::default()).unwrap();
     assert_eq!(
         chunks_from_world(&world).unwrap(),
@@ -58,46 +38,13 @@ fn replace_capsule_preserves_prior_positional_bytes_in_typed_state() {
 }
 
 #[test]
-fn capsule_decoder_rejects_trailing_binary_bytes() {
+fn invalid_typed_player_replacement_leaves_snapshot_unchanged() {
     let mut world = snapshot();
-    let mut encoded = bincode_legacy::serialize(&(None::<Vec<u8>>, None::<Vec<u8>>)).unwrap();
-    encoded.push(7);
-    raw_footer(&mut world, &encoded);
-    assert!(chunks_from_world(&world).is_err());
-}
-
-#[test]
-fn capsule_decoder_rejects_unbounded_length_and_invalid_option_without_allocating() {
-    let mut world = snapshot();
-    let mut bytes = vec![1];
-    bytes.extend_from_slice(&u64::MAX.to_le_bytes());
-    raw_footer(&mut world, &bytes);
-    assert!(chunks_from_world(&world).is_err());
-    raw_footer(&mut world, &[2, 0]);
-    assert!(chunks_from_world(&world).is_err());
-}
-
-#[test]
-fn capsule_decoder_rejects_truncated_footer_and_invalid_hex() {
-    let mut world = snapshot();
-    for bytes in [
-        b"PTSC".as_slice(),
-        b"00\xff\xff\xff\xffPTSC",
-        b"z0\x02\0\0\0PTSC",
-        b"0\x01\0\0\0PTSC",
-    ] {
-        world.lifecycle_tail = bytes.to_vec();
-        assert!(chunks_from_world(&world).is_err(), "{bytes:?}");
-    }
-}
-
-#[test]
-fn rejected_footer_replacement_leaves_snapshot_bytes_unchanged() {
-    let mut world = snapshot();
-    world.lifecycle_tail = b"PTSC".to_vec();
-    let before = world.lifecycle_tail.clone();
-    assert!(bind_chunks_to_world(&mut world, &PlayerTeamChunks::default()).is_err());
-    assert_eq!(world.lifecycle_tail, before);
+    let before = chunks_from_world(&world).unwrap();
+    let mut invalid = before.clone();
+    invalid.players.as_mut().unwrap().host_starting_cash_source = None;
+    assert!(bind_chunks_to_world(&mut world, &invalid).is_err());
+    assert_eq!(chunks_from_world(&world).unwrap(), before);
 }
 
 #[test]
@@ -124,7 +71,9 @@ fn exact_default_team_identity_survives_encoded_restore_and_bad_ids_fail_closed(
     let chunks = stamp_from_live(&source).expect("capture owner state");
     let mut capsule = snapshot();
     bind_chunks_to_world(&mut capsule, &chunks).expect("encode capsule");
-    let decoded = chunks_from_world(&capsule).expect("decode capsule");
+    let bytes = generals_save::encode(&capsule).expect("encode typed snapshot");
+    let snapshot = generals_save::decode(&bytes).expect("decode typed snapshot");
+    let decoded = chunks_from_world(&snapshot).expect("read saved Players and Teams");
     assert_eq!(
         decoded.players.as_ref().unwrap().players[0].host_default_team_id,
         Some(exact)

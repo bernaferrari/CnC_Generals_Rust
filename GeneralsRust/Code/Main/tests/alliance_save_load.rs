@@ -838,124 +838,16 @@ fn chunk_payload(bytes: &[u8], wanted: &str) -> Vec<u8> {
 }
 
 #[test]
-fn world_versions_23_and_24_keep_nonempty_direct_and_bincode_alignment() {
-    use generals_main::save_load::{Snapshot, WorldSnapshot, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+fn old_named_chunk_save_is_rejected_by_current_archive_reader() {
     let original = include_bytes!("fixtures/alliance_save_load/explicit_map.sav");
     let directory = TempDir::new().unwrap();
     let mut manager = SaveFileManager::with_save_directory(directory.path());
     manager.init().unwrap();
     std::fs::write(manager.get_save_path("original"), original).unwrap();
-    let generals_main::save_load::DecodedGameSave { mut snapshot, .. } =
-        manager.load_game_snapshot("original").unwrap();
-    assert_eq!(snapshot.players.len(), 2);
-    assert_eq!(snapshot.objects.len(), 2);
-    for version in [23, 24] {
-        snapshot.version = version;
-        snapshot.frame_number = 123;
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut writer = XferSave::new(&mut bytes);
-            snapshot.xfer(&mut writer).unwrap();
-            writer.xfer_u32(&mut 0x71af91c0).unwrap();
-        }
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        let mut loaded = WorldSnapshot::default();
-        loaded.xfer(&mut reader).unwrap();
-        let mut sentinel = 0;
-        reader.xfer_u32(&mut sentinel).unwrap();
-        assert_eq!(sentinel, 0x71af91c0);
-        assert_eq!((loaded.version, loaded.frame_number), (version, 123));
-        assert_eq!(
-            serde_json::to_value(&loaded.players).unwrap(),
-            serde_json::to_value(&snapshot.players).unwrap()
-        );
-        assert_eq!(
-            serde_json::to_value(&loaded.objects).unwrap(),
-            serde_json::to_value(&snapshot.objects).unwrap()
-        );
-        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
-        let mut bundle = replace_chunk(original, "CHUNK_GameLogic", Some(&encoded));
-        if version == 24 {
-            bundle = replace_chunk(
-                &bundle,
-                "CHUNK_Players",
-                Some(&players_payload(4, [Some(-1), Some(-1)])),
-            );
-        }
-        std::fs::write(manager.get_save_path("version"), &bundle).unwrap();
-        let generals_main::save_load::DecodedGameSave {
-            snapshot: decoded, ..
-        } = manager.load_game_snapshot("version").unwrap();
-        assert_eq!(decoded.version, version);
-        // The named sibling chunks now belong to the returned snapshot. This
-        // bundle deliberately changes Players, so expect the new capsule while
-        // retaining an exact comparison of every other snapshot byte/field.
-        let mut expected: WorldSnapshot = bincode_legacy::deserialize(&encoded).unwrap();
-        let chunks = generals_main::save_load::stash_loaded_player_team_chunks(
-            Some(&chunk_payload(&bundle, "CHUNK_Players")),
-            Some(&chunk_payload(&bundle, "CHUNK_TeamFactory")),
-        )
-        .unwrap();
-        let (players, teams) = encoded_player_team_chunks(&chunks);
-        let bytes = bincode_legacy::serialize(&(
-            chunks.players.as_ref().map(|_| players),
-            chunks.teams.as_ref().map(|_| teams),
-        ))
-        .unwrap();
-        assert!(expected.lifecycle_tail.ends_with(b"PTSC"));
-        let old_len = u32::from_le_bytes(
-            expected.lifecycle_tail
-                [expected.lifecycle_tail.len() - 8..expected.lifecycle_tail.len() - 4]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        expected
-            .lifecycle_tail
-            .truncate(expected.lifecycle_tail.len() - 8 - old_len);
-        let encoded: Vec<u8> = bytes
-            .iter()
-            .flat_map(|b| format!("{b:02x}").into_bytes())
-            .collect();
-        expected.lifecycle_tail.extend_from_slice(&encoded);
-        expected
-            .lifecycle_tail
-            .extend_from_slice(&(encoded.len() as u32).to_le_bytes());
-        expected.lifecycle_tail.extend_from_slice(b"PTSC");
-        assert_eq!(
-            serde_json::to_value(&decoded).unwrap(),
-            serde_json::to_value(&expected).unwrap()
-        );
-    }
-    for version in [0, 1, 22, 25, u32::MAX] {
-        snapshot.version = version;
-        let mut bytes = Cursor::new(Vec::new());
-        assert!(snapshot.xfer(&mut XferSave::new(&mut bytes)).is_err());
-        assert!(bytes.into_inner().is_empty());
-        let input = [version.to_le_bytes(), 0x71af91c0u32.to_le_bytes()].concat();
-        let mut reader = XferLoad::new(Cursor::new(input));
-        assert!(WorldSnapshot::default().xfer(&mut reader).is_err());
-        let mut sentinel = 0;
-        reader.xfer_u32(&mut sentinel).unwrap();
-        assert_eq!(sentinel, 0x71af91c0);
-        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
-        std::fs::write(
-            manager.get_save_path("rejected"),
-            replace_chunk(original, "CHUNK_GameLogic", Some(&encoded)),
-        )
-        .unwrap();
-        let mut host = world();
-        assert!(manager.load_game("rejected", &mut host).is_err());
-        assert!(host.get_players().is_empty() && host.host_objects().registered_is_empty());
-    }
-    let mut body = chunk_payload(original, "CHUNK_GameLogic");
-    body.push(0x5a);
-    std::fs::write(
-        manager.get_save_path("trailing"),
-        replace_chunk(original, "CHUNK_GameLogic", Some(&body)),
-    )
-    .unwrap();
-    assert!(manager.load_game_snapshot("trailing").is_err());
+    assert!(matches!(
+        manager.load_game_snapshot("original"),
+        Err(generals_main::save_load::SaveLoadError::InvalidFormat)
+    ));
 }
 
 #[test]

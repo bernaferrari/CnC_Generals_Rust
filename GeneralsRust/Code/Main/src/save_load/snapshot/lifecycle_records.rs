@@ -3220,8 +3220,7 @@ pub(super) struct LifecycleFooter<'a> {
     pub(super) start: usize,
     /// End of the complete frame span in the source blob.
     pub(super) end: usize,
-    /// `u32` version for 12-byte trailers; `0` for the versionless SINI/PTSC
-    /// 8-byte trailers.
+    /// Version stored in the 12-byte trailer.
     pub(super) version: u32,
     pub(super) payload: &'a [u8],
 }
@@ -3253,21 +3252,12 @@ impl<'a> LifecycleFooters<'a> {
             if !is_footer_tag(&tag) {
                 return Err(footer_corrupted(tag, "unknown lifecycle footer"));
             }
-            // SINI/PTSC trailers are `u32 len + tag`; the rest carry a version.
-            let trailer = if matches!(&tag, b"SINI" | b"PTSC") {
-                8
-            } else {
-                12
-            };
             let trailer_start = pos
-                .checked_sub(trailer)
+                .checked_sub(12)
                 .filter(|start| *start >= end)
                 .ok_or_else(|| footer_corrupted(tag, "truncated footer trailer"))?;
-            let version = if trailer == 12 {
-                u32::from_le_bytes(bytes[trailer_start..trailer_start + 4].try_into().unwrap())
-            } else {
-                0
-            };
+            let version =
+                u32::from_le_bytes(bytes[trailer_start..trailer_start + 4].try_into().unwrap());
             let length = u32::from_le_bytes(bytes[pos - 8..pos - 4].try_into().unwrap()) as usize;
             let payload_start = trailer_start
                 .checked_sub(length)
@@ -3324,20 +3314,7 @@ impl<'a> LifecycleFooters<'a> {
 }
 
 fn is_footer_tag(tag: &[u8; 4]) -> bool {
-    matches!(
-        tag,
-        b"NMLF"
-            | b"AIQF"
-            | b"A10F"
-            | b"BDRF"
-            | b"GOTS"
-            | b"APRO"
-            | b"CPAD"
-            | b"CPAT"
-            | b"SLSR"
-            | b"PTSC"
-            | b"SINI"
-    )
+    FOOTER_ORDER.contains(&tag)
 }
 
 fn footer_corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
@@ -3351,8 +3328,12 @@ fn footer_corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadEr
 /// Every layer is optional; the peel walks back-to-front so each tag is
 /// checked exactly where the retired `suffix_start` chain checked it.
 const FOOTER_ORDER: &[&[u8; 4]] = &[
-    b"NMLF", b"AIQF", b"A10F", b"BDRF", b"GOTS", b"APRO", b"CPAT", b"CPAD", b"SLSR", b"PTSC",
-    b"SINI",
+    b"AIQF",
+    b"A10F",
+    b"BDRF",
+    b"GOTS",
+    #[cfg(test)]
+    b"CPAD",
 ];
 
 /// Locate the footer region start by peeling each canonical tag in reverse
@@ -3374,49 +3355,8 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
     }
     let corrupted = |message: &str| SaveLoadError::Corrupted(message.to_owned());
     match tag {
-        // 8-byte versionless trailer: `u32 size + tag`.
-        b"SINI" => {
-            let footer = pos
-                .checked_sub(8)
-                .ok_or_else(|| corrupted("truncated initial Skirmish admission footer"))?;
-            let size = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap()) as usize;
-            if size > 1024 * 1024 * 2 || size % 2 != 0 {
-                return Err(corrupted("invalid initial Skirmish admission length"));
-            }
-            let start = footer
-                .checked_sub(size)
-                .ok_or_else(|| corrupted("truncated initial Skirmish admission"))?;
-            let _ = super::initial_skirmish::decode_admission(&prefix[start..footer])?;
-            Ok(start)
-        }
-        b"PTSC" => {
-            if pos < 8 {
-                return Err(corrupted("Players/teams footer truncated"));
-            }
-            let size = u32::from_le_bytes(prefix[pos - 8..pos - 4].try_into().unwrap()) as usize;
-            pos.checked_sub(
-                size.checked_add(8)
-                    .ok_or_else(|| corrupted("Players/teams footer length overflow"))?,
-            )
-            .ok_or_else(|| corrupted("Players/teams payload truncated"))
-        }
         // 12-byte trailer: `u32 version + u32 len + tag`.
-        b"SLSR" => {
-            let footer = pos
-                .checked_sub(12)
-                .ok_or_else(|| corrupted("side script continuation: truncated footer"))?;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let length =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            if version != 1 || length == 0 || length > 4 * 1024 * 1024 * 2 || length % 2 != 0 {
-                return Err(corrupted(
-                    "side script continuation: invalid version or payload length",
-                ));
-            }
-            footer
-                .checked_sub(length)
-                .ok_or_else(|| corrupted("side script continuation: truncated payload"))
-        }
+        #[cfg(test)]
         b"CPAD" => {
             if pos < 16 {
                 return Err(corrupted("invalid CPAD footer"));
@@ -3427,30 +3367,6 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
             footer
                 .checked_sub(length)
                 .ok_or_else(|| corrupted("invalid CPAD length"))
-        }
-        b"CPAT" => {
-            let invalid = || corrupted("invalid CPAT particle attachments");
-            let footer = pos.checked_sub(12).ok_or_else(invalid)?;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let length =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            let start = footer.checked_sub(length).ok_or_else(invalid)?;
-            if version != 1 || length < 4 || prefix[..start].ends_with(tag) {
-                return Err(invalid());
-            }
-            Ok(start)
-        }
-        b"APRO" => {
-            let invalid = || corrupted("invalid APRO Academy framing");
-            let footer = pos.checked_sub(12).ok_or_else(invalid)?;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let length =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            let start = footer.checked_sub(length).ok_or_else(invalid)?;
-            if version != 1 || length < 4 || prefix[..start].ends_with(tag) {
-                return Err(invalid());
-            }
-            Ok(start)
         }
         b"GOTS" => {
             let invalid = || corrupted("invalid garrison team identity capsule");
@@ -3523,18 +3439,6 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
                 u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
             let start = footer.checked_sub(length).ok_or_else(invalid)?;
             if version != 1 {
-                return Err(invalid());
-            }
-            Ok(start)
-        }
-        b"NMLF" => {
-            let invalid = || corrupted("invalid named unit history framing");
-            let footer = pos.checked_sub(12).ok_or_else(invalid)?;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let length =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            let start = footer.checked_sub(length).ok_or_else(invalid)?;
-            if version != 1 || length < 4 || prefix[..start].ends_with(tag) {
                 return Err(invalid());
             }
             Ok(start)

@@ -257,14 +257,9 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
             builder.restore_from_snapshot(&decoded, &mut peer).unwrap();
             assert!(
                 peer.player_hotkey_squad_ids(0, 3).is_empty(),
-                "v9 CHUNK_Players is canonical when a legacy HSQD sidecar is also present"
+                "foreign control groups must not be restored"
             );
-            assert_eq!(
-                read_control_groups(&decoded.lifecycle_tail)
-                    .unwrap()
-                    .unwrap()[&0][&3],
-                [42, 43]
-            );
+            assert!(decoded.lifecycle_tail.is_empty());
             assert_eq!(
                 foreign
                     .read()
@@ -276,7 +271,7 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
             );
             owner.reset();
             assert_eq!(
-                read_control_groups(&decoded.lifecycle_tail)
+                read_control_groups(&saved.lifecycle_tail)
                     .unwrap()
                     .unwrap()[&0][&3],
                 [42, 43]

@@ -1,184 +1,102 @@
-//! Native continuation for host particle attachment descriptors. The historical
-//! positional registry entry stays unchanged; no client manager token is saved.
-//! Original ParticleSys.cpp2395 transfers the raw attachment ObjectID. An owner
-//! physically removed since the preceding particle update remains a valid pending
-//! descriptor until the NEXT admitted update detaches/destroys it (1877-1904).
-//! Capture is immutable and never performs that lifecycle update early.
+//! Save host particle attachments without client manager handles.
+//! A removed owner can remain attached until the next particle update.
 use super::WorldSnapshot;
+use super::lifecycle_footers::CombatParticleAttachmentsFooterSnapshot;
 use crate::game_logic::combat_particles::CombatParticleAttachment;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
-use std::collections::{HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
-const MAGIC: &[u8; 4] = b"CPAT";
-const RECORD_BYTES: usize = 32;
-fn invalid() -> SaveLoadError {
-    SaveLoadError::Corrupted("invalid CPAT particle attachments".into())
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CombatParticleAttachmentRow {
+    pub particle_id: u32,
+    pub owner: ObjectId,
+    pub offset_bits: [u32; 3],
+    pub lifetime: Option<u32>,
+    pub rotation_bits: u32,
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
-    let records = world
+fn invalid() -> SaveLoadError {
+    SaveLoadError::Corrupted("invalid saved particle attachment".into())
+}
+
+pub(super) fn capture(
+    world: &GameLogic,
+) -> SaveLoadResult<CombatParticleAttachmentsFooterSnapshot> {
+    let mut rows = Vec::new();
+    for particle in world
         .combat_particles()
         .systems_in_id_order()
-        .filter(|entry| entry.active && entry.attachment.is_some())
-        .collect::<Vec<_>>();
-    let count = u32::try_from(records.len()).map_err(|_| invalid())?;
-    let length = count
-        .checked_mul(RECORD_BYTES as u32)
-        .and_then(|n| n.checked_add(4))
-        .ok_or_else(invalid)?;
-    let mut payload = Vec::with_capacity(length as usize);
-    payload.extend_from_slice(&count.to_le_bytes());
-    for entry in records {
-        let value = entry.attachment.as_ref().unwrap();
-        if entry.id == 0
-            || value.owner.0 == 0
-            || entry.source_object != Some(value.owner)
-            || !value.local_offset.is_finite()
-            || !value.local_z_rotation.is_finite()
-        {
-            return Err(SaveLoadError::Corrupted(format!(
-                "invalid CPAT particle attachments: live particle={} kind={:?} template={:?} owner={} present={} offset={:?} rotation={} active={}",
-                entry.id,
-                entry.kind,
-                entry.template_name,
-                value.owner.0,
-                world.host_object(value.owner).is_some(),
-                value.local_offset,
-                value.local_z_rotation,
-                entry.active,
-            )));
+        .filter(|particle| particle.active)
+    {
+        let Some(attachment) = &particle.attachment else {
+            continue;
+        };
+        if particle.source_object != Some(attachment.owner) {
+            return Err(invalid());
         }
-        for word in [
-            entry.id,
-            value.owner.0,
-            value.local_offset.x.to_bits(),
-            value.local_offset.y.to_bits(),
-            value.local_offset.z.to_bits(),
-            u32::from(value.lifetime.is_some()),
-            value.lifetime.unwrap_or(0),
-            value.local_z_rotation.to_bits(),
-        ] {
-            payload.extend_from_slice(&word.to_le_bytes());
-        }
+        rows.push(CombatParticleAttachmentRow {
+            particle_id: particle.id,
+            owner: attachment.owner,
+            offset_bits: attachment.local_offset.to_array().map(f32::to_bits),
+            lifetime: attachment.lifetime,
+            rotation_bits: attachment.local_z_rotation.to_bits(),
+        });
     }
-    bytes.extend_from_slice(&payload);
-    bytes.extend_from_slice(&1u32.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(MAGIC);
-    Ok(())
+    let saved = CombatParticleAttachmentsFooterSnapshot { rows };
+    validate(&saved)?;
+    Ok(saved)
 }
 
-fn decode_rows(payload: &[u8]) -> SaveLoadResult<Vec<(u32, CombatParticleAttachment)>> {
-    if payload.len() < 4 {
-        return Err(invalid());
-    }
-    let read = |offset: usize| u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap());
-    let count = read(0) as usize;
-    if count
-        .checked_mul(RECORD_BYTES)
-        .and_then(|n| n.checked_add(4))
-        != Some(payload.len())
-    {
-        return Err(invalid());
-    }
-    let mut rows = Vec::with_capacity(count);
-    for index in 0..count {
-        let offset = 4 + index * RECORD_BYTES;
-        let id = read(offset);
-        let owner = ObjectId(read(offset + 4));
-        let local_offset = Vec3::new(
-            f32::from_bits(read(offset + 8)),
-            f32::from_bits(read(offset + 12)),
-            f32::from_bits(read(offset + 16)),
-        );
-        let has_lifetime = read(offset + 20);
-        let lifetime = read(offset + 24);
-        let local_z_rotation = f32::from_bits(read(offset + 28));
-        if id == 0
-            || owner.0 == 0
-            || !local_offset.is_finite()
-            || !local_z_rotation.is_finite()
-            || has_lifetime > 1
-            || (has_lifetime == 0 && lifetime != 0)
-            || rows.iter().any(|(existing, _)| *existing == id)
+pub(super) fn validate(saved: &CombatParticleAttachmentsFooterSnapshot) -> SaveLoadResult<()> {
+    let mut last_id = 0;
+    for row in &saved.rows {
+        if row.particle_id <= last_id
+            || row.owner.0 == 0
+            || row
+                .offset_bits
+                .iter()
+                .any(|&bits| !f32::from_bits(bits).is_finite())
+            || !f32::from_bits(row.rotation_bits).is_finite()
         {
             return Err(invalid());
         }
-        rows.push((
-            id,
-            CombatParticleAttachment {
-                owner,
-                local_offset,
-                lifetime: (has_lifetime == 1).then_some(lifetime),
-                local_z_rotation,
-                bone_name: None,
-            },
-        ));
+        last_id = row.particle_id;
     }
-    Ok(rows)
-}
-
-/// Validate the schema-66 typed representation before restore. The payload
-/// remains the module-owned CPAT row capsule; only the tag, length, and byte
-/// position are removed from wire state.
-pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
-    if frame_version != 1 {
-        return Err(invalid());
-    }
-    decode_rows(payload).map(|_| ())
-}
-
-fn payload_from_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<Option<&[u8]>> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
-    let legacy = footers.get(MAGIC);
-    if let Some(typed) = snapshot
-        .lifecycle_footers
-        .combat_particle_attachments
-        .as_ref()
-    {
-        if legacy.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed particle attachment footer".to_string(),
-            ));
-        }
-        super::lifecycle_footers::validate_combat_particle_attachments(typed)?;
-        return Ok(Some(&typed.payload));
-    }
-    Ok(legacy.map(|footer| footer.payload))
+    Ok(())
 }
 
 pub(super) fn decode_and_validate(
     snapshot: &WorldSnapshot,
 ) -> SaveLoadResult<HashMap<u32, CombatParticleAttachment>> {
-    let mut records = HashMap::new();
-    let Some(payload) = payload_from_snapshot(snapshot)? else {
-        return Ok(records);
+    let Some(saved) = &snapshot.lifecycle_footers.combat_particle_attachments else {
+        return Ok(HashMap::new());
     };
-    let rows = decode_rows(payload)?;
-    let mut ids = HashSet::new();
-    for entry in &snapshot.combat_particles.systems {
-        if entry.id == 0 || !ids.insert(entry.id) {
+    validate(saved)?;
+    let mut particles = HashMap::with_capacity(snapshot.combat_particles.systems.len());
+    for particle in &snapshot.combat_particles.systems {
+        if particle.id == 0 || particles.insert(particle.id, particle).is_some() {
             return Err(invalid());
         }
     }
-    for (id, value) in rows {
-        if !ids.contains(&id)
-            || !snapshot
-                .combat_particles
-                .systems
-                .iter()
-                .any(|entry| entry.id == id && entry.source_object == Some(value.owner))
-            || !snapshot
-                .combat_particles
-                .systems
-                .iter()
-                .any(|entry| entry.id == id && entry.active)
-        {
+    let mut records = HashMap::with_capacity(saved.rows.len());
+    for row in &saved.rows {
+        let particle = particles.get(&row.particle_id).ok_or_else(invalid)?;
+        if !particle.active || particle.source_object != Some(row.owner) {
             return Err(invalid());
         }
-        records.insert(id, value);
+        records.insert(
+            row.particle_id,
+            CombatParticleAttachment {
+                owner: row.owner,
+                local_offset: Vec3::from_array(row.offset_bits.map(f32::from_bits)),
+                lifetime: row.lifetime,
+                local_z_rotation: f32::from_bits(row.rotation_bits),
+                bone_name: None,
+            },
+        );
     }
     Ok(records)
 }

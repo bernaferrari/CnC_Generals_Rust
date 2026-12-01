@@ -44,27 +44,18 @@ fn script_archive_rejects_corruption_and_preserves_ordered_named_continuation() 
         .unwrap();
     let archive = std::fs::read(saves.get_save_path("script_candidate")).unwrap();
     for (case, truncate_tail) in [("Truncated", true), ("Trailing", false)] {
-        let mut corrupt = decode_versioned_archive(&archive);
-        let payload = &mut corrupt
-            .snapshot
-            .lifecycle_footers
-            .player_team_chunks
-            .as_mut()
-            .expect("typed PTSC continuation")
-            .payload;
+        let mut payload = generals_save::decompress_payload(&archive).unwrap();
         if truncate_tail {
             payload.pop();
         } else {
             payload.push(0);
         }
-        std::fs::write(
-            saves.get_save_path(case),
-            encode_versioned_archive(&corrupt),
-        )
-        .unwrap();
+        let compressed = zstd::bulk::compress(&payload, generals_save::ZSTD_LEVEL).unwrap();
+        let corrupt = generals_save::frame_compressed(payload.len(), &compressed);
+        std::fs::write(saves.get_save_path(case), corrupt).unwrap();
         let err = saves.load_game_snapshot(case).err().expect(case);
         assert!(
-            matches!(err, SaveLoadError::Corrupted(_)),
+            matches!(err, SaveLoadError::Serialization(_)),
             "{case}: corruption must fail closed: {err}"
         );
         assert_eq!(peer.host_object_id_by_script_name("Peer"), Some(donor));

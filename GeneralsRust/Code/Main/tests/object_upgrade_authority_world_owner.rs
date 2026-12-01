@@ -110,22 +110,6 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
     (game, master_id, child)
 }
 
-fn append_legacy_named_unit_history(bytes: &mut Vec<u8>) {
-    let payload_name = b"LegacyNamedUnit";
-    let mut payload = 1_u32.to_le_bytes().to_vec();
-    payload.extend_from_slice(&(payload_name.len() as u32).to_le_bytes());
-    payload.extend_from_slice(payload_name);
-    let mut frame = payload.clone();
-    frame.extend_from_slice(&1_u32.to_le_bytes());
-    frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    frame.extend_from_slice(b"NMLF");
-    assert!(
-        bytes.is_empty(),
-        "current typed writers leave lifecycle_tail empty before this legacy migration fixture"
-    );
-    bytes.extend_from_slice(&frame);
-}
-
 fn assert_no_promoted_positional_tags(snapshot: &WorldSnapshot) {
     for tag in [b"A10F", b"BDRF", b"AIQF", b"GOTS", b"OXFR", b"HSQD"] {
         assert!(
@@ -165,7 +149,7 @@ fn assert_typed_continuations(snapshot: &WorldSnapshot) {
             .lifecycle_footers
             .player_team_chunks
             .as_ref()
-            .is_some_and(|chunks| !chunks.payload.is_empty()),
+            .is_some_and(|chunks| chunks.players.is_some() && chunks.teams.is_some()),
         "typed PTSC player/team continuation must be captured"
     );
 }
@@ -292,36 +276,20 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
 
     receiving.process_player_create_team(1, 3, &[receiving_id]);
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&receiving).unwrap();
+    let snapshot = builder.create_world_snapshot(&receiving).unwrap();
     assert_eq!(snapshot.garrison_original_team_instances.len(), 1);
     assert!(
         snapshot.lifecycle_tail.is_empty(),
-        "schema-116 writers drain promoted positional footer bytes"
+        "current writers drain promoted positional footer bytes"
     );
     assert_no_promoted_positional_tags(&snapshot);
     assert_typed_continuations(&snapshot);
-    // Retain one historical NMLF positional footer as a migration fixture. The
-    // hotkey squad itself is current typed PTSC player state, not an HSQD byte record.
-    append_legacy_named_unit_history(&mut snapshot.lifecycle_tail);
-    assert!(
-        snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|part| part == b"NMLF"),
-        "legacy NMLF migration fixture must remain positional"
-    );
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
     assert_eq!(decoded.version, snapshot.version);
     assert_no_promoted_positional_tags(&decoded);
     assert_typed_continuations(&decoded);
-    assert!(
-        decoded
-            .lifecycle_tail
-            .windows(4)
-            .any(|part| part == b"NMLF"),
-        "current bincode retains the positional NMLF migration fixture"
-    );
+    assert!(decoded.lifecycle_tail.is_empty());
     let (mut restored, restored_id, restored_child) = world(root.path(), "Receiving");
     assert_eq!(restored_id, receiving_id);
     builder
@@ -362,13 +330,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
     assert_no_promoted_positional_tags(&direct_decoded);
     assert_typed_continuations(&direct_decoded);
-    assert!(
-        direct_decoded
-            .lifecycle_tail
-            .windows(4)
-            .any(|part| part == b"NMLF"),
-        "direct Xfer retains the positional NMLF migration fixture"
-    );
+    assert!(direct_decoded.lifecycle_tail.is_empty());
     let (mut direct_restored, _, _) = world(root.path(), "Receiving");
     builder
         .restore_from_snapshot(&direct_decoded, &mut direct_restored)

@@ -17,6 +17,7 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::system::xfer::Xfer as CommonXfer;
 use game_engine::common::system::xfer_load::XferLoad as CommonXferLoad;
 use game_engine::common::system::xfer_save::XferSave as CommonXferSave;
+use serde::{Deserialize, Serialize};
 use std::io::{Cursor, Read, Seek, Write};
 
 pub const CHUNK_PLAYERS: &str = "CHUNK_Players";
@@ -27,20 +28,20 @@ const TEAM_FACTORY_CHUNK_VERSION: u8 = 9;
 const MAX_ATTACKED_BY: usize = 16;
 const MAX_GENERIC_SCRIPTS: usize = 16;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamRelPersist {
     pub team_name: String,
     pub team_id: u32,
     pub relationship: i32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerRelPersist {
     pub player_index: i32,
     pub relationship: i32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct KindOfChangePersist {
     pub kind_of_name: String,
     pub kind_of_bits: u128,
@@ -49,14 +50,14 @@ pub struct KindOfChangePersist {
 }
 
 /// Rust owner metadata; separate from the original Player::xfer field layout.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct HostSideIdentityPersist {
     pub role: PlayerSideRole,
     pub authored_name: String,
     pub start_position: i32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerRuntimePersist {
     pub(crate) source_version: u8,
     pub player_id: u32,
@@ -121,7 +122,7 @@ impl Default for PlayerRuntimePersist {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TeamRuntimePersist {
     pub team_name: String,
     pub team_id: u32,
@@ -179,13 +180,13 @@ impl Default for TeamRuntimePersist {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HostStartingCashSource {
     GameInfo,
     Definitions(u32),
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayersChunkPersist {
     pub players: Vec<PlayerRuntimePersist>,
     /// None on v1-v5: current wallets cannot recover initial GameInfo cash.
@@ -194,7 +195,7 @@ pub struct PlayersChunkPersist {
     pub host_starting_cash_source: Option<HostStartingCashSource>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamFactoryChunkPersist {
     pub version: u8,
     pub persist_roster: bool,
@@ -204,7 +205,7 @@ pub struct TeamFactoryChunkPersist {
 }
 
 /// Leftover `TeamPrototype::xfer` v2 + `TeamTemplateInfo::xfer` v1 fields.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamPrototypePersist {
     pub team_name: String,
     pub attack_priority_name: String,

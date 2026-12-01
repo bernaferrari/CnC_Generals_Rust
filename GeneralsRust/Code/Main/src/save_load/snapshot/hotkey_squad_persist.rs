@@ -187,16 +187,7 @@ impl ControlGroupSave {
 /// Replace only this tagged record, preserving all later lifecycle extensions.
 pub fn write_control_groups(bytes: &mut Vec<u8>, owned: &ControlGroupSave) -> SaveLoadResult<()> {
     owned.validate()?;
-    // Players/teams is an outer terminal capsule. Edit only its validated
-    // lifecycle prefix and carry its original bytes through unchanged.
-    super::player_team_chunks::validate_lifecycle_capsule(bytes)?;
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    let prefix_len = footers.start_at_or_after(b"PTSC");
-    let mut prefix = bytes[..prefix_len].to_vec();
-    write_control_groups_prefix(&mut prefix, owned)?;
-    prefix.extend_from_slice(&bytes[prefix_len..]);
-    *bytes = prefix;
-    Ok(())
+    write_control_groups_prefix(bytes, owned)
 }
 
 fn write_control_groups_prefix(

@@ -132,8 +132,8 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let saved: WorldSnapshot =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
+    let bytes = generals_save::encode(&snapshot).unwrap();
+    let saved: WorldSnapshot = generals_save::decode(&bytes).unwrap();
     let mut mismatched = make_world("Different");
     mismatched.frame = 17;
     let error = builder

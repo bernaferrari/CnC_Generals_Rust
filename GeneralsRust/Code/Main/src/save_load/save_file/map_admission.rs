@@ -158,7 +158,7 @@ mod tests {
             .unwrap();
         }
         let mut world = WorldSnapshot::default();
-        crate::save_load::snapshot::initial_skirmish::append(&mut world.lifecycle_tail, &admission)
+        crate::save_load::snapshot::initial_skirmish::append_to_world(&mut world, &admission)
             .unwrap();
         let mut observed = admission.source.clone().unwrap();
         observed.map_name = r"maps\alpine\alpine.map".into();

@@ -2,23 +2,23 @@
 use super::{GameLogicError, GameLogicResult, Script, ScriptGroup, ScriptList, SideScripts};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SideScriptContinuation(Vec<Option<List>>);
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct List {
     roots: Vec<ScriptState>,
     groups: Vec<GroupState>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct GroupState {
     name: String,
     active: bool,
     children: Vec<ScriptState>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct ScriptState {
     name: String,
     active: bool,
