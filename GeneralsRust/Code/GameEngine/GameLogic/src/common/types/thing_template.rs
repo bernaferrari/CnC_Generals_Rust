@@ -30,6 +30,11 @@ pub trait Snapshot {
 /// Thing template interface trait
 pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     fn get_name(&self) -> &AsciiString;
+
+    /// Final override selected by C++ Object::Object before module/data reads.
+    fn constructor_final_override(&self) -> Option<Arc<dyn ThingTemplate>> {
+        None
+    }
     /// Generic templates without an authored display label use their object name.
     fn get_display_name(&self) -> &str {
         self.get_name().as_str()

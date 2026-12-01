@@ -199,6 +199,7 @@ impl Object {
                 None
             },
         );
+        let constructor_template = obj.thing_template.clone();
         obj.owner_roster = owner_roster.as_ref().map(Arc::downgrade);
         obj.owner_world = cave_system.as_ref().map(|world| world.world().clone());
         obj.ambient_lifecycle_admitted = publish;
@@ -233,7 +234,7 @@ impl Object {
             let mut catalog = game_engine::common::thing::module_factory::ModuleFactory::new();
             crate::contain_module_overrides::register_module_overrides(&mut catalog)?;
             crate::contain_module_overrides::register_inert_auto_heal(&mut catalog)?;
-            for entry in thing_template.get_behavior_module_info() {
+            for entry in constructor_template.get_behavior_module_info() {
                 catalog.add_module_internal(
                     None,
                     None,
@@ -248,7 +249,7 @@ impl Object {
         };
         if let Err(err) = Self::init_modules_preparing_ai_with_lookup(
             &object_arc,
-            thing_template.as_ref(),
+            constructor_template.as_ref(),
             prepare_unit_ai,
             lookup,
             body_definitions.as_ref(),
@@ -280,6 +281,7 @@ impl Object {
             .as_ref()
             .and_then(|team| team.read().ok().map(|team| team.get_id()));
         let geometry_info = thing_template.get_template_geometry_info();
+        let thing_template = thing_template.constructor_final_override().unwrap_or(thing_template);
         let transform_matrix = Matrix3D::from_translation(geometry_info.position)
             * Matrix3D::from_rotation_z(geometry_info.angle);
         Self {

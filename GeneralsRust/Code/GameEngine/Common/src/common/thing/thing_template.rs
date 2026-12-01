@@ -2999,7 +2999,6 @@ impl ThingTemplate {
         self.set_next_override(None);
     }
 
-    #[cfg(test)]
     pub(super) fn has_frozen_override_link(&self) -> bool {
         matches!(&self.next_override, TemplateOverrideLink::Frozen)
     }

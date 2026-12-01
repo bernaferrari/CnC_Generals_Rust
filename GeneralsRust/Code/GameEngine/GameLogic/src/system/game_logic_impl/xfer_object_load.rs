@@ -62,7 +62,7 @@ fn xfer_game_logic_objects_load(
         }
 
         let Some(template) =
-            crate::helpers::TheThingFactory::find_template_in(world.common(), &entry.name)
+            crate::helpers::TheThingFactory::find_master_template_in(world.common(), &entry.name)
         else {
             warn!(
                 "Core Object snapshot is missing template {}, skipping {block_size} bytes",

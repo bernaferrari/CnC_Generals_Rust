@@ -939,7 +939,6 @@ impl ThingFactory {
         }
 
         enum ParseTarget {
-            Master(Arc<ThingTemplate>),
             NewMaster(ThingTemplate),
             Override {
                 master: Arc<ThingTemplate>,
@@ -953,15 +952,16 @@ impl ThingFactory {
         // entry: a completed child is committed to the catalog chain below.
         let mut target = if let Some(existing) = self.master_template(name) {
             if !override_load {
-                // C++ ThingFactory::parseObjectDefinition (ThingFactory.cpp:367-375):
-                // DEBUG_CRASH in debug, then continue re-parsing into the existing template.
-                eprintln!(
+                // Bounded deviation: interactive C++ DEBUG_CRASH Abort ends the
+                // load before initFromINI. Release C++ compiles the diagnostic
+                // out and reparses the same master allocation; immutable Arc
+                // masters cannot reproduce that without stable-handle redesign.
+                return Err(format!(
                     "[LINE: {} in '{}'] Duplicate factionunit {} found!",
                     ini.get_line_num(),
                     ini.get_filename(),
                     name
-                );
-                ParseTarget::Master(existing)
+                ));
             } else {
                 let parent = self
                     .find_effective_template(name)
@@ -992,7 +992,6 @@ impl ThingFactory {
             if let Some(reskin_template) = self.master_template(reskin_from) {
                 let properties = consume_ini_properties(ini);
                 let tmpl = match &mut target {
-                    ParseTarget::Master(template) => Arc::make_mut(template),
                     ParseTarget::NewMaster(template) | ParseTarget::Override { template, .. } => template,
                 };
                 tmpl.copy_from(&reskin_template);
@@ -1018,7 +1017,6 @@ impl ThingFactory {
             // C++ does: ini->initFromINI(self, self->getFieldParse()).
             let properties = consume_ini_properties(ini);
             let tmpl = match &mut target {
-                ParseTarget::Master(template) => Arc::make_mut(template),
                 ParseTarget::NewMaster(template) | ParseTarget::Override { template, .. } => template,
             };
             let parse_result = tmpl.parse_object_fields_for_load_with_factory(
@@ -1037,24 +1035,6 @@ impl ThingFactory {
         // children are committed only after their data is complete, preventing
         // Arc::make_mut from cloning parsed fields into a detached snapshot.
         match &mut target {
-            ParseTarget::Master(template) => {
-                template.validate();
-                if override_load {
-                    // C++ ThingFactory.cpp:404-407
-                    Arc::make_mut(template).resolve_names();
-                    self.template_hash_map
-                        .insert(AsciiString::from(name), template.clone());
-                } else if self
-                    .template_hash_map
-                    .get(name)
-                    .is_some_and(|mapped| !Arc::ptr_eq(mapped, template))
-                {
-                    // Compatibility duplicate reparse still publishes the detached
-                    // Arc it historically produced. Overrides must not use this path.
-                    self.template_hash_map
-                        .insert(AsciiString::from(name), template.clone());
-                }
-            }
             ParseTarget::NewMaster(template) => {
                 template.validate();
                 if override_load {
@@ -1173,7 +1153,9 @@ impl SubsystemInterface for ThingFactory {
             if template.is_override() {
                 map_only_names.push(name.clone());
             }
-            template.delete_overrides();
+            if !template.has_frozen_override_link() {
+                template.delete_overrides();
+            }
         }
         self.override_chains.clear();
 
@@ -2756,9 +2738,8 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_object_name_continues_into_existing_template() {
-        // C++ ThingFactory::parseObjectDefinition (ThingFactory.cpp:367-375):
-        // DEBUG_CRASH then keep parsing into the existing template.
+    fn duplicate_object_name_aborts_before_replacing_master() {
+        // C++ DEBUG_CRASH Abort ends the load before initFromINI.
         use crate::common::ini::{INI, INIError};
 
         let mut factory = ThingFactory::new();
@@ -2772,16 +2753,27 @@ mod tests {
             .expect("first definition");
 
         let mut second = INI::new();
+        let mut duplicate = Ok(());
         second
             .with_inline_source("BuildCost = 20\nEnd\n", |ini| {
-                factory
-                    .parse_object_definition(ini, "DupUnit", "")
-                    .map_err(|_| INIError::InvalidData)
+                duplicate = factory.parse_object_definition(ini, "DupUnit", "");
+                Ok(())
             })
-            .expect("duplicate must not abort the file");
-
+            .expect("duplicate source extent");
+        assert!(duplicate.expect_err("duplicate must abort").contains("Duplicate factionunit DupUnit"));
         let template = factory.find_template("DupUnit", false).expect("DupUnit");
-        assert_eq!(template.get_build_cost(), 20);
+        assert_eq!(template.get_build_cost(), 10);
+    }
+
+    #[test]
+    fn reset_retains_frozen_receiving_template_without_compat_link_mutation() {
+        let mut factory = ThingFactory::new();
+        let mut frozen = crate::common::thing::thing_template::ThingTemplate::new_receiving();
+        frozen.set_template_name(crate::common::rts::AsciiString::from("FrozenReceiving"));
+        frozen.set_template_id(77);
+        factory.add_template(std::sync::Arc::new(frozen));
+        crate::common::system::subsystem_interface::SubsystemInterface::reset(&mut factory).expect("frozen reset");
+        assert!(factory.find_template("FrozenReceiving", false).is_some());
     }
 
 

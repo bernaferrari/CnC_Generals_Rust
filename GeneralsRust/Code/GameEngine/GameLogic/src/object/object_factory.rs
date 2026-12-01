@@ -836,7 +836,7 @@ impl ObjectFactory {
         if let Some(template) = self.template_cache.get(template_name) {
             Ok(template.clone())
         } else {
-            let template = TheThingFactory::find_template(template_name).ok_or_else(|| {
+            let template = TheThingFactory::find_master_template(template_name).ok_or_else(|| {
                 Box::<dyn std::error::Error + Send + Sync>::from(GameError::Configuration(format!(
                     "Template not found: {}",
                     template_name
