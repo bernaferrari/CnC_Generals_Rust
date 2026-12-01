@@ -740,7 +740,11 @@ impl GameLogic {
             return;
         };
         if let Some(container) = self.objects.get_mut(&container_id) {
-            container.player_who_entered = Some(player_id);
+            // OpenContain::m_playerEnteredMask is module-owned state. Raw
+            // TransportSlotCount alone does not install an OpenContain module.
+            if container.thing().template.contain_module.kind != ContainModuleKind::None {
+                container.player_who_entered = Some(player_id);
+            }
         }
     }
 
