@@ -56,7 +56,7 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
             "Behavior = RiderChangeContain RiderTag\n Slots = 1\n Rider1 = OwnerRider RIDER1 WEAPON_RIDER1 STATUS_RIDER1 BikeSet SET_NORMAL\n End\n"
         }
         "overlord" => {
-            "Behavior = OverlordContain OverlordTag\n Slots = 1\n ContainMax = 1\n AllowInsideKindOf = INFANTRY\n End\n"
+            "Behavior = OverlordContain OverlordTag\n Slots = 1\n ContainMax = 1\n AllowInsideKindOf = PORTABLE_STRUCTURE\n End\n"
         }
         "helix" => {
             "Behavior = HelixContain HelixTag\n Slots = 2\n ContainMax = 2\n AllowInsideKindOf = INFANTRY\n End\n"
@@ -70,7 +70,7 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
     );
     if contain_kind == "overlord" {
         ini = ini.replacen("Object OwnerBike", "Object ChinaTankOverlord", 1);
-        ini = ini.replacen(" Behavior = AIUpdateInterface Brain", " Behavior = GrantUpgradeCreate UpgradeTag\n UpgradeToGrant = Upgrade_ChinaOverlordBattleBunker\n ExemptStatus = UNDER_CONSTRUCTION\n End\n Behavior = AIUpdateInterface Brain", 1);
+        ini = ini.replacen(" Behavior = AIUpdateInterface Brain", " Behavior = ObjectCreationUpgrade BattleBunkerAddOn\n UpgradeObject = OCL_OverlordBattleBunker\n TriggeredBy = Upgrade_ChinaOverlordBattleBunker\n End\n Behavior = GrantUpgradeCreate UpgradeTag\n UpgradeToGrant = Upgrade_ChinaOverlordBattleBunker\n ExemptStatus = UNDER_CONSTRUCTION\n End\n Behavior = AIUpdateInterface Brain", 1);
         ini.push_str("Object ChinaTankOverlordBattleBunker\n KindOf = PORTABLE_STRUCTURE SELECTABLE STRUCTURE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = TransportContain PayloadContain\n Slots = 5\n End\nEnd\n");
     }
     if contain_kind == "helix" {
@@ -79,6 +79,9 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
     world
         .admit_object_ini_sources([("RiderOwner.ini".into(), ini)])
         .unwrap();
+    if contain_kind == "overlord" {
+        world.admit_object_creation_list_sources(["ObjectCreationList OCL_OverlordBattleBunker\nCreateObject\nObjectNames = ChinaTankOverlordBattleBunker\nCount = 1\nContainInsideSourceObject = Yes\nEnd\nEnd".into()]).unwrap();
+    }
     if contain_kind == "helix" {
         world.admit_object_creation_list_sources(["ObjectCreationList OCL_OwnerPortable\nCreateObject\nObjectNames = OwnerPortable\nCount = 1\nContainInsideSourceObject = Yes\nEnd\nEnd".into()]).unwrap();
     }

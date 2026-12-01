@@ -267,7 +267,6 @@ fn handle_projectileless_pending(
             ))
         }
         WeaponDeliveryDecision::DelayedDamage {
-            damage_frame,
             damage_at_source,
             damage_id_is_victim,
             ..
@@ -282,12 +281,19 @@ fn handle_projectileless_pending(
             } else {
                 victim_pos
             };
-            combat.shots.defer(LiveProjectilelessDelayedDamage::new(
-                damage_frame,
+            // C++ schedules with REAL_TO_INT_CEIL, whose almost-one addition
+            // rounds positive integral travel times up one extra frame.
+            let immediate = combat.shots.schedule_projectileless(
+                frame,
+                pending.damage_delay_frames(victim_pos),
                 pending,
                 damage_pos,
                 damage_id,
-            ));
+            );
+            debug_assert!(
+                immediate.is_none(),
+                "admitted delayed projectileless damage became immediate"
+            );
             None
         }
         WeaponDeliveryDecision::CreateProjectile => {

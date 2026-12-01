@@ -89,7 +89,13 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&dying_id) else {
             return Ok(());
         };
-        if obj.fire_weapon_when_dead_fired || obj.thing().template.native_die_declarations.is_some() {
+        let has_receiving_die_declarations = obj
+            .thing()
+            .template
+            .native_die_declarations
+            .as_ref()
+            .is_some_and(|declarations| !declarations.is_empty());
+        if obj.fire_weapon_when_dead_fired || has_receiving_die_declarations {
             return Ok(());
         }
         if obj.status.under_construction {
@@ -643,6 +649,9 @@ impl GameLogic {
         self.maybe_notify_special_power_completion(id, presentation_effects);
         // C++ DamDie::onDie residual fires with other die modules at death start.
         self.maybe_apply_dam_die(id);
+        // C++ FireWeaponWhenDeadBehavior::onDie is synchronous at death
+        // start, before SlowDeath/KeepObjectDie can defer physical removal.
+        self.apply_fire_weapon_when_dead_with_effects(id, presentation_effects)?;
         // Wave 754: C++ EjectPilotDie::onDie at death start (before SlowDeath defer).
         self.maybe_apply_eject_pilot_die_with_effects(
             id, input.and_then(|hit| hit.source), topple_interpreter, presentation_effects,
