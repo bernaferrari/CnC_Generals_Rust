@@ -15,7 +15,7 @@ fn leftover_host_template_is_inert(template_name: &str) -> bool {
         .and_then(|guard| {
             guard
                 .as_ref()
-                .and_then(|factory| factory.find_template(template_name, false))
+                .and_then(|factory| factory.find_effective_template(template_name))
         })
         .is_some_and(|template| {
             template.is_kind_of_mask(game_engine::common::system::kind_of::KindOfMask::INERT.bits())

@@ -34,7 +34,7 @@ pub(crate) use build_prerequisites::PrerequisiteDefinitions;
 fn leftover_template_threat_value(template_name: &str) -> Option<u16> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     Some(tmpl.get_threat_value())
 }
 

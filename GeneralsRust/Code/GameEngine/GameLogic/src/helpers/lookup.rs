@@ -659,7 +659,7 @@ impl TheThingFactory {
             .thing_factory
             .lock()
             .as_ref()?
-            .find_template(name, false)?;
+            .find_effective_template(name)?;
         Some(Arc::new(EngineThingTemplateAdapter::new(template)))
     }
 
@@ -698,7 +698,7 @@ impl TheThingFactory {
     ) -> Option<crate::object::production::build_cost_calculator::BuildFacilityContext> {
         let factory_guard = get_thing_factory().ok()?;
         let factory = factory_guard.as_ref()?;
-        let template = factory.find_template(name, false)?;
+        let template = factory.find_effective_template(name)?;
         if template.get_build_completion() != BuildCompletionType::AppearsAtRallyPoint {
             return None;
         }
@@ -752,7 +752,7 @@ impl TheThingFactory {
         let key = crate::common::AsciiString::from(name.as_ref());
         let factory_guard = get_thing_factory().ok()?;
         let factory = factory_guard.as_ref()?;
-        let template = factory.find_template(key.as_str(), false)?;
+        let template = factory.find_effective_template(key.as_str())?;
         Some(Arc::new(EngineThingTemplateAdapter::new(template)))
     }
 

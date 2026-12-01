@@ -824,7 +824,7 @@ mod tests {
         }
         let mut factory_guard = get_thing_factory().unwrap();
         if let Some(factory) = factory_guard.as_mut() {
-            if factory.find_template(name, false).is_none() {
+            if factory.find_effective_template(name).is_none() {
                 factory.new_template(name);
             }
         }

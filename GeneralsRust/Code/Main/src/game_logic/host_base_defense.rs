@@ -1667,7 +1667,7 @@ fn leftover_or_residual_stinger_detection_range(template_name: &str) -> f32 {
 fn leftover_stealth_detector_range(template_name: &str) -> Option<f32> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     for entry in tmpl.get_behavior_module_info().iter() {
         if !entry
             .name

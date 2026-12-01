@@ -329,7 +329,7 @@ pub fn parsed_unit_build_authorization(
         if factory.first_template().is_none() {
             return ParsedUnitBuildAuthorization::Unavailable;
         }
-        let Some(producer) = factory.find_template(producer_template, false) else {
+        let Some(producer) = factory.find_effective_template(producer_template) else {
             // The shared source has no exact identity for this producer (for
             // example a test-only template), so it cannot supersede Main's
             // compatibility path.

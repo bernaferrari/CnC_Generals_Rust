@@ -529,7 +529,7 @@ impl Snapshotable for ProductionPrerequisite {
 fn resolve_thing_template_handle_by_name(name: &str) -> Option<ThingTemplateHandle> {
     let factory_guard = get_thing_factory().ok()?;
     let factory = factory_guard.as_ref()?;
-    let tmpl = factory.find_template(name, false)?;
+    let tmpl = factory.find_effective_template(name)?;
     Some(ThingTemplateHandle::new(tmpl.get_template_id() as u32))
 }
 

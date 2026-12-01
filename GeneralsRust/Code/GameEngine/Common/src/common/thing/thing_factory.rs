@@ -80,7 +80,13 @@ pub enum ThingLoadType {
 pub struct ThingFactory {
     first_template: Option<Arc<ThingTemplate>>,
     next_template_id: UnsignedShort,
+    /// C++ master-list lookup. CREATE_OVERRIDES children never replace these
+    /// master entries; they live in `override_chains` until reset.
     template_hash_map: ThingTemplateHashMap,
+    /// Completed hidden overrides in source order, keyed by their master's
+    /// template name. Compatibility links mirror this catalog-owned chain for
+    /// legacy `getFinalOverride` readers.
+    override_chains: HashMap<AsciiString, Vec<Arc<ThingTemplate>>>,
     detached_view: Option<Arc<DetachedTemplateView>>,
 }
 
@@ -561,6 +567,7 @@ impl ThingFactory {
             first_template: None,
             next_template_id: 1, // Not zero!
             template_hash_map: HashMap::with_capacity(TEMPLATE_HASH_SIZE),
+            override_chains: HashMap::new(),
             detached_view: None,
         }
     }
@@ -674,17 +681,18 @@ impl ThingFactory {
         let mut view = Self::new();
         view.first_template = owner.first_template.clone();
         view.template_hash_map = owner.templates.clone();
+        view.override_chains.clear();
         view.detached_view = Some(owner);
         view.next_template_id = next_template_id;
         view
     }
 
-    /// Create a new template with the given name
-    pub fn new_template(&mut self, name: &str) -> Arc<ThingTemplate> {
+    fn build_new_template(&mut self, name: &str) -> ThingTemplate {
         let mut new_template = ThingTemplate::new();
 
-        // If default template is present, copy data from it
-        if let Some(default_template) = self.find_template("DefaultThingTemplate", false) {
+        // If default master is present, copy data from it. C++ uses the master
+        // lookup here, not a final override node.
+        if let Some(default_template) = self.master_template("DefaultThingTemplate") {
             new_template.copy_from(&default_template);
             new_template.set_copied_from_default();
         }
@@ -693,48 +701,97 @@ impl ThingFactory {
         new_template.set_template_id(self.next_template_id);
         self.next_template_id += 1;
         debug_assert!(self.next_template_id != 0, "Template ID wrapped to zero");
-
-        // Assign name
         new_template.set_template_name(AsciiString::from(name));
+        new_template
+    }
 
-        // Add to list and hash map
+    /// Create a new template with the given name
+    pub fn new_template(&mut self, name: &str) -> Arc<ThingTemplate> {
+        let new_template = self.build_new_template(name);
         self.add_template(Arc::new(new_template));
-
-        self.find_template(name, false)
+        self.master_template(name)
             .expect("newly-added ThingTemplate missing")
     }
 
-    /// Create a new override template
+    /// Copy `source` the way C++ `*newTemplate = *child` does for a hidden
+    /// override: scalar/module data plus the source template name and ID, but
+    /// not the master's next-template list link or its override-link cell.
+    fn clone_for_override(source: &ThingTemplate) -> ThingTemplate {
+        let mut clone = ThingTemplate::new();
+        clone.copy_from(source);
+        clone.set_template_id(source.get_template_id());
+        clone.set_template_name(source.get_name().clone());
+        clone
+    }
+
+    /// Master-list lookup, exactly the node C++ `findTemplate` keeps in its
+    /// hash map. Overrides never replace this entry.
+    pub fn master_template(&self, name: &str) -> Option<Arc<ThingTemplate>> {
+        self.template_hash_map.get(name).cloned()
+    }
+
+    /// Completed hidden overrides in declaration order. The master is not
+    /// included; reset drops this entire chain for ordinary templates.
+    pub fn template_override_chain(&self, name: &str) -> Option<&[Arc<ThingTemplate>]> {
+        self.override_chains.get(name).map(Vec::as_slice)
+    }
+
+    /// Effective lookup used by Rust consumers that need the data C++ reaches
+    /// through `Overridable::getFinalOverride`.
+    pub fn find_effective_template(&self, name: &str) -> Option<Arc<ThingTemplate>> {
+        self.override_chains
+            .get(name)
+            .and_then(|chain| chain.last())
+            .cloned()
+            .or_else(|| self.master_template(name))
+    }
+
+    fn effective_template_for_master(
+        &self,
+        master: &Arc<ThingTemplate>,
+    ) -> Option<Arc<ThingTemplate>> {
+        self.override_chains
+            .get(master.get_name())
+            .and_then(|chain| chain.last())
+            .cloned()
+            .or_else(|| Some(Arc::clone(master)))
+    }
+
+    fn complete_override(
+        &mut self,
+        master: &Arc<ThingTemplate>,
+        template: ThingTemplate,
+    ) -> Arc<ThingTemplate> {
+        let parent = self
+            .effective_template_for_master(master)
+            .expect("master template must have an effective node");
+        let completed = Arc::new(template);
+        parent.set_next_override(Some(Arc::clone(&completed)));
+        self.override_chains
+            .entry(master.get_name().clone())
+            .or_default()
+            .push(Arc::clone(&completed));
+        completed
+    }
+
+    /// Create a new completed override template. Parsing uses the same copy
+    /// rules but stages its mutable candidate before committing it here, so
+    /// `Arc::make_mut` can never detach live catalog data from the chain.
     pub fn new_override(
         &mut self,
         thing_template: Arc<ThingTemplate>,
     ) -> Result<Arc<ThingTemplate>, String> {
-        // Verify the template exists in master list
-        let template_exists = self
-            .find_template(&thing_template.get_name(), false)
-            .is_some();
-        if !template_exists {
-            return Err(format!(
-                "Template '{}' not in master list",
-                thing_template.get_name()
-            ));
-        }
-
-        // Find final override of the parent template
-        let final_override = ThingTemplate::get_final_override(&thing_template);
-
-        // Create new template and copy data
-        let mut new_template = ThingTemplate::new();
-        new_template.copy_from(final_override.as_ref());
+        let name = thing_template.get_name().clone();
+        let Some(master) = self.master_template(name.as_str()) else {
+            return Err(format!("Template '{}' not in master list", name));
+        };
+        let parent = self
+            .effective_template_for_master(&master)
+            .expect("master template must have an effective node");
+        let mut new_template = Self::clone_for_override(parent.as_ref());
         new_template.set_copied_from_default();
         new_template.mark_as_override();
-
-        let new_template_arc = Arc::new(new_template);
-
-        // Link as override
-        final_override.set_next_override(Some(new_template_arc.clone()));
-
-        Ok(new_template_arc)
+        Ok(self.complete_override(&master, new_template))
     }
 
     /// Get the first template in the list
@@ -742,10 +799,12 @@ impl ThingFactory {
         self.first_template.as_ref()
     }
 
-    /// Find a template by name
+    /// C++ `findTemplate` master-list lookup. Hidden overrides do not replace
+    /// this entry; use `find_effective_template` where the caller needs the
+    /// data C++ reaches through `getFinalOverride`.
     pub fn find_template(&self, name: &str, check: bool) -> Option<Arc<ThingTemplate>> {
-        if let Some(template) = self.template_hash_map.get(name) {
-            return Some(template.clone());
+        if let Some(template) = self.master_template(name) {
+            return Some(template);
         }
 
         #[cfg(feature = "load_test_assets")]
@@ -879,9 +938,21 @@ impl ThingFactory {
             // TheThingTemplateBeingParsedName = name.clone();
         }
 
-        // Find existing template or create new one
-        let mut thing_template = if let Some(existing) = self.find_template(name, false) {
-            if ini.get_load_type() != IniLoadType::CreateOverrides {
+        enum ParseTarget {
+            Master(Arc<ThingTemplate>),
+            NewMaster(ThingTemplate),
+            Override {
+                master: Arc<ThingTemplate>,
+                template: ThingTemplate,
+            },
+        }
+
+        let override_load = ini.get_load_type() == IniLoadType::CreateOverrides;
+        // Find existing master or create a new master-list node. Unlike the
+        // old Arc reinsertion path, CREATE_OVERRIDES never replaces this map
+        // entry: a completed child is committed to the catalog chain below.
+        let mut target = if let Some(existing) = self.master_template(name) {
+            if !override_load {
                 // C++ ThingFactory::parseObjectDefinition (ThingFactory.cpp:367-375):
                 // DEBUG_CRASH in debug, then continue re-parsing into the existing template.
                 eprintln!(
@@ -890,29 +961,40 @@ impl ThingFactory {
                     ini.get_filename(),
                     name
                 );
-                existing
+                ParseTarget::Master(existing)
             } else {
-                self.new_override(existing)?
+                let parent = self
+                    .find_effective_template(name)
+                    .expect("existing master must have an effective node");
+                let mut template = Self::clone_for_override(parent.as_ref());
+                template.set_copied_from_default();
+                template.mark_as_override();
+                ParseTarget::Override {
+                    master: existing,
+                    template,
+                }
             }
         } else {
-            let mut template = self.new_template(name);
-            if ini.get_load_type() == IniLoadType::CreateOverrides {
+            // Stage a new master before publishing it. The initial parse is
+            // therefore the same Arc retained by the master list and lookup;
+            // no Arc::make_mut clone can split list, map, and caller identity.
+            let mut template = self.build_new_template(name);
+            if override_load {
                 // C++ ThingFactory.cpp:360-365 — mark so reset() deletes map-only templates.
-                Arc::make_mut(&mut template).mark_as_override();
-                self.template_hash_map
-                    .insert(AsciiString::from(name), template.clone());
+                template.mark_as_override();
             }
-            template
+            ParseTarget::NewMaster(template)
         };
 
-        // Handle reskinning
+        // Handle reskinning. Both branches consume the authored block before
+        // reporting a parse error so the INI cursor remains aligned with C++.
         if !reskin_from.is_empty() {
-            if let Some(reskin_template) = self.find_template(reskin_from, false) {
-                // C++ ThingFactory::parseObjectDefinition: copyFrom + setCopiedFromDefault
-                // + setReskinnedFrom, then initFromINI(getReskinFieldParse()).
-                // Consume the block even if we later fail, so the INI cursor stays aligned.
+            if let Some(reskin_template) = self.master_template(reskin_from) {
                 let properties = consume_ini_properties(ini);
-                let tmpl = Arc::make_mut(&mut thing_template);
+                let tmpl = match &mut target {
+                    ParseTarget::Master(template) => Arc::make_mut(template),
+                    ParseTarget::NewMaster(template) | ParseTarget::Override { template, .. } => template,
+                };
                 tmpl.copy_from(&reskin_template);
                 tmpl.set_copied_from_default();
                 tmpl.set_reskinned_from(reskin_template);
@@ -922,9 +1004,7 @@ impl ThingFactory {
                     module_factory.as_deref_mut(),
                 )?;
 
-                self.template_hash_map
-                    .insert(AsciiString::from(name), thing_template.clone());
-                if ini.get_load_type() == IniLoadType::CreateOverrides {
+                if override_load {
                     record_object_create_override(name, reskin_from, &properties);
                 }
             } else {
@@ -935,13 +1015,12 @@ impl ThingFactory {
             }
         } else {
             // Regular initialization -- parse INI fields into the template.
-            //
-            // C++ does: ini->initFromINI(self, self->getFieldParse());
-            // We read the remaining key=value lines from the INI block and
-            // apply them via parse_object_fields_from_ini.
+            // C++ does: ini->initFromINI(self, self->getFieldParse()).
             let properties = consume_ini_properties(ini);
-            // Use Arc::make_mut to get mutable access for parsing
-            let tmpl = Arc::make_mut(&mut thing_template);
+            let tmpl = match &mut target {
+                ParseTarget::Master(template) => Arc::make_mut(template),
+                ParseTarget::NewMaster(template) | ParseTarget::Override { template, .. } => template,
+            };
             let parse_result = tmpl.parse_object_fields_for_load_with_factory(
                 &properties,
                 ini.get_load_type(),
@@ -949,21 +1028,50 @@ impl ThingFactory {
             );
             parse_result?;
 
-            self.template_hash_map
-                .insert(AsciiString::from(name), thing_template.clone());
-            if ini.get_load_type() == IniLoadType::CreateOverrides {
+            if override_load {
                 record_object_create_override(name, reskin_from, &properties);
             }
         }
 
-        // Validate the template
-        thing_template.validate();
-
-        if ini.get_load_type() == IniLoadType::CreateOverrides {
-            // C++ ThingFactory.cpp:404-407
-            Arc::make_mut(&mut thing_template).resolve_names();
-            self.template_hash_map
-                .insert(AsciiString::from(name), thing_template.clone());
+        // Validate and resolve the exact node that will be visible. Override
+        // children are committed only after their data is complete, preventing
+        // Arc::make_mut from cloning parsed fields into a detached snapshot.
+        match &mut target {
+            ParseTarget::Master(template) => {
+                template.validate();
+                if override_load {
+                    // C++ ThingFactory.cpp:404-407
+                    Arc::make_mut(template).resolve_names();
+                    self.template_hash_map
+                        .insert(AsciiString::from(name), template.clone());
+                } else if self
+                    .template_hash_map
+                    .get(name)
+                    .is_some_and(|mapped| !Arc::ptr_eq(mapped, template))
+                {
+                    // Compatibility duplicate reparse still publishes the detached
+                    // Arc it historically produced. Overrides must not use this path.
+                    self.template_hash_map
+                        .insert(AsciiString::from(name), template.clone());
+                }
+            }
+            ParseTarget::NewMaster(template) => {
+                template.validate();
+                if override_load {
+                    // C++ ThingFactory.cpp:404-407
+                    template.resolve_names();
+                }
+                let completed = std::mem::replace(template, ThingTemplate::new());
+                self.add_template(Arc::new(completed));
+            }
+            ParseTarget::Override { master, template } => {
+                template.validate();
+                // C++ ThingFactory.cpp:404-407 resolves this declaration before
+                // a later Object or Solo file can introduce a missing row.
+                template.resolve_names();
+                let completed = std::mem::replace(template, ThingTemplate::new());
+                self.complete_override(master, completed);
+            }
         }
 
         #[cfg(any(debug_assertions, feature = "internal"))]
@@ -1002,6 +1110,7 @@ impl ThingFactory {
         // Clear all templates
         self.first_template = None;
         self.template_hash_map.clear();
+        self.override_chains.clear();
         self.detached_view = None;
     }
 
@@ -1055,30 +1164,49 @@ impl SubsystemInterface for ThingFactory {
 
     fn reset(&mut self) -> SubsystemResult<()> {
         clear_object_create_overrides();
-        // Go through all templates and delete overrides
-        let mut templates_to_remove = Vec::new();
 
+        // C++ Overridable::deleteOverrides preserves a non-override master but
+        // destroys every hidden child beneath it. Clear the compatibility links
+        // before dropping the catalog-owned chain arcs.
+        let mut map_only_names = Vec::new();
         for (name, template) in &self.template_hash_map {
-            // Check if template was created for this map only
             if template.is_override() {
-                templates_to_remove.push(name.clone());
+                map_only_names.push(name.clone());
             }
-
-            // Delete overrides for this template
             template.delete_overrides();
         }
+        self.override_chains.clear();
 
-        // Remove templates that were map-specific
-        for name in templates_to_remove {
+        for name in map_only_names {
             self.template_hash_map.remove(&name);
         }
 
-        // Update first template if it was removed
-        if let Some(ref first) = self.first_template {
-            if !self.template_hash_map.contains_key(first.get_name()) {
-                // Find new first template
-                self.first_template = self.template_hash_map.values().next().cloned();
+        // Map-only masters are prepended after boot content, so they form the
+        // head segment in C++ master-list order. Skip that segment instead of
+        // selecting an arbitrary HashMap value.
+        if self
+            .first_template
+            .as_ref()
+            .is_some_and(|template| template.is_override())
+        {
+            let mut cursor = self
+                .first_template
+                .as_ref()
+                .and_then(|template| template.get_next_template());
+            let mut replacement = None;
+            while let Some(template) = cursor {
+                if !template.is_override()
+                    && self
+                        .template_hash_map
+                        .get(template.get_name())
+                        .is_some_and(|mapped| Arc::ptr_eq(mapped, &template))
+                {
+                    replacement = Some(template);
+                    break;
+                }
+                cursor = template.get_next_template();
             }
+            self.first_template = replacement;
         }
         Ok(())
     }
@@ -1109,9 +1237,20 @@ impl SubsystemInterface for ThingFactory {
     }
 
     fn post_process_load(&mut self) -> SubsystemResult<()> {
-        // C++ ThingFactory.cpp: iterate every template and resolveNames().
-        for template in self.template_hash_map.values_mut() {
-            Arc::make_mut(template).resolve_names();
+        // C++ ThingFactory::postProcessLoad walks the master list (newest
+        // source master first), not hash-table order. Mutate the map-owned Arc
+        // in that order; compatibility duplicate reparse may still leave an
+        // older list node with the same name, so names are the join key here.
+        let mut ordered_names = Vec::new();
+        let mut cursor = self.first_template.clone();
+        while let Some(template) = cursor {
+            ordered_names.push(template.get_name().clone());
+            cursor = template.get_next_template();
+        }
+        for name in ordered_names {
+            if let Some(template) = self.template_hash_map.get_mut(&name) {
+                Arc::make_mut(template).resolve_names();
+            }
         }
 
         Ok(())
@@ -2643,6 +2782,152 @@ mod tests {
 
         let template = factory.find_template("DupUnit", false).expect("DupUnit");
         assert_eq!(template.get_build_cost(), 20);
+    }
+
+
+    #[test]
+    fn create_overrides_keep_master_completed_chain_reset_and_factory_isolation() {
+        use crate::common::ini::{INI, INIError, INILoadType};
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        fn parse_inline(factory: &mut ThingFactory, name: &str, body: &str) {
+            let mut ini = INI::new();
+            ini.with_inline_source(body, |ini| {
+                factory
+                    .parse_object_definition(ini, name, "")
+                    .map_err(|_| INIError::InvalidData)
+            })
+            .expect("inline object source");
+        }
+
+        fn parse_override(factory: &mut ThingFactory, name: &str, body: &str, suffix: &str) {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let path = std::env::temp_dir().join(format!(
+                "thing_completed_override_{}_{}_{}.ini",
+                std::process::id(),
+                nanos,
+                suffix
+            ));
+            std::fs::write(&path, body).unwrap();
+            let mut ini = INI::new();
+            let mut result = Ok(());
+            ini.with_file_source(&path, INILoadType::CreateOverrides, |ini| {
+                result = factory.parse_object_definition(ini, name, "");
+                Ok(())
+            })
+            .expect("override file source");
+            result.expect("override object parse");
+            let _ = std::fs::remove_file(&path);
+        }
+
+        let base = "BuildCost = 100
+Scale = 1.0
+End
+";
+        let mut first_factory = ThingFactory::new();
+        let mut peer_factory = ThingFactory::new();
+        parse_inline(&mut first_factory, "OverrideIdentityUnit", base);
+        parse_inline(&mut peer_factory, "OverrideIdentityUnit", base);
+
+        let master = first_factory
+            .find_template("OverrideIdentityUnit", false)
+            .expect("master");
+        let peer_master = peer_factory
+            .find_template("OverrideIdentityUnit", false)
+            .expect("peer master");
+        assert_eq!(master.get_build_cost(), 100);
+        assert_eq!(peer_master.get_build_cost(), 100);
+
+        parse_override(
+            &mut first_factory,
+            "OverrideIdentityUnit",
+            "BuildCost = 200
+AddModule
+ Behavior = AutoHealBehavior ActualHeal
+  HealingAmount = 3
+ End
+End
+End
+",
+            "first",
+        );
+        parse_override(
+            &mut first_factory,
+            "OverrideIdentityUnit",
+            "BuildCost = 300
+End
+",
+            "second",
+        );
+        parse_override(
+            &mut first_factory,
+            "OverrideMapOnlyUnit",
+            "BuildCost = 700
+End
+",
+            "map-only",
+        );
+
+        // The master map entry and every preheld master handle keep boot data.
+        assert!(std::sync::Arc::ptr_eq(
+            &master,
+            &first_factory
+                .find_template("OverrideIdentityUnit", false)
+                .unwrap()
+        ));
+        assert_eq!(master.get_build_cost(), 100);
+        assert_eq!(peer_factory.find_effective_template("OverrideIdentityUnit").unwrap().get_build_cost(), 100);
+
+        let chain = first_factory
+            .template_override_chain("OverrideIdentityUnit")
+            .expect("completed override chain");
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[0].get_build_cost(), 200);
+        assert_eq!(chain[1].get_build_cost(), 300);
+        assert_eq!(chain[0].get_template_id(), master.get_template_id());
+        assert_eq!(chain[1].get_template_id(), master.get_template_id());
+        assert_eq!(chain[1].get_name().as_str(), "OverrideIdentityUnit");
+        assert!(chain[0]
+            .get_behavior_module_info()
+            .iter()
+            .any(|entry| entry.module_tag.as_str() == "ActualHeal"));
+        assert!(std::sync::Arc::ptr_eq(
+            &chain[1],
+            &crate::common::thing::thing_template::ThingTemplate::get_final_override(&master)
+        ));
+        assert!(std::sync::Arc::ptr_eq(
+            &chain[1],
+            &first_factory
+                .find_effective_template("OverrideIdentityUnit")
+                .unwrap()
+        ));
+        assert!(first_factory
+            .find_template("OverrideMapOnlyUnit", false)
+            .unwrap()
+            .is_override());
+
+        crate::common::system::subsystem_interface::SubsystemInterface::reset(&mut first_factory).unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            &master,
+            &first_factory
+                .find_template("OverrideIdentityUnit", false)
+                .unwrap()
+        ));
+        assert_eq!(master.get_build_cost(), 100);
+        assert!(first_factory
+            .template_override_chain("OverrideIdentityUnit")
+            .is_none());
+        assert!(std::sync::Arc::ptr_eq(
+            &master,
+            &crate::common::thing::thing_template::ThingTemplate::get_final_override(&master)
+        ));
+        assert!(first_factory
+            .find_template("OverrideMapOnlyUnit", false)
+            .is_none());
+        assert_eq!(peer_factory.find_effective_template("OverrideIdentityUnit").unwrap().get_build_cost(), 100);
     }
 
     #[test]

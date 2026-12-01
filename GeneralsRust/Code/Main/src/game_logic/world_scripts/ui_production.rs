@@ -3134,7 +3134,7 @@ fn leftover_thing_template(
 ) -> Option<std::sync::Arc<game_engine::common::thing::thing_template::ThingTemplate>> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    factory.find_template(name, false)
+    factory.find_effective_template(name)
 }
 
 fn leftover_or_live_production_prereqs(

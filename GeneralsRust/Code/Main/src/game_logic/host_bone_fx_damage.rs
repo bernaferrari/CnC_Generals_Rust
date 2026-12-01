@@ -728,7 +728,7 @@ pub fn peel_authored_bone_fx(template_name: &str) -> Option<HostBoneFxAuthored> 
 fn peel_leftover_factory_bone_fx(template_name: &str) -> Option<HostBoneFxAuthored> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     for entry in tmpl.get_behavior_module_info().iter() {
         if !entry.name.as_str().eq_ignore_ascii_case("BoneFXUpdate") {
             continue;

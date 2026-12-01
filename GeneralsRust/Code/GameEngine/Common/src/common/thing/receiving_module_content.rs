@@ -389,7 +389,7 @@ impl ReceivingModuleContent {
                 self.admitted_templates()
                     .filter_map(|(name, _)| {
                         factory
-                            .find_template(name, false)
+                            .find_effective_template(name)
                             .map(|template| (name.to_owned(), template))
                     })
                     .collect(),

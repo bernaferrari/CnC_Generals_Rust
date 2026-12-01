@@ -523,7 +523,7 @@ pub(super) fn play_combat_drop_kill_fx(template_name: &str, building_id: ObjectI
     let Some(factory) = guard.as_ref() else {
         return;
     };
-    let Some(tmpl) = factory.find_template(template_name, false) else {
+    let Some(tmpl) = factory.find_effective_template(template_name) else {
         return;
     };
     let key = "CombatDropKillFX".to_string();

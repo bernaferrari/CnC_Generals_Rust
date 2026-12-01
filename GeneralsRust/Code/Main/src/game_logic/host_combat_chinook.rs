@@ -298,7 +298,7 @@ pub fn leftover_combat_drop_kill_fx_name(template_name: &str) -> Option<String> 
 fn leftover_combat_drop_kill_fx_from_factory(template_name: &str) -> Option<String> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     let key = COMBAT_DROP_KILL_FX_KEY.to_string();
     let fx = tmpl.get_per_unit_fx(&key)?;
     nonempty_fx_list_name(fx.name.as_str())

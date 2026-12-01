@@ -168,7 +168,7 @@ pub fn leftover_template_uses_animated_particle_sys_bones(template_name: &str) -
     let Some(factory) = guard.as_ref() else {
         return false;
     };
-    let Some(template) = factory.find_template(template_name, false) else {
+    let Some(template) = factory.find_effective_template(template_name) else {
         return false;
     };
     if template

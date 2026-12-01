@@ -591,7 +591,7 @@ fn peel_leftover_firestorm_module_data(
     };
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     for entry in tmpl.get_behavior_module_info().iter() {
         if !entry
             .name

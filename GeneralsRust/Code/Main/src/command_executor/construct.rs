@@ -400,7 +400,7 @@ fn leftover_kindof_bits(template_name: &str) -> u128 {
         return 0;
     };
     factory
-        .find_template(template_name, false)
+        .find_effective_template(template_name)
         .map(|tmpl| tmpl.get_kindof_bits())
         .unwrap_or(0)
 }

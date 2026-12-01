@@ -2411,13 +2411,13 @@ fn hunt_dist_2d(a: glam::Vec3, b: glam::Vec3) -> f32 {
 fn leftover_template_known(template_name: &str) -> Option<()> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    factory.find_template(template_name, false).map(|_| ())
+    factory.find_effective_template(template_name).map(|_| ())
 }
 
 fn leftover_template_has_named_module(template_name: &str, module: &str) -> Option<bool> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     let want = module.to_ascii_lowercase();
     Some(tmpl.get_behavior_module_info().iter().any(|entry| {
         let name = entry.name.as_str();
@@ -2443,7 +2443,7 @@ fn leftover_template_has_command_button_hunt(template_name: &str) -> Option<bool
 fn leftover_template_command_set(template_name: &str) -> Option<String> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     let cs = tmpl.get_command_set_string();
     let s = cs.as_str();
     if s.is_empty() {

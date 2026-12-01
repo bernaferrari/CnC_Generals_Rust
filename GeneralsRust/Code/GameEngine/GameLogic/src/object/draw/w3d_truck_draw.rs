@@ -403,7 +403,7 @@ impl W3DTruckDraw {
         let Some(factory) = guard.as_ref() else {
             return;
         };
-        let Some(template) = factory.find_template(template_name, false) else {
+        let Some(template) = factory.find_effective_template(template_name) else {
             return;
         };
         if self.landing_sound.is_none() {

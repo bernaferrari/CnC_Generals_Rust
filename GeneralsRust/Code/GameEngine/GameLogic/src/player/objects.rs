@@ -250,7 +250,7 @@ impl Player {
             .add_object_built_template(template_name, bits);
         if let Ok(factory_guard) = game_engine::common::thing::thing_factory::get_thing_factory() {
             if let Some(factory) = factory_guard.as_ref() {
-                if let Some(template) = factory.find_template(template_name, false) {
+                if let Some(template) = factory.find_effective_template(template_name) {
                     let cost = template.get_build_cost().max(0) as u32;
                     self.score_keeper.add_money_spent(cost);
                 }
@@ -274,7 +274,7 @@ fn retail_kindof_bits_for_template(template_name: &str) -> u64 {
         .and_then(|factory_guard| {
             factory_guard
                 .as_ref()
-                .and_then(|factory| factory.find_template(template_name, false))
+                .and_then(|factory| factory.find_effective_template(template_name))
                 .map(|template| template.get_kindof_mask())
         })
         .unwrap_or(0)

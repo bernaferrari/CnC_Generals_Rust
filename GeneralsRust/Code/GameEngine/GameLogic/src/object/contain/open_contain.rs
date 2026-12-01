@@ -168,7 +168,7 @@ fn leftover_contain_module_sound_name(template_name: &str, enter: bool) -> Optio
     }
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     let key = if enter { "EnterSound" } else { "ExitSound" };
     for entry in tmpl.get_behavior_module_info().iter() {
         if !LEFTOVER_CONTAIN_MODULE_NAMES
@@ -312,7 +312,7 @@ fn leftover_contain_module_door_open_time(template_name: &str) -> Option<u32> {
     }
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     for entry in tmpl.get_behavior_module_info().iter() {
         if !LEFTOVER_CONTAIN_MODULE_NAMES
             .iter()

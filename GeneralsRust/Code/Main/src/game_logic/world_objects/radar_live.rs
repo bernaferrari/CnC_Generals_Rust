@@ -160,7 +160,7 @@ fn store_radar_map_extent(
 fn leftover_authored_radar_priority(template_name: &str) -> Option<RadarPriorityType> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     match tmpl.get_radar_priority() {
         game_engine::common::thing::thing_template::RadarPriorityType::NotOnRadar => {
             Some(RadarPriorityType::NotOnRadar)

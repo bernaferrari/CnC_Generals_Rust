@@ -206,7 +206,7 @@ impl ProjectileDefinitions {
             ));
         }
         let template = factory
-            .find_template(name, false)
+            .find_effective_template(name)
             .ok_or_else(|| format!("{name}: projectile flight template missing"))?;
         let mut selected = None;
         for module in template.get_behavior_module_info().iter() {
