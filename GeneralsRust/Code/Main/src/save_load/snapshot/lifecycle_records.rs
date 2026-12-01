@@ -2031,6 +2031,15 @@ impl LifecycleRecordSnapshots {
         Ok((typed, records.records_end()))
     }
 
+    /// Locate a record in canonical detached legacy bytes, including OXFR's
+    /// positional locator in the returned range. This is the fixture/read-only
+    /// counterpart to [`Self::to_legacy_bytes`]; production restore reads typed
+    /// fields directly.
+    #[doc(hidden)]
+    pub fn legacy_record_range(bytes: &[u8], tag: &[u8; 4]) -> Option<Range<usize>> {
+        LifecycleRecords::parse(bytes).ok()?.get(tag).map(|record| record.range())
+    }
+
     /// Reconstruct canonical legacy bytes for focused migration/framing tests
     /// and the direct-Xfer compatibility mirror. Production restore reads the
     /// typed fields directly; this is not part of the schema-68 wire representation.

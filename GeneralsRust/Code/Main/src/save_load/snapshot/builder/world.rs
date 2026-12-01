@@ -76,6 +76,23 @@ fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoa
     Ok(())
 }
 
+fn clone_world_snapshot_for_detached_migration(
+    snapshot: &WorldSnapshot,
+) -> SaveLoadResult<WorldSnapshot> {
+    // WorldSnapshot deliberately has no Clone implementation. Detached legacy
+    // migration is rare and cold, so use the canonical serde projection and
+    // then restore the direct-Xfer companions skipped by that projection.
+    let encoded = bincode_legacy::serialize(snapshot)
+        .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+    let mut cloned: WorldSnapshot = bincode_legacy::deserialize(&encoded)
+        .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+    cloned.garrison_original_team_instances = snapshot.garrison_original_team_instances.clone();
+    cloned.persist_v18.script_engine_tail = snapshot.persist_v18.script_engine_tail.clone();
+    cloned.w3d_ghost_archive = snapshot.w3d_ghost_archive.clone();
+    cloned.particle_system_archive = snapshot.particle_system_archive.clone();
+    Ok(cloned)
+}
+
 impl SnapshotBuilder {
     pub fn new() -> Self {
         Self {}
@@ -445,6 +462,18 @@ impl SnapshotBuilder {
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         validate_direct_world_snapshot_version(snapshot.version)?;
+        // CPRJ-prefixed positional lifecycle bytes are the documented detached
+        // in-memory migration shape. Apply the same one-shot decode migration
+        // on a cloned candidate so malformed input cannot mutate the caller's
+        // detached value before validation succeeds.
+        let mut migrated_snapshot;
+        let snapshot = if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
+            migrated_snapshot = clone_world_snapshot_for_detached_migration(snapshot)?;
+            super::super::world_codec::validate_decoded_world_snapshot(&mut migrated_snapshot)?;
+            &migrated_snapshot
+        } else {
+            snapshot
+        };
         validate_world_path_links(snapshot)?;
         snapshot
             .pending_combat

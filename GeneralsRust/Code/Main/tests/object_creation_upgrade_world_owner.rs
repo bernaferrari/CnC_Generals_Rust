@@ -22,6 +22,9 @@ use gamelogic::{
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Team};
 use std::path::Path;
 
+#[path = "common/save_migration.rs"]
+mod save_migration;
+
 fn upgrade_script(master: &str, label: &str) -> Script {
     let mut action = ScriptAction::new(ScriptActionType::NamedReceiveUpgrade);
     action
@@ -431,24 +434,18 @@ fn current_save_rejects_missing_upgrade_provenance_without_mutation() {
         }],
     })
     .unwrap();
-    let start = legacy
-        .lifecycle_tail
-        .windows(4)
-        .rposition(|marker| marker == b"OXFR")
-        .expect("source snapshot contains upgrade latches");
-    let size = u32::from_le_bytes(
-        legacy.lifecycle_tail[start + 8..start + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
+    assert!(
+        !legacy.lifecycle_tail.windows(4).any(|marker| marker == b"OXFR"),
+        "typed current emission must not retain positional OXFR"
+    );
+    save_migration::detach_lifecycle_records(&mut legacy);
+    let range = save_migration::record_range(&legacy, b"OXFR");
     let mut old_frame = Vec::new();
     old_frame.extend_from_slice(b"OXFR");
     old_frame.extend_from_slice(&5u32.to_le_bytes());
     old_frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     old_frame.extend_from_slice(&payload);
-    legacy
-        .lifecycle_tail
-        .splice(start..start + 12 + size, old_frame);
+    legacy.lifecycle_tail.splice(range, old_frame);
 
     let (mut restored, restored_id) = ordered_mux_world(root.path(), "Legacy", true);
     assert_eq!(source_id, restored_id);

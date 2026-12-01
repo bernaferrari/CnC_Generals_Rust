@@ -5,6 +5,9 @@ use generals_sim::scripting::program::{
 use gamelogic::scripting::engine::ScriptEngine;
 use generals_main::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
 
+#[path = "common/save_migration.rs"]
+mod save_migration;
+
 fn script(action_type: ScriptActionType, factory: bool, factory_name: &str) -> ScriptEngine {
     let mut action = ScriptAction::new(action_type);
     action
@@ -292,23 +295,18 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
     // ODIS v1 contained only the disabled mask. Its only possible script
     // interpretation is the same bit; keep it readable after the split.
     let mut old = builder.create_world_snapshot(&restored_b).unwrap();
-    let offset = old
-        .lifecycle_tail
-        .windows(4)
-        .position(|bytes| bytes == b"ODIS")
-        .expect("ODIS continuation present");
-    let old_length = u32::from_le_bytes(
-        old.lifecycle_tail[offset + 8..offset + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
+    assert!(
+        !old.lifecycle_tail.windows(4).any(|bytes| bytes == b"ODIS"),
+        "typed current emission must not retain positional ODIS"
+    );
+    save_migration::detach_lifecycle_records(&mut old);
+    let range = save_migration::record_range(&old, b"ODIS");
     let payload = bincode_legacy::serialize(&vec![(id.0, false, false, 0u32, 0u32)]).unwrap();
     let mut v1 = b"ODIS".to_vec();
     v1.extend_from_slice(&1u32.to_le_bytes());
     v1.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     v1.extend_from_slice(&payload);
-    old.lifecycle_tail
-        .splice(offset..offset + 12 + old_length, v1);
+    old.lifecycle_tail.splice(range, v1);
     let mut legacy_receiver = world("Beta");
     builder
         .restore_from_snapshot(&old, &mut legacy_receiver)
