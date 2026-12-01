@@ -530,6 +530,8 @@ fn music_loop_queries_follow_only_samples_consumed_by_the_receiving_mixer() {
     let (own, mut samples) = music();
     let (other, _other_samples) = music();
     assert_eq!(own.music_loop_count(1001), 0);
+    // The offline mixer may emit silence before admitting its first voice.
+    assert!(samples.by_ref().take(44_100).any(|sample| sample != 0.0));
     // 441 mono frames at 44.1 kHz become 882 stereo output samples per lap.
     assert_eq!(samples.by_ref().take(3 * 882 + 100).count(), 3 * 882 + 100);
     assert_eq!(own.music_loop_count(1001), 3);
