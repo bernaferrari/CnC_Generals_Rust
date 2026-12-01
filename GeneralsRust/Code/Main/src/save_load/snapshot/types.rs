@@ -720,13 +720,6 @@ impl XferData for SerializableVec3 {
 // Default implementations for snapshot types
 impl Default for WorldSnapshot {
     fn default() -> Self {
-        let mut lifecycle_tail = super::combat_projectile_persist::empty_lifecycle_tail();
-        super::object_module_xfer_persist::append_empty_completion_capsule(&mut lifecycle_tail)
-            .expect("empty Object-upgrade continuation is serializable");
-        let (lifecycle_records, prefix_len) =
-            super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(&lifecycle_tail)
-                .expect("default lifecycle records are valid");
-        lifecycle_tail.drain(..prefix_len);
         let mut world = Self {
             version: WORLD_SNAPSHOT_BINCODE_VERSION,
             timestamp: SystemTime::now(),
@@ -752,8 +745,7 @@ impl Default for WorldSnapshot {
             shroud: ShroudSnapshot::default(),
             lifecycle: LifecycleTail::default(),
             camera_continuation: None,
-            // Metadata footers follow the typed lifecycle records.
-            lifecycle_tail,
+            lifecycle_tail: Vec::new(),
             player_ranks: Vec::new(),
             object_instance_guards: Vec::new(),
             overcharge_active: Vec::new(),
@@ -780,27 +772,22 @@ impl Default for WorldSnapshot {
             pending_combat: Default::default(),
             audio_policy: Default::default(),
             dynamic_debris_generations: 0,
-            lifecycle_records,
-            lifecycle_footers: LifecycleFooterSnapshots::default(),
+            lifecycle_records: LifecycleRecordSnapshots {
+                combat_projectile: Some(super::combat_projectile_persist::empty_record()),
+                object_module_xfer: Some(super::object_module_xfer_persist::empty_record()),
+                ..Default::default()
+            },
+            lifecycle_footers: LifecycleFooterSnapshots {
+                body_rules: Some(super::body_rules_persist::policy_footer(
+                    crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
+                )),
+                garrison_team_identity: Some(super::garrison_team_identity_persist::empty_typed_capsule()),
+                ..Default::default()
+            },
             garrison_original_team_instances: Vec::new(),
             w3d_ghost_archive: None,
             particle_system_archive: None,
         };
-        // Pure standalone/tool definitions: no world construction/publication.
-        // Builder captures the actual receiving session policy instead.
-        super::body_rules_persist::append_policy(
-            &mut world.lifecycle_tail,
-            crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
-        );
-        super::lifecycle_footers::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
-            &mut world.lifecycle_tail,
-            &mut world.lifecycle_footers,
-        )
-        .expect("default Body rules footer is valid");
-        world.lifecycle_footers.garrison_team_identity = Some(
-            super::garrison_team_identity_persist::empty_typed_capsule()
-                .expect("empty Garrison Team identity capsule is serializable"),
-        );
         // A current empty snapshot is still a valid session value. Encode its
         // known default admission input without constructing/publishing a world.
         // SnapshotBuilder replaces this with the driving instance's cash.

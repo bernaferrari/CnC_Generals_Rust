@@ -11,10 +11,10 @@ fn corrupt(message: &str) -> SaveLoadError {
     SaveLoadError::Corrupted(message.into())
 }
 
-pub(super) fn capture_footer(world: &GameLogic) -> super::BodyRulesFooterSnapshot {
+pub(super) fn policy_footer(policy: BodyDamagePolicy) -> super::BodyRulesFooterSnapshot {
     super::BodyRulesFooterSnapshot {
         frame_version: VERSION,
-        payload: typed_policy(world.body_damage_policy()),
+        payload: typed_policy(policy),
     }
 }
 pub(super) fn append_policy(bytes: &mut Vec<u8>, policy: BodyDamagePolicy) {

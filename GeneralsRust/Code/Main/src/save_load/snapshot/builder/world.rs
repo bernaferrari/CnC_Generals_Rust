@@ -214,7 +214,7 @@ impl SnapshotBuilder {
         let mut players = self.snapshot_all_players(game_logic)?;
         super::super::player_upgrade_persist::stamp_completed_upgrades(&mut players, game_logic);
 
-        let lifecycle_records = {
+        let mut lifecycle_records = {
             let mut bytes = Vec::new();
             super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
             super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
@@ -285,19 +285,17 @@ impl SnapshotBuilder {
                 &mut bytes, game_logic,
             );
 
-            super::super::object_module_xfer_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            )?;
             super::super::lifecycle_records::LifecycleRecordSnapshots::from_captured_prefix(
                 &bytes,
                 game_logic.get_current_frame() as u32,
             )?
         };
         use crate::save_load::snapshot;
+        lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
             ai_player_queue: Some(snapshot::ai_player_queue_persist::capture_footer(game_logic)?),
             a10_flight: Some(snapshot::a10_flight_persist::capture_footer(game_logic)?),
-            body_rules: Some(snapshot::body_rules_persist::capture_footer(game_logic)),
+            body_rules: Some(snapshot::body_rules_persist::policy_footer(game_logic.body_damage_policy())),
             garrison_team_identity: Some(
                 snapshot::garrison_team_identity_persist::capture_footer(game_logic)?,
             ),

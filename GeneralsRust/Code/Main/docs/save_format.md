@@ -260,7 +260,8 @@ and `GOTS` frames to their typed owners.
 ### Legacy compatibility inventory
 
 The world builder captures each footer directly from its owning subsystem.
-The 53 record families still share a temporary tagged prefix. Capture checks
+Object module state (OXFR) also bypasses its former tagged record and end locator.
+The other record families still share a temporary tagged prefix. Capture checks
 that the entire prefix was consumed before returning a snapshot.
 
 1. `LifecycleFooters::parse` and the footer lifters still handle detached

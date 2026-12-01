@@ -120,9 +120,8 @@ pub(super) fn typed_capsule(
     })
 }
 
-pub(super) fn empty_typed_capsule(
-) -> SaveLoadResult<super::lifecycle_footers::GarrisonTeamIdentityFooterSnapshot> {
-    typed_capsule(&[])
+pub(super) fn empty_typed_capsule() -> super::GarrisonTeamIdentityFooterSnapshot {
+    super::GarrisonTeamIdentityFooterSnapshot { frame_version: VERSION, payload: Vec::new() }
 }
 
 /// Decode the GOTS capsule while validating its footer against the known

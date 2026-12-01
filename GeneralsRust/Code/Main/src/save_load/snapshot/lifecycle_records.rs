@@ -3543,6 +3543,7 @@ mod tests {
         assert_eq!(drained, bytes.len());
         let cprj = typed.combat_projectile.as_ref().unwrap();
         assert_eq!(cprj.version, 10);
+        assert_eq!(cprj, &super::super::combat_projectile_persist::empty_record());
         assert!(matches!(
             cprj.payload,
             LifecycleRecordPayload::CombatProjectiles(_)

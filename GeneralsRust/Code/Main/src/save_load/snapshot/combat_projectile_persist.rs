@@ -828,6 +828,21 @@ pub(super) struct Decoded {
     projectile_objects: Vec<(crate::game_logic::ObjectId, String)>,
 }
 
+pub(super) fn empty_record() -> super::LifecycleRecordSnapshot {
+    super::LifecycleRecordSnapshot::combat_projectiles(VERSION, CombatProjectileRecordSnapshot {
+        arena: LiveProjectileArenaRecordSnapshot {
+            next_projectile_id: LiveProjectileArenaSnapshot::default().next_projectile_id,
+            projectiles: Vec::new(),
+        },
+        bindings: Vec::new(),
+        projectile_team_ids: Vec::new(),
+        geometries: Some(Vec::new()),
+        motions: Some(Vec::new()),
+        actor_templates: Some(Vec::new()),
+    })
+}
+
+#[cfg(test)]
 pub(super) fn empty_lifecycle_tail() -> Vec<u8> {
     // The structural lifecycle prefix is a typed WorldSnapshot field now, so
     // an empty capsule begins directly with the CPRJ arena record.
