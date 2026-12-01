@@ -632,3 +632,65 @@ fn temporary_stealth_grant_expires_after_awake_updates() {
     assert!(!object.innate_stealth);
     assert!(!object.status.stealthed);
 }
+
+#[test]
+fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
+    fn session() -> (GameLogic, ObjectId) {
+        let mut world = GameLogic::new();
+        world
+            .admit_object_ini_sources([(
+                "SpawnDamageProne.ini".into(),
+                "Object DamageProneNest\n KindOf = STRUCTURE SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 500\n InitialHealth = 500\n End\n Behavior = SpawnBehavior Spawn\n OneShot = Yes\n SpawnNumber = 2\n SpawnTemplateName = InfantryDamageDrone\n End\n Behavior = DefaultProductionExitUpdate Exit\n UnitCreatePoint = X:0 Y:0 Z:0\n NaturalRallyPoint = X:0 Y:0 Z:0\n End\nEnd\nObject InfantryDamageDrone\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\n Behavior = SlavedUpdate Slave\n GuardMaxRange = 35\n End\n Behavior = ProneUpdate Prone\n DamageToFramesRatio = 1.0\n End\nEnd\n".into(),
+            )])
+            .expect("receiving SpawnBehavior damage definitions are valid");
+        world.add_player(Player::new(1, Team::GLA, "Owner", true));
+        let parent = world
+            .create_object_for_player("DamageProneNest", 1, Vec3::ZERO)
+            .unwrap();
+        advance_spawn_updates(&mut world);
+        (world, parent)
+    }
+
+    let (mut owner, parent) = session();
+    let (peer, peer_parent) = session();
+    assert_eq!(parent, peer_parent, "sessions deliberately reuse IDs");
+    let children = roster(&owner, parent);
+    assert_eq!(children.len(), 2);
+    assert_eq!(children, roster(&peer, peer_parent));
+    let outsider = owner
+        .create_object_for_player("InfantryDamageDrone", 1, Vec3::ZERO)
+        .expect("same-template non-roster object admitted");
+    owner.host_object_mut(outsider).unwrap().producer_id = Some(parent);
+
+    owner.apply_host_damage(parent, 20.0).unwrap();
+
+    for child in &children {
+        let child = ObjectId(*child);
+        let prone = owner
+            .host_object(child)
+            .and_then(|object| object.prone_update.as_ref())
+            .expect("spawned infantry child owns ProneUpdate");
+        assert!(
+            prone.prone_frames > 0,
+            "SpawnBehavior::onDamage must reach the roster child"
+        );
+        assert!(prone.no_attack);
+        let peer_prone = peer
+            .host_object(child)
+            .and_then(|object| object.prone_update.as_ref())
+            .expect("peer child owns ProneUpdate");
+        assert_eq!(
+            peer_prone.prone_frames, 0,
+            "same-ID peer world must remain untouched"
+        );
+        assert!(!peer_prone.no_attack);
+    }
+    let outsider_prone = owner
+        .host_object(outsider)
+        .and_then(|object| object.prone_update.as_ref())
+        .expect("same-template outsider owns ProneUpdate");
+    assert_eq!(
+        outsider_prone.prone_frames, 0,
+        "producer_id alone is not roster membership"
+    );
+}
