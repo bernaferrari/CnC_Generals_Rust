@@ -96,11 +96,31 @@ fn should_attempt_orphan_reclaim(can_reclaim_orphans: bool, is_one_shot: bool) -
     can_reclaim_orphans && !is_one_shot
 }
 
-/// C++ reclaimOrphanSpawn comment: skip authored list redundancy (consecutive dups).
-/// Written C++ `if (prevName.compare(*tempName)) continue` is inverted strcmp
-/// (skips *different* names). Live path follows the comment: skip same-as-prev.
-fn orphan_template_is_redundant(prev_name: &str, template_name: &str) -> bool {
-    prev_name == template_name
+/// Written C++ `if (prevName.compare(*tempName)) continue` is strcmp-as-bool:
+/// unlike the adjacent comment, it skips every *different* name. Because
+/// `continue` also bypasses the trailing `prevName = *tempName` assignment,
+/// the initial empty previous name is never replaced by an ordinary nonempty
+/// first template. This helper is the exact scan predicate, not the intended
+/// de-duplication logic.
+pub fn orphan_template_scan_is_skipped(prev_name: &str, template_name: &str) -> bool {
+    prev_name != template_name
+}
+
+/// Exact written `reclaimOrphanSpawn` template-loop scan mask. A name is
+/// scanned only when the current `prevName` strcmp-matches it; `prevName` is
+/// assigned only after a scan. Consequently ordinary nonempty authored spawn
+/// templates never scan at all, including consecutive duplicates.
+pub fn orphan_template_scan_mask<S: AsRef<str>>(template_names: &[S]) -> Vec<bool> {
+    let mut prev_name = String::new();
+    let mut scanned = Vec::with_capacity(template_names.len());
+    for template_name in template_names {
+        let scan = !orphan_template_scan_is_skipped(&prev_name, template_name.as_ref());
+        scanned.push(scan);
+        if scan {
+            prev_name = template_name.as_ref().to_owned();
+        }
+    }
+    scanned
 }
 
 /// C++ computeAggregateStates (SpawnBehavior.cpp:982-985):
@@ -954,13 +974,13 @@ impl SpawnBehavior {
 
         let mut closest_orphan = None;
 
-        // C++ resets m_closest for every template and returns the last scan.
-        let mut prev_template_name = String::new();
-        for template_name in &data.spawn_template_name_data {
-            if orphan_template_is_redundant(&prev_template_name, template_name.as_str()) {
+        // C++ resets m_closest for every scanned template and returns the
+        // last scan. Preserve the written strcmp/continue assignment quirk.
+        let scan_mask = orphan_template_scan_mask(&data.spawn_template_name_data);
+        for (template_name, scanned) in data.spawn_template_name_data.iter().zip(scan_mask) {
+            if !scanned {
                 continue;
             }
-            prev_template_name = template_name.as_str().to_string();
 
             let mut closest = None;
             let mut closest_distance = BIG_DISTANCE;
@@ -2132,10 +2152,20 @@ mod tests {
     }
 
     #[test]
-    fn orphan_template_skips_consecutive_redundancy_not_different_names() {
-        assert!(!orphan_template_is_redundant("", "A"));
-        assert!(orphan_template_is_redundant("A", "A"));
-        assert!(!orphan_template_is_redundant("A", "B"));
+    fn orphan_template_scan_uses_written_strcmp_continue_quirk() {
+        assert!(orphan_template_scan_is_skipped("", "A"));
+        assert!(!orphan_template_scan_is_skipped("A", "A"));
+        assert!(orphan_template_scan_is_skipped("A", "B"));
+
+        // `continue` bypasses `prevName = *tempName`, so even a consecutive
+        // duplicate of an ordinary nonempty template never reaches the scan.
+        let names = vec!["A".to_string(), "A".to_string(), "B".to_string()];
+        assert_eq!(orphan_template_scan_mask(&names), vec![false, false, false]);
+
+        // The only way the written loop can scan is a strcmp match with the
+        // initial empty previous name; scanning still leaves it empty.
+        let edge = vec![String::new(), String::new(), "A".to_string()];
+        assert_eq!(orphan_template_scan_mask(&edge), vec![true, true, false]);
     }
 
     // C++ computeAggregateStates (SpawnBehavior.cpp:985): Int cast, no clamp/round.

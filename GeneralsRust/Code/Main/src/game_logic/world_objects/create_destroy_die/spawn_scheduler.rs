@@ -216,6 +216,95 @@ impl GameLogic {
         Ok(self.spawn_identity_matches(exit_owner, owner_birth, epoch) && self.spawn_identity_matches(child_id, child_birth, epoch))
     }
 
+    /// C++ `SpawnBehavior::reclaimOrphanSpawn`. The scan honors the written
+    /// strcmp/`continue` loop in the GameLogic crate, including the fact that
+    /// ordinary nonempty authored template lists never scan. When the written
+    /// scan does produce a candidate, adopt that exact live object without
+    /// creation, unit-created accounting, template rotation, or an exit move.
+    fn reclaim_spawn_behavior_orphan(
+        &mut self,
+        parent_id: ObjectId,
+        spec: &HostSpawnBehaviorSpec,
+        slot: Option<u8>,
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        let scan_mask = gamelogic::object::behavior::spawn_behavior::orphan_template_scan_mask(
+            &spec.spawn_templates,
+        );
+        if !scan_mask.iter().any(|scan| *scan) {
+            return Ok(None);
+        }
+        let Some((owner, parent_pos, parent_birth)) = self.host_object(parent_id).map(|parent| {
+            (
+                parent.owner_player_id,
+                parent.get_position(),
+                parent.visual_object_generation,
+            )
+        }) else {
+            return Ok(None);
+        };
+        let Some(owner) = owner else { return Ok(None) };
+        let epoch = self.visual_world_epoch;
+        let mut selected = None;
+        for (template_name, scanned) in spec.spawn_templates.iter().zip(scan_mask) {
+            if !scanned {
+                continue;
+            }
+            let Some(wanted) = self.templates.get(template_name).or_else(|| {
+                self.templates
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(template_name))
+                    .map(|(_, template)| template)
+            }) else {
+                continue;
+            };
+            let mut closest = None;
+            let mut closest_distance = f32::MAX;
+            for (&candidate_id, candidate) in self.objects.registered() {
+                if candidate.owner_player_id != Some(owner)
+                    || candidate.producer_id.is_some()
+                    || !candidate.get_template().is_equivalent_to(wanted)
+                {
+                    continue;
+                }
+                let pos = candidate.get_position();
+                let dx = pos.x - parent_pos.x;
+                let dz = pos.z - parent_pos.z;
+                let distance = dx * dx + dz * dz;
+                if distance < closest_distance {
+                    closest_distance = distance;
+                    closest = Some((candidate_id, candidate.visual_object_generation));
+                }
+            }
+            // reclaimOrphanSpawn resets OrphanData for each scanned template and
+            // returns the final scan's closest object, even when it is farther
+            // than a prior template's match or absent.
+            selected = closest;
+        }
+        let Some((orphan_id, orphan_birth)) = selected else { return Ok(None) };
+        if !self.spawn_identity_matches(parent_id, parent_birth, epoch)
+            || !self.spawn_identity_matches(orphan_id, orphan_birth, epoch)
+        {
+            return Ok(None);
+        }
+        if let Some(orphan) = self.host_object_mut(orphan_id) {
+            orphan.producer_id = Some(parent_id);
+        }
+        if self
+            .host_object(orphan_id)
+            .is_some_and(|orphan| orphan.slaved_update.is_some())
+            && !self.enslave_owned_drone(orphan_id, parent_id, (parent_birth, epoch))
+        {
+            return Err(generals_sim::GameLogicError::InvalidObject(parent_id.0));
+        }
+        let admitted = self.host_object_mut(parent_id).is_some_and(|parent| {
+            parent.remember_spawn_behavior_child(orphan_id, orphan_birth, slot)
+        });
+        if !admitted {
+            return Err(generals_sim::GameLogicError::InvalidObject(parent_id.0));
+        }
+        Ok(Some(orphan_id))
+    }
+
     fn create_due_spawn(
         &mut self,
         parent_id: ObjectId,
@@ -234,18 +323,35 @@ impl GameLogic {
         let parent_birth = parent.visual_object_generation;
         let epoch = self.visual_world_epoch;
         let index = parent.spawn_behavior_template_index as usize;
-        let Some(template) = spec.spawn_templates.get(index) else { return Ok(false) };
         let slot = None;
-        let Some(child_id) = self.create_spawn_behavior_child_checked(
-            parent_id, template, Vec3::ZERO, 0.0, slot, None, effects,
-        )? else { return Ok(false) };
+        let reclaimed_child = if spec.can_reclaim_orphans && !spec.one_shot {
+            self.reclaim_spawn_behavior_orphan(parent_id, spec, slot)?
+        } else {
+            None
+        };
+        let reclaimed = reclaimed_child.is_some();
+        let child_id = if reclaimed {
+            reclaimed_child
+        } else {
+            let Some(template) = spec.spawn_templates.get(index) else { return Ok(false) };
+            self.create_spawn_behavior_child_checked(
+                parent_id, template, Vec3::ZERO, 0.0, slot, None, effects,
+            )?
+        };
+        let Some(child_id) = child_id else { return Ok(false) };
         let Some(child) = self.host_object(child_id) else { return Ok(false) };
         let child_birth = child.visual_object_generation;
-        self.on_canonical_spawn_child_created(parent_id, child_id);
+        if !reclaimed {
+            self.on_canonical_spawn_child_created(parent_id, child_id);
+        }
         if !self.spawn_identity_matches(parent_id, parent_birth, epoch) || !self.spawn_identity_matches(child_id, child_birth, epoch) {
             return Ok(false);
         }
-        if spec.exit_by_budding {
+        if reclaimed {
+            // createSpawn calls unreserveDoorForExit for a reclaimed orphan.
+            // Main reservations are non-mutating availability probes, so the
+            // exact observable behavior is simply that no exit callback runs.
+        } else if spec.exit_by_budding {
             let producer = self.host_object(parent_id).and_then(|parent| {
                 (parent.spawn_behavior_initial_burst_remaining > 0).then_some(parent.producer_id).flatten()
             });
@@ -491,6 +597,48 @@ End
             assert!(peer.host_object(peer_parent).unwrap().spawn_behavior_children().is_empty());
             assert!(!peer.host_object(peer_parent).unwrap().spawn_behavior_initial_times_inited);
         }
+    }
+
+    #[test]
+    fn orphan_reclaim_written_strcmp_scan_never_adopts_duplicate_nonempty_templates() {
+        fn fixture() -> (GameLogic, ObjectId, ObjectId) {
+            let mut world = GameLogic::new();
+            world.admit_object_ini_sources([("orphan-reclaim.ini".into(), r#"
+Object OrphanReclaimNest
+ KindOf = STRUCTURE
+ Behavior = DefaultProductionExitUpdate Exit
+ End
+ Behavior = SpawnBehavior Spawn
+  SpawnNumber = 1
+  SpawnTemplateName = OrphanReclaimChild
+  SpawnTemplateName = OrphanReclaimChild
+  CanReclaimOrphans = Yes
+ End
+End
+Object OrphanReclaimChild
+ KindOf = INFANTRY
+End
+"#.into())]).unwrap();
+            let orphan = world.create_object("OrphanReclaimChild", Team::GLA, Vec3::new(2.0, 0.0, 0.0)).unwrap();
+            let parent = world.create_object("OrphanReclaimNest", Team::GLA, Vec3::ZERO).unwrap();
+            world.set_current_frame(2);
+            (world, parent, orphan)
+        }
+
+        let (mut world, parent, orphan) = fixture();
+        let (peer, peer_parent, peer_orphan) = fixture();
+        assert_eq!((parent, orphan), (peer_parent, peer_orphan));
+        assert!(world.host_object(orphan).unwrap().producer_id.is_none());
+
+        world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
+
+        let children = world.host_object(parent).unwrap().spawn_behavior_children();
+        assert_eq!(children.len(), 1);
+        assert_ne!(children[0].0, orphan, "written C++ strcmp/continue scan must not reach duplicate nonempty names");
+        assert!(world.host_object(orphan).unwrap().producer_id.is_none());
+        assert!(world.host_object(children[0].0).unwrap().producer_id == Some(parent));
+        assert!(peer.host_object(peer_parent).unwrap().spawn_behavior_children().is_empty());
+        assert!(peer.host_object(peer_orphan).unwrap().producer_id.is_none());
     }
 
     #[test]

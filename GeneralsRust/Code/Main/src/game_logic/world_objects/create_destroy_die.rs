@@ -55,6 +55,7 @@ fn reset_continuous_fire_state(object: &mut Object) {
 pub(crate) struct HostSpawnBehaviorSpec {
     spawn_template: String,
     spawn_templates: Vec<String>,
+    can_reclaim_orphans: bool,
     exit_by_budding: bool,
     pub(crate) aggregate_health: bool,
     pub(crate) spawn_number: u32,
@@ -505,6 +506,7 @@ impl GameLogic {
         (!spawn_template.is_empty()).then_some(HostSpawnBehaviorSpec {
             spawn_template,
             spawn_templates,
+            can_reclaim_orphans: data.can_reclaim_orphans,
             exit_by_budding: data.exit_by_budding,
             aggregate_health: data.aggregate_health,
             spawn_number,
