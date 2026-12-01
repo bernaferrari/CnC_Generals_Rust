@@ -5,6 +5,9 @@ use generals_main::game_logic::{
 use generals_main::save_load::SnapshotBuilder;
 use glam::Vec3;
 
+#[path = "common/save_migration.rs"]
+mod save_migration;
+
 fn saved_position_cells_len(world: &GameLogic) -> usize {
     8 + 12
         * world
@@ -1002,7 +1005,7 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     // C++ loadPostProcess; idle AI instead registers its current layer.
     mark_unit_moving(&mut source, id);
     let builder = SnapshotBuilder::new();
-    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = world(&map);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -1013,11 +1016,9 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     assert!(!actor.pathfind_goal_on_ground);
     assert_eq!(peer.host_object(id).unwrap().pathfind_layer, 4);
 
-    let tag = snapshot
-        .lifecycle_tail
-        .windows(4)
-        .position(|v| v == b"OLYR")
-        .unwrap();
+    save_migration::detach_lifecycle_records(&mut snapshot);
+    let range = save_migration::record_range(&snapshot, b"OLYR");
+    let tag = range.start;
     let size = u32::from_le_bytes(
         snapshot.lifecycle_tail[tag + 8..tag + 12]
             .try_into()
@@ -1025,10 +1026,13 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     ) as usize;
     assert_eq!(size, 5);
     let mut invalid_layer = builder.create_world_snapshot(&source).unwrap();
+    save_migration::detach_lifecycle_records(&mut invalid_layer);
     invalid_layer.lifecycle_tail[tag + 16] = u8::MAX;
     let mut invalid_receiver = builder.create_world_snapshot(&source).unwrap();
+    save_migration::detach_lifecycle_records(&mut invalid_receiver);
     invalid_receiver.lifecycle_tail[tag + 12..tag + 16].copy_from_slice(&0_u32.to_le_bytes());
     let mut duplicate = builder.create_world_snapshot(&source).unwrap();
+    save_migration::detach_lifecycle_records(&mut duplicate);
     let row = duplicate.lifecycle_tail[tag + 12..tag + 17].to_vec();
     duplicate.lifecycle_tail.splice(tag + 17..tag + 17, row);
     duplicate.lifecycle_tail[tag + 8..tag + 12].copy_from_slice(&10_u32.to_le_bytes());
@@ -1043,6 +1047,7 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
         assert_eq!(restored.host_object(id).unwrap().pathfind_layer, 3);
     }
     let mut older = builder.create_world_snapshot(&source).unwrap();
+    save_migration::detach_lifecycle_records(&mut older);
     older.lifecycle_tail.drain(tag..tag + 12 + size);
     let mut older_restored = world(&map);
     builder
@@ -1377,11 +1382,9 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
     assert!(!actor.pathfind_goal_on_ground);
 
     let mut malformed = builder.create_world_snapshot(&layered).unwrap();
-    let tag = malformed
-        .lifecycle_tail
-        .windows(4)
-        .position(|v| v == b"TMAI")
-        .unwrap();
+    save_migration::detach_lifecycle_records(&mut malformed);
+    let range = save_migration::record_range(&malformed, b"TMAI");
+    let tag = range.start;
     let size = u32::from_le_bytes(
         malformed.lifecycle_tail[tag + 8..tag + 12]
             .try_into()
@@ -1451,12 +1454,10 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
     assert!(owner.assign_unit_path(id, Vec3::new(100.0, 0.0, 150.0), &[]));
     assert!(peer.assign_unit_path(id, Vec3::new(150.0, 0.0, 100.0), &[]));
     let builder = SnapshotBuilder::new();
-    let pending = builder.create_world_snapshot(&owner).unwrap();
-    let tag = pending
-        .lifecycle_tail
-        .windows(4)
-        .position(|v| v == b"TMAI")
-        .unwrap();
+    let mut pending = builder.create_world_snapshot(&owner).unwrap();
+    save_migration::detach_lifecycle_records(&mut pending);
+    let range = save_migration::record_range(&pending, b"TMAI");
+    let tag = range.start;
     let size = u32::from_le_bytes(
         pending.lifecycle_tail[tag + 8..tag + 12]
             .try_into()
@@ -1476,6 +1477,7 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
     );
     assert_eq!(&pending.lifecycle_tail[end - 4..end], &id.0.to_le_bytes());
     let mut invalid = builder.create_world_snapshot(&owner).unwrap();
+    save_migration::detach_lifecycle_records(&mut invalid);
     invalid.lifecycle_tail[end - 12..end - 4].copy_from_slice(&2_u64.to_le_bytes());
     invalid.lifecycle_tail.splice(end..end, id.0.to_le_bytes());
     invalid.lifecycle_tail[tag + 8..tag + 12].copy_from_slice(&((size + 4) as u32).to_le_bytes());
@@ -1900,11 +1902,9 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     );
     // Reject duplicate V16 final-goal receivers before mutating the peer.
     let mut malformed = builder.create_world_snapshot(&original).unwrap();
-    let tag = malformed
-        .lifecycle_tail
-        .windows(4)
-        .position(|v| v == b"TMAI")
-        .unwrap();
+    save_migration::detach_lifecycle_records(&mut malformed);
+    let range = save_migration::record_range(&malformed, b"TMAI");
+    let tag = range.start;
     let length = tag + 8;
     let size = u32::from_le_bytes(
         malformed.lifecycle_tail[length..length + 4]
