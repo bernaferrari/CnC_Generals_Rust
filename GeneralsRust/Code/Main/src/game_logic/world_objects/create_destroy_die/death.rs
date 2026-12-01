@@ -657,7 +657,15 @@ impl GameLogic {
             id, input.and_then(|hit| hit.source), topple_interpreter, presentation_effects,
         )?;
         // C++ SpawnBehavior::onDie SpawnedRequireSpawner — kill remaining slaves.
-        self.apply_spawned_require_spawner_on_die_with_effects(id, presentation_effects)?;
+        let spawn_death_type = input
+            .map(|input| input.death_type)
+            .or_else(|| self.objects.get(&id).map(|object| object.status.death_type))
+            .unwrap_or(crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+        self.apply_spawned_require_spawner_on_die_with_effects(
+            id,
+            spawn_death_type,
+            presentation_effects,
+        )?;
         self.maybe_apply_upgrade_die(id);
         // C++ RebuildHoleExposeDie::onDie at death start (before topple/slow-death).
         // WorkerRespawnDelay starts here, not after collapse Done.
