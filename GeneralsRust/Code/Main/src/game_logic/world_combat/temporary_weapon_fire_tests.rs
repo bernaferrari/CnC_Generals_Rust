@@ -1266,3 +1266,42 @@ fn authored_temporary_player_upgrades_are_receiving_owned_and_death_conflicts_st
     assert_eq!(peer.objects[&peer_victim].health.current, 83.0);
     assert_eq!(temporary_children(&peer), 1);
 }
+
+#[test]
+fn legacy_death_weapon_fires_at_death_start_when_admission_has_no_die_modules() {
+    use crate::game_logic::object::OnDieInput;
+
+    let mut logic = GameLogic::new();
+    let mut template = ThingTemplate::new("GLAInfantryTerrorist");
+    template.set_health(100.0);
+    template.native_die_declarations = Some(Vec::new().into_boxed_slice());
+    logic.templates.insert(template.name.clone(), template);
+    let source = logic
+        .create_object("GLAInfantryTerrorist", Team::GLA, glam::Vec3::ZERO)
+        .unwrap();
+    let mut victim_template = ThingTemplate::new("DeathStartVictim");
+    victim_template.set_health(1000.0);
+    logic.templates.insert(victim_template.name.clone(), victim_template);
+    let victim = logic
+        .create_object("DeathStartVictim", Team::USA, glam::Vec3::new(3.0, 0.0, 0.0))
+        .unwrap();
+    logic
+        .mark_object_for_destruction_with_topple(
+            source,
+            None,
+            OnDieInput {
+                source: None,
+                damage_type: crate::game_logic::combat::DamageType::Unresistable,
+                death_type: crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                actual_damage_dealt: 100.0,
+                actual_damage_clipped: 100.0,
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        logic.objects[&victim].health.current,
+        300.0,
+        "C++ FireWeaponWhenDeadBehavior::onDie is synchronous before destruction-list retirement"
+    );
+}
