@@ -125,6 +125,15 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         &self.name
     }
 
+    fn constructor_final_override(&self) -> Option<Arc<dyn crate::common::ThingTemplate>> {
+        let final_inner = EngineThingTemplate::get_final_override(&self.inner);
+        if Arc::ptr_eq(&final_inner, &self.inner) {
+            None
+        } else {
+            Some(Arc::new(EngineThingTemplateAdapter::new(final_inner)))
+        }
+    }
+
     fn get_display_name(&self) -> &str {
         self.inner.get_display_name().as_str()
     }
@@ -663,6 +672,20 @@ impl TheThingFactory {
         Some(Arc::new(EngineThingTemplateAdapter::new(template)))
     }
 
+    /// C++ ThingFactory::findTemplate for object birth/Xfer: master node only.
+    pub fn find_master_template_in(
+        common: &game_engine::common::common_services::CommonServices,
+        name: &str,
+    ) -> Option<Arc<dyn crate::common::ThingTemplate>> {
+        let template = common.thing_factory.lock().as_ref()?.master_template(name)?;
+        Some(Arc::new(EngineThingTemplateAdapter::new(template)))
+    }
+
+    pub fn find_master_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
+        game_engine::common::thing::template_lookup::find_master_template_or_initialize(name.as_ref())
+            .map(adapt_owned_thing_template)
+    }
+
     pub(crate) fn resolve_build_variation_in(
         common: &game_engine::common::common_services::CommonServices,
         template: Arc<dyn crate::common::ThingTemplate>,
@@ -684,7 +707,7 @@ impl TheThingFactory {
         } else {
             ReceivingLogicRandom::new(common).next_int(0, maximum)
         } as usize;
-        Self::find_template_in(common, variations[index].as_str()).unwrap_or(template)
+        Self::find_master_template_in(common, variations[index].as_str()).unwrap_or(template)
     }
 
     pub fn find_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
@@ -1233,6 +1256,25 @@ impl crate::system::engine_stores::WorldServices {
     /// C++ `GameTextManager::reset` (GameText.cpp:395) of the map-string table for this world.
     pub fn clear_map_string_file(&self) {
         self.map_string_overlay().write().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
+#[cfg(test)]
+mod constructor_override_tests {
+    use super::EngineThingTemplateAdapter;
+    use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemplate;
+    use std::sync::Arc;
+    #[test]
+    fn object_constructor_forces_final_override() {
+        let mut master = EngineThingTemplate::new();
+        master.set_template_name("CtorForced".into()); master.set_template_id(91); master.set_build_cost(100);
+        let master = Arc::new(master);
+        let mut completed = EngineThingTemplate::new();
+        completed.set_template_name("CtorForced".into()); completed.set_template_id(91); completed.set_build_cost(300);
+        master.set_next_override(Some(Arc::new(completed)));
+        let supplied: Arc<dyn crate::common::ThingTemplate> = Arc::new(EngineThingTemplateAdapter::new(master));
+        let object = crate::object::Object::new_raw(supplied, 77, crate::common::ObjectStatusMaskType::NONE, None);
+        assert_eq!(object.get_template().get_build_cost(), 300);
     }
 }
 
