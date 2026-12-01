@@ -200,10 +200,6 @@ impl Object {
             },
         );
         obj.owner_roster = owner_roster.as_ref().map(Arc::downgrade);
-        obj.owner_cave = cave_system
-            .as_ref()
-            .and_then(|world| world.cave())
-            .map(|cave| Arc::downgrade(&cave));
         obj.owner_world = cave_system.as_ref().map(|world| world.world().clone());
         obj.ambient_lifecycle_admitted = publish;
         match assembly {
@@ -400,7 +396,6 @@ impl Object {
             team_id,
             team_pin: team,
             owner_roster: None,
-            owner_cave: None,
             owner_world: None,
             original_team_name: AsciiString::new(),
             indicator_color: Color::default(),
@@ -577,8 +572,12 @@ impl Object {
     fn run_create_hooks(&mut self, build_complete: bool) {
         let modules = self.modules_with_interface(ModuleInterfaceType::CREATE);
         let object_id = self.id;
-        let cave_bound = self.owner_cave.is_some();
-        let cave_system = self.owner_cave.as_ref().and_then(Weak::upgrade);
+        let cave_system = self
+            .owner_world
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .map(|world| Arc::clone(&world.logic_managers().cave));
+        let cave_bound = cave_system.is_some();
         for module in modules {
             let is_cave = module.name().as_str().eq_ignore_ascii_case("CaveContain");
             module.with_module(|module| {

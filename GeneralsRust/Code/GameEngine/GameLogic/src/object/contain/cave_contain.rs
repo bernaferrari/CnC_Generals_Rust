@@ -1790,7 +1790,7 @@ mod tests {
         let _lock = crate::test_sync::lock();
         with_test_world(|| {
             let owner = test_object("CaveCreateOwner", 93102);
-            let cave_system = Arc::new(Mutex::new(CaveSystem::new()));
+            let cave_system = Arc::clone(&crate::system::engine_stores::active_services().logic_managers().cave);
             let mut data = CaveContainModuleData::default();
             data.cave_index_data = 3;
             let mut cave = CaveContain::new(
@@ -1871,13 +1871,13 @@ mod tests {
 
     fn world_cave(
         owner: &Arc<RwLock<Object>>,
-        handle: &Arc<Mutex<CaveSystem>>,
+        services: &Arc<crate::system::engine_stores::WorldServices>,
     ) -> CaveContain {
         let mut data = CaveContainModuleData::default();
         data.base.allow_neutral_inside = true;
         data.cave_index_data = 0;
         let mut cave =
-            CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data)), published_world_owner()).expect("cave");
+            CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data)), crate::object::ObjectWorld::of(services)).expect("cave");
         ContainModuleInterface::on_owner_created(&mut cave).expect("owner created");
         cave
     }
@@ -1886,24 +1886,29 @@ mod tests {
     fn two_world_cave_systems_do_not_contaminate_each_other() {
         let _lock = crate::test_sync::lock();
         with_test_world(|| {
-            // Same owner object id in both worlds, same cave index, different occupants.
-            let owner = test_object("CaveWorldOwner", 93201);
-            let pax_a = test_object("CaveWorldPaxA", 93202);
-            let pax_b1 = test_object("CaveWorldPaxB1", 93203);
-            let pax_b2 = test_object("CaveWorldPaxB2", 93204);
+            // Same object ids in both worlds, but distinct Arc identities,
+            // registries, and CaveSystem instances.
             let (_services_a, handle_a) = world_cave_handle();
             let (_services_b, handle_b) = world_cave_handle();
             assert!(!Arc::ptr_eq(&handle_a, &handle_b));
+            let make = |services: &Arc<crate::system::engine_stores::WorldServices>, name, id| {
+                let object = test_object(name, id);
+                services.object_registry().register_object(id, &object);
+                object
+            };
+            let owner_a = make(&_services_a, "CaveWorldOwner", 93201);
+            let owner_b = make(&_services_b, "CaveWorldOwner", 93201);
+            let pax_a = make(&_services_a, "CaveWorldPaxA", 93202);
+            let pax_b1 = make(&_services_b, "CaveWorldPaxB1", 93203);
+            let pax_b2 = make(&_services_b, "CaveWorldPaxB2", 93204);
 
-            let mut cave_a = world_cave(&owner, &handle_a);
-            let mut cave_b = world_cave(&owner, &handle_b);
+            let mut cave_a = world_cave(&owner_a, &_services_a);
+            let mut cave_b = world_cave(&owner_b, &_services_b);
 
-            // A same-ID registry entry from another world cannot replace the
-            // exact owner carried by the cave module.
-            let foreign_owner = Arc::new(RwLock::new(Object::new_test(93201, 100.0)));
-            OBJECT_REGISTRY.register_object(93201, &foreign_owner);
-            assert!(Arc::ptr_eq(&cave_a.get_object().expect("exact owner"), &owner));
-            OBJECT_REGISTRY.register_object(93201, &owner);
+            // A same-ID object from another world cannot replace the exact
+            // owner carried by the cave module.
+            assert!(Arc::ptr_eq(&cave_a.get_object().expect("exact owner"), &owner_a));
+            assert!(Arc::ptr_eq(&cave_b.get_object().expect("exact owner"), &owner_b));
 
             // Interleave enters across the two worlds.
             ContainModuleInterface::contain_object(&mut cave_a, 93202).expect("a enter");
@@ -2040,7 +2045,8 @@ mod tests {
         };
         let mut trace = None;
         with_test_world(|| {
-            let (_services, handle) = world_cave_handle();
+            let services = crate::system::engine_stores::active_services();
+            let handle = Arc::clone(&services.logic_managers().cave);
             // Same entrance ids in every world.
             let entrance_a = test_object("ParallelCaveA", 93401);
             let entrance_b = test_object("ParallelCaveB", 93402);
@@ -2048,8 +2054,8 @@ mod tests {
                 .iter()
                 .map(|&id| test_object("ParallelCaveRider", id))
                 .collect();
-            let mut cave_a = world_cave(&entrance_a, &handle);
-            let mut cave_b = world_cave(&entrance_b, &handle);
+            let mut cave_a = world_cave(&entrance_a, &services);
+            let mut cave_b = world_cave(&entrance_b, &services);
             wait();
 
             for &id in passengers {
