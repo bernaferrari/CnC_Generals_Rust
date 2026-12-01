@@ -166,9 +166,8 @@ fn cave_index_script_uses_the_interpreters_world_with_foreign_world_active() {
     let mut owners = Vec::new();
     for world in [&receiving, &foreign] {
         let owner = Arc::new(RwLock::new(crate::object::Object::new_test(id, 100.0)));
-        let caves = Arc::clone(&world.services().logic_managers().cave);
         let data = ModuleDataHandle::new(ContainModuleDataAdapter::new(CaveContainModuleData::default()));
-        let mut cave = CaveContain::new(Arc::downgrade(&owner), data, crate::object::ObjectWorld::with_cave(world.services(), caves)).unwrap();
+        let mut cave = CaveContain::new(Arc::downgrade(&owner), data, crate::object::ObjectWorld::of(world.services())).unwrap();
         cave.on_owner_created().unwrap();
         owner.write().unwrap().set_contain(Some(Arc::new(Mutex::new(cave))));
         world.services().object_registry().register_object(id, &owner);

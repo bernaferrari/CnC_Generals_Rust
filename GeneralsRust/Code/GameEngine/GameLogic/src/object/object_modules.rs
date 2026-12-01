@@ -1382,7 +1382,10 @@ impl Object {
 
         // C++ Object.cpp:458-471 — inter-module resolution after the full list
         // exists and before modulesReady, without recursively locking Object.
-        Self::invoke_on_object_created_after_install(object, cave_system.as_ref().map(crate::object::ObjectWorld::cave))?;
+        let cave_handle = cave_system
+            .as_ref()
+            .and_then(crate::object::ObjectWorld::cave);
+        Self::invoke_on_object_created_after_install(object, cave_handle.as_ref())?;
         object
             .write()
             .map_err(|_| "object lock poisoned after creation callbacks")?

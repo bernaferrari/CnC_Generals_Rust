@@ -154,25 +154,21 @@ impl Object {
 #[derive(Clone)]
 pub struct ObjectWorld {
     world: Weak<crate::system::engine_stores::WorldServices>,
-    cave: Arc<Mutex<crate::system::cave_system::CaveSystem>>,
 }
 
 impl ObjectWorld {
-    /// The world's own services and CaveSystem.
+    /// The world's own services; its canonical CaveSystem remains owned by
+    /// that world's logic managers rather than duplicated into this handle.
     pub fn of(world: &Arc<crate::system::engine_stores::WorldServices>) -> Self {
-        Self::with_cave(world, Arc::clone(&world.logic_managers().cave))
+        Self { world: Arc::downgrade(world) }
     }
 
-    /// `world` with an explicitly supplied CaveSystem (fixtures).
-    pub fn with_cave(
-        world: &Arc<crate::system::engine_stores::WorldServices>,
-        cave: Arc<Mutex<crate::system::cave_system::CaveSystem>>,
-    ) -> Self {
-        Self { world: Arc::downgrade(world), cave }
-    }
-
-    pub fn cave(&self) -> &Arc<Mutex<crate::system::cave_system::CaveSystem>> {
-        &self.cave
+    /// Borrow the receiving world's canonical cave handle for one assembly or
+    /// compatibility callback. Callers must not retain it in module state.
+    pub fn cave(&self) -> Option<Arc<Mutex<crate::system::cave_system::CaveSystem>>> {
+        self.world
+            .upgrade()
+            .map(|world| Arc::clone(&world.logic_managers().cave))
     }
 
     pub fn world(&self) -> &Weak<crate::system::engine_stores::WorldServices> {
@@ -184,7 +180,6 @@ impl std::fmt::Debug for ObjectWorld {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ObjectWorld")
             .field("world", &self.world.as_ptr())
-            .field("cave", &Arc::as_ptr(&self.cave))
             .finish()
     }
 }

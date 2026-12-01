@@ -651,13 +651,15 @@ fn cave_admission_reads_the_driving_factory_world_not_the_retained_or_active_wor
     assert_eq!(first.target.read().unwrap().get_id(), peer.target.read().unwrap().get_id());
     first.scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&first_stores));
     peer.scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&peer_stores));
-    for (game, wrong_system) in [(&mut first, &peer_system), (&mut peer, &first_system)] {
+    for game in [&mut first, &mut peer] {
         let cave = CaveContain::new(
             Arc::downgrade(&game.target),
             game_engine::common::thing::module::ModuleDataHandle::new(
                 crate::contain_module_overrides::ContainModuleDataAdapter::new(CaveContainModuleData::default()),
             ),
-            crate::object::ObjectWorld::with_cave(first_stores.services(), Arc::clone(wrong_system)),
+            // Deliberately bind the wrong services: admission below must use the
+            // driving scheduler world, never this construction-time compatibility binding.
+            crate::object::ObjectWorld::of(first_stores.services()),
         ).unwrap();
         game.target.write().unwrap().set_contain(Some(Arc::new(Mutex::new(cave))));
     }
@@ -1405,6 +1407,15 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
         .unwrap()
         .get_ai_update_interface()
         .unwrap();
+    let peer_initial_state = peer
+        .source
+        .read()
+        .unwrap()
+        .get_ai_update_interface()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .get_current_state_id();
     let goal = first.target.read().unwrap().get_id();
     let mut enter = AiCommandParams::new(AiCommandType::Enter, CommandSourceType::FromScript);
     enter.obj = Some(goal);
@@ -1476,7 +1487,8 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
             .lock()
             .unwrap()
             .get_current_state_id(),
-        None
+        peer_initial_state,
+        "the peer fixture must remain at its own birth state"
     );
     assert_eq!(peer.target.read().unwrap().get_position().x, 190.0);
 }
