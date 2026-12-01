@@ -225,7 +225,6 @@ fn run_case(
         world.update();
         let trace = FrameTrace::from_game_logic(
             &world,
-            [0; 6], // Trace metadata only; this does not set or repair the RNG.
             if frame == 1 {
                 vec![command.clone()]
             } else {

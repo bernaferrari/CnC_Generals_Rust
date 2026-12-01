@@ -72,7 +72,27 @@ needs at least:
   command list and message stream. These cannot be replaced with fixture data
   and still constitute an original-engine full-match trace.
 
-## Rust side (unchanged contract)
+## Rust retail capture
+
+From `GeneralsRust`, set `GENERALS_RETAIL_CONTENT_ROOT` to a Zero Hour install
+with the retail INI and Lone Eagle map archives, then run:
+
+```sh
+cargo run --locked -p generals_main --bin deterministic_trace_dump -- \
+    --scenario lone_eagle.v1 --frames 1000 --output lone-eagle-rust.json
+```
+
+This version of the scenario uses the headless skirmish host's USA human in
+start slot 0 and medium GLA AI in slot 1, seed 0, and $10,000 starting cash.
+It submits no scripted player orders. Captures begin **after** the first
+logic update and include every frame through the requested final frame.
+Each frame records registered objects, players and the receiving world's six
+current RNG words. Positions and health are sampled each frame. Internal AI
+commands, individual RNG draws, ordered gameplay events, victory notifications
+and Xfer bytes are outside this producer's instrumentation. A full C++ match
+requires a corresponding original-engine capture from the same scenario.
+
+## Comparison
 
 - `deterministic_trace_compare` consumes versioned `generals.frame_trace.v2`
   dumps, checks the scenario name, and reports the first divergent frame and

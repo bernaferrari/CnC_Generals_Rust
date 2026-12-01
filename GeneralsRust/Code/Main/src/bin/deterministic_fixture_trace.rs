@@ -74,23 +74,22 @@ fn main() -> Result<()> {
 }
 
 fn produce_trace(mut scenario: FixtureScenario) -> TraceDump {
-    use game_engine::common::random_value::{
-        get_game_logic_random_seed_state, get_game_logic_random_value, init_game_logic_random,
-    };
+    use game_engine::common::random_value::RandomState;
 
     scenario.objects.sort_by_key(|object| object.id);
     scenario.players.sort_by_key(|player| player.id);
-    init_game_logic_random(scenario.rng_base_seed);
+    let mut random = RandomState::default();
+    random.seed_random(scenario.rng_base_seed);
 
     let mut frames = Vec::with_capacity(scenario.final_frame as usize);
     for frame in 1..=scenario.final_frame {
         for _ in 0..scenario.rng_draws_per_frame {
-            let _ = get_game_logic_random_value(0, i32::MAX);
+            let _ = random.next_int(0, i32::MAX);
             // Boundary range on purpose: hi - lo + 1 wraps to 0x80000000
             // (C++ RandomValue.cpp:189), exercising the MSVC-wrapped delta
             // path; one draw is still consumed per call, exactly as C++ :196.
         }
-        let rng_seed = get_game_logic_random_seed_state();
+        let rng_seed = random.seed_words();
         let mut commands: Vec<TraceCommand> = scenario
             .commands
             .iter()
