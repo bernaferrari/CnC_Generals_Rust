@@ -37,6 +37,8 @@
 //! the size cap is enforced *before* decompression allocation, and bincode is
 //! required to consume the payload exactly (no trailing bytes).
 
+#![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
+
 use serde::{Serialize, de::DeserializeOwned};
 
 /// File-family magic. First 8 bytes of every archive; identifies the framing.

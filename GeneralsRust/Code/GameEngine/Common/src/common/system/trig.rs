@@ -10,8 +10,8 @@
 // Fast trig functions using lookup tables
 ///////////////////////////////////////////////////////////////////////////////
 
-use lazy_static::lazy_static;
 use std::f32::consts::{PI, TAU};
+use std::sync::LazyLock;
 
 const DEG2RAD: f32 = PI / 180.0;
 const TRIG_RES: usize = 4096;
@@ -23,34 +23,12 @@ const _INT_THREEPIOVERTWO: i32 = 19302;
 const _INT_PI: i32 = 12868;
 const INT_HALFPI: i32 = 6434;
 
-lazy_static! {
-    static ref SIN_LOOKUP: Vec<f32> = {
-        let mut table = Vec::with_capacity(TRIG_RES);
-        for i in 0..TRIG_RES {
-            let angle = (i as f32) * TAU / (TRIG_RES as f32);
-            table.push(angle.sin());
-        }
-        table
-    };
-
-    static ref COS_LOOKUP: Vec<f32> = {
-        let mut table = Vec::with_capacity(TRIG_RES);
-        for i in 0..TRIG_RES {
-            let angle = (i as f32) * TAU / (TRIG_RES as f32);
-            table.push(angle.cos());
-        }
-        table
-    };
-
-    static ref ARCCOS_LOOKUP: Vec<f32> = {
-        let mut table = Vec::with_capacity(1024);
-        for i in 0..1024 {
-            let x = (i as f32) / 1023.0 * 2.0 - 1.0; // Map to [-1, 1]
-            table.push(x.acos());
-        }
-        table
-    };
-}
+static SIN_LOOKUP: LazyLock<[f32; TRIG_RES]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let angle = (i as f32) * TAU / (TRIG_RES as f32);
+        angle.sin()
+    })
+});
 
 /// C++ `Sin` under `DEFAULT_TRIG`: `sinf`.
 pub fn fast_sin(angle: f32) -> f32 {

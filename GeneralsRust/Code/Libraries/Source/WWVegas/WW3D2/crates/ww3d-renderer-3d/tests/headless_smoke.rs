@@ -1,12 +1,9 @@
 use glam::Vec3;
-use lazy_static::lazy_static;
 use std::sync::Mutex;
 use ww3d_engine::{self, EngineConfig};
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::WgpuMainRenderer;
 
-lazy_static! {
-    static ref ENGINE_TEST_MUTEX: Mutex<()> = Mutex::new(());
-}
+static ENGINE_TEST_MUTEX: Mutex<()> = Mutex::new(());
 
 #[test]
 fn engine_headless_flow() {

@@ -23,7 +23,6 @@ pollster = {workspace = true}
 bytemuck = {workspace = true, features = ["derive"]}
 bcdec_rs = {workspace = true}
 binrw = {workspace = true}
-lazy_static = {workspace = true}
 crc32fast = {workspace = true}
 bitflags = {workspace = true}
 image = {workspace = true}

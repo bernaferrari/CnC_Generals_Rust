@@ -9,7 +9,6 @@ workspace = true
 
 [dependencies]
 rand = {workspace = true}
-lazy_static = {workspace = true}
 thiserror = {workspace = true}
 anyhow = {workspace = true}
 glam = {workspace = true}

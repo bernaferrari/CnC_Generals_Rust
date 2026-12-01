@@ -13,8 +13,7 @@ use crate::render_object_system::RenderInfoClass;
 use crate::rendering::mesh_system::{MeshClass, MeshModelClass};
 use crate::rendering::shader_system::ShaderClass;
 use glam::{Mat2, Vec2, Vec3, Vec4};
-use lazy_static::lazy_static;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use ww3d_collision::SphereClass;
 use ww3d_core::w3d_format::{W3dTexCoordStruct, W3dTriangleStruct, W3dVectorStruct};
 use ww3d_core::wwstring::StringClass;
@@ -345,17 +344,13 @@ impl Default for PointGroupClass {
 
 /// Standalone orientation lookup table (256 discrete orientations).
 fn orientation_table() -> &'static [Mat2; 256] {
-    lazy_static! {
-        static ref TABLE: [Mat2; 256] = {
-            let mut data = [Mat2::IDENTITY; 256];
-            for (i, entry) in data.iter_mut().enumerate() {
-                let angle = (i as f32 / 256.0) * std::f32::consts::TAU;
-                let (s, c) = angle.sin_cos();
-                *entry = Mat2::from_cols_array(&[c, s, -s, c]);
-            }
-            data
-        };
-    }
+    static TABLE: LazyLock<[Mat2; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let angle = (i as f32 / 256.0) * std::f32::consts::TAU;
+            let (s, c) = angle.sin_cos();
+            Mat2::from_cols_array(&[c, s, -s, c])
+        })
+    });
     &TABLE
 }
 

@@ -1,5 +1,7 @@
 //! Small, renderer-independent game-domain values shared across engine layers.
 
+#![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
+
 use serde::{Deserialize, Serialize};
 
 pub mod armor_ini;

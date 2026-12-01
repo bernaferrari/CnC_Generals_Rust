@@ -5808,7 +5808,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam",
- "lazy_static",
  "rand 0.10.2",
  "thiserror 2.0.20",
 ]
@@ -12589,7 +12588,6 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "log",
- "once_cell",
  "parking_lot",
  "png 0.18.1",
  "pollster 1.0.1",
@@ -12663,7 +12661,6 @@ dependencies = [
  "getrandom 0.4.2",
  "glam",
  "image",
- "lazy_static",
  "log",
  "math_utilities",
  "naga 30.0.1",

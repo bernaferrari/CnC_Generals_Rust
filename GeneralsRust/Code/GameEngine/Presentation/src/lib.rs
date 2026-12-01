@@ -3,6 +3,8 @@
 //! This crate owns values that may cross the simulation/UI/render boundary. It contains no frame
 //! builder, simulation adapter, UI behavior, renderer behavior, or dependency on `generals_main`.
 
+#![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
+
 pub mod command;
 pub mod draw;
 pub mod events;
