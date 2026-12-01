@@ -304,11 +304,12 @@ fn queued_ordinary_path_with_moving_occupant_survives_save_and_peer_interleaving
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    // AIUpdateInterface::loadPostProcess re-registers a moving unit's goal,
-    // but does not call updatePos for that unit. Its saved cell remains on
-    // the actor while the transient position grid is initially empty.
+    // Object::xfer installs the saved matrix before the AI module body.
+    // Thing::setTransformMatrix still reacts to that pose change, so the
+    // moving occupant's position claim survives; AI loadPostProcess then
+    // re-registers only its goal and does not clear the pose claim.
     assert!(restored.host_object(occupant).unwrap().host_ai_is_moving());
-    assert_eq!(restored.pathfinding_ground_position(occupied), None);
+    assert_eq!(restored.pathfinding_ground_position(occupied), Some(occupant));
     assert_eq!(
         restored.host_object(occupant).unwrap().pathfind_cur_cell,
         owner.host_object(occupant).unwrap().pathfind_cur_cell,

@@ -1,6 +1,9 @@
 use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
 use glam::Vec3;
 
+#[path = "common/save_migration.rs"]
+mod save_migration;
+
 fn saved_position_cells_len(world: &GameLogic) -> usize {
     8 + 12
         * world
@@ -337,11 +340,9 @@ fn append_while_waiting_survives_the_pending_path_result() {
         "failed load changed the queue"
     );
     saved.version = version;
-    let tag = saved
-        .lifecycle_tail
-        .windows(4)
-        .position(|v| v == b"TMAI")
-        .unwrap();
+    save_migration::detach_lifecycle_records(&mut saved);
+    let range = save_migration::record_range(&saved, b"TMAI");
+    let tag = range.start;
     let length =
         u32::from_le_bytes(saved.lifecycle_tail[tag + 8..tag + 12].try_into().unwrap()) as usize;
     let end = tag + 12 + length - position_len;
