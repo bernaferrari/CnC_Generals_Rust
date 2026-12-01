@@ -382,8 +382,7 @@ impl OrCondition {
                     new_player_name,
                 ));
             }
-            current_dst.next_or = Some(Box::new(next_or));
-            current_dst = current_dst.next_or.as_mut().unwrap();
+            current_dst = current_dst.next_or.insert(Box::new(next_or));
             current_src = &src.next_or;
         }
 
