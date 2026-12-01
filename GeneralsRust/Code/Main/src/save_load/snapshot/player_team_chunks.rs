@@ -2,7 +2,7 @@
 //! The footer is Rust snapshot metadata, not the original C++ wire format.
 use super::WorldSnapshot;
 use super::player_team_persist::*;
-use crate::game_logic::{GameLogic, ObjectId, PlayerSideRole};
+use crate::game_logic::{GameLogic, ObjectId, Player, PlayerSideRole};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::{fast_hash::FxHashMap, system::xfer_save::XferSave};
 use std::collections::HashSet;
@@ -368,10 +368,193 @@ pub(super) fn validate_roster(
     Ok(())
 }
 
+/// One manually admitted Player whose canonical default Team definition can be
+/// reconstructed in the exact source admission order.
+#[derive(Debug, Clone)]
+pub(super) struct PlannedPlayerAdmission {
+    player: Player,
+    prototype_name: String,
+    prototype_id: u32,
+    team_id: u32,
+}
+
+/// Plan reconstruction of non-map Players admitted after the receiving map's
+/// authored Team foundation. The plan is deliberately strict: every missing
+/// prototype must be the canonical singleton default of an absent Participant,
+/// and both prototype and instance IDs must be the next contiguous identities
+/// that ordinary admission will mint. Anything else remains the historical
+/// invalid-roster case rather than being guessed into existence.
+pub(super) fn plan_saved_player_admission(
+    world: &WorldSnapshot,
+    chunks: &PlayerTeamChunks,
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Vec<PlannedPlayerAdmission>> {
+    let Some(saved_teams) = &chunks.teams else {
+        return Ok(Vec::new());
+    };
+    if !saved_teams.persist_roster {
+        return Ok(Vec::new());
+    }
+    let factory = game_logic
+        .team_factory
+        .lock()
+        .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
+    let loaded_names: HashSet<String> = factory
+        .list_team_prototypes()
+        .iter()
+        .map(|prototype| prototype.get_name().to_string())
+        .collect();
+    let missing: Vec<&TeamPrototypePersist> = saved_teams
+        .prototypes
+        .iter()
+        .filter(|prototype| !loaded_names.contains(prototype.team_name.as_str()))
+        .collect();
+    if missing.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut planned = Vec::with_capacity(missing.len());
+    for prototype in missing {
+        let unplanned = || Vec::new();
+        let Some(prototype_id) = prototype.prototype_id else {
+            return Ok(unplanned());
+        };
+        let Some(Some(player_id)) = prototype.controller else {
+            return Ok(unplanned());
+        };
+        if game_logic.get_player(player_id).is_some() {
+            return Ok(unplanned());
+        }
+        let Some(snapshot_player) = world.players.iter().find(|player| player.id == player_id)
+        else {
+            return Ok(unplanned());
+        };
+        let mut player_rows = chunks
+            .players
+            .iter()
+            .flat_map(|players| &players.players)
+            .filter(|player| player.player_id == player_id);
+        let Some(player_row) = player_rows.next() else {
+            return Ok(unplanned());
+        };
+        if player_rows.next().is_some() {
+            return Ok(unplanned());
+        }
+        let Some(identity) = &player_row.host_side_identity else {
+            return Ok(unplanned());
+        };
+        if identity.role != PlayerSideRole::Participant || identity.authored_name.is_empty() {
+            return Ok(unplanned());
+        }
+        let expected_name = format!("team{}", identity.authored_name);
+        if prototype.team_name != expected_name {
+            return Ok(unplanned());
+        }
+        let Some(team_id) = player_row.host_default_team_id else {
+            return Ok(unplanned());
+        };
+        if !saved_teams.teams.iter().any(|team| {
+            team.team_name == prototype.team_name
+                && team.team_id == team_id
+                && team.controller == Some(player_id)
+        }) {
+            return Ok(unplanned());
+        }
+
+        let mut player = Player::new(
+            snapshot_player.id,
+            snapshot_player.team,
+            &snapshot_player.name,
+            snapshot_player.is_human,
+        );
+        player.is_alive = snapshot_player.is_active;
+        player.is_observer = player_row.is_observer;
+        player.did_preorder = player_row.did_preorder;
+        player.alliance_team = player_row.host_alliance_team.unwrap_or(-1);
+        player.start_position = identity.start_position;
+        player.map_side.role = identity.role;
+        player.map_side.map_player_name = identity.authored_name.clone();
+        planned.push(PlannedPlayerAdmission {
+            player,
+            prototype_name: prototype.team_name.clone(),
+            prototype_id,
+            team_id,
+        });
+    }
+    planned.sort_by_key(|planned| planned.prototype_id);
+    let mut expected_prototype_id = factory.get_next_team_prototype_id();
+    let mut expected_team_id = factory.get_next_team_id();
+    for admission in &planned {
+        if admission.prototype_id != expected_prototype_id
+            || admission.team_id != expected_team_id
+            || factory
+                .find_team_prototype_by_id(admission.prototype_id)
+                .is_some()
+            || factory.find_team_by_id(admission.team_id).is_some()
+        {
+            return Ok(Vec::new());
+        }
+        expected_prototype_id = expected_prototype_id.saturating_add(1);
+        expected_team_id = expected_team_id.saturating_add(1);
+    }
+    Ok(planned)
+}
+
+/// Admit the validated missing Players during the mutation phase. Their exact
+/// default Team definitions/instances now exist before generic TeamFactory
+/// validation and before `restore_all_players` re-imports full Player state.
+pub(super) fn admit_planned_saved_players(
+    game_logic: &mut GameLogic,
+    planned: &[PlannedPlayerAdmission],
+) -> SaveLoadResult<()> {
+    for admission in planned {
+        game_logic
+            .try_add_player(admission.player.clone())
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
+        let player_id = admission.player.id;
+        let player = game_logic.get_player(player_id).ok_or_else(|| {
+            SaveLoadError::Corrupted(format!("Restored Player {player_id} was not admitted"))
+        })?;
+        if player.default_team_id != Some(admission.team_id) {
+            return Err(SaveLoadError::Corrupted(format!(
+                "Restored Player {player_id} did not mint its saved default Team"
+            )));
+        }
+        let factory = game_logic
+            .team_factory
+            .lock()
+            .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
+        let prototype = factory
+            .find_team_prototype(&admission.prototype_name)
+            .ok_or_else(|| {
+                SaveLoadError::Corrupted(format!(
+                    "Restored Player {player_id} did not mint its saved default prototype"
+                ))
+            })?;
+        if prototype.get_id() != admission.prototype_id {
+            return Err(SaveLoadError::Corrupted(format!(
+                "Restored default prototype {} has the wrong identity",
+                admission.prototype_name
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Validate this domain before the direct restore API begins mutations.
 pub(super) fn validate_definitions(
     world: &GameLogic,
     chunks: &PlayerTeamChunks,
+) -> SaveLoadResult<()> {
+    validate_definitions_with_planned_admission(world, chunks, &[])
+}
+
+/// Validate map definitions, treating only the exactly planned manual-player
+/// default prototypes as admitted future definitions.
+pub(super) fn validate_definitions_with_planned_admission(
+    world: &GameLogic,
+    chunks: &PlayerTeamChunks,
+    planned_admission: &[PlannedPlayerAdmission],
 ) -> SaveLoadResult<()> {
     for player in chunks.players.iter().flat_map(|p| &p.players) {
         legacy_identity_from_receiving_catalog(world, chunks, player)?;
@@ -386,7 +569,8 @@ pub(super) fn validate_definitions(
     if saved.persist_roster {
         let mut names = HashSet::new();
         let mut ids = HashSet::new();
-        if saved.prototypes.len() != factory.list_team_prototypes().len()
+        let loaded_count = factory.list_team_prototypes().len();
+        if saved.prototypes.len() != loaded_count + planned_admission.len()
             || saved.prototypes.iter().any(|p| {
                 !names.insert(p.team_name.as_str())
                     || p.prototype_id.is_none_or(|id| !ids.insert(id))
@@ -402,6 +586,9 @@ pub(super) fn validate_definitions(
                 .iter()
                 .map(|p| format!("{}={}", p.get_name(), p.get_id()))
                 .collect();
+            actual.extend(planned_admission.iter().map(|planned| {
+                format!("{}={} (planned)", planned.prototype_name, planned.prototype_id)
+            }));
             expected.sort();
             actual.sort(); // display copies only; roster remains canonical
             return Err(SaveLoadError::Corrupted(format!(
@@ -412,17 +599,22 @@ pub(super) fn validate_definitions(
         }
     }
     for definition in &saved.prototypes {
-        let live = factory
-            .find_team_prototype(&definition.team_name)
-            .ok_or_else(|| {
-                SaveLoadError::Corrupted(format!(
-                    "Saved prototype {} is absent from loaded map",
-                    definition.team_name
-                ))
-            })?;
+        let expected_id = if let Some(live) = factory.find_team_prototype(&definition.team_name) {
+            live.get_id()
+        } else if let Some(planned) = planned_admission
+            .iter()
+            .find(|planned| planned.prototype_name == definition.team_name)
+        {
+            planned.prototype_id
+        } else {
+            return Err(SaveLoadError::Corrupted(format!(
+                "Saved prototype {} is absent from loaded map",
+                definition.team_name
+            )));
+        };
         if definition
             .prototype_id
-            .is_some_and(|id| id != live.get_id())
+            .is_some_and(|id| id != expected_id)
         {
             return Err(SaveLoadError::Corrupted(
                 "Saved prototype ID differs from loaded map".into(),
@@ -431,7 +623,11 @@ pub(super) fn validate_definitions(
     }
     if saved.persist_roster {
         for team in &saved.teams {
-            if factory.find_team_prototype(&team.team_name).is_none() {
+            if factory.find_team_prototype(&team.team_name).is_none()
+                && !planned_admission
+                    .iter()
+                    .any(|planned| planned.prototype_name == team.team_name)
+            {
                 return Err(SaveLoadError::Corrupted(
                     "Saved instance has no loaded map prototype".into(),
                 ));

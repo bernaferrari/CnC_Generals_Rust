@@ -178,6 +178,65 @@ fn exact_default_team_identity_survives_encoded_restore_and_bad_ids_fail_closed(
         true,
     ));
     assert!(apply_pending(&mut receiving, &ambiguous).is_err());
+
+    {
+        fn neutral(id: u32) -> crate::game_logic::Player {
+            let mut player = crate::game_logic::Player::new(
+                id,
+                crate::game_logic::Team::Neutral,
+                "Neutral",
+                false,
+            );
+            player.map_side.role = PlayerSideRole::Neutral;
+            player.map_side.map_player_name.clear();
+            player
+        }
+
+        let builder = SnapshotBuilder::new();
+        let mut source = GameLogic::new();
+        source.add_player(neutral(0));
+        // Deliberately admit the higher player first: restore uses saved
+        // prototype identity order, not sorted Player IDs.
+        source.add_player(crate::game_logic::Player::new(
+            42,
+            crate::game_logic::Team::USA,
+            "USA",
+            false,
+        ));
+        source.add_player(crate::game_logic::Player::new(
+            41,
+            crate::game_logic::Team::GLA,
+            "GLA",
+            true,
+        ));
+        let source_defaults = [41, 42]
+            .into_iter()
+            .map(|id| (id, source.host_default_team_id(id).unwrap()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let saved = builder.create_world_snapshot(&source).unwrap();
+        let mut receiving = GameLogic::new();
+        receiving.add_player(neutral(0));
+        builder
+            .restore_from_snapshot(&saved, &mut receiving)
+            .expect("manually admitted player defaults are reconstructible");
+        for id in [41, 42] {
+            assert!(receiving.get_player(id).is_some(), "missing player {id}");
+            assert_eq!(
+                receiving.host_default_team_id(id),
+                Some(source_defaults[&id])
+            );
+        }
+        let factory = receiving.team_factory.lock().unwrap();
+        for (id, name) in [(41, "teamRustPlayer41"), (42, "teamRustPlayer42")] {
+            let prototype = factory.find_team_prototype(name).expect(name);
+            assert_eq!(
+                factory.admitted_prototype_controller(name),
+                Some(Some(id)),
+                "default prototype controller for {name}"
+            );
+            assert!(prototype.get_id() > 0);
+        }
+    }
 }
 
 #[test]
