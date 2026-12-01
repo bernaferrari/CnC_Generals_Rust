@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 #[cfg(test)]
 use generals_main::deterministic_trace::TraceDifference;
 use generals_main::deterministic_trace::{
-    FrameTrace, TraceFieldDifference, first_trace_field_difference,
+    FrameTrace, TraceFieldDifference, calculate_frame_crc_with_diagnostics, first_trace_field_difference,
 };
 use serde::Deserialize;
 use std::env;
@@ -115,10 +115,25 @@ fn parse_trace(reader: impl Read) -> Result<TraceInput> {
     {
         bail!("retail trace must capture every logic frame starting at 1");
     }
-    for pair in input.frames.windows(2) {
-        if pair[1].frame <= pair[0].frame {
+    let mut previous = None;
+    for frame in &input.frames {
+        if previous.is_some_and(|id| id >= frame.frame) {
             bail!("trace frames must be strictly increasing");
         }
+        let crc = calculate_frame_crc_with_diagnostics(
+            frame.frame,
+            &frame.rng_seed,
+            &frame.commands,
+            &frame.objects,
+            &frame.players,
+            &frame.events,
+            &frame.xfer_bytes,
+            frame.victory_state.as_deref(),
+        );
+        if crc != frame.crc {
+            bail!("frame {} records CRC {:#010x}, its fields produce {crc:#010x}", frame.frame, frame.crc);
+        }
+        previous = Some(frame.frame);
     }
     Ok(input)
 }
@@ -184,6 +199,17 @@ mod tests {
             });
             assert!(parse_trace(json.to_string().as_bytes()).is_err());
         }
+    }
+
+    #[test]
+    fn parser_rejects_a_stale_checksum_even_if_both_files_have_it() {
+        let mut frame = empty_frame(1);
+        frame.rng_seed[3] = 1;
+        let input = serde_json::json!({
+            "schema": "generals.frame_trace.v2", "scenario": "unit", "frames": [frame],
+        });
+        let err = parse_trace(input.to_string().as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("frame 1 records CRC"));
     }
 
     #[test]
