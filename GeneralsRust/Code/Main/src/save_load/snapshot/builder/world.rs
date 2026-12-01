@@ -894,7 +894,16 @@ impl SnapshotBuilder {
                 .all(|player| player.source_version >= 9)
         });
         super::super::player_team_chunks::validate_roster(snapshot, &player_team_chunks)?;
-        super::super::player_team_chunks::validate_definitions(game_logic, &player_team_chunks)?;
+        let planned_player_admission = super::super::player_team_chunks::plan_saved_player_admission(
+            snapshot,
+            &player_team_chunks,
+            game_logic,
+        )?;
+        super::super::player_team_chunks::validate_definitions_with_planned_admission(
+            game_logic,
+            &player_team_chunks,
+            &planned_player_admission,
+        )?;
         // Retire outgoing callbacks while their original frame/players/teams
         // still exist. Later object restoration may only reset an empty roster;
         // it must not run old destructors against newly restored owners.
@@ -982,6 +991,12 @@ impl SnapshotBuilder {
         self.restore_object_triggers(snapshot, game_logic);
 
         // C++ parity order: players/teams before objects, then world systems.
+        // Rust's manual non-map admission is reconstructed only after outgoing
+        // object destructors have run against their original owners.
+        super::super::player_team_chunks::admit_planned_saved_players(
+            game_logic,
+            &planned_player_admission,
+        )?;
         self.restore_all_players(&snapshot.players, game_logic)?;
         super::super::player_team_chunks::apply_before_objects(game_logic, &player_team_chunks)?;
         if !player_chunk_has_squads {
