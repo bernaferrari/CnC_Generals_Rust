@@ -12,10 +12,9 @@ use std::collections::HashSet;
 const MAGIC: &[u8; 4] = b"GOTS";
 const VERSION: u32 = 1;
 
-pub(super) fn append_to_lifecycle_tail(
-    bytes: &mut Vec<u8>,
+pub(super) fn capture_footer(
     world: &GameLogic,
-) -> SaveLoadResult<()> {
+) -> SaveLoadResult<super::GarrisonTeamIdentityFooterSnapshot> {
     let mut rows = Vec::new();
     for object in world.host_objects().registered_values() {
         let Some(building) = object.building_data.as_ref() else {
@@ -66,7 +65,16 @@ pub(super) fn append_to_lifecycle_tail(
         }
     }
     rows.sort_unstable_by_key(|row| row.object_id);
-    bytes.extend_from_slice(&encode_capsule(&rows)?);
+    validate_rows(&rows)?;
+    Ok(super::GarrisonTeamIdentityFooterSnapshot { frame_version: VERSION, payload: rows })
+}
+
+#[cfg(test)]
+pub(super) fn append_to_lifecycle_tail(
+    bytes: &mut Vec<u8>,
+    world: &GameLogic,
+) -> SaveLoadResult<()> {
+    bytes.extend_from_slice(&encode_capsule(&capture_footer(world)?.payload)?);
     Ok(())
 }
 

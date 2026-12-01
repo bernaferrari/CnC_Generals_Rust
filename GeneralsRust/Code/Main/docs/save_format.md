@@ -164,8 +164,9 @@ bincode must consume the payload exactly.
 
 ## lifecycle_tail migration
 
-`WorldSnapshot.lifecycle_tail` is the last positional capsule container.
-Four former regions are already promoted to typed `WorldSnapshot` fields:
+`WorldSnapshot.lifecycle_tail` is scratch space for detached positional inputs.
+The archive requires it to be empty and skips it during Serde encoding. The
+following fields carry the saved state.
 
 - `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
   entity envelopes, contain/producer links, spawn rosters.
@@ -258,13 +259,12 @@ and `GOTS` frames to their typed owners.
 
 ### Legacy compatibility inventory
 
-The archive writer requires an empty `lifecycle_tail`. Some owners still
-write temporary tagged bytes during snapshot capture and lift those bytes
-into the fields the archive actually serializes.
+The world builder captures each footer directly from its owning subsystem.
+The 53 record families still share a temporary tagged prefix. Capture checks
+that the entire prefix was consumed before returning a snapshot.
 
-1. `LifecycleFooters::parse` and the footer lifters still serve tagged
-   capture helpers, direct Xfer callers and detached fixtures. Move each
-   capture helper to construct its typed state before deleting the parser.
+1. `LifecycleFooters::parse` and the footer lifters still handle detached
+   legacy inputs. The world builder indexes its known prefix boundary directly.
 2. `load_post_process.rs` implements the `Snapshot` trait on `WorldSnapshot`.
    The versioned archive restores the live world through `SnapshotBuilder`.
    Preserve the restore order and reference fixups when retiring a codec.

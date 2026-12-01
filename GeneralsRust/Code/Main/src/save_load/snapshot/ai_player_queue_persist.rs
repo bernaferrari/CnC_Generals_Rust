@@ -838,7 +838,7 @@ impl AIWorkOrderPersist {
     }
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+fn capture_v9(game_logic: &GameLogic) -> AIPlayerQueuePersistPayloadV9 {
     let payload = capture(game_logic);
     let shared = AIPlayerQueuePersistPayloadV7 {
         queues: payload,
@@ -879,10 +879,21 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
         .iter()
         .filter_map(|(&id, ai)| ai.initialized_on_map().then_some(id))
         .collect();
-    let payload = AIPlayerQueuePersistPayloadV9 {
+    AIPlayerQueuePersistPayloadV9 {
         queues: AIPlayerQueuePersistPayloadV8 { shared, ordinary },
         initialized_on_map,
-    };
+    }
+}
+
+pub(super) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::AiPlayerQueueFooterSnapshot> {
+    let aitq = AiPlayerQueuePayloadSnapshot::V9(capture_v9(world));
+    validate_typed_payload(&aitq)?;
+    Ok(super::AiPlayerQueueFooterSnapshot { frame_version: 1, aitq })
+}
+
+#[cfg(test)]
+pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+    let payload = capture_v9(game_logic);
     let Ok(encoded) = bincode_legacy::serialize(&payload) else {
         return;
     };

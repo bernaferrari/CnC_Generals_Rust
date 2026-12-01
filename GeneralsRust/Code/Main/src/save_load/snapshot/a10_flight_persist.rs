@@ -215,21 +215,27 @@ pub(super) struct Decoded {
     pub lighting: Option<crate::game_logic::lighting_rules::LightingContentRules>,
 }
 
-pub(super) fn append_to_lifecycle_tail(
-    bytes: &mut Vec<u8>,
-    world: &GameLogic,
-) -> SaveLoadResult<()> {
+pub(super) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::A10FlightFooterSnapshot> {
     let registry = &world.a10_strike_flight_reg;
     if registry.deliveries.values().any(|row| !row.launch_complete) {
         return Err(corrupted(
             "cannot snapshot during A10 delivery launch callbacks",
         ));
     }
-    let payload = bincode_legacy::serialize(&Payload {
+    let payload = A10FlightPayloadSnapshot {
         registry: A10FlightRegistrySnapshot::from_registry(registry, world),
-        lighting: world.capture_lighting_continuation(),
-    })
-    .map_err(|error| corrupted(format!("A10 registry encode: {error}")))?;
+        lighting: world.capture_lighting_continuation().to_exact_bits(),
+    };
+    validate_typed_capsule(VERSION, &payload)?;
+    Ok(super::A10FlightFooterSnapshot { frame_version: VERSION, payload })
+}
+
+#[cfg(test)]
+pub(super) fn append_to_lifecycle_tail(
+    bytes: &mut Vec<u8>,
+    world: &GameLogic,
+) -> SaveLoadResult<()> {
+    let payload = encode_legacy_payload(&capture_footer(world)?.payload)?;
     let len = u32::try_from(payload.len()).map_err(|_| corrupted("A10 registry too large"))?;
     bytes.extend_from_slice(&payload);
     bytes.extend_from_slice(&VERSION.to_le_bytes());
@@ -394,7 +400,10 @@ pub(super) fn validate_typed_capsule(
         )));
     }
     validate_typed_payload(payload)?;
-    if encode_legacy_payload(payload)?.len() > MAX_PAYLOAD_BYTES {
+    // Fixed-int bincode stores the lighting bit fields at the same widths as their floats.
+    let size = bincode::serde::encode_into_std_write(payload, &mut std::io::sink(), bincode::config::legacy())
+        .map_err(|error| corrupted(format!("A10 payload size: {error}")))?;
+    if size > MAX_PAYLOAD_BYTES {
         return Err(corrupted("A10 capsule exceeds size limit"));
     }
     Ok(())
