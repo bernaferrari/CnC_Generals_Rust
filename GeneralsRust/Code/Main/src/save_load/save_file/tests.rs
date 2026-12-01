@@ -1244,6 +1244,7 @@ fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
             .any(|window| window == b"GOTS"),
         "schema-65 lifecycle tail must not contain a legacy GOTS frame"
     );
+    assert_eq!(encode_versioned_archive(&archive), encoded);
 }
 
 #[test]
