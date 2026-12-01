@@ -464,18 +464,21 @@ impl CnCGameEngine {
             warn!("Subsystem manager available but not initialized");
         }
 
-        let runtime_host_headless = RuntimeHostBridge::is_headless_mode(command_line.as_ref());
+        let runtime_host_headless = host_gpu.is_some()
+            || RuntimeHostBridge::is_headless_mode(command_line.as_ref());
         let runtime_host_active =
             RuntimeHostBridge::is_runtime_host_requested(command_line.as_ref());
-        // Swapchain extent is the logical window size (C++ TheDisplay
-        // width/height): the WND/UI draw paths author in logical points, so a
-        // physical (Retina) backbuffer leaves them painting the top-left
-        // quadrant of the surface.
-        let (surface_w, surface_h) = super::types::render_surface_extent(&window);
+        let (logical_w, logical_h) = super::types::logical_window_extent(&window);
+        let size = winit::dpi::LogicalSize::new(logical_w, logical_h);
         let mut engine_config = EngineConfig::default();
-        engine_config.width = surface_w;
-        engine_config.height = surface_h;
-        let size = winit::dpi::LogicalSize::new(surface_w, surface_h);
+        let target = if runtime_host_headless {
+            // Offscreen captures and multi-instance tiles have a fixed requested extent.
+            winit::dpi::PhysicalSize::new(logical_w, logical_h)
+        } else {
+            window.inner_size()
+        };
+        engine_config.width = target.width.max(1);
+        engine_config.height = target.height.max(1);
         let ww3d = if let Some(host) = host_gpu.as_ref() {
             ww3d_engine::init_headless_on(engine_config, host).map_err(|err| {
                 anyhow::anyhow!("Failed to initialize WW3D instance engine: {err:?}")
@@ -964,7 +967,7 @@ impl CnCGameEngine {
             movement_policy: camera_movement_policy,
             input_policy: camera_input_policy,
             viewport: crate::presentation_frame::camera::viewport::TacticalViewport::for_display(
-                surface_w, surface_h,
+                logical_w, logical_h,
             )
             .map_err(anyhow::Error::msg)?,
             camera_follow_factor: -1.0,

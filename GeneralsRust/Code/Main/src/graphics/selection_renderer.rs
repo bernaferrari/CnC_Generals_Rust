@@ -1132,14 +1132,13 @@ pub fn enqueue_selection_render(
         // C++ dx8wrapper Set_Viewport parity: this world-space overlay renders
         // through the SAME tactical viewport as the terrain and mesh lanes, so
         // its depth reads/writes line up row-for-row with theirs.
-        let (vp_w, vp_h) = pipeline.tactical_viewport_pixel_size();
+        let viewport = pipeline.tactical_viewport();
         pipeline.enqueue_frame_work(ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase::DecalShadows, move |frame| {
             // Ground decals share the frame's scene pass (plan R12).
+            let (x, y, width, height) = viewport.attachment_rect(frame.size());
             let render_pass = frame.scene_pass();
-            let vp_w = vp_w.max(1.0);
-            let vp_h = vp_h.max(1.0);
-            render_pass.set_viewport(0.0, 0.0, vp_w, vp_h, 0.0, 1.0);
-            render_pass.set_scissor_rect(0, 0, vp_w as u32, vp_h as u32);
+            render_pass.set_viewport(x, y, width, height, 0.0, 1.0);
+            render_pass.set_scissor_rect(x as u32, y as u32, width as u32, height as u32);
 
             world_renderer.draw(
                 render_pass,

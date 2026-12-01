@@ -119,6 +119,18 @@ impl TacticalViewport {
             self.height as f32,
         )
     }
+    /// Convert the admitted logical viewport to the attachment's pixel coordinates.
+    pub(crate) fn attachment_rect(self, target: (u32, u32)) -> (f32, f32, f32, f32) {
+        if target == self.display_size() {
+            return self.pixel_rect();
+        }
+        let (min, max) = self.normalized_bounds();
+        let extent = Vec2::new(target.0 as f32, target.1 as f32);
+        let origin = min * extent;
+        let size = (max - min) * extent;
+        (origin.x, origin.y, size.x, size.y)
+    }
+
     pub(crate) fn normalized_bounds(self) -> (Vec2, Vec2) {
         (
             Vec2::new(
