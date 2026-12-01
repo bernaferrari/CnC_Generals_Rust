@@ -197,113 +197,6 @@ pub struct MissileMotionSnapshot {
     pub idle_position_bits: Option<[u32; 3]>,
 }
 
-// Wire mirrors have the same field order and binary scalar widths as the
-// serialized live types. This makes legacy re-encoding exact while keeping
-// the durable typed representation Eq-comparable and bit-preserving.
-#[derive(Serialize, Deserialize)]
-struct LiveProjectileArenaWire {
-    next_projectile_id: crate::game_logic::ObjectId,
-    projectiles: Vec<ProjectileWire>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ProjectileWire {
-    id: crate::game_logic::ObjectId,
-    position: [u32; 3],
-    velocity: [u32; 3],
-    target_position: [u32; 3],
-    damage: u32,
-    damage_type: CombatDamage,
-    shooter_id: crate::game_logic::ObjectId,
-    target_id: Option<crate::game_logic::ObjectId>,
-    speed: u32,
-    lifetime: u32,
-    projectile_lifecycle: Option<ProjectileLifecycle>,
-    missile_kill_self_started_frame: Option<u32>,
-    max_lifetime: u32,
-    is_homing: bool,
-    explosion_radius: u32,
-    death_type: DeathOutcome,
-    projectile_object_name: String,
-    detonation_fx_name: String,
-    detonation_ocl_name: String,
-    exhaust_name: String,
-    source_team: Team,
-    source_owner_player_id: Option<u32>,
-    source_team_instance_name: String,
-    source_veterancy: VeterancyLevel,
-    secondary_damage: u32,
-    secondary_damage_radius: u32,
-    shock_wave_amount: u32,
-    shock_wave_radius: u32,
-    shock_wave_taper_off: u32,
-    radius_damage_affects: u32,
-    projectile_collides: u32,
-    historic_weapon_key: String,
-    historic_bonus_time_frames: u32,
-    historic_bonus_count: i32,
-    historic_bonus_radius: u32,
-    historic_bonus_weapon: String,
-    die_on_detonate: bool,
-    flight: Option<ProjectileFlightWire>,
-    flight_runtime: ProjectileFlightStateWire,
-    frames_till_decoyed: u32,
-    no_damage: bool,
-    cm_reported: bool,
-    is_small_missile: bool,
-    leftover_exhaust_id: u32,
-    launcher_bonus_mask: u64,
-    projectile_bonus_mask: u64,
-    projectile_upgrades_initialized: bool,
-    computed_bonus_mask: Option<u64>,
-}
-
-#[derive(Serialize, Deserialize)]
-enum ProjectileFlightWire {
-    Dumb(DumbProjectileFlightWire),
-    Missile(MissileFlightWire),
-}
-
-#[derive(Serialize, Deserialize)]
-struct DumbProjectileFlightWire {
-    first_height: u32,
-    second_height: u32,
-    first_percent_indent: u32,
-    second_percent_indent: u32,
-    orient_to_flight_path: bool,
-    tumble_randomly: bool,
-    flight_path_adjust_per_frame: u32,
-    garrison_hit_kill_count: i32,
-    garrison_required: Vec<KindOf>,
-    garrison_forbidden: Vec<KindOf>,
-    garrison_hit_kill_fx: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct MissileFlightWire {
-    ignition_delay_frames: u32,
-    lock_distance: u32,
-    garrison_hit_kill_count: i32,
-    garrison_required: Vec<KindOf>,
-    garrison_forbidden: Vec<KindOf>,
-    garrison_hit_kill_fx: String,
-    ignition_fx: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ProjectileFlightStateWire {
-    path: Vec<[u32; 3]>,
-    step: usize,
-    path_start: [u32; 3],
-    path_end: [u32; 3],
-    path_speed_per_frame: u32,
-    path_segments: usize,
-    layer: u8,
-    missile_armed: bool,
-    missile_phase: MissilePhase,
-    original_target_pos: [u32; 3],
-}
-
 #[derive(Serialize, Deserialize)]
 struct MissileMotionJsonWire {
     gravity: f32,
@@ -372,211 +265,6 @@ fn motion_from_json_wire(motion: MissileMotionJsonWire) -> MissileMotionSnapshot
     }
 }
 
-fn arena_wire_from_typed(arena: &LiveProjectileArenaRecordSnapshot) -> LiveProjectileArenaWire {
-    LiveProjectileArenaWire {
-        next_projectile_id: arena.next_projectile_id,
-        projectiles: arena.projectiles.iter().map(projectile_wire_from_typed).collect(),
-    }
-}
-
-fn arena_wire_to_typed(arena: LiveProjectileArenaWire) -> LiveProjectileArenaRecordSnapshot {
-    LiveProjectileArenaRecordSnapshot {
-        next_projectile_id: arena.next_projectile_id,
-        projectiles: arena.projectiles.into_iter().map(projectile_wire_to_typed).collect(),
-    }
-}
-
-fn projectile_wire_from_typed(projectile: &ProjectileSnapshot) -> ProjectileWire {
-    ProjectileWire {
-        id: projectile.id,
-        position: projectile.position_bits,
-        velocity: projectile.velocity_bits,
-        target_position: projectile.target_position_bits,
-        damage: projectile.damage_bits,
-        damage_type: projectile.damage_type,
-        shooter_id: projectile.shooter_id,
-        target_id: projectile.target_id,
-        speed: projectile.speed_bits,
-        lifetime: projectile.lifetime_bits,
-        projectile_lifecycle: projectile.projectile_lifecycle,
-        missile_kill_self_started_frame: projectile.missile_kill_self_started_frame,
-        max_lifetime: projectile.max_lifetime_bits,
-        is_homing: projectile.is_homing,
-        explosion_radius: projectile.explosion_radius_bits,
-        death_type: projectile.death_type,
-        projectile_object_name: projectile.projectile_object_name.clone(),
-        detonation_fx_name: projectile.detonation_fx_name.clone(),
-        detonation_ocl_name: projectile.detonation_ocl_name.clone(),
-        exhaust_name: projectile.exhaust_name.clone(),
-        source_team: projectile.source_team,
-        source_owner_player_id: projectile.source_owner_player_id,
-        source_team_instance_name: projectile.source_team_instance_name.clone(),
-        source_veterancy: projectile.source_veterancy,
-        secondary_damage: projectile.secondary_damage_bits,
-        secondary_damage_radius: projectile.secondary_damage_radius_bits,
-        shock_wave_amount: projectile.shock_wave_amount_bits,
-        shock_wave_radius: projectile.shock_wave_radius_bits,
-        shock_wave_taper_off: projectile.shock_wave_taper_off_bits,
-        radius_damage_affects: projectile.radius_damage_affects,
-        projectile_collides: projectile.projectile_collides,
-        historic_weapon_key: projectile.historic_weapon_key.clone(),
-        historic_bonus_time_frames: projectile.historic_bonus_time_frames,
-        historic_bonus_count: projectile.historic_bonus_count,
-        historic_bonus_radius: projectile.historic_bonus_radius_bits,
-        historic_bonus_weapon: projectile.historic_bonus_weapon.clone(),
-        die_on_detonate: projectile.die_on_detonate,
-        flight: projectile.flight.as_ref().map(flight_wire_from_typed),
-        flight_runtime: flight_state_wire_from_typed(&projectile.flight_runtime),
-        frames_till_decoyed: projectile.frames_till_decoyed,
-        no_damage: projectile.no_damage,
-        cm_reported: projectile.cm_reported,
-        is_small_missile: projectile.is_small_missile,
-        leftover_exhaust_id: projectile.leftover_exhaust_id,
-        launcher_bonus_mask: projectile.launcher_bonus_mask,
-        projectile_bonus_mask: projectile.projectile_bonus_mask,
-        projectile_upgrades_initialized: projectile.projectile_upgrades_initialized,
-        computed_bonus_mask: projectile.computed_bonus_mask,
-    }
-}
-
-fn projectile_wire_to_typed(projectile: ProjectileWire) -> ProjectileSnapshot {
-    ProjectileSnapshot {
-        id: projectile.id,
-        position_bits: projectile.position,
-        velocity_bits: projectile.velocity,
-        target_position_bits: projectile.target_position,
-        damage_bits: projectile.damage,
-        damage_type: projectile.damage_type,
-        shooter_id: projectile.shooter_id,
-        target_id: projectile.target_id,
-        speed_bits: projectile.speed,
-        lifetime_bits: projectile.lifetime,
-        projectile_lifecycle: projectile.projectile_lifecycle,
-        missile_kill_self_started_frame: projectile.missile_kill_self_started_frame,
-        max_lifetime_bits: projectile.max_lifetime,
-        is_homing: projectile.is_homing,
-        explosion_radius_bits: projectile.explosion_radius,
-        death_type: projectile.death_type,
-        projectile_object_name: projectile.projectile_object_name,
-        detonation_fx_name: projectile.detonation_fx_name,
-        detonation_ocl_name: projectile.detonation_ocl_name,
-        exhaust_name: projectile.exhaust_name,
-        source_team: projectile.source_team,
-        source_owner_player_id: projectile.source_owner_player_id,
-        source_team_instance_name: projectile.source_team_instance_name,
-        source_veterancy: projectile.source_veterancy,
-        secondary_damage_bits: projectile.secondary_damage,
-        secondary_damage_radius_bits: projectile.secondary_damage_radius,
-        shock_wave_amount_bits: projectile.shock_wave_amount,
-        shock_wave_radius_bits: projectile.shock_wave_radius,
-        shock_wave_taper_off_bits: projectile.shock_wave_taper_off,
-        radius_damage_affects: projectile.radius_damage_affects,
-        projectile_collides: projectile.projectile_collides,
-        historic_weapon_key: projectile.historic_weapon_key,
-        historic_bonus_time_frames: projectile.historic_bonus_time_frames,
-        historic_bonus_count: projectile.historic_bonus_count,
-        historic_bonus_radius_bits: projectile.historic_bonus_radius,
-        historic_bonus_weapon: projectile.historic_bonus_weapon,
-        die_on_detonate: projectile.die_on_detonate,
-        flight: projectile.flight.as_ref().map(flight_wire_to_typed),
-        flight_runtime: flight_state_wire_to_typed(projectile.flight_runtime),
-        frames_till_decoyed: projectile.frames_till_decoyed,
-        no_damage: projectile.no_damage,
-        cm_reported: projectile.cm_reported,
-        is_small_missile: projectile.is_small_missile,
-        leftover_exhaust_id: projectile.leftover_exhaust_id,
-        launcher_bonus_mask: projectile.launcher_bonus_mask,
-        projectile_bonus_mask: projectile.projectile_bonus_mask,
-        projectile_upgrades_initialized: projectile.projectile_upgrades_initialized,
-        computed_bonus_mask: projectile.computed_bonus_mask,
-    }
-}
-
-fn flight_wire_from_typed(flight: &ProjectileFlightSnapshot) -> ProjectileFlightWire {
-    match flight {
-        ProjectileFlightSnapshot::Dumb(d) => ProjectileFlightWire::Dumb(DumbProjectileFlightWire {
-            first_height: d.first_height_bits,
-            second_height: d.second_height_bits,
-            first_percent_indent: d.first_percent_indent_bits,
-            second_percent_indent: d.second_percent_indent_bits,
-            orient_to_flight_path: d.orient_to_flight_path,
-            tumble_randomly: d.tumble_randomly,
-            flight_path_adjust_per_frame: d.flight_path_adjust_per_frame_bits,
-            garrison_hit_kill_count: d.garrison_hit_kill_count,
-            garrison_required: d.garrison_required.clone(),
-            garrison_forbidden: d.garrison_forbidden.clone(),
-            garrison_hit_kill_fx: d.garrison_hit_kill_fx.clone(),
-        }),
-        ProjectileFlightSnapshot::Missile(m) => ProjectileFlightWire::Missile(MissileFlightWire {
-            ignition_delay_frames: m.ignition_delay_frames,
-            lock_distance: m.lock_distance_bits,
-            garrison_hit_kill_count: m.garrison_hit_kill_count,
-            garrison_required: m.garrison_required.clone(),
-            garrison_forbidden: m.garrison_forbidden.clone(),
-            garrison_hit_kill_fx: m.garrison_hit_kill_fx.clone(),
-            ignition_fx: m.ignition_fx.clone(),
-        }),
-    }
-}
-
-fn flight_wire_to_typed(flight: &ProjectileFlightWire) -> ProjectileFlightSnapshot {
-    match flight {
-        ProjectileFlightWire::Dumb(d) => ProjectileFlightSnapshot::Dumb(DumbProjectileFlightSnapshot {
-            first_height_bits: d.first_height,
-            second_height_bits: d.second_height,
-            first_percent_indent_bits: d.first_percent_indent,
-            second_percent_indent_bits: d.second_percent_indent,
-            orient_to_flight_path: d.orient_to_flight_path,
-            tumble_randomly: d.tumble_randomly,
-            flight_path_adjust_per_frame_bits: d.flight_path_adjust_per_frame,
-            garrison_hit_kill_count: d.garrison_hit_kill_count,
-            garrison_required: d.garrison_required.clone(),
-            garrison_forbidden: d.garrison_forbidden.clone(),
-            garrison_hit_kill_fx: d.garrison_hit_kill_fx.clone(),
-        }),
-        ProjectileFlightWire::Missile(m) => ProjectileFlightSnapshot::Missile(MissileFlightSnapshot {
-            ignition_delay_frames: m.ignition_delay_frames,
-            lock_distance_bits: m.lock_distance,
-            garrison_hit_kill_count: m.garrison_hit_kill_count,
-            garrison_required: m.garrison_required.clone(),
-            garrison_forbidden: m.garrison_forbidden.clone(),
-            garrison_hit_kill_fx: m.garrison_hit_kill_fx.clone(),
-            ignition_fx: m.ignition_fx.clone(),
-        }),
-    }
-}
-
-fn flight_state_wire_from_typed(state: &ProjectileFlightStateSnapshot) -> ProjectileFlightStateWire {
-    ProjectileFlightStateWire {
-        path: state.path_bits.clone(),
-        step: state.step,
-        path_start: state.path_start_bits,
-        path_end: state.path_end_bits,
-        path_speed_per_frame: state.path_speed_per_frame_bits,
-        path_segments: state.path_segments,
-        layer: state.layer,
-        missile_armed: state.missile_armed,
-        missile_phase: state.missile_phase,
-        original_target_pos: state.original_target_pos_bits,
-    }
-}
-
-fn flight_state_wire_to_typed(state: ProjectileFlightStateWire) -> ProjectileFlightStateSnapshot {
-    ProjectileFlightStateSnapshot {
-        path_bits: state.path,
-        step: state.step,
-        path_start_bits: state.path_start,
-        path_end_bits: state.path_end,
-        path_speed_per_frame_bits: state.path_speed_per_frame,
-        path_segments: state.path_segments,
-        layer: state.layer,
-        missile_armed: state.missile_armed,
-        missile_phase: state.missile_phase,
-        original_target_pos_bits: state.original_target_pos,
-    }
-}
-
-
 pub(crate) fn validate_typed_payload(
     version: u32,
     row: &CombatProjectileRecordSnapshot,
@@ -610,7 +298,7 @@ pub(crate) fn encode_typed_payload(
     row: &CombatProjectileRecordSnapshot,
 ) -> SaveLoadResult<Vec<u8>> {
     validate_typed_payload(version, row)?;
-    let arena = bincode_legacy::serialize(&arena_wire_from_typed(&row.arena))
+    let arena = bincode_legacy::serialize(&row.arena)
         .map_err(|error| corrupted(format!("encoding projectile arena: {error}")))?;
     let bindings = row.bindings.clone();
     let projectile_team_ids = row.projectile_team_ids.clone();
@@ -697,7 +385,7 @@ fn typed_from_parts(
     motions: Option<Vec<(crate::game_logic::ObjectId, Option<Vec<u8>>)>>,
     actor_templates: Option<Vec<(crate::game_logic::ObjectId, String)>>,
 ) -> SaveLoadResult<CombatProjectileRecordSnapshot> {
-    let arena: LiveProjectileArenaWire = decode_exact(&arena_bytes)?;
+    let arena = decode_exact(&arena_bytes)?;
     let motions = motions.map(|motions| {
         motions.into_iter().map(|(id, motion)| {
             let motion = motion.map(|bytes| {
@@ -709,7 +397,7 @@ fn typed_from_parts(
         }).collect::<SaveLoadResult<Vec<_>>>()
     }).transpose()?;
     Ok(CombatProjectileRecordSnapshot {
-        arena: arena_wire_to_typed(arena),
+        arena,
         bindings,
         projectile_team_ids,
         geometries: geometries.map(|rows| rows.into_iter().map(|(id, geometry)| (id, geometry_to_typed(geometry))).collect()),
@@ -772,7 +460,7 @@ fn validate_actor_templates_typed(
 }
 
 fn raw_arena_from_typed(row: &CombatProjectileRecordSnapshot) -> SaveLoadResult<LiveProjectileArenaSnapshot> {
-    let arena_bytes = bincode_legacy::serialize(&arena_wire_from_typed(&row.arena))
+    let arena_bytes = bincode_legacy::serialize(&row.arena)
         .map_err(|error| corrupted(format!("encoding projectile arena: {error}")))?;
     let mut arena: LiveProjectileArenaSnapshot = decode_exact(&arena_bytes)?;
     apply_bindings(&mut arena, row.bindings.clone())?;
