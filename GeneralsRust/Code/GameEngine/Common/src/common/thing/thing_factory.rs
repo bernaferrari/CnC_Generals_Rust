@@ -952,8 +952,10 @@ impl ThingFactory {
         // entry: a completed child is committed to the catalog chain below.
         let mut target = if let Some(existing) = self.master_template(name) {
             if !override_load {
-                // DEBUG_CRASH Abort ends the load before initFromINI; do not
-                // publish a detached replacement behind the master list's back.
+                // Bounded deviation: interactive C++ DEBUG_CRASH Abort ends the
+                // load before initFromINI. Release C++ compiles the diagnostic
+                // out and reparses the same master allocation; immutable Arc
+                // masters cannot reproduce that without stable-handle redesign.
                 return Err(format!(
                     "[LINE: {} in '{}'] Duplicate factionunit {} found!",
                     ini.get_line_num(),
