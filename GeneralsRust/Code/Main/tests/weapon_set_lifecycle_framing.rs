@@ -1,6 +1,6 @@
 use generals_sim::weapon::WeaponSetType;
 use generals_main::game_logic::{GameLogic, ObjectId, Player, Team, ThingTemplate};
-use generals_main::save_load::snapshot::SnapshotBuilder;
+use generals_main::save_load::snapshot::{LifecycleRecordPayload, SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
 
 fn world() -> (GameLogic, ObjectId) {
@@ -16,32 +16,27 @@ fn world() -> (GameLogic, ObjectId) {
     (logic, id)
 }
 
-fn wsfl_record(tail: &[u8]) -> (usize, Vec<u8>) {
-    let at = tail
+fn typed_wsfl_row_count(snapshot: &WorldSnapshot) -> usize {
+    let record = snapshot
+        .lifecycle_records
+        .weapon_sets
+        .as_ref()
+        .expect("typed WSFL continuation");
+    assert_eq!(record.version, 4);
+    match &record.payload {
+        LifecycleRecordPayload::WeaponSets(payload) => payload.objects.len(),
+        other => panic!("WSFL typed payload has wrong representation: {other:?}"),
+    }
+}
+
+fn legacy_wsfl_record(snapshot: &WorldSnapshot) -> Vec<u8> {
+    let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+    let at = bytes
         .windows(4)
-        .enumerate()
-        .filter(|(at, window)| {
-            if *window != b"WSFL" || tail.len().saturating_sub(*at) < 12 {
-                return false;
-            }
-            let version = u32::from_le_bytes(tail[*at + 4..*at + 8].try_into().unwrap());
-            let length = u32::from_le_bytes(tail[*at + 8..*at + 12].try_into().unwrap()) as usize;
-            version == 4
-                && at
-                    .checked_add(12)
-                    .and_then(|n| n.checked_add(length))
-                    .is_some_and(|end| end <= tail.len())
-        })
-        .map(|(at, _)| at)
-        .next()
-        .expect("snapshot writes WSFL");
-    let length = u32::from_le_bytes(tail[at + 8..at + 12].try_into().unwrap()) as usize;
-    let end = at + 12 + length;
-    assert!(
-        end <= tail.len(),
-        "WSFL frame is bounded by the lifecycle tail"
-    );
-    (at, tail[at..end].to_vec())
+        .position(|tag| tag == b"WSFL")
+        .expect("canonical legacy bytes contain WSFL");
+    let length = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize;
+    bytes[at..at + 12 + length].to_vec()
 }
 
 fn receiving_world() -> (GameLogic, ObjectId) {
@@ -55,16 +50,18 @@ fn weapon_set_flags_round_trip_in_a_real_snapshot() {
     technical.apply_salvage_weapon_upgrade(0);
     technical.set_weapon_condition_at_frame(WeaponSetType::PlayerUpgrade as u8, true, 0);
     let expected_flags = technical.weapon_condition_flags();
-    // OXOB is a later framed record. Its legitimate payload can contain the
-    // WSFL tag as data and must not be mistaken for another WSFL header.
+    // The same four bytes that used to be a positional WSFL tag remain valid
+    // object residual data in OXOB; typed lifecycle state must keep them inert.
     technical.safe_occlusion_frame = u32::from_le_bytes(*b"WSFL");
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-    let (wsfl_at, wsfl) = wsfl_record(&snapshot.lifecycle_tail);
+    assert_eq!(typed_wsfl_row_count(&snapshot), 1);
     assert!(
-        snapshot.lifecycle_tail[wsfl_at + wsfl.len()..]
+        !snapshot
+            .lifecycle_tail
             .windows(4)
-            .any(|bytes| bytes == b"WSFL")
+            .any(|bytes| bytes == b"WSFL"),
+        "typed current emission must not retain positional WSFL"
     );
 
     let (mut restored, _) = receiving_world();
@@ -87,15 +84,16 @@ fn malformed_or_duplicate_wsfl_is_rejected_before_receiving_world_mutation() {
             .apply_salvage_weapon_upgrade(0);
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        let (_, record) = wsfl_record(&snapshot.lifecycle_tail);
+        let record = legacy_wsfl_record(&snapshot);
+        let mut legacy = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
         if malformed_kind == "duplicate" {
-            snapshot.lifecycle_tail.extend_from_slice(&record);
+            legacy.extend_from_slice(&record);
         } else {
-            snapshot.lifecycle_tail.extend_from_slice(b"WSFL");
-            snapshot
-                .lifecycle_tail
-                .extend_from_slice(&4u32.to_le_bytes());
+            legacy.extend_from_slice(b"WSFL");
+            legacy.extend_from_slice(&4u32.to_le_bytes());
         }
+        snapshot.lifecycle_records = Default::default();
+        snapshot.lifecycle_tail = legacy;
 
         let (mut receiving, receiving_id) = receiving_world();
         let object_count = receiving.host_objects().registered_keys().count();

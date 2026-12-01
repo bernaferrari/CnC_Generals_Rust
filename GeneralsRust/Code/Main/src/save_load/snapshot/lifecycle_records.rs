@@ -2034,7 +2034,8 @@ impl LifecycleRecordSnapshots {
     /// Reconstruct canonical legacy bytes for focused migration/framing tests
     /// and the direct-Xfer compatibility mirror. Production restore reads the
     /// typed fields directly; this is not part of the schema-68 wire representation.
-    pub(super) fn to_legacy_bytes(&self) -> SaveLoadResult<Vec<u8>> {
+    #[doc(hidden)]
+    pub fn to_legacy_bytes(&self) -> SaveLoadResult<Vec<u8>> {
         let mut bytes = Vec::new();
         for (tag, field) in [
             (b"CPRJ", &self.combat_projectile),

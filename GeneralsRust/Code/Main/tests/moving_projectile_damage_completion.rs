@@ -269,14 +269,19 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     assert_eq!(loaded.next_damage_fx_time, original.next_damage_fx_time);
     let deadline = original.next_damage_fx_time;
 
-    // A malformed current Object Xfer chunk must leave the existing throttle intact.
+    // A malformed current Object Xfer continuation must leave the existing
+    // throttle intact. Schema-typed OXOB state no longer has a positional
+    // length field, so corrupt the owner version directly.
     let mut bad = builder.create_world_snapshot(&running.world).unwrap();
-    let marker = bad
-        .lifecycle_tail
-        .windows(4)
-        .rposition(|window| window == b"OXOB")
-        .unwrap();
-    bad.lifecycle_tail[marker + 8..marker + 12].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(
+        !bad.lifecycle_tail.windows(4).any(|window| window == b"OXOB"),
+        "typed current emission must not retain positional OXOB"
+    );
+    bad.lifecycle_records
+        .object_xfer
+        .as_mut()
+        .expect("typed OXOB continuation")
+        .version = 18;
     assert!(
         builder
             .restore_from_snapshot(&bad, &mut after_load.world)
