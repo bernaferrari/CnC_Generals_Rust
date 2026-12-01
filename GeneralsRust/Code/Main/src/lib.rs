@@ -21,6 +21,7 @@
 #![allow(rust_2018_idioms)]
 #![allow(ambiguous_glob_reexports)]
 #![allow(unused_doc_comments)]
+#![cfg_attr(test, deny(unnameable_test_items))]
 
 //! Command & Conquer Generals Main Application Module
 //!
