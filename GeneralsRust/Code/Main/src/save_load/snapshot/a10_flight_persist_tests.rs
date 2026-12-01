@@ -25,6 +25,11 @@ fn encoded_world_snapshot_restores_effective_lighting_but_keeps_receiver_baselin
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+    assert_eq!(
+        bincode_legacy::serialize(&decoded).unwrap(),
+        bytes,
+        "typed archive re-encoding must be exact"
+    );
     let mut receiver = owned_a10_world();
     let mut receiver_baseline = crate::game_logic::lighting_rules::LightingContentRules::default();
     receiver_baseline.time_of_day = TimeOfDay::Afternoon;
@@ -56,8 +61,15 @@ fn malformed_lighting_capsule_rejects_before_objects_audio_or_lighting_change() 
         .unwrap();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let mut exact_bits = source.capture_lighting_continuation().to_exact_bits();
+    exact_bits.terrain[0][0][0] = (-0.0f32).to_bits();
+    exact_bits.objects[1][2][3] = 1; // minimum positive subnormal bit pattern
+    let exact_runtime = crate::game_logic::lighting_rules::LightingContinuationV1::from_exact_bits(
+        &exact_bits,
+    );
+    assert_eq!(exact_runtime.to_exact_bits(), exact_bits);
     rewrite_capsule(&mut snapshot, |payload| {
-        payload.lighting.version = u32::MAX;
+        payload.lighting.infantry_override = f32::NAN.to_bits();
     });
 
     let mut receiver = owned_a10_world();

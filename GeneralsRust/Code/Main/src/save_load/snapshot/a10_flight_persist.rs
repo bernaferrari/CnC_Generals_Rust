@@ -16,41 +16,51 @@ const MAGIC: &[u8; 4] = b"A10F";
 const VERSION: u32 = 2;
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
+/// Schema-116 semantic A10F payload. The registry rows are explicit save
+/// state rather than an opaque bincode capsule; lighting floats are exact
+/// IEEE binary32 bits until validation converts them back to the runtime
+/// continuation shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct A10FlightPayloadSnapshot {
+    pub(crate) registry: A10FlightRegistrySnapshot,
+    pub(crate) lighting: crate::game_logic::lighting_rules::LightingContinuationBitsV1,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Payload {
-    registry: WireRegistry,
+    registry: A10FlightRegistrySnapshot,
     lighting: crate::game_logic::lighting_rules::LightingContinuationV1,
 }
 
-#[derive(Serialize, Deserialize)]
-struct WireRegistry {
-    transports_spawned: u32,
-    missiles_scheduled: u32,
-    missiles_dropped: u32,
-    impacts: u32,
-    next_delivery_id: u32,
-    deliveries: Vec<(A10DeliveryId, WireDelivery)>,
-    transport_bindings: Vec<(ObjectId, A10DeliveryId)>,
-    live_transport_bindings: Vec<ObjectId>,
-    missile_bindings: Vec<(ObjectId, A10DeliveryId)>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct A10FlightRegistrySnapshot {
+    pub(crate) transports_spawned: u32,
+    pub(crate) missiles_scheduled: u32,
+    pub(crate) missiles_dropped: u32,
+    pub(crate) impacts: u32,
+    pub(crate) next_delivery_id: u32,
+    pub(crate) deliveries: Vec<(A10DeliveryId, A10FlightDeliverySnapshot)>,
+    pub(crate) transport_bindings: Vec<(ObjectId, A10DeliveryId)>,
+    pub(crate) live_transport_bindings: Vec<ObjectId>,
+    pub(crate) missile_bindings: Vec<(ObjectId, A10DeliveryId)>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct WireDelivery {
-    source_object: ObjectId,
-    strike_id: Option<u32>,
-    tier: crate::game_logic::special_power_strikes::A10StrikeScienceTier,
-    transport_ids: Vec<ObjectId>,
-    active_transports: Vec<ObjectId>,
-    active_missiles: Vec<ObjectId>,
-    payload_attempts_consumed: u32,
-    missiles_scheduled: u32,
-    impacts: u32,
-    launch_complete: bool,
-    completed: bool,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct A10FlightDeliverySnapshot {
+    pub(crate) source_object: ObjectId,
+    pub(crate) strike_id: Option<u32>,
+    pub(crate) tier: crate::game_logic::special_power_strikes::A10StrikeScienceTier,
+    pub(crate) transport_ids: Vec<ObjectId>,
+    pub(crate) active_transports: Vec<ObjectId>,
+    pub(crate) active_missiles: Vec<ObjectId>,
+    pub(crate) payload_attempts_consumed: u32,
+    pub(crate) missiles_scheduled: u32,
+    pub(crate) impacts: u32,
+    pub(crate) launch_complete: bool,
+    pub(crate) completed: bool,
 }
 
-impl WireRegistry {
+impl A10FlightRegistrySnapshot {
     fn from_registry(registry: &HostA10StrikeFlightRegistry, world: &GameLogic) -> Self {
         Self {
             transports_spawned: registry.transports_spawned,
@@ -64,7 +74,7 @@ impl WireRegistry {
                 .map(|(id, row)| {
                     (
                         *id,
-                        WireDelivery {
+                        A10FlightDeliverySnapshot {
                             source_object: row.source_object,
                             strike_id: row.strike_id,
                             tier: row.tier,
@@ -107,7 +117,7 @@ impl WireRegistry {
     }
 }
 
-impl WireRegistry {
+impl A10FlightRegistrySnapshot {
     fn into_registry(
         self,
     ) -> SaveLoadResult<(
@@ -216,7 +226,7 @@ pub(super) fn append_to_lifecycle_tail(
         ));
     }
     let payload = bincode_legacy::serialize(&Payload {
-        registry: WireRegistry::from_registry(registry, world),
+        registry: A10FlightRegistrySnapshot::from_registry(registry, world),
         lighting: world.capture_lighting_continuation(),
     })
     .map_err(|error| corrupted(format!("A10 registry encode: {error}")))?;
@@ -228,8 +238,71 @@ pub(super) fn append_to_lifecycle_tail(
     Ok(())
 }
 
+fn typed_payload_from_legacy(payload: Payload) -> A10FlightPayloadSnapshot {
+    A10FlightPayloadSnapshot {
+        registry: payload.registry,
+        lighting: payload.lighting.to_exact_bits(),
+    }
+}
+
+fn legacy_payload_from_typed(payload: &A10FlightPayloadSnapshot) -> Payload {
+    Payload {
+        registry: payload.registry.clone(),
+        lighting: crate::game_logic::lighting_rules::LightingContinuationV1::from_exact_bits(
+            &payload.lighting,
+        ),
+    }
+}
+
+fn lighting_bits_are_finite(
+    lighting: &crate::game_logic::lighting_rules::LightingContinuationBitsV1,
+) -> bool {
+    lighting
+        .terrain
+        .iter()
+        .chain(lighting.objects.iter())
+        .flatten()
+        .flatten()
+        .chain(lighting.infantry_light_scale.iter())
+        .chain(std::iter::once(&lighting.infantry_override))
+        .all(|bits| f32::from_bits(*bits).is_finite())
+}
+
+fn validate_typed_payload(payload: &A10FlightPayloadSnapshot) -> SaveLoadResult<()> {
+    if payload.lighting.version != 1 {
+        return Err(corrupted("unsupported typed A10 lighting continuation version"));
+    }
+    if payload.lighting.time_of_day > 4 {
+        return Err(corrupted("invalid typed A10 lighting time-of-day"));
+    }
+    if !lighting_bits_are_finite(&payload.lighting) {
+        return Err(corrupted("non-finite typed A10 lighting continuation"));
+    }
+    // Reject duplicate row identities and live bindings without historical
+    // ownership before restore. Cross-object/strike validation remains in
+    // decode_and_validate because it needs the complete snapshot context.
+    payload.registry.clone().into_registry()?;
+    Ok(())
+}
+
+/// Lift one legacy bincode A10F body into schema-116 semantic rows. Exact
+/// consumption rejects trailing bytes before the detached frame is drained;
+/// float bits are preserved through the exact lighting conversion.
+pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<A10FlightPayloadSnapshot> {
+    let typed = typed_payload_from_legacy(decode_payload_bytes(payload)?);
+    validate_typed_payload(&typed)?;
+    Ok(typed)
+}
+
+/// Re-encode the exact legacy module payload for migration compatibility.
+pub(super) fn encode_legacy_payload(payload: &A10FlightPayloadSnapshot) -> SaveLoadResult<Vec<u8>> {
+    validate_typed_payload(payload)?;
+    bincode_legacy::serialize(&legacy_payload_from_typed(payload))
+        .map_err(|error| corrupted(format!("A10 typed payload re-encode: {error}")))
+}
+
 /// Decode and cross-check before restore retires any receiving objects.
-/// Schema-63 typed state is authoritative; a legacy A10F frame remains readable
+/// Schema-116 typed state is authoritative; a legacy A10F frame remains readable
 /// only when no typed counterpart exists.
 pub(super) fn decode_and_validate(
     snapshot: &super::WorldSnapshot,
@@ -304,23 +377,27 @@ pub(super) fn decode_and_validate(
 /// Eager capsule validation shared by the footer boundary peel and the
 /// payload reader; rejects malformed payloads before their owner runs.
 pub(super) fn validate_capsule_payload(payload: &[u8]) -> SaveLoadResult<()> {
-    let _ = decode_payload_bytes(payload)?;
+    let _ = decode_legacy_payload(payload)?;
     Ok(())
 }
 
 /// Validate the versioned typed representation before restore. This is the
-/// same owner capsule validation as the positional peel, without depending on
+/// same owner row validation as the positional peel, without depending on
 /// byte positions that typed serde state intentionally does not have.
-pub(super) fn validate_typed_capsule(frame_version: u32, payload: &[u8]) -> SaveLoadResult<()> {
+pub(super) fn validate_typed_capsule(
+    frame_version: u32,
+    payload: &A10FlightPayloadSnapshot,
+) -> SaveLoadResult<()> {
     if frame_version != VERSION {
         return Err(corrupted(format!(
             "unsupported A10 capsule version {frame_version}"
         )));
     }
-    if payload.len() > MAX_PAYLOAD_BYTES {
+    validate_typed_payload(payload)?;
+    if encode_legacy_payload(payload)?.len() > MAX_PAYLOAD_BYTES {
         return Err(corrupted("A10 capsule exceeds size limit"));
     }
-    validate_capsule_payload(payload)
+    Ok(())
 }
 
 fn decode_snapshot_capsule(snapshot: &super::WorldSnapshot) -> SaveLoadResult<Option<Payload>> {
@@ -332,7 +409,7 @@ fn decode_snapshot_capsule(snapshot: &super::WorldSnapshot) -> SaveLoadResult<Op
             ));
         }
         super::lifecycle_footers::validate_a10_flight(typed)?;
-        return decode_payload_bytes(&typed.payload).map(Some);
+        return Ok(Some(legacy_payload_from_typed(&typed.payload)));
     }
     Ok(legacy)
 }
@@ -635,16 +712,14 @@ mod tests {
 
     pub(super) fn rewrite_capsule(
         snapshot: &mut super::super::WorldSnapshot,
-        edit: impl FnOnce(&mut Payload),
+        edit: impl FnOnce(&mut A10FlightPayloadSnapshot),
     ) {
         let typed = snapshot
             .lifecycle_footers
             .a10_flight
             .as_mut()
             .expect("typed A10F footer");
-        let mut payload: Payload = bincode_legacy::deserialize(&typed.payload).unwrap();
-        edit(&mut payload);
-        typed.payload = bincode_legacy::serialize(&payload).unwrap();
+        edit(&mut typed.payload);
     }
 
     #[test]
@@ -683,7 +758,7 @@ mod tests {
 
     #[test]
     fn duplicate_wire_bindings_are_rejected_before_registry_install() {
-        let decoded = WireRegistry {
+        let decoded = A10FlightRegistrySnapshot {
             transports_spawned: 0,
             missiles_scheduled: 0,
             missiles_dropped: 0,
@@ -691,7 +766,7 @@ mod tests {
             next_delivery_id: 2,
             deliveries: vec![(
                 A10DeliveryId(1),
-                WireDelivery {
+                A10FlightDeliverySnapshot {
                     source_object: ObjectId(9),
                     strike_id: None,
                     tier: crate::game_logic::special_power_strikes::A10StrikeScienceTier::Level1,
@@ -718,7 +793,33 @@ mod tests {
 
     #[test]
     fn actual_queued_a10_world_roundtrips_delivery_identity_and_live_ownership() {
+        use game_engine::common::ini::ini_game_data::TimeOfDay;
         let mut source = owned_a10_world();
+        source.set_receiving_time_of_day(TimeOfDay::Night);
+        let builder = SnapshotBuilder::new();
+        let empty_snapshot = builder.create_world_snapshot(&source).unwrap();
+        let empty_footer = empty_snapshot
+            .lifecycle_footers
+            .a10_flight
+            .as_ref()
+            .expect("empty registry still has typed A10F lighting continuation");
+        assert!(empty_footer.payload.registry.deliveries.is_empty());
+        assert_eq!(
+            empty_footer.payload.lighting,
+            source.capture_lighting_continuation().to_exact_bits()
+        );
+        assert_eq!(
+            empty_footer.payload.lighting.time_of_day,
+            TimeOfDay::Night as u8
+        );
+        let empty_encoded = bincode_legacy::serialize(&empty_snapshot).unwrap();
+        let empty_decoded = super::super::decode_bincode_world_snapshot(&empty_encoded).unwrap();
+        assert_eq!(
+            empty_decoded.lifecycle_footers.a10_flight.as_ref(),
+            Some(empty_footer),
+            "exact-bit lighting and semantic rows must survive typed archive encoding"
+        );
+
         let source_id = source
             .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
             .expect("admitted command source");
@@ -740,14 +841,15 @@ mod tests {
             .delivery_transport_ids(delivery_id);
         assert!(!transport_ids.is_empty(), "queue must birth its transport");
 
-        let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         assert!(
             snapshot
                 .lifecycle_footers
                 .a10_flight
                 .as_ref()
-                .is_some_and(|footer| footer.frame_version == 2 && !footer.payload.is_empty()),
+                .is_some_and(|footer| {
+                    footer.frame_version == 2 && !footer.payload.registry.deliveries.is_empty()
+                }),
             "typed A10F continuation must be captured"
         );
         assert!(
@@ -755,7 +857,7 @@ mod tests {
                 .unwrap()
                 .get(MAGIC)
                 .is_none(),
-            "schema-63 lifecycle tail must not contain a legacy A10F frame"
+            "schema-116 lifecycle tail must not contain a legacy A10F frame"
         );
         let encoded = bincode_legacy::serialize(&snapshot).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
