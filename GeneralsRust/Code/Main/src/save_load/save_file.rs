@@ -1115,7 +1115,7 @@ impl SaveFileManager {
         }
 
         Ok(DecodedGameSave {
-            snapshot: world_snapshot,
+            snapshot: *world_snapshot,
             campaign_state: archive.campaign_state,
             save_info,
             map_admission_intent: archive.map_admission_intent,
