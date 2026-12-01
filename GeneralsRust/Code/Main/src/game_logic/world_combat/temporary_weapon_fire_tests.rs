@@ -1268,23 +1268,14 @@ fn authored_temporary_player_upgrades_are_receiving_owned_and_death_conflicts_st
 }
 
 #[test]
-fn legacy_death_weapon_fires_at_death_start_when_admission_has_no_die_modules() {
+fn authored_death_weapon_fires_at_death_start_before_physical_retirement() {
     use crate::game_logic::object::OnDieInput;
 
-    let mut logic = GameLogic::new();
-    let mut template = ThingTemplate::new("GLAInfantryTerrorist");
-    template.set_health(100.0);
-    template.native_die_declarations = Some(Vec::new().into_boxed_slice());
-    logic.templates.insert(template.name.clone(), template);
-    let source = logic
-        .create_object("GLAInfantryTerrorist", Team::GLA, glam::Vec3::ZERO)
-        .unwrap();
-    let mut victim_template = ThingTemplate::new("DeathStartVictim");
-    victim_template.set_health(1000.0);
-    logic.templates.insert(victim_template.name.clone(), victim_template);
-    let victim = logic
-        .create_object("DeathStartVictim", Team::USA, glam::Vec3::new(3.0, 0.0, 0.0))
-        .unwrap();
+    let modules = "Behavior = FireWeaponWhenDeadBehavior Death\n StartsActive = Yes\n DeathWeapon = OwnedTemporary\n End\n\
+        Behavior = DestroyDie Retire\n End";
+    let weapons = "Weapon OwnedTemporary\n PrimaryDamage = 700\n PrimaryDamageRadius = 15\n DamageType = EXPLOSION\n RadiusDamageAffects = ENEMIES\n ProjectileObject = NONE\n WeaponSpeed = 999999\nEnd";
+    let (mut logic, source, victim) =
+        authored_temporary_world_with_victim_health(modules, weapons, 1000);
     logic
         .mark_object_for_destruction_with_topple(
             source,
@@ -1304,4 +1295,7 @@ fn legacy_death_weapon_fires_at_death_start_when_admission_has_no_die_modules() 
         300.0,
         "C++ FireWeaponWhenDeadBehavior::onDie is synchronous before destruction-list retirement"
     );
+    logic.fire_temporary_weapons_for_pending_deaths().unwrap();
+    logic.process_destroy_list();
+    assert_eq!(logic.objects[&victim].health.current, 300.0);
 }
