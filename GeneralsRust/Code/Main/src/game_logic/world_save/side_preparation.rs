@@ -66,11 +66,21 @@ impl GameLogic {
         }
 
         // The input Dicts use the namespace established by the map caller.
-        let key = NameKeyGenerator::name_to_key;
-        sides.validate_sides(key);
+        // Keep validation and standard-script admission in that same receiving
+        // namespace; a thread-local or later owner may have assigned the same
+        // ordinal to a different name.
+        let mut key = |name: &str| {
+            self.world_services
+                .common()
+                .name_key_namespace
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .name_to_key(name)
+        };
+        sides.validate_sides(&mut key);
 
         if self.uses_lobby_side_foundation() {
-            sides.prepare_for_skirmish(key, || {
+            sides.prepare_for_skirmish(&mut key, || {
                 let common = self.world_services.common();
                 let data = common
                     .application
@@ -110,7 +120,7 @@ impl GameLogic {
                 read_standard_skirmish_scripts(&mut input, reader)
             });
             self.add_host_players_as_sides(&mut sides);
-            sides.validate_sides(key);
+            sides.validate_sides(&mut key);
         }
         sides
     }

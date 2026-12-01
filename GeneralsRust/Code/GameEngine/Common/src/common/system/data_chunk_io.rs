@@ -470,20 +470,38 @@ impl<'a> DataChunkInput<'a> {
 }
 
 #[derive(Debug, Default)]
-pub struct DataChunkOutput {
+pub struct DataChunkOutput<'a> {
     contents: HashMap<String, u32>,
     next_id: u32,
     buffer: Vec<u8>,
     chunk_stack: Vec<usize>,
+    names: Option<&'a mut NameKeyNamespace>,
 }
 
-impl DataChunkOutput {
+impl<'a> DataChunkOutput<'a> {
     pub fn new() -> Self {
         Self {
             contents: HashMap::new(),
             next_id: 1,
             buffer: Vec::new(),
             chunk_stack: Vec::new(),
+            names: None,
+        }
+    }
+
+    /// Encode name-key words against the receiving session's namespace.
+    /// The writer borrows that owner for its lifetime; it never copies or
+    /// republishes the mutable table.
+    pub fn with_namespace(names: &'a mut NameKeyNamespace) -> Self {
+        let mut output = Self::new();
+        output.names = Some(names);
+        output
+    }
+
+    fn name_for_key(&self, key: u32) -> Option<String> {
+        match self.names.as_deref() {
+            Some(names) => names.key_to_name(key),
+            None => NameKeyGenerator::key_to_name(key),
         }
     }
 
@@ -541,7 +559,7 @@ impl DataChunkOutput {
     }
 
     pub fn write_name_key(&mut self, key: u32) {
-        let name = NameKeyGenerator::key_to_name(key).unwrap_or_default();
+        let name = self.name_for_key(key).unwrap_or_default();
         let id = *self.contents.entry(name).or_insert_with(|| {
             let id = self.next_id;
             self.next_id += 1;
@@ -559,7 +577,7 @@ impl DataChunkOutput {
             let Some(key) = dict.get_nth_key(idx) else {
                 continue;
             };
-            let name = NameKeyGenerator::key_to_name(key).unwrap_or_default();
+            let name = self.name_for_key(key).unwrap_or_default();
             let id = *self.contents.entry(name).or_insert_with(|| {
                 let id = self.next_id;
                 self.next_id += 1;

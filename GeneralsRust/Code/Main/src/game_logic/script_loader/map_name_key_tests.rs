@@ -34,8 +34,12 @@ mod map_name_key_tests {
             }
         }
     }
-    fn document(record: Record, sides: bool, padding: usize) -> ChunkyMap {
-        let mut out = DataChunkOutput::new();
+    fn write_document(
+        out: &mut DataChunkOutput<'_>,
+        record: Record,
+        sides: bool,
+        padding: usize,
+    ) {
         // Extra labels move file-local name ids without changing engine keys.
         for i in 0..padding {
             out.open_data_chunk(&format!("Unused{i}"), 1);
@@ -84,6 +88,9 @@ mod map_name_key_tests {
         if sides {
             out.close_data_chunk();
         }
+    }
+
+    fn finish_document(out: DataChunkOutput<'_>) -> ChunkyMap {
         let bytes = out.into_ckmp_bytes();
         let (toc, body_offset) = parse_chunk_toc(&bytes).unwrap();
         ChunkyMap {
@@ -92,6 +99,23 @@ mod map_name_key_tests {
             toc,
             body_offset,
         }
+    }
+
+    fn document(record: Record, sides: bool, padding: usize) -> ChunkyMap {
+        let mut out = DataChunkOutput::new();
+        write_document(&mut out, record, sides, padding);
+        finish_document(out)
+    }
+
+    fn document_in_namespace(
+        record: Record,
+        sides: bool,
+        padding: usize,
+        names: &mut NameKeyNamespace,
+    ) -> ChunkyMap {
+        let mut out = DataChunkOutput::with_namespace(names);
+        write_document(&mut out, record, sides, padding);
+        finish_document(out)
     }
     struct Templates(ScriptTemplateLookup);
     impl Templates {
@@ -200,6 +224,87 @@ mod map_name_key_tests {
             }
         }
     }
+
+    #[test]
+    fn same_named_records_stay_instance_isolated_across_thread_admission_and_writing() {
+        use gamelogic::system::engine_stores::new_world_services;
+
+        let first = new_world_services();
+        let second = new_world_services();
+        first
+            .common()
+            .name_key_namespace
+            .lock()
+            .unwrap()
+            .name_to_key("first-owner-admission");
+        {
+            let mut names = second.common().name_key_namespace.lock().unwrap();
+            for index in 0..64 {
+                names.name_to_key(&format!("second-owner-admission-{index}"));
+            }
+        }
+
+        let first_engine = ScriptEngine::new_with_services(&first).unwrap();
+        let second_engine = ScriptEngine::new_with_services(&second).unwrap();
+        let first_record = Record::valid(&first_engine);
+        let second_record = Record::valid(&second_engine);
+        assert_ne!(first_record.condition_key, second_record.condition_key);
+        assert_ne!(first_record.action_key, second_record.action_key);
+
+        let (first_document, second_document) = std::thread::scope(|scope| {
+            let first_write = scope.spawn(|| {
+                let mut names = first.common().name_key_namespace.lock().unwrap();
+                document_in_namespace(first_record, false, 9, &mut names)
+            });
+            let second_write = scope.spawn(|| {
+                let mut names = second.common().name_key_namespace.lock().unwrap();
+                document_in_namespace(second_record, true, 9, &mut names)
+            });
+            (first_write.join().unwrap(), second_write.join().unwrap())
+        });
+
+        for document in [&first_document, &second_document] {
+            assert!(document.toc.values().any(|name| name == "CONDITION_TRUE"));
+            assert!(document.toc.values().any(|name| name == "VICTORY"));
+            assert!(!document.toc.values().any(|name| name.is_empty()));
+        }
+
+        let expected = (
+            ConditionType::ConditionTrue,
+            ScriptActionType::Victory,
+            ScriptActionType::Victory,
+        );
+        let decode = |
+            world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+            catalog: ScriptTemplateLookup,
+            document: &ChunkyMap,
+        | {
+            let owner = world.clone();
+            let mut names = world.common().name_key_namespace.lock().unwrap();
+            decoded(
+                load_map_scripts_from_chunky_with_catalog(
+                    document,
+                    catalog,
+                    &mut names,
+                    move || owner.allocate_script_group(),
+                )
+                .unwrap()
+                .unwrap(),
+            )
+        };
+        let first_catalog = first_engine.script_template_lookup();
+        let second_catalog = second_engine.script_template_lookup();
+        assert_eq!(decode(&first, first_catalog.clone(), &first_document), expected);
+        let second_result = std::thread::scope(|scope| {
+            scope
+                .spawn(|| decode(&second, second_catalog, &second_document))
+                .join()
+                .unwrap()
+        });
+        assert_eq!(second_result, expected);
+        assert_eq!(decode(&first, first_catalog, &first_document), expected);
+    }
+
     #[test]
     fn standalone_public_adapter_preserves_ordinal_only_records() {
         // Exercise the real adapter without publishing a fixture. These older
