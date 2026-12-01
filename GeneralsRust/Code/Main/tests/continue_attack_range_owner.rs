@@ -5,6 +5,9 @@ use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team};
 use glam::Vec3;
 use std::time::UNIX_EPOCH;
 
+#[path = "common/save_migration.rs"]
+mod save_migration;
+
 fn world(range: f32, weapon_name: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     world_with_weapon_bonus(range, weapon_name, 0.0, None, None, false)
 }
@@ -1018,7 +1021,12 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     session
         .update_local_script_engine_with_owner(&engine)
         .unwrap();
-    let switched = builder.create_world_snapshot(&session).unwrap();
+    let mut switched = builder.create_world_snapshot(&session).unwrap();
+    assert!(
+        !switched.lifecycle_tail.windows(4).any(|tag| tag == b"OXFR"),
+        "typed current emission must not retain positional OXFR"
+    );
+    save_migration::detach_lifecycle_records(&mut switched);
     assert_eq!(
         session.snapshot_pathfinding_passability(),
         path_before_switch,

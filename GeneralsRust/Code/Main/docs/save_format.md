@@ -241,6 +241,7 @@ and rejects v115 and older with `VersionMismatch` before body decode. The archiv
 schema remains 6 because `SaveArchive`'s own field set is unchanged; archive
 decode validates the direct world version before using the body. For
 in-memory/tooling values that bypass archive framing, decode validation
+(and direct snapshot restore, on a cloned migration candidate)
 recognizes a `lifecycle_tail` beginning with `CPRJ`, parses the legacy tag
 index once, strips each redundant length prefix while lifting records into
 schema-116 `lifecycle_records`, and drains exactly the parsed prefix,
