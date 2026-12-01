@@ -556,7 +556,14 @@ impl GameLogic {
             && self
                 .objects
                 .get(&id)
-                .is_some_and(|object| object.thing().template.native_die_declarations.is_some())
+                .is_some_and(|object| {
+                    object
+                        .thing()
+                        .template
+                        .native_die_declarations
+                        .as_ref()
+                        .is_some_and(|declarations| !declarations.is_empty())
+                })
         {
             self.run_authored_die_modules_with_effects(
                 id,
