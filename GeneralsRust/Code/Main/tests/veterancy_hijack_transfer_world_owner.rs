@@ -430,8 +430,16 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         .save_game("converted-car-bomb", &first_car_bomb, &save_info())
         .expect("encode converted vehicle world");
     let mut restored = world(&map, 130, 160);
+    // This synthetic map has no authored side foundation for its manually
+    // admitted RustPlayer owners. Exercise the snapshot restore in the already
+    // provisioned receiving world rather than SaveFileManager's staged map
+    // candidate, whose real-map player reconstruction is outside this gameplay
+    // ownership fixture.
+    let decoded = save_manager
+        .load_game_snapshot("converted-car-bomb")
+        .expect("decode converted vehicle world");
     save_manager
-        .load_game("converted-car-bomb", &mut restored)
+        .restore_game_snapshot(&decoded.snapshot, &mut restored)
         .expect("restore converted vehicle world");
     let before_continuation = restored
         .host_object(first_vehicle)
