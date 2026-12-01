@@ -100,10 +100,6 @@ pub struct CaveContain {
     /// Exact owner supplied at construction; an equal ID in another world
     /// must never select a different cave entrance.
     object: Weak<RwLock<Object>>,
-    /// The owning world's cave system (C++ `TheCaveSystem` of the GameLogic
-    /// that built this entrance). Always present: a cave is never assembled
-    /// without its receiving world.
-    cave_system: Arc<Mutex<CaveSystem>>,
 }
 
 impl CaveContain {
@@ -133,7 +129,6 @@ impl CaveContain {
                 .and_then(|arc| arc.read().ok().map(|g| g.get_id()))
                 .unwrap_or(crate::common::INVALID_ID),
             object,
-            cave_system: Arc::clone(world.cave()),
         })
     }
 
@@ -154,13 +149,24 @@ impl CaveContain {
         system.unregister_cave(self.cave_index)
     }
 
+    /// The owning world's cave system handle, resolved only for the duration
+    /// of one compatibility operation. CaveContain does not retain this alias;
+    /// production callbacks receive the driving world's borrow explicitly.
+    fn owning_cave_system(&self) -> GameResult<Arc<Mutex<CaveSystem>>> {
+        self.base
+            .owning_world()
+            .map(|world| Arc::clone(&world.logic_managers().cave))
+            .ok_or_else(|| GameError::LockError.into())
+    }
+
     /// Run `f` with the owning world's cave system borrowed immutably. The
     /// borrow must not be held across tracker/object callbacks.
     fn with_cave_system<R>(
         &self,
         f: impl FnOnce(&CaveSystem) -> GameResult<R>,
     ) -> GameResult<R> {
-        let system = self.cave_system.lock().map_err(|_| GameError::LockError)?;
+        let handle = self.owning_cave_system()?;
+        let system = handle.lock().map_err(|_| GameError::LockError)?;
         f(&system)
     }
 
@@ -169,7 +175,8 @@ impl CaveContain {
         &self,
         f: impl FnOnce(&mut CaveSystem) -> GameResult<R>,
     ) -> GameResult<R> {
-        let mut system = self.cave_system.lock().map_err(|_| GameError::LockError)?;
+        let handle = self.owning_cave_system()?;
+        let mut system = handle.lock().map_err(|_| GameError::LockError)?;
         f(&mut system)
     }
 
@@ -180,15 +187,11 @@ impl CaveContain {
 
     /// Non-blocking [`Self::tracker`]: a busy cave system is a `LockError`.
     fn try_tracker(&self) -> GameResult<Arc<RwLock<TunnelTracker>>> {
-        let Ok(system) = self.cave_system.try_lock() else {
+        let handle = self.owning_cave_system()?;
+        let Ok(system) = handle.try_lock() else {
             return Err(GameError::LockError.into());
         };
         self.tracker_in(&system)
-    }
-
-    /// True when `system` is the cave system this entrance belongs to.
-    pub fn is_owned_by(&self, system: &Arc<Mutex<CaveSystem>>) -> bool {
-        Arc::ptr_eq(&self.cave_system, system)
     }
 
     /// Get the object this module belongs to
@@ -231,8 +234,19 @@ impl CaveContain {
         false
     }
 
-    /// Called when this object starts containing another object
+    /// Called when this object starts containing another object.
     pub fn on_containing(&mut self, obj_id: ObjectID, was_selected: bool) -> GameResult<()> {
+        let tracker = self.tracker()?;
+        self.on_containing_in(obj_id, was_selected, &tracker)
+    }
+
+    /// `on_containing` against the driving world's already resolved tracker.
+    pub fn on_containing_in(
+        &mut self,
+        obj_id: ObjectID,
+        was_selected: bool,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<()> {
         let Some(obj) = self.base.objects().get_object(obj_id) else {
             return Ok(());
         };
@@ -245,13 +259,23 @@ impl CaveContain {
         self.base.on_containing(obj_id, was_selected)?;
 
         // Recalculate apparent controlling player
-        self.recalc_apparent_controlling_player()?;
+        self.recalc_apparent_controlling_player_in(tracker)?;
 
         Ok(())
     }
 
-    /// Called when removing an object from containment
+    /// Called when removing an object from containment.
     pub fn on_removing(&mut self, obj_id: ObjectID) -> GameResult<()> {
+        let tracker = self.tracker()?;
+        self.on_removing_in(obj_id, &tracker)
+    }
+
+    /// `on_removing` against the driving world's already resolved tracker.
+    pub fn on_removing_in(
+        &mut self,
+        obj_id: ObjectID,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<()> {
         let Some(obj) = self.base.objects().get_object(obj_id) else {
             return Ok(());
         };
@@ -289,12 +313,12 @@ impl CaveContain {
         self.do_unload_sound()?;
 
         // If no more units contained, revert to original team
-        if self.get_contain_count()? == 0 {
+        if self.get_contain_count_in(tracker)? == 0 {
             if self
                 .with_owner_object(|owner| owner.get_team().is_some())
                 .unwrap_or(false)
             {
-                self.change_team_on_all_connected_caves(self.original_team.clone(), false)?;
+                self.change_team_on_all_connected_caves_in(self.original_team.clone(), false, tracker)?;
                 self.original_team = None;
             }
 
@@ -312,10 +336,19 @@ impl CaveContain {
         Ok(())
     }
 
-    /// Check if this container is valid for the given object
+    /// Check if this container is valid for the given object.
     pub fn is_valid_container_for(&self, obj: &Object, check_capacity: bool) -> GameResult<bool> {
         let tracker = self.tracker()?;
+        self.is_valid_container_for_in(obj, check_capacity, &tracker)
+    }
 
+    /// Validity query against the driving world's already resolved tracker.
+    pub fn is_valid_container_for_in(
+        &self,
+        obj: &Object,
+        check_capacity: bool,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<bool> {
         if let Ok(tunnel) = tracker.read() {
             let capacity = if check_capacity { self.base.world_tunnel_capacity() } else { 0 };
             return tunnel.is_valid_container_for_with_capacity(obj, check_capacity, capacity);
@@ -323,12 +356,21 @@ impl CaveContain {
         Ok(false)
     }
 
-    /// Add object to contain list
+    /// Add object to contain list.
     pub fn add_to_contain_list(&mut self, obj_id: ObjectID) -> GameResult<()> {
+        let tracker = self.tracker()?;
+        self.add_to_contain_list_in(obj_id, &tracker)
+    }
+
+    /// Add object to the driving world's tracker-backed contain list.
+    pub fn add_to_contain_list_in(
+        &mut self,
+        obj_id: ObjectID,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<()> {
         let obj = self.base.objects()
             .get_object(obj_id)
             .ok_or("Contain object not found")?;
-        let tracker = self.tracker()?;
 
         if let Ok(mut tunnel) = tracker.write() {
             tunnel.add_to_contain_list(obj_id)?;
@@ -341,6 +383,16 @@ impl CaveContain {
 
     /// Add object to containment using CaveContain's tracker-backed storage.
     pub fn add_to_contain(&mut self, obj_id: ObjectID) -> GameResult<()> {
+        let tracker = self.tracker()?;
+        self.add_to_contain_in(obj_id, &tracker)
+    }
+
+    /// Synchronous enter against the driving world's already resolved tracker.
+    pub fn add_to_contain_in(
+        &mut self,
+        obj_id: ObjectID,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<()> {
         let obj = self.base.objects()
             .get_object(obj_id)
             .ok_or("Contain object not found")?;
@@ -372,13 +424,13 @@ impl CaveContain {
             };
             // C++ OpenContain::addToContain validates with checkCapacity=false;
             // admission callers perform the capacity check before this method.
-            if !self.is_valid_container_for(&obj_guard, false)? {
+            if !self.is_valid_container_for_in(&obj_guard, false, tracker)? {
                 return Err("Object not valid for this cave container".into());
             }
             // The C++ getter reads the canonical cave tracker without
             // mutating module state. Consult that tracker here as well so a
             // previous list query is not required to refresh a local mirror.
-            let tracker_ids = self.get_contained_item_ids().unwrap_or_default();
+            let tracker_ids = self.get_contained_item_ids_in(tracker).unwrap_or_default();
             let already_listed = self.base.get_contained_object_ids().contains(&obj_id)
                 || tracker_ids.contains(&obj_id);
             let contained_by = obj_guard.get_contained_by();
@@ -389,7 +441,7 @@ impl CaveContain {
             }
         }
 
-        self.add_to_contain_list(obj_id)?;
+        self.add_to_contain_list_in(obj_id, tracker)?;
         let is_enclosing = obj
             .try_read()
             .map(|obj_guard| self.base.is_enclosing_container_for(&obj_guard))
@@ -402,12 +454,9 @@ impl CaveContain {
             let contained_ids = self.base.get_contained_object_ids().to_vec();
             self.base.redeploy_objects(&contained_ids)?;
         }
-        if let Err(err) = self.on_containing(obj_id, was_selected) {
-            let tracker_removed = match self.try_tracker() {
-                Ok(tracker) => match tracker.try_write() {
-                    Ok(mut tunnel) => tunnel.remove_from_contain(obj_id, false).is_ok(),
-                    Err(_) => false,
-                },
+        if let Err(err) = self.on_containing_in(obj_id, was_selected, tracker) {
+            let tracker_removed = match tracker.try_write() {
+                Ok(mut tunnel) => tunnel.remove_from_contain(obj_id, false).is_ok(),
                 Err(_) => false,
             };
             if !tracker_removed {
@@ -428,16 +477,26 @@ impl CaveContain {
         Ok(())
     }
 
-    /// Remove object from contain list
+    /// Remove object from contain list.
     pub fn remove_from_contain(
         &mut self,
         obj_id: ObjectID,
         expose_stealth_units: bool,
     ) -> GameResult<()> {
+        let tracker = self.tracker()?;
+        self.remove_from_contain_in(obj_id, expose_stealth_units, &tracker)
+    }
+
+    /// Synchronous exit against the driving world's already resolved tracker.
+    pub fn remove_from_contain_in(
+        &mut self,
+        obj_id: ObjectID,
+        expose_stealth_units: bool,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<()> {
         let obj = self.base.objects()
             .get_object(obj_id)
             .ok_or("Contain object not found")?;
-        let tracker = self.tracker()?;
 
         if let Ok(mut tunnel) = tracker.write() {
             if !tunnel.is_in_container(obj_id) {
@@ -455,7 +514,7 @@ impl CaveContain {
         self.contained_object_ids.retain(|id| *id != guard.get_id());
         drop(guard);
 
-        if let Err(err) = self.on_removing(obj_id) {
+        if let Err(err) = self.on_removing_in(obj_id, tracker) {
             if let Ok(mut tunnel) = tracker.write() {
                 let _ = tunnel.add_to_contain_list(obj_id);
             }
@@ -511,10 +570,14 @@ impl CaveContain {
         Ok(())
     }
 
-    /// Get count of contained objects
+    /// Get count of contained objects.
     pub fn get_contain_count(&self) -> GameResult<u32> {
         let tracker = self.tracker()?;
+        self.get_contain_count_in(&tracker)
+    }
 
+    /// Count occupants in the supplied driving-world tracker.
+    pub fn get_contain_count_in(&self, tracker: &Arc<RwLock<TunnelTracker>>) -> GameResult<u32> {
         if let Ok(tunnel) = tracker.read() {
             return tunnel.get_contain_count();
         }
@@ -528,10 +591,17 @@ impl CaveContain {
         Ok(self.base.world_tunnel_capacity())
     }
 
-    /// Get list of contained items
+    /// Get list of contained items.
     pub fn get_contained_item_ids(&self) -> GameResult<Vec<ObjectID>> {
         let tracker = self.tracker()?;
+        self.get_contained_item_ids_in(&tracker)
+    }
 
+    /// Ordered occupants of the supplied driving-world tracker.
+    pub fn get_contained_item_ids_in(
+        &self,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<Vec<ObjectID>> {
         if let Ok(tunnel) = tracker.read() {
             return Ok(tunnel.get_contained_item_ids().to_vec());
         }
@@ -716,8 +786,17 @@ impl CaveContain {
             .flatten()
     }
 
-    /// Recalculate apparent controlling player
+    /// Recalculate apparent controlling player.
     pub fn recalc_apparent_controlling_player(&mut self) -> GameResult<()> {
+        let tracker = self.tracker()?;
+        self.recalc_apparent_controlling_player_in(&tracker)
+    }
+
+    /// Recalculate apparent control through the driving world's tracker.
+    pub fn recalc_apparent_controlling_player_in(
+        &mut self,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<()> {
         // Record original team first time through
         if self.original_team.is_none() {
             if let Some(team) = self.with_owner_object(|owner| owner.get_team()).flatten() {
@@ -731,8 +810,8 @@ impl CaveContain {
         }
 
         // Edge trigger on count == 1 to do capture stuff
-        if self.get_contain_count()? == 1 {
-            if let Ok(ids) = self.get_contained_item_ids() {
+        if self.get_contain_count_in(tracker)? == 1 {
+            if let Ok(ids) = self.get_contained_item_ids_in(tracker) {
                 if let Some(&rider_id) = ids.first() {
                     if let Some(rider) =
                         self.base.objects().get_object(rider_id)
@@ -741,9 +820,10 @@ impl CaveContain {
                             if let Some(controlling_player) = rider_obj.get_controlling_player() {
                                 if let Ok(player) = controlling_player.read() {
                                     let default_team = player.get_default_team();
-                                    self.change_team_on_all_connected_caves(
+                                    self.change_team_on_all_connected_caves_in(
                                         default_team.map(|t| Arc::downgrade(&t)),
                                         true,
+                                        tracker,
                                     )?;
                                 }
                             }
@@ -751,9 +831,9 @@ impl CaveContain {
                     }
                 }
             }
-        } else if self.get_contain_count()? == 0 {
+        } else if self.get_contain_count_in(tracker)? == 0 {
             // Edge trigger on count == 0 to do uncapture stuff
-            self.change_team_on_all_connected_caves(self.original_team.clone(), false)?;
+            self.change_team_on_all_connected_caves_in(self.original_team.clone(), false, tracker)?;
         }
 
         // Handle the team color that is rendered.
@@ -789,13 +869,23 @@ impl CaveContain {
         Ok(())
     }
 
-    /// Change team on all connected caves (distributed garrison)
+    /// Change team on all connected caves (distributed garrison).
     pub fn change_team_on_all_connected_caves(
         &mut self,
         new_team: Option<Weak<RwLock<Team>>>,
         set_original_teams: bool,
     ) -> GameResult<()> {
         let tracker = self.tracker()?;
+        self.change_team_on_all_connected_caves_in(new_team, set_original_teams, &tracker)
+    }
+
+    /// Connected-cave team change through the driving world's tracker.
+    pub fn change_team_on_all_connected_caves_in(
+        &mut self,
+        new_team: Option<Weak<RwLock<Team>>>,
+        set_original_teams: bool,
+        tracker: &Arc<RwLock<TunnelTracker>>,
+    ) -> GameResult<()> {
 
         if let Ok(tunnel) = tracker.read() {
             let all_caves = tunnel.get_container_list()?;
@@ -969,6 +1059,35 @@ impl ContainModuleInterface for CaveContain {
             0
         };
         tracker.is_valid_container_for_with_capacity(passenger, check_capacity, capacity).unwrap_or(false)
+    }
+
+    fn supports_owned_enter(&self) -> bool {
+        true
+    }
+
+    fn add_to_contain_with_world(
+        &mut self,
+        passenger: ObjectID,
+        world: &mut dyn crate::modules::ai_world::AiWorld,
+    ) -> Result<(), String> {
+        let tracker = world
+            .cave_tracker(self.cave_index)
+            .ok_or_else(|| format!("cave tracker {} absent from driving world", self.cave_index))?;
+        self.add_to_contain_in(passenger, &tracker)
+            .map_err(|error| error.to_string())
+    }
+
+    fn remove_from_contain_with_world(
+        &mut self,
+        object_id: ObjectID,
+        expose: bool,
+        world: &mut dyn crate::modules::ai_world::AiWorld,
+    ) -> Result<(), String> {
+        let tracker = world
+            .cave_tracker(self.cave_index)
+            .ok_or_else(|| format!("cave tracker {} absent from driving world", self.cave_index))?;
+        self.remove_from_contain_in(object_id, expose, &tracker)
+            .map_err(|error| error.to_string())
     }
 
     fn can_contain(&self, object_id: ObjectID) -> bool {
@@ -1317,10 +1436,10 @@ mod tests {
         });
     }
 
-    /// Fixture entrances live in the test's published world with `cave` as
-    /// their CaveSystem.
-    fn published_world_owner(cave: Arc<Mutex<CaveSystem>>) -> crate::object::ObjectWorld {
-        crate::object::ObjectWorld::with_cave(&crate::system::engine_stores::active_services(), cave)
+    /// Fixture entrances live in the test's published world and use that
+    /// world's canonical CaveSystem.
+    fn published_world_owner() -> crate::object::ObjectWorld {
+        crate::object::ObjectWorld::of(&crate::system::engine_stores::active_services())
     }
 
     fn reset_players() {
@@ -1341,7 +1460,7 @@ mod tests {
         cave_index: i32,
         mut data: CaveContainModuleData,
     ) -> (CaveContain, Arc<Mutex<CaveSystem>>) {
-        let cave_system = Arc::new(Mutex::new(CaveSystem::new()));
+        let cave_system = Arc::clone(&crate::system::engine_stores::active_services().logic_managers().cave);
         cave_system
             .lock()
             .expect("cave system lock")
@@ -1351,7 +1470,7 @@ mod tests {
         data.cave_index_data = cave_index;
 
         let mut cave =
-            CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data.clone())), published_world_owner(Arc::clone(&cave_system)))
+            CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data.clone())), published_world_owner())
                 .expect("cave contain");
         cave.on_create(&data).expect("on create");
         (cave, cave_system)
@@ -1657,7 +1776,7 @@ mod tests {
             let owner = test_object("CaveIndexOwner", 93101);
             let mut data = CaveContainModuleData::default();
             data.cave_index_data = 7;
-            let cave = CaveContain::new(Arc::downgrade(&owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data)), published_world_owner(Arc::new(Mutex::new(CaveSystem::new())))).expect("cave");
+            let cave = CaveContain::new(Arc::downgrade(&owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data)), published_world_owner()).expect("cave");
             assert_eq!(
                 cave.cave_index, 7,
                 "C++ onCreate copies INI CaveIndex; ctor must not hardcode 0"
@@ -1677,7 +1796,7 @@ mod tests {
             let mut cave = CaveContain::new(
                 Arc::downgrade(&owner),
                 ModuleDataHandle::new(ContainModuleDataAdapter::new(data)),
-                published_world_owner(Arc::clone(&cave_system)),
+                published_world_owner(),
             )
             .expect("cave");
             ContainModuleInterface::on_owner_created(&mut cave).expect("owner created");
@@ -1713,7 +1832,7 @@ mod tests {
             let mut cave_b = CaveContain::new(
                 Arc::downgrade(&owner_b),
                 ModuleDataHandle::new(ContainModuleDataAdapter::new(data.clone())),
-                published_world_owner(Arc::clone(&cave_system)),
+                published_world_owner(),
             )
             .expect("cave b");
             cave_b.on_create(&data).expect("on create");
@@ -1758,7 +1877,7 @@ mod tests {
         data.base.allow_neutral_inside = true;
         data.cave_index_data = 0;
         let mut cave =
-            CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data)), published_world_owner(Arc::clone(handle))).expect("cave");
+            CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data)), published_world_owner()).expect("cave");
         ContainModuleInterface::on_owner_created(&mut cave).expect("owner created");
         cave
     }

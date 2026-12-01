@@ -200,7 +200,10 @@ impl Object {
             },
         );
         obj.owner_roster = owner_roster.as_ref().map(Arc::downgrade);
-        obj.owner_cave = cave_system.as_ref().map(|world| Arc::downgrade(world.cave()));
+        obj.owner_cave = cave_system
+            .as_ref()
+            .and_then(|world| world.cave())
+            .map(|cave| Arc::downgrade(&cave));
         obj.owner_world = cave_system.as_ref().map(|world| world.world().clone());
         obj.ambient_lifecycle_admitted = publish;
         match assembly {
