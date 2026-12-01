@@ -3,8 +3,7 @@
 use crate::common::{Coord3D, ObjectStatusMaskType as GameLogicStatusMask};
 use crate::helpers::{TheGameClient, TheThingFactory};
 use crate::object::Object as GameLogicObject;
-use crate::object_manager::{ObjectCreationFlags, ObjectManager, get_object_manager};
-use crate::team::get_team_factory;
+use crate::object_manager::{ObjectCreationFlags, ObjectManager};
 use generals_sim::team_instance::{TeamInstanceLookupHost, resolve_object_creation_team};
 use game_engine::common::thing::module as engine_module;
 use game_engine::common::thing::thing_factory::{
@@ -67,61 +66,16 @@ struct CommonDrawableHandle {
 impl engine_module::Drawable for CommonDrawableHandle {}
 
 #[derive(Debug)]
-enum GameLogicTeamLookup {
-    Compatibility,
-    World(crate::team::TeamFactoryHandle),
-}
-
-impl TeamInstanceLookupHost for GameLogicTeamLookup {
-    type LiveTeam = Arc<RwLock<crate::team::Team>>;
-
-    fn find_live_team_by_id(&self, team_id: u32) -> Option<Self::LiveTeam> {
-        match self {
-            Self::Compatibility => get_team_factory()
-                .lock()
-                .ok()
-                .and_then(|factory| factory.find_team_by_id(team_id)),
-            Self::World(factory) => factory
-                .lock()
-                .ok()
-                .and_then(|factory| factory.find_team_by_id(team_id)),
-        }
-    }
-}
-
-#[derive(Debug)]
-enum GameLogicObjectManagerOwner {
-    Compatibility,
-    World(Arc<RwLock<ObjectManager>>),
-}
-
-impl GameLogicObjectManagerOwner {
-    fn object_manager(&self) -> Arc<RwLock<ObjectManager>> {
-        match self {
-            Self::Compatibility => get_object_manager(),
-            Self::World(objects) => Arc::clone(objects),
-        }
-    }
-}
-
-#[derive(Debug)]
 struct GameLogicObjectCreator {
-    team_lookup: GameLogicTeamLookup,
-    objects: GameLogicObjectManagerOwner,
+    team_factory: crate::team::TeamFactoryHandle,
+    objects: Arc<RwLock<ObjectManager>>,
 }
 
 impl GameLogicObjectCreator {
-    fn compatibility() -> Self {
-        Self {
-            team_lookup: GameLogicTeamLookup::Compatibility,
-            objects: GameLogicObjectManagerOwner::Compatibility,
-        }
-    }
-
     fn for_world(world: &Arc<crate::system::engine_stores::WorldServices>) -> Self {
         Self {
-            team_lookup: GameLogicTeamLookup::World(world.team_factory().clone()),
-            objects: GameLogicObjectManagerOwner::World(Arc::clone(world.objects())),
+            team_factory: world.team_factory().clone(),
+            objects: Arc::clone(world.objects()),
         }
     }
 
@@ -129,7 +83,18 @@ impl GameLogicObjectCreator {
         &self,
         team: Option<Arc<dyn EngineTeam>>,
     ) -> Option<Arc<RwLock<crate::team::Team>>> {
-        resolve_object_creation_team(team, &self.team_lookup)
+        resolve_object_creation_team(team, self)
+    }
+}
+
+impl TeamInstanceLookupHost for GameLogicObjectCreator {
+    type LiveTeam = Arc<RwLock<crate::team::Team>>;
+
+    fn find_live_team_by_id(&self, team_id: u32) -> Option<Self::LiveTeam> {
+        self.team_factory
+            .lock()
+            .ok()
+            .and_then(|factory| factory.find_team_by_id(team_id))
     }
 }
 
@@ -150,7 +115,6 @@ impl ObjectCreator for GameLogicObjectCreator {
         flags.status_mask = GameLogicStatusMask::from_bits_truncate(status_bits as u64);
         let object_id = self
             .objects
-            .object_manager()
             .write()
             .map_err(|_| {
                 ThingCreationError::CreationFailed("ObjectManager lock poisoned".to_string())
@@ -160,7 +124,6 @@ impl ObjectCreator for GameLogicObjectCreator {
 
         let base = self
             .objects
-            .object_manager()
             .read()
             .map_err(|_| {
                 ThingCreationError::CreationFailed("ObjectManager lock poisoned".to_string())
@@ -196,11 +159,6 @@ impl DrawableCreator for GameLogicDrawableCreator {
     }
 }
 
-fn install_object_creator(creator: GameLogicObjectCreator) {
-    set_object_creator(Some(Arc::new(creator)));
-    set_drawable_creator(Some(Arc::new(GameLogicDrawableCreator)));
-}
-
 fn install_object_creator_in(
     world: &Arc<crate::system::engine_stores::WorldServices>,
     creator: GameLogicObjectCreator,
@@ -209,12 +167,6 @@ fn install_object_creator_in(
         set_object_creator(Some(Arc::new(creator)));
         set_drawable_creator(Some(Arc::new(GameLogicDrawableCreator)));
     });
-}
-
-/// Install the compatibility Common ThingFactory -> GameLogic/GameClient bridge.
-/// Ownerless legacy callers still resolve the published world at creation time.
-pub fn install_thing_factory_bridge() {
-    install_object_creator(GameLogicObjectCreator::compatibility());
 }
 
 /// Install the bridge for one owning world. Object creation and team identity
@@ -228,7 +180,7 @@ pub fn install_thing_factory_bridge_for_world(
 
 #[cfg(test)]
 mod tests {
-    use super::{GameLogicObjectCreator, install_thing_factory_bridge};
+    use super::{GameLogicObjectCreator, install_thing_factory_bridge_for_world};
     use crate::system::engine_stores::{WorldServices, with_world_services};
     use game_engine::common::thing::thing_factory::{Team as EngineTeam, ThingFactory};
     use game_engine::common::thing::thing_template::ThingTemplate;
@@ -237,18 +189,21 @@ mod tests {
 
     #[test]
     fn thing_factory_bridge_installs_dual_world_creators() {
-        install_thing_factory_bridge();
-        let factory = ThingFactory::new();
-        let dummy = ThingTemplate::new();
-        let err = factory
-            .new_object(&dummy, None, 0)
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_default();
-        assert!(
-            !err.contains("Object creator not registered"),
-            "dual-world ThingFactory must be wired to GameLogic, got {err}"
-        );
+        let world = Arc::new(WorldServices::new_for_world());
+        install_thing_factory_bridge_for_world(&world);
+        with_world_services(&world, || {
+            let factory = ThingFactory::new();
+            let dummy = ThingTemplate::new();
+            let err = factory
+                .new_object(&dummy, None, 0)
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            assert!(
+                !err.contains("Object creator not registered"),
+                "world-owned ThingFactory must be wired to GameLogic, got {err}"
+            );
+        });
     }
 
     const TEAM_ID: u32 = 77;

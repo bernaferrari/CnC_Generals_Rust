@@ -54,8 +54,19 @@ pub struct WorldLogicManagers {
     pub collision_manager: Arc<crate::object::collide::CollisionManager>,
 }
 
-impl Default for WorldLogicManagers {
-    fn default() -> Self {
+impl WorldLogicManagers {
+    /// Construct the manager bundle bound to its owning world's CommonServices.
+    /// In particular, object births receive the module catalog being populated
+    /// for that same content owner rather than resolving a catalog ambiently.
+    pub(crate) fn for_common(
+        common: &game_engine::common::common_services::CommonServices,
+    ) -> Self {
+        Self::with_module_factory_slot(Arc::clone(&common.module_factory))
+    }
+
+    fn with_module_factory_slot(
+        module_factory_slot: Arc<parking_lot::Mutex<Option<game_engine::common::thing::module_factory::ModuleFactory>>>,
+    ) -> Self {
         let stealth = Arc::new(Mutex::new(StealthManager::new()));
         let detection = Arc::new(Mutex::new(DetectionManager::new()));
         let disguise = Arc::new(Mutex::new(DisguiseManager::new()));
@@ -86,7 +97,9 @@ impl Default for WorldLogicManagers {
                 MAX_PLAYER_COUNT as Int,
             ))),
             object_factory: Arc::new(RwLock::new(
-                crate::object::object_factory::ObjectFactory::new(),
+                crate::object::object_factory::ObjectFactory::with_module_factory_slot(
+                    module_factory_slot,
+                ),
             )),
             construction: RwLock::new(
                 crate::object::production::construction::ConstructionManager::new(),
@@ -99,6 +112,12 @@ impl Default for WorldLogicManagers {
             partition,
             collision_manager: Arc::new(crate::object::collide::CollisionManager::new()),
         }
+    }
+}
+
+impl Default for WorldLogicManagers {
+    fn default() -> Self {
+        Self::with_module_factory_slot(Arc::new(parking_lot::Mutex::new(None)))
     }
 }
 

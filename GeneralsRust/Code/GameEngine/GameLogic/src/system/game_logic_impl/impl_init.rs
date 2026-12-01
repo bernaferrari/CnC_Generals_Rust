@@ -98,7 +98,12 @@ impl GameLogic {
                     &services,
                 );
             }
-            None => crate::system::thing_factory_bridge::install_thing_factory_bridge(),
+            // An ownerless GameLogic has no receiving team factory, object
+            // manager, or CommonServices bridge slot. Installing a creator
+            // here would defer ownership to whichever world was published at
+            // object birth, so ownerless initialization leaves the bridge
+            // absent instead of installing compatibility resolution.
+            None => {}
         }
     }
 
@@ -191,11 +196,25 @@ impl GameLogic {
     pub fn init(&mut self) {
         info!("GameLogic::init() - Initializing game logic system");
         self.reset();
-        if let Err(err) = game_engine::common::thing::init_thing_system() {
+        let thing_init = match self.owning_world_services() {
+            Some(services) => game_engine::common::common_services::with_common_services(
+                services.common(),
+                game_engine::common::thing::init_thing_system,
+            ),
+            None => game_engine::common::thing::init_thing_system(),
+        };
+        if let Err(err) = thing_init {
             warn!("Thing system initialization failed during init: {}", err);
         }
         self.install_owned_thing_factory_bridge();
-        if let Err(err) = crate::contain_module_overrides::ensure_module_overrides_installed() {
+        let overrides_result = match self.owning_world_services() {
+            Some(services) => game_engine::common::common_services::with_common_services(
+                services.common(),
+                crate::contain_module_overrides::ensure_module_overrides_installed,
+            ),
+            None => crate::contain_module_overrides::ensure_module_overrides_installed(),
+        };
+        if let Err(err) = overrides_result {
             warn!("Failed to install module overrides during init: {}", err);
         }
         self.refresh_global_weapon_bonuses();

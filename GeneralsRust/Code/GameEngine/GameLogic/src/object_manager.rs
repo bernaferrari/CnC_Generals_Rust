@@ -899,8 +899,10 @@ impl ObjectSlot {
 /// Complete object manager - integrates all systems
 #[derive(Debug)]
 pub struct ObjectManager {
-    /// Object factory for creating instances
-    factory: ObjectFactory,
+    /// Object factory for creating instances. World-owned managers share this
+    /// handle with their WorldLogicManagers bundle; standalone managers own a
+    /// detached factory handle.
+    factory: Arc<RwLock<crate::object::object_factory::ObjectFactory>>,
 
     /// All active objects
     objects: HashMap<ObjectID, ObjectSlot>,
@@ -950,8 +952,19 @@ impl ObjectManager {
         out
     }
     pub fn new() -> Self {
+        Self::with_object_factory(Arc::new(RwLock::new(
+            crate::object::object_factory::ObjectFactory::new(),
+        )))
+    }
+
+    /// Construct the manager around its receiving object factory. The factory
+    /// remains shared with the owning world's manager bundle, so native and
+    /// compatibility creation observe one construction registry.
+    pub(crate) fn with_object_factory(
+        factory: Arc<RwLock<crate::object::object_factory::ObjectFactory>>,
+    ) -> Self {
         Self {
-            factory: ObjectFactory::new(),
+            factory,
             objects: HashMap::new(),
             destroy_queue: Vec::new(),
             spatial_partition: SpatialPartition::new(
@@ -981,7 +994,10 @@ impl ObjectManager {
             [5000.0, 5000.0, 1000.0].into(),
         );
         self.update_order.clear();
-        self.factory = ObjectFactory::new();
+        self.factory
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reset_runtime();
         self.enabled = true;
     }
 
@@ -1052,7 +1068,7 @@ impl ObjectManager {
         // One exclusive factory guard covers creation and the base-object
         // fetch; neither re-enters the factory lock.
         let (object_id, base_object) = {
-            let factory_arc = crate::object::object_factory::get_object_factory();
+            let factory_arc = Arc::clone(&self.factory);
             let mut factory = factory_arc.write().map_err(|_| {
                 GameLogicError::SystemNotInitialized("ObjectFactory lock poisoned".to_string())
             })?;

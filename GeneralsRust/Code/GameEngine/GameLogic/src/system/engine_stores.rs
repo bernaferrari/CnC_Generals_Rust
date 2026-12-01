@@ -220,6 +220,12 @@ impl WorldServices {
                 ),
             ));
         }
+        let logic_managers = WorldLogicManagers::for_common(common.as_ref());
+        let objects = Arc::new(RwLock::new(
+            crate::object_manager::ObjectManager::with_object_factory(Arc::clone(
+                &logic_managers.object_factory,
+            )),
+        ));
         let services = Self {
             // Only definitions are inherited. Visibility, cells and queued
             // reveals belong to this match (CPP PartitionManager.cpp:2515).
@@ -231,9 +237,9 @@ impl WorldServices {
             locomotor_store: crate::locomotor::new_locomotor_store(Arc::clone(&common.ini.locomotor)),
             common,
             client_random: Mutex::new(Default::default()),
-            logic_managers: WorldLogicManagers::default(),
+            logic_managers,
             players,
-            objects: Arc::new(RwLock::new(crate::object_manager::ObjectManager::new())),
+            objects,
             in_game_ui: RwLock::new(InGameUIState::default()),
             eva: Arc::new(Mutex::new(EvaState::new_enabled())),
             control_bar_ui_hooks: Arc::new(Mutex::new(None)),
