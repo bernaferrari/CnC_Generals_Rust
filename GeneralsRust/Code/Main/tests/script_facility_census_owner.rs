@@ -5,13 +5,9 @@ use generals_main::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
 use glam::Vec3;
 
 fn has_facility(world: &GameLogic) -> bool {
-    world.inject_host_script_query_snapshot();
-    let mut found = false;
-    gamelogic::scripting::HostScriptQuery::from_world(gamelogic::system::engine_stores::try_active_services()).merge_host_script_query_snapshot(|snapshot| {
-        found = snapshot.player_census["Alpha"].has_any_build_facility
-    });
-    gamelogic::scripting::HostScriptQuery::from_world(gamelogic::system::engine_stores::try_active_services()).clear_host_script_query_snapshot();
-    found
+    world
+        .host_script_building_census_for_player(1)
+        .is_some_and(|census| census.has_any_build_facility)
 }
 
 #[test]
@@ -34,10 +30,12 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
         .unwrap();
     worker.set_production_prerequisites(vec![prereq]);
     world.templates.insert(worker.name.clone(), worker);
+    world.invalidate_build_facility_template_names_cache();
     let mut peer = GameLogic::new();
     peer.add_player(Player::new(1, Team::USA, "A", true).with_script_identity("Alpha"));
     peer.templates
         .insert("FacilityOne".into(), ThingTemplate::new("FacilityOne"));
+    peer.invalidate_build_facility_template_names_cache();
     let id = world
         .create_object("FacilityOne", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -58,6 +56,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
         .unwrap();
     peer_worker.set_production_prerequisites(vec![peer_prereq]);
     peer.templates.insert(peer_worker.name.clone(), peer_worker);
+    peer.invalidate_build_facility_template_names_cache();
     let peer_object = peer
         .create_object("FacilityTwo", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -73,6 +72,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
         .get_mut("Worker")
         .unwrap()
         .set_production_prerequisites(Vec::new());
+    world.invalidate_build_facility_template_names_cache();
     assert!(!has_facility(&world));
     assert!(has_facility(&peer));
     let mut unresolved = ProductionPrerequisite::new();
@@ -82,6 +82,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
         .get_mut("Worker")
         .unwrap()
         .set_production_prerequisites(vec![unresolved]);
+    world.invalidate_build_facility_template_names_cache();
     assert!(has_facility(&world));
     *get_thing_factory().unwrap() = None;
 }

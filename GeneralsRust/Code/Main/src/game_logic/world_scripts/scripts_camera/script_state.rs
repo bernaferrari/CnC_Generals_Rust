@@ -576,6 +576,15 @@ impl GameLogic {
     }
 
     /// Sample the receiving player's registered buildings and build facilities.
+    #[cfg(any(test, feature = "internal", feature = "game_client"))]
+    pub fn host_script_building_census_for_player(
+        &self,
+        player_id: u32,
+    ) -> Option<generals_sim::scripting::world::HostScriptPlayerCensus> {
+        self.owned_script_building_census_for(player_id)
+    }
+
+    /// Sample the receiving player's registered buildings and build facilities.
     pub(super) fn owned_script_building_census_for(
         &self,
         player_id: u32,
