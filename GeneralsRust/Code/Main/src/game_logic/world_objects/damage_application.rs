@@ -721,6 +721,23 @@ impl GameLogic {
                     true,
                 )
         };
+        // ActiveBody.cpp:583-593 invokes DamageModuleInterface::onDamage only
+        // when current health actually decreased. SpawnBehavior uses that
+        // callback to forward the post-armor DamageInfo amount to each exact
+        // live roster child; keep it behind the released victim borrow so the
+        // child mutations cannot alias the parent Body callback.
+        if self
+            .objects
+            .get(&victim_id)
+            .is_some_and(|victim| victim.health.current < before_hp)
+        {
+            if let Some(actual_damage) = application
+                .actual_damage_dealt()
+                .filter(|actual_damage| *actual_damage > 0.0)
+            {
+                self.apply_spawn_behavior_slaver_damage(victim_id, actual_damage);
+            }
+        }
         if let Some(continuation) = application.take_kill_pilot() {
             if continuation.action == KillPilotAction::Unman {
                 let Some(victim) = self.objects.get_mut(&victim_id) else {

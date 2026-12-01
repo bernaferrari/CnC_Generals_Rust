@@ -24,6 +24,42 @@ impl GameLogic {
         self.set_owned_passenger_held(id, false, effects);
     }
 
+    /// C++ SpawnBehavior::onDamage (SpawnBehavior.cpp:776-798) visits the
+    /// exact live m_spawnIDs roster in order. SlavedUpdate::onSlaverDamage
+    /// forwards the same actual DamageInfo amount through aiGoProne; AIUpdate
+    /// then only has an effect when the child owns ProneUpdate
+    /// (SlavedUpdate.cpp:81-87, AIUpdate.cpp:3920-3927, ProneUpdate.cpp:68-91).
+    pub(in crate::game_logic) fn apply_spawn_behavior_slaver_damage(
+        &mut self,
+        parent_id: ObjectId,
+        actual_damage: f32,
+    ) {
+        if actual_damage <= 0.0 {
+            return;
+        }
+        let Some(children) = self.objects.get(&parent_id).and_then(|parent| {
+            GameLogic::supports_spawn_behavior_child_roster(parent)
+                .then(|| parent.spawn_behavior_children())
+        }) else {
+            return;
+        };
+        for (child_id, birth) in children {
+            let eligible = self
+                .objects
+                .get(&parent_id)
+                .zip(self.objects.get(&child_id))
+                .is_some_and(|(parent, child)| {
+                    parent.spawn_behavior_child_birth_matches(child_id, &birth, child)
+                        && child.slaved_update.is_some()
+                        && child.has_ai_update_interface()
+                        && child.prone_update.is_some()
+                });
+            if eligible {
+                self.record_prone_go_if_needed(child_id, actual_damage);
+            }
+        }
+    }
+
     pub(in crate::game_logic) fn enslave_owned_drone(
         &mut self,
         drone: ObjectId,
