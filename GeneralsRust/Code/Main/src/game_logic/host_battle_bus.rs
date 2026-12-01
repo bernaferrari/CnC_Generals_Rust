@@ -129,7 +129,7 @@ pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<St
     let Some(factory) = guard.as_ref() else {
         return (None, None);
     };
-    let Some(tmpl) = factory.find_template(template_name, false) else {
+    let Some(tmpl) = factory.find_effective_template(template_name) else {
         return (None, None);
     };
     for entry in tmpl.get_behavior_module_info().iter() {

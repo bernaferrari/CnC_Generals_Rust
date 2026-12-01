@@ -74,7 +74,7 @@ fn leftover_factory_move_ambient(
 ) -> Option<String> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     let event = match slot {
         TemplateMoveAmbientSlot::SoundMoveStart => tmpl.get_sound_move_start(),
         TemplateMoveAmbientSlot::SoundMoveStartDamaged => tmpl.get_sound_move_start_damaged(),

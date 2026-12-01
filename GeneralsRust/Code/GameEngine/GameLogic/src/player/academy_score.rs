@@ -536,7 +536,7 @@ impl ScoreKeeper {
             if let Some(factory) = factory_guard.as_ref() {
                 let mut total: Int = 0;
                 for (template_name, count) in &self.objects_built {
-                    if let Some(template) = factory.find_template(template_name, false) {
+                    if let Some(template) = factory.find_effective_template(template_name) {
                         if Self::kindof_matches_multi(
                             template.get_kindof_mask(),
                             valid_mask,

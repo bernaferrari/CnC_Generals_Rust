@@ -119,7 +119,7 @@ impl HostFxRuntime<'_, '_> {
             .and_then(|content| {
                 content
                     .compatibility_template_view()
-                    .find_template(name, false)
+                    .find_effective_template(name)
             })
             .ok_or_else(|| format!("receiving FX Drawable template '{name}' unavailable"))
     }

@@ -391,7 +391,7 @@ fn leftover_wave_guide_module_data(template_name: &str) -> Option<game_engine::c
     }
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     for entry in tmpl.get_behavior_module_info().iter() {
         if !entry.name.as_str().eq_ignore_ascii_case("WaveGuideUpdate") {
             continue;

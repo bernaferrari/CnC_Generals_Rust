@@ -89,7 +89,7 @@ impl OwnedMinefieldPlacementServices<'_> {
     ) -> Result<Arc<dyn crate::common::ThingTemplate>, MinefieldServiceError> {
         let found = self
             .definitions
-            .find_template(name, false)
+            .find_effective_template(name)
             .ok_or_else(|| unavailable(format!("mine template {name} absent")))?;
         Ok(crate::helpers::adapt_owned_thing_template(found))
     }
@@ -469,7 +469,7 @@ mod tests {
         let mut logic = GameLogic::new();
 
         let source = crate::helpers::adapt_owned_thing_template(
-            definitions.find_template("SchedMinefieldSource", false).unwrap(),
+            definitions.find_effective_template("SchedMinefieldSource").unwrap(),
         );
         let mut lookup = |_name: &str| Ok(None);
         let owner_id = factory
@@ -600,7 +600,7 @@ mod tests {
         let mut random = RandomState::default();
         let mut logic = GameLogic::new();
         let source = crate::helpers::adapt_owned_thing_template(
-            definitions.find_template("ProxyMinefieldSource", false).unwrap(),
+            definitions.find_effective_template("ProxyMinefieldSource").unwrap(),
         );
         let mut lookup = |_name: &str| Ok(None);
         let owner_id = factory

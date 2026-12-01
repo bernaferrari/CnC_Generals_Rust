@@ -339,7 +339,7 @@ pub fn leftover_science_model_data(template_name: &str) -> Option<ModuleDataHand
         return None;
     };
     let factory = guard.as_ref()?;
-    let template = factory.find_template(template_name, false)?;
+    let template = factory.find_effective_template(template_name)?;
     for entry in template.get_draw_module_info().iter() {
         if entry.data.is::<W3DScienceModelDrawModuleData>() {
             return Some(entry.data.clone());

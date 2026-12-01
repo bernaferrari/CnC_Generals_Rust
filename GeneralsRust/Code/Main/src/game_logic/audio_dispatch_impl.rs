@@ -264,7 +264,7 @@ pub fn resolve_per_unit_sound(template_name: &str, key: &str) -> Option<String> 
     }
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_template(template_name, false) {
+            if let Some(tmpl) = factory.find_effective_template(template_name) {
                 let key = key.to_string();
                 if let Some(name) = tmpl.get_per_unit_sound(&key).and_then(nonempty_event_name) {
                     return Some(name);
@@ -343,7 +343,7 @@ pub fn resolve_unit_voice_event(template_name: &str, slot: UnitVoiceSlot) -> Opt
 
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_template(template_name, false) {
+            if let Some(tmpl) = factory.find_effective_template(template_name) {
                 let key = slot.ini_key().to_string();
                 if let Some(name) = tmpl.get_per_unit_sound(&key).and_then(nonempty_event_name) {
                     return Some(name);

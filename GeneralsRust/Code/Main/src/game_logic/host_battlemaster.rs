@@ -715,7 +715,7 @@ pub fn leftover_template_shadow_size(
     }
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_template(template_name, false) {
+            if let Some(tmpl) = factory.find_effective_template(template_name) {
                 let sx = tmpl.get_shadow_size_x();
                 let sy = tmpl.get_shadow_size_y();
                 if sx > 0.0 || sy > 0.0 {
@@ -780,7 +780,7 @@ pub fn leftover_template_shadow_geometry_extent_from_radii(major: f32, minor: f3
 pub fn leftover_template_shadow_geometry_extent(template_name: &str) -> (f32, f32) {
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_template(template_name, false) {
+            if let Some(tmpl) = factory.find_effective_template(template_name) {
                 let geom = tmpl.get_template_geometry_info();
                 let extent =
                     leftover_template_shadow_geometry_extent_from_radii(geom.width, geom.depth);
@@ -857,7 +857,7 @@ pub fn leftover_template_shadow_type(template_name: &str, authored: u32) -> u32 
     }
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_template(template_name, false) {
+            if let Some(tmpl) = factory.find_effective_template(template_name) {
                 let bits = tmpl.get_shadow_type().bits() as u32;
                 if bits != 0 {
                     return bits;
@@ -894,7 +894,7 @@ pub fn leftover_template_shadow_offset(
     }
     if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
         if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_template(template_name, false) {
+            if let Some(tmpl) = factory.find_effective_template(template_name) {
                 let ox = tmpl.get_shadow_offset_x();
                 let oy = tmpl.get_shadow_offset_y();
                 if ox != 0.0 || oy != 0.0 {
@@ -1214,7 +1214,7 @@ mod tests {
 
         // Retail infantry: Shadow = SHADOW_DECAL, ShadowSize 14x14 world extent.
         let ranger = factory
-            .find_template("AmericaInfantryRanger", false)
+            .find_effective_template("AmericaInfantryRanger")
             .expect("retail ranger template");
         let ranger_bits = ranger.get_shadow_type().bits() as u32;
         assert_eq!(ranger_bits & SHADOW_DECAL, SHADOW_DECAL);
@@ -1232,7 +1232,7 @@ mod tests {
         // Retail Crusader: Shadow = SHADOW_VOLUME with ShadowSizeX = 45 — a
         // minimum sun-elevation angle, not a world size; geometry BOX 15/10 wins.
         let crusader = factory
-            .find_template("AmericaTankCrusader", false)
+            .find_effective_template("AmericaTankCrusader")
             .expect("retail crusader template");
         let crusader_bits = crusader.get_shadow_type().bits() as u32;
         assert_eq!(crusader_bits & SHADOW_VOLUME, SHADOW_VOLUME);

@@ -105,7 +105,7 @@ fn object_is_construct_builder(o: &crate::presentation_frame::RenderableObject) 
 fn resolve_voice_no_build(template_name: &str) -> Option<String> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
-    let tmpl = factory.find_template(template_name, false)?;
+    let tmpl = factory.find_effective_template(template_name)?;
     let event = tmpl.get_per_unit_sound(&"VoiceNoBuild".to_string())?;
     let name = event.get_event_name();
     if name.is_empty() {

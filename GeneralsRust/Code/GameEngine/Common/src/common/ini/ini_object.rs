@@ -333,7 +333,7 @@ impl IniObject {
             return true;
         }
 
-        with_runtime_factory(|factory| Ok(factory.find_template(source.as_str(), false).is_some()))
+        with_runtime_factory(|factory| Ok(factory.find_effective_template(source.as_str()).is_some()))
             .unwrap_or(false)
     }
 }

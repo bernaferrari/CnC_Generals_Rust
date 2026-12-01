@@ -137,10 +137,10 @@ fn leftover_templates_equivalent(shooter: &str, victim: &str) -> bool {
     let Some(factory) = guard.as_ref() else {
         return false;
     };
-    let Some(source) = factory.find_template(shooter, false) else {
+    let Some(source) = factory.find_effective_template(shooter) else {
         return false;
     };
-    let Some(other) = factory.find_template(victim, false) else {
+    let Some(other) = factory.find_effective_template(victim) else {
         return false;
     };
     source.is_equivalent_to(other.as_ref())
