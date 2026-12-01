@@ -279,7 +279,7 @@ fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
     // Companions are archive-owned on disk but snapshot-owned at runtime.
     archive.snapshot.w3d_ghost_archive = archive.ghost_object_archive.take();
     archive.snapshot.particle_system_archive = archive.particle_system_archive.take();
-    crate::save_load::snapshot::validate_decoded_world_snapshot(&mut archive.snapshot)?;
+    crate::save_load::snapshot::validate_decoded_world_snapshot(&archive.snapshot)?;
     if let Some(ghosts) = archive.snapshot.w3d_ghost_archive.as_ref() {
         decode_w3d_ghost_archive(ghosts)?;
     }

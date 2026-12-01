@@ -16,16 +16,9 @@ fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> SaveLoadResult<
     Ok(value)
 }
 
-pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> SaveLoadResult<()> {
-    // Version-60 in-memory/tooling values can still carry the legacy tagged
-    // prefix in lifecycle_tail. Lift it once into schema-61 typed fields and
-    // retain only footer-owned bytes. Schema-69 footer migrations leave a current
-    // tail empty unless a detached positional compatibility sidecar was inserted.
-    // Canonical captures always begin with CPRJ. Do not recognize an arbitrary
-    // leading record tag here: HSQD is also a valid current client sidecar in
-    // lifecycle_tail, and treating it as a schema-61 migration frame would be a
-    // false duplicate. Detached compatibility input therefore keeps the
-    // canonical prefix shape even when only some records are semantically typed.
+pub(super) fn migrate_detached_world_snapshot(snapshot: &mut WorldSnapshot) -> SaveLoadResult<()> {
+    // Detached capture tools can supply positional records. CPRJ marks the
+    // full ordered record prefix. Other tags belong to individual sidecars.
     if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
         if snapshot.lifecycle_records != Default::default() {
             return Err(SaveLoadError::Serialization(
@@ -40,11 +33,15 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &mut WorldSnapshot) -> S
         snapshot.lifecycle_tail.drain(..prefix_len);
         snapshot.lifecycle_records = records;
     }
-    super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
     super::lifecycle_footers::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
         &mut snapshot.lifecycle_tail,
         &mut snapshot.lifecycle_footers,
     )?;
+    validate_decoded_world_snapshot(snapshot)
+}
+
+pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
     snapshot.lifecycle_footers.validate()?;
     snapshot
         .pending_combat
@@ -61,8 +58,8 @@ pub(crate) fn decode_bincode_world_snapshot(payload: &[u8]) -> SaveLoadResult<Wo
         bincode::serde::decode_from_slice(payload, bincode::config::legacy())
             .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
     validate_direct_world_snapshot_version(version)?;
-    let mut snapshot: WorldSnapshot = decode_exact(payload)?;
-    validate_decoded_world_snapshot(&mut snapshot)?;
+    let snapshot: WorldSnapshot = decode_exact(payload)?;
+    validate_decoded_world_snapshot(&snapshot)?;
     Ok(snapshot)
 }
 
@@ -180,10 +177,32 @@ mod tests {
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
 
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
 
         assert_eq!(snapshot.lifecycle_records, typed);
         assert_eq!(snapshot.lifecycle_tail, footer_tail);
+    }
+
+    #[test]
+    fn detached_restore_rejects_duplicate_lifecycle_records_after_copy() {
+        let builder = SnapshotBuilder::new();
+        let mut receiving = crate::game_logic::GameLogic::new();
+        let mut snapshot = builder.create_world_snapshot(&receiving).unwrap();
+        let detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        assert!(detached.starts_with(b"CPRJ"));
+        snapshot.lifecycle_tail = detached.clone();
+
+        let error = builder
+            .restore_from_snapshot(&snapshot, &mut receiving)
+            .unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate legacy and typed lifecycle records"),
+            "{error}"
+        );
+        assert_eq!(snapshot.lifecycle_tail, detached);
     }
 
     #[test]
@@ -202,7 +221,7 @@ mod tests {
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
 
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
 
         assert_eq!(
             snapshot.lifecycle_records.body_kinds.as_ref(),
@@ -226,7 +245,7 @@ mod tests {
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
 
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -251,7 +270,7 @@ mod tests {
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
 
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
 
         assert_eq!(
             snapshot.lifecycle_records.object_order.as_ref(),
@@ -275,7 +294,7 @@ mod tests {
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
 
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -300,7 +319,7 @@ mod tests {
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
 
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
 
         assert_eq!(
             snapshot.lifecycle_records.object_layers.as_ref(),
@@ -319,7 +338,7 @@ mod tests {
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
 
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -343,7 +362,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.geometry_shapes.as_ref(),
             Some(&typed),
@@ -360,7 +379,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -384,7 +403,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.repair_dock.as_ref(),
             Some(&typed),
@@ -401,7 +420,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -438,7 +457,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.transport_exit.as_ref(),
             Some(&typed),
@@ -468,7 +487,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -508,7 +527,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.weapon_leech.as_ref(),
             Some(&typed),
@@ -541,7 +560,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -575,7 +594,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.warehouse_crippling.as_ref(),
             Some(&typed),
@@ -602,7 +621,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -632,7 +651,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.cleanup_hazard.as_ref(),
             Some(&typed)
@@ -658,7 +677,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -700,7 +719,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.power_plant_rods.as_ref(),
             Some(&typed),
@@ -715,7 +734,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -760,7 +779,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.rebuild_holes.as_ref(),
             Some(&typed),
@@ -775,7 +794,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -820,7 +839,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.production_doors.as_ref(),
             Some(&typed),
@@ -835,7 +854,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -878,7 +897,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.stealth_detector.as_ref(),
             Some(&typed),
@@ -893,7 +912,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -938,7 +957,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.turret_aim.as_ref(),
             Some(&typed),
@@ -953,7 +972,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -997,7 +1016,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.stealth_grant.as_ref(),
             Some(&typed),
@@ -1012,7 +1031,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1050,7 +1069,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.helix_napalm.as_ref(),
             Some(&typed),
@@ -1065,7 +1084,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1102,7 +1121,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.firewall.as_ref(),
             Some(&typed),
@@ -1117,7 +1136,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1156,7 +1175,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.angry_mob.as_ref(),
             Some(&typed),
@@ -1171,7 +1190,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1207,7 +1226,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.inferno_fire.as_ref(),
             Some(&typed),
@@ -1222,7 +1241,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1266,7 +1285,7 @@ mod tests {
         detached.extend_from_slice(&footer_tail);
         snapshot.lifecycle_records = Default::default();
         snapshot.lifecycle_tail = detached;
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.gps_scrambler.as_ref(),
             Some(&typed),
@@ -1281,7 +1300,7 @@ mod tests {
         snapshot
             .lifecycle_tail
             .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1297,7 +1316,7 @@ mod tests {
         detached.extend_from_slice(&snapshot.lifecycle_tail.clone());
         snapshot.lifecycle_tail = detached;
 
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1385,7 +1404,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.carpet_bomb.as_ref().unwrap(),
             &typed_before
@@ -1398,7 +1417,7 @@ mod tests {
         let mut snapshot = carpet_bomb_snapshot();
         let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1435,7 +1454,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot
                 .lifecycle_records
@@ -1452,7 +1471,7 @@ mod tests {
         let mut snapshot = neutron_slow_death_snapshot();
         let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1495,7 +1514,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.subdual.as_ref().unwrap(),
             &typed_before
@@ -1508,7 +1527,7 @@ mod tests {
         let mut snapshot = subdual_snapshot();
         let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1531,7 +1550,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.supply_drops.as_ref().unwrap(),
             &typed_before
@@ -1561,7 +1580,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot
                 .lifecycle_records
@@ -1608,7 +1627,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.point_defense.as_ref().unwrap(),
             &typed_before
@@ -1634,7 +1653,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.money_crates.as_ref().unwrap(),
             &typed_before
@@ -1669,7 +1688,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(
             snapshot.lifecycle_records.dynamic_shroud.as_ref().unwrap(),
             &typed_before
@@ -1709,7 +1728,7 @@ mod tests {
         snapshot.frame_number = 100;
         snapshot.lifecycle_tail = bytes;
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         let typed = snapshot.lifecycle_records.point_defense.as_ref().unwrap();
         assert_eq!(typed.version, 3);
         let crate::save_load::snapshot::LifecycleRecordPayload::PointDefenseRows(rows) =
@@ -1729,7 +1748,7 @@ mod tests {
         seed(&mut snapshot.lifecycle_records);
         let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = migrate_detached_world_snapshot(&mut snapshot).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1786,7 +1805,7 @@ mod tests {
         let footer_tail = snapshot.lifecycle_tail.clone();
         snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
         snapshot.lifecycle_records = Default::default();
-        validate_decoded_world_snapshot(&mut snapshot).unwrap();
+        migrate_detached_world_snapshot(&mut snapshot).unwrap();
         assert_eq!(snapshot.lifecycle_tail, footer_tail);
         snapshot.lifecycle_records
     }
@@ -2388,7 +2407,7 @@ mod tests {
                 schema103_hsqd_sample(),
             ),
         );
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = validate_decoded_world_snapshot(&snapshot).unwrap_err();
         assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
     }
 
@@ -2593,7 +2612,7 @@ mod tests {
                 Default::default(),
             ),
         );
-        let error = validate_decoded_world_snapshot(&mut snapshot).unwrap_err();
+        let error = validate_decoded_world_snapshot(&snapshot).unwrap_err();
         assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
     }
 

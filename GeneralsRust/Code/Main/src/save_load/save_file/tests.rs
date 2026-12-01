@@ -1355,7 +1355,7 @@ fn malformed_typed_footer_rows_are_rejected_before_restore() {
     ] {
         let mut bad = make_snapshot();
         corrupt(&mut bad);
-        assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&mut bad).is_err());
+        assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&bad).is_err());
     }
 }
 
