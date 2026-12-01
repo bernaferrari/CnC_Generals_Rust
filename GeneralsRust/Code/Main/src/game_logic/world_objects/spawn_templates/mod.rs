@@ -216,9 +216,8 @@ fn container_blocks_passenger_look(container: &Object) -> bool {
 }
 
 fn restamp_host_partition_look(
-    last: &mut std::collections::HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
-    live: &mut std::collections::HashSet<ObjectId>,
-    shroud_mgr: &mut gamelogic::system::shroud_manager::ShroudManager,
+    layer: &mut generals_sim::shroud::SightingLayer,
+    shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
     id: ObjectId,
     center: glam::Vec3,
     range: f32,
@@ -226,88 +225,12 @@ fn restamp_host_partition_look(
     persist: u32,
     frame: u32,
 ) {
-    live.insert(id);
-    let next = (center.x, center.y, center.z, range, mask);
-    if let Some(prev) = last.get(&id).copied() {
-        let same = (prev.0 - next.0).abs() < 1e-4
-            && (prev.1 - next.1).abs() < 1e-4
-            && (prev.2 - next.2).abs() < 1e-4
-            && (prev.3 - next.3).abs() < 1e-4
-            && prev.4 == next.4;
-        if same {
-            return;
+    layer.visit(id, generals_sim::shroud::Sighting { center, range, mask }, |previous| {
+        if let Some(old) = previous {
+            shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
         }
-        let old = glam::Vec3::new(prev.0, prev.1, prev.2);
-        shroud_mgr.queue_undo_shroud_reveal(&old, prev.3, prev.4, persist, frame);
-    }
-    shroud_mgr.do_shroud_reveal(&center, range, mask);
-    last.insert(id, next);
-}
-
-fn unlook_stale_host_partition_looks(
-    last: &mut std::collections::HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
-    live: &std::collections::HashSet<ObjectId>,
-    shroud_mgr: &mut gamelogic::system::shroud_manager::ShroudManager,
-    persist: u32,
-    frame: u32,
-) {
-    let stale: Vec<ObjectId> = last
-        .keys()
-        .copied()
-        .filter(|id| !live.contains(id))
-        .collect();
-    for id in stale {
-        if let Some(prev) = last.remove(&id) {
-            let old = glam::Vec3::new(prev.0, prev.1, prev.2);
-            shroud_mgr.queue_undo_shroud_reveal(&old, prev.3, prev.4, persist, frame);
-        }
-    }
-}
-
-/// C++ Object::unshroud/shroud: undoShroudCover is immediate (not queued).
-fn restamp_host_partition_shroud(
-    last: &mut std::collections::HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
-    live: &mut std::collections::HashSet<ObjectId>,
-    shroud_mgr: &mut gamelogic::system::shroud_manager::ShroudManager,
-    id: ObjectId,
-    center: glam::Vec3,
-    range: f32,
-    mask: u32,
-) {
-    live.insert(id);
-    let next = (center.x, center.y, center.z, range, mask);
-    if let Some(prev) = last.get(&id).copied() {
-        let same = (prev.0 - next.0).abs() < 1e-4
-            && (prev.1 - next.1).abs() < 1e-4
-            && (prev.2 - next.2).abs() < 1e-4
-            && (prev.3 - next.3).abs() < 1e-4
-            && prev.4 == next.4;
-        if same {
-            return;
-        }
-        let old = glam::Vec3::new(prev.0, prev.1, prev.2);
-        shroud_mgr.undo_shroud_cover(&old, prev.3, prev.4);
-    }
-    shroud_mgr.do_shroud_cover(&center, range, mask);
-    last.insert(id, next);
-}
-
-fn unshroud_stale_host_partition_covers(
-    last: &mut std::collections::HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
-    live: &std::collections::HashSet<ObjectId>,
-    shroud_mgr: &mut gamelogic::system::shroud_manager::ShroudManager,
-) {
-    let stale: Vec<ObjectId> = last
-        .keys()
-        .copied()
-        .filter(|id| !live.contains(id))
-        .collect();
-    for id in stale {
-        if let Some(prev) = last.remove(&id) {
-            let old = glam::Vec3::new(prev.0, prev.1, prev.2);
-            shroud_mgr.undo_shroud_cover(&old, prev.3, prev.4);
-        }
-    }
+        shroud.do_shroud_reveal(&center, range, mask);
+    });
 }
 
 mod ai_interface;

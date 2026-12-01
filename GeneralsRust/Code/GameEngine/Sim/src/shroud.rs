@@ -14,6 +14,9 @@
 //! [`ShroudStealthQueries`], and explicit parameters — this module holds no
 //! process statics and resolves no ambient engine state on its own.
 
+mod object_sightings;
+pub use object_sightings::{ObjectSightings, Sighting, SightingLayer};
+
 #[path = "shroud/scalar_queries.rs"]
 mod scalar_queries;
 #[path = "shroud/boundary.rs"]
