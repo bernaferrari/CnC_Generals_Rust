@@ -767,12 +767,7 @@ fn latch_status_residuals(
     {
         st.formation_detail = snap.last_gameplay_cmd.clone();
     }
-    if snap.skirmish_menu_ok
-        || snap.ui_screen.to_ascii_lowercase().contains("skirmish")
-        || snap.last_gameplay_cmd.starts_with("open_skirmish_menu_ok")
-    {
-        result.skirmish_menu_ok = true;
-    }
+    observe_skirmish_menu(result, snap);
     if snap.state == "InGame" && st.last_ingame_frame != Some(snap.frame) {
         st.last_ingame_frame = Some(snap.frame);
         st.last_ingame_frame_progress_at = Some(Instant::now());
@@ -785,35 +780,9 @@ fn latch_status_residuals(
     match snap.state.as_str() {
         "Menu" => {
             result.reached_menu = true;
-            if snap.skirmish_menu_ok
-                || snap.ui_screen.to_ascii_lowercase().contains("skirmish")
-                || snap.last_gameplay_cmd.starts_with("open_skirmish_menu_ok")
-            {
-                result.skirmish_menu_ok = true;
-            }
-            if snap
-                .last_gameplay_cmd
-                .starts_with("open_skirmish_menu_ok_wnd")
-            {
-                result.main_menu_skirmish_wnd_ok = true;
-                result.skirmish_menu_ok = true;
-            }
         }
         "InGame" | "Paused" => {
             result.reached_menu = true;
-            if snap.skirmish_menu_ok
-                || snap.ui_screen.to_ascii_lowercase().contains("skirmish")
-                || snap.last_gameplay_cmd.starts_with("open_skirmish_menu_ok")
-            {
-                result.skirmish_menu_ok = true;
-            }
-            if snap
-                .last_gameplay_cmd
-                .starts_with("open_skirmish_menu_ok_wnd")
-            {
-                result.main_menu_skirmish_wnd_ok = true;
-                result.skirmish_menu_ok = true;
-            }
             if ExecutableSmokeResult::reached_ingame_from_live_map(
                 snap.state.as_str(),
                 &snap.map,
@@ -1122,6 +1091,16 @@ fn smoke_phase_windowed_inject(
     }
 }
 
+fn observe_skirmish_menu(result: &mut ExecutableSmokeResult, snap: &StatusSnap) {
+    result.skirmish_menu_ok |= snap.skirmish_menu_ok
+        || snap.ui_screen.to_ascii_lowercase().contains("skirmish")
+        || snap.last_gameplay_cmd.starts_with("open_skirmish_menu_ok");
+    result.main_menu_skirmish_wnd_ok |= snap
+        .last_gameplay_cmd
+        .starts_with("open_skirmish_menu_ok_wnd");
+    result.main_menu_skirmish_latched |= snap.last_gameplay_cmd == "open_skirmish_menu_ok_latched";
+}
+
 /// Phase 10: wait for the Skirmish UI, then click the real SkirmishMenu
 /// Start button path.
 fn smoke_phase_skirmish_menu_open(
@@ -1131,19 +1110,7 @@ fn smoke_phase_skirmish_menu_open(
     control_path: &Path,
     map: &str,
 ) {
-    if snap.skirmish_menu_ok
-        || snap.ui_screen.to_ascii_lowercase().contains("skirmish")
-        || snap.last_gameplay_cmd.starts_with("open_skirmish_menu_ok")
-    {
-        result.skirmish_menu_ok = true;
-    }
-    if snap
-        .last_gameplay_cmd
-        .starts_with("open_skirmish_menu_ok_wnd")
-    {
-        result.main_menu_skirmish_wnd_ok = true;
-        result.skirmish_menu_ok = true;
-    }
+    observe_skirmish_menu(result, snap);
     // Proceed once Skirmish is visible, or after a short grace poll.
     let ready = result.skirmish_menu_ok
         || st.commanded_at

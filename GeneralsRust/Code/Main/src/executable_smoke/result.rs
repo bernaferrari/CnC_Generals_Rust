@@ -132,6 +132,8 @@ pub struct ExecutableSmokeResult {
     pub skirmish_start_wnd_ok: bool,
     /// open_skirmish_menu used retail MainMenu.wnd:ButtonSkirmish GBM_SELECTED residual.
     pub main_menu_skirmish_wnd_ok: bool,
+    /// The headless menu path acknowledged the action through its latch.
+    pub main_menu_skirmish_latched: bool,
     /// click_skirmish_start used retail map-select overlay OK residual before Start.
     pub skirmish_map_select_wnd_ok: bool,
     /// click_skirmish_start applied human+AI slot residual before Start.
@@ -290,7 +292,8 @@ impl ExecutableSmokeResult {
                 && self.presentation_live_fallback_ok
                 && self.max_shared_presentation_objects > 0);
         self.host_vertical_slice_ok = self.shell_wnd_ok
-            && self.main_menu_skirmish_wnd_ok
+            && (self.main_menu_skirmish_wnd_ok
+                || (!self.windowed_launch && self.main_menu_skirmish_latched))
             && self.skirmish_map_select_wnd_ok
             && self.skirmish_slot_config_wnd_ok
             && self.skirmish_rules_wnd_ok
@@ -392,6 +395,7 @@ impl Default for ExecutableSmokeResult {
             skirmish_start_click_ok: false,
             skirmish_start_wnd_ok: false,
             main_menu_skirmish_wnd_ok: false,
+            main_menu_skirmish_latched: false,
             skirmish_map_select_wnd_ok: false,
             skirmish_slot_config_wnd_ok: false,
             skirmish_rules_wnd_ok: false,

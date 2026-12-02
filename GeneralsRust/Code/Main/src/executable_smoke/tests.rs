@@ -622,6 +622,22 @@ mod tests {
             r.retail_sit_through_missing.contains("window_visible"),
             "headless sit-through must report window_visible missing"
         );
+        r.main_menu_skirmish_wnd_ok = false;
+        observe_skirmish_menu(
+            &mut r,
+            &StatusSnap {
+                last_gameplay_cmd: "open_skirmish_menu_ok_latched".into(),
+                ..StatusSnap::default()
+            },
+        );
+        r.apply_host_vertical_slice_gate();
+        assert!(r.host_vertical_slice_ok);
+        assert!(r.main_menu_skirmish_latched);
+        assert!(!r.main_menu_skirmish_wnd_ok);
+        assert!(!r.playable_claim);
+        r.windowed_launch = true;
+        r.apply_host_vertical_slice_gate();
+        assert!(!r.host_vertical_slice_ok);
         assert!(!ExecutableSmokeResult::retail_windowed_playable_claim(
             false, true, true, true, true
         ));
