@@ -17,8 +17,8 @@
 //! (`gameplay_to_render_transform` is the identity), so the same correction
 //! applies to presentation object positions consumed by overlays.
 
-use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
-use glam::{Mat4, Vec3};
+use game_engine::common::fast_hash::FxHashMap;
+use glam::{Mat4, Quat, Vec3};
 
 use crate::game_logic::ObjectId;
 use crate::graphics::render_item::{RenderItem, RenderItemOwner};
@@ -40,6 +40,26 @@ const TELEPORT_DISTANCE: f32 = 120.0;
 /// not produce a blend.
 const MIN_ROOT_DETERMINANT: f32 = 1.0e-6;
 
+/// Endpoints and inverse are fixed for all renders between two logic ticks.
+struct MovingRoot {
+    key: InterpKey,
+    previous: (Vec3, Quat, Vec3),
+    current: (Vec3, Quat, Vec3),
+    current_inverse: Mat4,
+}
+
+impl MovingRoot {
+    fn correction(&self, alpha: f32) -> Mat4 {
+        let (prev_scale, prev_rotation, prev_position) = self.previous;
+        let (curr_scale, curr_rotation, curr_position) = self.current;
+        Mat4::from_scale_rotation_translation(
+            prev_scale.lerp(curr_scale, alpha),
+            prev_rotation.slerp(curr_rotation, alpha),
+            prev_position.lerp(curr_position, alpha),
+        ) * self.current_inverse
+    }
+}
+
 #[derive(Default)]
 pub(super) struct RenderInterpolation {
     enabled: bool,
@@ -53,7 +73,7 @@ pub(super) struct RenderInterpolation {
     /// Keys present in both snapshots whose roots differ and pass the blend
     /// guards (finite, non-degenerate, not a teleport). Rebuilt once per
     /// presentation logic frame.
-    moving: FxHashSet<InterpKey>,
+    moving: Vec<MovingRoot>,
     /// Per-render corrections for `moving`, keyed non-identity only.
     /// Recomputed each prepare since alpha changes per render.
     corrections: FxHashMap<InterpKey, Mat4>,
@@ -68,17 +88,14 @@ impl RenderInterpolation {
     /// are captured only on that change; re-preparing the same frame reuses
     /// both snapshots.
     fn prepare(&mut self, frame: Option<&crate::presentation_frame::PresentationFrame>) {
-        self.corrections.clear();
-        if !self.enabled {
-            return;
-        }
-        let Some(frame) = frame else {
+        let Some(frame) = frame.filter(|_| self.enabled) else {
+            self.corrections.clear();
             return;
         };
         let id = frame.frame.0;
         if self.curr_frame != Some(id) {
             if self.curr_frame == id.checked_sub(1) {
-                self.prev_roots = std::mem::take(&mut self.curr_roots);
+                std::mem::swap(&mut self.prev_roots, &mut self.curr_roots);
             } else {
                 self.prev_roots.clear();
             }
@@ -112,15 +129,10 @@ impl RenderInterpolation {
         if !(alpha < 1.0) {
             return;
         }
-        for &key in self.moving.iter() {
-            let prev = self.prev_roots[&key];
-            let curr = self.curr_roots[&key];
-            let Some(blended) = blend_roots(prev, curr, alpha) else {
-                continue;
-            };
-            let correction = blended * curr.inverse();
+        for root in &self.moving {
+            let correction = root.correction(alpha);
             if correction != Mat4::IDENTITY {
-                self.corrections.insert(key, correction);
+                self.corrections.insert(root.key, correction);
             }
         }
     }
@@ -134,7 +146,12 @@ impl RenderInterpolation {
                 continue;
             };
             if prev != curr && roots_blendable(&prev, &curr) {
-                self.moving.insert(key);
+                self.moving.push(MovingRoot {
+                    key,
+                    previous: prev.to_scale_rotation_translation(),
+                    current: curr.to_scale_rotation_translation(),
+                    current_inverse: curr.inverse(),
+                });
             }
         }
     }
@@ -178,22 +195,6 @@ fn roots_blendable(prev: &Mat4, curr: &Mat4) -> bool {
             .truncate()
             .distance(curr.w_axis.truncate())
             <= TELEPORT_DISTANCE
-}
-
-/// Blend `alpha` (0 = prev, 1 = curr) between two root matrices. Scale and
-/// translation lerp; rotation slerps along the shortest path. `None` when no
-/// safe blend exists (non-finite, degenerate, or teleport-distance roots).
-fn blend_roots(prev: Mat4, curr: Mat4, alpha: f32) -> Option<Mat4> {
-    if !roots_blendable(&prev, &curr) {
-        return None;
-    }
-    let (prev_scale, prev_rot, prev_trans) = prev.to_scale_rotation_translation();
-    let (curr_scale, curr_rot, curr_trans) = curr.to_scale_rotation_translation();
-    Some(Mat4::from_scale_rotation_translation(
-        prev_scale.lerp(curr_scale, alpha),
-        prev_rot.slerp(curr_rot, alpha),
-        prev_trans.lerp(curr_trans, alpha),
-    ))
 }
 
 impl super::RenderPipeline {
@@ -344,7 +345,7 @@ mod tests {
     /// `PresentationFrame`: rotate snapshots, install new roots, rebuild.
     fn prepare_frame(interp: &mut RenderInterpolation, id: u32, roots: &[(u32, Mat4)]) {
         if interp.curr_frame == id.checked_sub(1) {
-            interp.prev_roots = std::mem::take(&mut interp.curr_roots);
+            std::mem::swap(&mut interp.prev_roots, &mut interp.curr_roots);
         } else {
             interp.prev_roots.clear();
         }
@@ -463,10 +464,8 @@ mod tests {
         );
         // 1 moves -> moving; 2 identical -> excluded; 3 teleport -> excluded;
         // 4 spawn (no prev) -> excluded.
-        assert!(interp.moving.contains(&InterpKey::Object(ObjectId(1))));
-        assert!(!interp.moving.contains(&InterpKey::Object(ObjectId(2))));
-        assert!(!interp.moving.contains(&InterpKey::Object(ObjectId(3))));
-        assert!(!interp.moving.contains(&InterpKey::Object(ObjectId(4))));
+        assert_eq!(interp.moving.len(), 1);
+        assert_eq!(interp.moving[0].key, InterpKey::Object(ObjectId(1)));
         assert!(interp
             .corrections
             .contains_key(&InterpKey::Object(ObjectId(1))));
@@ -549,7 +548,7 @@ mod tests {
             interp.prev_roots.get(&InterpKey::Object(id)),
             Some(&expected_root)
         );
-        assert!(interp.moving.contains(&InterpKey::Object(id)));
+        assert!(interp.moving.iter().any(|root| root.key == InterpKey::Object(id)));
         let c = interp.object_correction(id).unwrap();
         let moved = c.transform_point3(Vec3::new(14.0, 0.0, 8.0));
         assert!((moved.x - 9.0).abs() < 0.1, "alpha 0.5 blends 4->14 to ~9, got {}", moved.x);
