@@ -125,15 +125,26 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     let ddy = dpdy(in.tex_coords);
     let blend_ddx = dpdx(in.blend_tex_coords);
     let blend_ddy = dpdy(in.blend_tex_coords);
+    // Single-material tiles normally use the first weight. Keep that
+    // sample out of the loop while retaining the blend's summation order.
     var final_color = vec4<f32>(0.0);
-    for (var i = 0u; i < 4u; i = i + 1u) {
-        let w = blend[i];
-        if (w > 0.0) {
-            let is_blend = i == in.blend_texture_slot;
-            let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
-            let dx = select(ddx, blend_ddx, is_blend);
-            let dy = select(ddy, blend_ddy, is_blend);
-            final_color = final_color + sample_slot(in.blend_indices[i], uv, dx, dy) * w;
+    if (blend.x > 0.0) {
+        let is_blend = in.blend_texture_slot == 0u;
+        let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
+        let dx = select(ddx, blend_ddx, is_blend);
+        let dy = select(ddy, blend_ddy, is_blend);
+        final_color = sample_slot(in.blend_indices.x, uv, dx, dy) * blend.x;
+    }
+    if any(blend.yzw > vec3<f32>(0.0)) {
+        for (var i = 1u; i < 4u; i = i + 1u) {
+            let w = blend[i];
+            if (w > 0.0) {
+                let is_blend = i == in.blend_texture_slot;
+                let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
+                let dx = select(ddx, blend_ddx, is_blend);
+                let dy = select(ddy, blend_ddy, is_blend);
+                final_color = final_color + sample_slot(in.blend_indices[i], uv, dx, dy) * w;
+            }
         }
     }
 
