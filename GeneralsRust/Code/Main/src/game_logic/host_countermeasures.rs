@@ -652,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn divert_picks_closest_newest_volley_flare() {
+    fn divert_uses_newest_resolvable_volley_flare_before_distance() {
         let mut reg = HostCountermeasuresRegistry::new();
         let air = ObjectId(1);
         {
@@ -676,7 +676,11 @@ mod tests {
             (ObjectId(23), 8.0, 0.0),
         ];
         let id = calculate_countermeasure_to_divert_to(&reg, air, (0.0, 0.0), &flares);
-        assert_eq!(id, Some(ObjectId(21)));
+        // CountermeasuresBehavior.cpp:143-165 walks the newest volley in
+        // reverse, but the shipped loop does not decrement its iterator after
+        // a successful object lookup. The newest resolvable flare therefore
+        // wins even though the older ObjectId(21) is closer.
+        assert_eq!(id, Some(ObjectId(23)));
     }
 
     #[test]
