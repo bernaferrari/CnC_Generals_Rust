@@ -1544,15 +1544,16 @@ impl GameLogic {
             };
             has_damage_weapon = true;
             total_anti_mask |= self.physical_slot_anti_mask(source, slot, weapon);
-            let max_range = source.effective_weapon_range_for_slot_with_solo_set(
-                slot,
-                weapon.range,
-                solo_set,
-            );
+            let range_multiplier = source
+                .weapon_bonus_fields_for_slot_with_solo_set(slot, solo_set)
+                .1;
             let max_range = if source.leech_range_active_for_slot(slot) {
                 f32::MAX
             } else {
-                (max_range - under).max(0.0) + 1e-3
+                generals_sim::weapon::attack_range_with_multiplier(
+                    weapon.range,
+                    range_multiplier,
+                ) + 1e-3
             };
             let damage_type = victim
                 .and_then(|victim| self.physical_slot_damage_estimate(source, victim, slot))
@@ -1560,7 +1561,9 @@ impl GameLogic {
                 .unwrap_or(generals_sim::damage::DamageType::Explosion);
             slot_facts[slot as usize] = Some(WeaponSlotEligibilityFacts {
                 attack_range: max_range,
-                minimum_attack_range: (weapon.min_range - under).max(0.0),
+                minimum_attack_range: generals_sim::weapon::minimum_attack_range(
+                    weapon.min_range,
+                ),
                 contact_weapon: source.is_slot_contact_weapon(slot),
                 damage_type,
             });

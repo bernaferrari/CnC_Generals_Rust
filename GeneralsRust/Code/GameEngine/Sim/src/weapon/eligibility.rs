@@ -51,11 +51,12 @@ pub fn boundary_distance_squared_2d(
     b: WeaponEligibilityPosition,
     b_radius: f32,
 ) -> f32 {
-    let dx = b.ground_x - a.ground_x;
-    let dy = b.ground_y - a.ground_y;
-    let center = (dx * dx + dy * dy).sqrt();
-    let boundary = (center - a_radius - b_radius).max(0.0);
-    boundary * boundary
+    super::range::boundary_distance_squared_2d(
+        (a.ground_x, a.ground_y),
+        a_radius,
+        (b.ground_x, b.ground_y),
+        b_radius,
+    )
 }
 
 /// Static victim facts needed by the physical weapon chain. The victim's

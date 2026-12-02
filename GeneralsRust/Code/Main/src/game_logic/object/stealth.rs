@@ -562,11 +562,7 @@ impl Object {
 
         // C++ ATTACK_RANGE_IS_2D: FROM_BOUNDINGSPHERE_2D for air and ground.
         let distance = self.distance_to_object(target);
-        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
-        let min_r = (weapon.min_range - under).max(0.0);
-        if min_r > 0.0 && distance < min_r {
-            return false;
-        }
+        let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
         // C++ Weapon::hasLeechRange residual: once activated, max range waived
         // for the remainder of the attack cycle.
         let leech = match slot {
@@ -577,16 +573,16 @@ impl Object {
             Some(_) => false,
             None => self.leech_range_active_primary || self.leech_range_active_secondary,
         };
-        if leech {
-            return true;
-        }
         // SearchAndDestroy residual: BATTLEPLAN_SEARCHANDDESTROY RANGE 120%.
-        let range = solo_set.map_or_else(
-            || self.effective_weapon_range(weapon.range),
-            |set| self.effective_weapon_range_with_solo_set(weapon.range, set),
+        let range_multiplier = solo_set.map_or_else(
+            || self.weapon_bonus_fields().1,
+            |set| self.weapon_bonus_fields_with_solo_set(set).1,
         );
-        let max_range = (range - under).max(0.0);
-        distance <= max_range
+        let max_range = generals_sim::weapon::attack_range_with_multiplier(
+            weapon.range,
+            range_multiplier,
+        );
+        generals_sim::weapon::within_attack_range_exact(distance, min_r, max_range, leech)
     }
 
     pub(crate) fn slot_uses_disarm(&self, slot: u8) -> bool {
