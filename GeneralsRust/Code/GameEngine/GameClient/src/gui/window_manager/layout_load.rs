@@ -88,8 +88,26 @@ impl WindowManager {
         filename: &str,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> WindowResult<(Rc<RefCell<WindowLayout>>, WindowLayoutInfo)> {
-        let path = resolve_window_script_path(filename)?;
-        let definition = parse_window_script(&path).map_err(|_| WindowError::GeneralFailure)?;
+        let name = filename.replace('\\', "/");
+        let virtual_path = if name.to_ascii_lowercase().starts_with("window/") {
+            name
+        } else {
+            format!("Window/{name}")
+        };
+        let definition = match self
+            .layout_source
+            .as_ref()
+            .map(|read| read(&virtual_path))
+            .transpose()
+        {
+            Ok(Some(Some(text))) => crate::gui::window_script::parse_window_script_text(&text),
+            Ok(_) => parse_window_script(&resolve_window_script_path(filename)?),
+            Err(error) => {
+                log::warn!("WND {virtual_path}: {error}");
+                return Err(WindowError::GeneralFailure);
+            }
+        }
+        .map_err(|_| WindowError::GeneralFailure)?;
         self.instantiate_layout_definition(filename, &definition, effects)
     }
     pub fn create_windows_from_script_with_effects(

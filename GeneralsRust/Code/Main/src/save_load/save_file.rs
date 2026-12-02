@@ -3,7 +3,7 @@ use crate::save_load::*;
 use game_engine::common::system::save_game::GameStateMap as CommonGameStateMap;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -258,7 +258,45 @@ fn encode_versioned_save_archive(archive: &SaveArchiveRef<'_>) -> SaveLoadResult
             "positional lifecycle data must be captured as typed state before saving".into(),
         ));
     }
-    generals_save::encode(archive).map_err(SaveLoadError::from)
+    let metadata = SaveListMetadata {
+        version: archive.version,
+        info: archive_info(
+            archive.save_info.clone(),
+            archive.pristine_map_name.map(str::to_owned),
+            archive.campaign_state,
+        ),
+        pristine_map_name: archive.pristine_map_name.map(str::to_owned),
+    };
+    generals_save::encode_with_metadata(archive, &metadata).map_err(SaveLoadError::from)
+}
+
+#[derive(Serialize, Deserialize)]
+struct SaveListMetadata {
+    version: u32,
+    info: SaveGameInfo,
+    pristine_map_name: Option<String>,
+}
+
+fn archive_info(
+    mut info: SaveGameInfo,
+    pristine_map_name: Option<String>,
+    campaign: Option<&game_engine::System::CampaignManagerXferState>,
+) -> SaveGameInfo {
+    info.pristine_map_name = pristine_map_name;
+    if let Some(campaign) = campaign {
+        info.difficulty = campaign_difficulty(campaign);
+    }
+    info
+}
+
+fn validate_archive_version(version: u32) -> SaveLoadResult<()> {
+    if version != VERSIONED_SAVE_ARCHIVE_VERSION {
+        return Err(SaveLoadError::VersionMismatch {
+            expected: VERSIONED_SAVE_ARCHIVE_VERSION,
+            actual: version,
+        });
+    }
+    Ok(())
 }
 
 fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
@@ -268,12 +306,7 @@ fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
     let (version, _): (u32, usize) =
         bincode::serde::decode_from_slice(&payload, bincode::config::legacy())
             .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-    if version != VERSIONED_SAVE_ARCHIVE_VERSION {
-        return Err(SaveLoadError::VersionMismatch {
-            expected: VERSIONED_SAVE_ARCHIVE_VERSION,
-            actual: version,
-        });
-    }
+    validate_archive_version(version)?;
     let mut archive: SaveArchive = generals_save::deserialize_plain(&payload)?;
     validate_direct_world_snapshot_version(archive.snapshot.version)?;
     // Companions are archive-owned on disk but snapshot-owned at runtime.
@@ -915,18 +948,20 @@ impl SaveFileManager {
 
     fn get_save_info_from_path(&self, save_path: &Path) -> SaveLoadResult<SaveGameInfo> {
         let mut file = File::open(save_path)?;
+        if let Some(mut metadata) = generals_save::read_metadata::<SaveListMetadata>(&mut file)? {
+            validate_archive_version(metadata.version)?;
+            metadata.info.pristine_map_name = metadata.pristine_map_name;
+            return Ok(metadata.info);
+        }
+        file.rewind()?;
         let mut all = Vec::new();
         file.read_to_end(&mut all)?;
-        if all.len() >= 8 && &all[..8] == VERSIONED_SAVE_MAGIC {
-            let archive = decode_versioned_save_archive(&all)?;
-            let mut info = archive.save_info;
-            info.pristine_map_name = archive.pristine_map_name;
-            if let Some(campaign) = archive.campaign_state.as_ref() {
-                info.difficulty = campaign_difficulty(campaign);
-            }
-            return Ok(info);
-        }
-        Err(SaveLoadError::InvalidFormat)
+        let archive = decode_versioned_save_archive(&all)?;
+        Ok(archive_info(
+            archive.save_info,
+            archive.pristine_map_name,
+            archive.campaign_state.as_ref(),
+        ))
     }
 
     /// List all available save files

@@ -122,11 +122,7 @@ impl AudioManager {
             return None;
         }
 
-        // hound duration is interleaved-sample count; divide by channel count to get frame count.
-        let channels = spec.channels.max(1) as f64;
-        let samples = reader.duration() as f64;
-        let frames = samples / channels;
-        Some((frames * 1000.0 / spec.sample_rate as f64) as Real)
+        Some((f64::from(reader.duration()) * 1000.0 / f64::from(spec.sample_rate)) as Real)
     }
 
     pub(super) fn duration_ms_from_mp3(data: &[u8]) -> Option<Real> {
@@ -137,22 +133,36 @@ impl AudioManager {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let mut decoder = Mp3Decoder::new(Cursor::new(data));
-            let mut total_ms = 0.0f64;
+            use symphonia::core::codecs::audio::{AudioDecoderOptions, well_known::CODEC_ID_MP3};
+            use symphonia::core::errors::Error;
+            use symphonia::core::formats::{TrackType, probe::Hint};
+            use symphonia::core::io::{MediaSourceStream, ReadOnlySource};
 
-            loop {
-                match decoder.next_frame() {
-                    Ok(frame) => {
-                        if frame.sample_rate <= 0 {
-                            continue;
-                        }
-                        let channels = frame.channels.max(1) as f64;
-                        let samples = frame.data.len() as f64;
-                        let frames = samples / channels;
-                        total_ms += frames * 1000.0 / frame.sample_rate as f64;
+            let source = ReadOnlySource::new(Cursor::new(data));
+            let stream = MediaSourceStream::new(Box::new(source), Default::default());
+            let mut reader = symphonia::default::get_probe()
+                .probe(&Hint::new(), stream, Default::default(), Default::default())
+                .ok()?;
+            let track = reader.default_track(TrackType::Audio)?;
+            let params = track.codec_params.as_ref()?.audio()?;
+            if params.codec != CODEC_ID_MP3 {
+                return None;
+            }
+            let track_id = track.id;
+            let options = AudioDecoderOptions::default().gapless(false);
+            let mut decoder = symphonia::default::get_codecs()
+                .make_audio_decoder(params, &options)
+                .ok()?;
+            let mut total_ms = 0.0;
+            while let Some(packet) = reader.next_packet().ok()? {
+                if packet.track_id != track_id {
+                    continue;
+                }
+                match decoder.decode(&packet) {
+                    Ok(audio) => {
+                        total_ms += audio.frames() as f64 * 1000.0 / f64::from(audio.spec().rate())
                     }
-                    Err(Mp3Error::Eof) => break,
-                    Err(Mp3Error::SkippedData) => continue,
+                    Err(Error::DecodeError(_)) => continue,
                     Err(_) => return None,
                 }
             }
@@ -181,5 +191,20 @@ impl AudioManager {
         }
 
         (total_frames > 0.0).then_some((total_frames * 1000.0 / sample_rate as f64) as Real)
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::AudioManager;
+
+    #[test]
+    fn mp3_duration_counts_decoded_sample_frames() {
+        // MPEG-1 Layer III, 128 kbps, 44.1 kHz, stereo. Empty side
+        // information and spectral data decode to silence.
+        let mut frame = [0; 417];
+        frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
+        let duration = AudioManager::duration_ms_from_mp3(&frame.repeat(4)).unwrap();
+        assert!((duration - 4.0 * 1152.0 * 1000.0 / 44_100.0).abs() < 0.001);
     }
 }

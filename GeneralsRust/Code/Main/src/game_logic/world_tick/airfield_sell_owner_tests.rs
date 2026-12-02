@@ -464,7 +464,7 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
         let peer_jet = aircraft(&mut peer, INSTANT, 12.0, 12.0);
         assert_eq!((rack, jet), (peer_rack, peer_jet));
         assert_eq!(world.reserve_airfield_parking_space(rack, jet), Some(0));
-        let info = world.calc_airfield_pp_info(rack, jet).unwrap();
+        let info = world.calc_airfield_pp_info(rack, jet, None).unwrap();
         let position = match entry {
             0 => Vec3::new(120.0, 12.0, 100.0),
             1 => info.hangar_internal,

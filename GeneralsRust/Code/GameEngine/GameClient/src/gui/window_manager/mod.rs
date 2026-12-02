@@ -172,6 +172,8 @@ impl WindowManager {
     }
 }
 
+type WindowLayoutSource = dyn Fn(&str) -> Result<Option<String>, String>;
+
 /// Main WindowManager struct
 pub struct WindowManager {
     pub(crate) hot_keys: crate::message_stream::hot_key::HotKeyManager,
@@ -212,6 +214,7 @@ pub struct WindowManager {
 
     // Layouts
     layouts: Vec<Rc<RefCell<WindowLayout>>>,
+    layout_source: Option<Box<WindowLayoutSource>>,
 
     // Statistics
     window_count: usize,
@@ -278,6 +281,14 @@ impl WindowManager {
         self.game_text = Some(store);
     }
 
+    /// Bind the receiving client's virtual file reader for authored WND scripts.
+    pub fn bind_layout_source(
+        &mut self,
+        source: impl Fn(&str) -> Result<Option<String>, String> + 'static,
+    ) {
+        self.layout_source = Some(Box::new(source));
+    }
+
     /// C++ `TheGameText->fetch(key)` of the owning client; a manager bound to
     /// no client has no strings (GameText.cpp missing-label text).
     pub fn fetch_game_text(&self, key: &str) -> String {
@@ -311,6 +322,7 @@ impl WindowManager {
             capture_flags: CaptureFlags::empty(),
             transition_sounds: Vec::new(),
             layouts: Vec::new(),
+            layout_source: None,
             window_count: 0,
             next_window_id: 1,
             screen_size: (800, 600),

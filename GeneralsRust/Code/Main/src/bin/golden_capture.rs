@@ -7,11 +7,11 @@
 //! ```
 //! The child `generals` runs headless (`-runtime_host=headless`, 800x600) with
 //! `GENERALS_GOLDEN_CAPTURE`; see `cnc_game_engine::golden_capture` for the
-//! freeze rules. Retail assets come from `GENERALS_ASSETS_DIR` /
-//! `GENERALS_RETAIL_DIR`; without them the harness skips (exit 0).
+//! freeze rules. The child resolves retail assets, including map entries in BIG
+//! archives. Set `GENERALS_ASSETS_DIR` or `GENERALS_RETAIL_DIR` to select an install.
 //! `golden_capture --diff a.png b.png` only compares two existing captures.
 //! `GENERALS_GOLDEN_KEEP_LOGS=1` keeps the child's stderr/status directory.
-//! Exit codes: 0 pass/skip, 1 capture failed, 2 image differs, 3 usage.
+//! Exit codes: 0 pass, 1 capture failed, 2 image differs, 3 usage.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -62,32 +62,13 @@ fn parse_args() -> Option<Args> {
     Some(args)
 }
 
-fn retail_root() -> Option<PathBuf> {
-    ["GENERALS_ASSETS_DIR", "GENERALS_RETAIL_DIR"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .map(PathBuf::from)
-        .find(|root| root.join("Data/EnglishZH.big").is_file())
-}
-
-fn lone_eagle_map(retail: &Path) -> Option<PathBuf> {
-    let relative = Path::new("Maps/Lone Eagle/Lone Eagle.map");
-    let mut candidates = vec![retail.join(relative)];
-    if let Some(parent) = retail.parent() {
-        for extract in ["extracted_big_files", "extracted_big_files_v2"] {
-            candidates.push(parent.join(extract).join("MapsZH").join(relative));
-        }
-    }
-    candidates.into_iter().find(|path| path.is_file())
-}
-
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn generals_exe() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("GENERALS_RUNTIME_EXE") {
-        return Some(PathBuf::from(path));
+        return std::path::absolute(path).ok();
     }
     let root = workspace_root();
     ["target/release/generals", "target/debug/generals"]
@@ -148,26 +129,18 @@ fn main() {
         );
         std::process::exit(3);
     };
-    let Some(retail) = retail_root() else {
-        eprintln!("golden_capture: SKIP retail assets missing (set GENERALS_ASSETS_DIR)");
-        return;
-    };
     let Some(exe) = generals_exe() else {
-        eprintln!("golden_capture: SKIP generals binary missing");
-        return;
+        eprintln!("golden_capture: FAIL generals binary missing");
+        std::process::exit(1);
     };
-    let map = match args.scene {
-        Scene::Shell => None,
-        Scene::LoneEagle => match lone_eagle_map(&retail) {
-            Some(map) => Some(map),
-            None => {
-                eprintln!("golden_capture: SKIP Lone Eagle map missing");
-                return;
-            }
-        },
-    };
-
-    let work = std::env::temp_dir().join(format!("golden_capture_{}", std::process::id()));
+    let work = tempfile::Builder::new()
+        .prefix("golden_capture_")
+        .tempdir()
+        .unwrap_or_else(|error| {
+            eprintln!("golden_capture: cannot create working directory: {error}");
+            std::process::exit(1);
+        })
+        .keep();
     let profile = work.join("profile");
     if let Err(err) = std::fs::create_dir_all(&profile) {
         eprintln!("golden_capture: cannot create {}: {err}", profile.display());
@@ -175,12 +148,22 @@ fn main() {
     }
     let control = work.join("control.txt");
     let status = work.join("status.txt");
+    let capture = work.join("capture.png");
     let _ = std::fs::write(&control, b"");
     let _ = std::fs::write(&status, b"");
-    let _ = std::fs::remove_file(&args.out);
     let stderr = std::fs::File::create(work.join("stderr.txt")).ok();
 
-    let mut child = match Command::new(&exe)
+    let mut command = Command::new(&exe);
+    if let Some(root) =
+        std::env::var_os("GENERALS_ASSETS_DIR").or_else(|| std::env::var_os("GENERALS_RETAIL_DIR"))
+    {
+        let root = std::path::absolute(root).unwrap_or_else(|error| {
+            eprintln!("golden_capture: invalid retail path: {error}");
+            std::process::exit(1);
+        });
+        command.env("GENERALS_ASSETS_DIR", root);
+    }
+    let mut child = match command
         .current_dir(workspace_root())
         .args([
             "-runtime_host=headless",
@@ -195,12 +178,15 @@ fn main() {
         .arg(format!("-gpui_control={}", control.display()))
         .arg(format!("-gpui_status={}", status.display()))
         .arg(format!("-gpui_frame={}", work.join("frame.png").display()))
-        .env("GENERALS_ASSETS_DIR", &retail)
         .env("GENERALS_RUNTIME_HOST_WND", "1")
-        .env("GENERALS_GOLDEN_CAPTURE", &args.out)
+        .env("GENERALS_GOLDEN_CAPTURE", &capture)
         .env(
             "GENERALS_GOLDEN_STATE",
-            if map.is_some() { "ingame" } else { "menu" },
+            if args.scene == Scene::LoneEagle {
+                "ingame"
+            } else {
+                "menu"
+            },
         )
         .env("GENERALS_GOLDEN_LOGIC_FRAME", args.frame.to_string())
         .stdin(Stdio::null())
@@ -217,34 +203,66 @@ fn main() {
 
     let started = Instant::now();
     let mut start_sent = false;
-    let exited = loop {
-        if let Ok(Some(_)) = child.try_wait() {
-            break true;
+    let exit_status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(format!("could not wait for game: {error}"));
+            }
         }
         if started.elapsed() > args.timeout {
             let _ = child.kill();
             let _ = child.wait();
-            break false;
+            break Err("timed out waiting for the offscreen capture".into());
         }
-        if let (Some(map), false) = (&map, start_sent) {
-            if status_state(&status).as_deref() == Some("Menu") {
-                let command = format!("start_game|mode=skirmish|map={}\n", map.display());
-                start_sent = std::fs::write(&control, command).is_ok();
-            }
+        if args.scene == Scene::LoneEagle
+            && !start_sent
+            && status_state(&status).as_deref() == Some("Menu")
+        {
+            start_sent = std::fs::write(
+                &control,
+                "start_game|mode=skirmish|map=Maps/Lone Eagle/Lone Eagle.map\n",
+            )
+            .is_ok();
         }
         std::thread::sleep(Duration::from_millis(500));
     };
-    if !exited || !args.out.is_file() {
+    let result = exit_status
+        .and_then(|status| {
+            status
+                .success()
+                .then_some(())
+                .ok_or_else(|| format!("game exited with {status}"))
+        })
+        .and_then(|()| {
+            image::open(&capture)
+                .map(|_| ())
+                .map_err(|err| format!("missing or invalid fresh capture: {err}"))
+        })
+        .and_then(|()| {
+            std::fs::copy(&capture, &args.out)
+                .map(|_| ())
+                .map_err(|err| format!("could not write {}: {err}", args.out.display()))
+        });
+    if let Err(error) = result {
         eprintln!(
-            "golden_capture: FAIL no capture after {:?} (exited={exited}); logs in {}",
+            "golden_capture: FAIL after {:?}: {error}; logs in {}",
             started.elapsed(),
             work.display()
         );
         std::process::exit(1);
     }
-    let stats = args.out.with_extension("stats.txt");
+    let stats = capture.with_extension("stats.txt");
+    if stats.is_file() {
+        if let Err(error) = std::fs::copy(&stats, args.out.with_extension("stats.txt")) {
+            eprintln!("golden_capture: could not copy frame stats: {error}");
+        }
+    }
     println!(
-        "golden_capture: wrote {} in {:?}; {}",
+        "golden_capture: wrote offscreen frame {} in {:?}; {}",
         args.out.display(),
         started.elapsed(),
         std::fs::read_to_string(&stats).unwrap_or_default().trim()

@@ -45,8 +45,7 @@ impl CnCGameEngine {
         _args: &HashMap<String, String>,
     ) -> Result<(), String> {
         // Prefer retail MainMenu.wnd:ButtonSkirmish (GBM_SELECTED) residual when
-        // shell/WND push is enabled. Headless still exercises the latch so smoke
-        // can observe open_skirmish_menu_ok_wnd without requiring W3D.
+        // shell/WND push is enabled. Headless smoke can observe the menu latch.
         // Fallback: soft UI override and/or direct SkirmishGameOptionsMenu push.
         //
         // Wave 833: full simulate_main_menu_skirmish_button_gadget_selected() runs
@@ -103,25 +102,12 @@ impl CnCGameEngine {
                 main_menu_skirmish_wnd_ok = self.with_receiving_menu_effects(|effects| {
                     game_client::gui::drive_os_wnd_open_skirmish_like_cpp(effects)
                 })?;
-                // Always parse/push SkirmishGameOptionsMenu.wnd on interactive
-                // (cached parse; do not skip). Soft Screen::Skirmish only if
-                // WND push failed AND we are not claiming wnd_widget_tree_nav.
                 self.with_receiving_menu_shell(|shell, effects| {
                     shell.push("Menus/SkirmishGameOptionsMenu.wnd", false, effects)
                 })?
                 .ok_or_else(|| "Skirmish shell push has no receiving Shell".to_string())?
                 .map_err(|err| format!("Skirmish shell push failed: {err}"))?;
-                let push_ok = true;
-                if push_ok {
-                    main_menu_skirmish_wnd_ok = true;
-                    self.set_runtime_host_ui_screen_override(Some("Skirmish"));
-                } else if !{
-                    let owner = self.game_client.window_manager_owner_ref();
-                    game_client::gui::os_wnd_widget_tree_nav_ok(owner)
-                } {
-                    // WND push failed and we are not claiming widget-tree nav.
-                    self.set_runtime_host_ui_screen_override(Some("Skirmish"));
-                }
+                self.set_runtime_host_ui_screen_override(Some("Skirmish"));
             }
         }
         #[cfg(not(feature = "game_client"))]
@@ -133,7 +119,11 @@ impl CnCGameEngine {
         // before start_game clears the override on InGame entry.
         self.runtime_host_saw_skirmish_menu = true;
         self.runtime_host_last_gameplay_cmd = if main_menu_skirmish_wnd_ok {
-            "open_skirmish_menu_ok_wnd".into()
+            if self.runtime_host_headless || soft_ui {
+                "open_skirmish_menu_ok_latched".into()
+            } else {
+                "open_skirmish_menu_ok_wnd".into()
+            }
         } else {
             "open_skirmish_menu_ok".into()
         };

@@ -1111,15 +1111,10 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::{
-            STRUCTURE_PLACE_CLEARANCE_RESIDUAL, cell_shroud_blocks_build_residual,
-            footprint_height_delta_residual, footprint_map_edge_sample_points_residual,
-            footprint_map_edge_violation_residual, legal_build_code_from_checks_complete_residual,
-            legal_build_objects_in_the_way_residual, legal_build_too_close_to_supplies_residual,
+            cell_shroud_blocks_build_residual, legal_build_objects_in_the_way_residual,
+            legal_build_too_close_to_supplies_residual,
         };
-        use crate::game_logic::host_structure_economy_residual::{
-            MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD, SUPPLY_BUILD_BORDER,
-            is_legal_build_height_variation,
-        };
+        use crate::game_logic::host_structure_economy_residual::SUPPLY_BUILD_BORDER;
         let (min, max) = self.world_bounds();
         // Use real map extent (no generous pad) for C++ off-map / edge residual.
         let min_x = min.x;
@@ -1153,24 +1148,6 @@ impl GameLogic {
             major: query_major,
             minor: query_minor,
         };
-        // C++ TERRAIN_RESTRICTIONS samples the whole footprint against
-        // MinDistFromEdgeOfMapForBuild (checkSampleBuildLocation
-        // BuildAssistant.cpp:511-521 via iterateFootprint :563-576) — box
-        // corners / circle axis extremes at the placement angle — not just
-        // the placement center.
-        let too_close_edge = in_bounds
-            && footprint_map_edge_violation_residual(
-                &footprint_map_edge_sample_points_residual(
-                    (position.x, position.z),
-                    query_major,
-                    query_minor,
-                    query_is_box,
-                    placement_angle,
-                ),
-                (min_x, min_z),
-                (max_x, max_z),
-                MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD,
-            );
         use crate::game_logic::host_production_buildable_command_residual::{
             LOCAL_LEGAL_CLEAR_PATH, LOCAL_LEGAL_NO_ENEMY_OBJECT_OVERLAP,
             LOCAL_LEGAL_NO_OBJECT_OVERLAP, LOCAL_LEGAL_SHROUD_REVEALED,
@@ -1458,30 +1435,16 @@ impl GameLogic {
             let clear = self.is_build_location_shroud_clear(player_id, position);
             cell_shroud_blocks_build_residual(clear)
         };
-        // C++ footprint height sample residual (hiZ-loZ > AllowedHeightVariation).
-        // Fail-open when no height samples available (synthetic maps without terrain).
-        let check_terrain = checks(LOCAL_LEGAL_TERRAIN_RESTRICTIONS);
-        let not_flat = check_terrain && self.footprint_not_flat_enough(position, place_r);
-        // C++ CLEAR_PATH residual when a mobile builder is provided.
         let no_clear = checks(LOCAL_LEGAL_CLEAR_PATH)
             && builder_id.is_some_and(|id| !self.builder_has_clear_path_to(id, position));
-        // C++ BuildAssistant.cpp:491-499 CELL_WATER/CLIFF/IMPASSABLE and
-        // :1006-1009 non-GROUND layer (bridge) set terrainRestricted inside
-        // the final TERRAIN_RESTRICTIONS stage — not an early out.
-        let terrain_restricted = check_terrain && self.placement_terrain_restricted(position, place_r);
-        // C++ BuildAssistant.cpp:884-1044 priority order: off-map → shroud →
-        // object overlap → supplies → CLEAR_PATH → terrain (restricted/edge,
-        // then flatness).
-        crate::game_logic::host_production_buildable_command_residual::legal_build_code_from_checks_with_path_residual(
-            in_bounds,
-            shrouded,
-            in_way,
-            too_close,
-            no_clear,
-            terrain_restricted,
-            check_terrain && too_close_edge,
-            not_flat,
-        )
+        use crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+        let preceding = crate::game_logic::host_production_buildable_command_residual::legal_build_code_from_checks_with_path_residual(
+            in_bounds, shrouded, in_way, too_close, no_clear, false, false, false,
+        );
+        if preceding != LBC_OK || !checks(LOCAL_LEGAL_TERRAIN_RESTRICTIONS) {
+            return preceding;
+        }
+        self.placement_terrain_code(position, &query_shape)
     }
 
     /// C++ `TheTerrainVisual->addFactionBib(them, TRUE)` on the blocking
@@ -1565,84 +1528,114 @@ impl GameLogic {
         }
     }
 
-    /// C++ BuildAssistant.cpp:491-499 / :1006-1009 terrain + bridge gate.
-    pub(in super::super) fn placement_terrain_restricted(
-        &self,
-        position: glam::Vec3,
-        place_radius: f32,
-    ) -> bool {
-        use generals_sim::pathfinding::PathfindCellType;
-        let r = place_radius.max(1.0);
-        let offsets = [
-            (0.0, 0.0),
-            (-r, -r),
-            (r, -r),
-            (-r, r),
-            (r, r),
-            (0.0, -r),
-            (0.0, r),
-            (-r, 0.0),
-            (r, 0.0),
-        ];
-        for (dx, dz) in offsets {
-            let sample = glam::Vec3::new(position.x + dx, position.y, position.z + dz);
-            let cell = self.pathfinding_system.grid.world_to_grid(sample);
-            match self.pathfinding_system.grid.cell_type(cell) {
-                PathfindCellType::Water
-                | PathfindCellType::Cliff
-                | PathfindCellType::Impassable => return true,
-                _ => {}
-            }
-        }
-        // BuildAssistant asks for the closest destination layer, including
-        // walls and the source-ordered bridge list (TerrainLogic.cpp:1668-1700).
-        // Main's admitted grid owns these layers and the raw ground sampler;
-        // Core TerrainLogic's adapter would select a different AI pathfinder.
-        if ({
-            let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
-            let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                &ground_loan,
-                self.map_loaded,
-                self.terrain.as_ref(),
-                self.pathfinding_height_samples.as_ref(),
-                &self.pathfinding_system.grid,
-            );
-            self.pathfinding_system
-                .grid
-                .layer_for_destination(position, &ground_source)
-        }) != generals_sim::pathfinding::PathfindLayerEnum::Ground
-        {
-            return true;
-        }
+    /// C++ BuildAssistant.cpp:472–523 and 1006–1042.
+    fn placement_terrain_code(&self, position: glam::Vec3, shape: &PlacementShape) -> u32 {
+        use crate::game_logic::host_production_buildable_command_residual::{
+            LBC_NOT_FLAT_ENOUGH, LBC_OK, LBC_RESTRICTED_TERRAIN,
+        };
+        use crate::game_logic::host_structure_economy_residual::{
+            ALLOWED_HEIGHT_VARIATION_FOR_BUILDING, MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD,
+        };
+        use game_engine::common::system::build_assistant::visit_footprint_samples;
+        use generals_game_domain::terrain::MAP_XY_FACTOR;
+        use generals_sim::pathfinding::{PathfindCellType, PathfindLayerEnum};
+
         let owner = self.world_services.terrain();
-        if let Ok(terrain) = owner.read() {
-            if terrain.is_underwater(position.x, position.z, None, None)
-                || terrain.is_cliff_cell(position.x, position.z)
-            {
-                return true;
+        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let grid = &self.pathfinding_system.grid;
+        let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+            &terrain,
+            self.map_loaded,
+            self.terrain.as_ref(),
+            self.pathfinding_height_samples.as_ref(),
+            grid,
+        );
+        if grid.layer_for_destination(position, &ground) != PathfindLayerEnum::Ground {
+            return LBC_RESTRICTED_TERRAIN;
+        }
+
+        let (min, max) = self.world_bounds();
+        let (edge, allowed_variation) = if self.map_loaded {
+            let data = self
+                .world_services
+                .common()
+                .system
+                .runtime_global_data
+                .read();
+            (
+                data.min_dist_from_edge_of_map_for_build,
+                data.allowed_height_variation_for_building,
+            )
+        } else {
+            (
+                MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD,
+                ALLOWED_HEIGHT_VARIATION_FOR_BUILDING,
+            )
+        };
+        let circular = shape.geom_type != crate::game_logic::HostGeometryType::Box;
+        let depth = if circular { shape.major } else { shape.minor };
+        let mut high = f32::NEG_INFINITY;
+        let mut low = f32::INFINITY;
+        // The coarse pass can reject flatness before a restriction that
+        // would only be found by the fine pass.
+        for resolution in [3.0 * MAP_XY_FACTOR, MAP_XY_FACTOR] {
+            let result = visit_footprint_samples(
+                (shape.x, shape.z),
+                shape.angle,
+                (shape.major, depth),
+                circular,
+                resolution,
+                |x, z| {
+                    if (edge > 0.0
+                        && (x < min.x + edge
+                            || x > max.x - edge
+                            || z < min.z + edge
+                            || z > max.z - edge))
+                        || x < min.x
+                        || x > max.x
+                        || z < min.z
+                        || z > max.z
+                    {
+                        return Err(LBC_RESTRICTED_TERRAIN);
+                    }
+                    let sample = glam::Vec3::new(x, position.y, z);
+                    let origin = grid.origin();
+                    let size = grid.grid_size();
+                    let cell = crate::game_logic::pathfinding::GridPos {
+                        x: ((x - origin.x) / size).floor() as i32,
+                        y: ((z - origin.z) / size).floor() as i32,
+                    };
+                    if matches!(
+                        grid.cell_type(cell),
+                        PathfindCellType::Water
+                            | PathfindCellType::Cliff
+                            | PathfindCellType::Impassable
+                    ) {
+                        return Err(LBC_RESTRICTED_TERRAIN);
+                    }
+                    if let Some(height) = self
+                        .terrain_ground_height_with_terrain_logic(sample, Some(&terrain))
+                        .filter(|height| height.is_finite())
+                    {
+                        high = high.max(height);
+                        low = low.min(height);
+                    } else if self.map_loaded {
+                        return Err(LBC_RESTRICTED_TERRAIN);
+                    }
+                    Ok(())
+                },
+            );
+            if let Err(code) = result {
+                return code;
+            }
+            if high - low > allowed_variation {
+                return LBC_NOT_FLAT_ENOUGH;
             }
         }
-        // C++ getLayerForDestination != LAYER_GROUND (bridge deck).
-        for obj in self.objects.registered_values() {
-            if !obj.is_alive() {
-                continue;
-            }
-            let name = obj.template_name.to_ascii_lowercase();
-            if !name.contains("bridge") {
-                continue;
-            }
-            let p = obj.get_position();
-            let r = Self::structure_place_radius(obj).max(place_radius);
-            let dx = p.x - position.x;
-            let dz = p.z - position.z;
-            if dx * dx + dz * dz <= (r + place_radius) * (r + place_radius) {
-                return true;
-            }
+        if self.map_loaded && !high.is_finite() {
+            return LBC_RESTRICTED_TERRAIN;
         }
-        false
+        LBC_OK
     }
 
     /// C++ BuildAssistant::moveObjectsForConstruction (BuildAssistant.cpp:1392-1470).
@@ -1993,41 +1986,6 @@ impl GameLogic {
         self.pathfinding_system
             .grid
             .quick_path_exists_for_ui(start, goal)
-    }
-
-    /// C++ BuildAssistant footprint hiZ-loZ residual vs AllowedHeightVariationForBuilding.
-    pub(in super::super) fn footprint_not_flat_enough(
-        &self,
-        position: glam::Vec3,
-        place_radius: f32,
-    ) -> bool {
-        use crate::game_logic::host_production_buildable_command_residual::footprint_height_delta_residual;
-        use crate::game_logic::host_structure_economy_residual::is_legal_build_height_variation;
-        let r = place_radius.max(1.0);
-        // 3x3 sample residual across pad (simplified vs full iterateFootprint resolution).
-        let offsets = [
-            (-r, -r),
-            (0.0, -r),
-            (r, -r),
-            (-r, 0.0),
-            (0.0, 0.0),
-            (r, 0.0),
-            (-r, r),
-            (0.0, r),
-            (r, r),
-        ];
-        let mut samples = Vec::with_capacity(9);
-        for (dx, dz) in offsets {
-            let p = glam::Vec3::new(position.x + dx, 0.0, position.z + dz);
-            if let Some(h) = self.terrain_height_at(p) {
-                samples.push(h);
-            }
-        }
-        if samples.is_empty() {
-            return false; // fail-open residual
-        }
-        let delta = footprint_height_delta_residual(&samples);
-        !is_legal_build_height_variation(delta)
     }
 
     /// C++ PartitionManager::getShroudStatusForPlayer == CELLSHROUD_CLEAR residual.

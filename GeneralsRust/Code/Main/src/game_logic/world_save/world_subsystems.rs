@@ -696,7 +696,7 @@ if let Ok(mut list) = __arc_bind.write() {
         self.terrain_ground_height_with_terrain_logic(world_pos, Some(&terrain))
     }
 
-    fn terrain_ground_height_with_terrain_logic(
+    pub(crate) fn terrain_ground_height_with_terrain_logic(
         &self,
         world_pos: Vec3,
         terrain: Option<&gamelogic::terrain::TerrainLogic>,

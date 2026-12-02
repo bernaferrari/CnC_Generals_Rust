@@ -3,7 +3,7 @@
 //! Every GeneralsRust `.sav` file is one framed archive:
 //!
 //! ```text
-//! [8B  magic "GZHRSAV\0"][u64 LE plain_len][zstd frame]
+//! [8B magic "GZHRSAV\0"][u64 LE plain_len][optional zstd skippable metadata frame][zstd frame]
 //! ```
 //!
 //! The zstd frame expands to a bincode-legacy serialization of the archive
@@ -40,6 +40,7 @@
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
 use serde::{Serialize, de::DeserializeOwned};
+use std::io::Read;
 
 /// File-family magic. First 8 bytes of every archive; identifies the framing.
 /// Change this (not just a version field) if the frame layout ever changes.
@@ -55,6 +56,9 @@ pub const ZSTD_LEVEL: i32 = 3;
 
 /// Bytes in the frame header: magic + little-endian u64 decompressed size.
 pub const HEADER_BYTES: usize = 16;
+const METADATA_FRAME_MAGIC: [u8; 4] = 0x184D_2A5E_u32.to_le_bytes();
+const ZSTD_FRAME_MAGIC: [u8; 4] = 0xFD2F_B528_u32.to_le_bytes();
+const MAX_METADATA_BYTES: usize = 64 * 1024;
 
 /// Errors produced by archive encode/decode. Carries no host details beyond
 /// the codec's own message; callers layer I/O context on top.
@@ -91,15 +95,78 @@ pub type SaveResult<T> = Result<T, SaveError>;
 /// The stored size is the *decompressed* payload length; readers use it as a
 /// trusted bound for `zstd::bulk::decompress` after the cap check.
 pub fn encode<T: Serialize + ?Sized>(value: &T) -> SaveResult<Vec<u8>> {
+    encode_frame(value, None)
+}
+
+fn encode_frame<T: Serialize + ?Sized>(value: &T, metadata: Option<&[u8]>) -> SaveResult<Vec<u8>> {
     let plain =
         bincode_legacy::serialize(value).map_err(|e| SaveError::Serialization(e.to_string()))?;
     let compressed = zstd::bulk::compress(&plain, ZSTD_LEVEL)
         .map_err(|e| SaveError::Compression(e.to_string()))?;
-    let mut out = Vec::with_capacity(compressed.len() + HEADER_BYTES);
+    let metadata_bytes = metadata.map_or(0, |bytes| 8 + bytes.len());
+    let mut out = Vec::with_capacity(HEADER_BYTES + metadata_bytes + compressed.len());
     out.extend_from_slice(SAVE_MAGIC);
     out.extend_from_slice(&(plain.len() as u64).to_le_bytes());
+    if let Some(metadata) = metadata {
+        out.extend_from_slice(&METADATA_FRAME_MAGIC);
+        out.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
+        out.extend_from_slice(metadata);
+    }
     out.extend_from_slice(&compressed);
     Ok(out)
+}
+
+/// Add a metadata record that can be read separately from the compressed payload.
+/// A standard zstd decoder skips the record when loading the save.
+pub fn encode_with_metadata<T: Serialize, M: Serialize>(
+    value: &T,
+    metadata: &M,
+) -> SaveResult<Vec<u8>> {
+    let metadata = bincode_legacy::serialize(metadata)
+        .map_err(|error| SaveError::Serialization(error.to_string()))?;
+    if metadata.len() > MAX_METADATA_BYTES {
+        return encode(value);
+    }
+    encode_frame(value, Some(&metadata))
+}
+
+/// Read at most one bounded metadata frame. Legacy saves return `None` and
+/// the caller can rewind and decode their payload for the metadata.
+pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<Option<M>> {
+    fn read(reader: &mut impl Read, buffer: &mut [u8]) -> SaveResult<()> {
+        reader
+            .read_exact(buffer)
+            .map_err(|error| SaveError::Corrupted(error.to_string()))
+    }
+
+    let mut header = [0; HEADER_BYTES];
+    reader
+        .read_exact(&mut header)
+        .map_err(|_| SaveError::InvalidFormat)?;
+    payload_len(&header)?;
+    let mut field = [0; 4];
+    read(&mut reader, &mut field)?;
+    if field != METADATA_FRAME_MAGIC {
+        return Ok(None);
+    }
+    read(&mut reader, &mut field)?;
+    let len = u32::from_le_bytes(field) as usize;
+    if len > MAX_METADATA_BYTES {
+        return Err(SaveError::Corrupted(format!(
+            "metadata is too large: {len} bytes"
+        )));
+    }
+    let mut bytes = vec![0; len];
+    read(&mut reader, &mut bytes)?;
+    read(&mut reader, &mut field)?;
+    if field != ZSTD_FRAME_MAGIC {
+        return Err(SaveError::Corrupted(
+            "missing compressed save payload".into(),
+        ));
+    }
+    bincode_legacy::deserialize_exact_with_limit::<MAX_METADATA_BYTES, M>(&bytes)
+        .map(Some)
+        .map_err(|error| SaveError::Serialization(error.to_string()))
 }
 
 /// Decompress and deserialize one archive payload.
@@ -117,6 +184,19 @@ pub fn decode<T: DeserializeOwned>(data: &[u8]) -> SaveResult<T> {
 /// Exported for callers that must inspect the payload before committing to a
 /// schema decode (e.g. reading a header field first). Prefer [`decode`].
 pub fn decompress_payload(data: &[u8]) -> SaveResult<Vec<u8>> {
+    let plain_len = payload_len(data)?;
+    let plain = zstd::bulk::decompress(&data[HEADER_BYTES..], plain_len)
+        .map_err(|e| SaveError::Compression(e.to_string()))?;
+    if plain.len() != plain_len {
+        return Err(SaveError::Corrupted(format!(
+            "archive size mismatch: expected {plain_len}, got {}",
+            plain.len()
+        )));
+    }
+    Ok(plain)
+}
+
+fn payload_len(data: &[u8]) -> SaveResult<usize> {
     if data.len() < HEADER_BYTES || &data[..8] != SAVE_MAGIC {
         return Err(SaveError::InvalidFormat);
     }
@@ -129,15 +209,7 @@ pub fn decompress_payload(data: &[u8]) -> SaveResult<Vec<u8>> {
             "archive is too large: {plain_len} bytes"
         )));
     }
-    let plain = zstd::bulk::decompress(&data[HEADER_BYTES..], plain_len)
-        .map_err(|e| SaveError::Compression(e.to_string()))?;
-    if plain.len() != plain_len {
-        return Err(SaveError::Corrupted(format!(
-            "archive size mismatch: expected {plain_len}, got {}",
-            plain.len()
-        )));
-    }
-    Ok(plain)
+    Ok(plain_len)
 }
 
 /// Deserialize a decompressed payload with the exact-consumption check that
@@ -190,6 +262,25 @@ mod tests {
         let bytes = encode(&fixture()).unwrap();
         assert_eq!(&bytes[..8], SAVE_MAGIC);
         assert_eq!(decode::<Fixture>(&bytes).unwrap(), fixture());
+    }
+
+    #[test]
+    fn reads_metadata_without_reading_the_payload() {
+        use std::io::Cursor;
+
+        let value = fixture();
+        let bytes = encode_with_metadata(&value, &value.name).unwrap();
+        let mut cursor = Cursor::new(&bytes);
+        assert_eq!(
+            read_metadata::<String>(&mut cursor).unwrap(),
+            Some(value.name.clone())
+        );
+        assert!((cursor.position() as usize) < bytes.len());
+        assert_eq!(decode::<Fixture>(&bytes).unwrap(), value);
+        assert_eq!(
+            read_metadata::<String>(&encode(&value).unwrap()[..]).unwrap(),
+            None
+        );
     }
 
     #[test]

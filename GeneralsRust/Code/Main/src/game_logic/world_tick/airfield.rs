@@ -183,7 +183,7 @@ impl GameLogic {
                 .get(&id)
                 .is_some_and(|jet| jet.jet_reached_runway_head())
             {
-                self.begin_pause_after_taxi_to_runway(id);
+                self.begin_pause_after_taxi_to_runway(id, effects.pristine_bones);
             }
             self.sync_jet_afterburner_sound(id);
             self.sync_jet_lockon_drawable_with_effects(id, effects, lockon_tick, false)?;
@@ -381,10 +381,14 @@ impl GameLogic {
     }
 
     /// C++ PauseBeforeTakeoff after TAXI_TO_TAKEOFF reaches runwayStart.
-    fn begin_pause_after_taxi_to_runway(&mut self, jet_id: ObjectId) {
+    fn begin_pause_after_taxi_to_runway(
+        &mut self,
+        jet_id: ObjectId,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
+    ) {
         let producer = self.objects.get(&jet_id).and_then(|j| j.producer_id);
         let approach_y = producer.and_then(|pid| {
-            self.calc_airfield_pp_info(pid, jet_id)
+            self.calc_airfield_pp_info(pid, jet_id, assets)
                 .map(|info| info.runway_approach.y)
         });
         let (waited, end, dist) = {
@@ -939,7 +943,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ `ParkingPlaceInfo` bone layout residual (host has no W3D logical bones).
+    /// C++ ParkingPlaceBehavior::buildInfo allocates stalls in row-major order.
     fn airfield_space_row_col(
         index: usize,
         metadata: &crate::game_logic::ParkingPlaceMetadata,
@@ -948,7 +952,7 @@ impl GameLogic {
         Some((index / cols, index % cols))
     }
 
-    fn airfield_logical_bone_pose(
+    fn fallback_airfield_bone_pose(
         origin: glam::Vec3,
         forward: glam::Vec3,
         right: glam::Vec3,
@@ -977,6 +981,7 @@ impl GameLogic {
         &self,
         airfield_id: ObjectId,
         jet_id: ObjectId,
+        assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) -> Option<HostAirfieldPPInfo> {
         use crate::game_logic::host_dock_contain_exit_heal_residual::{
             PARKING_PLACE_RUNWAY_APPROACH_DIST, PARKING_PLACE_RUNWAY_PREP_SPACING,
@@ -990,58 +995,92 @@ impl GameLogic {
         let (row, col) = Self::airfield_space_row_col(index, metadata)?;
         let num_cols = usize::try_from(metadata.num_cols).ok().filter(|&c| c > 0)?;
         let num_rows = usize::try_from(metadata.num_rows).ok().filter(|&r| r > 0)?;
-        let origin = airfield.get_position();
-        let mut forward = airfield.thing().get_direction_vector();
-        forward.y = 0.0;
-        if forward.length_squared() < 1.0e-6 {
-            forward = glam::Vec3::new(0.0, 0.0, -1.0);
-        } else {
-            forward = forward.normalize();
-        }
-        let right = glam::Vec3::new(forward.z, 0.0, -forward.x);
-        let deck = metadata.landing_deck_height_offset;
-        let (hangar, hangar_orient) = Self::airfield_logical_bone_pose(
-            origin,
-            forward,
-            right,
-            col,
-            row,
-            num_cols,
-            num_rows,
-            deck,
-            -PARKING_PLACE_RUNWAY_PREP_SPACING,
-            0.25,
-        );
-        let (parking, parking_orient) = Self::airfield_logical_bone_pose(
-            origin, forward, right, col, row, num_cols, num_rows, deck, 0.0, 0.25,
-        );
-        let (prep, _) = Self::airfield_logical_bone_pose(
-            origin,
-            forward,
-            right,
-            col,
-            row,
-            num_cols,
-            num_rows,
-            deck,
-            PARKING_PLACE_RUNWAY_PREP_SPACING * 0.5,
-            0.0,
-        );
-        let (runway_start, _) = Self::airfield_logical_bone_pose(
-            origin, forward, right, col, 0, num_cols, 1, deck, 0.0, 0.0,
-        );
-        let (runway_end, _) = Self::airfield_logical_bone_pose(
-            origin,
-            forward,
-            right,
-            col,
-            0,
-            num_cols,
-            1,
-            deck,
-            PARKING_PLACE_RUNWAY_PREP_SPACING * 2.0,
-            0.0,
-        );
+        let ((hangar, hangar_orient), (parking, parking_orient), prep, runway_start, runway_end) =
+            if let Some(assets) = assets {
+                let fallback = (airfield.get_position(), airfield.get_orientation());
+                let pose = |bone: &str| {
+                    self.query_pristine_world_bone_poses(airfield, Some(assets), bone, 0, 1, 0, 0)
+                        .map(|poses| poses.into_iter().next().unwrap_or(fallback))
+                        .map_err(|error| {
+                            log::warn!("{} logical bone {bone}: {error}", airfield.template_name);
+                        })
+                        .ok()
+                };
+                let runway = col + 1;
+                let stall = row + 1;
+                let hangar = pose(&format!("Runway{runway}Park{stall}Han"))?;
+                let parking = pose(&format!("Runway{runway}Parking{stall}"))?;
+                let (prep, _) = pose(&format!("Runway{runway}Prep{stall}"))?;
+                let (start, end) = if metadata.has_runways {
+                    (
+                        pose(&format!("RunwayStart{runway}"))?.0,
+                        pose(&format!("RunwayEnd{runway}"))?.0,
+                    )
+                } else {
+                    (parking.0, parking.0)
+                };
+                (hangar, parking, prep, start, end)
+            } else {
+                let origin = airfield.get_position();
+                let mut forward = airfield.thing().get_direction_vector();
+                forward.y = 0.0;
+                if forward.length_squared() < 1.0e-6 {
+                    forward = glam::Vec3::new(0.0, 0.0, -1.0);
+                } else {
+                    forward = forward.normalize();
+                }
+                let right = glam::Vec3::new(forward.z, 0.0, -forward.x);
+                let deck = metadata.landing_deck_height_offset;
+                let (hangar, hangar_orient) = Self::fallback_airfield_bone_pose(
+                    origin,
+                    forward,
+                    right,
+                    col,
+                    row,
+                    num_cols,
+                    num_rows,
+                    deck,
+                    -PARKING_PLACE_RUNWAY_PREP_SPACING,
+                    0.25,
+                );
+                let (parking, parking_orient) = Self::fallback_airfield_bone_pose(
+                    origin, forward, right, col, row, num_cols, num_rows, deck, 0.0, 0.25,
+                );
+                let (prep, _) = Self::fallback_airfield_bone_pose(
+                    origin,
+                    forward,
+                    right,
+                    col,
+                    row,
+                    num_cols,
+                    num_rows,
+                    deck,
+                    PARKING_PLACE_RUNWAY_PREP_SPACING * 0.5,
+                    0.0,
+                );
+                let (runway_start, _) = Self::fallback_airfield_bone_pose(
+                    origin, forward, right, col, 0, num_cols, 1, deck, 0.0, 0.0,
+                );
+                let (runway_end, _) = Self::fallback_airfield_bone_pose(
+                    origin,
+                    forward,
+                    right,
+                    col,
+                    0,
+                    num_cols,
+                    1,
+                    deck,
+                    PARKING_PLACE_RUNWAY_PREP_SPACING * 2.0,
+                    0.0,
+                );
+                (
+                    (hangar, hangar_orient),
+                    (parking, parking_orient),
+                    prep,
+                    runway_start,
+                    runway_end,
+                )
+            };
         let park_in_hangars = metadata.park_in_hangars;
         let mut info = HostAirfieldPPInfo {
             parking_space: if park_in_hangars { hangar } else { parking },
@@ -1985,7 +2024,8 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let pose_frame = self.frame;
-        let Some(info) = self.calc_airfield_pp_info(producer_id, jet_id) else {
+        let Some(info) = self.calc_airfield_pp_info(producer_id, jet_id, effects.pristine_bones)
+        else {
             return false;
         };
         let taxi_surfaces = self.locomotor_surfaces_at(info.hangar_internal);
@@ -2364,7 +2404,7 @@ impl GameLogic {
             // All runways busy — remain docked this frame.
             return false;
         };
-        let ppinfo = self.calc_airfield_pp_info(af_id, jet_id);
+        let ppinfo = self.calc_airfield_pp_info(af_id, jet_id, effects.pristine_bones);
         let jet_pos = self
             .objects
             .get(&jet_id)
@@ -2428,7 +2468,7 @@ impl GameLogic {
             );
         }
         if horiz_dist_sq(jet_pos, dest) <= 12.0 * 12.0 {
-            self.begin_pause_after_taxi_to_runway(jet_id);
+            self.begin_pause_after_taxi_to_runway(jet_id, effects.pristine_bones);
             return true;
         }
         if !self.assign_unit_path(jet_id, dest, &via) {
@@ -2962,7 +3002,7 @@ impl GameLogic {
             }
         };
 
-        let ppinfo = self.calc_airfield_pp_info(airfield_id, jet_id);
+        let ppinfo = self.calc_airfield_pp_info(airfield_id, jet_id, effects.pristine_bones);
         let pad = if let Some(info) = ppinfo {
             info.parking_space
         } else {
@@ -3206,7 +3246,7 @@ impl GameLogic {
     ) -> bool {
         let pose_frame = self.frame;
         let parking_orientation = self
-            .calc_airfield_pp_info(airfield_id, jet_id)
+            .calc_airfield_pp_info(airfield_id, jet_id, effects.pristine_bones)
             .map(|info| info.parking_orientation);
         let taxi_surfaces = self.locomotor_surfaces_at(pad);
         let Some(producer_birth) = self

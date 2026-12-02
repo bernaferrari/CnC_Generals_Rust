@@ -719,6 +719,49 @@ fn structure_placement_rejects_not_flat_enough_residual() {
 }
 
 #[test]
+fn structure_placement_checks_fine_samples_inside_the_rotated_footprint() {
+    use crate::game_logic::host_production_buildable_command_residual::{
+        LBC_OK, LBC_RESTRICTED_TERRAIN,
+    };
+    use crate::game_logic::{HostGeometryInfo, HostGeometryType, KindOf, Team, ThingTemplate};
+    use generals_sim::pathfinding::PathfindCellType;
+
+    let mut world = GameLogic::new();
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world.override_world_size(400.0, 400.0);
+    world.set_skirmish_rules(false, true, false, true, 1.0);
+    let mut template = ThingTemplate::new("PlacementRectangle");
+    template.add_kind_of(KindOf::Structure).set_health(1000.0);
+    template.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Box,
+        is_small: false,
+        height: 10.0,
+        major_radius: 30.0,
+        minor_radius: 5.0,
+        authored: true,
+    };
+    world.templates.insert(template.name.clone(), template);
+
+    // This cell intersects a fine sample on the long side and misses every
+    // coarse sample. A quarter turn moves the rectangle clear of the cell.
+    let grid = &mut world.pathfinding_system.grid;
+    let cell = grid.world_to_grid(glam::Vec3::new(20.0, 0.0, -5.0));
+    grid.set_cell_type(cell, PathfindCellType::Impassable);
+    let check = |angle| {
+        world.legal_build_code_at_angle_for_builder_ex(
+            Team::USA,
+            glam::Vec3::ZERO,
+            "PlacementRectangle",
+            angle,
+            None,
+            0,
+        )
+    };
+    assert_eq!(check(0.0), LBC_RESTRICTED_TERRAIN);
+    assert_eq!(check(std::f32::consts::FRAC_PI_2), LBC_OK);
+}
+
+#[test]
 fn structure_placement_rejects_shrouded_location_residual() {
     use crate::game_logic::host_production_buildable_command_residual::{
         LBC_OK, LBC_SHROUD, cell_shroud_blocks_build_residual,

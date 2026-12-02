@@ -202,7 +202,7 @@ pub struct MemorySnapshot {
 }
 
 /// Memory snapshot data without timestamp
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MemorySnapshotData {
     pub total_memory: u64,
     pub asset_memory: u64,

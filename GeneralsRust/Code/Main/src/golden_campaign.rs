@@ -1,7 +1,7 @@
 //! Golden campaign residual — SinglePlayer mission path.
 //!
 //! Skirmish already has a map-world `playable_claim`. Campaign residual is:
-//! 1. CampaignManager start / complete (production progression API)
+//! 1. CampaignManager starts a mission
 //! 2. Mission victory_rule applied via `victory_rules_for_map` override
 //! 3. Real campaign map **scripts decode + install** (`load_map` / `initialize_scripts`)
 //! 4. Campaign mission **objectives** loaded onto the SP world
@@ -30,12 +30,11 @@ use crate::game_logic::victory_conditions::{MapVictoryRules, VictoryType, victor
 use crate::game_logic::{GameLogic, GameMode, Resources};
 use crate::map_frame_scenario::resolve_first_map;
 use crate::save_load::campaign::{
-    CampaignId, CampaignManager, MissionCompletionData, MissionDifficulty, MissionInfo,
-    MissionObjective, MissionStatus, ObjectiveReward, ObjectiveTarget, ObjectiveType,
+    CampaignId, CampaignManager, MissionDifficulty, MissionInfo, MissionObjective, ObjectiveReward,
+    ObjectiveTarget, ObjectiveType,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Preferred real campaign / challenge map identities (scripts + metadata).
 pub const CAMPAIGN_MAP_CANDIDATES: &[&str] = &[
@@ -88,7 +87,7 @@ pub struct GoldenCampaignResult {
     pub object_count: usize,
     pub victory_rule_applied: bool,
     pub victory_eval_ok: bool,
-    pub mission_completed: bool,
+    pub local_victory_observed: bool,
     /// Objectives present on the SP world after map configure.
     pub objectives_loaded: bool,
     pub objective_count: usize,
@@ -548,41 +547,13 @@ pub fn run_golden_campaign_ex(
     let scripts_tick_ok =
         scripts_installed && mission_script_counter > script_counter_before && frames_advanced > 0;
 
-    // Victory evaluation must not panic; result may be None mid-mission.
-    let victory_eval = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        logic.evaluate_victory_condition()
-    }));
-    let victory_eval_ok = match victory_eval {
-        Ok(result) => { result?; true }
-        Err(_) => false,
-    };
-
-    // Progression complete after runtime path.
-    let completion = MissionCompletionData {
-        play_duration: Duration::from_secs(frames_advanced as u64),
-        score: 100,
-        completed_primary: vec!["residual".into()],
-        completed_secondary: vec![],
-        completed_bonus: vec![],
-        units_built: 0,
-        units_lost: 0,
-        enemies_destroyed: 0,
-        resources_gathered: 0,
-        buildings_constructed: 0,
-        special_powers_used: 0,
-        perfect_completion: false,
-        under_time_limit: true,
-        no_losses: true,
-        stealth_completion: false,
-    };
-    let mission_completed = campaign_started
-        && progression
-            .complete_mission(MISSION_ID, MissionDifficulty::Normal, completion)
-            .is_ok()
-        && matches!(
-            progression.get_mission_status(MISSION_ID),
-            MissionStatus::Completed | MissionStatus::CompletedPerfect
-        );
+    let outcome = logic.evaluate_victory_condition()?;
+    let victory_eval_ok = true;
+    let local_victory_observed = matches!(
+        outcome,
+        Some(crate::game_logic::victory::VictoryCondition::Winner(player))
+            if logic.local_player_id() == Some(player)
+    );
 
     let retail_campaign_map_loaded = host_map_loaded
         && (is_retail_campaign_identity(&host_map_identity)
@@ -686,7 +657,7 @@ pub fn run_golden_campaign_ex(
         object_count: logic.host_objects().registered_len(),
         victory_rule_applied,
         victory_eval_ok,
-        mission_completed,
+        local_victory_observed,
         objectives_loaded,
         objective_count,
         objectives_from_campaign,
@@ -725,7 +696,7 @@ pub fn campaign_start_from_ui_commands() -> &'static [&'static str] {
 
 pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
     format!(
-        "status={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} mission_done={} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_playable_claim={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} script_engine={} client_playthrough={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
+        "status={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} script_engine={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
         r.status,
         r.campaign_started,
         r.single_player,
@@ -740,7 +711,7 @@ pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
         r.campaign_map_identity,
         r.victory_rule_applied,
         r.victory_eval_ok,
-        r.mission_completed,
+        r.local_victory_observed,
         r.objectives_loaded,
         r.objective_count,
         r.objectives_from_campaign,
@@ -846,7 +817,7 @@ mod tests {
         }
 
         let report = format_campaign_report(&result);
-        assert!(report.contains("campaign_playable_claim=true"));
+        assert!(report.contains("campaign_startup_ok=true"));
         assert!(report.contains("campaign_sit_through_ok="));
         assert!(report.contains("named_units_visible="));
         assert!(report.contains("retail_campaign_map_loaded="));

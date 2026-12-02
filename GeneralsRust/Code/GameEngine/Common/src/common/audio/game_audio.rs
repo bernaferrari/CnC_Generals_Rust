@@ -71,9 +71,14 @@ use glam::Mat4;
 use hound::WavReader;
 use indexmap::IndexMap;
 use lewton::inside_ogg::OggStreamReader;
-#[cfg(not(target_arch = "wasm32"))]
-use minimp3::{Decoder as Mp3Decoder, Error as Mp3Error};
-#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+#[cfg(any(
+    not(target_arch = "wasm32"),
+    all(
+        target_arch = "wasm32",
+        target_os = "unknown",
+        feature = "browser-audio"
+    )
+))]
 use rodio_compat::{Decoder, OutputStream, OutputStreamHandle, Sink, Source, SpatialSink};
 use std::cell::RefCell;
 use std::collections::HashMap;

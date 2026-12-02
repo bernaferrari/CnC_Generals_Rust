@@ -150,7 +150,6 @@ cpal = "0.18.2"
 hound = "3.5.1"
 symphonia = { version = "0.6.1", features = ["all"] }
 lewton = "0.10.2"
-minimp3 = "0.6.1"
 realfft = "3.5.0"
 gilrs = "0.11.2"
 

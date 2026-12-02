@@ -55,6 +55,61 @@ impl BasicDrawable {
         native_receiving_context: bool,
         disabled_icon_content: DisabledIconContent<'_>,
     ) -> Result<(), String> {
+        self.xfer_drawable_fields(
+            xfer,
+            receiving_audio_device,
+            native_receiving_context,
+            disabled_icon_content,
+            false,
+        )
+    }
+
+    /// Load a record written by C++ Drawable::xfer into a drawable with its
+    /// object and draw modules already attached. Rust-produced records use
+    /// Snapshotable::xfer and have a different wire layout.
+    pub fn load_original_drawable_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        if xfer.get_xfer_mode() != XferMode::Load {
+            return Err("Original Drawable records require a load stream".into());
+        }
+        self.xfer_drawable_fields(xfer, None, true, DisabledIconContent::Compatibility, true)
+    }
+
+    fn load_original_condition_flags(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
+        // BitFlagsIO.h transfers a version and the names of set bits.
+        let mut version = 1;
+        xfer.xfer_version(&mut version, 1)
+            .map_err(|e| format!("{e:?}"))?;
+        let mut count = 0;
+        xfer.xfer_int(&mut count).map_err(|e| format!("{e:?}"))?;
+        let mut flags = self.model_condition_flags.clone();
+        if count < 0 || count as usize > flags.size() {
+            return Err(format!(
+                "Invalid original Drawable condition flag count {count}"
+            ));
+        }
+        flags.clear();
+        for _ in 0..count {
+            let mut name = String::new();
+            xfer.xfer_ascii_string(&mut name)
+                .map_err(|e| format!("{e:?}"))?;
+            if !flags.set_bit_by_name(&name) {
+                return Err(format!("Unknown original Drawable condition flag {name}"));
+            }
+        }
+        self.replace_model_condition_flags(flags, true);
+        Ok(())
+    }
+
+    fn xfer_drawable_fields(
+        &mut self,
+        xfer: &mut dyn Xfer,
+        receiving_audio_device: Option<
+            &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
+        >,
+        native_receiving_context: bool,
+        disabled_icon_content: DisabledIconContent<'_>,
+        original: bool,
+    ) -> Result<(), String> {
         // PARITY_NOTE: C++ Drawable::xfer is at version 7 (Drawable.cpp line 4900).
         // Rust version 3 adds object_id, drawable module stub, and instance_is_identity.
         // Rust version 4 adds the instance matrix after instance_is_identity.
@@ -75,26 +130,37 @@ impl BasicDrawable {
 
         // --- condition state (C++ version >= 2, line 4924) ---
         if version >= 2 {
-            let mut flags = self.model_condition_flags.clone();
-            xfer_model_condition_flags(xfer, &mut flags)?;
-            if xfer.get_xfer_mode() == XferMode::Load {
-                self.replace_model_condition_flags(flags, true);
+            if original {
+                self.load_original_condition_flags(xfer)?;
+            } else {
+                let mut flags = self.model_condition_flags.clone();
+                xfer_model_condition_flags(xfer, &mut flags)?;
+                if xfer.get_xfer_mode() == XferMode::Load {
+                    self.replace_model_condition_flags(flags, true);
+                }
             }
         }
 
-        // --- transform (C++ version >= 5: xferMatrix3D, line 4935) ---
-        let mut transform = Matrix4::translation(self.position).mul(&self.base_transform);
-        xfer_matrix3d(xfer, &mut transform)?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.position = Vector3::new(
-                transform.elements[0][3],
-                transform.elements[1][3],
-                transform.elements[2][3],
-            );
-            transform.elements[0][3] = 0.0;
-            transform.elements[1][3] = 0.0;
-            transform.elements[2][3] = 0.0;
-            self.base_transform = transform;
+        if !original || version >= 5 {
+            let mut transform = Matrix4::translation(self.position).mul(&self.base_transform);
+            xfer_matrix3d(xfer, &mut transform)?;
+            if xfer.get_xfer_mode() == XferMode::Load {
+                self.position = Vector3::new(
+                    transform.elements[0][3],
+                    transform.elements[1][3],
+                    transform.elements[2][3],
+                );
+                transform.elements[0][3] = 0.0;
+                transform.elements[1][3] = 0.0;
+                transform.elements[2][3] = 0.0;
+                self.base_transform = transform;
+            }
+        } else if version >= 3 {
+            xfer_vector3(xfer, &mut self.position)?;
+            let mut orientation = 0.0;
+            xfer.xfer_real(&mut orientation)
+                .map_err(|e| format!("{e:?}"))?;
+            self.base_transform = Matrix4::rotation_z(orientation);
         }
 
         // --- selection flash envelope (C++ line 4956) ---
@@ -172,17 +238,19 @@ impl BasicDrawable {
         self.decal_opacity = decal_opacity;
 
         // --- object id (C++ line 5010: xferObjectID, with validation) ---
-        // PARITY_NOTE: Added in version 3. C++ validates the object binding on load.
-        if version >= 3 {
+        if original || version >= 3 {
             let mut object_id = self.object_id.unwrap_or(0);
             xfer.xfer_object_id(&mut object_id)
-                .map_err(|e| format!("{:?}", e))?;
+                .map_err(|e| format!("{e:?}"))?;
             if xfer.get_xfer_mode() == XferMode::Load {
-                self.object_id = if object_id != 0 {
-                    Some(object_id)
-                } else {
-                    None
-                };
+                let saved = (object_id != 0).then_some(object_id);
+                if original && self.object_id != saved {
+                    return Err(format!(
+                        "Original Drawable {} is attached to the wrong object",
+                        self.id.0
+                    ));
+                }
+                self.object_id = saved;
             }
         }
 
@@ -238,7 +306,7 @@ impl BasicDrawable {
         }
 
         // --- drawable modules (C++ line 5130: xferDrawableModules) ---
-        if version >= 3 {
+        if original || version >= 3 {
             xfer_drawable_modules(xfer, &mut self.draw_modules)?;
         }
 
@@ -280,14 +348,14 @@ impl BasicDrawable {
 
         // --- instance is identity (C++ line 5152) ---
         // PARITY_NOTE: Added in version 3. C++ uses xferBool.
-        if version >= 3 {
+        if original || version >= 3 {
             let mut instance_is_identity = self.is_instance_identity();
             xfer.xfer_bool(&mut instance_is_identity)
                 .map_err(|e| format!("{:?}", e))?;
         }
 
         // --- instance matrix (C++ line 5155) ---
-        if version >= 4 {
+        if original || version >= 4 {
             xfer_matrix3d_user(xfer, &mut self.instance_transform)?;
         }
 
@@ -298,9 +366,13 @@ impl BasicDrawable {
         self.instance_scale = instance_scale;
 
         // --- drawable info shroud-status object id (C++ line 5161) ---
-        if version >= 5 {
+        if original || version >= 5 {
             xfer.xfer_object_id(&mut self.drawable_info.shroud_status_object_id)
                 .map_err(|e| format!("{:?}", e))?;
+        }
+
+        if original && version < 2 {
+            self.load_original_condition_flags(xfer)?;
         }
 
         // --- expiration date (C++ line 5182: xferUnsignedInt) ---
@@ -314,7 +386,7 @@ impl BasicDrawable {
         };
 
         // --- icon count + icons (C++ line 5185-5267) ---
-        if version >= 6 {
+        if original || version >= 6 {
             match xfer.get_xfer_mode() {
                 XferMode::Save | XferMode::Crc => {
                     let mut empty_icon_info;
@@ -502,7 +574,7 @@ impl BasicDrawable {
         }
 
         // --- Rust-specific fields not in C++ (preserved for old Rust save compatibility) ---
-        if version >= 7 {
+        if original || version >= 7 {
             if xfer.get_xfer_mode() == XferMode::Load {
                 self.reset_volatile_shroud_state();
             }
@@ -795,6 +867,82 @@ impl Snapshotable for BasicDrawable {
             self.stop_ambient_sound();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod original_xfer_tests {
+    use super::*;
+    use game_engine::common::system::xfer_load::XferLoad;
+
+    #[test]
+    fn original_drawable_versions_leave_the_following_field_aligned() {
+        for version in [1, 2, 3, 4, 5, 7] {
+            // Drawable.cpp:4890–5360, an unattached drawable without optional
+            // envelopes, modules, icons, or ambient overrides.
+            let mut record = vec![version];
+            record.extend(42_u32.to_le_bytes());
+            let conditions = b"\x01\0\0\0\0";
+            if version >= 2 {
+                record.extend(conditions);
+            }
+            let position = Vector3::new(4.0, 5.0, 6.0);
+            let rotation = Matrix4::rotation_z(0.25);
+            if version >= 5 {
+                record.push(1);
+                let transform = Matrix4::translation(position).mul(&rotation);
+                for value in transform.elements.iter().take(3).flatten() {
+                    record.extend(value.to_le_bytes());
+                }
+            } else if version >= 3 {
+                for value in [position.x, position.y, position.z, 0.25] {
+                    record.extend(value.to_le_bytes());
+                }
+            }
+            record.extend([0; 2]); // Envelopes.
+            record.extend([0; 4 + 6 * 4 + 4]); // Decal, opacity fields, object ID.
+            record.extend([0; 6 * 4 + 1]); // Status fields and locomotor flag.
+            record.extend([1, 2, 0, 0, 0, 0, 0]); // Two empty module buckets.
+            record.extend([0; 3 * 4 + 2 + 4]); // Stealth, flash, hidden and heat vision.
+            record.push(1); // Instance is identity.
+            for value in Matrix4::identity().elements.iter().take(3).flatten() {
+                record.extend(value.to_le_bytes());
+            }
+            record.extend(1.0_f32.to_le_bytes());
+            record.extend(0_u32.to_le_bytes()); // Shroud object ID.
+            if version < 2 {
+                record.extend(conditions);
+            }
+            record.extend(123_u32.to_le_bytes()); // Expiration frame.
+            record.push(0); // Icon count.
+            if version >= 4 {
+                record.push(1);
+            }
+            if version >= 6 {
+                record.push(1);
+            }
+            if version >= 7 {
+                record.push(0);
+            }
+            record.extend(0x1357_ABCD_u32.to_le_bytes());
+
+            let mut drawable = BasicDrawable::new(DrawableId(1));
+            let initial = Vector3::new(1.0, 2.0, 3.0);
+            drawable.position = initial;
+            let mut xfer = XferLoad::new(record.as_slice(), 1);
+            drawable.load_original_drawable_xfer(&mut xfer).unwrap();
+            let mut following = 0;
+            xfer.xfer_unsigned_int(&mut following).unwrap();
+            assert_eq!(following, 0x1357_ABCD, "version {version}");
+            assert_eq!(drawable.expiration_frame, Some(123), "version {version}");
+            assert_eq!(
+                drawable.position,
+                if version >= 3 { position } else { initial }
+            );
+            if version >= 3 {
+                assert_eq!(drawable.base_transform.elements, rotation.elements);
+            }
+        }
     }
 }
 

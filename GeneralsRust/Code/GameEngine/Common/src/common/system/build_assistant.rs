@@ -21,6 +21,56 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+/// Visit C++ BuildAssistant footprint samples in row-major order, with the
+/// final sample on each axis snapped to the exact edge.
+pub fn visit_footprint_samples<E>(
+    center: (f32, f32),
+    angle: f32,
+    half_extent: (f32, f32),
+    circular: bool,
+    resolution: f32,
+    mut visit: impl FnMut(f32, f32) -> Result<(), E>,
+) -> Result<(), E> {
+    let (width, height) = half_extent;
+    if !width.is_finite()
+        || !height.is_finite()
+        || width < 0.0
+        || height < 0.0
+        || !resolution.is_finite()
+        || resolution <= 0.0
+    {
+        return Ok(());
+    }
+    let cos = angle.cos();
+    let sin = angle.sin();
+    let mut y = -height;
+    loop {
+        let mut x = -width;
+        loop {
+            let dx = x * cos - y * sin;
+            let dy = x * sin + y * cos;
+            let world_x = center.0 + dx;
+            let world_y = center.1 + dy;
+            let rx = world_x - center.0;
+            let ry = world_y - center.1;
+            if !circular || (rx * rx + ry * ry).sqrt() <= width {
+                visit(world_x, world_y)?;
+            }
+            let next = (x + resolution).min(width);
+            if next <= x {
+                break;
+            }
+            x = next;
+        }
+        let next = (y + resolution).min(height);
+        if next <= y {
+            break;
+        }
+        y = next;
+    }
+    Ok(())
+}
+
 /// Construction completion constant
 pub const CONSTRUCTION_COMPLETE: i32 = -1;
 
@@ -566,45 +616,19 @@ impl BuildAssistant {
             }
         };
 
-        let mut y = -half_height;
-        while y < half_height + sample_resolution {
-            if y > half_height {
-                y = half_height;
-            }
-
-            let mut x = -half_width;
-            while x < half_width + sample_resolution {
-                if x > half_width {
-                    x = half_width;
-                }
-
-                // Transform to world coordinates
-                let cos_angle = build_orientation.cos();
-                let sin_angle = build_orientation.sin();
-
-                let world_x = world_pos.x + x * cos_angle - y * sin_angle;
-                let world_y = world_pos.y + x * sin_angle + y * cos_angle;
-
-                // For circular geometries, check if we're within the circle
-                if matches!(
-                    geometry.geom_type,
-                    GeometryType::Sphere | GeometryType::Cylinder
-                ) {
-                    let distance = (x * x + y * y).sqrt();
-                    if distance > half_width {
-                        x += sample_resolution;
-                        continue;
-                    }
-                }
-
-                let sample_point =
-                    Coord3D::new(world_x, world_y, self.get_ground_height(world_x, world_y));
-                func(&sample_point, func_user_data);
-
-                x += sample_resolution;
-            }
-            y += sample_resolution;
-        }
+        let circular = geometry.geom_type != GeometryType::Box;
+        let _: Result<(), std::convert::Infallible> = visit_footprint_samples(
+            (world_pos.x, world_pos.y),
+            build_orientation,
+            (half_width, half_height),
+            circular,
+            sample_resolution,
+            |x, y| {
+                let sample = Coord3D::new(x, y, self.get_ground_height(x, y));
+                func(&sample, func_user_data);
+                Ok(())
+            },
+        );
     }
 
     /// Build tiled locations for line building (like walls)

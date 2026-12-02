@@ -208,7 +208,7 @@ pub enum CompressionType {
 pub struct AssetData {
     pub descriptor: AssetDescriptor,
     pub data: Vec<u8>,
-    pub ref_count: Arc<Mutex<u32>>,
+    ref_count: Arc<Mutex<u32>>,
     pub last_accessed: Instant,
     pub load_time: Duration,
 }
@@ -224,11 +224,11 @@ impl AssetData {
         }
     }
 
-    pub fn add_ref(&self) {
+    fn add_ref(&self) {
         *self.ref_count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
     }
 
-    pub fn release(&self) -> u32 {
+    fn release(&self) -> u32 {
         let mut count = self.ref_count.lock().unwrap_or_else(|e| e.into_inner());
         if *count > 0 {
             *count -= 1;
@@ -236,7 +236,7 @@ impl AssetData {
         *count
     }
 
-    pub fn ref_count(&self) -> u32 {
+    fn ref_count(&self) -> u32 {
         *self.ref_count.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -313,8 +313,7 @@ pub struct AssetManager {
     config: AssetConfig,
 
     // Core storage
-    assets: Arc<RwLock<HashMap<AssetHandle, Arc<AssetData>>>>,
-    asset_index: Arc<RwLock<HashMap<PathBuf, AssetHandle>>>,
+    cache: RwLock<AssetCache>,
 
     // Archive management
     big_archives: Arc<RwLock<HashMap<PathBuf, Arc<BigArchive>>>>,
@@ -342,18 +341,46 @@ pub struct AssetManager {
     // Localization system
     localization: Arc<LocalizationManager>,
 
-    // Statistics
-    stats: Arc<RwLock<AssetStats>>,
-
-    // Memory management
-    memory_used: Arc<Mutex<u64>>,
     memory_budget: u64,
 
     // Shutdown signal
     shutdown_notify: Arc<Notify>,
 }
 
-#[derive(Clone)]
+#[derive(Default)]
+struct AssetCache {
+    assets: HashMap<AssetHandle, Arc<AssetData>>,
+    by_path: HashMap<PathBuf, AssetHandle>,
+    stats: AssetStats,
+    last_handle: u64,
+}
+
+impl AssetCache {
+    fn acquire(&mut self, path: &Path) -> Option<AssetHandle> {
+        let handle = *self.by_path.get(path)?;
+        self.assets.get(&handle)?.add_ref();
+        self.stats.cache_hits += 1;
+        Some(handle)
+    }
+
+    fn record_load(&mut self, size: u64, replaced_size: u64, elapsed: Duration) {
+        let stats = &mut self.stats;
+        stats.memory_used = stats.memory_used - replaced_size + size;
+        stats.peak_memory_usage = stats.peak_memory_usage.max(stats.memory_used);
+        let total = stats.average_load_time_ms * stats.loads_completed as f32;
+        stats.loads_completed += 1;
+        stats.average_load_time_ms =
+            (total + elapsed.as_millis() as f32) / stats.loads_completed as f32;
+    }
+
+    fn remove(&mut self, handle: AssetHandle) -> Option<u64> {
+        let asset = self.assets.remove(&handle)?;
+        self.by_path.remove(&asset.descriptor.path);
+        self.stats.memory_used -= asset.descriptor.size_bytes;
+        Some(asset.descriptor.size_bytes)
+    }
+}
+
 enum DrawablePipelineRegistration {
     Mesh {
         key: String,
@@ -363,7 +390,7 @@ enum DrawablePipelineRegistration {
     },
     Texture {
         label: String,
-        bytes: Vec<u8>,
+        asset: Arc<AssetData>,
     },
 }
 
@@ -372,7 +399,7 @@ struct DrawablePipelineOwner {
     pipeline: Option<Weak<Mutex<DrawableDrawPipeline>>>,
     /// CPU-side registrations survive Display replacement and are replayed
     /// into the next receiving pipeline when it binds.
-    registrations: Vec<DrawablePipelineRegistration>,
+    registrations: Vec<(AssetHandle, Vec<DrawablePipelineRegistration>)>,
 }
 
 fn apply_drawable_registration(
@@ -391,25 +418,31 @@ fn apply_drawable_registration(
             indices.clone(),
             texture.clone(),
         ),
-        DrawablePipelineRegistration::Texture { label, bytes } => {
-            if let Err(error) = pipeline.load_texture(label, bytes) {
-                log::warn!("Drawable pipeline could not materialize cached texture {label}: {error}");
+        DrawablePipelineRegistration::Texture { label, asset } => {
+            if let Err(error) = pipeline.load_texture(label, &asset.data) {
+                log::warn!(
+                    "Drawable pipeline could not materialize cached texture {label}: {error}"
+                );
             }
         }
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-// SAFETY: Send is only claimed on wasm32, where the wgpu/JS-backed handles
-// reachable through `texture_manager`/`w3d_loader` are `Rc`-like and therefore
-// `!Send` by default. wasm32 has no threads, so the handles can never reach
-// another thread; the impl only satisfies the `Send` bounds of the `Arc`/
-// `Mutex` wrappers that own it. Native keeps the auto traits.
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    not(target_feature = "atomics")
+))]
+// SAFETY: The build script limits wasm to the non-shared-memory browser
+// target. JS-backed handles stay on their owning browser thread.
 unsafe impl Send for AssetManager {}
-#[cfg(target_arch = "wasm32")]
-// SAFETY: Sync has the same wasm32-only scope: the target cannot spawn
-// threads, so no two threads can ever hold `&AssetManager` at the same time
-// and the `!Sync` default of the contained JS handles is unreachable.
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    not(target_feature = "atomics")
+))]
+// SAFETY: The same non-shared-memory build prevents concurrent access to
+// JS-backed handles through &AssetManager.
 unsafe impl Sync for AssetManager {}
 
 /// Asset loading statistics
@@ -449,8 +482,7 @@ impl AssetManager {
 
         let manager = Self {
             config: config.clone(),
-            assets: Arc::new(RwLock::new(HashMap::new())),
-            asset_index: Arc::new(RwLock::new(HashMap::new())),
+            cache: RwLock::new(AssetCache::default()),
             big_archives: Arc::new(RwLock::new(HashMap::new())),
             load_queue: Arc::new(Mutex::new(VecDeque::new())),
             loading_semaphore: Arc::new(Semaphore::new(config.max_concurrent_loads)),
@@ -462,8 +494,6 @@ impl AssetManager {
             hot_reload,
             validator,
             localization,
-            stats: Arc::new(RwLock::new(AssetStats::default())),
-            memory_used: Arc::new(Mutex::new(0)),
             memory_budget,
             shutdown_notify: Arc::new(Notify::new()),
         };
@@ -482,29 +512,52 @@ impl AssetManager {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let mut guard = pipeline.lock().unwrap_or_else(|error| error.into_inner());
-        for registration in &owner.registrations {
-            apply_drawable_registration(&mut guard, registration);
+        for (_, registrations) in &owner.registrations {
+            for registration in registrations {
+                apply_drawable_registration(&mut guard, registration);
+            }
         }
         owner.pipeline = Some(Arc::downgrade(&pipeline));
     }
 
     fn register_drawable_pipeline_data(
         &self,
-        registrations: impl IntoIterator<Item = DrawablePipelineRegistration>,
+        asset: &Arc<AssetData>,
+        registrations: Vec<DrawablePipelineRegistration>,
     ) {
-        for registration in registrations {
-            let pipeline = {
-                let mut owner = self
-                    .drawable_pipeline
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                owner.registrations.push(registration.clone());
-                owner.pipeline.as_ref().and_then(Weak::upgrade)
-            };
-            if let Some(pipeline) = pipeline {
-                let mut pipeline = pipeline.lock().unwrap_or_else(|error| error.into_inner());
-                apply_drawable_registration(&mut pipeline, &registration);
+        let handle = asset.descriptor.handle;
+        let cache = self.cache.read().unwrap_or_else(|e| e.into_inner());
+        if !cache
+            .assets
+            .get(&handle)
+            .is_some_and(|current| Arc::ptr_eq(current, asset))
+        {
+            return;
+        }
+        let mut owner = self
+            .drawable_pipeline
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        owner
+            .registrations
+            .retain(|(registered, _)| *registered != handle);
+        if let Some(pipeline) = owner.pipeline.as_ref().and_then(Weak::upgrade) {
+            let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
+            for registration in &registrations {
+                apply_drawable_registration(&mut pipeline, registration);
             }
+        }
+        owner.registrations.push((handle, registrations));
+    }
+
+    fn forget_drawable_registrations(&self, handles: &[AssetHandle]) {
+        if !handles.is_empty() {
+            let handles: HashSet<_> = handles.iter().copied().collect();
+            self.drawable_pipeline
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .registrations
+                .retain(|(handle, _)| !handles.contains(handle));
         }
     }
 
@@ -612,8 +665,8 @@ impl AssetManager {
                 archives.insert(archive_path.clone(), Arc::new(archive));
 
                 // Update stats
-                let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-                stats.archives_loaded += 1;
+                let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+                cache.stats.archives_loaded += 1;
             } else {
                 log::warn!("Archive not found: {}", archive_path.display());
             }
@@ -683,24 +736,13 @@ impl AssetManager {
     ) -> Result<AssetHandle, AssetError> {
         let path = path.as_ref().to_path_buf();
 
-        // Check if already loaded
         if let Some(handle) = self
-            .asset_index
-            .read()
+            .cache
+            .write()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&path)
+            .acquire(&path)
         {
-            if let Some(asset) = self
-                .assets
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(handle)
-            {
-                asset.add_ref();
-                let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-                stats.cache_hits += 1;
-                return Ok(*handle);
-            }
+            return Ok(handle);
         }
 
         // Load the asset
@@ -762,36 +804,36 @@ impl AssetManager {
                 .await?;
         }
 
-        // Create asset descriptor
-        let handle = AssetHandle::new();
         let checksum = self.calculate_checksum(&data);
-
-        let descriptor = AssetDescriptor {
-            handle,
-            path: path.clone(),
-            asset_type,
-            size_bytes: data.len() as u64,
-            checksum,
-            dependencies: Vec::new(),
-            priority,
-            last_modified,
-            compression,
-            tags: Vec::new(),
-        };
-
-        // Create asset data
         let load_time = load_start.elapsed();
-        let asset_data = Arc::new(AssetData::new(descriptor, data, load_time));
-
-        // Store in cache
-        self.assets
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(handle, asset_data.clone());
-        self.asset_index
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(path.clone(), handle);
+        let (handle, asset_data) = {
+            let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+            // Another request may have published the same path during I/O.
+            if let Some(handle) = cache.acquire(&path) {
+                return Ok(handle);
+            }
+            cache.last_handle = AssetHandle::new().0.max(cache.last_handle + 1);
+            let handle = AssetHandle(cache.last_handle);
+            let descriptor = AssetDescriptor {
+                handle,
+                path: path.clone(),
+                asset_type,
+                size_bytes: data.len() as u64,
+                checksum,
+                dependencies: Vec::new(),
+                priority,
+                last_modified,
+                compression,
+                tags: Vec::new(),
+            };
+            let asset = Arc::new(AssetData::new(descriptor, data, load_time));
+            cache.assets.insert(handle, Arc::clone(&asset));
+            cache.by_path.insert(path.clone(), handle);
+            cache.stats.cache_misses += 1;
+            cache.stats.total_assets += 1;
+            cache.record_load(asset.descriptor.size_bytes, 0, load_time);
+            (handle, asset)
+        };
 
         if let Some(hot_reload) = &self.hot_reload {
             hot_reload.register_asset_path(handle, path.clone());
@@ -807,27 +849,6 @@ impl AssetManager {
                 success: true,
                 error: None,
             });
-        }
-
-        // Update memory usage
-        {
-            let mut memory_used = self.memory_used.lock().unwrap_or_else(|e| e.into_inner());
-            *memory_used += asset_data.descriptor.size_bytes;
-        }
-
-        // Update statistics
-        {
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-            stats.cache_misses += 1;
-            stats.loads_completed += 1;
-            stats.total_assets += 1;
-            stats.memory_used += asset_data.descriptor.size_bytes;
-            stats.peak_memory_usage = stats.peak_memory_usage.max(stats.memory_used);
-
-            // Update average load time
-            let total_time = stats.average_load_time_ms * (stats.loads_completed - 1) as f32;
-            stats.average_load_time_ms =
-                (total_time + load_time.as_millis() as f32) / stats.loads_completed as f32;
         }
 
         // Check memory pressure and trigger GC if needed
@@ -847,87 +868,46 @@ impl AssetManager {
 
     /// Reload an already loaded asset in place
     pub async fn reload_asset(&self, handle: AssetHandle, path: &Path) -> Result<(), AssetError> {
+        let existing = self.get_asset(handle).ok_or_else(|| AssetError::NotFound {
+            path: path.display().to_string(),
+        })?;
         let load_start = Instant::now();
-
-        let asset_type =
-            AssetType::from_extension(path.extension().and_then(|s| s.to_str()).unwrap_or(""));
+        let asset_type = existing.descriptor.asset_type;
 
         let (data, _source_size, last_modified, compression) = self.load_raw_data(path).await?;
-
         if self.config.enable_validation {
             self.validator
                 .validate_asset(path, &data, asset_type)
                 .await?;
         }
 
-        let (priority, dependencies, tags) = {
-            let assets = self.assets.read().unwrap_or_else(|e| e.into_inner());
-            if let Some(existing) = assets.get(&handle) {
-                (
-                    existing.descriptor.priority,
-                    existing.descriptor.dependencies.clone(),
-                    existing.descriptor.tags.clone(),
-                )
-            } else {
-                (AssetPriority::Normal, Vec::new(), Vec::new())
-            }
-        };
-
-        let checksum = self.calculate_checksum(&data);
-        let descriptor = AssetDescriptor {
-            handle,
-            path: path.to_path_buf(),
-            asset_type,
-            size_bytes: data.len() as u64,
-            checksum,
-            dependencies,
-            priority,
-            last_modified,
-            compression,
-            tags,
-        };
-
+        let mut descriptor = existing.descriptor.clone();
+        descriptor.size_bytes = data.len() as u64;
+        descriptor.checksum = self.calculate_checksum(&data);
+        descriptor.last_modified = last_modified;
+        descriptor.compression = compression;
+        let new_size = descriptor.size_bytes;
         let load_time = load_start.elapsed();
-        let asset_data = Arc::new(AssetData::new(descriptor, data, load_time));
+        let mut asset_data = AssetData::new(descriptor, data, load_time);
+        asset_data.ref_count = Arc::clone(&existing.ref_count);
+        let asset_data = Arc::new(asset_data);
 
-        let old_size = {
-            let mut assets = self.assets.write().unwrap_or_else(|e| e.into_inner());
-            let old_size = assets
+        {
+            let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+            if !cache
+                .assets
                 .get(&handle)
-                .map(|asset| asset.descriptor.size_bytes)
-                .unwrap_or(0);
-            assets.insert(handle, asset_data.clone());
-            old_size
-        };
-
-        self.asset_index
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(path.to_path_buf(), handle);
-
-        let new_size = asset_data.descriptor.size_bytes;
-        {
-            let mut memory_used = self.memory_used.lock().unwrap_or_else(|e| e.into_inner());
-            if new_size >= old_size {
-                *memory_used += new_size - old_size;
-            } else {
-                *memory_used = memory_used.saturating_sub(old_size - new_size);
+                .is_some_and(|asset| Arc::ptr_eq(asset, &existing))
+            {
+                return Err(AssetError::HotReloadFailed {
+                    path: path.display().to_string(),
+                    error: "asset changed or was evicted during reload".into(),
+                });
             }
-        }
-
-        {
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-            stats.loads_completed += 1;
-            stats.hot_reloads += 1;
-            stats.memory_used = stats
-                .memory_used
-                .saturating_sub(old_size)
-                .saturating_add(new_size);
-            stats.peak_memory_usage = stats.peak_memory_usage.max(stats.memory_used);
-
-            let total_time = stats.average_load_time_ms * (stats.loads_completed - 1) as f32;
-            stats.average_load_time_ms =
-                (total_time + load_time.as_millis() as f32) / stats.loads_completed as f32;
+            cache.assets.insert(handle, Arc::clone(&asset_data));
+            cache.stats.hot_reloads += 1;
+            cache.record_load(new_size, existing.descriptor.size_bytes, load_time);
+            self.forget_drawable_registrations(&[handle]);
         }
 
         if let Some(hot_reload) = &self.hot_reload {
@@ -958,7 +938,7 @@ impl AssetManager {
         Ok(())
     }
 
-    async fn post_process_loaded_asset(&self, asset_data: &AssetData) {
+    async fn post_process_loaded_asset(&self, asset_data: &Arc<AssetData>) {
         match asset_data.descriptor.asset_type {
             AssetType::Texture => {
                 if let Some(texture_manager) = &self.texture_manager {
@@ -993,10 +973,10 @@ impl AssetManager {
                                 .into_iter()
                                 .map(|label| DrawablePipelineRegistration::Texture {
                                     label,
-                                    bytes: asset_data.data.clone(),
+                                    asset: Arc::clone(asset_data),
                                 })
                                 .collect::<Vec<_>>();
-                            self.register_drawable_pipeline_data(registrations);
+                            self.register_drawable_pipeline_data(asset_data, registrations);
                         }
                     } else {
                         log::warn!(
@@ -1013,7 +993,7 @@ impl AssetManager {
                     .await
                 {
                     Ok(model) => {
-                        self.register_drawable_model_meshes(&model, &asset_data.descriptor.path);
+                        self.register_drawable_model_meshes(&model, asset_data);
                         self.queue_texture_loads_for_model(&model, &asset_data.descriptor.path)
                             .await;
                     }
@@ -1044,7 +1024,12 @@ impl AssetManager {
         }
     }
 
-    fn register_drawable_model_meshes(&self, model: &w3d_loader::W3DModel, path: &Path) {
+    fn register_drawable_model_meshes(
+        &self,
+        model: &w3d_loader::W3DModel,
+        asset_data: &Arc<AssetData>,
+    ) {
+        let path = &asset_data.descriptor.path;
         if model.meshes.is_empty() {
             return;
         }
@@ -1113,7 +1098,7 @@ impl AssetManager {
                 texture: texture_name.clone(),
             })
             .collect::<Vec<_>>();
-        self.register_drawable_pipeline_data(registrations);
+        self.register_drawable_pipeline_data(asset_data, registrations);
     }
 
     async fn queue_texture_loads_for_model(&self, model: &w3d_loader::W3DModel, path: &Path) {
@@ -1150,19 +1135,30 @@ impl AssetManager {
             return;
         };
 
-        let asset_manager = Arc::clone(self);
+        let asset_manager = Arc::downgrade(self);
         hot_reload.register_reload_callback(AssetType::Unknown, move |handle, path| {
-            let asset_manager = Arc::clone(&asset_manager);
-            Box::pin(async move { asset_manager.reload_asset(handle, &path).await })
+            let asset_manager = asset_manager.clone();
+            Box::pin(async move {
+                let manager = asset_manager
+                    .upgrade()
+                    .ok_or_else(|| AssetError::NotFound {
+                        path: path.display().to_string(),
+                    })?;
+                manager.reload_asset(handle, &path).await
+            })
         });
 
-        let asset_manager = Arc::clone(self);
+        let asset_manager = Arc::downgrade(self);
         hot_reload.register_memory_snapshot_provider(move || {
-            let stats = asset_manager.get_stats();
-            let assets = asset_manager
-                .assets
+            let Some(asset_manager) = asset_manager.upgrade() else {
+                return MemorySnapshotData::default();
+            };
+            let cache = asset_manager
+                .cache
                 .read()
                 .unwrap_or_else(|e| e.into_inner());
+            let assets = &cache.assets;
+            let stats = &cache.stats;
             let mut texture_memory = 0u64;
             let mut audio_memory = 0u64;
             let mut model_memory = 0u64;
@@ -1190,11 +1186,14 @@ impl AssetManager {
     /// Wire streaming callbacks to this asset manager
     pub fn register_streaming_callbacks(self: &Arc<Self>) {
         let streaming_manager = Arc::clone(&self.streaming_manager);
-        let asset_manager = Arc::clone(self);
+        let asset_manager = Arc::downgrade(self);
 
         streaming_manager.register_load_handler(move |request| {
-            let asset_manager = Arc::clone(&asset_manager);
+            let asset_manager = asset_manager.clone();
             Box::pin(async move {
+                let asset_manager = asset_manager.upgrade().ok_or_else(|| {
+                    streaming::StreamingError::TaskFailed("asset manager was dropped".into())
+                })?;
                 let handle = asset_manager
                     .load_asset(&request.path, request.priority)
                     .await
@@ -1220,10 +1219,13 @@ impl AssetManager {
             })
         });
 
-        let asset_manager = Arc::clone(self);
+        let asset_manager = Arc::downgrade(self);
         streaming_manager.register_evict_handler(move |handle| {
-            let asset_manager = Arc::clone(&asset_manager);
+            let asset_manager = asset_manager.clone();
             Box::pin(async move {
+                let Some(asset_manager) = asset_manager.upgrade() else {
+                    return Ok(0);
+                };
                 asset_manager
                     .evict_asset(handle)
                     .await
@@ -1390,8 +1392,8 @@ impl AssetManager {
                 }
 
                 {
-                    let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-                    stats.fallback_uses += 1;
+                    let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+                    cache.stats.fallback_uses += 1;
                 }
 
                 current = fallback_path.clone();
@@ -1406,28 +1408,25 @@ impl AssetManager {
 
     /// Get asset by handle
     pub fn get_asset(&self, handle: AssetHandle) -> Option<Arc<AssetData>> {
-        self.assets
+        self.cache
             .read()
             .unwrap_or_else(|e| e.into_inner())
+            .assets
             .get(&handle)
             .cloned()
     }
 
     /// Release asset reference
     pub fn release_asset(&self, handle: AssetHandle) {
-        if let Some(asset) = self
-            .assets
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&handle)
-        {
+        let cache = self.cache.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(asset) = cache.assets.get(&handle) {
             asset.release();
         }
     }
 
     /// Check memory pressure and perform cleanup
     async fn check_memory_pressure(&self) {
-        let memory_used = *self.memory_used.lock().unwrap_or_else(|e| e.into_inner());
+        let memory_used = self.get_stats().memory_used;
         let pressure = memory_used as f32 / self.memory_budget as f32;
 
         if pressure > self.config.memory_pressure_threshold {
@@ -1441,56 +1440,38 @@ impl AssetManager {
 
     /// Perform garbage collection
     pub async fn garbage_collect(&self) {
-        let mut assets_to_remove = Vec::new();
-        let cutoff_time = Instant::now() - Duration::from_secs(30);
+        self.collect_unused_before(Instant::now() - Duration::from_secs(30));
+    }
 
-        // Find assets with zero references and not recently used
-        let assets = self.assets.read().unwrap_or_else(|e| e.into_inner());
-        for (handle, asset) in assets.iter() {
-            if asset.ref_count() == 0 && asset.last_accessed < cutoff_time {
-                assets_to_remove.push(*handle);
-            }
-        }
-        drop(assets);
-
-        if !assets_to_remove.is_empty() {
-            let removed_count = assets_to_remove.len();
-            let mut assets = self.assets.write().unwrap_or_else(|e| e.into_inner());
-            let mut index = self.asset_index.write().unwrap_or_else(|e| e.into_inner());
-            let mut memory_freed = 0u64;
-
-            for handle in assets_to_remove {
-                if let Some(asset) = assets.remove(&handle) {
-                    memory_freed += asset.descriptor.size_bytes;
-                    index.remove(&asset.descriptor.path);
-                }
-            }
-
-            drop(assets);
-            drop(index);
-
-            if memory_freed > 0 {
-                let mut memory_used = self.memory_used.lock().unwrap_or_else(|e| e.into_inner());
-                *memory_used = memory_used.saturating_sub(memory_freed);
-
-                let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-                stats.memory_used = stats.memory_used.saturating_sub(memory_freed);
-
-                log::info!(
-                    "Garbage collected {} assets, freed {} bytes",
-                    removed_count,
-                    memory_freed
-                );
-            }
+    fn collect_unused_before(&self, cutoff: Instant) {
+        let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        let expired: Vec<_> = cache
+            .assets
+            .iter()
+            .filter(|(_, asset)| asset.last_accessed < cutoff && asset.ref_count() == 0)
+            .map(|(&handle, _)| handle)
+            .collect();
+        let freed: u64 = expired
+            .iter()
+            .filter_map(|&handle| cache.remove(handle))
+            .sum();
+        self.forget_drawable_registrations(&expired);
+        if !expired.is_empty() {
+            log::info!(
+                "Garbage collected {} assets, freed {} bytes",
+                expired.len(),
+                freed
+            );
         }
     }
 
     /// Get asset statistics
     pub fn get_stats(&self) -> AssetStats {
-        let stats = self.stats.read().unwrap_or_else(|e| e.into_inner());
-        let mut result = stats.clone();
-        result.memory_used = *self.memory_used.lock().unwrap_or_else(|e| e.into_inner());
-        result
+        self.cache
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .stats
+            .clone()
     }
 
     /// Calculate checksum for data validation
@@ -1523,47 +1504,20 @@ impl AssetManager {
 
     /// Evict an asset from memory if it is no longer referenced
     pub async fn evict_asset(&self, handle: AssetHandle) -> Result<u64, AssetError> {
-        let (path, size_bytes, can_evict) = {
-            let assets = self.assets.read().unwrap_or_else(|e| e.into_inner());
-            let Some(asset) = assets.get(&handle) else {
-                return Ok(0);
-            };
-            let can_evict = asset.ref_count() == 0;
-            (
-                asset.descriptor.path.clone(),
-                asset.descriptor.size_bytes,
-                can_evict,
-            )
+        let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(asset) = cache.assets.get(&handle) {
+            if asset.ref_count() != 0 {
+                return Err(AssetError::LoadingFailed {
+                    path: asset.descriptor.path.display().to_string(),
+                    error: "asset still referenced".to_string(),
+                });
+            }
+        }
+        let Some(bytes) = cache.remove(handle) else {
+            return Ok(0);
         };
-
-        if !can_evict {
-            return Err(AssetError::LoadingFailed {
-                path: path.to_string_lossy().to_string(),
-                error: "asset still referenced".to_string(),
-            });
-        }
-
-        {
-            let mut assets = self.assets.write().unwrap_or_else(|e| e.into_inner());
-            assets.remove(&handle);
-        }
-
-        {
-            let mut index = self.asset_index.write().unwrap_or_else(|e| e.into_inner());
-            index.remove(&path);
-        }
-
-        {
-            let mut memory_used = self.memory_used.lock().unwrap_or_else(|e| e.into_inner());
-            *memory_used = memory_used.saturating_sub(size_bytes);
-        }
-
-        {
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-            stats.memory_used = stats.memory_used.saturating_sub(size_bytes);
-        }
-
-        Ok(size_bytes)
+        self.forget_drawable_registrations(&[handle]);
+        Ok(bytes)
     }
 }
 
@@ -1580,21 +1534,17 @@ impl SubsystemInterface for AssetManager {
     fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         log::info!("Resetting AssetManager subsystem");
 
-        // Clear all assets
-        self.assets
-            .write()
+        let cache = self.cache.get_mut().unwrap_or_else(|e| e.into_inner());
+        let last_handle = cache.last_handle;
+        *cache = AssetCache {
+            last_handle,
+            ..AssetCache::default()
+        };
+        self.drawable_pipeline
+            .get_mut()
             .unwrap_or_else(|e| e.into_inner())
+            .registrations
             .clear();
-        self.asset_index
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-
-        // Reset memory usage
-        *self.memory_used.lock().unwrap_or_else(|e| e.into_inner()) = 0;
-
-        // Reset statistics
-        *self.stats.write().unwrap_or_else(|e| e.into_inner()) = AssetStats::default();
 
         Ok(())
     }
@@ -1612,6 +1562,96 @@ impl SubsystemInterface for AssetManager {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod audio_tests {
     use super::*;
+
+    #[test]
+    fn collection_and_concurrent_eviction_preserve_the_live_cache_entry() {
+        use std::sync::{Barrier, mpsc};
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("unit.dat"), b"cpu payload").unwrap();
+        let manager = Arc::new(
+            AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                enable_hot_reload: false,
+                enable_validation: false,
+                ..AssetConfig::default()
+            })
+            .unwrap(),
+        );
+        let load =
+            || pollster::block_on(manager.load_asset("unit.dat", AssetPriority::Normal)).unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let (command, requests) = mpsc::channel();
+        let (finished, completion) = mpsc::channel();
+        let worker = std::thread::spawn({
+            let manager = Arc::clone(&manager);
+            let barrier = Arc::clone(&barrier);
+            move || {
+                for () in requests {
+                    barrier.wait();
+                    manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
+                    finished.send(()).unwrap();
+                }
+            }
+        });
+
+        for _ in 0..64 {
+            let handle = load();
+            manager.release_asset(handle);
+            command.send(()).unwrap();
+            barrier.wait();
+            let live = load();
+            completion.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(manager.get_asset(live).unwrap().data, b"cpu payload");
+            assert_eq!(manager.get_stats().memory_used, 11);
+            manager.release_asset(live);
+        }
+        drop(command);
+        worker.join().unwrap();
+
+        let handle = load();
+        manager.release_asset(handle);
+        for _ in 0..4 {
+            let asset = manager.get_asset(handle).unwrap();
+            manager.register_drawable_pipeline_data(
+                &asset,
+                vec![DrawablePipelineRegistration::Texture {
+                    label: "unit".into(),
+                    asset: Arc::clone(&asset),
+                }],
+            );
+        }
+        assert_eq!(
+            manager
+                .drawable_pipeline
+                .lock()
+                .unwrap()
+                .registrations
+                .len(),
+            1
+        );
+
+        let evict = || {
+            barrier.wait();
+            pollster::block_on(manager.evict_asset(handle)).unwrap()
+        };
+        let (a, b) = std::thread::scope(|scope| {
+            let one = scope.spawn(evict);
+            let two = scope.spawn(evict);
+            (one.join().unwrap(), two.join().unwrap())
+        });
+        assert!(matches!((a, b), (11, 0) | (0, 11)));
+        assert_eq!(manager.get_stats().memory_used, 0);
+        assert!(
+            manager
+                .drawable_pipeline
+                .lock()
+                .unwrap()
+                .registrations
+                .is_empty()
+        );
+        assert!(manager.get_asset(handle).is_none());
+    }
 
     #[tokio::test]
     async fn non_audio_work_and_unknown_sounds_leave_the_fallback_unstarted() {

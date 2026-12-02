@@ -19,10 +19,12 @@ Four version numbers exist; they are independent and must not be conflated.
 
 Rules:
 
-- **Envelope**: `[SAVE_MAGIC][u64 LE decompressed size][zstd frame]`.
+- **Envelope**. `[SAVE_MAGIC][u64 LE decompressed size][zstd frames]`.
   `zstd::bulk` level 3 over a `bincode_legacy` (bincode 1 fixed-int LE layout)
-  serialization. If the framing itself ever changes, change `SAVE_MAGIC`; old
-  readers then reject with `InvalidFormat` instead of mis-parsing.
+  serialization. New saves may include a zstd skippable frame before the
+  world payload. The save list reads that record with a 64 KiB cap. Saves
+  without it use the full decoder. Existing zstd readers skip the record.
+  An incompatible change to this framing requires a new `SAVE_MAGIC`.
 - **Archive schema**: bump `VERSIONED_SAVE_ARCHIVE_VERSION` when the archive's
   serialized layout changes. The reader checks the version before decoding
   the rest of the archive and returns `VersionMismatch` for older versions.
@@ -150,6 +152,10 @@ bincode must consume the payload exactly.
 - The live save-slot reader and info scanner accept the GeneralsRust
   `GZHRSAV` archive. They reject the retail C++ named-chunk `.sav` container
   with `InvalidFormat`.
+- `BasicDrawable::load_original_drawable_xfer` reads individual C++ Drawable
+  records through v7 for a drawable with its object and modules already
+  attached. The Drawable snapshot trait reads Rust positional records, which
+  reuse the version numbers with a different layout.
 - Archive 7 and world schema 117 are the only supported save versions. This
   release drops the positional `lifecycle_tail` field from the Serde layout
   and stores scripts, Players and Teams, construction flags, particle

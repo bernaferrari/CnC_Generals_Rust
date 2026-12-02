@@ -102,11 +102,13 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
             std::env::set_current_dir(files.path()).unwrap();
             let mut first = GameLogic::new();
             let mut second = GameLogic::new();
+            let mut stereo = GameLogic::new();
             let first_random = first.logic_random.seed_words();
             let second_random = second.logic_random.seed_words();
-            for (world, filename, samples) in [
-                (&first, "first.wav", 800_u32),
-                (&second, "second.wav", 1_600),
+            for (world, filename, frames, channels) in [
+                (&first, "first.wav", 800_u32, 1_u16),
+                (&second, "second.wav", 1_600, 1),
+                (&stereo, "stereo.wav", 800, 2),
             ] {
                 let info = AudioEventInfo {
                     audio_name: NAME.into(),
@@ -127,20 +129,23 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
                     let path = std::path::PathBuf::from(event.get_filename().replace('\\', "/"));
                     assert!(!path.is_absolute());
                     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                    let data_bytes = 2 * samples;
+                    let block_align = channels * 2;
+                    let data_bytes = frames * u32::from(block_align);
                     let mut wav = Vec::new();
                     wav.extend_from_slice(b"RIFF");
                     wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-                    wav.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+                    wav.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0");
+                    wav.extend_from_slice(&channels.to_le_bytes());
                     wav.extend_from_slice(&8_000_u32.to_le_bytes());
-                    wav.extend_from_slice(&16_000_u32.to_le_bytes());
-                    wav.extend_from_slice(b"\x02\0\x10\0data");
+                    wav.extend_from_slice(&(8_000 * u32::from(block_align)).to_le_bytes());
+                    wav.extend_from_slice(&block_align.to_le_bytes());
+                    wav.extend_from_slice(b"\x10\0data");
                     wav.extend_from_slice(&data_bytes.to_le_bytes());
                     wav.resize((44 + data_bytes) as usize, 0);
                     std::fs::write(path, wav).unwrap();
                     assert_eq!(
                         manager.lock().unwrap().get_audio_length_ms(&event),
-                        samples as f32 / 8.0
+                        frames as f32 / 8.0
                     );
                 });
             }
@@ -148,24 +153,32 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
             // Swapping unstarted interpreters crosses their legacy service handles.
             let mut first_engine = ScriptEngine::new_with_services(&second.world_services).unwrap();
             let mut second_engine = ScriptEngine::new_with_services(&first.world_services).unwrap();
+            let mut stereo_engine = ScriptEngine::new_with_services(&first.world_services).unwrap();
             install_completion_scripts(&mut first_engine, NAME);
             install_completion_scripts(&mut second_engine, NAME);
+            install_completion_scripts(&mut stereo_engine, NAME);
             first.frame = 10;
             second.frame = 10;
+            stereo.frame = 10;
             let first_engine = walk(&mut first, first_engine);
             let second_engine = walk(&mut second, second_engine);
+            let stereo_engine = walk(&mut stereo, stereo_engine);
             for speech in [true, false] {
                 assert_eq!(completion_frame(&first_engine, speech, NAME), Some(13));
                 assert_eq!(completion_frame(&second_engine, speech, NAME), Some(16));
+                assert_eq!(completion_frame(&stereo_engine, speech, NAME), Some(13));
             }
             first.frame = 13;
             second.frame = 13;
+            stereo.frame = 13;
             let first_engine = walk(&mut first, first_engine);
             let second_engine = walk(&mut second, second_engine);
+            let stereo_engine = walk(&mut stereo, stereo_engine);
             assert_eq!(
                 &first.new_script_messages[2..],
                 ["Transmission: speech:done", "Transmission: audio:done"]
             );
+            assert_eq!(stereo.new_script_messages, first.new_script_messages);
             assert_eq!(
                 &second.new_script_messages[2..],
                 [
@@ -182,6 +195,7 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
             for speech in [true, false] {
                 assert_eq!(completion_frame(&first_engine, speech, NAME), None);
                 assert_eq!(completion_frame(&second_engine, speech, NAME), None);
+                assert_eq!(completion_frame(&stereo_engine, speech, NAME), None);
             }
             assert_eq!(first.logic_random.seed_words(), first_random);
             assert_eq!(second.logic_random.seed_words(), second_random);

@@ -251,7 +251,13 @@ pub fn parse_window_script_uncached(
     path: &Path,
 ) -> Result<WindowLayoutDefinition, WindowScriptError> {
     let content = fs::read_to_string(path)?;
-    let statements = split_statements(&content);
+    parse_window_script_text(&content)
+}
+
+pub(crate) fn parse_window_script_text(
+    content: &str,
+) -> Result<WindowLayoutDefinition, WindowScriptError> {
+    let statements = split_statements(content);
     let mut layout = WindowLayoutDefinition::default();
     let mut window_stack: Vec<WindowDefinition> = Vec::new();
     let mut in_layout_block = false;
