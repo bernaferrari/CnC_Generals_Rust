@@ -1,29 +1,34 @@
 use super::*;
 
 fn install_player_team_prototype(
-    logic: &crate::game_logic::GameLogic,
+    logic: &mut crate::game_logic::GameLogic,
     leftover_index: i32,
     team_name: &str,
     units: &[(i32, i32, &'static str)],
     priority: i32,
 ) {
     use std::sync::{Arc, RwLock};
-    let _ = gamelogic::scripting::engine::initialize_script_engine();
-    if let Ok(guard) = gamelogic::scripting::engine::get_script_engine().read() {
-        if let Some(engine) = guard.as_ref() {
-            let mut or_c = generals_sim::scripting::program::OrCondition::new();
-            or_c.set_first_and_condition(Some(Box::new(generals_sim::scripting::program::Condition::new(
-                generals_sim::scripting::program::ConditionType::ConditionTrue,
-            ))));
-            let mut script = generals_sim::scripting::program::Script::new();
-            script.set_name("AlwaysBuild".into());
-            script.condition = Some(Box::new(or_c));
-            let mut list = generals_sim::scripting::program::ScriptList::new();
-            list.append_script(Box::new(script));
-            let _ =
-                engine.set_script_list_for_player(leftover_index as usize, Some(Box::new(list)));
-        }
-    }
+    // Player::initFromDict copies the side script list into the receiving
+    // world's ScriptEngine. Seeding the process compatibility engine cannot
+    // satisfy this world's production-condition evaluation.
+    let engine = gamelogic::scripting::engine::ScriptEngine::new_with_services(
+        &logic.world_services,
+    )
+    .expect("receiving script engine");
+    let mut or_c = generals_sim::scripting::program::OrCondition::new();
+    or_c.set_first_and_condition(Some(Box::new(generals_sim::scripting::program::Condition::new(
+        generals_sim::scripting::program::ConditionType::ConditionTrue,
+    ))));
+    let mut script = generals_sim::scripting::program::Script::new();
+    script.set_name("AlwaysBuild".into());
+    script.condition = Some(Box::new(or_c));
+    let mut list = generals_sim::scripting::program::ScriptList::new();
+    list.append_script(Box::new(script));
+    engine
+        .set_script_list_for_player(leftover_index as usize, Some(Box::new(list)))
+        .expect("install AlwaysBuild on receiving side");
+    let slot = logic.world_services.scripts().engine().clone();
+    *slot.write().expect("receiving script engine slot") = Some(engine);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
         let mut proto = gamelogic::team::TeamPrototype::new(team_name.into());
@@ -467,7 +472,7 @@ fn select_team_to_build_splits_min_max_not_max_as_required() {
             let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);
 
             install_player_team_prototype(
-                &logic,
+                &mut logic,
                 1,
                 "HQ_MinMaxTeam",
                 &[(1, 4, "AmericaInfantryRanger")],
@@ -544,7 +549,7 @@ fn is_a_good_idea_does_not_reject_ready_queue_team() {
             let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);
 
             install_player_team_prototype(
-                &logic,
+                &mut logic,
                 1,
                 "HQ_Auf59_ReadyOk",
                 &[(1, 1, "AmericaInfantryRanger")],

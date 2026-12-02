@@ -72,7 +72,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
                 .create_object("AmericaWarFactory", Team::USA, Vec3::new(64.0, 0.0, 0.0))
                 .expect("constructed war factory");
             install_player_team_prototype(
-                &logic,
+                &mut logic,
                 1,
                 "USA_BasicForce",
                 &[
