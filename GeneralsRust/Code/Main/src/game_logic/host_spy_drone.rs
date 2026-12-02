@@ -82,11 +82,28 @@ pub const SPY_DRONE_GROW_UPDATES_TO_FINAL: u32 = 30;
 pub const SPY_DRONE_RADIUS_GROW_RATE: f32 =
     SPY_DRONE_VISION_RANGE / SPY_DRONE_GROW_UPDATES_TO_FINAL as f32;
 
+/// Frame-based DynamicShroudClearingRangeUpdate config for AmericaVehicleSpyDrone.
+pub fn spy_drone_dynamic_shroud_config() -> generals_sim::object::dynamic_shroud::DynamicShroudConfig
+{
+    generals_sim::object::dynamic_shroud::DynamicShroudConfig {
+        shrink_delay: 60,
+        shrink_time: 30,
+        grow_delay: 0,
+        grow_time: SPY_DRONE_GROW_TIME_FRAMES,
+        final_vision: SPY_DRONE_FINAL_VISION,
+        change_interval: 0,
+        grow_interval: SPY_DRONE_GROW_INTERVAL_FRAMES,
+    }
+}
+
 /// Scan radius after `update_index` grow pulses (0-based completed updates).
 #[inline]
 pub fn spy_drone_scan_radius_after_updates(update_index: u32) -> f32 {
-    let r = SPY_DRONE_START_RADIUS + (update_index as f32 + 1.0) * SPY_DRONE_RADIUS_GROW_RATE;
-    r.min(SPY_DRONE_VISION_RANGE)
+    generals_sim::object::dynamic_shroud::applied_range_after_updates(
+        spy_drone_dynamic_shroud_config(),
+        SPY_DRONE_VISION_RANGE,
+        update_index.saturating_add(1),
+    )
 }
 
 #[inline]
@@ -233,9 +250,7 @@ mod tests {
             SPY_DRONE_RELOAD_FRAMES
         );
         assert!(spy_drone_grow_is_final(SPY_DRONE_GROW_UPDATES_TO_FINAL - 1));
-        assert!(
-            (SPY_DRONE_RADIUS_GROW_RATE - SPY_DRONE_VISION_RANGE / 30.0).abs() < 0.001
-        );
+        assert!((SPY_DRONE_RADIUS_GROW_RATE - SPY_DRONE_VISION_RANGE / 30.0).abs() < 0.001);
     }
 
     #[test]

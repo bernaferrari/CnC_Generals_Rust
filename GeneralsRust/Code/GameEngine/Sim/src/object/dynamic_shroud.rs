@@ -124,7 +124,8 @@ impl DynamicShroudRuntime {
         }
     }
 
-    fn grid_frame(&self) -> DynamicShroudGridFrame {
+    /// Grid animation inputs at the exact pre-mutation C++ call point.
+    pub fn grid_frame(&self) -> DynamicShroudGridFrame {
         DynamicShroudGridFrame {
             radius: self.current_clearing_range
                 + ((self.total_frames - self.state_countdown) as f32 * 2.0),
@@ -261,6 +262,8 @@ pub fn grid_decal_planar_position(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DynamicShroudReplay {
     pub runtime: DynamicShroudRuntime,
+    /// Effects produced by the most recent replayed update.
+    pub last_effects: DynamicShroudUpdateEffects,
     /// Last range actually applied to the object through the C++ interval gate.
     pub applied_range: f32,
 }
@@ -275,13 +278,16 @@ pub fn replay_after_updates(
 ) -> DynamicShroudReplay {
     let mut runtime = DynamicShroudRuntime::new(config, 0, native_clearing_range);
     let mut applied_range = 0.0;
+    let mut last_effects = DynamicShroudUpdateEffects::default();
     for frame in 0..updates {
-        if let Some(range) = runtime.update(config, frame).apply_clearing_range {
+        last_effects = runtime.update(config, frame);
+        if let Some(range) = last_effects.apply_clearing_range {
             applied_range = range;
         }
     }
     DynamicShroudReplay {
         runtime,
+        last_effects,
         applied_range,
     }
 }

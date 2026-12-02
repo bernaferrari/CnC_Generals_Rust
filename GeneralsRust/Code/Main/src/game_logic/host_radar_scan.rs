@@ -91,42 +91,55 @@ pub enum RadarScanShroudState {
     Done,
 }
 
+/// Frame-based DynamicShroudClearingRangeUpdate config for RadarVanPing.
+pub fn radar_scan_dynamic_shroud_config(
+) -> generals_sim::object::dynamic_shroud::DynamicShroudConfig {
+    generals_sim::object::dynamic_shroud::DynamicShroudConfig {
+        shrink_delay: RADAR_SCAN_SHRINK_DELAY_FRAMES,
+        shrink_time: RADAR_SCAN_SHRINK_TIME_FRAMES,
+        grow_delay: 0,
+        grow_time: RADAR_SCAN_GROW_TIME_FRAMES,
+        final_vision: RADAR_SCAN_FINAL_VISION,
+        change_interval: RADAR_SCAN_CHANGE_INTERVAL_FRAMES,
+        grow_interval: 0,
+    }
+}
+
 /// Residual DynamicShroudClearingRangeUpdate radius curve at elapsed logic frames.
 ///
 /// RadarVanPing has no grow params → residual starts at full VisionRange,
 /// sustains until ShrinkDelay, then ramps to FinalVision over ShrinkTime.
 ///
-/// Fail-closed: not full per-ChangeInterval setShroudClearingRange / grid decals.
+/// The interval gate is simulation-owned; host effects retain only explicit shroud writes.
 pub fn radar_scan_dynamic_shroud_radius_at_elapsed(elapsed_frames: u32) -> f32 {
-    let shrink_delay = RADAR_SCAN_SHRINK_DELAY_FRAMES;
-    let shrink = RADAR_SCAN_SHRINK_TIME_FRAMES.max(1);
-    let native = RADAR_SCAN_VISION_RANGE;
-    let final_v = RADAR_SCAN_FINAL_VISION;
-
-    if elapsed_frames < shrink_delay {
-        return native;
+    if elapsed_frames == 0 {
+        // Activation performs the initial native/full-radius reveal before the
+        // first module update; replayed module applications begin next frame.
+        return RADAR_SCAN_VISION_RANGE;
     }
-
-    let shrink_elapsed = elapsed_frames - shrink_delay;
-    if shrink_elapsed < shrink {
-        let t = shrink_elapsed as f32 / shrink as f32;
-        let range = native + (final_v - native) * t;
-        return range.max(final_v).min(native);
-    }
-
-    final_v
+    generals_sim::object::dynamic_shroud::applied_range_after_updates(
+        radar_scan_dynamic_shroud_config(),
+        RADAR_SCAN_VISION_RANGE,
+        elapsed_frames,
+    )
 }
 
 /// Residual state label at elapsed frames.
 pub fn radar_scan_dynamic_shroud_state_at_elapsed(elapsed_frames: u32) -> RadarScanShroudState {
-    let shrink_delay = RADAR_SCAN_SHRINK_DELAY_FRAMES;
-    let shrink = RADAR_SCAN_SHRINK_TIME_FRAMES;
-    if elapsed_frames < shrink_delay {
-        RadarScanShroudState::Sustaining
-    } else if elapsed_frames < shrink_delay.saturating_add(shrink) {
-        RadarScanShroudState::Shrinking
-    } else {
-        RadarScanShroudState::Done
+    use generals_sim::object::dynamic_shroud::DynamicShroudState;
+    let replay = generals_sim::object::dynamic_shroud::replay_after_updates(
+        radar_scan_dynamic_shroud_config(),
+        RADAR_SCAN_VISION_RANGE,
+        elapsed_frames,
+    );
+    match replay.runtime.state {
+        DynamicShroudState::NotStartedYet
+        | DynamicShroudState::Growing
+        | DynamicShroudState::Sustaining => RadarScanShroudState::Sustaining,
+        DynamicShroudState::Shrinking => RadarScanShroudState::Shrinking,
+        DynamicShroudState::DoneForever | DynamicShroudState::Sleeping => {
+            RadarScanShroudState::Done
+        }
     }
 }
 
@@ -342,9 +355,9 @@ mod tests {
         );
         assert!((radar_scan_dynamic_shroud_radius_at_elapsed(100) - 150.0).abs() < 0.01);
 
-        // Shrink starts at 225.
+        // C++ countdown classification enters Shrinking on update 226.
         assert_eq!(
-            radar_scan_dynamic_shroud_state_at_elapsed(225),
+            radar_scan_dynamic_shroud_state_at_elapsed(226),
             RadarScanShroudState::Shrinking
         );
         let mid = radar_scan_dynamic_shroud_radius_at_elapsed(225 + 37); // ~half of 75
@@ -352,10 +365,10 @@ mod tests {
 
         // Done after shrink.
         assert_eq!(
-            radar_scan_dynamic_shroud_state_at_elapsed(300),
+            radar_scan_dynamic_shroud_state_at_elapsed(301),
             RadarScanShroudState::Done
         );
-        assert!((radar_scan_dynamic_shroud_radius_at_elapsed(300) - 0.0).abs() < 0.01);
+        assert!((radar_scan_dynamic_shroud_radius_at_elapsed(301) - 0.0).abs() < 0.01);
 
         // Deletion lifetime aligns with end of shrink window.
         assert_eq!(RADAR_SCAN_DURATION_FRAMES, 300);

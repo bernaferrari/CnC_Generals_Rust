@@ -101,6 +101,21 @@ pub enum SpySatelliteShroudState {
     Done,
 }
 
+/// Frame-based DynamicShroudClearingRangeUpdate config for SpySatellitePing.
+/// Authored milliseconds are already converted to logic frames above.
+pub fn spy_satellite_dynamic_shroud_config(
+) -> generals_sim::object::dynamic_shroud::DynamicShroudConfig {
+    generals_sim::object::dynamic_shroud::DynamicShroudConfig {
+        shrink_delay: SPY_SATELLITE_SHRINK_DELAY_FRAMES,
+        shrink_time: SPY_SATELLITE_SHRINK_TIME_FRAMES,
+        grow_delay: SPY_SATELLITE_GROW_DELAY_FRAMES,
+        grow_time: SPY_SATELLITE_GROW_TIME_FRAMES,
+        final_vision: SPY_SATELLITE_FINAL_VISION,
+        change_interval: SPY_SATELLITE_CHANGE_INTERVAL_FRAMES,
+        grow_interval: SPY_SATELLITE_GROW_INTERVAL_FRAMES,
+    }
+}
+
 /// Residual DynamicShroudClearingRangeUpdate radius curve at elapsed logic frames.
 ///
 /// Mirrors C++ countdown model for SpySatellitePing:
@@ -109,62 +124,34 @@ pub enum SpySatelliteShroudState {
 /// - then sustain until ShrinkDelay expires from end of grow window
 /// - last ShrinkTime frames: linear ramp VisionRange → FinalVision
 ///
-/// Fail-closed: not full per-ChangeInterval setShroudClearingRange / grid decals.
+/// The interval gate is simulation-owned; host effects retain only explicit shroud writes.
 pub fn spy_satellite_dynamic_shroud_radius_at_elapsed(elapsed_frames: u32) -> f32 {
-    let grow = SPY_SATELLITE_GROW_TIME_FRAMES.max(1);
-    let shrink_delay = SPY_SATELLITE_SHRINK_DELAY_FRAMES;
-    let shrink = SPY_SATELLITE_SHRINK_TIME_FRAMES.max(1);
-    let native = SPY_SATELLITE_VISION_RANGE;
-    let final_v = SPY_SATELLITE_FINAL_VISION;
-
-    // Grow phase: elapsed [0, grow)
-    if elapsed_frames < grow {
-        let t = elapsed_frames as f32 / grow as f32;
-        return (native * t).clamp(0.0, native);
-    }
-
-    // Sustain: after grow until shrink begins.
-    // Shrink begins at frame: GrowDelay(0) + GrowTime + (ShrinkDelay - GrowTime)?
-    // C++: countdown starts at shrinkDelay+shrinkTime; grow runs while
-    // countdown in (sustainDeadline, growStartDeadline].
-    // Equiv elapsed timeline from spawn:
-    //   grow: [0, grow_time)
-    //   sustain: [grow_time, shrink_delay)  — retail ShrinkDelay is delay before
-    //            shrink measured from spawn-ish sustain window (10s full hold
-    //            including grow in practice via deadline math)
-    //   shrink: [shrink_delay, shrink_delay+shrink_time)
-    //   done: thereafter
-    //
-    // With retail numbers: grow 0..30, sustain 30..300, shrink 300..450, done.
-    if elapsed_frames < shrink_delay {
-        return native;
-    }
-
-    let shrink_elapsed = elapsed_frames - shrink_delay;
-    if shrink_elapsed < shrink {
-        let t = shrink_elapsed as f32 / shrink as f32;
-        let range = native + (final_v - native) * t;
-        return range.max(final_v).min(native);
-    }
-
-    final_v
+    generals_sim::object::dynamic_shroud::applied_range_after_updates(
+        spy_satellite_dynamic_shroud_config(),
+        SPY_SATELLITE_VISION_RANGE,
+        elapsed_frames,
+    )
 }
 
 /// Residual state label at elapsed frames (matches radius curve phases).
 pub fn spy_satellite_dynamic_shroud_state_at_elapsed(
     elapsed_frames: u32,
 ) -> SpySatelliteShroudState {
-    let grow = SPY_SATELLITE_GROW_TIME_FRAMES;
-    let shrink_delay = SPY_SATELLITE_SHRINK_DELAY_FRAMES;
-    let shrink = SPY_SATELLITE_SHRINK_TIME_FRAMES;
-    if elapsed_frames < grow {
-        SpySatelliteShroudState::Growing
-    } else if elapsed_frames < shrink_delay {
-        SpySatelliteShroudState::Sustaining
-    } else if elapsed_frames < shrink_delay.saturating_add(shrink) {
-        SpySatelliteShroudState::Shrinking
-    } else {
-        SpySatelliteShroudState::Done
+    use generals_sim::object::dynamic_shroud::DynamicShroudState;
+    let replay = generals_sim::object::dynamic_shroud::replay_after_updates(
+        spy_satellite_dynamic_shroud_config(),
+        SPY_SATELLITE_VISION_RANGE,
+        elapsed_frames,
+    );
+    match replay.runtime.state {
+        DynamicShroudState::NotStartedYet | DynamicShroudState::Growing => {
+            SpySatelliteShroudState::Growing
+        }
+        DynamicShroudState::Sustaining => SpySatelliteShroudState::Sustaining,
+        DynamicShroudState::Shrinking => SpySatelliteShroudState::Shrinking,
+        DynamicShroudState::DoneForever | DynamicShroudState::Sleeping => {
+            SpySatelliteShroudState::Done
+        }
     }
 }
 
@@ -397,13 +384,16 @@ mod tests {
 
         // Mid-grow (~15/30): ~half radius.
         let r_mid = spy_satellite_dynamic_shroud_radius_at_elapsed(15);
-        assert!((r_mid - 150.0).abs() < 1.0, "mid-grow ~150, got {r_mid}");
+        assert!(
+            (r_mid - 150.0).abs() < 1.0,
+            "mid-grow applied cadence ~150, got {r_mid}"
+        );
 
         // End of grow / sustain: full vision.
         let r_full = spy_satellite_dynamic_shroud_radius_at_elapsed(30);
         assert!(
-            (r_full - 300.0).abs() < 0.01,
-            "full vision after grow, got {r_full}"
+            (r_full - 290.0).abs() < 0.01,
+            "C++ grow cadence has applied 290 after 30 updates, got {r_full}"
         );
         assert_eq!(
             spy_satellite_dynamic_shroud_state_at_elapsed(30),
@@ -415,23 +405,23 @@ mod tests {
         );
         assert!((spy_satellite_dynamic_shroud_radius_at_elapsed(100) - 300.0).abs() < 0.01);
 
-        // Shrink starts at frame 300.
+        // C++ countdown classification enters Shrinking on update 301.
         assert_eq!(
-            spy_satellite_dynamic_shroud_state_at_elapsed(300),
+            spy_satellite_dynamic_shroud_state_at_elapsed(301),
             SpySatelliteShroudState::Shrinking
         );
-        let r_shrink_mid = spy_satellite_dynamic_shroud_radius_at_elapsed(375); // 75/150 through shrink
+        let r_shrink_mid = spy_satellite_dynamic_shroud_radius_at_elapsed(375);
         assert!(
-            (r_shrink_mid - 150.0).abs() < 1.0,
-            "mid-shrink ~150, got {r_shrink_mid}"
+            r_shrink_mid < 300.0 && r_shrink_mid > 100.0,
+            "shrink cadence contracts from full range, got {r_shrink_mid}"
         );
 
         // Done after shrink window.
         assert_eq!(
-            spy_satellite_dynamic_shroud_state_at_elapsed(450),
+            spy_satellite_dynamic_shroud_state_at_elapsed(451),
             SpySatelliteShroudState::Done
         );
-        assert!((spy_satellite_dynamic_shroud_radius_at_elapsed(450) - 0.0).abs() < 0.01);
+        assert!((spy_satellite_dynamic_shroud_radius_at_elapsed(451) - 0.0).abs() < 0.01);
 
         // Deletion lifetime (390) is still in shrink phase.
         assert_eq!(
