@@ -978,8 +978,59 @@ struct PartitionPaintKey {
 #[derive(Debug, Clone)]
 struct PartitionPaint {
     key: PartitionPaintKey,
-    statuses: Vec<CellShroudStatus>,
-    painted: Vec<CellShroudStatus>,
+    columns: Vec<PartitionPaintSpan>,
+    rows: Vec<PartitionPaintSpan>,
+    painted_revision: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+struct PartitionPaintSpan {
+    pixels: std::ops::Range<usize>,
+    cell: Option<usize>,
+}
+
+fn partition_paint_axis<const PIXELS: usize>(
+    cells: u32,
+    cell_size: f32,
+    origin: f32,
+    map_min: f32,
+    sample: Option<f32>,
+) -> Vec<PartitionPaintSpan> {
+    if cell_size <= f32::EPSILON || cells == 0 {
+        return vec![PartitionPaintSpan {
+            pixels: 0..PIXELS,
+            cell: None,
+        }];
+    }
+    let mut owners = [None; PIXELS];
+    if let Some(sample) = sample {
+        let to_pixel = |world: f32| {
+            (((world - map_min) / sample) as i32).clamp(0, PIXELS as i32 - 1) as usize
+        };
+        for cell in 0..cells {
+            let min = to_pixel(origin + cell as f32 * cell_size);
+            let max = to_pixel(origin + (cell + 1) as f32 * cell_size);
+            // Rectangle edges are inclusive. Later cells own shared pixels.
+            owners[min.min(max)..=min.max(max)].fill(Some(cell as usize));
+        }
+    } else {
+        for (index, owner) in owners.iter_mut().take(cells as usize).enumerate() {
+            *owner = Some(index);
+        }
+    }
+
+    let mut spans: Vec<PartitionPaintSpan> = Vec::new();
+    for (index, cell) in owners.into_iter().enumerate() {
+        if let Some(last) = spans.last_mut().filter(|span| span.cell == cell) {
+            last.pixels.end = index + 1;
+        } else {
+            spans.push(PartitionPaintSpan {
+                pixels: index..index + 1,
+                cell,
+            });
+        }
+    }
+    spans
 }
 
 #[derive(Default)]
@@ -1080,8 +1131,7 @@ pub struct RadarSystem {
     /// Has shroud been cleared (for scenarios without fog of war)
     shroud_cleared: bool,
 
-    /// Inputs and result of the last `paint_shroud_from_partition_cells`, so an
-    /// unchanged partition grid is not repainted pixel by pixel every frame.
+    /// Cached geometry for projecting partition cells onto radar pixels.
     partition_paint: Option<PartitionPaint>,
 
     /// GPS satellite active (reveals all units/buildings for a duration)
@@ -1932,29 +1982,22 @@ impl RadarSystem {
         }
     }
 
-    /// `clearShroud` followed by `setShroudLevel` for every partition cell
-    /// (`statuses` is row-major, `width * height` long), the way the player's
-    /// partition grid is painted onto the radar.
-    ///
-    /// The result is identical to repainting every cell. When neither the
-    /// partition statuses, the cell-to-pixel geometry, nor the radar grid
-    /// itself changed since the last paint, the repaint would reproduce the
-    /// grid exactly, so only the `clearShroud` flags are re-stamped. Like
-    /// `update_shroud_from_radar`, the revision (the key for the resident
-    /// shroud texture) advances only on a net change of the grid.
+    /// Project row-major partition statuses as a clear followed by the original
+    /// ordered cell paints. An overlapped pixel takes the last cell on each axis.
+    /// The callback is only queried for cells that own visible radar pixels.
     pub fn paint_shroud_from_partition_cells(
         &mut self,
         width: u32,
         height: u32,
         cell_size: f32,
         world_origin_xy: [f32; 2],
-        statuses: &[CellShroudStatus],
+        mut status_at: impl FnMut(usize) -> CellShroudStatus,
     ) {
-        debug_assert_eq!(statuses.len(), width as usize * height as usize);
+        let has_map_extent = self.has_map_extent();
         let key = PartitionPaintKey {
             width,
             height,
-            has_map_extent: self.has_map_extent(),
+            has_map_extent,
             bits: [
                 cell_size.to_bits(),
                 world_origin_xy[0].to_bits(),
@@ -1965,41 +2008,59 @@ impl RadarSystem {
                 self.y_sample.to_bits(),
             ],
         };
-        if self.partition_paint.as_ref().is_some_and(|last| {
-            last.key == key && last.statuses == statuses && last.painted == self.shroud_grid
-        }) {
-            self.shroud_cleared = true;
-            self.terrain_dirty = true;
-            return;
+        if self.partition_paint.as_ref().is_none_or(|last| last.key != key) {
+            self.partition_paint = Some(PartitionPaint {
+                key,
+                columns: partition_paint_axis::<{ RADAR_CELL_WIDTH as usize }>(
+                    width,
+                    cell_size,
+                    world_origin_xy[0],
+                    self.map_extent.lo.x,
+                    has_map_extent.then_some(self.x_sample),
+                ),
+                rows: partition_paint_axis::<{ RADAR_CELL_HEIGHT as usize }>(
+                    height,
+                    cell_size,
+                    world_origin_xy[1],
+                    self.map_extent.lo.y,
+                    has_map_extent.then_some(self.y_sample),
+                ),
+                painted_revision: None,
+            });
         }
-        let revision_before = self.shroud_revision;
-        let grid_before = self.shroud_grid.clone();
-        self.clear_shroud();
-        for y in 0..height {
-            for x in 0..width {
-                self.set_shroud_level_from_partition_cell(
-                    x as i32,
-                    y as i32,
-                    statuses[(y * width + x) as usize],
-                    cell_size,
-                    cell_size,
-                    world_origin_xy,
-                );
+        let paint = self.partition_paint.as_mut().expect("partition paint geometry");
+        // Until another radar operation touches the grid, every rectangle
+        // still has the uniform value set by its last partition paint.
+        let rects_are_uniform = paint.painted_revision == Some(self.shroud_revision);
+        const ROW_WIDTH: usize = RADAR_CELL_WIDTH as usize;
+        let mut changed = false;
+        for row in &paint.rows {
+            let source_row = row.cell.map(|y| y * width as usize);
+            for column in &paint.columns {
+                let status = source_row
+                    .zip(column.cell)
+                    .map_or(CellShroudStatus::Clear, |(source_row, x)| status_at(source_row + x));
+                let first = row.pixels.start * ROW_WIDTH + column.pixels.start;
+                if rects_are_uniform && self.shroud_grid[first] == status {
+                    continue;
+                }
+                for y in row.pixels.clone() {
+                    let start = y * ROW_WIDTH + column.pixels.start;
+                    let end = y * ROW_WIDTH + column.pixels.end;
+                    let pixels = &mut self.shroud_grid[start..end];
+                    if rects_are_uniform || pixels.iter().any(|&previous| previous != status) {
+                        pixels.fill(status);
+                        changed = true;
+                    }
+                }
             }
         }
-        if self.shroud_grid == grid_before {
-            self.shroud_revision = revision_before;
+        self.shroud_cleared = true;
+        self.terrain_dirty = true;
+        if changed {
+            self.shroud_revision = self.shroud_revision.wrapping_add(1);
         }
-        let paint = self.partition_paint.get_or_insert_with(|| PartitionPaint {
-            key: key.clone(),
-            statuses: Vec::new(),
-            painted: Vec::new(),
-        });
-        paint.key = key;
-        paint.statuses.clear();
-        paint.statuses.extend_from_slice(statuses);
-        paint.painted.clear();
-        paint.painted.extend_from_slice(&self.shroud_grid);
+        paint.painted_revision = Some(self.shroud_revision);
     }
 
     /// Get shroud level at specific radar cell
@@ -2344,9 +2405,10 @@ impl RadarSystem {
     pub fn activate_gps_satellite(&mut self, duration_frames: u32) {
         self.gps_active_until_frame = self.current_frame + duration_frames;
 
-        // Clear all shroud when GPS activates
-        for cell in &mut self.shroud_grid {
-            *cell = CellShroudStatus::Clear;
+        // GPS clears the grid without touching its texture revision.
+        self.shroud_grid.fill(CellShroudStatus::Clear);
+        if let Some(paint) = &mut self.partition_paint {
+            paint.painted_revision = None;
         }
         self.terrain_dirty = true;
     }

@@ -2481,26 +2481,21 @@ impl ShroudManager {
         frame: u32,
         radar: &mut game_engine::common::system::radar::RadarSystem,
     ) {
-        if (player_id as usize) >= MAX_PLAYER_COUNT {
+        let player_id = player_id as usize;
+        if player_id >= MAX_PLAYER_COUNT {
             return;
         }
         if let Some(grid) = self.shroud_grid.as_ref() {
-            let mut statuses = Vec::with_capacity(grid.width as usize * grid.height as usize);
-            for y in 0..grid.height {
-                for x in 0..grid.width {
-                    statuses.push(match grid.get_cell_state(player_id as usize, x, y) {
-                        ShroudState::Visible => CellShroudStatus::Clear,
-                        ShroudState::Explored => CellShroudStatus::Fogged,
-                        ShroudState::Hidden => CellShroudStatus::Shrouded,
-                    });
-                }
-            }
             radar.paint_shroud_from_partition_cells(
                 grid.width as u32,
                 grid.height as u32,
                 grid.cell_size,
                 grid.world_origin_xy,
-                &statuses,
+                |index| match grid.cells[index].shroud_levels[player_id].get_shroud_status() {
+                    ShroudState::Visible => CellShroudStatus::Clear,
+                    ShroudState::Explored => CellShroudStatus::Fogged,
+                    ShroudState::Hidden => CellShroudStatus::Shrouded,
+                },
             );
         }
         self.last_update_frame = frame;

@@ -2135,32 +2135,88 @@ fn test_paint_shroud_from_partition_cells_cache_matches_full_repaint() {
     statuses[0] = CellShroudStatus::Clear;
     statuses[(5 * w + 7) as usize] = CellShroudStatus::Fogged;
     let mut cached = new_radar();
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], &statuses);
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
     let revision = cached.shroud_revision;
     let grid = cached.shroud_grid.clone();
     // Identical inputs: grid and revision are untouched, the radar still re-arms its dirty flags.
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], &statuses);
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
     assert_eq!(cached.shroud_grid, grid);
     assert_eq!(cached.shroud_revision, revision);
     // A changed status repaints exactly like a fresh radar painting the new statuses.
     statuses[(20 * w + 20) as usize] = CellShroudStatus::Clear;
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], &statuses);
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
     let mut fresh = new_radar();
-    fresh.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], &statuses);
+    fresh.clear_shroud();
+    for y in 0..h {
+        for x in 0..w {
+            fresh.set_shroud_level_from_partition_cell(
+                x as i32, y as i32, statuses[(y * w + x) as usize], 40.0, 40.0, [0.0, 0.0],
+            );
+        }
+    }
     assert_eq!(cached.shroud_grid, fresh.shroud_grid);
     assert_ne!(cached.shroud_grid, grid);
     assert_ne!(cached.shroud_revision, revision);
-    // An outside mutation of the grid (e.g. GPS reveal) is repainted away, not trusted from the cache.
-    cached.set_shroud_level_from_partition_cell(
-        0,
-        0,
-        CellShroudStatus::Fogged,
-        40.0,
-        40.0,
-        [0.0, 0.0],
-    );
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], &statuses);
+    // An outside write can change an interior pixel while leaving the first intact.
+    assert_eq!(cached.get_shroud_level(2, 2), CellShroudStatus::Clear);
+    cached.set_shroud_level(2, 2, CellShroudStatus::Fogged);
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
     assert_eq!(cached.shroud_grid, fresh.shroud_grid);
+    // GPS mutates all pixels without changing the texture revision.
+    cached.activate_gps_satellite(180);
+    assert!(cached.shroud_grid.iter().all(|&cell| cell == CellShroudStatus::Clear));
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
+    assert_eq!(cached.shroud_grid, fresh.shroud_grid);
+    });
+}
+
+#[test]
+fn test_partition_projection_preserves_clipped_edges_and_empty_background() {
+    with_test_services(|| {
+        let mut loaded = RadarSystem::new();
+        let mut legacy = RadarSystem::new();
+        // Reuse the cached radar across changes to the origin, sampling
+        // interval, and grid dimensions. Include the unmapped fallback.
+        for (extent, width, height, cell_size, origin) in [
+            (None, 7u32, 13u32, 1.0, [120.0, -10.0]),
+            (Some((-42.0, 19.0, 75.0, 111.0)), 173, 147, 0.6, [-55.75, 12.5]),
+            (Some((-20.0, -8.0, 100.0, 400.0)), 7, 4, 16.0, [-1.8, 2.5]),
+            (Some((-20.0, -8.0, 100.0, 400.0)), 7, 4, 0.0, [-1.8, 2.5]),
+            (Some((-20.0, -8.0, 100.0, 400.0)), 0, 4, 16.0, [-1.8, 2.5]),
+        ] {
+            if let Some((left, top, right, bottom)) = extent {
+                for radar in [&mut loaded, &mut legacy] {
+                    radar.new_map(
+                        Coord3D::new(left, top, 0.0),
+                        Coord3D::new(right, bottom, 0.0),
+                        &[],
+                    );
+                }
+            }
+            let statuses = [
+                CellShroudStatus::Clear,
+                CellShroudStatus::Fogged,
+                CellShroudStatus::Shrouded,
+            ];
+            let at = |i: usize| statuses[((i * 73) ^ (i / 11)) % statuses.len()];
+            legacy.clear_shroud();
+            for y in 0..height {
+                for x in 0..width {
+                    legacy.set_shroud_level_from_partition_cell(
+                        x as i32, y as i32, at((y * width + x) as usize), cell_size, cell_size, origin,
+                    );
+                }
+            }
+            let mut reads = 0;
+            loaded.paint_shroud_from_partition_cells(width, height, cell_size, origin, |index| {
+                assert!(index < (width * height) as usize);
+                reads += 1;
+                at(index)
+            });
+            assert_eq!(loaded.shroud_grid, legacy.shroud_grid);
+            assert_eq!(loaded.shroud_cleared, legacy.shroud_cleared);
+            assert!(reads <= (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize);
+        }
     });
 }
 
