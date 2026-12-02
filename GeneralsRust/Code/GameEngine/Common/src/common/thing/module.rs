@@ -750,6 +750,13 @@ pub trait ProductionQueueBehavior: Send + Sync {
     fn cancel_and_refund_all(&mut self);
 }
 
+/// Rally-point control exposed by production-exit behaviors. The coordinate
+/// type is the shared game-domain leaf primitive; no GameLogic owner type is
+/// needed for this operation.
+pub trait ProductionRallyPointBehavior: Send + Sync {
+    fn set_production_rally_point(&mut self, pos: &generals_game_domain::primitives::Coord3D);
+}
+
 /// Horde membership state exposed by `HordeUpdate`.
 pub trait HordeUpdateInterface: Send + Sync {
     fn is_true_horde_member(&self) -> bool {
@@ -1065,6 +1072,12 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
     /// modules override this; the default is the same no-interface result as
     /// C++'s null interface query.
     fn get_production_queue_behavior(&mut self) -> Option<&mut dyn ProductionQueueBehavior> {
+        None
+    }
+
+    fn get_production_rally_point_behavior(
+        &mut self,
+    ) -> Option<&mut dyn ProductionRallyPointBehavior> {
         None
     }
 

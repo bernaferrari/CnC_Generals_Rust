@@ -12,8 +12,9 @@ pub use game_engine::common::thing::module::ProductionQueueBehavior;
 
 /// Rally-point behavior owned by the exact production-exit implementations.
 /// FlightDeck additionally exposes its command target explicitly.
-pub trait ProductionRallyBehavior: Send + Sync {
-    fn set_production_rally_point(&mut self, pos: &Coord3D);
+pub trait ProductionRallyBehavior:
+    game_engine::common::thing::module::ProductionRallyPointBehavior
+{
     fn as_flight_deck_behavior(
         &mut self,
     ) -> Option<&mut crate::object::behavior::flight_deck_behavior::FlightDeckBehavior> {

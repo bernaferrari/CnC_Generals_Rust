@@ -374,11 +374,13 @@ impl UpdateModuleInterface for QueueProductionExitBehavior {
     }
 }
 
-impl crate::modules::ProductionRallyBehavior for QueueProductionExitBehavior {
+impl game_engine::common::thing::module::ProductionRallyPointBehavior for QueueProductionExitBehavior {
     fn set_production_rally_point(&mut self, pos: &Coord3D) {
         self.set_rally_point(*pos);
     }
 }
+
+impl crate::modules::ProductionRallyBehavior for QueueProductionExitBehavior {}
 
 impl BehaviorModuleInterface for QueueProductionExitBehavior {
     fn get_module_name(&self) -> &'static str {
@@ -709,6 +711,12 @@ impl Snapshotable for QueueProductionExitBehaviorModule {
 }
 
 impl Module for QueueProductionExitBehaviorModule {
+    fn get_production_rally_point_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
     }

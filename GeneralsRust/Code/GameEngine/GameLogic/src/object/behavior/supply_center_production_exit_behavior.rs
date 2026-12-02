@@ -223,11 +223,13 @@ impl UpdateModuleInterface for SupplyCenterProductionExitBehavior {
     }
 }
 
-impl crate::modules::ProductionRallyBehavior for SupplyCenterProductionExitBehavior {
+impl game_engine::common::thing::module::ProductionRallyPointBehavior for SupplyCenterProductionExitBehavior {
     fn set_production_rally_point(&mut self, pos: &Coord3D) {
         self.set_rally_point(*pos);
     }
 }
+
+impl crate::modules::ProductionRallyBehavior for SupplyCenterProductionExitBehavior {}
 
 impl BehaviorModuleInterface for SupplyCenterProductionExitBehavior {
     fn get_module_name(&self) -> &'static str {
@@ -331,6 +333,12 @@ impl Snapshotable for SupplyCenterProductionExitBehaviorModule {
 }
 
 impl Module for SupplyCenterProductionExitBehaviorModule {
+    fn get_production_rally_point_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
     }

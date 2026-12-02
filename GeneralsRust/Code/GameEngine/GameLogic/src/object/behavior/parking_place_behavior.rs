@@ -1000,11 +1000,13 @@ impl UpdateModuleInterface for ParkingPlaceBehavior {
     }
 }
 
-impl crate::modules::ProductionRallyBehavior for ParkingPlaceBehavior {
+impl game_engine::common::thing::module::ProductionRallyPointBehavior for ParkingPlaceBehavior {
     fn set_production_rally_point(&mut self, pos: &Coord3D) {
         self.set_rally_point(pos);
     }
 }
+
+impl crate::modules::ProductionRallyBehavior for ParkingPlaceBehavior {}
 
 impl BehaviorModuleInterface for ParkingPlaceBehavior {
     fn get_module_name(&self) -> &'static str {
@@ -1272,6 +1274,12 @@ impl Snapshotable for ParkingPlaceBehaviorModule {
 }
 
 impl Module for ParkingPlaceBehaviorModule {
+    fn get_production_rally_point_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

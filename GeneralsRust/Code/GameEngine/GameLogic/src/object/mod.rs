@@ -251,31 +251,7 @@ impl<'a> ProductionBehaviorModuleKindMut<'a> {
         }
     }
 
-    fn set_rally_point(self, pos: &Coord3D) -> bool {
-        match self {
-            Self::QueueExit(module) => {
-                module.behavior_mut().set_rally_point(*pos);
-                true
-            }
-            Self::DefaultExit(module) => {
-                module.behavior_mut().set_rally_point(*pos);
-                true
-            }
-            Self::SupplyCenterExit(module) => {
-                module.behavior_mut().set_rally_point(*pos);
-                true
-            }
-            Self::ParkingPlace(module) => {
-                module.behavior_mut().set_rally_point(pos);
-                true
-            }
-            Self::FlightDeck(module) => {
-                module.behavior_mut().set_rally_point(Some(*pos));
-                true
-            }
-            Self::SpawnPointExit(_) => false,
-        }
-    }
+
 }
 
 fn module_production_behavior_kind(

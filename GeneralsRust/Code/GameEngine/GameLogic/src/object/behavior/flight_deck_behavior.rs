@@ -2375,10 +2375,13 @@ impl UpdateModuleInterface for FlightDeckBehavior {
     }
 }
 
-impl crate::modules::ProductionRallyBehavior for FlightDeckBehavior {
+impl game_engine::common::thing::module::ProductionRallyPointBehavior for FlightDeckBehavior {
     fn set_production_rally_point(&mut self, pos: &Coord3D) {
         self.set_rally_point(Some(*pos));
     }
+}
+
+impl crate::modules::ProductionRallyBehavior for FlightDeckBehavior {
     fn as_flight_deck_behavior(
         &mut self,
     ) -> Option<&mut crate::object::behavior::flight_deck_behavior::FlightDeckBehavior> {
@@ -2699,6 +2702,12 @@ impl Snapshotable for FlightDeckBehaviorModule {
 }
 
 impl Module for FlightDeckBehaviorModule {
+    fn get_production_rally_point_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
     }

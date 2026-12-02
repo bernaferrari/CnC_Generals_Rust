@@ -130,12 +130,8 @@ impl Object {
         let mut applied = false;
         for entry in &self.modules {
             let applied_module = entry.with_module(|module| {
-                module_production_behavior_kind(module).and_then(|kind| {
-                    if kind.set_rally_point(pos) {
-                        Some(())
-                    } else {
-                        None
-                    }
+                module.get_production_rally_point_behavior().map(|kind| {
+                    kind.set_production_rally_point(pos);
                 })
             });
 
