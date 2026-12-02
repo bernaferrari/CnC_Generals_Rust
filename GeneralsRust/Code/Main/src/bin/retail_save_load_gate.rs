@@ -1,30 +1,8 @@
 //! Gate: retail Lone Eagle save/load round-trip + post-load orders (hq-x1j4u.9.7).
 use generals_main::executable_smoke::{
-    format_executable_smoke_report, lone_eagle_map_on_disk, run_retail_skirmish_save_load, SmokeOptions,
+    SmokeOptions, format_executable_smoke_report, run_retail_skirmish_save_load,
 };
-use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-fn retail_root() -> Option<PathBuf> {
-    for key in ["GENERALS_RETAIL_DIR", "GENERALS_ASSETS_DIR"] {
-        if let Ok(dir) = std::env::var(key) {
-            let p = PathBuf::from(dir);
-            if p.join("Data/EnglishZH.big").is_file()
-                || Path::new(
-                    "windows_game/extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map",
-                )
-                .is_file()
-            {
-                return Some(p);
-            }
-        }
-    }
-    let c = PathBuf::from("windows_game/Command & Conquer Generals Zero Hour");
-    if c.join("Data/EnglishZH.big").is_file() {
-        return Some(c.canonicalize().unwrap_or(c));
-    }
-    None
-}
 
 fn main() {
     let timeout: u64 = std::env::args()
@@ -36,15 +14,20 @@ fn main() {
                 .and_then(|s| s.parse().ok())
         })
         .unwrap_or(900);
-    let Some(retail) = retail_root() else {
-        eprintln!("retail_save_load_gate: SKIP retail missing");
-        std::process::exit(0);
+    let Some(options) = SmokeOptions::discover_retail() else {
+        eprintln!("retail_save_load_gate: FAIL retail missing (set GENERALS_ASSETS_DIR)");
+        std::process::exit(1);
     };
-    let options = SmokeOptions::for_retail(&retail);
-    if !lone_eagle_map_on_disk(&options) {
-        eprintln!("retail_save_load_gate: SKIP Lone Eagle missing");
-        std::process::exit(0);
+    if options.lone_eagle_map().is_none() {
+        eprintln!(
+            "retail_save_load_gate: FAIL Lone Eagle missing from the selected retail install"
+        );
+        std::process::exit(1);
     }
+    let retail = options
+        .assets_dir
+        .as_deref()
+        .expect("discovered retail path");
     eprintln!(
         "retail_save_load_gate: retail={} timeout={}s",
         retail.display(),
@@ -53,8 +36,8 @@ fn main() {
     let r = run_retail_skirmish_save_load(Duration::from_secs(timeout), &options);
     println!("{}", format_executable_smoke_report(&r));
     if r.status == "binary_missing" {
-        eprintln!("retail_save_load_gate: SKIP binary_missing — {}", r.detail);
-        std::process::exit(0);
+        eprintln!("retail_save_load_gate: FAIL binary_missing — {}", r.detail);
+        std::process::exit(1);
     }
     let empty_units = r.detail.contains("units=0")
         || r.detail.contains("unit count is 0")

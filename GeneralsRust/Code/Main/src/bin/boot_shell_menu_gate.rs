@@ -4,12 +4,15 @@
 //! Point assets with GENERALS_ASSETS_DIR / GENERALS_RETAIL_DIR, or keep
 //! `windows_game/` beside the repo root (symlink is fine).
 
-use generals_main::executable_smoke::{format_executable_smoke_report, run_boot_to_shell_menu, SmokeOptions};
+use generals_main::executable_smoke::{
+    SmokeOptions, format_executable_smoke_report, run_boot_to_shell_menu,
+};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn retail_assets_present() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("GENERALS_RETAIL_DIR").or_else(|_| std::env::var("GENERALS_ASSETS_DIR"))
+    if let Ok(dir) =
+        std::env::var("GENERALS_RETAIL_DIR").or_else(|_| std::env::var("GENERALS_ASSETS_DIR"))
     {
         let p = PathBuf::from(dir);
         if retail_root_looks_valid(&p) {

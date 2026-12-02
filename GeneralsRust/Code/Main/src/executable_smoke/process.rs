@@ -153,10 +153,16 @@ pub(crate) fn resolve_runtime_exe_from_candidates(
 }
 
 fn resolve_lone_eagle_map(assets_dir: Option<&Path>) -> String {
-    if let Some(path) = assets_dir.and_then(retail_map::lone_eagle_from_assets_root)
-    {
-        return path.to_string_lossy().into_owned();
+    find_lone_eagle_map(assets_dir).unwrap_or_else(|| retail_map::LONE_EAGLE_ENTRY.into())
+}
+
+fn find_lone_eagle_map(assets_dir: Option<&Path>) -> Option<String> {
+    if let Some(root) = assets_dir {
+        return retail_map::lone_eagle_from_assets_root(root)
+            .map(|path| path.to_string_lossy().into_owned())
+            .or_else(|| retail_map::lone_eagle_in_retail_archive(root).then(|| retail_map::LONE_EAGLE_ENTRY.into()));
     }
+
     let mut candidates: Vec<PathBuf> = LONE_EAGLE_CANDIDATES.iter().map(PathBuf::from).collect();
     // Walk from CARGO_MANIFEST_DIR (Code/Main) up to repo root and common extract dirs.
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -186,18 +192,10 @@ fn resolve_lone_eagle_map(assets_dir: Option<&Path>) -> String {
     for c in candidates {
         if c.is_file() {
             // Prefer absolute canonical path so the child process cwd does not matter.
-            return c.canonicalize().unwrap_or(c).to_string_lossy().into_owned();
+            return Some(c.canonicalize().unwrap_or(c).to_string_lossy().into_owned());
         }
     }
-    "Lone Eagle".into()
-}
-
-/// True when a Lone Eagle `.map` file exists on one of the smoke search paths.
-///
-/// The bare `"Lone Eagle"` fallback name (no file on disk) is **not** a hit.
-pub fn lone_eagle_map_on_disk(options: &SmokeOptions) -> bool {
-    let resolved = resolve_lone_eagle_map(options.assets_dir.as_deref());
-    Path::new(&resolved).is_file()
+    None
 }
 
 fn kill_child(child: &mut Child) {

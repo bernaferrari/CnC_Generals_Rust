@@ -208,8 +208,6 @@ pub enum CompressionType {
 pub struct AssetData {
     pub descriptor: AssetDescriptor,
     pub data: Vec<u8>,
-    ref_count: Arc<Mutex<u32>>,
-    pub last_accessed: Instant,
     pub load_time: Duration,
 }
 
@@ -218,26 +216,8 @@ impl AssetData {
         Self {
             descriptor,
             data,
-            ref_count: Arc::new(Mutex::new(1)),
-            last_accessed: Instant::now(),
             load_time,
         }
-    }
-
-    fn add_ref(&self) {
-        *self.ref_count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-    }
-
-    fn release(&self) -> u32 {
-        let mut count = self.ref_count.lock().unwrap_or_else(|e| e.into_inner());
-        if *count > 0 {
-            *count -= 1;
-        }
-        *count
-    }
-
-    fn ref_count(&self) -> u32 {
-        *self.ref_count.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -349,16 +329,24 @@ pub struct AssetManager {
 
 #[derive(Default)]
 struct AssetCache {
-    assets: HashMap<AssetHandle, Arc<AssetData>>,
+    assets: HashMap<AssetHandle, CachedAsset>,
     by_path: HashMap<PathBuf, AssetHandle>,
     stats: AssetStats,
     last_handle: u64,
 }
 
+struct CachedAsset {
+    payload: Arc<AssetData>,
+    references: u32,
+    idle_since: Option<Instant>,
+}
+
 impl AssetCache {
     fn acquire(&mut self, path: &Path) -> Option<AssetHandle> {
         let handle = *self.by_path.get(path)?;
-        self.assets.get(&handle)?.add_ref();
+        let asset = self.assets.get_mut(&handle)?;
+        asset.references += 1;
+        asset.idle_since = None;
         self.stats.cache_hits += 1;
         Some(handle)
     }
@@ -375,9 +363,9 @@ impl AssetCache {
 
     fn remove(&mut self, handle: AssetHandle) -> Option<u64> {
         let asset = self.assets.remove(&handle)?;
-        self.by_path.remove(&asset.descriptor.path);
-        self.stats.memory_used -= asset.descriptor.size_bytes;
-        Some(asset.descriptor.size_bytes)
+        self.by_path.remove(&asset.payload.descriptor.path);
+        self.stats.memory_used -= asset.payload.descriptor.size_bytes;
+        Some(asset.payload.descriptor.size_bytes)
     }
 }
 
@@ -530,7 +518,7 @@ impl AssetManager {
         if !cache
             .assets
             .get(&handle)
-            .is_some_and(|current| Arc::ptr_eq(current, asset))
+            .is_some_and(|current| Arc::ptr_eq(&current.payload, asset))
         {
             return;
         }
@@ -827,19 +815,25 @@ impl AssetManager {
                 tags: Vec::new(),
             };
             let asset = Arc::new(AssetData::new(descriptor, data, load_time));
-            cache.assets.insert(handle, Arc::clone(&asset));
+            cache.assets.insert(handle, CachedAsset {
+                payload: Arc::clone(&asset),
+                references: 1,
+                idle_since: None,
+            });
             cache.by_path.insert(path.clone(), handle);
             cache.stats.cache_misses += 1;
             cache.stats.total_assets += 1;
             cache.record_load(asset.descriptor.size_bytes, 0, load_time);
+            if let Some(hot_reload) = &self.hot_reload {
+                hot_reload.register_asset_path(handle, path.clone());
+                if path.is_relative() {
+                    hot_reload.register_asset_path(handle, self.config.base_path.join(&path));
+                }
+            }
             (handle, asset)
         };
 
         if let Some(hot_reload) = &self.hot_reload {
-            hot_reload.register_asset_path(handle, path.clone());
-            if path.is_relative() {
-                hot_reload.register_asset_path(handle, self.config.base_path.join(&path));
-            }
             hot_reload.record_asset_load(hot_reload::LoadProfile {
                 asset_path: path.clone(),
                 asset_type,
@@ -888,33 +882,27 @@ impl AssetManager {
         descriptor.compression = compression;
         let new_size = descriptor.size_bytes;
         let load_time = load_start.elapsed();
-        let mut asset_data = AssetData::new(descriptor, data, load_time);
-        asset_data.ref_count = Arc::clone(&existing.ref_count);
-        let asset_data = Arc::new(asset_data);
+        let asset_data = Arc::new(AssetData::new(descriptor, data, load_time));
 
         {
             let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
-            if !cache
+            let Some(entry) = cache
                 .assets
-                .get(&handle)
-                .is_some_and(|asset| Arc::ptr_eq(asset, &existing))
-            {
+                .get_mut(&handle)
+                .filter(|entry| Arc::ptr_eq(&entry.payload, &existing))
+            else {
                 return Err(AssetError::HotReloadFailed {
                     path: path.display().to_string(),
                     error: "asset changed or was evicted during reload".into(),
                 });
-            }
-            cache.assets.insert(handle, Arc::clone(&asset_data));
+            };
+            entry.payload = Arc::clone(&asset_data);
             cache.stats.hot_reloads += 1;
             cache.record_load(new_size, existing.descriptor.size_bytes, load_time);
             self.forget_drawable_registrations(&[handle]);
         }
 
         if let Some(hot_reload) = &self.hot_reload {
-            hot_reload.register_asset_path(handle, path.to_path_buf());
-            if path.is_relative() {
-                hot_reload.register_asset_path(handle, self.config.base_path.join(path));
-            }
             hot_reload.record_asset_load(hot_reload::LoadProfile {
                 asset_path: path.to_path_buf(),
                 asset_type,
@@ -1163,7 +1151,8 @@ impl AssetManager {
             let mut audio_memory = 0u64;
             let mut model_memory = 0u64;
 
-            for asset in assets.values() {
+            for entry in assets.values() {
+                let asset = &entry.payload;
                 match asset.descriptor.asset_type {
                     AssetType::Texture => texture_memory += asset.descriptor.size_bytes,
                     AssetType::Audio => audio_memory += asset.descriptor.size_bytes,
@@ -1413,14 +1402,19 @@ impl AssetManager {
             .unwrap_or_else(|e| e.into_inner())
             .assets
             .get(&handle)
-            .cloned()
+            .map(|asset| Arc::clone(&asset.payload))
     }
 
     /// Release asset reference
     pub fn release_asset(&self, handle: AssetHandle) {
-        let cache = self.cache.read().unwrap_or_else(|e| e.into_inner());
-        if let Some(asset) = cache.assets.get(&handle) {
-            asset.release();
+        let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(asset) = cache.assets.get_mut(&handle) {
+            if asset.references > 0 {
+                asset.references -= 1;
+                if asset.references == 0 {
+                    asset.idle_since = Some(Instant::now());
+                }
+            }
         }
     }
 
@@ -1448,14 +1442,14 @@ impl AssetManager {
         let expired: Vec<_> = cache
             .assets
             .iter()
-            .filter(|(_, asset)| asset.last_accessed < cutoff && asset.ref_count() == 0)
+            .filter(|(_, asset)| asset.idle_since.is_some_and(|since| since < cutoff))
             .map(|(&handle, _)| handle)
             .collect();
         let freed: u64 = expired
             .iter()
             .filter_map(|&handle| cache.remove(handle))
             .sum();
-        self.forget_drawable_registrations(&expired);
+        self.retire_registrations(&expired);
         if !expired.is_empty() {
             log::info!(
                 "Garbage collected {} assets, freed {} bytes",
@@ -1506,9 +1500,9 @@ impl AssetManager {
     pub async fn evict_asset(&self, handle: AssetHandle) -> Result<u64, AssetError> {
         let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
         if let Some(asset) = cache.assets.get(&handle) {
-            if asset.ref_count() != 0 {
+            if asset.references != 0 {
                 return Err(AssetError::LoadingFailed {
-                    path: asset.descriptor.path.display().to_string(),
+                    path: asset.payload.descriptor.path.display().to_string(),
                     error: "asset still referenced".to_string(),
                 });
             }
@@ -1516,8 +1510,16 @@ impl AssetManager {
         let Some(bytes) = cache.remove(handle) else {
             return Ok(0);
         };
-        self.forget_drawable_registrations(&[handle]);
+        self.retire_registrations(&[handle]);
         Ok(bytes)
+    }
+
+    // Called under the cache write lock so a load cannot republish a retired handle.
+    fn retire_registrations(&self, handles: &[AssetHandle]) {
+        self.forget_drawable_registrations(handles);
+        if let Some(hot_reload) = &self.hot_reload {
+            hot_reload.unregister_asset_paths(handles);
+        }
     }
 }
 
@@ -1535,6 +1537,10 @@ impl SubsystemInterface for AssetManager {
         log::info!("Resetting AssetManager subsystem");
 
         let cache = self.cache.get_mut().unwrap_or_else(|e| e.into_inner());
+        if let Some(hot_reload) = &self.hot_reload {
+            let handles: Vec<_> = cache.assets.keys().copied().collect();
+            hot_reload.unregister_asset_paths(&handles);
+        }
         let last_handle = cache.last_handle;
         *cache = AssetCache {
             last_handle,
@@ -1651,6 +1657,32 @@ mod audio_tests {
                 .is_empty()
         );
         assert!(manager.get_asset(handle).is_none());
+    }
+
+    #[tokio::test]
+    async fn garbage_collection_ages_assets_from_the_final_release() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("unit.dat"), b"payload").unwrap();
+        let manager = AssetManager::new(AssetConfig {
+            base_path: root.path().into(),
+            enable_hot_reload: false,
+            enable_validation: false,
+            ..AssetConfig::default()
+        }).unwrap();
+        let handle = manager.load_asset("unit.dat", AssetPriority::Normal).await.unwrap();
+        let cutoff = Instant::now();
+        manager.release_asset(handle);
+        manager.collect_unused_before(cutoff);
+        assert_eq!(manager.get_asset(handle).unwrap().data, b"payload");
+
+        assert_eq!(manager.load_asset("unit.dat", AssetPriority::Normal).await.unwrap(), handle);
+        manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
+        assert!(manager.get_asset(handle).is_some());
+
+        manager.release_asset(handle);
+        manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
+        assert!(manager.get_asset(handle).is_none());
+        assert_eq!(manager.get_stats().memory_used, 0);
     }
 
     #[tokio::test]

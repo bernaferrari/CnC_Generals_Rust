@@ -2749,7 +2749,6 @@ fn smoke_drive_present_frame_chain(
             && radar_image_ok
             && terrain_image_ok
             && (snap.live_frame_ok || st.saw_live_frame_ok);
-        st.present_image_ok = image_ok;
         if !image_ok || !stable || !categories_ok || !st.saw_window_visible {
             result.detail = format!(
                 "present_frame_fail; image or scene categories short; screenshot={} terrain={} models={} ui={} selection={} radar_pixels={} radar_image_ok={} terrain_image_ok={} radar_probe_count={} radar_reference={} alive={} fow_filtered={} frustum_culled={} model_missing={} fow=[{}] camera_pos={} camera_target={} camera_constraints={} camera_local_base={} sample_unit_pos={}",
@@ -2780,7 +2779,7 @@ fn smoke_drive_present_frame_chain(
             st.phase = 3;
             return;
         }
-        st.saw_present_frame_ok = true;
+        result.present_capture_ok = true;
         result.gameplay_cmd_ok = true;
         result.render_items_stable_ok = true;
         result.max_render_item_count = st.max_render_item_count;
@@ -2789,30 +2788,8 @@ fn smoke_drive_present_frame_chain(
         let avg_collect = st.sum_collect_ms / n;
         let avg_terrain = st.sum_terrain_ms / n;
         let avg_forward = st.sum_forward_ms / n;
-        let docs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/lone_eagle_perf_baseline.md");
-        if let Some(parent) = docs.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let body = format!(
-            "# Lone Eagle performance baseline\n\nCaptured during `present_frame_gate` sit-through (America/Sao_Paulo local).\n\n| mode | samples | avg present_ms | collect | terrain | forward | radar_pixels | terrain_chunks |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| windowed present | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} | {} |\n\n## Hot spots\n\nPresent breakdown from `RenderPipeline::execute` residuals. Leading stage: {}.\n\n## Notes\n\n- Facility census cache: `facility_cache_gate` / `build_facility_template_names_cache_is_per_world_and_invalidates` (hq-wq7g6y).\n- Radar terrain texture non-black samples gated via `radar_pixels>0` (full 128x128 = 16384).\n- Terrain source tiles hydrate through TerrainZH.big archive reader after heightmap hint install.\n",
-            st.present_timing_samples,
-            avg_present,
-            avg_collect,
-            avg_terrain,
-            avg_forward,
-            st.max_radar_pixels,
-            st.max_terrain_chunks,
-            if avg_terrain >= avg_collect && avg_terrain >= avg_forward {
-                "terrain"
-            } else if avg_collect >= avg_forward {
-                "collect"
-            } else {
-                "forward"
-            }
-        );
-        let _ = fs::write(&docs, body);
         result.detail = format!(
-            "present_frame_pass; window_visible={} terrain={} models={} ui={} selection={} radar_pixels={} items={} screenshot={} present_ms={:.3} alive={} fow_filtered={} frustum_culled={} model_missing={} fow=[{}] camera_pos={} camera_target={} camera_constraints={} camera_local_base={} sample_unit_pos={}",
+            "present_frame_pass; window_visible={} terrain={} models={} ui={} selection={} radar_pixels={} items={} screenshot={} present_ms={:.3} collect_ms={:.3} terrain_ms={:.3} forward_ms={:.3} present_samples={} alive={} fow_filtered={} frustum_culled={} model_missing={} fow=[{}] camera_pos={} camera_target={} camera_constraints={} camera_local_base={} sample_unit_pos={}",
             st.saw_window_visible,
             st.max_terrain_chunks,
             st.max_render_models,
@@ -2822,6 +2799,10 @@ fn smoke_drive_present_frame_chain(
             st.max_render_item_count,
             st.present_screenshot_path,
             avg_present,
+            avg_collect,
+            avg_terrain,
+            avg_forward,
+            st.present_timing_samples,
             snap.render_alive_objects,
             snap.render_fow_filtered,
             snap.render_frustum_culled,

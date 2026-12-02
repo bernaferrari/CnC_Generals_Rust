@@ -164,7 +164,6 @@ struct SmokeRunState {
     present_frame_goal: bool,
     /// Wall clock when InGame+selected first latched for the 60s sit-through.
     present_frame_ingame_since: Option<Instant>,
-    saw_present_frame_ok: bool,
     present_screenshot_path: String,
     max_terrain_chunks: u32,
     max_render_models: u32,
@@ -176,7 +175,6 @@ struct SmokeRunState {
     sum_terrain_ms: f64,
     sum_forward_ms: f64,
     present_timing_samples: u32,
-    present_image_ok: bool,
     phase: u8, // 0 wait menu/boot, 1 commanded, 2 wait ingame, 3 exit
     last_snap: StatusSnap,
     last_ingame_frame: Option<u32>,
@@ -410,7 +408,7 @@ fn smoke_wall_budget_exceeded(
                 result.map_seen,
                 result.frames_observed
             );
-        } else if st.present_frame_goal && !st.saw_present_frame_ok {
+        } else if st.present_frame_goal && !result.present_capture_ok {
             result.shell_wnd_ok = st.saw_shell_wnd_ok;
             result.executable_host_ok = false;
             result.gameplay_cmd_ok = false;
@@ -649,14 +647,15 @@ fn smoke_child_exited_early(
             );
         } else if st.present_frame_goal
             && result.reached_ingame
-            && st.saw_present_frame_ok
+            && result.present_capture_ok
             && status.success()
         {
             result.executable_host_ok = true;
             result.gameplay_cmd_ok = true;
             result.status = "success".into();
             result.detail = format!(
-                "present_frame ok; window_visible={} render_items={} selected sit-through map={} screenshot={} exit={:?} frames={}",
+                "{}; present_frame ok; window_visible={} render_items={} selected sit-through map={} screenshot={} exit={:?} frames={}",
+                result.detail,
                 st.saw_window_visible,
                 st.max_render_item_count,
                 result.map_seen,
@@ -1389,14 +1388,15 @@ fn smoke_phase_wait_clean_exit(
             return true;
         } else if st.present_frame_goal
             && result.reached_ingame
-            && st.saw_present_frame_ok
+            && result.present_capture_ok
         {
             result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
             result.executable_host_ok = true;
             result.gameplay_cmd_ok = true;
             result.status = "success_forced_exit".into();
             result.detail = format!(
-                "present_frame forced exit; window_visible={} render_items={} screenshot={} map={} frames={}",
+                "{}; present_frame forced exit; window_visible={} render_items={} screenshot={} map={} frames={}",
+                result.detail,
                 st.saw_window_visible,
                 st.max_render_item_count,
                 st.present_screenshot_path,

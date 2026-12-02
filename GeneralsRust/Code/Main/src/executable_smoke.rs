@@ -62,6 +62,27 @@ impl SmokeOptions {
         }
     }
 
+    /// Use the explicit install for this run, or the first discovered Zero Hour install.
+    pub fn discover_retail() -> Option<Self> {
+        use game_engine::common::system::install_layout::zh_install_roots;
+
+        let mut options = Self::from_environment();
+        let selected = options.assets_dir.take()
+            .or_else(|| std::env::var_os("GENERALS_RETAIL_DIR").map(PathBuf::from))
+            .or_else(|| zh_install_roots().into_iter().next())?;
+        let selected = selected.canonicalize().ok()?;
+        if !selected.is_dir() {
+            return None;
+        }
+        options.assets_dir = Some(selected);
+        Some(options)
+    }
+
+    /// Resolve the map as an absolute loose path or as a mounted BIG entry.
+    pub fn lone_eagle_map(&self) -> Option<String> {
+        find_lone_eagle_map(self.assets_dir.as_deref())
+    }
+
     /// Use the discovered retail installation only when no asset override exists.
     pub fn for_retail(retail: &Path) -> Self {
         let mut options = Self::from_environment();

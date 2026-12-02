@@ -7,7 +7,7 @@
 //! retail assets.
 #![allow(dead_code)]
 
-use generals_main::executable_smoke::{ExecutableSmokeResult, SmokeOptions, lone_eagle_map_on_disk};
+use generals_main::executable_smoke::{ExecutableSmokeResult, SmokeOptions};
 use std::path::{Path, PathBuf};
 
 /// Explicit opt-out: unset / `0` / `false` means a missing precondition fails.
@@ -36,57 +36,19 @@ fn missing(gate: &str, what: &str) -> bool {
     false
 }
 
-fn extracted_lone_eagle(root: &Path) -> bool {
-    root.join("windows_game/extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map")
-        .is_file()
-}
-
-fn retail_looks_valid(root: &Path) -> bool {
-    let data = if root
-        .file_name()
-        .is_some_and(|n| n.eq_ignore_ascii_case("Data"))
-    {
-        root.to_path_buf()
-    } else {
-        root.join("Data")
-    };
-    data.join("MapsZH.big").is_file()
-        || data.join("EnglishZH.big").is_file()
-        || extracted_lone_eagle(&repo_root())
-}
-
-fn retail_root() -> Option<PathBuf> {
-    for key in ["GENERALS_RETAIL_DIR", "GENERALS_ASSETS_DIR"] {
-        if let Some(dir) = std::env::var_os(key) {
-            let p = PathBuf::from(dir);
-            if retail_looks_valid(&p) {
-                return Some(p);
-            }
-        }
-    }
-    let windows_game = repo_root().join("windows_game");
-    [
-        windows_game.join("Command & Conquer Generals Zero Hour"),
-        windows_game,
-    ]
-    .into_iter()
-    .find(|c| retail_looks_valid(c))
-    .map(|c| c.canonicalize().unwrap_or(c))
-}
-
 /// Resolve retail data into configuration owned by this smoke run.
 pub fn require_retail(gate: &str) -> Option<SmokeOptions> {
-    let Some(retail) = retail_root() else {
+    let Some(options) = SmokeOptions::discover_retail() else {
         missing(gate, "retail assets not found");
         return None;
     };
-    Some(SmokeOptions::for_retail(&retail))
+    Some(options)
 }
 
 /// [`require_retail`] plus the retail Lone Eagle map the skirmish gates load.
 pub fn require_lone_eagle(gate: &str) -> Option<SmokeOptions> {
     let options = require_retail(gate)?;
-    if !lone_eagle_map_on_disk(&options) {
+    if options.lone_eagle_map().is_none() {
         missing(gate, "Lone Eagle.map not found");
         return None;
     }

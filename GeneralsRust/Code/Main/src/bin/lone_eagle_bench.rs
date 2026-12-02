@@ -3,7 +3,7 @@
 //! Writes the baseline under `LONE_EAGLE_BENCH_OUTPUT_DIR` or `GeneralsRust/docs`.
 //! Set `LONE_EAGLE_BENCH_SAMPLE=1` to include a macOS call stack capture.
 
-use generals_main::executable_smoke::{lone_eagle_map_on_disk, SmokeOptions};
+use generals_main::executable_smoke::SmokeOptions;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -47,28 +47,6 @@ impl Snap {
             Some(u64::from(self.frame))
         }
     }
-}
-
-fn retail_root() -> Option<PathBuf> {
-    for key in ["GENERALS_RETAIL_DIR", "GENERALS_ASSETS_DIR"] {
-        if let Ok(dir) = std::env::var(key) {
-            let p = PathBuf::from(dir);
-            if p.join("Data/EnglishZH.big").is_file() {
-                return Some(p.canonicalize().unwrap_or(p));
-            }
-        }
-    }
-    for c in [
-        PathBuf::from("windows_game/Command & Conquer Generals Zero Hour"),
-        PathBuf::from(
-            "/Users/bernardoferrari/Downloads/CnC_Generals_Zero_Hour-main/windows_game/Command & Conquer Generals Zero Hour",
-        ),
-    ] {
-        if c.join("Data/EnglishZH.big").is_file() {
-            return Some(c.canonicalize().unwrap_or(c));
-        }
-    }
-    None
 }
 
 fn parse_status(path: &Path) -> Option<Snap> {
@@ -611,24 +589,14 @@ fn main() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(600),
     );
-    let Some(retail) = retail_root() else {
+    let Some(options) = SmokeOptions::discover_retail() else {
         eprintln!("lone_eagle_bench: SKIP retail missing");
         std::process::exit(0);
     };
-    let options = SmokeOptions::for_retail(&retail);
-    if !lone_eagle_map_on_disk(&options) {
+    let Some(map) = options.lone_eagle_map() else {
         eprintln!("lone_eagle_bench: SKIP Lone Eagle missing");
         std::process::exit(0);
-    }
-    // Prefer an absolute Lone Eagle path so the child (cwd=GeneralsRust) does
-    // not resolve a relative ../windows_game path through a different root.
-    let map = generals_main::executable_smoke::LONE_EAGLE_CANDIDATES
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
-        .and_then(|p| p.canonicalize().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Lone Eagle".to_string());
+    };
     eprintln!("lone_eagle_bench: map={map}");
     let docs_dir = std::env::var_os("LONE_EAGLE_BENCH_OUTPUT_DIR")
         .map(PathBuf::from)

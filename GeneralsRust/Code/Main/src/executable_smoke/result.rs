@@ -104,6 +104,8 @@ pub struct ExecutableSmokeResult {
     pub diplomacy_cmd_ok: bool,
     /// Host published a usable live frame.png (GPU/screenshot residual).
     pub live_frame_ok: bool,
+    /// The visible in-game capture passed the PNG and scene checks for this run.
+    pub present_capture_ok: bool,
     /// Host published a visible (non-headless) OS window.
     pub window_visible: bool,
     /// Host published a hit-verified WND widget-tree LeftDown/Up click.
@@ -379,6 +381,7 @@ impl Default for ExecutableSmokeResult {
             cancel_production_cmd_ok: false,
             diplomacy_cmd_ok: false,
             live_frame_ok: false,
+            present_capture_ok: false,
             window_visible: false,
             wnd_widget_tree_nav: false,
             interactive_gameplay: false,
