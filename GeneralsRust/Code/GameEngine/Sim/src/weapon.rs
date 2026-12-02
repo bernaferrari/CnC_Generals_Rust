@@ -9,6 +9,7 @@ mod eligibility;
 mod estimate;
 mod firing;
 mod ini;
+mod range;
 mod selection;
 mod set_flags;
 mod sets;
@@ -16,6 +17,7 @@ mod slot;
 mod targeting;
 
 pub use crate::object::WeaponDamageStatus;
+use range::RANGE_UNDERSIZE;
 pub use bonus::{
     WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
     compute_weapon_bonus, compute_weapon_bonus_from_composed_flags,
@@ -44,6 +46,10 @@ pub use ini::{
     WeaponDefinitionLoadType, WeaponEffectOverrides, apply_weapon_ini, apply_weapon_ini_fields,
     parse_weapon_definitions_ini_into,
 };
+pub use range::{
+    attack_range_with_multiplier, boundary_distance_2d, bridge_abutment_distance_2d,
+    within_attack_range_exact, within_attack_range_with_tolerances,
+};
 pub use selection::{
     WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSelectionDecision,
     WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,
@@ -64,11 +70,9 @@ pub use targeting::{
 /// Sentinel for an attack order without a maximum shot count.
 pub const NO_MAX_SHOTS_LIMIT: i32 = i32::MAX;
 
-const RANGE_UNDERSIZE: f32 = PATHFIND_CELL_SIZE_F * 0.25;
-
 /// Minimum reach uses the same quarter-cell adjustment as maximum reach.
 pub fn minimum_attack_range(range: f32) -> f32 {
-    (range - RANGE_UNDERSIZE).max(0.0)
+    range::minimum_attack_range(range)
 }
 
 /// Contact weapons have an adjusted, unmodified reach below one cell.
@@ -486,7 +490,7 @@ impl WeaponBonus {
 
     /// Effective maximum reach after the range bonus and quarter-cell adjustment.
     pub fn attack_range(&self, range: f32) -> f32 {
-        (range * self.get_field(WeaponBonusField::Range) - RANGE_UNDERSIZE).max(0.0)
+        attack_range_with_multiplier(range, self.get_field(WeaponBonusField::Range))
     }
 
     /// Draw a delay from the firing session only when the authored bounds differ.
