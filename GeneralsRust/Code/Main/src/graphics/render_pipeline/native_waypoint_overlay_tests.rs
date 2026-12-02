@@ -167,7 +167,6 @@ fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {
                 None,
                 None,
                 render.native_terrain.as_ref(),
-                (0.0, 0.0, SIZE as f32, SIZE as f32),
                 wgpu::Color::BLACK,
             )
             .unwrap();

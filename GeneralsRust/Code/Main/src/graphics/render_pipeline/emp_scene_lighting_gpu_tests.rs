@@ -224,7 +224,6 @@ fn render_emp_sphere(
                 Some(&mut capture),
                 None,
                 None,
-                (0., 0., 32., 32.),
                 wgpu::Color::BLACK,
             )
             .unwrap();
