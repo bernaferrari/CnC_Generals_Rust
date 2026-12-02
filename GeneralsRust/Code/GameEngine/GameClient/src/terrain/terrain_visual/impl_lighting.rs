@@ -6,9 +6,8 @@ impl TerrainVisualImpl {
         if !super::chunk::same_terrain_lights(&self.dynamic_lights, lights) {
             self.dynamic_lights = Arc::from(lights);
             self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
-            if self.height_map.is_some() {
-                self.upload_extra_blend_overlay();
-            }
+            // HeightMap.cpp's third blend layer reads getStaticDiffuse.
+            // Light pulses only dirty the base terrain and the lit overlays.
         }
     }
 
@@ -543,6 +542,7 @@ impl TerrainVisualImpl {
         }
 
         self.texture_rules = rules;
+        self.extra_blend_upload_key = None;
         self.chunk_texture_bindings.clear();
         self.terrain_material_bind_groups.clear();
         self.chunk_meshes.clear();

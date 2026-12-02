@@ -511,6 +511,8 @@ mod tests {
                 revision: 7,
                 uploaded_with_dynamic_lights: false,
                 dynamic_light_revision: 0,
+                light_bounds: None,
+                light_mode: ChunkLightMode::Static,
                 vertices: Vec::new(),
                 static_colors: Vec::new(),
             },
@@ -606,6 +608,38 @@ mod tests {
             lit.vertices.iter().map(|vertex| vertex.color).collect::<Vec<_>>(),
             lit_colors,
         );
+
+        // Moving the pulse out of range leaves packed BGRA as the base;
+        // a second distant pulse has identical colors and keeps the buffer.
+        let mut distant_lights = scene.lights().to_vec();
+        distant_lights[0].pos[1] += 1_000.0;
+        for step in [10.0, 20.0] {
+            distant_lights[0].pos[2] = step;
+            visual.admit_dynamic_lights(&distant_lights);
+            visual.update_chunk_meshes().unwrap();
+            let distant = &visual.chunk_meshes[&chunk_id];
+            assert_eq!(distant.light_mode, ChunkLightMode::Quantized);
+            assert_eq!(distant.dynamic_light_revision, visual.dynamic_light_revision);
+            assert_eq!(distant.vertex_buffer, lit_buffer);
+            for (vertex, &base) in distant.vertices.iter().zip(&distant.static_colors) {
+                let expected = TerrainVisualImpl::bake_terrain_vertex_dynamic_light(
+                    vertex.position,
+                    vertex.normal,
+                    base,
+                    &distant_lights,
+                );
+                assert_eq!(vertex.color.map(f32::to_bits), expected.map(f32::to_bits));
+            }
+        }
+        visual.admit_dynamic_lights(scene.lights());
+        visual.update_chunk_meshes().unwrap();
+        let lit = &visual.chunk_meshes[&chunk_id];
+        assert_eq!(lit.light_mode, ChunkLightMode::PossiblyLit);
+        assert_eq!(
+            lit.vertices.iter().map(|vertex| vertex.color).collect::<Vec<_>>(),
+            lit_colors,
+        );
+        let lit_revision = lit.dynamic_light_revision;
 
         visual
             .chunk_manager

@@ -187,7 +187,6 @@ impl TerrainVisualImpl {
 
         let mut binding_updates = 0usize;
         let mut mesh_uploads = 0usize;
-        let mut light_rebakes = 0usize;
         let mut vertices_uploaded = 0usize;
         let mut indices_uploaded = 0usize;
         let mut binding_prep_elapsed = std::time::Duration::ZERO;
@@ -235,7 +234,6 @@ impl TerrainVisualImpl {
                             lights_active,
                             dynamic_light_revision,
                         );
-                        light_rebakes += 1;
                     }
                     false
                 }
@@ -513,13 +511,10 @@ impl TerrainVisualImpl {
                 }
                 let static_colors: Vec<[f32; 4]> =
                     gpu_vertices.iter().map(|vertex| vertex.color).collect();
+                let light_bounds = ChunkLightBounds::new(&gpu_vertices);
+                let light_mode = ChunkLightMode::for_scene(light_bounds.as_ref(), &scene_lights);
                 for vertex in &mut gpu_vertices {
-                    vertex.color = Self::bake_terrain_vertex_dynamic_light(
-                        vertex.position,
-                        vertex.normal,
-                        vertex.color,
-                        &scene_lights,
-                    );
+                    vertex.color = light_mode.bake(vertex, vertex.color, &scene_lights);
                 }
 
                 vertices_uploaded += gpu_vertices.len();
@@ -557,6 +552,8 @@ impl TerrainVisualImpl {
                         revision: chunk_revision,
                         uploaded_with_dynamic_lights: lights_active,
                         dynamic_light_revision,
+                        light_bounds,
+                        light_mode,
                         vertices: gpu_vertices,
                         static_colors,
                     },
@@ -574,23 +571,10 @@ impl TerrainVisualImpl {
             .retain(|id, _| self.chunk_manager.has_chunk(*id));
 
         // The extra-blend overlay depends on the draw window, the bound
-        // classes, cell data (which bumps chunk revisions) and lighting.
-        let extra_blend_key = ExtraBlendUploadKey {
-            draw_origin: (self.draw_origin_x, self.draw_origin_y),
-            draw_size: (self.draw_width, self.draw_height),
-            texture_ids: self.active_chunk_texture_ids,
-            dynamic_light_revision,
-        };
-        if mesh_uploads > 0 || light_rebakes > 0
-            || self.extra_blend_upload_key != Some(extra_blend_key)
-        {
+        // classes and cell data (which bumps chunk revisions). Static-light
+        // changes explicitly refresh the overlay when admitted.
+        if mesh_uploads > 0 || self.extra_blend_upload_key != Some(self.extra_blend_key()) {
             self.upload_extra_blend_overlay();
-            if self.extra_blend_draw_mesh.is_empty()
-                || (self.extra_blend_vertex_buffer.is_some()
-                    && self.extra_blend_index_buffer.is_some())
-            {
-                self.extra_blend_upload_key = Some(extra_blend_key);
-            }
         }
         self.had_dynamic_lights = lights_active;
 
@@ -718,22 +702,21 @@ impl TerrainVisualImpl {
             self.ranked_source_tile_classes = Some(self.rank_source_tile_classes());
         }
 
-        let mut selected_textures: Vec<TextureId> = Vec::new();
+        let mut selected_textures = [0; MAX_TEXTURES_PER_CHUNK];
+        let mut count = 0;
         for class_idx in self
             .ranked_source_tile_classes
             .as_deref()
             .unwrap_or_default()
         {
-            if selected_textures.len() == MAX_TEXTURES_PER_CHUNK {
+            if count == MAX_TEXTURES_PER_CHUNK {
                 break;
             }
             let class_name = &self.source_tile_classes[*class_idx].name;
             if let Some(texture_id) = self.texture_id_for_class_name(class_name) {
-                if selected_textures
-                    .iter()
-                    .all(|candidate| *candidate != texture_id)
-                {
-                    selected_textures.push(texture_id);
+                if !selected_textures[..count].contains(&texture_id) {
+                    selected_textures[count] = texture_id;
+                    count += 1;
                 }
             }
         }
@@ -741,50 +724,29 @@ impl TerrainVisualImpl {
         // Classes the map never places still keep their rule/textures eligible
         // (paint rules, fallback terrain) before the global first-texture sink.
         for rule in &self.texture_rules {
-            if selected_textures.len() == MAX_TEXTURES_PER_CHUNK {
+            if count == MAX_TEXTURES_PER_CHUNK {
                 break;
             }
             let texture_id = rule.texture_id;
             if texture_id == 0 || self.texture_system.get_texture(texture_id).is_none() {
                 continue;
             }
-            if selected_textures
-                .iter()
-                .all(|candidate| *candidate != texture_id)
-            {
-                selected_textures.push(texture_id);
+            if !selected_textures[..count].contains(&texture_id) {
+                selected_textures[count] = texture_id;
+                count += 1;
             }
         }
 
-        if selected_textures.is_empty() {
-            if let Some(rule) = self.texture_rules.first() {
-                selected_textures.push(rule.texture_id);
-            } else if let Some(texture_id) = self.texture_system.first_texture_id() {
-                selected_textures.push(texture_id);
-            }
+        if count == 0 {
+            let fallback = self.texture_rules.first().map(|rule| rule.texture_id)
+                .or_else(|| self.texture_system.first_texture_id())
+                .unwrap_or(0);
+            return [fallback; MAX_TEXTURES_PER_CHUNK];
         }
 
-        if selected_textures.is_empty() {
-            return [0; MAX_TEXTURES_PER_CHUNK];
-        }
-
-        while selected_textures.len() < MAX_TEXTURES_PER_CHUNK {
-            if let Some(&fallback) = selected_textures.first() {
-                selected_textures.push(fallback);
-            } else {
-                break;
-            }
-        }
-
-        let mut stable_texture_ids = [0; MAX_TEXTURES_PER_CHUNK];
-        for (idx, texture_id) in selected_textures
-            .iter()
-            .enumerate()
-            .take(MAX_TEXTURES_PER_CHUNK)
-        {
-            stable_texture_ids[idx] = *texture_id;
-        }
-        stable_texture_ids
+        let fallback = selected_textures[0];
+        selected_textures[count..].fill(fallback);
+        selected_textures
     }
 
     fn rank_source_tile_classes(&self) -> Vec<usize> {
@@ -2754,6 +2716,14 @@ impl TerrainVisualImpl {
             .collect()
     }
 
+    fn extra_blend_key(&self) -> ExtraBlendUploadKey {
+        ExtraBlendUploadKey {
+            draw_origin: (self.draw_origin_x, self.draw_origin_y),
+            draw_size: (self.draw_width, self.draw_height),
+            texture_ids: self.active_chunk_texture_ids,
+        }
+    }
+
     /// Stage extra-blend overlay data and upload its draw geometry.
     /// C++ draws this geometry as a second 3-way blend pass.
     pub fn upload_extra_blend_overlay(&mut self) {
@@ -2771,16 +2741,17 @@ impl TerrainVisualImpl {
         self.extra_blend_index_count = self.extra_blend_draw_mesh.index_count() as u32;
         self.extra_blend_batches.clear();
 
+        if self.extra_blend_tile_positions.is_empty() || self.extra_blend_draw_mesh.is_empty() {
+            self.extra_blend_vertex_buffer = None;
+            self.extra_blend_index_buffer = None;
+            self.extra_blend_upload_key = Some(self.extra_blend_key());
+            return;
+        }
         let Some(device) = self.device.clone() else {
             self.extra_blend_vertex_buffer = None;
             self.extra_blend_index_buffer = None;
             return;
         };
-        if self.extra_blend_tile_positions.is_empty() || self.extra_blend_draw_mesh.is_empty() {
-            self.extra_blend_vertex_buffer = None;
-            self.extra_blend_index_buffer = None;
-            return;
-        }
         let mut tile_slots = Vec::new();
         if let Some(queue) = self.queue.clone() {
             let class_ids: Vec<_> = self.source_tile_classes.iter()
@@ -2859,6 +2830,7 @@ impl TerrainVisualImpl {
             cast_slice(&self.extra_blend_draw_mesh.indices),
             wgpu::BufferUsages::INDEX,
         );
+        self.extra_blend_upload_key = Some(self.extra_blend_key());
     }
 
     fn write_reusable_terrain_buffer(

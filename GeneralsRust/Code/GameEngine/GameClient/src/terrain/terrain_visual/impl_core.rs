@@ -1024,6 +1024,7 @@ impl TerrainVisualImpl {
             return;
         }
         self.source_tile_classes = classes.to_vec();
+        self.extra_blend_upload_key = None;
         // A new class mapping can change which cliff controls a cell's
         // diagonal even when all height samples and caster poses are unchanged.
         self.chunk_meshes.clear();

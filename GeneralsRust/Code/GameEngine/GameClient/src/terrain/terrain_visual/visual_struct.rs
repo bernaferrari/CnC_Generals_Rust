@@ -345,6 +345,88 @@ pub struct TerrainVisualImpl {
 // instance-owned; `Sync` is intentionally not claimed. Native keeps auto traits.
 unsafe impl Send for TerrainVisualImpl {}
 
+/// Bounds of the uploaded positions in the light scene's Z-up basis.
+struct ChunkLightBounds {
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+impl ChunkLightBounds {
+    fn new(vertices: &[TerrainVertex]) -> Option<Self> {
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for vertex in vertices {
+            let [x, height, y] = vertex.position;
+            for (axis, coordinate) in [x, y, height].into_iter().enumerate() {
+                if !coordinate.is_finite() {
+                    return None;
+                }
+                min[axis] = min[axis].min(coordinate);
+                max[axis] = max[axis].max(coordinate);
+            }
+        }
+        (!vertices.is_empty()).then_some(Self { min, max })
+    }
+
+    fn can_be_lit_by(&self, light: &DisplayDynamicLight) -> bool {
+        if !light.enabled || !light.far_attenuation || light.far_atten_start < 0.1 {
+            return false;
+        }
+        if !light.far_atten_end.is_finite() || !light.pos.iter().all(|value| value.is_finite()) {
+            return true;
+        }
+        let [dx, dy, dz] = std::array::from_fn(|axis| {
+            let center = light.pos[axis];
+            center.clamp(self.min[axis], self.max[axis]) - center
+        });
+        // Match do_the_dynamic_light's distance and far-radius cutoff.
+        (dx * dx + dy * dy + dz * dz).sqrt() < light.far_atten_end
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChunkLightMode {
+    Static,
+    Quantized,
+    PossiblyLit,
+}
+
+impl ChunkLightMode {
+    fn for_scene(bounds: Option<&ChunkLightBounds>, lights: &[DisplayDynamicLight]) -> Self {
+        if lights.is_empty() {
+            Self::Static
+        } else if bounds.is_some_and(|bounds| !lights.iter().any(|light| bounds.can_be_lit_by(light))) {
+            Self::Quantized
+        } else {
+            Self::PossiblyLit
+        }
+    }
+
+    fn bake(
+        self,
+        vertex: &TerrainVertex,
+        base: [f32; 4],
+        lights: &[DisplayDynamicLight],
+    ) -> [f32; 4] {
+        match self {
+            Self::Static => base,
+            // An out-of-range scene still round-trips through packed BGRA.
+            Self::Quantized => bgra_u32_to_rgba_f32(do_the_dynamic_light(
+                [0.0; 3],
+                [0.0; 3],
+                rgba_f32_to_bgra_u32(base),
+                &[],
+            )),
+            Self::PossiblyLit => TerrainVisualImpl::bake_terrain_vertex_dynamic_light(
+                vertex.position,
+                vertex.normal,
+                base,
+                lights,
+            ),
+        }
+    }
+}
+
 struct GpuChunkMesh {
     vertex_buffer: Buffer,
     index_buffer: Buffer,
@@ -354,6 +436,8 @@ struct GpuChunkMesh {
     /// Preserve the final static restore if this mesh leaves the draw window.
     uploaded_with_dynamic_lights: bool,
     dynamic_light_revision: u64,
+    light_bounds: Option<ChunkLightBounds>,
+    light_mode: ChunkLightMode,
     /// CPU copy of `vertex_buffer`, refilled in place when only the dynamic
     /// lights change (C++ `doTheDynamicLight` relocks the same VB).
     vertices: Vec<TerrainVertex>,
@@ -371,29 +455,25 @@ impl GpuChunkMesh {
         lights_active: bool,
         dynamic_light_revision: u64,
     ) {
-        let baked = |vertex: &TerrainVertex, color| {
-            TerrainVisualImpl::bake_terrain_vertex_dynamic_light(
-                vertex.position,
-                vertex.normal,
-                color,
-                lights,
-            )
-        };
-        let mut vertices = self.vertices.iter_mut().zip(&self.static_colors);
-        let changed = vertices.by_ref().any(|(vertex, &base)| {
-            let color = baked(vertex, base);
-            if vertex.color.map(f32::to_bits) == color.map(f32::to_bits) {
-                return false;
+        let mode = ChunkLightMode::for_scene(self.light_bounds.as_ref(), lights);
+        if mode != self.light_mode || mode == ChunkLightMode::PossiblyLit {
+            let mut vertices = self.vertices.iter_mut().zip(&self.static_colors);
+            let changed = vertices.by_ref().any(|(vertex, &base)| {
+                let color = mode.bake(vertex, base, lights);
+                if vertex.color.map(f32::to_bits) == color.map(f32::to_bits) {
+                    return false;
+                }
+                vertex.color = color;
+                true
+            });
+            if changed {
+                for (vertex, &base) in vertices {
+                    vertex.color = mode.bake(vertex, base, lights);
+                }
+                queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&self.vertices));
             }
-            vertex.color = color;
-            true
-        });
-        if changed {
-            for (vertex, &base) in vertices {
-                vertex.color = baked(vertex, base);
-            }
-            queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&self.vertices));
         }
+        self.light_mode = mode;
         self.uploaded_with_dynamic_lights = lights_active;
         self.dynamic_light_revision = dynamic_light_revision;
     }
@@ -406,7 +486,6 @@ struct ExtraBlendUploadKey {
     draw_origin: (i32, i32),
     draw_size: (i32, i32),
     texture_ids: Option<[TextureId; MAX_TEXTURES_PER_CHUNK]>,
-    dynamic_light_revision: u64,
 }
 
 struct GpuTerrainBatch {

@@ -734,6 +734,27 @@ fn three_way_blend_keeps_flat_terrain_directional_lighting() {
         "every authored texture uses blue=200, so the blend must preserve lit blue"
     );
     assert!(on[pixel + 2] > off[pixel + 2] + 25, "the extra layer must draw");
+
+    use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+    let overlay = visual.extra_blend_draw_mesh.vertices.as_ptr();
+    let mut scene = DisplayLightScene::default();
+    assert!(scene.create_pulse(DisplayLightPulse {
+        pos: [32.0, 1.5, 3.0],
+        color: [0.4, 0.0, 0.0],
+        inner_radius: 20.0,
+        outer_radius: 30.0,
+        increase_frames: 0,
+        decay_frames: 0,
+    }));
+    visual.admit_dynamic_lights(scene.lights());
+    let pulsing = render_live_terrain_visual(&device, &queue, &mut visual);
+    assert_ne!(pulsing, on);
+    assert_eq!(visual.extra_blend_draw_mesh.vertices.as_ptr(), overlay);
+
+    visual.admit_dynamic_lights(&[]);
+    let restored = render_live_terrain_visual(&device, &queue, &mut visual);
+    assert_eq!(restored, on);
+    assert_eq!(visual.extra_blend_draw_mesh.vertices.as_ptr(), overlay);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
