@@ -754,25 +754,33 @@ impl TerrainVisualImpl {
     fn rank_source_tile_classes(&self) -> Vec<usize> {
         let mut class_usage: HashMap<usize, u32> = HashMap::new();
         if let Some(height_map) = self.height_map.as_ref() {
+            // TileData packs two orientation bits into each signed tile index.
+            // Count repeated indices before walking authored texture classes.
+            let mut tile_usage = vec![0u32; (i16::MAX as usize >> 2) + 1];
             for &tile_ndx in &height_map.tile_ndxes {
-                let packed_tile = ((tile_ndx >> 2).max(0)) as u32;
-                if let Some(class_idx) =
-                    texture_class_index_from_ndx(packed_tile, &self.source_tile_classes)
-                {
-                    *class_usage.entry(class_idx).or_insert(0) += 1;
-                }
+                tile_usage[(tile_ndx >> 2).max(0) as usize] += 1;
             }
             for &blend_index in height_map.blend_tile_ndxes.iter().chain(&height_map.extra_blend_tile_ndxes) {
                 if blend_index <= 0 {
                     continue;
                 }
                 if let Some(blend) = height_map.blended_tiles.get(blend_index as usize) {
-                    let packed_tile = (blend.blend_ndx >> 2).max(0) as u32;
-                    if let Some(class_idx) =
-                        texture_class_index_from_ndx(packed_tile, &self.source_tile_classes)
+                    let tile = (blend.blend_ndx >> 2).max(0) as u32;
+                    if let Some(count) = tile_usage.get_mut(tile as usize) {
+                        *count += 1;
+                    } else if let Some(class) =
+                        texture_class_index_from_ndx(tile, &self.source_tile_classes)
                     {
-                        *class_usage.entry(class_idx).or_insert(0) += 1;
+                        *class_usage.entry(class).or_insert(0) += 1;
                     }
+                }
+            }
+            for (tile, count) in tile_usage.into_iter().enumerate() {
+                if count != 0
+                    && let Some(class) =
+                        texture_class_index_from_ndx(tile as u32, &self.source_tile_classes)
+                {
+                    *class_usage.entry(class).or_insert(0) += count;
                 }
             }
         }
