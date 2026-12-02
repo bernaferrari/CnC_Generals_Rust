@@ -302,7 +302,6 @@ pub enum SaveFileSection {
 /// Save file manager
 pub struct SaveFileManager {
     save_directory: PathBuf,
-    temp_directory: PathBuf,
     auto_save_interval: std::time::Duration,
     max_save_files: usize,
     last_auto_save: SystemTime,
@@ -333,12 +332,9 @@ impl SaveFileManager {
 
     pub fn with_save_directory(save_directory: impl Into<PathBuf>) -> Self {
         let save_dir = save_directory.into();
-        let mut temp_dir = save_dir.clone();
-        temp_dir.push("temp");
 
         Self {
             save_directory: save_dir,
-            temp_directory: temp_dir,
             auto_save_interval: std::time::Duration::from_secs(300), // 5 minutes
             max_save_files: MAX_SAVE_SLOTS,
             last_auto_save: SystemTime::now(),
@@ -354,10 +350,6 @@ impl SaveFileManager {
     pub fn init(&mut self) -> SaveLoadResult<()> {
         // Create directories if they don't exist
         std::fs::create_dir_all(&self.save_directory)?;
-        std::fs::create_dir_all(&self.temp_directory)?;
-
-        // Clean up old temporary files
-        self.cleanup_temp_files()?;
 
         Ok(())
     }
@@ -401,6 +393,7 @@ impl SaveFileManager {
         std::fs::create_dir_all(&self.save_directory)?;
         let mut staged = tempfile::NamedTempFile::new_in(&self.save_directory)?;
         staged.write_all(bytes)?;
+        staged.as_file().sync_all()?;
         // GameState.cpp:416-507 chooses the lowest free eight-digit save name.
         for number in 0..=99_999_999 {
             *destination = self.get_save_path(&format!("{number:08}"));
@@ -622,7 +615,6 @@ impl SaveFileManager {
             .map(|camera| camera.camera_persist())
             .or(state.camera);
         let save_path = self.get_save_path(filename);
-        let temp_path = self.get_temp_path(&format!("{}_temp", filename));
 
         // Create snapshot of current game state
         let snapshot_builder = SnapshotBuilder::new();
@@ -703,12 +695,9 @@ impl SaveFileManager {
                 .map(|client| capture_particle_system_archive(client.particle_systems_mut()))
         };
 
-        // C++ GameState::saveGame (GameState.cpp:534) makes sure the save
-        // directory exists at save time; our atomic flow writes into
-        // save_directory/temp first, so that directory must exist too.
-        std::fs::create_dir_all(&self.temp_directory)?;
+        // GameState.cpp:534 creates the profile directory on the first save.
+        std::fs::create_dir_all(&self.save_directory)?;
 
-        // Save to temporary file first
         let mut effective_info = save_info.clone();
         if effective_info.pristine_map_name.is_none() {
             effective_info.pristine_map_name = game_logic.map_definition_source.clone();
@@ -731,8 +720,8 @@ impl SaveFileManager {
                 terrain_scorches,
                 tree_records,
             )?;
-        let write_result = self.save_to_file(
-            &temp_path,
+        self.save_to_file(
+            &save_path,
             &world_snapshot,
             &effective_info,
             client_archive.as_ref(),
@@ -740,14 +729,7 @@ impl SaveFileManager {
             encode_saved_game_mode(game_logic.game_mode()),
             &campaign_state,
             map_intent,
-        );
-        write_result?;
-
-        // Atomically move temp file to final location
-        std::fs::rename(&temp_path, &save_path).map_err(|e| {
-            let _ = std::fs::remove_file(&temp_path);
-            SaveLoadError::Io(e)
-        })?;
+        )?;
 
         // C++ GameState::saveGame never deletes existing saves.
         log::info!("Game saved successfully to: {}", save_path.display());
@@ -1055,7 +1037,7 @@ impl SaveFileManager {
             map: map_archive.as_ref(),
         };
         let encoded = encode_versioned_save_archive(&archive)?;
-        std::fs::write(path, encoded)?;
+        super::replace_save_file(path, &encoded)?;
         Ok(())
     }
 
@@ -1162,37 +1144,6 @@ impl SaveFileManager {
         let mut path = self.save_directory.clone();
         path.push(format!("{}.{}", filename, SAVE_EXTENSION));
         path
-    }
-
-    /// Get temporary file path
-    fn get_temp_path(&self, filename: &str) -> PathBuf {
-        let mut path = self.temp_directory.clone();
-        path.push(format!("{}.tmp", filename));
-        path
-    }
-
-    /// Clean up temporary files
-    fn cleanup_temp_files(&self) -> SaveLoadResult<()> {
-        if !self.temp_directory.exists() {
-            return Ok(());
-        }
-
-        let entries = std::fs::read_dir(&self.temp_directory)?;
-
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-
-            if let Some(extension) = path.extension() {
-                if extension == "tmp" {
-                    if let Err(e) = std::fs::remove_file(&path) {
-                        log::warn!("Failed to remove temp file {}: {}", path.display(), e);
-                    }
-                }
-            }
-        }
-
-        Ok(())
     }
 
     /// Clean up old auto save files

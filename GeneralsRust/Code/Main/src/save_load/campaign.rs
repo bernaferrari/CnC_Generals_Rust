@@ -476,17 +476,13 @@ impl CampaignManager {
         campaign_id: CampaignId,
         player_name: &str,
     ) -> SaveLoadResult<()> {
-        self.player_progress.player_name = player_name.to_string();
-        self.player_progress.current_campaign = Some(campaign_id);
-
-        // Find first mission of campaign
         let first_mission = self.find_first_mission(campaign_id)?;
-        self.player_progress.current_mission = Some(first_mission);
-
-        // Reset mission save state
+        let mut progress = self.player_progress.clone();
+        progress.player_name = player_name.to_string();
+        progress.current_campaign = Some(campaign_id);
+        progress.current_mission = Some(first_mission);
+        self.commit_progress(progress)?;
         self.mission_save_state = None;
-
-        self.save_player_progress()?;
 
         log::info!(
             "Started {} for player {}",
@@ -536,25 +532,24 @@ impl CampaignManager {
             stealth_completion: completion_data.stealth_completion,
         };
 
-        // Update progress
-        self.player_progress
+        let mut progress = self.player_progress.clone();
+        progress
             .completed_missions
             .insert(mission_id.to_string(), completion.clone());
 
         // Update global stats
-        self.update_global_stats(&completion);
+        Self::update_global_stats(&mut progress, &completion);
 
         // Check for unlocked content
         self.check_unlocks(mission_id, &completion)?;
 
         // Check for earned honors
-        self.check_battle_honors(mission_id, &completion)?;
+        self.check_battle_honors(&mut progress, mission_id, &completion)?;
 
         // Unlock next missions
         self.unlock_next_missions(mission_id)?;
 
-        // Save progress
-        self.save_player_progress()?;
+        self.commit_progress(progress)?;
 
         log::info!(
             "Mission {} completed with score {}",
@@ -566,15 +561,14 @@ impl CampaignManager {
 
     /// Save mission state for between-mission saves
     pub fn save_mission_state(&mut self, save_state: MissionSaveState) -> SaveLoadResult<()> {
-        self.mission_save_state = Some(save_state.clone());
-
         // Save to file
         let save_path = self.campaign_directory.join("mission_state.dat");
         let data = bincode_legacy::serialize(&save_state)
             .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
 
         let compressed = compression::compress(&data)?;
-        std::fs::write(&save_path, compressed)?;
+        super::replace_save_file(&save_path, &compressed)?;
+        self.mission_save_state = Some(save_state);
 
         Ok(())
     }
@@ -757,10 +751,7 @@ impl CampaignManager {
         let progress: CampaignProgress = bincode_legacy::deserialize(&decompressed)
             .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
 
-        self.player_progress = progress;
-        self.save_player_progress()?;
-
-        Ok(())
+        self.commit_progress(progress)
     }
 
     // Private implementation methods
@@ -802,14 +793,15 @@ impl CampaignManager {
         Ok(())
     }
 
-    fn save_player_progress(&self) -> SaveLoadResult<()> {
+    fn commit_progress(&mut self, progress: CampaignProgress) -> SaveLoadResult<()> {
         let progress_path = self.campaign_directory.join("progress.dat");
 
-        let data = bincode_legacy::serialize(&self.player_progress)
+        let data = bincode_legacy::serialize(&progress)
             .map_err(|e| SaveLoadError::Serialization(e.to_string()))?;
 
         let compressed = compression::compress(&data)?;
-        std::fs::write(&progress_path, compressed)?;
+        super::replace_save_file(&progress_path, &compressed)?;
+        self.player_progress = progress;
 
         Ok(())
     }
@@ -825,8 +817,8 @@ impl CampaignManager {
         Err(SaveLoadError::InvalidFormat)
     }
 
-    fn update_global_stats(&mut self, completion: &MissionCompletion) {
-        let stats = &mut self.player_progress.global_stats;
+    fn update_global_stats(progress: &mut CampaignProgress, completion: &MissionCompletion) {
+        let stats = &mut progress.global_stats;
 
         stats.missions_completed += 1;
         if completion.perfect_completion {
@@ -850,12 +842,13 @@ impl CampaignManager {
     }
 
     fn check_battle_honors(
-        &mut self,
+        &self,
+        progress: &mut CampaignProgress,
         mission_id: &str,
         completion: &MissionCompletion,
     ) -> SaveLoadResult<()> {
         for honor in self.honor_definitions.values() {
-            if self.player_progress.earned_honors.contains_key(&honor.id) {
+            if progress.earned_honors.contains_key(&honor.id) {
                 continue; // Already earned
             }
 
@@ -875,8 +868,8 @@ impl CampaignManager {
                 let mut earned_honor = honor.clone();
                 earned_honor.earned_date = Some(SystemTime::now());
 
-                self.player_progress.total_honor_points += earned_honor.honor_points;
-                self.player_progress
+                progress.total_honor_points += earned_honor.honor_points;
+                progress
                     .earned_honors
                     .insert(honor.id.clone(), earned_honor);
 
@@ -1151,6 +1144,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failed_progress_write_preserves_the_playable_profile_and_retry_counts_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manager = CampaignManager::with_campaign_directory(dir.path().into());
+        manager.init().unwrap();
+        manager.start_campaign(CampaignId::USACampaign, "commander").unwrap();
+        let before = manager.export_progress().unwrap();
+        let file = dir.path().join("progress.dat");
+        let backup = dir.path().join("prior.dat");
+        std::fs::rename(&file, &backup).unwrap();
+        // A directory obstructs publication even under a privileged test account.
+        std::fs::create_dir(&file).unwrap();
+        let attempt = |manager: &mut CampaignManager| {
+            manager.complete_mission("usa_01", MissionDifficulty::Normal, MissionCompletionData {
+                play_duration: std::time::Duration::from_secs(30),
+                score: 25,
+                completed_primary: vec![],
+                completed_secondary: vec![],
+                completed_bonus: vec![],
+                units_built: 1,
+                units_lost: 0,
+                enemies_destroyed: 1,
+                resources_gathered: 0,
+                buildings_constructed: 0,
+                special_powers_used: 0,
+                perfect_completion: false,
+                under_time_limit: true,
+                no_losses: true,
+                stealth_completion: false,
+            })
+        };
+        assert!(attempt(&mut manager).is_err());
+        assert!(manager.start_campaign(CampaignId::USAGeneral, "different").is_err());
+        assert_eq!(manager.export_progress().unwrap(), before);
+        assert_eq!(std::fs::read(&backup).unwrap(), before);
+        std::fs::remove_dir(&file).unwrap();
+        attempt(&mut manager).unwrap();
+        let mut fresh = CampaignManager::with_campaign_directory(dir.path().into());
+        fresh.init().unwrap();
+        assert_eq!(fresh.player_progress.global_stats.missions_completed, 1);
+        assert_eq!(fresh.player_progress.global_stats.total_score, 25);
+        assert_eq!(fresh.player_progress.player_name, "commander");
+    }
+
+    #[test]
     fn receiving_application_campaign_constructors_write_only_their_explicit_roots() {
         let a = tempfile::tempdir().unwrap();
         let b = tempfile::tempdir().unwrap();
@@ -1162,9 +1199,9 @@ mod tests {
         b_owner.init().unwrap();
         a_owner.player_progress.total_honor_points = 11;
         b_owner.player_progress.total_honor_points = 29;
-        a_owner.save_player_progress().unwrap();
+        a_owner.commit_progress(a_owner.player_progress.clone()).unwrap();
         let a_bytes = std::fs::read(a_owner.campaign_directory.join("progress.dat")).unwrap();
-        b_owner.save_player_progress().unwrap();
+        b_owner.commit_progress(b_owner.player_progress.clone()).unwrap();
         assert_eq!(
             std::fs::read(a_owner.campaign_directory.join("progress.dat")).unwrap(),
             a_bytes
@@ -1177,7 +1214,8 @@ mod tests {
 
     #[test]
     fn current_campaign_metadata_tracks_started_campaign() {
-        let mut manager = CampaignManager::new();
+        let profile = tempfile::tempdir().unwrap();
+        let mut manager = CampaignManager::with_campaign_directory(profile.path().to_owned());
         manager.init().expect("campaign manager init");
         manager
             .start_campaign(CampaignId::USACampaign, "tester")
@@ -1200,7 +1238,8 @@ mod tests {
 
     #[test]
     fn campaign_ini_residual_mission_table() {
-        let mut manager = CampaignManager::new();
+        let profile = tempfile::tempdir().unwrap();
+        let mut manager = CampaignManager::with_campaign_directory(profile.path().to_owned());
         manager.init().expect("campaign manager init");
         assert!(
             manager.honesty_campaign_ini_table_ok(),

@@ -21,6 +21,21 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+/// Publish complete bytes in one rename. Each writer owns its staging file,
+/// even when multiple sessions share a save directory and slot.
+fn replace_save_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    staged.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
 /// Save/Load error types
 #[derive(Debug, thiserror::Error)]
 pub enum SaveLoadError {
@@ -459,6 +474,32 @@ mod tests {
     fn write_ascii_token(out: &mut Vec<u8>, token: &str) {
         out.push(token.len() as u8);
         out.extend_from_slice(token.as_bytes());
+    }
+
+    #[test]
+    fn concurrent_slot_replacements_only_publish_complete_saves() {
+        let profile = tempfile::tempdir().unwrap();
+        let slot = profile.path().join("quick.sav");
+        let payloads = [vec![1; 65536], vec![2; 98304]];
+        replace_save_file(&slot, &payloads[0]).unwrap();
+        let start = std::sync::Barrier::new(3);
+        std::thread::scope(|scope| {
+            for payload in &payloads {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..8 {
+                        replace_save_file(&slot, payload).unwrap();
+                    }
+                });
+            }
+            start.wait();
+            for _ in 0..64 {
+                let saved = std::fs::read(&slot).unwrap();
+                assert!(payloads.contains(&saved));
+            }
+        });
+        assert!(payloads.contains(&std::fs::read(&slot).unwrap()));
+        assert_eq!(std::fs::read_dir(profile.path()).unwrap().count(), 1);
     }
 
     #[test]
