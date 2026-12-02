@@ -1017,7 +1017,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 return kind.queue_unit(template_name.clone(), build_cost, build_time, player_id);
             }
 
@@ -1065,7 +1065,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 return kind.queue_unit_with_production_id(
                     template_name.clone(),
                     build_cost,
@@ -1119,7 +1119,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 return kind.queue_upgrade(upgrade_name.clone(), build_cost, build_time, player_id);
             }
 
@@ -1158,7 +1158,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 return kind.cancel_upgrade(&upgrade_name);
             }
 
@@ -1195,7 +1195,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 return kind.cancel_unit_by_production_id(production_id);
             }
         }
@@ -1231,7 +1231,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 return kind.cancel_unit_by_template_name(&template_name);
             }
 
@@ -1280,7 +1280,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 if let Some(id) = kind.request_unique_unit_id() {
                     return Some(id);
                 }
@@ -1385,7 +1385,7 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_queue_kind(&mut *behavior_guard) {
+            if let Some(kind) = behavior_guard.as_production_queue_kind() {
                 if kind.apply_production_enabled(enabled) {
                     continue;
                 }

@@ -1023,16 +1023,6 @@ impl Object {
         if unpublished && module_factory.is_none() {
             return Err("unpublished module assembly requires its receiving catalog".into());
         }
-        if module_factory.is_none() {
-            if let Err(err) = crate::contain_module_overrides::ensure_module_overrides_installed() {
-                warn!(
-                    "Failed to install module overrides before module init: {}",
-                    err
-                );
-            }
-            let _ = thing_template.module_descriptors();
-        }
-
         let thing_handle = Arc::new(ObjectThingHandle::with_world_and_birth_frame(
             object,
             cave_system.clone(),
@@ -1097,41 +1087,10 @@ impl Object {
             Ok(())
         };
 
-        if let Some(factory) = module_factory {
-            install_behavior_modules(factory)?;
-        } else {
-            let mut installed = false;
-            match get_module_factory() {
-                Ok(factory_guard) => {
-                    if let Some(factory) = factory_guard.as_ref() {
-                        install_behavior_modules(factory)?;
-                        installed = true;
-                    }
-                }
-                Err(_) => warn!("Failed to lock ModuleFactory when creating modules"),
-            }
-
-            if !installed {
-                if init_module_factory().is_ok() {
-                    match get_module_factory() {
-                        Ok(factory_guard) => {
-                            if let Some(factory) = factory_guard.as_ref() {
-                                install_behavior_modules(factory)?;
-                            } else {
-                                warn!(
-                                    "ModuleFactory still not initialised after retry while creating modules"
-                                );
-                            }
-                        }
-                        Err(_) => {
-                            warn!("Failed to lock ModuleFactory after retry while creating modules")
-                        }
-                    }
-                } else {
-                    warn!("ModuleFactory initialisation failed while creating modules");
-                }
-            }
-        }
+        let Some(factory) = module_factory else {
+            return Err("published module assembly requires its receiving catalog".into());
+        };
+        install_behavior_modules(factory)?;
 
         {
             let mut guard = object

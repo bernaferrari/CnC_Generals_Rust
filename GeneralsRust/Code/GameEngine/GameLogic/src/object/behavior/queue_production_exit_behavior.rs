@@ -22,9 +22,9 @@ use crate::common::*;
 use crate::helpers::{TheGameLogic, TheTerrainLogic};
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, ExitDoorType as ModuleExitDoorType,
+    ProductionRallyBehavior,
     ExitInterface as ModuleExitInterface, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::ProductionBehaviorRallyKindMut;
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
@@ -374,6 +374,12 @@ impl UpdateModuleInterface for QueueProductionExitBehavior {
     }
 }
 
+impl crate::modules::ProductionRallyBehavior for QueueProductionExitBehavior {
+    fn set_production_rally_point(&mut self, pos: &Coord3D) {
+        self.set_rally_point(*pos);
+    }
+}
+
 impl BehaviorModuleInterface for QueueProductionExitBehavior {
     fn get_module_name(&self) -> &'static str {
         "QueueProductionExitUpdate"
@@ -387,13 +393,8 @@ impl BehaviorModuleInterface for QueueProductionExitBehavior {
         Some(self)
     }
 
-    /// Production exit / rally-point interface query; replaces the former
-    /// `as_any().downcast_mut::<Self>()` branch in
-    /// `behavior_production_rally_kind`.
-    fn as_production_rally_kind(
-        &mut self,
-    ) -> Option<crate::object::ProductionBehaviorRallyKindMut<'_>> {
-        Some(ProductionBehaviorRallyKindMut::QueueExit(self))
+    fn as_production_rally_kind(&mut self) -> Option<&mut dyn ProductionRallyBehavior> {
+        Some(self)
     }
 }
 

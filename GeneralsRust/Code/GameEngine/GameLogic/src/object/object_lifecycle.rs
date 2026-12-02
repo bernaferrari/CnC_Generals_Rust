@@ -14,6 +14,16 @@ pub(super) enum ObjectAssembly {
     CoreRestore,
 }
 
+/// Constructor registrations owned by a detached compatibility harness catalog.
+/// This catalog is explicit local state: it never initializes or reads the
+/// published CommonServices module factory.
+pub(super) fn configure_harness_module_catalog(
+    catalog: &mut game_engine::common::thing::module_factory::ModuleFactory,
+) -> Result<(), String> {
+    crate::contain_module_overrides::register_module_overrides(catalog)?;
+    crate::contain_module_overrides::register_inert_auto_heal(catalog)
+}
+
 /// Synchronous access to the same object during deletion. The GameLogic path
 /// releases its object guard before callbacks that resolve their owner.
 pub(crate) enum DeleteOwner<'a> {
@@ -111,6 +121,35 @@ impl Object {
         team: Option<Arc<RwLock<Team>>>,
     ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
         Self::new_with_id_preparing_ai(thing_template, object_id, object_status_mask, team, false, None, None)
+    }
+
+    /// Compatibility construction against an explicit harness module catalog.
+    /// Tests use this when their probe constructor is not part of the standard
+    /// GameLogic registration set; the catalog remains call-local ownership.
+    #[cfg(test)]
+    pub(crate) fn new_with_id_and_module_catalog(
+        thing_template: Arc<dyn ThingTemplate>,
+        object_id: ObjectID,
+        object_status_mask: ObjectStatusMaskType,
+        team: Option<Arc<RwLock<Team>>>,
+        module_factory: &game_engine::common::thing::module_factory::ModuleFactory,
+    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
+        Self::new_with_id_admission(
+            thing_template,
+            object_id,
+            object_status_mask,
+            team,
+            false,
+            ObjectAssembly::Compatibility,
+            None,
+            None,
+            Some(module_factory),
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
     }
 
     /// Factory units prepare their exact AI after module installation and before
@@ -230,13 +269,14 @@ impl Object {
             register_legacy_object(&object_arc);
         }
 
-        // The legacy unpublished convenience constructor owns its recipe at
-        // the call boundary. Supplied native births/restores borrow the actual
-        // receiving catalog; module assembly never selects another catalog.
-        let local_catalog = if !publish && module_factory.is_none() {
+        // Legacy convenience constructors own their recipe at the call
+        // boundary. Supplied native births/restores borrow the actual receiving
+        // catalog; module assembly never selects another catalog. Production
+        // ThingFactory birth reaches this constructor through an ObjectFactory
+        // catalog, so a missing catalog here is harness-only.
+        let local_catalog = if module_factory.is_none() {
             let mut catalog = game_engine::common::thing::module_factory::ModuleFactory::new();
-            crate::contain_module_overrides::register_module_overrides(&mut catalog)?;
-            crate::contain_module_overrides::register_inert_auto_heal(&mut catalog)?;
+            configure_harness_module_catalog(&mut catalog)?;
             for entry in constructor_template.get_behavior_module_info() {
                 catalog.add_module_internal(
                     None,

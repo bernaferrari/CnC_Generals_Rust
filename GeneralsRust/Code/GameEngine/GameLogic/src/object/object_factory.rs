@@ -42,9 +42,7 @@ use crate::weapon::WeaponTemplate;
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleInterfaceType, ModuleType, Thing as ModuleThing,
 };
-use game_engine::common::thing::module_factory::{
-    ModuleFactory, get_module_factory, init_module_factory,
-};
+use game_engine::common::thing::module_factory::ModuleFactory;
 use log::warn;
 
 #[path = "factory_ai.rs"]
@@ -214,9 +212,14 @@ pub struct PoolStats {
 }
 
 impl ObjectFactory {
-    /// Create a new ObjectFactory
+    /// Create a standalone ObjectFactory. Unlike a world-bound factory it owns
+    /// its module catalog outright; it must never borrow whichever catalog is
+    /// ambiently published during a harness test.
     pub fn new() -> Self {
-        Self::with_module_factory_slot(Arc::new(parking_lot::Mutex::new(None)))
+        let mut catalog = ModuleFactory::new();
+        crate::object::object_lifecycle::configure_harness_module_catalog(&mut catalog)
+            .expect("static harness module constructor registration");
+        Self::with_module_factory_slot(Arc::new(parking_lot::Mutex::new(Some(catalog))))
     }
 
     /// Create the object factory bound to its receiving module catalog slot.
@@ -235,6 +238,16 @@ impl ObjectFactory {
             pool_stats: HashMap::new(),
             module_factory_slot,
         }
+    }
+
+    /// Mutate this factory's explicit module catalog. This is the harness
+    /// replacement for ambient module-factory registration: custom test
+    /// constructors are installed on the exact factory that will use them.
+    pub fn with_module_catalog_mut<R>(
+        &self,
+        operation: impl FnOnce(&mut ModuleFactory) -> R,
+    ) -> Option<R> {
+        self.module_factory_slot.lock().as_mut().map(operation)
     }
 
     /// Clear runtime construction state while retaining this factory as the
@@ -534,13 +547,25 @@ impl ObjectFactory {
         if lookup.is_some() && module_factory.is_none() {
             return Err("native Object construction module catalog absent".into());
         }
-        // Compatibility births no longer select whichever world is published at
-        // module construction time when this factory itself has a receiving
-        // catalog. Detached legacy factories still carry an empty slot; their
-        // remaining ambient fallback is isolated in object assembly and is not
-        // used by world-owned ObjectManagers.
+        // Compatibility births use the catalog owned by this factory. Admitting
+        // a manually constructed template's descriptors here is idempotent for
+        // world catalogs (their parser already registered the same descriptors)
+        // and gives standalone harness factories an explicit receiving owner.
         let module_factory_slot = Arc::clone(&self.module_factory_slot);
-        let receiving_module_catalog = module_factory_slot.lock();
+        let template_descriptors = template.module_descriptors();
+        let mut receiving_module_catalog = module_factory_slot.lock();
+        if let Some(factory) = receiving_module_catalog.as_mut() {
+            factory.register_descriptor_set(&template_descriptors);
+            for (module_type, entries) in [
+                (ModuleType::Behavior, template.get_behavior_module_info()),
+                (ModuleType::Draw, template.get_draw_module_info()),
+                (ModuleType::ClientUpdate, template.get_client_update_module_info()),
+            ] {
+                for entry in entries {
+                    factory.ensure_module_entry(module_type, &entry.name, entry.interface_flags());
+                }
+            }
+        }
         let module_factory = module_factory.or(receiving_module_catalog.as_ref());
         let base_object = Object::new_with_id_admission(
             template.clone(),
@@ -1066,49 +1091,16 @@ impl ObjectFactory {
         };
 
         let mut installed = false;
-        let has_receiving_catalog = {
+        {
             let receiving = self.module_factory_slot.lock();
             if let Some(factory) = receiving.as_ref() {
                 install_drawable_modules(factory);
                 installed = true;
             }
-            receiving.is_some()
-        };
-
-        // Detached legacy factories have no receiving catalog. Preserve their
-        // test-harness ambient fallback there only; a world-owned factory must
-        // never cross into whichever world happens to be published.
-        if !installed && !has_receiving_catalog {
-            match get_module_factory() {
-                Ok(factory_guard) => {
-                    if let Some(factory) = factory_guard.as_ref() {
-                        install_drawable_modules(factory);
-                        installed = true;
-                    }
-                }
-                Err(_) => warn!("Failed to lock ModuleFactory when creating draw modules"),
-            }
         }
 
-        if !installed && !has_receiving_catalog {
-            if init_module_factory().is_ok() {
-                match get_module_factory() {
-                    Ok(factory_guard) => {
-                        if let Some(factory) = factory_guard.as_ref() {
-                            install_drawable_modules(factory);
-                        } else {
-                            warn!(
-                                "ModuleFactory still not initialised after retry while creating draw modules"
-                            );
-                        }
-                    }
-                    Err(_) => warn!(
-                        "Failed to lock ModuleFactory after retry while creating draw modules"
-                    ),
-                }
-            } else {
-                warn!("ModuleFactory initialisation failed while creating draw modules");
-            }
+        if !installed {
+            return Err("drawable module assembly requires its receiving catalog".into());
         }
 
         if !drawable_modules.is_empty() {

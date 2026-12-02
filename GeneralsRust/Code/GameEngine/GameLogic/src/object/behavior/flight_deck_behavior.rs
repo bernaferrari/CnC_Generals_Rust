@@ -25,10 +25,10 @@ use crate::helpers::{
 };
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, DieModuleInterface,
+    ProductionRallyBehavior,
     ExitDoorType as ModuleExitDoorType, ExitInterface as ModuleExitInterface,
     ProductionUpdateInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::ProductionBehaviorRallyKindMut;
 use crate::object::behavior::behavior_module::{
     BehaviorModuleData, PPInfo as SharedPPInfo,
     ParkingPlaceBehaviorInterface as SharedParkingPlaceBehaviorInterface,
@@ -2375,6 +2375,17 @@ impl UpdateModuleInterface for FlightDeckBehavior {
     }
 }
 
+impl crate::modules::ProductionRallyBehavior for FlightDeckBehavior {
+    fn set_production_rally_point(&mut self, pos: &Coord3D) {
+        self.set_rally_point(Some(*pos));
+    }
+    fn as_flight_deck_behavior(
+        &mut self,
+    ) -> Option<&mut crate::object::behavior::flight_deck_behavior::FlightDeckBehavior> {
+        Some(self)
+    }
+}
+
 impl BehaviorModuleInterface for FlightDeckBehavior {
     fn get_module_name(&self) -> &'static str {
         "FlightDeckBehavior"
@@ -2398,13 +2409,8 @@ impl BehaviorModuleInterface for FlightDeckBehavior {
         Some(self)
     }
 
-    /// Production exit / rally-point interface query; replaces the former
-    /// `as_any().downcast_mut::<Self>()` branch in
-    /// `behavior_production_rally_kind`.
-    fn as_production_rally_kind(
-        &mut self,
-    ) -> Option<crate::object::ProductionBehaviorRallyKindMut<'_>> {
-        Some(ProductionBehaviorRallyKindMut::FlightDeck(self))
+    fn as_production_rally_kind(&mut self) -> Option<&mut dyn ProductionRallyBehavior> {
+        Some(self)
     }
 }
 

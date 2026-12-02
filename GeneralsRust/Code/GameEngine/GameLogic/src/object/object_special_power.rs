@@ -149,8 +149,8 @@ impl Object {
                 continue;
             };
 
-            if let Some(kind) = behavior_production_rally_kind(&mut *behavior_guard) {
-                kind.set_rally_point(pos);
+            if let Some(kind) = behavior_guard.as_production_rally_kind() {
+                kind.set_production_rally_point(pos);
                 applied = true;
             }
         }
@@ -195,8 +195,9 @@ impl Object {
             let Ok(mut behavior_guard) = behavior_arc.access() else {
                 continue;
             };
-            if let Some(flight) = behavior_production_rally_kind(&mut *behavior_guard)
-                .and_then(ProductionBehaviorRallyKindMut::into_flight_deck)
+            if let Some(flight) = behavior_guard
+                .as_production_rally_kind()
+                .and_then(|rally| rally.as_flight_deck_behavior())
             {
                 flight.ai_do_command(
                     params.cmd,

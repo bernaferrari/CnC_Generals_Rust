@@ -18,7 +18,6 @@ use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData,
 use glam::EulerRot;
 
 use crate::ai::the_ai;
-use crate::object::ProductionBehaviorRallyKindMut;
 use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Coord3D, CoordOrigin, Int, KindOf, LOGICFRAMES_PER_SECOND, ModuleData,
@@ -27,6 +26,7 @@ use crate::common::{
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, ExitDoorType as ModuleExitDoorType,
+    ProductionRallyBehavior,
     ExitInterface as ModuleExitInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface,
     UpdateSleepTime,
 };
@@ -1000,6 +1000,12 @@ impl UpdateModuleInterface for ParkingPlaceBehavior {
     }
 }
 
+impl crate::modules::ProductionRallyBehavior for ParkingPlaceBehavior {
+    fn set_production_rally_point(&mut self, pos: &Coord3D) {
+        self.set_rally_point(pos);
+    }
+}
+
 impl BehaviorModuleInterface for ParkingPlaceBehavior {
     fn get_module_name(&self) -> &'static str {
         "ParkingPlaceBehavior"
@@ -1030,13 +1036,8 @@ impl BehaviorModuleInterface for ParkingPlaceBehavior {
         Ok(())
     }
 
-    /// Production exit / rally-point interface query; replaces the former
-    /// `as_any().downcast_mut::<Self>()` branch in
-    /// `behavior_production_rally_kind`.
-    fn as_production_rally_kind(
-        &mut self,
-    ) -> Option<crate::object::ProductionBehaviorRallyKindMut<'_>> {
-        Some(ProductionBehaviorRallyKindMut::ParkingPlace(self))
+    fn as_production_rally_kind(&mut self) -> Option<&mut dyn ProductionRallyBehavior> {
+        Some(self)
     }
 }
 

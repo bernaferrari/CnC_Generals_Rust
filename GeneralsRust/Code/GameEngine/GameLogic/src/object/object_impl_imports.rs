@@ -9,7 +9,7 @@ pub(super) use super::{
     ArmorSetFlag, ArmorSetFlagBits, BehaviorModuleHandle, BehaviorModuleProxy, CrushSquishTestType,
     ModuleEntry, ModuleUpdateProxy, ObjectPrivateStatusBits, ObjectScriptStatusBit, PartitionData,
     RadarObject, SightingInfo, TriggerInfo, armor_set_type_for_flag, behavior_downcast_mut,
-    behavior_production_queue_kind, behavior_production_rally_kind, behavior_with_downcast,
+    behavior_with_downcast,
     disabled_type_from_index, dual_world_registry_unavailable, initial_update_wake_frame,
     module_behavior_utility_kind, module_die_kind, module_dock_update_kind,
     module_production_behavior_kind, module_production_queue_kind, module_upgrade_kind,
