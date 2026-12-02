@@ -238,13 +238,18 @@ pub fn register_fx_list_manager_bridge_for_world(
         world,
         Arc::new(FXListManagerBridge::new(Some(world), world.shroud_visibility())),
     );
+    if let Ok(mut slot) = world.common().system.fx_list_obj_runtime.write() {
+        *slot = Some(Arc::new(DamageFxListRuntime::new(Some(world))));
+    }
 }
 
 pub fn register_fx_list_manager_bridge() {
     let _ = gamelogic::helpers::register_fx_list_manager_for_active_world(|world| {
         Arc::new(FXListManagerBridge::new(Some(world), world.shroud_visibility()))
     });
-    game_engine::common::ini::register_fx_list_obj_runtime(Arc::new(DamageFxListRuntime));
+    game_engine::common::ini::register_fx_list_obj_runtime(Arc::new(
+        DamageFxListRuntime::new(None),
+    ));
     // Ownerless Common hook: the receiving client's drawable bones are not
     // reachable from a process fn pointer, so no bone positions are supplied
     // (identical to native, where the former live slot was never registered).
@@ -254,11 +259,26 @@ pub fn register_fx_list_manager_bridge() {
 }
 
 /// Common DamageFX::doDamageFX → C++ FXList::doFXObj (FXList.cpp:794).
-struct DamageFxListRuntime;
+struct DamageFxListRuntime {
+    world: std::sync::Weak<WorldServices>,
+}
+
+impl DamageFxListRuntime {
+    fn new(world: Option<&Arc<WorldServices>>) -> Self {
+        Self {
+            world: world.map_or_else(std::sync::Weak::new, Arc::downgrade),
+        }
+    }
+
+    fn world(&self) -> Option<Arc<WorldServices>> {
+        self.world.upgrade()
+    }
+}
 
 impl game_engine::common::ini::FxListObjRuntime for DamageFxListRuntime {
     fn do_fx_obj(&self, name: &str, primary_id: Option<u32>, secondary_id: Option<u32>) -> bool {
-        do_named_fx_obj(name, primary_id, secondary_id, None)
+        let world = self.world();
+        do_named_fx_obj_in_world(name, primary_id, secondary_id, None, world.as_ref())
     }
 }
 

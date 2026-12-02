@@ -326,3 +326,74 @@ fn receiving_world_resolves_host_poses_instead_of_foreign_active_world() {
         "both primary and secondary host-pose resolution must use the receiving world"
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn world_registered_damage_fx_runtime_resolves_receiving_world_live_objects() {
+    crate::test_support::ensure_ambient_host();
+    const MARKER: &str = "GENERALS_FX_DAMAGE_RUNTIME_OWNER_CHILD";
+    const TEST: &str = "fx_list::object_resolution_owner_tests::world_registered_damage_fx_runtime_resolves_receiving_world_live_objects";
+    if std::env::var_os(MARKER).is_none() {
+        super::borrowed_owner_tests::run_child(TEST, MARKER);
+        return;
+    }
+
+    const PRIMARY_ID: u32 = 0x00F8_0B30;
+    const SECONDARY_ID: u32 = 0x00F8_0B31;
+    const FX: &str = "FX_WorldRegisteredDamageRuntimeResolution";
+    let owner = gamelogic::system::engine_stores::new_world_services();
+    let foreign = gamelogic::system::engine_stores::new_world_services();
+    let owner_primary_pos = Coord3D::new(50.0, 60.0, 0.0);
+    let owner_secondary_pos = Coord3D::new(70.0, 80.0, 0.0);
+    let foreign_primary_pos = Coord3D::new(-50.0, -60.0, 0.0);
+    let foreign_secondary_pos = Coord3D::new(-70.0, -80.0, 0.0);
+
+    gamelogic::helpers::set_host_fx_object_pose_on(
+        &owner,
+        host_pose(PRIMARY_ID, owner_primary_pos),
+    );
+    gamelogic::helpers::set_host_fx_object_pose_on(
+        &owner,
+        host_pose(SECONDARY_ID, owner_secondary_pos),
+    );
+    gamelogic::helpers::set_host_fx_object_pose_on(
+        &foreign,
+        host_pose(PRIMARY_ID, foreign_primary_pos),
+    );
+    gamelogic::helpers::set_host_fx_object_pose_on(
+        &foreign,
+        host_pose(SECONDARY_ID, foreign_secondary_pos),
+    );
+
+    register_fx_list_manager_bridge_for_world(&owner);
+    let runtime = owner
+        .common()
+        .system
+        .fx_list_obj_runtime
+        .read()
+        .unwrap()
+        .clone()
+        .expect("receiving world DamageFX runtime");
+    let observations = install_resolution_fx(FX);
+    // The foreign world is deliberately active when the owner's Common runtime
+    // entry is invoked. The runtime object itself must carry the receiving
+    // world instead of falling through to the process-active pose registry.
+    gamelogic::system::engine_stores::with_world_services(&foreign, || {
+        assert!(game_engine::common::ini::FxListObjRuntime::do_fx_obj(
+            runtime.as_ref(),
+            FX,
+            Some(PRIMARY_ID),
+            Some(SECONDARY_ID),
+        ));
+    });
+
+    let events: Vec<_> = observations.try_iter().collect();
+    assert_eq!(
+        events,
+        vec![ResolutionObservation::Host {
+            primary_pos: owner_primary_pos,
+            secondary_pos: Some(owner_secondary_pos),
+        }],
+        "world-registered DamageFX runtime must resolve both poses in its receiving world"
+    );
+}
