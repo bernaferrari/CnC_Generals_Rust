@@ -24,7 +24,8 @@ fn sample_projected_shroud(
     let uv = (world_xz - shroud.origin) / (shroud.cell_size * shroud.tex_size);
     let tint = shroud.tint.rgb;
     if all(tint == vec3<f32>(1.0)) {
-        return vec3<f32>(saturate(textureSample(mask, mask_sampler, uv).r));
+        // The filterable R8Unorm mask already returns values in [0, 1].
+        return vec3<f32>(textureSample(mask, mask_sampler, uv).r);
     }
 
     let texel = uv * shroud.tex_size - vec2<f32>(0.5);
