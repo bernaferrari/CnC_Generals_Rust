@@ -107,7 +107,7 @@ struct VertexInput {
 };
 
 struct VertexOutput {
-    @builtin(position) clip_position: vec4<f32>,
+    @builtin(position) @invariant clip_position: vec4<f32>,
     @location(0) tex_coords0: vec2<f32>,
     @location(1) tex_coords1: vec2<f32>,
     @location(2) tex_coords2: vec2<f32>,
