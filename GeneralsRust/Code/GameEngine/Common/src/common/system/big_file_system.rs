@@ -24,8 +24,9 @@
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use log::{debug, info, warn};
 use regex::Regex;
@@ -282,6 +283,7 @@ impl BigFile {
         let mut file = io::BufReader::with_capacity(1 << 16, &mut *file);
 
         self.entries.clear();
+        let mut filename_bytes = Vec::new();
 
         for i in 0..header.file_count {
             // Read file offset (big endian)
@@ -294,20 +296,16 @@ impl BigFile {
             file.read_exact(&mut size_bytes)?;
             let file_size = u32::from_be_bytes(size_bytes);
 
-            // Read null-terminated filename
-            let mut filename_bytes = Vec::new();
-            let mut byte = [0u8; 1];
-            loop {
-                file.read_exact(&mut byte)?;
-                if byte[0] == 0 {
-                    break;
-                }
-                filename_bytes.push(byte[0]);
+            // Read a complete null-terminated filename and reuse the buffer.
+            filename_bytes.clear();
+            file.read_until(0, &mut filename_bytes)?;
+            if filename_bytes.pop() != Some(0) {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "unterminated BIG directory filename",
+                ));
             }
-
-            let filename = String::from_utf8_lossy(&filename_bytes).to_string();
-
-            // Detect compression based on file extension or header inspection
+            let filename = String::from_utf8_lossy(&filename_bytes).into_owned();
             let is_compressed = self.detect_compression(&filename);
             let compression_type = if is_compressed {
                 self.detect_compression_type(&filename)
@@ -315,19 +313,18 @@ impl BigFile {
                 CompressionType::None
             };
 
-            let entry = BigFileEntry {
-                offset: file_offset,
-                size: file_size,
-                filename: filename.clone(),
-                is_compressed,
-                compression_type,
-            };
-
             debug!(
                 "BigFile::parse_entries - file {}: {} (offset: {}, size: {})",
                 i, filename, file_offset, file_size
             );
 
+            let entry = BigFileEntry {
+                offset: file_offset,
+                size: file_size,
+                filename,
+                is_compressed,
+                compression_type,
+            };
             self.entries.push(entry);
         }
 
@@ -338,76 +335,35 @@ impl BigFile {
     fn build_directory_tree(&mut self) {
         self.root_directory.clear();
 
-        // Collect the directory info first to avoid borrowing conflicts
-        let mut directory_entries = Vec::new();
-
         for entry in &self.entries {
-            // Extract filename from full path
-            let path_str = entry.filename.replace('/', "\\");
-            let path_parts: Vec<&str> = path_str.split('\\').collect();
-
-            if path_parts.is_empty() {
-                continue;
+            let (directory, name) = entry
+                .filename
+                .rsplit_once(['/', '\\'])
+                .unwrap_or(("", entry.filename.as_str()));
+            let mut dir_info = &mut self.root_directory;
+            let directory = directory.to_lowercase();
+            for component in directory.split(['/', '\\']).filter(|part| !part.is_empty()) {
+                let key = AsciiString::from(component);
+                dir_info = dir_info.directories.entry(key.clone()).or_insert_with(|| {
+                    DetailedArchivedDirectoryInfo {
+                        directory_name: key,
+                        ..Default::default()
+                    }
+                });
             }
 
-            let filename_only = path_parts.last().unwrap();
-            let dir_path = if path_parts.len() > 1 {
-                path_parts[..path_parts.len() - 1].join("\\")
-            } else {
-                String::new()
-            };
-
-            let archived_file_info = ArchivedFileInfo {
-                filename: AsciiString::from(filename_only.to_lowercase().as_str()),
-                offset: entry.offset as u64,
-                size: entry.size as u64,
-                compressed_size: None,
-                is_compressed: entry.is_compressed,
-            };
-
-            directory_entries.push((AsciiString::from(&dir_path), archived_file_info));
+            let filename = AsciiString::from(name.to_lowercase().as_str());
+            dir_info.files.insert(
+                filename.clone(),
+                ArchivedFileInfo {
+                    filename,
+                    offset: entry.offset as u64,
+                    size: entry.size as u64,
+                    compressed_size: None,
+                    is_compressed: entry.is_compressed,
+                },
+            );
         }
-
-        // Now add all entries to the directory tree
-        for (path, file_info) in directory_entries {
-            self.add_file_to_directory(&path, &file_info);
-        }
-    }
-
-    /// Add a file to the directory tree
-    fn add_file_to_directory(&mut self, path: &AsciiString, file_info: &ArchivedFileInfo) {
-        let mut temp = path.clone();
-        temp.to_lower();
-
-        let mut dir_info = &mut self.root_directory;
-        let mut debug_path = AsciiString::new();
-
-        // Parse path tokens
-        let path_parts: Vec<AsciiString> = temp
-            .as_str()
-            .split(['/', '\\'])
-            .filter(|s| !s.is_empty())
-            .map(|s| AsciiString::from(s))
-            .collect();
-
-        // Navigate/create directory structure
-        for token in &path_parts {
-            if !dir_info.directories.contains_key(token) {
-                let mut new_dir = DetailedArchivedDirectoryInfo::default();
-                new_dir.directory_name = token.clone();
-                dir_info.directories.insert(token.clone(), new_dir);
-            }
-
-            debug_path.push_str(&token.as_str());
-            debug_path.push('\\');
-
-            dir_info = dir_info.directories.get_mut(token).unwrap();
-        }
-
-        // Add the file to the final directory
-        dir_info
-            .files
-            .insert(file_info.filename.clone(), file_info.clone());
     }
 
     /// Detect if a file is compressed.
@@ -1010,7 +966,10 @@ struct PreparedEntry {
 pub struct BigFileSystem {
     archives: Vec<ArchiveEntry>,
     archive_lookup: HashMap<String, usize>,
-    file_index: HashMap<String, FileLocator>,
+    file_index: HashMap<Arc<str>, FileLocator>,
+    // A directory query only needs entries with its canonical path prefix.
+    // Build this view on demand so mounting-only and point lookup paths stay cheap.
+    ordered_paths: OnceLock<Box<[Arc<str>]>>,
     load_counter: u64,
 }
 
@@ -1035,6 +994,7 @@ impl BigFileSystem {
             archives: Vec::new(),
             archive_lookup: HashMap::new(),
             file_index: HashMap::new(),
+            ordered_paths: OnceLock::new(),
             load_counter: 0,
         }
     }
@@ -1247,6 +1207,7 @@ impl BigFileSystem {
     }
 
     fn rebuild_file_index(&mut self) {
+        self.ordered_paths.take();
         self.file_index.clear();
 
         let mut ordered: Vec<(usize, u64)> = self
@@ -1263,7 +1224,7 @@ impl BigFileSystem {
 
             for (entry_index, entry) in archive.big_file.entries().iter().enumerate() {
                 let normalized = entry.filename.replace('\\', "/");
-                let canonical = normalized.to_lowercase();
+                let canonical = Arc::from(normalized.to_lowercase());
                 let locator = FileLocator {
                     archive_index,
                     entry_index,
@@ -1282,7 +1243,7 @@ impl BigFileSystem {
 
     fn resolve_locator(&self, filename: &str) -> Option<FileLocator> {
         let canonical = filename.replace('\\', "/").to_lowercase();
-        self.file_index.get(&canonical).cloned()
+        self.file_index.get(canonical.as_str()).cloned()
     }
 
     fn prepare_entry(
@@ -1365,6 +1326,7 @@ impl BigFileSystem {
         self.archives.clear();
         self.archive_lookup.clear();
         self.file_index.clear();
+        self.ordered_paths.take();
     }
 
     /// Close materialized file handles associated with loaded archives without unmounting them.
@@ -1386,7 +1348,7 @@ impl BigFileSystem {
     /// Retrieve archived file metadata for the given filename.
     pub fn get_archived_file_info(&self, filename: &AsciiString) -> Option<ArchivedFileInfo> {
         let canonical = filename.as_str().replace('\\', "/").to_lowercase();
-        let locator = self.file_index.get(&canonical)?;
+        let locator = self.file_index.get(canonical.as_str())?;
         let archive = self.archives.get(locator.archive_index)?;
         archive
             .big_file
@@ -1397,7 +1359,7 @@ impl BigFileSystem {
     /// Resolve the archive filename that currently owns the provided virtual path.
     pub fn resolve_archive_filename(&self, filename: &AsciiString) -> Option<AsciiString> {
         let canonical = filename.as_str().replace('\\', "/").to_lowercase();
-        let locator = self.file_index.get(&canonical)?;
+        let locator = self.file_index.get(canonical.as_str())?;
         let archive = self.archives.get(locator.archive_index)?;
         Some(archive.name.clone())
     }
@@ -1410,12 +1372,11 @@ impl BigFileSystem {
         filename_list: &mut FilenameList,
         _recursive: bool,
     ) {
-        let dir_norm = directory
+        let mut dir_prefix = directory
             .as_str()
             .replace('\\', "/")
             .trim_matches('/')
             .to_lowercase();
-        let mut dir_prefix = dir_norm.clone();
         if !dir_prefix.is_empty() {
             dir_prefix.push('/');
         }
@@ -1425,36 +1386,59 @@ impl BigFileSystem {
         } else {
             search_name.as_str().to_lowercase()
         };
-        let regex_pattern = pattern_source
-            .replace('.', r"\.")
-            .replace('*', ".*")
-            .replace('?', ".");
-        let pattern = Regex::new(&format!("^{}$", regex_pattern)).ok();
+        // The existing wildcard regex treats a newline as unmatched by '.';
+        // retain that behavior for the common extension and all-files queries.
+        let suffix = if pattern_source == "*" {
+            Some("")
+        } else {
+            pattern_source
+                .strip_prefix("*.")
+                .filter(|extension| {
+                    !extension.is_empty() && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                })
+                .map(|_| &pattern_source[1..])
+        };
+        let pattern = if suffix.is_none() {
+            let regex_pattern = pattern_source
+                .replace('.', r"\.")
+                .replace('*', ".*")
+                .replace('?', ".");
+            Regex::new(&format!("^{regex_pattern}$")).ok()
+        } else {
+            None
+        };
+        let matches = |path: &str| {
+            let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+            if let Some(suffix) = suffix {
+                name.ends_with(suffix) && !name.contains('\n')
+            } else {
+                pattern.as_ref().is_none_or(|regex| regex.is_match(name))
+            }
+        };
 
-        // FilenameList orders the matches by the same canonical path.
-        for (canonical_path, locator) in &self.file_index {
-            let path_lower = canonical_path.as_str();
-
-            // C++ ArchiveFile::getFileListInDirectory always descends from the selected
-            // archive directory; the search_subdirectories flag is only honored by the
-            // local filesystem implementation.
-            if !dir_prefix.is_empty() {
-                if !path_lower.starts_with(&dir_prefix) {
-                    continue;
+        if dir_prefix.is_empty() {
+            for (path, locator) in &self.file_index {
+                if matches(path) {
+                    filename_list.insert(locator.normalized_path.clone());
                 }
             }
+            return;
+        }
 
-            let file_name_lower = path_lower
-                .rsplit_once('/')
-                .map(|(_, name)| name)
-                .unwrap_or(path_lower);
-
-            if pattern
-                .as_ref()
-                .map(|regex| regex.is_match(file_name_lower))
-                .unwrap_or(true)
-            {
-                filename_list.insert(locator.normalized_path.clone());
+        // ArchiveFile::getFileListInDirectory always descends from the selected
+        // directory. Sorted paths let us visit just that subtree.
+        let paths = self.ordered_paths.get_or_init(|| {
+            let mut paths: Vec<_> = self.file_index.keys().cloned().collect();
+            paths.sort_unstable();
+            paths.into_boxed_slice()
+        });
+        let first = paths.partition_point(|path| path.as_ref() < dir_prefix.as_str());
+        for path in &paths[first..] {
+            if !path.starts_with(&dir_prefix) {
+                break;
+            }
+            if matches(path) {
+                filename_list.insert(self.file_index[path].normalized_path.clone());
             }
         }
     }
@@ -1543,8 +1527,7 @@ impl BigFileSystem {
 
     /// Snapshot the canonical virtual paths tracked by the archive system.
     pub fn virtual_paths(&self) -> Vec<String> {
-        let paths: Vec<String> = self.file_index.keys().cloned().collect();
-        paths
+        self.file_index.keys().map(|path| path.to_string()).collect()
     }
 }
 
