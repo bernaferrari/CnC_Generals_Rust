@@ -270,9 +270,7 @@ impl TerrainVisualImpl {
                     );
                 // Keep whole cells in draw order while admitting all base and
                 // first-blend classes needed by each material batch.
-                let class_ids: Vec<_> = self.source_tile_classes.iter()
-                    .map(|class| self.texture_id_for_class_name(&class.name))
-                    .collect();
+                let class_ids = &self.source_class_texture_ids;
                 let seed: Vec<TextureId> = self.texture_rules.iter()
                     .map(|rule| rule.texture_id)
                     .filter(|id| *id != 0 && self.texture_system.get_texture(*id).is_some())
@@ -695,7 +693,7 @@ impl TerrainVisualImpl {
         // first four in map order — a >4-class map no longer collapses every
         // under-represented class onto the fallback slot.
         // WorldHeightMap.cpp:2142 builds resident texture data only when absent.
-        // Cache map-only ranking; texture lookup below must still see late assets.
+        // Cache map-only ranking. The texture registry version catches late art.
         if self.ranked_source_tile_classes.is_none() {
             #[cfg(test)]
             {
@@ -703,6 +701,7 @@ impl TerrainVisualImpl {
             }
             self.ranked_source_tile_classes = Some(self.rank_source_tile_classes());
         }
+        self.refresh_source_class_texture_ids();
 
         let mut selected_textures = [0; MAX_TEXTURES_PER_CHUNK];
         let mut count = 0;
@@ -714,8 +713,7 @@ impl TerrainVisualImpl {
             if count == MAX_TEXTURES_PER_CHUNK {
                 break;
             }
-            let class_name = &self.source_tile_classes[*class_idx].name;
-            if let Some(texture_id) = self.texture_id_for_class_name(class_name) {
+            if let Some(texture_id) = self.source_class_texture_ids[*class_idx] {
                 if !selected_textures[..count].contains(&texture_id) {
                     selected_textures[count] = texture_id;
                     count += 1;
@@ -815,6 +813,24 @@ impl TerrainVisualImpl {
             .filter(|texture| texture_matches_class_name(texture, class_name))
             .map(|texture| texture.id)
             .min()
+    }
+
+    fn refresh_source_class_texture_ids(&mut self) {
+        let revision = self.texture_system.lookup_revision();
+        if self
+            .source_class_texture_revision
+            .as_ref()
+            .is_some_and(|cached| Arc::ptr_eq(cached, revision))
+        {
+            return;
+        }
+        self.source_class_texture_ids = self
+            .source_tile_classes
+            .iter()
+            .map(|class| self.texture_id_for_class_name(&class.name))
+            .collect();
+        self.source_class_texture_revision = Some(Arc::clone(revision));
+        self.extra_blend_upload_key = None;
     }
 
     fn update_road_meshes(&mut self) -> TerrainResult<()> {
@@ -2777,6 +2793,7 @@ impl TerrainVisualImpl {
     /// C++ draws this geometry as a second 3-way blend pass.
     pub fn upload_extra_blend_overlay(&mut self) {
         self.extra_blend_upload_key = None;
+        self.refresh_source_class_texture_ids();
         let mesh = self.build_extra_blend_draw_mesh();
         self.extra_blend_gpu_upload.tile_count = self.extra_blend_tile_positions.len();
         self.extra_blend_gpu_upload.positions.clone_from(&self.extra_blend_tile_positions);
@@ -2800,9 +2817,7 @@ impl TerrainVisualImpl {
         };
         let mut tile_slots = Vec::new();
         if let Some(queue) = self.queue.clone() {
-            let class_ids: Vec<_> = self.source_tile_classes.iter()
-                .map(|class| self.texture_id_for_class_name(&class.name))
-                .collect();
+            let class_ids = &self.source_class_texture_ids;
             let fallback = self.active_chunk_texture_ids.map_or(0, |ids| ids[0]);
             let mut ids = Vec::new();
             let mut groups: Vec<(usize, usize, Vec<TextureId>)> = Vec::new();

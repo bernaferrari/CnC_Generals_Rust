@@ -413,6 +413,8 @@ pub struct TextureManager {
     textures: HashMap<TextureId, TerrainTexture>,
     /// C++-style direct name/path lookup for already-registered textures.
     texture_path_index: HashMap<String, TextureId>,
+    /// Shared token retained by a renderer while its class lookup is current.
+    lookup_revision: Arc<u64>,
 
     /// GPU texture cache keyed by texture identifier
     gpu_cache: HashMap<TextureCacheKey, GPUTextureEntry>,
@@ -605,6 +607,7 @@ impl TextureManager {
         Self {
             textures: HashMap::new(),
             texture_path_index: HashMap::new(),
+            lookup_revision: Arc::new(0),
             gpu_cache: HashMap::new(),
             decoded_image_cache: HashMap::new(),
             next_texture_id: 1,
@@ -617,6 +620,7 @@ impl TextureManager {
     pub fn reset(&mut self) -> TerrainResult<()> {
         self.textures.clear();
         self.texture_path_index.clear();
+        self.invalidate_lookup_revision();
         self.gpu_cache.clear();
         self.decoded_image_cache.clear();
         self.next_texture_id = 1;
@@ -644,6 +648,7 @@ impl TextureManager {
 
         self.textures.insert(id, texture);
         self.texture_path_index.insert(path_key, id);
+        self.invalidate_lookup_revision();
         self.next_texture_id += 1;
         self.stats.total_textures += 1;
 
@@ -1321,6 +1326,15 @@ impl TextureManager {
         self.textures.values()
     }
 
+    pub(crate) fn lookup_revision(&self) -> &Arc<u64> {
+        &self.lookup_revision
+    }
+
+    fn invalidate_lookup_revision(&mut self) {
+        let revision = Arc::make_mut(&mut self.lookup_revision);
+        *revision = revision.wrapping_add(1);
+    }
+
     /// Sample representative color for the terrain at a world position.
     pub fn sample_color_at(&self, _x: f32, _y: f32) -> TerrainResult<[f32; 3]> {
         Ok([0.5, 0.5, 0.5])
@@ -1342,6 +1356,8 @@ impl TextureManager {
 
     /// Get mutable texture by ID
     pub fn get_texture_mut(&mut self, texture_id: TextureId) -> Option<&mut TerrainTexture> {
+        // The caller may edit the registered name or source path.
+        self.invalidate_lookup_revision();
         self.textures.get_mut(&texture_id)
     }
 
@@ -1552,6 +1568,7 @@ impl TextureManager {
     pub fn clear(&mut self) {
         self.textures.clear();
         self.texture_path_index.clear();
+        self.invalidate_lookup_revision();
         self.next_texture_id = 1;
         self.stats = TextureStats::default();
     }

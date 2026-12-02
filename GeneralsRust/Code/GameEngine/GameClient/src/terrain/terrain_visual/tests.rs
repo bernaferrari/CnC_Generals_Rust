@@ -426,6 +426,16 @@ mod tests {
             visual.select_stable_chunk_texture_ids(&[]),
             [id; MAX_TEXTURES_PER_CHUNK]
         );
+        let second = visual.texture_system.register_texture(TerrainTexture::new(
+            0,
+            "TerrainRankFixture1".into(),
+            "Art/Terrain/TerrainRankFixture1.tga".into(),
+        ));
+        assert_eq!(visual.select_stable_chunk_texture_ids(&[])[0], id);
+        let renamed = visual.texture_system.get_texture_mut(id).unwrap();
+        renamed.name = "DifferentTile".into();
+        renamed.diffuse_path = "Art/Terrain/DifferentTile.tga".into();
+        assert_eq!(visual.select_stable_chunk_texture_ids(&[])[0], second);
         assert_eq!(
             visual.texture_class_rank_builds, 1,
             "late art changes lookup, not immutable map ranking"

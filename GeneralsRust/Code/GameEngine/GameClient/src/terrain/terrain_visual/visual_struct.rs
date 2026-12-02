@@ -301,6 +301,9 @@ pub struct TerrainVisualImpl {
 
     /// C++ `m_extraBlendTilePositions` packed as `i | (j << 16)`.
     extra_blend_tile_positions: Vec<u32>,
+    /// Resolved material IDs in authored class order, including missing art.
+    source_class_texture_ids: Vec<Option<TextureId>>,
+    source_class_texture_revision: Option<Arc<u64>>,
     /// Last extra-blend overlay staged/uploaded for the GPU terrain pass.
     extra_blend_gpu_upload: ExtraBlendGpuUpload,
     /// Last CPU extra-blend draw mesh (two triangles per tile).

@@ -272,6 +272,7 @@ impl TerrainVisualImpl {
 
         if using_fallback_defaults {
             self.texture_rules.clear();
+            self.source_class_texture_revision = None;
             self.chunk_texture_bindings.clear();
             self.terrain_material_bind_groups.clear();
             self.chunk_meshes.clear();
@@ -542,6 +543,7 @@ impl TerrainVisualImpl {
         }
 
         self.texture_rules = rules;
+        self.source_class_texture_revision = None;
         self.extra_blend_upload_key = None;
         self.chunk_texture_bindings.clear();
         self.terrain_material_bind_groups.clear();
