@@ -14,9 +14,6 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        #[cfg(feature = "game_client")]
-        let fx_operation_environment = self.observe_object_fx_environment();
-
         use crate::game_logic::host_neutron_missile_update::{
             NEUTRON_DEFAULT_BOUNDING_SPHERE, NeutronMissileFlightPhase, NeutronMissileWorld,
         };
@@ -27,6 +24,12 @@ impl GameLogic {
             .filter(|(_, o)| o.neutron_missile_update.is_some() && o.is_alive())
             .map(|(id, _)| *id)
             .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+
+        #[cfg(feature = "game_client")]
+        let fx_operation_environment = self.observe_object_fx_environment();
         let others: Vec<(ObjectId, glam::Vec3)> = self
             .objects
             .registered()
