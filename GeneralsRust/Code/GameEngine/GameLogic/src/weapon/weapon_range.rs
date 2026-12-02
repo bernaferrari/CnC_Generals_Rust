@@ -307,9 +307,5 @@ impl Weapon {
 }
 
 fn boundary_dist_sqr(a: &Coord3D, a_r: f32, b: &Coord3D, b_r: f32) -> f32 {
-    let dx = a.x - b.x;
-    let dy = a.y - b.y;
-    let center = (dx * dx + dy * dy).sqrt();
-    let boundary = (center - a_r - b_r).max(0.0);
-    boundary * boundary
+    generals_sim::weapon::boundary_distance_squared_2d((a.x, a.y), a_r, (b.x, b.y), b_r)
 }

@@ -27,7 +27,7 @@ pub use definition::{Coord2D, WeaponDefinition, WeaponFxName, WeaponSound};
 pub use eligibility::{
     WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery,
     WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts,
-    WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results, boundary_distance_squared_2d,
+    WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results,
     evaluate_weapon_eligibility, goal_position_within_attack_range, position_within_attack_range,
     victim_within_attack_range,
 };
@@ -47,7 +47,8 @@ pub use ini::{
     parse_weapon_definitions_ini_into,
 };
 pub use range::{
-    attack_range_with_multiplier, boundary_distance_2d, bridge_abutment_distance_2d,
+    attack_range_with_multiplier, boundary_distance_2d, boundary_distance_squared_2d,
+    bridge_abutment_distance_2d,
     within_attack_range_exact, within_attack_range_with_tolerances,
 };
 pub use selection::{

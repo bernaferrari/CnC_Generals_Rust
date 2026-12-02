@@ -524,22 +524,16 @@ impl Object {
     pub fn distance_to_object(&self, other: &Object) -> f32 {
         let a = self.get_position();
         let b = other.get_position();
-        let dx = a.x - b.x;
-        let dz = a.z - b.z;
-        let center = (dx * dx + dz * dz).sqrt();
         let ra = (*self.geometry_info()).bounding_circle_radius();
         let rb = (*other.geometry_info()).bounding_circle_radius();
-        (center - ra - rb).max(0.0)
+        generals_sim::weapon::boundary_distance_2d((a.x, a.z), ra, (b.x, b.z), rb)
     }
 
     /// Distance to world position.
     pub fn distance_to_pos(&self, pos: glam::Vec3) -> f32 {
         let a = self.get_position();
-        let dx = a.x - pos.x;
-        let dz = a.z - pos.z;
-        let center = (dx * dx + dz * dz).sqrt();
         let ra = (*self.geometry_info()).bounding_circle_radius();
-        (center - ra).max(0.0)
+        generals_sim::weapon::boundary_distance_2d((a.x, a.z), ra, (pos.x, pos.z), 0.0)
     }
 
     /// C++ Weapon::isWithinAttackRange after FROM_BOUNDINGSPHERE_2D distance.
@@ -565,20 +559,23 @@ impl Object {
         let Some(weapon) = self.weapon_slot(slot) else {
             return false;
         };
-        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
-        let min_r = (weapon.min_range - under).max(0.0);
-        let max_r = solo_set.map_or_else(
-            || self.effective_weapon_range(weapon.range),
-            |set| self.effective_weapon_range_for_slot_with_solo_set(slot, weapon.range, set),
+        let range_multiplier = solo_set.map_or_else(
+            || self.weapon_bonus_fields().1,
+            |set| self.weapon_bonus_fields_for_slot_with_solo_set(slot, set).1,
         );
-        let max_r = (max_r - under).max(0.0);
-        if min_r > 0.0 && dist + 1e-4 < min_r {
-            return false;
-        }
-        if self.leech_range_active_for_slot(slot) {
-            return true;
-        }
-        dist <= max_r + 1e-3
+        let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
+        let max_r = generals_sim::weapon::attack_range_with_multiplier(
+            weapon.range,
+            range_multiplier,
+        );
+        generals_sim::weapon::within_attack_range_with_tolerances(
+            dist,
+            min_r,
+            max_r,
+            self.leech_range_active_for_slot(slot),
+            1e-4,
+            1e-3,
+        )
     }
 
     /// C++ Weapon::isWithinAttackRange for a world position (no victim radius).
@@ -685,9 +682,12 @@ impl Object {
         let ra = (*self.geometry_info()).bounding_circle_radius();
         let rb = (*other.geometry_info()).bounding_circle_radius();
         let b = other.get_position();
-        let dx = goal.x - b.x;
-        let dz = goal.z - b.z;
-        let dist = ((dx * dx + dz * dz).sqrt() - ra - rb).max(0.0);
+        let dist = generals_sim::weapon::boundary_distance_2d(
+            (goal.x, goal.z),
+            ra,
+            (b.x, b.z),
+            rb,
+        );
         self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, solo_set)
     }
 
@@ -726,22 +726,21 @@ impl Object {
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
         let ra = (*self.geometry_info()).bounding_circle_radius();
-        let dx = goal.x - pos.x;
-        let dz = goal.z - pos.z;
-        let dist = ((dx * dx + dz * dz).sqrt() - ra).max(0.0);
+        let dist = generals_sim::weapon::boundary_distance_2d(
+            (goal.x, goal.z),
+            ra,
+            (pos.x, pos.z),
+            0.0,
+        );
         self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, solo_set)
     }
 
     fn slot_is_contact_weapon(&self, slot: u8) -> bool {
-        use crate::game_logic::weapon_bootstrap::{
-            PATHFIND_CELL_SIZE, is_contact_effective_range,
-        };
         let Some(weapon) = self.weapon_slot(slot) else {
             return false;
         };
-        let under = PATHFIND_CELL_SIZE * 0.25;
         // C++ Weapon.cpp:531 isContactWeapon: authored range only.
-        is_contact_effective_range(weapon.range - under)
+        generals_sim::weapon::is_contact_weapon(weapon.range)
     }
 
     /// C++ Weapon.cpp:2161-2171 — try abutment 1, then 2 if out of max range.
@@ -758,27 +757,30 @@ impl Object {
         let Some(weapon) = self.weapon_slot(slot) else {
             return false;
         };
-        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
+        let range_multiplier = solo_set.map_or_else(
+            || self.weapon_bonus_fields().1,
+            |set| self.weapon_bonus_fields_for_slot_with_solo_set(slot, set).1,
+        );
         let max_range = if self.leech_range_active_for_slot(slot) {
             f32::MAX
         } else {
-            let range = solo_set.map_or_else(
-                || self.effective_weapon_range(weapon.range),
-                |set| self.effective_weapon_range_for_slot_with_solo_set(slot, weapon.range, set),
-            );
-            (range - under).max(0.0) + 1e-3
+            generals_sim::weapon::attack_range_with_multiplier(weapon.range, range_multiplier)
+                + 1e-3
         };
         let pos = other.get_position();
         let half = other.selection_radius.max(20.0);
         let a = glam::Vec3::new(pos.x - half, pos.y, pos.z);
         let b = glam::Vec3::new(pos.x + half, pos.y, pos.z);
-        let d1 = self.distance_to_pos(a);
-        let dist = if d1 <= max_range {
-            d1
-        } else {
-            self.distance_to_pos(b)
-        };
-        let min_r = (weapon.min_range - under).max(0.0);
+        let source = self.get_position();
+        let source_radius = (*self.geometry_info()).bounding_circle_radius();
+        let dist = generals_sim::weapon::bridge_abutment_distance_2d(
+            (source.x, source.z),
+            source_radius,
+            (a.x, a.z),
+            (b.x, b.z),
+            max_range,
+        );
+        let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
         if min_r > 0.0 && dist + 1e-4 < min_r {
             return false;
         }
@@ -948,8 +950,7 @@ impl Object {
         // C++ canPursue calls Weapon::isTooClose, which uses the template's
         // rationalized minimum (AIStates.cpp:2361; Weapon.cpp:2211-2222).
         if let Some(w) = &self.weapon {
-            let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
-            let minimum_range = (w.min_range - under).max(0.0);
+            let minimum_range = generals_sim::weapon::minimum_attack_range(w.min_range);
             let dist = self.distance_to_object(victim);
             if minimum_range > 0.0 && dist < minimum_range {
                 return false;

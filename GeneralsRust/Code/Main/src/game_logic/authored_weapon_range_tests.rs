@@ -258,6 +258,78 @@ fn explicit_raw_weapon_admission_keeps_existing_runtime_boundaries() {
 }
 
 #[test]
+fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
+    fn world(range_percent: u32) -> (GameLogic, crate::game_logic::ObjectId, crate::game_logic::ObjectId) {
+        let mut logic = GameLogic::new();
+        logic
+            .admit_combat_bonus_ini_sources([format!(
+                "GameData\n WeaponBonus = PLAYER_UPGRADE RANGE {range_percent}%\nEnd\n"
+            )])
+            .expect("receiving GameData weapon bonus admitted before objects");
+        let source_id = crate::game_logic::ObjectId(77);
+        let target_id = crate::game_logic::ObjectId(78);
+        let mut source = Object::new(
+            ThingTemplate::new("ReceivingRangeSource"),
+            source_id,
+            Team::USA,
+        );
+        source.weapon = Some(Weapon {
+            range: 100.0,
+            min_range: 0.0,
+            ..Weapon::default()
+        });
+        source.weapon_bonus_player_upgrade = true;
+        source.set_position(Vec3::ZERO);
+        logic.add_object(source);
+        let mut target = Object::new(
+            ThingTemplate::new("ReceivingRangeTarget"),
+            target_id,
+            Team::GLA,
+        );
+        target.set_position(Vec3::new(121.0, 0.0, 0.0));
+        logic.add_object(target);
+        (logic, source_id, target_id)
+    }
+
+    let boosted = world(200);
+    let reduced = world(50);
+    assert_eq!(boosted.1, reduced.1, "same source ObjectId in both worlds");
+    assert_eq!(boosted.2, reduced.2, "same target ObjectId in both worlds");
+
+    fn in_range(
+        world: &GameLogic,
+        source: crate::game_logic::ObjectId,
+        target: crate::game_logic::ObjectId,
+    ) -> (f32, bool) {
+        let source_object = &world.objects[&source];
+        let target_object = &world.objects[&target];
+        (
+            world
+                .receiving_weapon_bonus_fields_for_slot(source_object, 0)
+                .1,
+            source_object.is_within_attack_range_for_slot_with_solo_set(
+                0,
+                target_object,
+                &world.solo_weapon_bonus_set,
+            ),
+        )
+    }
+
+    let boosted_result = in_range(&boosted.0, boosted.1, boosted.2);
+    let reduced_result = in_range(&reduced.0, reduced.1, reduced.2);
+    assert_eq!(boosted_result.0, 2.0);
+    assert_eq!(reduced_result.0, 0.5);
+    assert!(
+        boosted_result.1,
+        "200% RANGE reaches the same boundary in the boosted receiving world"
+    );
+    assert!(
+        !reduced_result.1,
+        "50% RANGE must not leak the other world's boosted facts"
+    );
+}
+
+#[test]
 fn named_weapon_pursuit_keeps_native_minimum_boundary() {
     let (mut logic, source) = admit("AuthoredRangeMinimum");
     let mut template = ThingTemplate::new("AuthoredRangeMovingVictim");
