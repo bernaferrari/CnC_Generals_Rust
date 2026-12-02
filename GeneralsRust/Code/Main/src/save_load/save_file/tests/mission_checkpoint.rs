@@ -15,8 +15,7 @@ const CONTINUE: &str = "ScoreScreen.wnd:ButtonContinue";
 const SAVED: &str = "ScoreScreen.wnd:StaticTextGameSaveComplete";
 
 fn load_campaigns() -> CampaignStore {
-    let archive = crate::fixture_content::retail_content_root()
-        .join("Command & Conquer Generals Zero Hour/Data/INIZH.big");
+    let archive = crate::fixture_content::retail_zero_hour_big_archive("INIZH.big");
     let mut files = crate::assets::archive::ArchiveFileSystem::new();
     files.set_local_search_roots(Vec::new());
     futures::executor::block_on(files.load_big_file(archive)).expect("mount retail INIZH.big");
@@ -97,10 +96,6 @@ fn init_isolated_score_services(root: &Path) {
         .write()
         .set_path_user_data(root.to_string_lossy().into_owned());
     game_engine::System::SaveGame::init_game_state(root.join("legacy"));
-    let assets = PathBuf::from(std::env::var_os("GENERALS_ASSETS_DIR").expect("mount retail WNDs"));
-    for wnd in ["ScoreScreen.wnd", "MainMenu.wnd", "BlankWindow.wnd"] {
-        assert!(assets.join("Window/Menus").join(wnd).is_file(), "{wnd}");
-    }
 }
 
 fn post_draw(client: &mut GameClient) {
