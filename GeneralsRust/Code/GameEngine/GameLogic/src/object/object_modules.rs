@@ -37,9 +37,8 @@ impl DockUpdateHandle {
         &self,
         f: impl FnOnce(&mut dyn DockUpdateInterface) -> R,
     ) -> Option<R> {
-        self.entry.with_module(|module| {
-            module_dock_update_kind(module).map(|kind| f(kind.into_dock_interface()))
-        })
+        self.entry
+            .with_module(|module| module.get_dock_update_interface().map(f))
     }
 }
 
@@ -177,7 +176,7 @@ impl Object {
         let mut func = func;
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_dock_update_kind(module).map(|kind| func(kind.into_dock_interface()))
+                module.get_dock_update_interface().map(&mut func)
             });
 
             if result.is_some() {

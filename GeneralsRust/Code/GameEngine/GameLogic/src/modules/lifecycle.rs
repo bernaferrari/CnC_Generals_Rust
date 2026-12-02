@@ -101,148 +101,43 @@ pub trait DestroyModuleInterface: Send + Sync {
     fn on_destroy(&mut self, object_id: ObjectID);
 }
 
-/// Dock update interface for docking behavior
-pub trait DockUpdateInterface: Send + Sync {
-    /// Check if the dock is open for business
-    fn is_dock_open(&self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+pub use game_engine::common::thing::module::{DockUpdateInterface, SupplyTruckDockControl};
 
-    /// Supply-warehouse contents, when this dock represents a supply warehouse.
-    fn supply_warehouse_boxes_stored(&self) -> Option<i32> {
-        None
+/// Adapter from the gameplay supply-truck interface to the narrow dock-control
+/// capability. It exists only at GameLogic call/implementation edges; stored
+/// modules never expose the AI runtime across the Common seam.
+pub struct SupplyTruckAiDockControlAdapter<'a> {
+    truck: &'a mut dyn crate::modules::SupplyTruckAIInterface,
+}
+
+impl<'a> SupplyTruckAiDockControlAdapter<'a> {
+    pub fn new(truck: &'a mut dyn crate::modules::SupplyTruckAIInterface) -> Self {
+        Self { truck }
+    }
+}
+
+pub(crate) struct NoSupplyTruckDockControl;
+
+impl SupplyTruckDockControl for NoSupplyTruckDockControl {
+    fn lose_one_box(&mut self) -> bool { false }
+
+    fn gain_one_box(&mut self, _remaining_stock: i32) -> bool { false }
+
+    fn upgraded_supply_boost(&self) -> u32 { 0 }
+}
+
+impl SupplyTruckDockControl for SupplyTruckAiDockControlAdapter<'_> {
+    fn lose_one_box(&mut self) -> bool {
+        self.truck.lose_one_box()
     }
 
-    /// Set whether the dock is open (matches C++ DockUpdateInterface::setDockOpen).
-    fn set_dock_open(&mut self, open: Bool);
-
-    /// Check if it is clear to approach this dock.
-    /// Matches C++ DockUpdateInterface::isClearToApproach, defaulting to open state.
-    fn is_clear_to_approach(
-        &self,
-        _obj_id: ObjectID,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        self.is_dock_open()
+    fn gain_one_box(&mut self, remaining_stock: i32) -> bool {
+        self.truck.gain_one_box(remaining_stock)
     }
 
-    /// Cancel dock operation for an object
-    fn cancel_dock(
-        &mut self,
-        obj_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Reserve an approach position in the queue
-    fn reserve_approach_position(
-        &mut self,
-        obj_id: ObjectID,
-        goal_pos: &mut Coord3D,
-        approach_pos: &mut i32,
-        airborne: bool,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Advance to the next approach position
-    fn advance_approach_position(
-        &mut self,
-        obj_id: ObjectID,
-        goal_pos: &mut Coord3D,
-        approach_pos: &mut i32,
-        airborne: bool,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Check if clear to advance in queue
-    fn is_clear_to_advance(
-        &self,
-        obj_id: ObjectID,
-        approach_position: i32,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Called when approach position reached
-    fn on_approach_reached(
-        &mut self,
-        obj_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Check if clear to enter the dock
-    fn is_clear_to_enter(
-        &self,
-        obj_id: ObjectID,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Get entry position coordinates
-    fn get_enter_position(
-        &self,
-        obj_id: ObjectID,
-        goal_pos: &mut Coord3D,
-        airborne: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Called when entry position reached
-    fn on_enter_reached(
-        &mut self,
-        obj_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Get actual dock position coordinates
-    fn get_dock_position(
-        &self,
-        obj_id: ObjectID,
-        goal_pos: &mut Coord3D,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Called when dock position reached
-    fn on_dock_reached(
-        &mut self,
-        obj_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Perform dock action (repair, supply, etc.)
-    /// Returns true when action is complete
-    fn action(
-        &mut self,
-        obj_id: ObjectID,
-        drone_id: Option<ObjectID>,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Perform the action with the exact docker and its already borrowed AI.
-    /// Supply docks override this to avoid acquiring the driving AI again.
-    /// The caller must supply the AI belonging to `docker`.
-    fn action_with_ai(
-        &mut self,
-        docker: &std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        drone_id: Option<ObjectID>,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let id = docker
-            .read()
-            .map_err(|_| "dock docker lock poisoned")?
-            .get_id();
-        self.action(id, drone_id)
+    fn upgraded_supply_boost(&self) -> u32 {
+        self.truck.get_upgraded_supply_boost()
     }
-
-    /// Get exit position coordinates
-    fn get_exit_position(
-        &self,
-        obj_id: ObjectID,
-        goal_pos: &mut Coord3D,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Called when exit position reached
-    fn on_exit_reached(
-        &mut self,
-        obj_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Check if this is a passthrough type dock
-    fn is_allow_passthrough_type(&self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Check if units should go to rally point after docking
-    fn is_rally_point_after_dock_type(
-        &self,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Set dock crippled state (optional)
-    fn set_dock_crippled(
-        &mut self,
-        crippled: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 }
 
 /// Production update interface for building units

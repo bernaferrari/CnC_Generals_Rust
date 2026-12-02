@@ -843,6 +843,12 @@ impl Module for RailedTransportDockUpdateModule {
     ) -> Option<&mut dyn game_engine::common::thing::update_module::UpdateModuleInterface> {
         Some(self.behavior_mut())
     }
+
+    fn get_dock_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::DockUpdateInterface> {
+        Some(self.behavior_mut())
+    }
 }
 
 #[cfg(test)]

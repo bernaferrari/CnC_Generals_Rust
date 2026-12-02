@@ -284,81 +284,6 @@ fn module_production_behavior_kind(
     None
 }
 
-enum DockUpdateModuleKindMut<'a> {
-    RepairDock(&'a mut crate::object::production::dock_update::RepairDockUpdateModule),
-    SupplyCenterDock(&'a mut crate::object::production::dock_update::SupplyCenterDockUpdateModule),
-    SupplyWarehouseDock(
-        &'a mut crate::object::production::supply_warehouse_dock::SupplyWarehouseDockUpdateModule,
-    ),
-    #[cfg(feature = "allow_surrender")]
-    PrisonDock(&'a mut crate::object::production::prison_dock::PrisonDockUpdateModule),
-    RailedTransportDock(
-        &'a mut crate::object::production::railed_transport_dock::RailedTransportDockUpdateModule,
-    ),
-}
-
-impl<'a> DockUpdateModuleKindMut<'a> {
-    fn into_dock_interface(self) -> &'a mut dyn DockUpdateInterface {
-        match self {
-            Self::RepairDock(module) => module.behavior_mut(),
-            Self::SupplyCenterDock(module) => module.behavior_mut(),
-            Self::SupplyWarehouseDock(module) => module.behavior_mut(),
-            #[cfg(feature = "allow_surrender")]
-            Self::PrisonDock(module) => module.behavior_mut(),
-            Self::RailedTransportDock(module) => module.behavior_mut(),
-        }
-    }
-
-
-}
-
-fn module_dock_update_kind(module: &mut dyn Module) -> Option<DockUpdateModuleKindMut<'_>> {
-    if module
-        .as_any()
-        .is::<crate::object::production::dock_update::RepairDockUpdateModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::production::dock_update::RepairDockUpdateModule>()
-            .map(|m| DockUpdateModuleKindMut::RepairDock(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::production::dock_update::SupplyCenterDockUpdateModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::production::dock_update::SupplyCenterDockUpdateModule>()
-            .map(|m| DockUpdateModuleKindMut::SupplyCenterDock(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::production::supply_warehouse_dock::SupplyWarehouseDockUpdateModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::production::supply_warehouse_dock::SupplyWarehouseDockUpdateModule>()
-            .map(|m| DockUpdateModuleKindMut::SupplyWarehouseDock(m));
-    }
-    #[cfg(feature = "allow_surrender")]
-    if module
-        .as_any()
-        .is::<crate::object::production::prison_dock::PrisonDockUpdateModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::production::prison_dock::PrisonDockUpdateModule>()
-            .map(|m| DockUpdateModuleKindMut::PrisonDock(m));
-    }
-
-    if module
-        .as_any()
-        .is::<crate::object::production::railed_transport_dock::RailedTransportDockUpdateModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::production::railed_transport_dock::RailedTransportDockUpdateModule>()
-            .map(|m| DockUpdateModuleKindMut::RailedTransportDock(m));
-    }
-
-    None
-}
-
 enum BehaviorUtilityModuleKindMut<'a> {
     SpawnBehavior(&'a mut crate::object::behavior::spawn_behavior::SpawnBehaviorModule),
     SlavedUpdate(&'a mut crate::object::update::slaved_update::SlavedUpdateModule),
@@ -887,7 +812,7 @@ impl ModuleEntry {
     ) -> Self {
         // The concrete module type never changes after installation. This is
         // immutable interface metadata, not another mutable dock runtime.
-        let has_dock_update = module_dock_update_kind(module.as_mut()).is_some();
+        let has_dock_update = module.get_dock_update_interface().is_some();
         let has_flight_deck = module.get_flight_deck_command_behavior().is_some();
         let has_stealth = module
             .as_any()

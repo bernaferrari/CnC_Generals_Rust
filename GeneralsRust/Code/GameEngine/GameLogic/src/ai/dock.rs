@@ -1264,7 +1264,17 @@ impl DockState for AIDockProcessDockState {
                 return Ok(StateReturnType::Success);
             }
             let continuing = match ai {
-                Some(ai) => dock.action_with_ai(&owner, drone_id, ai),
+                Some(ai) => {
+                    let mut absent = crate::modules::NoSupplyTruckDockControl;
+                    let mut control = ai
+                        .get_supply_truck_ai_interface_mut()
+                        .map(crate::modules::SupplyTruckAiDockControlAdapter::new);
+                    let control = match control.as_mut() {
+                        Some(control) => Some(control as &mut dyn crate::modules::SupplyTruckDockControl),
+                        None => Some(&mut absent as &mut dyn crate::modules::SupplyTruckDockControl),
+                    };
+                    dock.action_with_supply_truck_control(owner_id, drone_id, control)
+                }
                 None => dock.action(owner_id, drone_id),
             }
             .into_string_err()?;

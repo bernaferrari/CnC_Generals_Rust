@@ -906,6 +906,136 @@ pub trait PayloadTargetControlInterface {
     fn set_payload_target_position(&mut self, target: [f32; 3]);
 }
 
+/// Narrow supply-truck capability needed while a dock action is already
+/// executing with the docker's AI borrowed. This is deliberately smaller than
+/// the GameLogic AI runtime: docks may move boxes, but they may not drive AI.
+pub trait SupplyTruckDockControl {
+    fn lose_one_box(&mut self) -> bool;
+    fn gain_one_box(&mut self, remaining_stock: i32) -> bool;
+    fn upgraded_supply_boost(&self) -> u32;
+}
+
+/// Dock operations exposed by dock-update modules. Object identity travels as
+/// stable object IDs; the one re-entrant supply-truck interaction uses the
+/// narrow [`SupplyTruckDockControl`] capability instead of exposing GameLogic
+/// Object or AI runtime types across the Common module seam.
+pub trait DockUpdateInterface: Send + Sync {
+    fn is_dock_open(&self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn supply_warehouse_boxes_stored(&self) -> Option<i32> {
+        None
+    }
+
+    fn set_dock_open(&mut self, open: bool);
+
+    fn is_clear_to_approach(
+        &self,
+        _obj_id: ObjectID,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        self.is_dock_open()
+    }
+
+    fn cancel_dock(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn reserve_approach_position(
+        &mut self,
+        obj_id: ObjectID,
+        goal_pos: &mut generals_game_domain::primitives::Coord3D,
+        approach_pos: &mut i32,
+        airborne: bool,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn advance_approach_position(
+        &mut self,
+        obj_id: ObjectID,
+        goal_pos: &mut generals_game_domain::primitives::Coord3D,
+        approach_pos: &mut i32,
+        airborne: bool,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn is_clear_to_advance(
+        &self,
+        obj_id: ObjectID,
+        approach_position: i32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn on_approach_reached(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn is_clear_to_enter(
+        &self,
+        obj_id: ObjectID,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn get_enter_position(
+        &self,
+        obj_id: ObjectID,
+        goal_pos: &mut generals_game_domain::primitives::Coord3D,
+        airborne: bool,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn on_enter_reached(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn get_dock_position(
+        &self,
+        obj_id: ObjectID,
+        goal_pos: &mut generals_game_domain::primitives::Coord3D,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn on_dock_reached(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn action(
+        &mut self,
+        obj_id: ObjectID,
+        drone_id: Option<ObjectID>,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    /// Perform the action while the caller already owns the docker's AI loan.
+    /// Implementations that do not need supply-truck state retain the exact
+    /// ordinary action behavior through this default.
+    fn action_with_supply_truck_control(
+        &mut self,
+        obj_id: ObjectID,
+        drone_id: Option<ObjectID>,
+        _supply_truck: Option<&mut dyn SupplyTruckDockControl>,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        self.action(obj_id, drone_id)
+    }
+
+    fn get_exit_position(
+        &self,
+        obj_id: ObjectID,
+        goal_pos: &mut generals_game_domain::primitives::Coord3D,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn on_exit_reached(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn is_allow_passthrough_type(&self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn is_rally_point_after_dock_type(
+        &self,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn set_dock_crippled(
+        &mut self,
+        crippled: bool,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+}
+
 pub trait ModuleAny {
     fn module_as_any(&self) -> &dyn Any;
     fn module_as_any_mut(&mut self) -> &mut dyn Any;
@@ -1107,6 +1237,10 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
     }
 
     fn get_overcharge_behavior_interface(&mut self) -> Option<&mut dyn OverchargeBehaviorInterface> {
+        None
+    }
+
+    fn get_dock_update_interface(&mut self) -> Option<&mut dyn DockUpdateInterface> {
         None
     }
 

@@ -1349,12 +1349,31 @@ impl SupplyCenterDockUpdate {
             data,
         }
     }
+    /// GameLogic-owned control path used when the caller already holds the AI loan.
+    /// The stored Common seam uses only the narrowed supply-truck capability.
+    pub fn action_with_ai(
+        &mut self,
+        docker: &Arc<RwLock<Object>>,
+        _drone_id: Option<ObjectID>,
+        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let mut absent = crate::modules::NoSupplyTruckDockControl;
+        let mut control = ai
+            .get_supply_truck_ai_interface_mut()
+            .map(crate::modules::SupplyTruckAiDockControlAdapter::new);
+        let control = match control.as_mut() {
+            Some(control) => Some(control as &mut dyn crate::modules::SupplyTruckDockControl),
+            None => Some(&mut absent as &mut dyn crate::modules::SupplyTruckDockControl),
+        };
+        self.perform_supply_delivery(docker, control)
+    }
+
     fn perform_supply_delivery(
         &mut self,
         obj: &Arc<RwLock<Object>>,
-        ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
+        supply_truck: Option<&mut dyn crate::modules::SupplyTruckDockControl>,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let legacy_ai = if ai.is_none() {
+        let legacy_ai = if supply_truck.is_none() {
             let Some(handle) = obj.read().unwrap().get_ai_update_interface() else {
                 return Ok(false);
             };
@@ -1374,28 +1393,23 @@ impl SupplyCenterDockUpdate {
             .map(|player| player.get_supply_box_value())
             .unwrap_or(0);
 
-        let unload = |ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime| {
-            let truck = ai.get_supply_truck_ai_interface_mut()?;
+        let unload = |truck: &mut dyn crate::modules::SupplyTruckDockControl| {
             let mut value: u32 = 0;
             while truck.lose_one_box() {
                 value = value.saturating_add(supply_box_value);
             }
-            Some(value.saturating_add(truck.get_upgraded_supply_boost()))
+            value.saturating_add(truck.upgraded_supply_boost())
         };
-        let value = if let Some(ai) = ai {
-            let Some(value) = unload(ai) else {
-                return Ok(false);
-            };
-            value
+        let value = if let Some(truck) = supply_truck {
+            unload(truck)
         } else if let Some(handle) = legacy_ai {
             match handle.lock() {
                 Ok(mut guard) => {
-                    let Some(value) = unload(
-                        &mut crate::modules::ai_state_runtime::AiUpdateRuntimeAdapter(&mut *guard),
-                    ) else {
+                    let Some(truck) = guard.get_supply_truck_ai_interface_mut() else {
                         return Ok(false);
                     };
-                    value
+                    let mut control = crate::modules::SupplyTruckAiDockControlAdapter::new(truck);
+                    unload(&mut control)
                 }
                 // Preserve the standalone adapter's existing poisoned-lock result.
                 Err(_) => 0,
@@ -1644,13 +1658,16 @@ impl DockUpdateInterface for SupplyCenterDockUpdate {
         self.perform_supply_delivery(&obj, None)
     }
 
-    fn action_with_ai(
+    fn action_with_supply_truck_control(
         &mut self,
-        docker: &Arc<RwLock<Object>>,
+        obj_id: ObjectID,
         _drone_id: Option<ObjectID>,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
+        supply_truck: Option<&mut dyn crate::modules::SupplyTruckDockControl>,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        self.perform_supply_delivery(docker, Some(ai))
+        let Some(obj) = resolve_dock_object(obj_id) else {
+            return Ok(false);
+        };
+        self.perform_supply_delivery(&obj, supply_truck)
     }
 
     fn get_exit_position(
@@ -1761,6 +1778,12 @@ impl Module for RepairDockUpdateModule {
     fn get_module_data(&self) -> ModuleDataRead<'_> {
         ModuleDataRead::shared(&self.module_data)
     }
+
+    fn get_dock_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::DockUpdateInterface> {
+        Some(self.behavior_mut())
+    }
 }
 
 /// Glue that exposes SupplyCenterDockUpdate through the common Module trait.
@@ -1831,6 +1854,12 @@ impl Module for SupplyCenterDockUpdateModule {
 
     fn get_module_data(&self) -> ModuleDataRead<'_> {
         ModuleDataRead::shared(&self.module_data)
+    }
+
+    fn get_dock_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::DockUpdateInterface> {
+        Some(self.behavior_mut())
     }
 }
 

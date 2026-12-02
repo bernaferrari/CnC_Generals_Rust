@@ -368,6 +368,12 @@ impl Module for PrisonDockUpdateModule {
     fn get_module_data(&self) -> ModuleDataRead<'_> {
         ModuleDataRead::shared(&self.module_data)
     }
+
+    fn get_dock_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::DockUpdateInterface> {
+        Some(self.behavior_mut())
+    }
 }
 
 #[cfg(test)]

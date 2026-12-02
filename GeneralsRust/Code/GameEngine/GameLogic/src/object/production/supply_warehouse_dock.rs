@@ -229,10 +229,29 @@ impl SupplyWarehouseDockUpdate {
         drawable_guard.update_supply_status(starting_boxes, self.boxes_stored);
     }
 
+    /// GameLogic-owned control path used when the caller already holds the AI loan.
+    pub fn action_with_ai(
+        &mut self,
+        docker: &Arc<RwLock<Object>>,
+        _drone_id: Option<ObjectID>,
+        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let mut absent = crate::modules::NoSupplyTruckDockControl;
+        let mut control = ai
+            .get_supply_truck_ai_interface_mut()
+            .map(crate::modules::SupplyTruckAiDockControlAdapter::new);
+        let control = match control.as_mut() {
+            Some(control) => Some(control as &mut dyn crate::modules::SupplyTruckDockControl),
+            None => Some(&mut absent as &mut dyn crate::modules::SupplyTruckDockControl),
+        };
+        self.perform_supply_transfer(docker, control)
+            .map_err(Into::into)
+    }
+
     fn perform_supply_transfer(
         &mut self,
         docker: &Arc<RwLock<Object>>,
-        ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
+        supply_truck: Option<&mut dyn crate::modules::SupplyTruckDockControl>,
     ) -> Result<bool, String> {
         // Resolve owner/docker via TheGameLogic even when OBJECT_REGISTRY is empty.
 
@@ -277,10 +296,8 @@ impl SupplyWarehouseDockUpdate {
         self.boxes_stored -= 1;
 
         let mut gained = false;
-        if let Some(ai) = ai {
-            if let Some(truck) = ai.get_supply_truck_ai_interface_mut() {
-                gained = truck.gain_one_box(self.boxes_stored);
-            }
+        if let Some(truck) = supply_truck {
+            gained = truck.gain_one_box(self.boxes_stored);
         } else {
             let legacy_ai = docker
                 .read()
@@ -289,7 +306,8 @@ impl SupplyWarehouseDockUpdate {
             if let Some(ai) = legacy_ai {
                 if let Ok(mut ai_guard) = ai.lock() {
                     if let Some(truck) = ai_guard.get_supply_truck_ai_interface_mut() {
-                        gained = truck.gain_one_box(self.boxes_stored);
+                        let mut control = crate::modules::SupplyTruckAiDockControlAdapter::new(truck);
+                        gained = crate::modules::SupplyTruckDockControl::gain_one_box(&mut control, self.boxes_stored);
                     }
                 }
             }
@@ -471,13 +489,16 @@ impl DockUpdateInterface for SupplyWarehouseDockUpdate {
         .map_err(|e| e.into())
     }
 
-    fn action_with_ai(
+    fn action_with_supply_truck_control(
         &mut self,
-        docker: &Arc<RwLock<Object>>,
+        obj_id: ObjectID,
         _drone_id: Option<ObjectID>,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
+        supply_truck: Option<&mut dyn crate::modules::SupplyTruckDockControl>,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        self.perform_supply_transfer(docker, Some(ai))
+        let Some(obj) = crate::object::registry::OBJECT_REGISTRY.get_object(obj_id) else {
+            return Ok(false);
+        };
+        self.perform_supply_transfer(&obj, supply_truck)
             .map_err(Into::into)
     }
 
@@ -623,6 +644,12 @@ impl Module for SupplyWarehouseDockUpdateModule {
         &mut self,
     ) -> Option<&mut dyn SupplyWarehouseDockInterface> {
         Some(self)
+    }
+
+    fn get_dock_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::DockUpdateInterface> {
+        Some(self.behavior_mut())
     }
 }
 
