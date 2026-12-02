@@ -359,3 +359,285 @@ fn stealth_upgrade_grants_only_current_weapon_spawn_roster() {
     assert!(world.host_object(late).unwrap().innate_stealth);
     assert!(!world.host_object(late_child).unwrap().innate_stealth);
 }
+
+fn spawn_behavior_and_stealth_pass(world: &mut GameLogic) {
+    world.frame += 1;
+    world
+        .update_spawn_behavior_with_effects(&mut Default::default())
+        .unwrap();
+    world.update_stealth_and_detection().unwrap();
+}
+
+fn pack_upgrade_world() -> GameLogic {
+    let parent_modules = format!(
+        "{}Behavior = DefaultProductionExitUpdate Exit\nEnd\nBehavior = SpawnBehavior Spawn\nOneShot = Yes\nSpawnNumber = 1\nSpawnTemplateName = PackUpgradeSlave\nEnd\nBehavior = StealthUpgrade Upgrade\nTriggeredBy = Upgrade_PackCamo\nEnd\n",
+        stealth_module("StealthDelay = 0\nInnateStealth = No\n")
+    );
+    world(&[
+        object(
+            "PackUpgradeNest",
+            "STRUCTURE SPAWNS_ARE_THE_WEAPONS",
+            &parent_modules,
+        ),
+        object(
+            "PackUpgradeSlave",
+            "INFANTRY",
+            &stealth_module("StealthDelay = 2000\nInnateStealth = No\n"),
+        ),
+    ])
+}
+
+fn spawn_pack_upgrade_world() -> (GameLogic, ObjectId, ObjectId) {
+    let mut world = pack_upgrade_world();
+    world.add_player(Player::new(0, Team::GLA, "Owner", true));
+    crate::game_logic::host_upgrade_rules::register_test_upgrade(
+        &mut world,
+        "Upgrade_PackCamo",
+        "PLAYER",
+        0,
+        1,
+    );
+    let parent = world
+        .create_object_for_player("PackUpgradeNest", 0, Vec3::ZERO)
+        .unwrap();
+    spawn_behavior_and_stealth_pass(&mut world);
+    let child = world.host_object(parent).unwrap().spawn_behavior_children()[0].0;
+    (world, parent, child)
+}
+
+#[test]
+fn spawn_stealth_upgrade_propagates_capability_not_cloak_and_is_instance_scoped() {
+    let (mut world_a, parent_a, child_a) = spawn_pack_upgrade_world();
+    let (world_b, parent_b, child_b) = spawn_pack_upgrade_world();
+    assert_eq!((parent_a, child_a), (parent_b, child_b));
+    for world in [&world_a, &world_b] {
+        assert!(!world.host_object(parent_a).unwrap().innate_stealth);
+        assert!(!world.host_object(child_a).unwrap().innate_stealth);
+    }
+
+    world_a.add_completed_player_upgrade(0, "Upgrade_PackCamo");
+    assert!(world_a.host_object(parent_a).unwrap().innate_stealth);
+    assert!(world_a.host_object(child_a).unwrap().innate_stealth);
+    assert!(
+        !world_a.host_object(parent_a).unwrap().status.stealthed
+            && !world_a.host_object(child_a).unwrap().status.stealthed,
+        "giveSlavesStealthUpgrade writes CAN_STEALTH, not STEALTHED"
+    );
+    assert!(!world_b.host_object(parent_b).unwrap().innate_stealth);
+    assert!(!world_b.host_object(child_b).unwrap().innate_stealth);
+
+    let mut world_b = world_b;
+    world_a.update_stealth_and_detection().unwrap();
+    world_b.update_stealth_and_detection().unwrap();
+    assert!(
+        world_a.host_object(parent_a).unwrap().status.stealthed,
+        "areAllSlavesStealthed asks allowedToStealth, not the child's current STEALTHED bit"
+    );
+    assert!(
+        !world_a.host_object(child_a).unwrap().status.stealthed,
+        "the child's own StealthDelay still gates its cloak"
+    );
+    assert!(!world_b.host_object(parent_b).unwrap().status.stealthed);
+    assert!(!world_b.host_object(child_b).unwrap().status.stealthed);
+
+    tick_to(&mut world_a, 60);
+    tick_to(&mut world_b, 60);
+    assert!(!world_a.host_object(child_a).unwrap().status.stealthed);
+    assert!(!world_b.host_object(parent_b).unwrap().status.stealthed);
+    tick_to(&mut world_a, 61);
+    tick_to(&mut world_b, 61);
+    assert!(world_a.host_object(child_a).unwrap().status.stealthed);
+    assert!(!world_b.host_object(parent_b).unwrap().status.stealthed);
+    assert!(!world_b.host_object(child_b).unwrap().status.stealthed);
+}
+
+fn pack_fire_world() -> GameLogic {
+    let strict_parent_modules = format!(
+        "Behavior = DefaultProductionExitUpdate Exit\nEnd\nBehavior = SpawnBehavior Spawn\nOneShot = Yes\nSpawnNumber = 2\nSpawnTemplateName = StrictPackSlave\nEnd\n{}",
+        stealth_module("StealthDelay = 0\nInnateStealth = Yes\n")
+    );
+    let lenient_parent_modules = format!(
+        "Behavior = DefaultProductionExitUpdate Exit\nEnd\nBehavior = SpawnBehavior Spawn\nOneShot = Yes\nSpawnNumber = 1\nSpawnTemplateName = LenientPackSlave\nEnd\n{}",
+        stealth_module("StealthDelay = 0\nInnateStealth = Yes\n")
+    );
+    world(&[
+        object(
+            "StrictPackNest",
+            "STRUCTURE SPAWNS_ARE_THE_WEAPONS",
+            &strict_parent_modules,
+        ),
+        object(
+            "LenientPackNest",
+            "STRUCTURE SPAWNS_ARE_THE_WEAPONS",
+            &lenient_parent_modules,
+        ),
+        object(
+            "StrictPackSlave",
+            "INFANTRY",
+            &stealth_module(
+                "StealthDelay = 1000\nStealthForbiddenConditions = ATTACKING\nInnateStealth = Yes\n",
+            ),
+        ),
+        object(
+            "LenientPackSlave",
+            "INFANTRY",
+            &stealth_module("StealthDelay = 1000\nInnateStealth = Yes\n"),
+        ),
+    ])
+}
+
+fn spawn_pack_fire_world() -> (GameLogic, ObjectId, Vec<ObjectId>, ObjectId, ObjectId) {
+    let mut world = pack_fire_world();
+    world.add_player(Player::new(0, Team::GLA, "Owner", true));
+    let strict_parent = world
+        .create_object_for_player("StrictPackNest", 0, Vec3::ZERO)
+        .unwrap();
+    let lenient_parent = world
+        .create_object_for_player("LenientPackNest", 0, Vec3::new(100.0, 0.0, 0.0))
+        .unwrap();
+    // The second strict slave is produced by the next sparse spawn pass at
+    // frame 16; frame 46 lets its 1000 ms re-cloak delay finish too.
+    for _ in 0..46 {
+        spawn_behavior_and_stealth_pass(&mut world);
+    }
+    let strict_children: Vec<ObjectId> = world
+        .host_object(strict_parent)
+        .unwrap()
+        .spawn_behavior_children()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(strict_children.len(), 2);
+    let lenient_child = world
+        .host_object(lenient_parent)
+        .unwrap()
+        .spawn_behavior_children()[0]
+        .0;
+    (
+        world,
+        strict_parent,
+        strict_children,
+        lenient_parent,
+        lenient_child,
+    )
+}
+
+#[test]
+fn spawn_pack_fire_reveals_slaves_not_spawner_and_child_rules_decide_isolation() {
+    let (mut world_a, strict_parent_a, strict_children_a, lenient_parent_a, lenient_child_a) =
+        spawn_pack_fire_world();
+    let (mut world_b, strict_parent_b, strict_children_b, lenient_parent_b, lenient_child_b) =
+        spawn_pack_fire_world();
+    assert_eq!(strict_parent_a, strict_parent_b);
+    assert_eq!(strict_children_a, strict_children_b);
+    assert_eq!(
+        (lenient_parent_a, lenient_child_a),
+        (lenient_parent_b, lenient_child_b)
+    );
+    for id in strict_children_a.iter().copied().chain([
+        strict_parent_a,
+        lenient_parent_a,
+        lenient_child_a,
+    ]) {
+        assert!(
+            world_a.host_object(id).unwrap().status.stealthed,
+            "{id:?} initially cloaked"
+        );
+    }
+
+    let firing_strict = strict_children_a[1];
+    world_a
+        .host_object_mut(firing_strict)
+        .unwrap()
+        .set_status_firing_weapon(true);
+    world_a
+        .host_object_mut(lenient_child_a)
+        .unwrap()
+        .set_status_firing_weapon(true);
+    for _ in 0..2 {
+        world_a.frame += 1;
+        world_a.update_stealth_and_detection().unwrap();
+        world_b.frame += 1;
+        world_b.update_stealth_and_detection().unwrap();
+    }
+
+    let now = world_a.frame;
+    let strict_parent = world_a.host_object(strict_parent_a).unwrap();
+    assert!(
+        !strict_parent.status.stealthed,
+        "a forbidden firing slave blocks the pack cloak"
+    );
+    assert!(
+        !strict_parent.status.detected,
+        "revealSlaves marks only the slaves, never the spawner"
+    );
+    let unfired = world_a.host_object(strict_children_a[0]).unwrap();
+    assert!(
+        unfired.status.stealthed,
+        "markAsDetected does not itself clear STEALTHED"
+    );
+    assert!(unfired.status.detected);
+    assert_eq!(unfired.detection_expires_frame, now + 30);
+    let fired = world_a.host_object(firing_strict).unwrap();
+    assert!(
+        !fired.status.stealthed,
+        "the slave's own ATTACKING rule clears its cloak"
+    );
+    assert!(fired.status.detected);
+    assert_eq!(fired.detection_expires_frame, now + 30);
+
+    let lenient_parent = world_a.host_object(lenient_parent_a).unwrap();
+    assert!(
+        lenient_parent.status.stealthed,
+        "a firing slave with no forbidden fire condition remains allowedToStealth"
+    );
+    assert!(!lenient_parent.status.detected);
+    let lenient_child = world_a.host_object(lenient_child_a).unwrap();
+    assert!(lenient_child.status.stealthed);
+    assert!(!lenient_child.status.detected);
+
+    for id in strict_children_b.iter().copied().chain([
+        strict_parent_b,
+        lenient_parent_b,
+        lenient_child_b,
+    ]) {
+        let object = world_b.host_object(id).unwrap();
+        assert!(object.status.stealthed, "{id:?} peer world stays cloaked");
+        assert!(!object.status.detected, "{id:?} peer world is not revealed");
+    }
+}
+
+#[test]
+fn spawn_pack_child_without_stealth_update_blocks_spawner_cloak() {
+    let parent_modules = format!(
+        "Behavior = DefaultProductionExitUpdate Exit\nEnd\nBehavior = SpawnBehavior Spawn\nOneShot = Yes\nSpawnNumber = 1\nSpawnTemplateName = NoStealthModuleSlave\nEnd\n{}",
+        stealth_module("StealthDelay = 0\nInnateStealth = Yes\n")
+    );
+    let mut world = world(&[
+        object(
+            "NoModulePackNest",
+            "STRUCTURE SPAWNS_ARE_THE_WEAPONS",
+            &parent_modules,
+        ),
+        object("NoStealthModuleSlave", "INFANTRY", ""),
+    ]);
+    world.add_player(Player::new(0, Team::GLA, "Owner", true));
+    let parent = world
+        .create_object_for_player("NoModulePackNest", 0, Vec3::ZERO)
+        .unwrap();
+    spawn_behavior_and_stealth_pass(&mut world);
+    let child = world.host_object(parent).unwrap().spawn_behavior_children()[0].0;
+    assert!(
+        world
+            .host_object(child)
+            .unwrap()
+            .stealth_update_data()
+            .is_none()
+    );
+    assert!(
+        !world.host_object(parent).unwrap().status.stealthed,
+        "a live slave without getStealth() makes areAllSlavesStealthed false"
+    );
+    assert!(!world.host_object(parent).unwrap().status.detected);
+    assert!(!world.host_object(child).unwrap().status.detected);
+}
