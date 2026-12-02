@@ -9,7 +9,7 @@ use crate::terrain::{
     HeightMap, TerrainConfig, TerrainError, TerrainLOD, TerrainModification, TerrainResult,
     TerrainVertex, calculate_terrain_lod,
 };
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 use std::time::Instant;
 use wgpu::RenderPass;
@@ -583,7 +583,12 @@ impl TerrainChunk {
 
     /// Check if chunk is visible in view frustum
     pub fn is_visible(&self, frustum: &ViewFrustum) -> bool {
-        let view_proj = frustum.projection_matrix * frustum.view_matrix;
+        self.is_visible_in(frustum.projection_matrix * frustum.view_matrix, || {
+            frustum.view_matrix.inverse().transform_point3(Vec3::ZERO)
+        })
+    }
+
+    fn is_visible_in(&self, view_proj: Mat4, camera: impl FnOnce() -> Vec3) -> bool {
         let min = self.bounds.min;
         let max = self.bounds.max;
         // Degenerate Y=0 slabs (pre-geometry) sit on the ground plane and
@@ -602,50 +607,28 @@ impl TerrainChunk {
             Vec3::new(max.x, max_y, max.z),
         ];
 
-        let mut left_out = 0;
-        let mut right_out = 0;
-        let mut bottom_out = 0;
-        let mut top_out = 0;
-        let mut near_out = 0;
-        let mut far_out = 0;
-
-        for corner in corners.iter() {
-            let clip = view_proj * Vec4::new(corner.x, corner.y, corner.z, 1.0);
-
-            if clip.x < -clip.w {
-                left_out += 1;
+        // A box is outside only when the same plane rejects all eight
+        // corners. Once the intersection is empty, more corners cannot
+        // change the result.
+        let mut common_outside_planes = 0b11_1111;
+        for corner in corners {
+            let clip = view_proj * corner.extend(1.0);
+            let outside_planes = u8::from(clip.x < -clip.w)
+                | (u8::from(clip.x > clip.w) << 1)
+                | (u8::from(clip.y < -clip.w) << 2)
+                | (u8::from(clip.y > clip.w) << 3)
+                | (u8::from(clip.z < 0.0) << 4)
+                | (u8::from(clip.z > clip.w) << 5);
+            common_outside_planes &= outside_planes;
+            if common_outside_planes == 0 {
+                return true;
             }
-            if clip.x > clip.w {
-                right_out += 1;
-            }
-            if clip.y < -clip.w {
-                bottom_out += 1;
-            }
-            if clip.y > clip.w {
-                top_out += 1;
-            }
-            if clip.z < 0.0 {
-                near_out += 1;
-            }
-            if clip.z > clip.w {
-                far_out += 1;
-            }
-        }
-
-        if left_out != 8
-            && right_out != 8
-            && bottom_out != 8
-            && top_out != 8
-            && near_out != 8
-            && far_out != 8
-        {
-            return true;
         }
 
         // C++ HeightMap draws a window around the camera. If the clip test
         // rejects everything (identity/wrong clip space), keep chunks under
         // the look-at so Alpine is not a blue void.
-        let camera = frustum.view_matrix.inverse().transform_point3(Vec3::ZERO);
+        let camera = camera();
         let pad = (max.x - min.x).abs().max((max.z - min.z).abs()).max(512.0);
         camera.x + pad >= min.x
             && camera.x - pad <= max.x
@@ -1624,7 +1607,9 @@ impl ChunkManager {
         let start_time = Instant::now();
 
         let camera_position = self.camera_position;
-        let view_frustum = self.view_frustum.clone();
+        let view = self.view_frustum.view_matrix;
+        let view_proj = self.view_frustum.projection_matrix * view;
+        let mut fallback_camera = None;
         let lights_active = scene_lights.iter().any(|light| light.enabled);
 
         self.stats.visible_chunks = 0;
@@ -1641,7 +1626,9 @@ impl ChunkManager {
             }
 
             // Check visibility
-            chunk.visible = chunk.is_visible(&view_frustum);
+            chunk.visible = chunk.is_visible_in(view_proj, || {
+                *fallback_camera.get_or_insert_with(|| view.inverse().transform_point3(Vec3::ZERO))
+            });
             if chunk.visible {
                 self.stats.visible_chunks += 1;
             }
@@ -1827,6 +1814,21 @@ mod tests {
         assert_eq!(chunk.size, 64.0);
         assert!(chunk.dirty);
         assert!(!chunk.visible);
+    }
+
+    #[test]
+    fn frustum_culling_keeps_the_clip_volume_and_camera_fallback() {
+        let frustum = ViewFrustum::default();
+        let crossing = TerrainChunk::new(0, Vec3::new(-8.0, 0.0, -8.0), 16.0);
+        assert!(crossing.is_visible_in(
+            frustum.projection_matrix * frustum.view_matrix,
+            || panic!("a box that crosses the clip volume needs no camera fallback"),
+        ));
+
+        let nearby = TerrainChunk::new(1, Vec3::new(300.0, 0.0, 200.0), 32.0);
+        let distant = TerrainChunk::new(2, Vec3::new(1024.0, 0.0, 960.0), 32.0);
+        assert!(nearby.is_visible(&frustum));
+        assert!(!distant.is_visible(&frustum));
     }
 
     #[test]

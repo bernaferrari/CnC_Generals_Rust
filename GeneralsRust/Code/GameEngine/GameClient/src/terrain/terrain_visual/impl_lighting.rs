@@ -3,9 +3,9 @@
 impl TerrainVisualImpl {
     /// Admit the driving client's current lights at the presentation boundary.
     pub fn admit_dynamic_lights(&mut self, lights: &[DisplayDynamicLight]) {
-        if self.dynamic_lights != lights {
-            self.dynamic_lights.clear();
-            self.dynamic_lights.extend_from_slice(lights);
+        if self.dynamic_lights.as_ref() != lights {
+            self.dynamic_lights = Arc::from(lights);
+            self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
             self.overlay_gpu_meshes_dirty = true;
             if self.height_map.is_some() {
                 self.upload_extra_blend_overlay();

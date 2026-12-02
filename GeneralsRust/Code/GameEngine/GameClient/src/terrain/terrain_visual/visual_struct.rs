@@ -104,7 +104,8 @@ pub struct TerrainVisualImpl {
     /// A complete terrain-light snapshot takes precedence over preview lights.
     has_admitted_static_lighting: bool,
     /// Completed light observations from the client driving this terrain.
-    dynamic_lights: Vec<DisplayDynamicLight>,
+    dynamic_lights: Arc<[DisplayDynamicLight]>,
+    dynamic_light_revision: u64,
     /// Fog color
     fog_color: [f32; 3],
     /// Fog start distance
@@ -350,6 +351,7 @@ struct GpuChunkMesh {
     revision: u64,
     /// Preserve the final static restore if this mesh leaves the draw window.
     uploaded_with_dynamic_lights: bool,
+    dynamic_light_revision: u64,
     /// CPU copy of `vertex_buffer`, refilled in place when only the dynamic
     /// lights change (C++ `doTheDynamicLight` relocks the same VB).
     vertices: Vec<TerrainVertex>,
@@ -365,6 +367,7 @@ impl GpuChunkMesh {
         queue: &wgpu::Queue,
         lights: &[DisplayDynamicLight],
         lights_active: bool,
+        dynamic_light_revision: u64,
     ) {
         for (vertex, color) in self.vertices.iter_mut().zip(&self.static_colors) {
             vertex.color = TerrainVisualImpl::bake_terrain_vertex_dynamic_light(
@@ -378,16 +381,18 @@ impl GpuChunkMesh {
             queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&self.vertices));
         }
         self.uploaded_with_dynamic_lights = lights_active;
+        self.dynamic_light_revision = dynamic_light_revision;
     }
 }
 
-/// Inputs of the last extra-blend overlay upload besides cell data and
-/// lighting, which force a rebuild on their own.
+/// Inputs of the last extra-blend overlay upload. Cell edits also request
+/// a rebuild through chunk revisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ExtraBlendUploadKey {
     draw_origin: (i32, i32),
     draw_size: (i32, i32),
     texture_ids: Option<[TextureId; MAX_TEXTURES_PER_CHUNK]>,
+    dynamic_light_revision: u64,
 }
 
 struct GpuTerrainBatch {

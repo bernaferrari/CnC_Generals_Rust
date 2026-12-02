@@ -106,11 +106,9 @@ impl TerrainVisualImpl {
         Ok(())
     }
 
-    /// Chunks overlapping the camera XZ window (draw-area plus live look-at).
-    /// Used when frustum visibility is empty so the ground under the camera
-    /// still gets mesh uploads and draws.
-    fn chunk_ids_intersecting_camera_xz_window(&self) -> Vec<ChunkId> {
-        let (draw_min_x, draw_min_z, draw_max_x, draw_max_z) = self.draw_area_bounds_world();
+    fn chunk_ids_for_gpu_draw(&self) -> Vec<ChunkId> {
+        let draw_bounds = self.draw_area_bounds_world();
+        let has_sample_grid = self.map_sample_dimensions().is_some();
         let scale = self.map_scale().max(f32::EPSILON);
         let half_x = (self.draw_width.max(1) as f32) * scale * 0.5;
         let half_z = (self.draw_height.max(1) as f32) * scale * 0.5;
@@ -123,46 +121,21 @@ impl TerrainVisualImpl {
                 (look.x, look.y)
             }
         });
-        let cam_min_x = look_x - half_x;
-        let cam_max_x = look_x + half_x;
-        let cam_min_z = look_z - half_z;
-        let cam_max_z = look_z + half_z;
-
-        let intersects = |min_x: f32,
-                          min_z: f32,
-                          max_x: f32,
-                          max_z: f32,
-                          chunk: &crate::terrain::chunk::TerrainChunk| {
-            chunk.bounds.max.x > min_x
-                && chunk.bounds.min.x < max_x
-                && chunk.bounds.max.z > min_z
-                && chunk.bounds.min.z < max_z
-        };
-
-        let mut ids: Vec<ChunkId> = self
+        let camera_bounds = (look_x - half_x, look_z - half_z, look_x + half_x, look_z + half_z);
+        // The world draw window and the live camera cover chunks missed by
+        // stale frustum visibility. Without a height grid, keep visible chunks
+        // outside those windows as well.
+        let mut ids: Vec<_> = self
             .chunk_manager
             .iter_chunks()
             .filter(|chunk| {
-                intersects(draw_min_x, draw_min_z, draw_max_x, draw_max_z, chunk)
-                    || intersects(cam_min_x, cam_min_z, cam_max_x, cam_max_z, chunk)
+                (!has_sample_grid && chunk.visible)
+                    || Self::chunk_intersects_xz(chunk, draw_bounds)
+                    || Self::chunk_intersects_xz(chunk, camera_bounds)
             })
             .map(|chunk| chunk.id)
             .collect();
         ids.sort_unstable();
-        ids
-    }
-
-    fn chunk_ids_for_gpu_draw(&self) -> Vec<ChunkId> {
-        let mut ids = self.visible_chunk_ids_for_draw_area();
-        // Frustum-visible can be a stale/identity set at the origin. Always
-        // union the live camera XZ window so Alpine under the CC still uploads.
-        for id in self.chunk_ids_intersecting_camera_xz_window() {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        ids.sort_unstable();
-        ids.dedup();
         ids
     }
 
@@ -190,10 +163,12 @@ impl TerrainVisualImpl {
         let select_slots_elapsed = select_slots_started.elapsed();
 
         let texture_slots_changed = refresh_texture_slots;
-        let scene_lights = self.dynamic_lights.clone();
+        let scene_lights = Arc::clone(&self.dynamic_lights);
+        let dynamic_light_revision = self.dynamic_light_revision;
         let lights_active = scene_lights.iter().any(|light| light.enabled);
-        // C++ HeightMap::doTheDynamicLight rebakes every VB fill. Refill
-        // existing meshes while pulses are live and once after they expire.
+        // As in C++ HeightMap::doTheDynamicLight, changed lighting is
+        // applied to the static colors. Repeated presentations can share
+        // the uploaded bytes of the same lighting observation.
         let needs_light_rebake = lights_active || self.had_dynamic_lights;
 
         let mut shared_slot_map: HashMap<TextureId, usize> = HashMap::new();
@@ -241,8 +216,16 @@ impl TerrainVisualImpl {
                 Some(mesh) if mesh.revision == chunk_revision && !texture_slots_changed => {
                     // Only the lighting changed: refill the existing vertex
                     // buffer like C++ doTheDynamicLight refills its VB.
-                    if needs_light_rebake || (mesh.uploaded_with_dynamic_lights && !lights_active) {
-                        mesh.rebake_lights(queue.as_ref(), &scene_lights, lights_active);
+                    if mesh.dynamic_light_revision != dynamic_light_revision
+                        && (needs_light_rebake
+                            || (mesh.uploaded_with_dynamic_lights && !lights_active))
+                    {
+                        mesh.rebake_lights(
+                            queue.as_ref(),
+                            &scene_lights,
+                            lights_active,
+                            dynamic_light_revision,
+                        );
                         light_rebakes += 1;
                     }
                     false
@@ -618,6 +601,7 @@ impl TerrainVisualImpl {
                         batches,
                         revision: chunk_revision,
                         uploaded_with_dynamic_lights: lights_active,
+                        dynamic_light_revision,
                         vertices: gpu_vertices,
                         static_colors,
                     },
@@ -640,10 +624,9 @@ impl TerrainVisualImpl {
             draw_origin: (self.draw_origin_x, self.draw_origin_y),
             draw_size: (self.draw_width, self.draw_height),
             texture_ids: self.active_chunk_texture_ids,
+            dynamic_light_revision,
         };
-        if mesh_uploads > 0
-            || light_rebakes > 0
-            || needs_light_rebake
+        if mesh_uploads > 0 || light_rebakes > 0
             || self.extra_blend_upload_key != Some(extra_blend_key)
         {
             self.upload_extra_blend_overlay();

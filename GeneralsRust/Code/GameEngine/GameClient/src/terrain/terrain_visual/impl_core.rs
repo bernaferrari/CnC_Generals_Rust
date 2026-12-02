@@ -243,7 +243,8 @@ impl TerrainVisualImpl {
             sun_color: [1.0, 0.9, 0.8],
             ambient_color: [0.2, 0.2, 0.2],
             has_admitted_static_lighting: false,
-            dynamic_lights: Vec::new(),
+            dynamic_lights: Arc::default(),
+            dynamic_light_revision: 0,
             fog_color: [0.5, 0.6, 0.7],
             // C++ SceneClass: FogEnabled(false), FogStart(0), FogEnd(1000).
             // A degenerate span (end <= start) keeps the shader from
@@ -448,24 +449,26 @@ impl TerrainVisualImpl {
         (origin_x, origin_y, max_x, max_y)
     }
 
-    fn chunk_intersects_draw_area(&self, chunk: &crate::terrain::chunk::TerrainChunk) -> bool {
-        let (min_x, min_y, max_x, max_y) = self.draw_area_bounds_world();
+    fn chunk_intersects_xz(
+        chunk: &crate::terrain::chunk::TerrainChunk,
+        (min_x, min_z, max_x, max_z): (f32, f32, f32, f32),
+    ) -> bool {
         chunk.bounds.max.x > min_x
             && chunk.bounds.min.x < max_x
-            && chunk.bounds.max.z > min_y
-            && chunk.bounds.min.z < max_y
+            && chunk.bounds.max.z > min_z
+            && chunk.bounds.min.z < max_z
     }
 
     fn visible_chunk_ids_for_draw_area(&self) -> Vec<ChunkId> {
-        let chunks = self.chunk_manager.get_visible_chunks();
-        let mut chunk_ids: Vec<ChunkId> = match self.map_sample_dimensions() {
-            Some(_) => chunks
-                .into_iter()
-                .filter(|chunk| self.chunk_intersects_draw_area(chunk))
-                .map(|chunk| chunk.id)
-                .collect(),
-            None => chunks.into_iter().map(|chunk| chunk.id).collect(),
-        };
+        let draw_bounds = self
+            .map_sample_dimensions()
+            .map(|_| self.draw_area_bounds_world());
+        let mut chunk_ids: Vec<_> = self
+            .chunk_manager
+            .iter_visible_chunks()
+            .filter(|chunk| draw_bounds.is_none_or(|bounds| Self::chunk_intersects_xz(chunk, bounds)))
+            .map(|chunk| chunk.id)
+            .collect();
         chunk_ids.sort_unstable();
         chunk_ids
     }

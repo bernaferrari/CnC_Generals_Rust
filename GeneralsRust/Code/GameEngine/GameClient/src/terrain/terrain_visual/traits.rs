@@ -29,7 +29,8 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.skybox_enabled = false;
         self.missing_skybox_textures.clear();
         self.skybox_view_faces = (0, 0);
-        self.dynamic_lights.clear();
+        self.dynamic_lights = Arc::default();
+        self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
         self.loaded_terrain_sources.clear();
         self.height_map = None;
         self.source_tile_classes.clear();

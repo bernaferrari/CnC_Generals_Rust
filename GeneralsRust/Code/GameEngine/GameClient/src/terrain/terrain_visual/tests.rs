@@ -395,6 +395,7 @@ mod tests {
                 batches: Vec::new(),
                 revision: 7,
                 uploaded_with_dynamic_lights: false,
+                dynamic_light_revision: 0,
                 vertices: Vec::new(),
                 static_colors: Vec::new(),
             },
@@ -477,6 +478,18 @@ mod tests {
             .zip(&lit.static_colors)
             .any(|(vertex, color)| vertex.color != *color));
 
+        let lit_revision = lit.dynamic_light_revision;
+        let lit_colors: Vec<_> = lit.vertices.iter().map(|vertex| vertex.color).collect();
+        visual.admit_dynamic_lights(scene.lights());
+        assert_eq!(visual.dynamic_light_revision, lit_revision);
+        visual.update_chunk_meshes().unwrap();
+        let lit = &visual.chunk_meshes[&chunk_id];
+        assert_eq!(lit.dynamic_light_revision, lit_revision);
+        assert_eq!(
+            lit.vertices.iter().map(|vertex| vertex.color).collect::<Vec<_>>(),
+            lit_colors,
+        );
+
         visual
             .chunk_manager
             .get_chunk_at_position_mut(&center)
@@ -488,6 +501,8 @@ mod tests {
         visual.admit_dynamic_lights(scene.lights());
         visual.update_chunk_meshes().unwrap();
         assert!(!visual.had_dynamic_lights);
+        assert_ne!(visual.dynamic_light_revision, lit_revision);
+        assert_eq!(visual.chunk_meshes[&chunk_id].dynamic_light_revision, lit_revision);
         assert_eq!(
             visual.chunk_meshes.get(&chunk_id).unwrap().vertex_buffer,
             lit_buffer
@@ -505,6 +520,7 @@ mod tests {
         // (renderer plan R6: no new buffer for a light-only change).
         assert_eq!(mesh.vertex_buffer, lit_buffer);
         assert!(!mesh.uploaded_with_dynamic_lights);
+        assert_eq!(mesh.dynamic_light_revision, visual.dynamic_light_revision);
         assert!(!mesh.vertices.is_empty());
         assert!(mesh
             .vertices
