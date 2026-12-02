@@ -80,6 +80,31 @@ pub struct SideBuildEntry {
     pub repairable: Option<bool>,
 }
 
+/// Immutable placement data used throughout map installation and subsequent frames.
+#[derive(Debug)]
+pub(crate) struct InstalledMapSettings {
+    pub(crate) metadata: MapMetadata,
+    pub(crate) prewarm_template_names: std::sync::Arc<[String]>,
+}
+
+impl InstalledMapSettings {
+    pub(crate) fn new(metadata: MapMetadata) -> Self {
+        // Prewarm uses the first 256 nonempty placements, including duplicates.
+        let prewarm_template_names = metadata
+            .objects
+            .iter()
+            .map(|object| object.template.trim())
+            .filter(|name| !name.is_empty())
+            .take(256)
+            .map(str::to_owned)
+            .collect();
+        Self {
+            metadata,
+            prewarm_template_names,
+        }
+    }
+}
+
 /// Top-level metadata parsed from a map file.
 #[derive(Debug, Clone, Default)]
 pub struct MapMetadata {

@@ -1891,15 +1891,15 @@ pub fn shadow_type_bit_value(name: &str) -> Option<u32> {
 pub fn parse_shadow_type_bits(s: &str) -> u32 {
     let mut bits = 0u32;
     for token in s.split_whitespace() {
-        let upper = token.to_ascii_uppercase();
-        let mapped = match upper.as_str() {
-            "VOLUME" => "SHADOW_VOLUME",
-            "DECAL" => "SHADOW_DECAL",
-            other => other,
-        };
-        if mapped == "NONE" || mapped == "SHADOW_NONE" {
+        let mapped = if token.eq_ignore_ascii_case("volume") {
+            "SHADOW_VOLUME"
+        } else if token.eq_ignore_ascii_case("decal") {
+            "SHADOW_DECAL"
+        } else if token.eq_ignore_ascii_case("none") || token.eq_ignore_ascii_case("shadow_none") {
             return 0;
-        }
+        } else {
+            token
+        };
         if let Some(bit) = shadow_type_bit_value(mapped) {
             bits |= bit;
         }

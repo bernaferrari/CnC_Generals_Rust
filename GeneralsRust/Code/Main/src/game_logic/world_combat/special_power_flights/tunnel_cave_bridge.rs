@@ -21,8 +21,7 @@ impl GameLogic {
         }
         let height = template_name
             .and_then(|name| {
-                self.terrain_road_definitions
-                    .effective
+                self.effective_terrain_roads()
                     .find_bridge(&name)
                     .map(|template| template.transition_effects_height)
             })

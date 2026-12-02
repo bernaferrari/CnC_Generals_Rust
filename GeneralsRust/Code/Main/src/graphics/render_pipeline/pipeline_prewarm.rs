@@ -232,11 +232,7 @@ impl RenderPipeline {
         // Prefer frozen prewarm names from PresentationWorldEnv (capped list).
         // When a presentation frame is installed, never re-query live map metadata
         // (empty prewarm list is fail-closed: skip names rather than dual-read logic).
-        let template_names: Vec<String> = self
-            .presentation_frame
-            .as_ref()
-            .map(|p| p.world_env.prewarm_template_names.clone())
-            .unwrap_or_default();
+        let template_names = &pres.world_env.prewarm_template_names;
 
         let mut candidates: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
@@ -244,7 +240,7 @@ impl RenderPipeline {
         if !template_names.is_empty() {
             if let Some(asset_manager_arc) = self.forward_pass.application_assets.as_ref() {
                 if let Ok(asset_manager) = asset_manager_arc.lock() {
-                    for template_raw in &template_names {
+                    for template_raw in template_names.iter() {
                         let template = template_raw.trim();
                         if template.is_empty() {
                             continue;

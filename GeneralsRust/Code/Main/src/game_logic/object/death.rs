@@ -1231,6 +1231,14 @@ impl Object {
     }
 
     pub fn presentation_shadows_enabled(&self) -> bool {
+        let bits = crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+            &self.template_name,
+            self.thing.template.shadow_type,
+        );
+        self.presentation_shadows_enabled_for(bits)
+    }
+
+    pub(crate) fn presentation_shadows_enabled_for(&self, bits: u32) -> bool {
         // SlowDeathBehavior::beginSlowDeath disables the shadow at death admission.
         if self.slow_death.as_ref().is_some_and(|death| {
             (death.is_active() || death.is_done()) && self.slow_death_hides_shadow(death.sink_rate_per_frame)
@@ -1238,10 +1246,6 @@ impl Object {
             return false;
         }
         // C++ W3DModelDraw::allocateShadows / setModelState: Shadow == NONE allocates nothing.
-        let bits = crate::game_logic::host_battlemaster::leftover_template_shadow_type(
-            &self.template_name,
-            self.thing.template.shadow_type,
-        );
         if bits == 0 {
             return false;
         }

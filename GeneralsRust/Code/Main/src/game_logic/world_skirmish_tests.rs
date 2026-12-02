@@ -245,7 +245,9 @@ fn cached_player_start_waypoints_pairs_rally() {
             generals_sim::scripting::program::Coord3D::new(30.0, 40.0, 2.0),
         ),
     ];
-    logic.last_map_settings = Some(meta);
+    logic.last_map_settings = Some(std::sync::Arc::new(
+        super::script_loader::InstalledMapSettings::new(meta),
+    ));
     let starts = logic
         .cached_player_start_waypoints()
         .expect("cached starts");
@@ -305,7 +307,9 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
             generals_sim::scripting::program::Coord3D::new(-120.0, 140.0, 12.0),
         ),
     ];
-    logic.last_map_settings = Some(metadata);
+    logic.last_map_settings = Some(std::sync::Arc::new(
+        super::script_loader::InstalledMapSettings::new(metadata),
+    ));
     assert_eq!(
         logic.player_rally_spawn_pos(0),
         Some(glam::Vec3::new(-120.0, 0.0, 140.0))
@@ -367,4 +371,44 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
         peer.player_rally_spawn_pos(0),
         Some(glam::Vec3::new(777.0, 0.0, 888.0))
     );
+}
+
+#[test]
+fn installed_map_freezes_first_256_nonempty_placement_names_in_order() {
+    use super::script_loader::{InstalledMapSettings, MapMetadata, PlacedObject};
+    use std::sync::Arc;
+
+    let mut world = GameLogic::new();
+    let names = ["  ", " Tree ", "Tree"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain((0..260).map(|index| format!("Model{index}")));
+    let mut metadata = MapMetadata::default();
+    for template in names {
+        metadata.objects.push(PlacedObject {
+            template,
+            flags: 0,
+            name: None,
+            position: Default::default(),
+            rotation: None,
+            team_name: None,
+            player_id: None,
+            upgrade: None,
+            unsellable: None,
+            enabled: None,
+            powered: None,
+            indestructible: None,
+            object_weather: None,
+            properties: Default::default(),
+        });
+    }
+    world.last_map_settings = Some(Arc::new(InstalledMapSettings::new(metadata)));
+    let frozen = world.prewarm_template_names();
+    assert!(Arc::ptr_eq(&frozen, &world.prewarm_template_names()));
+    assert_eq!(frozen.len(), 256);
+    assert_eq!(&frozen[..3], ["Tree", "Tree", "Model0"]);
+    assert_eq!(frozen[255], "Model253");
+    world.finish_clear_game_data_after_reset();
+    assert!(world.prewarm_template_names().is_empty());
+    assert_eq!(frozen[255], "Model253");
 }

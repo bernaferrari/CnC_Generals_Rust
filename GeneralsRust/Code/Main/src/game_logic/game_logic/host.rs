@@ -1443,7 +1443,7 @@ pub struct GameLogic {
     pub(super) pending_radar_movie: Option<String>,
     pub(super) mission_objectives: Vec<ObjectiveDisplay>,
     pub(super) objective_lookup: HashMap<String, usize>,
-    pub(super) last_map_settings: Option<super::script_loader::MapMetadata>,
+    pub(super) last_map_settings: Option<std::sync::Arc<super::script_loader::InstalledMapSettings>>,
     pub(super) spawned_map_object_ids: Vec<(ObjectId, usize)>,
     pub(super) terrain: Option<super::terrain::TerrainData>,
     pub(super) runtime_road_segments: Vec<super::script_loader::RuntimeRoadSegment>,

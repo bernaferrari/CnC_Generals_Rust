@@ -166,3 +166,26 @@ fn actual_map_solo_catalog_survives_reset_next_map_and_rejected_replacement() {
         },
     );
 }
+
+#[test]
+fn road_art_stays_with_its_admitted_catalog_across_map_reset() {
+    fn catalog(texture: &str) -> TerrainRoadCollection {
+        let mut roads = TerrainRoadCollection::new();
+        roads.new_road("SharedRoad".into()).texture = texture.into();
+        roads
+    }
+    let mut world = GameLogic::new();
+    world
+        .admit_terrain_road_definitions(catalog("base.tga"))
+        .unwrap();
+    let base = world.terrain_road_presentation();
+    assert!(Arc::ptr_eq(&base, &world.terrain_road_presentation()));
+
+    world.terrain_road_definitions.install_map(catalog("override.tga"));
+    let map = world.terrain_road_presentation();
+    assert_eq!(base.roads[0].texture, "base.tga");
+    assert_eq!(map.roads[0].texture, "override.tga");
+    world.terrain_road_definitions.reset_map();
+    assert!(Arc::ptr_eq(&base, &world.terrain_road_presentation()));
+    assert_eq!(map.roads[0].texture, "override.tga");
+}

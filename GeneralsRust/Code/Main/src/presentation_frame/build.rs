@@ -636,6 +636,10 @@ impl PresentationFrame {
             let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
             let (bomb_type, bomb_timer_seconds) =
                 freeze_sticky_bomb_overlay(obj, logic.get_current_frame() as u32);
+            let shadow_type_bits = crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+                &obj.template_name,
+                obj.thing().template.shadow_type,
+            );
             let renderable = RenderableObject {
                 receiving_draw_models: obj.get_template().receiving_draw_models(),
                 status_tint: [0.0; 3],
@@ -701,11 +705,8 @@ impl PresentationFrame {
                 topple_lean_radians: obj.presentation_topple_lean_radians(),
                 topple_dir_x: obj.presentation_topple_dir().0,
                 topple_dir_y: obj.presentation_topple_dir().1,
-                shadows_enabled: obj.presentation_shadows_enabled(),
-                shadow_type_bits: crate::game_logic::host_battlemaster::leftover_template_shadow_type(
-                    &obj.template_name,
-                    obj.thing().template.shadow_type,
-                ),
+                shadows_enabled: obj.presentation_shadows_enabled_for(shadow_type_bits),
+                shadow_type_bits,
                 terrain_decal_type: obj.terrain_decal_type,
                 terrain_decal_size: obj.terrain_decal_size,
                 terrain_decal_opacity: obj.presentation_terrain_decal_opacity(),

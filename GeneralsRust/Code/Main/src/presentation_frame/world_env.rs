@@ -520,7 +520,7 @@ pub struct PresentationWorldEnv {
     pub terrain_definitions: Option<Arc<game_engine::common::ini::ini_terrain::TerrainTypes>>,
     /// Road art frozen from the same session as the map geometry.
     #[serde(default)]
-    pub terrain_roads: game_engine::common::ini::ini_road::TerrainRoadPresentation,
+    pub terrain_roads: Arc<game_engine::common::ini::ini_road::TerrainRoadPresentation>,
     #[serde(default)]
     pub terrain_motion: PresentationTerrainMotion,
     #[serde(default)]
@@ -582,7 +582,7 @@ pub struct PresentationWorldEnv {
     pub has_map_metadata: bool,
     /// First N map-object template names for model prewarm (observe path).
     /// Fail-closed: not full ThingTemplate graph.
-    pub prewarm_template_names: Vec<String>,
+    pub prewarm_template_names: Arc<[String]>,
     /// Coarse height samples for minimap/terrain residual (row-major, width×height).
     /// Fail-closed: not full SAGE heightmap mesh / bilinear retail sample grid.
     pub height_grid_w: u32,
@@ -824,26 +824,6 @@ impl PresentationWorldEnv {
             .iter()
             .filter_map(PresentationWaterArea::from_trigger)
             .collect();
-        // Cap prewarm names so snapshot stays small (startup model resolve only).
-        const PREWARM_CAP: usize = 256;
-        let prewarm_template_names: Vec<String> = meta
-            .as_ref()
-            .map(|m| {
-                m.objects
-                    .iter()
-                    .filter_map(|o| {
-                        let n = o.template.trim();
-                        if n.is_empty() {
-                            None
-                        } else {
-                            Some(n.to_string())
-                        }
-                    })
-                    .take(PREWARM_CAP)
-                    .collect()
-            })
-            .unwrap_or_default();
-
         #[cfg(feature = "game_client")]
         let runtime_heightmap = runtime_heightmap.or_else(|| {
             let terrain = logic
@@ -892,7 +872,7 @@ impl PresentationWorldEnv {
             use_3way_terrain_blends: Some(logic.lighting_rules().use_3way_terrain_blends),
             terrain_motion: PresentationTerrainMotion::from_logic(logic),
             terrain_definitions: Some(Arc::clone(logic.effective_terrain_definitions())),
-            terrain_roads: logic.effective_terrain_roads().presentation(),
+            terrain_roads: logic.terrain_road_presentation(),
             authored_scorches: meta
                 .as_ref()
                 .into_iter()
@@ -937,7 +917,7 @@ impl PresentationWorldEnv {
             infantry_light_scale,
             map_object_count: meta.as_ref().map(|m| m.objects.len() as u32).unwrap_or(0),
             has_map_metadata: meta.is_some(),
-            prewarm_template_names,
+            prewarm_template_names: logic.prewarm_template_names(),
             height_grid_w: COARSE_HEIGHT_GRID_WIDTH,
             height_grid_h: COARSE_HEIGHT_GRID_HEIGHT,
             height_samples: height_grid.samples,

@@ -987,7 +987,7 @@ impl GameLogic {
         self.reset_fx_definitions();
         self.combat_particles.reset_body_auto_particle_map_rules();
         self.lighting_definitions.effective = self.lighting_definitions.base.clone();
-        self.terrain_road_definitions.effective = self.terrain_road_definitions.base.clone();
+        self.terrain_road_definitions.reset_map();
         self.reset_ocl_map_definitions();
         self.apply_aidata_enable_repulsors();
         self.refresh_pathfinding_ai_definitions();

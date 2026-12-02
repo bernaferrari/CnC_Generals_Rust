@@ -103,12 +103,21 @@ impl GameLogic {
     }
 
     pub fn last_parsed_map_settings(&self) -> Option<super::script_loader::MapMetadata> {
-        self.last_map_settings.clone()
+        self.last_parsed_map_settings_ref().cloned()
     }
 
     /// Borrowed form of `last_parsed_map_settings` for per-frame readers.
     pub(crate) fn last_parsed_map_settings_ref(&self) -> Option<&super::script_loader::MapMetadata> {
-        self.last_map_settings.as_ref()
+        self.last_map_settings
+            .as_ref()
+            .map(|settings| &settings.metadata)
+    }
+
+    pub(crate) fn prewarm_template_names(&self) -> std::sync::Arc<[String]> {
+        self.last_map_settings
+            .as_ref()
+            .map(|settings| std::sync::Arc::clone(&settings.prewarm_template_names))
+            .unwrap_or_default()
     }
 
     /// Player_N_Start / Player_N_Rally spots already decoded with map settings.
@@ -122,7 +131,7 @@ impl GameLogic {
             Option<generals_sim::scripting::program::Coord3D>,
         )>,
     > {
-        let meta = self.last_map_settings.as_ref()?;
+        let meta = self.last_parsed_map_settings_ref()?;
         if meta.start_waypoints.is_empty() {
             return None;
         }
@@ -199,8 +208,7 @@ impl GameLogic {
 
     /// Convenience accessor for any heightmap path hint parsed from the map.
     pub fn heightmap_hint(&self) -> Option<PathBuf> {
-        self.last_map_settings
-            .as_ref()
+        self.last_parsed_map_settings_ref()
             .and_then(|m| m.heightmap_path.clone())
     }
 

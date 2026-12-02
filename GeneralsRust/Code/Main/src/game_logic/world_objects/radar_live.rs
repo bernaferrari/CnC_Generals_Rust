@@ -476,7 +476,7 @@ impl GameLogic {
             .transparency()
             .radar_water_color;
         self.radar_map
-            .admit_effective_definitions(water_color, &self.terrain_road_definitions.effective);
+            .admit_effective_definitions(water_color, self.terrain_road_definitions.effective());
         if store_radar_map_extent(&mut self.radar_map, min, max).is_none() {
             return false;
         }

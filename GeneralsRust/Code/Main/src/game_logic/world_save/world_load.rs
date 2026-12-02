@@ -414,7 +414,7 @@ impl GameLogic {
         self.restore_combat_bonus_baseline();
         self.restore_tunnel_capacity_baseline();
         self.lighting_definitions.effective = self.lighting_definitions.base.clone();
-        self.terrain_road_definitions.effective = self.terrain_road_definitions.base.clone();
+        self.terrain_road_definitions.reset_map();
         self.reset_ocl_map_definitions();
         self.named_script_cache.clear();
         self.construction_events.reset();
@@ -656,7 +656,7 @@ impl GameLogic {
                                 self.terrain_definitions = Arc::clone(definitions);
                             }
                             if let Some(definitions) = &meta.road_definitions {
-                                self.terrain_road_definitions.effective = definitions.clone();
+                                self.terrain_road_definitions.install_map(definitions.clone());
                             }
                             self.weather_definition_updates =
                                 meta.weather_definition_updates.clone();
@@ -691,7 +691,9 @@ impl GameLogic {
                                 self.combat_particles
                                     .apply_body_auto_particle_map_rules(rules.clone());
                             }
-                            Some(meta)
+                            Some(Arc::new(super::script_loader::InstalledMapSettings::new(
+                                meta,
+                            )))
                         }
                         Err(err) => {
                             log::warn!("Map AI definition admission failed: {err}");
@@ -709,7 +711,8 @@ impl GameLogic {
                     settings_started.elapsed().as_secs_f32(),
                     parsed_settings.is_some()
                 );
-                if let Some(meta) = parsed_settings.as_ref() {
+                let metadata = parsed_settings.as_ref().map(|settings| &settings.metadata);
+                if let Some(meta) = metadata {
                     self.admit_map_starting_cash(meta.default_starting_cash);
                 }
                 if self.game_mode != GameMode::Shell {
@@ -736,7 +739,7 @@ impl GameLogic {
                     native.as_mut().map(|native| {
                         &mut **native as &mut dyn crate::game_logic::NativeMapAdmission
                     }),
-                    parsed_settings.as_ref(),
+                    metadata,
                     &mut report_progress,
                 )? {
                     return Ok(false);
@@ -788,7 +791,7 @@ impl GameLogic {
                 );
 
                 let bounds_override = super::script_loader::resolved_map_height_bounds(
-                    parsed_settings.as_ref(),
+                    metadata,
                     heightmap_data
                         .as_ref()
                         .map(|map| (map.width, map.height, map.border_size)),
@@ -873,8 +876,9 @@ impl GameLogic {
                     self.reclassify_pathfinding_from_terrain(&terrain);
                 }
                 self.pathfinding_system.map_ready = true;
-                if let Some(meta) = parsed_settings.as_ref() {
-                    self.last_map_settings = Some(meta.clone());
+                if let Some(settings) = &parsed_settings {
+                    self.last_map_settings = Some(Arc::clone(settings));
+                    let meta = &settings.metadata;
                     log::info!(
                         "Map '{}' metadata: objects={}, heightmap_hint={:?}, world_min={:?}, world_max={:?}",
                         map_name,
@@ -1198,7 +1202,7 @@ impl GameLogic {
                             "Finalizing world objects",
                         )?;
                         self.ensure_non_shell_player_presence_with_effects(
-                            parsed_settings.as_ref(),
+                            metadata,
                             &mut native
                                 .as_mut()
                                 .map(|native| native.effects())
@@ -1225,10 +1229,10 @@ impl GameLogic {
                         .as_mut()
                         .map(|native| native.effects())
                         .unwrap_or_default();
-                    if let Some(meta) = self.last_map_settings.clone() {
+                    if let Some(settings) = self.last_map_settings.clone() {
                         let spawned_map_object_ids = self.spawned_map_object_ids.clone();
                         self.ground_loaded_map_objects_to_terrain(
-                            &meta.objects,
+                            &settings.metadata.objects,
                             &spawned_map_object_ids,
                             &mut effects,
                         );
@@ -1315,10 +1319,10 @@ impl GameLogic {
                             );
                             self.terrain = Some(terrain);
                             self.copy_crate_water_into_host_terrain();
-                            if let Some(meta) = self.last_map_settings.clone() {
+                            if let Some(settings) = self.last_map_settings.clone() {
                                 let spawned_map_object_ids = self.spawned_map_object_ids.clone();
                                 self.ground_loaded_map_objects_to_terrain(
-                                    &meta.objects,
+                                    &settings.metadata.objects,
                                     &spawned_map_object_ids,
                                     &mut native
                                         .as_mut()
@@ -1451,8 +1455,7 @@ impl GameLogic {
 
         self.map_loaded = true;
         if let Some(draw_sky_box) = self
-            .last_map_settings
-            .as_ref()
+            .last_parsed_map_settings_ref()
             .and_then(|settings| settings.draw_sky_box)
         {
             self.script_skybox_enabled = draw_sky_box;

@@ -1,12 +1,57 @@
 //! One immutable current Terrain catalog; C++ TerrainTypeCollection::reset is a no-op.
 pub(crate) use game_engine::common::ini::ini_terrain::TerrainTypes;
-use game_engine::common::ini::ini_road::TerrainRoadCollection;
+use game_engine::common::ini::ini_road::{TerrainRoadCollection, TerrainRoadPresentation};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Default)]
+/// Keep the renderer's ordered road art with the exact catalog that produced it.
+#[derive(Debug)]
+struct AdmittedRoads {
+    definitions: TerrainRoadCollection,
+    presentation: Arc<TerrainRoadPresentation>,
+}
+
+impl AdmittedRoads {
+    fn new(definitions: TerrainRoadCollection) -> Self {
+        let presentation = Arc::new(definitions.presentation());
+        Self {
+            definitions,
+            presentation,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct TerrainRoadDefinitions {
-    pub(crate) base: TerrainRoadCollection,
-    pub(crate) effective: TerrainRoadCollection,
+    base: Arc<AdmittedRoads>,
+    effective: Arc<AdmittedRoads>,
+}
+
+impl TerrainRoadDefinitions {
+    fn new(definitions: TerrainRoadCollection) -> Self {
+        let base = Arc::new(AdmittedRoads::new(definitions));
+        Self {
+            effective: Arc::clone(&base),
+            base,
+        }
+    }
+
+    pub(crate) fn effective(&self) -> &TerrainRoadCollection {
+        &self.effective.definitions
+    }
+
+    pub(crate) fn reset_map(&mut self) {
+        self.effective = Arc::clone(&self.base);
+    }
+
+    pub(crate) fn install_map(&mut self, definitions: TerrainRoadCollection) {
+        self.effective = Arc::new(AdmittedRoads::new(definitions));
+    }
+}
+
+impl Default for TerrainRoadDefinitions {
+    fn default() -> Self {
+        Self::new(TerrainRoadCollection::new())
+    }
 }
 
 /// Read the ordered application Road/Bridge layers into a detached draft.
@@ -52,19 +97,20 @@ impl super::GameLogic {
         if !self.objects.registered_is_empty() {
             return Err("Road definition admission requires an empty receiving world".into());
         }
-        self.terrain_road_definitions = TerrainRoadDefinitions {
-            base: definitions.clone(),
-            effective: definitions,
-        };
+        self.terrain_road_definitions = TerrainRoadDefinitions::new(definitions);
         Ok(())
     }
 
     pub(crate) fn terrain_road_baseline(&self) -> &TerrainRoadCollection {
-        &self.terrain_road_definitions.base
+        &self.terrain_road_definitions.base.definitions
     }
 
     pub(crate) fn effective_terrain_roads(&self) -> &TerrainRoadCollection {
-        &self.terrain_road_definitions.effective
+        self.terrain_road_definitions.effective()
+    }
+
+    pub(crate) fn terrain_road_presentation(&self) -> Arc<TerrainRoadPresentation> {
+        Arc::clone(&self.terrain_road_definitions.effective.presentation)
     }
 
     pub(crate) fn admit_terrain_definitions(
