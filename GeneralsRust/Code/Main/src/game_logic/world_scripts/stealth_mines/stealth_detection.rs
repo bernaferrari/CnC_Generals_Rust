@@ -1,6 +1,117 @@
 //! Stealth and detector updates.
 
 use super::*;
+use game_engine::common::fast_hash::FxHashMap;
+
+/// C++ asks PartitionManager for nearby candidates. Index only this tick's
+/// due detector footprints and preserve their order inside each bucket.
+struct DetectorScanIndex {
+    detectors: usize,
+    buckets: Option<FxHashMap<(i32, i32), Vec<usize>>>,
+}
+
+impl DetectorScanIndex {
+    fn new(detectors: impl ExactSizeIterator<Item = (Vec3, f32)>, targets: usize) -> Self {
+        let count = detectors.len();
+        // A short scan is cheaper than building and probing the buckets.
+        let buckets = if count >= 32 && count.saturating_mul(targets) >= 65_536 {
+            Self::build(detectors)
+        } else {
+            None
+        };
+        Self {
+            detectors: count,
+            buckets,
+        }
+    }
+
+    fn cell(coordinate: f64) -> Option<i32> {
+        const SIZE: f64 = 256.0;
+        let cell = (coordinate / SIZE).floor();
+        (f64::from(i32::MIN)..=f64::from(i32::MAX))
+            .contains(&cell)
+            .then_some(cell as i32)
+    }
+
+    fn build(
+        detectors: impl Iterator<Item = (Vec3, f32)>,
+    ) -> Option<FxHashMap<(i32, i32), Vec<usize>>> {
+        let mut buckets = FxHashMap::<_, Vec<_>>::default();
+        for (index, (position, range)) in detectors.enumerate() {
+            // Round outwards so the existing f32 distance test owns the edge.
+            let radius = f64::from(range) * (1.0 + 4.0 * f64::from(f32::EPSILON)) + 1.0;
+            let (x, z) = (f64::from(position.x), f64::from(position.z));
+            let (min_x, max_x) = (Self::cell(x - radius)?, Self::cell(x + radius)?);
+            let (min_z, max_z) = (Self::cell(z - radius)?, Self::cell(z + radius)?);
+            let columns = i64::from(max_x) - i64::from(min_x) + 1;
+            let rows = i64::from(max_z) - i64::from(min_z) + 1;
+            if !(1..=64).contains(&columns) || !(1..=64 / columns).contains(&rows) {
+                return None;
+            }
+            for z in min_z..=max_z {
+                for x in min_x..=max_x {
+                    buckets.entry((x, z)).or_default().push(index);
+                }
+            }
+        }
+        Some(buckets)
+    }
+
+    fn for_each_candidate(&self, position: Vec3, mut visit: impl FnMut(usize)) {
+        let bucket = self.buckets.as_ref().and_then(|buckets| {
+            let x = Self::cell(f64::from(position.x))?;
+            let z = Self::cell(f64::from(position.z))?;
+            Some(buckets.get(&(x, z)).map_or(&[][..], Vec::as_slice))
+        });
+        if let Some(indices) = bucket {
+            for &index in indices {
+                visit(index);
+            }
+        } else {
+            for index in 0..self.detectors {
+                visit(index);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod detector_scan_index_tests {
+    use super::{DetectorScanIndex, Object, Vec3};
+
+    #[test]
+    fn spatial_candidates_keep_exact_radius_results_and_scan_order() {
+        let mut detectors = vec![(Vec3::new(128.0, 200.0, 0.0), 128.0); 64];
+        detectors[1] = (Vec3::new(256.0, -50.0, 128.0), 128.0);
+        detectors[3] = (Vec3::new(-128.0, 0.0, -128.0), 400.0);
+        detectors[6] = (Vec3::new(1024.0, 0.0, 0.0), 256.0);
+        let index = DetectorScanIndex::new(detectors.iter().copied(), 1024);
+        assert!(index.buckets.is_some());
+        for point in [
+            Vec3::ZERO,
+            Vec3::new(256.0, 500.0, 0.0),
+            Vec3::new(-256.0, 1.0, -256.0),
+            Vec3::new(768.0, 0.0, 0.0),
+            Vec3::new(-5000.0, 0.0, 4000.0),
+        ] {
+            let accepts = |i: &usize| {
+                let (position, range) = detectors[*i];
+                Object::stealth_detector_distance_2d(position, point) <= range
+            };
+            let mut candidates = Vec::new();
+            index.for_each_candidate(point, |i| candidates.push(i));
+            assert!(candidates.into_iter().filter(accepts).eq(
+                (0..detectors.len()).filter(accepts)
+            ));
+        }
+
+        detectors[1].1 = f32::INFINITY;
+        let fallback = DetectorScanIndex::new(detectors.iter().copied(), 1024);
+        let mut candidates = Vec::new();
+        fallback.for_each_candidate(Vec3::ZERO, |i| candidates.push(i));
+        assert!(candidates.into_iter().eq(0..detectors.len()));
+    }
+}
 
 impl GameLogic {
     /// C++ StealthUpdate + StealthDetectorUpdate for one logic frame.
@@ -180,6 +291,10 @@ impl GameLogic {
             .collect();
         let mut spotted_detectors: std::collections::HashSet<ObjectId> =
             std::collections::HashSet::new();
+        let scan_index = DetectorScanIndex::new(
+            detectors.iter().map(|d| (d.3, d.4)),
+            stealthed_ids.len(),
+        );
 
         for sid in stealthed_ids {
             let Some((s_team, s_owner, s_pos, already_detected, s_kind)) =
@@ -199,44 +314,40 @@ impl GameLogic {
             // C++ markAsDetected(updateRate + 1); take max hold among detecting scanners.
             let mut best_expires: u32 = 0;
             let mut spotting_detectors: Vec<ObjectId> = Vec::new();
-            let detected_by_someone =
-                detectors
-                    .iter()
-                    .fold(false, |found, (id, det_team, det_owner, det_pos, range, flags, rate)| {
-                        // C++ PartitionFilterRelationship ALLOW_ENEMIES|ALLOW_NEUTRAL.
-                        let rel_ok = match (*det_owner, s_owner) {
-                            (Some(a), Some(b)) => {
-                                use game_engine::common::game_common::Relationship;
-                                matches!(
-                                    self.player_relationship(a, b),
-                                    Relationship::Enemies | Relationship::Neutral
-                                )
-                            }
-                            _ => *det_team != s_team,
-                        };
-                        // C++ PartitionFilterAcceptByKindOf ExtraRequired/ForbiddenKindOf.
-                        let kind_ok = crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
-                            s_kind,
-                            flags.extra_required,
-                            flags.extra_forbidden,
-                        );
-                        // C++ StealthDetectorUpdate.cpp:179-180 FROM_CENTER_2D
-                        // (host Y-up → XZ; altitude must not shrink radius).
-                        let in_range = rel_ok
-                            && kind_ok
-                            && Object::stealth_detector_distance_2d(*det_pos, s_pos) <= *range;
-                        if in_range {
-                            spotting_detectors.push(*id);
-                            let hold = stealth_detector_hold_frames(*rate);
-                            let exp = frame.saturating_add(hold);
-                            if exp > best_expires {
-                                best_expires = exp;
-                            }
-                        }
-                        found || in_range
-                    });
+            scan_index.for_each_candidate(s_pos, |index| {
+                let (id, det_team, det_owner, det_pos, range, flags, rate) = &detectors[index];
+                // StealthDetectorUpdate.cpp:179–180 FROM_CENTER_2D.
+                // Reject distant pairs before checking team relations.
+                let within_distance =
+                    Object::stealth_detector_distance_2d(*det_pos, s_pos) <= *range;
+                if !within_distance {
+                    return;
+                }
+                // C++ PartitionFilterRelationship ALLOW_ENEMIES|ALLOW_NEUTRAL.
+                let rel_ok = match (*det_owner, s_owner) {
+                    (Some(a), Some(b)) => {
+                        use game_engine::common::game_common::Relationship;
+                        matches!(
+                            self.player_relationship(a, b),
+                            Relationship::Enemies | Relationship::Neutral
+                        )
+                    }
+                    _ => *det_team != s_team,
+                };
+                // C++ PartitionFilterAcceptByKindOf ExtraRequired/ForbiddenKindOf.
+                let kind_ok = crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
+                    s_kind,
+                    flags.extra_required,
+                    flags.extra_forbidden,
+                );
+                if rel_ok && kind_ok {
+                    spotting_detectors.push(*id);
+                    let hold = stealth_detector_hold_frames(*rate);
+                    best_expires = best_expires.max(frame.saturating_add(hold));
+                }
+            });
 
-            if detected_by_someone {
+            if !spotting_detectors.is_empty() {
                 for id in &spotting_detectors {
                     spotted_detectors.insert(*id);
                 }
@@ -311,9 +422,10 @@ impl GameLogic {
                 if stealth_riders.is_empty() {
                     continue;
                 }
-                for (_id, det_team, det_owner, det_pos, range, flags, rate) in &detectors {
+                scan_index.for_each_candidate(b_pos, |index| {
+                    let (_id, det_team, det_owner, det_pos, range, flags, rate) = &detectors[index];
                     if Object::stealth_detector_distance_2d(*det_pos, b_pos) > *range {
-                        continue;
+                        return;
                     }
                     // C++ applies PartitionFilterAcceptByKindOf to the container `them`.
                     if !crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
@@ -321,7 +433,7 @@ impl GameLogic {
                         flags.extra_required,
                         flags.extra_forbidden,
                     ) {
-                        continue;
+                        return;
                     }
 
                     let hold = spotter_mark_detected_garrison_rider_frames_residual(*rate);
@@ -346,7 +458,7 @@ impl GameLogic {
                         }
                         self.mark_stealth_detected(*rid, hold);
                     }
-                }
+                });
             }
         }
         let scanned: Vec<ObjectId> = detectors.iter().map(|d| d.0).collect();
