@@ -11,11 +11,11 @@ use crate::common::*;
 use crate::helpers::TheTerrainLogic;
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModule, BehaviorModuleInterface,
+    ProductionRallyBehavior,
     ExitDoorType as ModuleExitDoorType, ExitInterface as ModuleExitInterface, UPDATE_SLEEP_FOREVER,
     UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::ProductionBehaviorRallyKindMut;
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use crate::path::PATHFIND_CELL_SIZE_F;
 use game_engine::common::ini::{FieldParse, INI, INIError};
@@ -216,6 +216,12 @@ impl UpdateModuleInterface for DefaultProductionExitBehavior {
     }
 }
 
+impl crate::modules::ProductionRallyBehavior for DefaultProductionExitBehavior {
+    fn set_production_rally_point(&mut self, pos: &Coord3D) {
+        self.set_rally_point(*pos);
+    }
+}
+
 impl BehaviorModuleInterface for DefaultProductionExitBehavior {
     fn get_module_name(&self) -> &'static str {
         "DefaultProductionExitUpdate"
@@ -229,13 +235,8 @@ impl BehaviorModuleInterface for DefaultProductionExitBehavior {
         Some(self)
     }
 
-    /// Production exit / rally-point interface query; replaces the former
-    /// `as_any().downcast_mut::<Self>()` branch in
-    /// `behavior_production_rally_kind`.
-    fn as_production_rally_kind(
-        &mut self,
-    ) -> Option<crate::object::ProductionBehaviorRallyKindMut<'_>> {
-        Some(ProductionBehaviorRallyKindMut::DefaultExit(self))
+    fn as_production_rally_kind(&mut self) -> Option<&mut dyn ProductionRallyBehavior> {
+        Some(self)
     }
 }
 

@@ -32,10 +32,10 @@ use crate::common::{
 use crate::helpers::{TheAudio, TheGameLogic, TheThingFactory};
 use crate::modules::{
     BehaviorModule, BehaviorModuleInterface, DieModuleInterface, ExitDoorType, ExitInterface,
+    ProductionQueueBehavior,
     MODULEINTERFACE_DIE, MODULEINTERFACE_UPDATE, ProductionUpdateInterface, UPDATE_SLEEP_NONE,
     UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::ProductionBehaviorQueueKindMut;
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use crate::system::game_logic;
 use crate::upgrade::UpgradeStatus;
@@ -1465,6 +1465,89 @@ impl ProductionUpdateComplete {
     }
 }
 
+impl ProductionQueueBehavior for ProductionUpdateComplete {
+    fn request_unique_unit_id(&mut self) -> Option<u32> {
+        Some(ProductionUpdateComplete::request_unique_unit_id(self))
+    }
+
+    fn queue_unit(
+        &mut self,
+        template_name: String,
+        build_cost: i32,
+        build_time: u32,
+        player_id: ObjectID,
+    ) -> bool {
+        self.queue_create_unit(
+            template_name,
+            ProductionType::Unit,
+            build_cost,
+            build_time,
+            player_id,
+        )
+        .is_ok()
+    }
+
+    fn queue_unit_with_production_id(
+        &mut self,
+        template_name: String,
+        build_cost: i32,
+        build_time: u32,
+        player_id: ObjectID,
+        production_id: u32,
+    ) -> bool {
+        self.queue_create_unit_with_id(
+            template_name,
+            ProductionType::Unit,
+            build_cost,
+            build_time,
+            player_id,
+            production_id,
+        )
+        .is_ok()
+    }
+
+    fn queue_upgrade(
+        &mut self,
+        upgrade_name: String,
+        build_cost: i32,
+        build_time: u32,
+        player_id: ObjectID,
+    ) -> bool {
+        if self.has_any_upgrade_in_queue() {
+            return false;
+        }
+        self.queue_upgrade(upgrade_name, build_cost, build_time, player_id)
+            .is_ok()
+    }
+
+    fn cancel_upgrade(&mut self, upgrade_name: &str) -> bool {
+        let mut refund = Self::refund_player_credits();
+        self.cancel_upgrade_by_name(upgrade_name, &mut refund)
+            .is_ok()
+    }
+
+    fn cancel_unit_by_template_name(&mut self, template_name: &str) -> bool {
+        let mut refund = Self::refund_player_credits();
+        self.cancel_unit_by_template_name(template_name, &mut refund)
+            .is_ok()
+    }
+
+    fn cancel_unit_by_production_id(&mut self, production_id: u32) -> bool {
+        let mut refund = Self::refund_player_credits();
+        self.cancel_unit_by_production_id(production_id, &mut refund)
+            .is_ok()
+    }
+
+    fn apply_production_enabled(&mut self, enabled: bool) -> bool {
+        if enabled {
+            self.resume_production();
+        } else {
+            self.pause_production();
+        }
+        true
+    }
+}
+
 impl BehaviorModuleInterface for ProductionUpdateComplete {
     fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Get current frame
@@ -1587,13 +1670,8 @@ impl BehaviorModuleInterface for ProductionUpdateComplete {
         Ok(())
     }
 
-    /// C++ `DynamicInterfaceCast`-style typed accessor for the production
-    /// queue family; replaces the former `as_any().downcast_mut::<Self>()`
-    /// branch in `behavior_production_queue_kind`.
-    fn as_production_queue_kind(
-        &mut self,
-    ) -> Option<crate::object::ProductionBehaviorQueueKindMut<'_>> {
-        Some(ProductionBehaviorQueueKindMut::Complete(self))
+    fn as_production_queue_kind(&mut self) -> Option<&mut dyn ProductionQueueBehavior> {
+        Some(self)
     }
 }
 
