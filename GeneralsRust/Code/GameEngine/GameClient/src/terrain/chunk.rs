@@ -143,6 +143,9 @@ pub struct TerrainChunk {
     /// This chunk still holds pulse-lit CPU colors and needs one static restore.
     dynamic_lit: bool,
 
+    /// Last manager light revision baked into this geometry.
+    baked_light_revision: Option<u64>,
+
     /// Index data for triangle rendering
     pub indices: Vec<u32>,
 
@@ -218,6 +221,9 @@ pub struct ChunkManager {
     /// Immutable input to this manager's terrain mesh bakes.
     static_lighting: TerrainStaticLighting,
 
+    dynamic_lights: Vec<DisplayDynamicLight>,
+    dynamic_light_revision: u64,
+
     /// Next available chunk ID
     next_chunk_id: ChunkId,
 
@@ -277,6 +283,7 @@ impl TerrainChunk {
             vertices: Vec::new(),
             base_colors: Vec::new(),
             dynamic_lit: false,
+            baked_light_revision: None,
             indices: Vec::new(),
             texture_weights: Vec::new(),
             dirty: true,
@@ -436,6 +443,7 @@ impl TerrainChunk {
     }
 
     fn apply_dynamic_lights_with_lights(&mut self, lights: &[DisplayDynamicLight]) {
+        self.baked_light_revision = None;
         for (i, vertex) in self.vertices.iter_mut().enumerate() {
             let base = self
                 .base_colors
@@ -448,7 +456,7 @@ impl TerrainChunk {
             let packed = if lights.is_empty() {
                 base_packed
             } else {
-                do_the_dynamic_light(xyz, normal, base_packed, &lights)
+                do_the_dynamic_light(xyz, normal, base_packed, lights)
             };
             vertex.color = bgra_u32_to_rgba_f32(packed);
         }
@@ -949,6 +957,8 @@ impl ChunkManager {
             chunk_world_size: config.chunk_size.max(1) as f32,
             config,
             static_lighting: TerrainStaticLighting::default(),
+            dynamic_lights: Vec::new(),
+            dynamic_light_revision: 0,
             next_chunk_id: 1,
             camera_position: Vec3::new(0.0, 0.0, 0.0),
             view_frustum: ViewFrustum {
@@ -1584,14 +1594,13 @@ impl ChunkManager {
         let grid_x = ((position.x - self.grid_origin.x) / chunk_size).floor() as i32;
         let grid_z = ((position.z - self.grid_origin.y) / chunk_size).floor() as i32;
 
-        if let Some(&chunk_id) = self.spatial_grid.get(&(grid_x, grid_z)) {
-            self.chunks.get_mut(&chunk_id).filter(|chunk| {
-                (chunk.bounds.min.x..=chunk.bounds.max.x).contains(&position.x)
-                    && (chunk.bounds.min.z..=chunk.bounds.max.z).contains(&position.z)
-            })
-        } else {
-            None
-        }
+        let chunk_id = self.spatial_grid.get(&(grid_x, grid_z))?;
+        let chunk = self.chunks.get_mut(chunk_id).filter(|chunk| {
+            (chunk.bounds.min.x..=chunk.bounds.max.x).contains(&position.x)
+                && (chunk.bounds.min.z..=chunk.bounds.max.z).contains(&position.z)
+        })?;
+        chunk.baked_light_revision = None;
+        Some(chunk)
     }
 
     /// Update all chunks for the current frame using the stored camera state.
@@ -1610,6 +1619,14 @@ impl ChunkManager {
         let view = self.view_frustum.view_matrix;
         let view_proj = self.view_frustum.projection_matrix * view;
         let mut fallback_camera = None;
+        // Fade counters and targets are consumed by the light scene. A bake
+        // only observes the ordered lights' current values (HeightMap.cpp).
+        if !same_terrain_lights(&self.dynamic_lights, scene_lights) {
+            self.dynamic_lights.clear();
+            self.dynamic_lights.extend_from_slice(scene_lights);
+            self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
+        }
+        let light_revision = Some(self.dynamic_light_revision);
         let lights_active = scene_lights.iter().any(|light| light.enabled);
 
         self.stats.visible_chunks = 0;
@@ -1648,13 +1665,16 @@ impl ChunkManager {
                 {
                     log::warn!("Failed to generate geometry for chunk {}: {}", chunk.id, e);
                 } else {
+                    chunk.baked_light_revision = light_revision;
                     self.stats.geometry_updates += 1;
                 }
             } else if (chunk.visible || near_camera)
+                && chunk.baked_light_revision != light_revision
                 && !chunk.vertices.is_empty()
                 && (lights_active || chunk.dynamic_lit)
             {
                 chunk.apply_dynamic_lights_with_lights(scene_lights);
+                chunk.baked_light_revision = light_revision;
             }
         }
 
@@ -1726,10 +1746,24 @@ impl ChunkManager {
     pub fn clear(&mut self) {
         self.chunks.clear();
         self.spatial_grid.clear();
+        self.dynamic_lights.clear();
+        self.dynamic_light_revision = 0;
         self.grid_origin = Vec2::ZERO;
         self.next_chunk_id = 1;
         self.stats = ChunkManagerStats::default();
     }
+}
+
+pub(super) fn same_terrain_lights(previous: &[DisplayDynamicLight], current: &[DisplayDynamicLight]) -> bool {
+    previous.len() == current.len()
+        && previous.iter().zip(current).all(|(a, b)| {
+            a.enabled == b.enabled
+                && a.far_attenuation == b.far_attenuation
+                && a.pos.map(f32::to_bits) == b.pos.map(f32::to_bits)
+                && a.color.map(f32::to_bits) == b.color.map(f32::to_bits)
+                && a.far_atten_start.to_bits() == b.far_atten_start.to_bits()
+                && a.far_atten_end.to_bits() == b.far_atten_end.to_bits()
+        })
 }
 
 impl Default for ViewFrustum {
@@ -2077,6 +2111,79 @@ mod tests {
         manager.chunks.get_mut(&1).unwrap().vertices[0].color = sentinel;
         manager.update().unwrap();
         assert_eq!(manager.get_chunk(1).unwrap().vertices[0].color, sentinel);
+    }
+
+    #[test]
+    fn cpu_light_bake_reuses_colors_until_lighting_or_geometry_changes() {
+        crate::test_support::ensure_ambient_host();
+        use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+
+        let mut manager = ChunkManager::with_config(TerrainConfig {
+            lod_near_distance: 10_000.0,
+            ..TerrainConfig::default()
+        });
+        manager
+            .create_chunks_for_region(Vec3::ZERO, Vec3::new(32.0, 0.0, 32.0), 32.0)
+            .unwrap();
+        let center = Vec3::new(16.0, 0.0, 16.0);
+        let mut scene = DisplayLightScene::default();
+        assert!(scene.create_pulse(DisplayLightPulse {
+            pos: [16.0, 16.0, 10.0],
+            color: [0.25, 0.0, 0.0],
+            inner_radius: 10.0,
+            outer_radius: 80.0,
+            increase_frames: 0,
+            decay_frames: 0,
+        }));
+        let mut lights = scene.lights().to_vec();
+        let gray = [0.2, 0.2, 0.2, 1.0];
+        let chunk = manager.get_chunk_at_position_mut(&center).unwrap();
+        chunk.heights = vec![vec![0.0; 2]; 2];
+        chunk.generate_geometry(3).unwrap();
+        chunk.base_colors.fill(gray);
+
+        manager.update_with_dynamic_lights(&lights).unwrap();
+        let chunk = manager.get_chunk(1).unwrap();
+        let lit = chunk.vertices[0].color;
+        assert!(lit[0] > lit[1], "{lit:?}");
+        let light_revision = chunk.baked_light_revision.unwrap();
+
+        // Check that repeated updates skip the vertex walk, even when the
+        // source light advances its clock without changing its current color.
+        let sentinel = [0.125, 0.25, 0.375, 1.0];
+        manager.chunks.get_mut(&1).unwrap().vertices[0].color = sentinel;
+        manager.update_with_dynamic_lights(&lights).unwrap();
+        lights[0].cur_decay_frames = 1;
+        manager.update_with_dynamic_lights(&lights).unwrap();
+        let chunk = manager.get_chunk(1).unwrap();
+        assert_eq!(chunk.vertices[0].color, sentinel);
+        assert_eq!(chunk.baked_light_revision, Some(light_revision));
+
+        // The public mutable accessor must invalidate the cached bake.
+        manager.get_chunk_at_position_mut(&center).unwrap().base_colors[0] = [0.0; 4];
+        manager.update_with_dynamic_lights(&lights).unwrap();
+        let chunk = manager.get_chunk(1).unwrap();
+        assert_ne!(chunk.vertices[0].color, sentinel);
+        assert_eq!(chunk.vertices[0].color[3], 0.0);
+        assert_eq!(chunk.baked_light_revision, Some(light_revision));
+
+        lights[0].color = [0.0, 0.0, 0.25];
+        manager.update_with_dynamic_lights(&lights).unwrap();
+        let chunk = manager.get_chunk(1).unwrap();
+        assert!(chunk.vertices[0].color[2] > chunk.vertices[0].color[0]);
+        assert_ne!(chunk.baked_light_revision, Some(light_revision));
+
+        let geometry_revision = chunk.geometry_revision;
+        manager.get_chunk_at_position_mut(&center).unwrap().dirty = true;
+        manager.update_with_dynamic_lights(&lights).unwrap();
+        let chunk = manager.get_chunk(1).unwrap();
+        assert!(chunk.geometry_revision > geometry_revision);
+        assert_eq!(chunk.baked_light_revision, Some(manager.dynamic_light_revision));
+        let mut freshly_baked = chunk.clone();
+        freshly_baked.apply_dynamic_lights(&lights);
+        for (cached, fresh) in chunk.vertices.iter().zip(freshly_baked.vertices) {
+            assert_eq!(cached.color, fresh.color);
+        }
     }
 
     #[test]

@@ -480,7 +480,9 @@ mod tests {
 
         let lit_revision = lit.dynamic_light_revision;
         let lit_colors: Vec<_> = lit.vertices.iter().map(|vertex| vertex.color).collect();
-        visual.admit_dynamic_lights(scene.lights());
+        let mut advancing_lights = scene.lights().to_vec();
+        advancing_lights[0].cur_decay_frames += 1;
+        visual.admit_dynamic_lights(&advancing_lights);
         assert_eq!(visual.dynamic_light_revision, lit_revision);
         visual.update_chunk_meshes().unwrap();
         let lit = &visual.chunk_meshes[&chunk_id];
