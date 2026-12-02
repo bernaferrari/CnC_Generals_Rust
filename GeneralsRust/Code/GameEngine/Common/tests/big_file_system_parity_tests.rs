@@ -138,3 +138,70 @@ fn directory_listing_normalizes_case_and_slashes() {
     assert_eq!(recursive.len(), 4);
     assert!(recursive.contains(&AsciiString::from("Data/INI/Upgrade.ini")));
 }
+
+#[test]
+fn loading_mapped_images_keeps_a_running_archive_mounted() {
+    use game_engine::common::common_services::CommonServicesScope;
+    use game_engine::common::ini::ini_mapped_image::{ImageCollection, ensure_mapped_image_collection};
+    use game_engine::common::system::big_file_system::BigArchiveBackend;
+    use game_engine::common::system::file_system::get_file_system;
+    use game_engine::common::system::subsystem_interface::SubsystemInterface;
+
+    let _owner = CommonServicesScope::new();
+    let dir = tempfile::tempdir().unwrap();
+    let member = "Data/INI/MappedImages/TextureSize_512/FrameTest.ini";
+    create_test_big_file(
+        dir.path().join("Images.big").to_str().unwrap(),
+        &[(member, b"MappedImage RenderFrameFixture\n  Texture = fixture.tga\nEnd\n")],
+    )
+    .unwrap();
+    let fs = get_file_system();
+    {
+        let mut fs = fs.lock().unwrap();
+        fs.ensure_backend(BigArchiveBackend::new).add_search_path(dir.path());
+        fs.init().unwrap();
+        assert!(fs.does_file_exist(member));
+    }
+    ImageCollection::load_global(512);
+    assert!(fs.lock().unwrap().does_file_exist(member));
+    let collection = ensure_mapped_image_collection();
+    assert_eq!(
+        collection.read().find_image_by_name("RenderFrameFixture").unwrap().get_filename(),
+        "fixture.tga"
+    );
+}
+
+#[test]
+fn later_search_roots_append_without_reopening_earlier_archives() {
+    use game_engine::common::system::big_file_system::BigArchiveBackend;
+    use game_engine::common::system::file_system::FileSystemBackend;
+
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let write_archive = |root: &std::path::Path, files: &[(&str, &[u8])]| {
+        create_test_big_file(root.join("Assets.big").to_str().unwrap(), files).unwrap();
+    };
+    write_archive(first.path(), &[("First.txt", b"one")]);
+    write_archive(second.path(), &[("Second.txt", b"two")]);
+    let mut archives = BigArchiveBackend::new();
+    archives.add_search_path(first.path());
+    archives.init();
+
+    // Root admission keeps the mounted index until an explicit reset.
+    create_test_big_file(
+        first.path().join("Added.big").to_str().unwrap(),
+        &[("Added.txt", b"new")],
+    )
+    .unwrap();
+    archives.add_search_path(second.path());
+    archives.init();
+    assert!(archives.does_file_exist("First.txt"));
+    assert!(archives.does_file_exist("Second.txt"));
+    assert!(!archives.does_file_exist("Added.txt"));
+
+    archives.reset();
+    archives.init();
+    assert!(archives.does_file_exist("First.txt"));
+    assert!(archives.does_file_exist("Second.txt"));
+    assert!(archives.does_file_exist("Added.txt"));
+}

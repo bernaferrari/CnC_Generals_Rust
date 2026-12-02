@@ -1431,10 +1431,8 @@ impl BigFileSystem {
             .replace('?', ".");
         let pattern = Regex::new(&format!("^{}$", regex_pattern)).ok();
 
-        let mut canonical_paths: Vec<(&String, &FileLocator)> = self.file_index.iter().collect();
-        canonical_paths.sort_by(|(a, _), (b, _)| a.cmp(b));
-
-        for (canonical_path, locator) in canonical_paths {
+        // FilenameList orders the matches by the same canonical path.
+        for (canonical_path, locator) in &self.file_index {
             let path_lower = canonical_path.as_str();
 
             // C++ ArchiveFile::getFileListInDirectory always descends from the selected
@@ -1554,7 +1552,7 @@ impl BigFileSystem {
 pub struct BigArchiveBackend {
     big_system: BigFileSystem,
     search_paths: Vec<PathBuf>,
-    initialized: bool,
+    mounted_search_paths: usize,
 }
 
 impl BigArchiveBackend {
@@ -1562,7 +1560,7 @@ impl BigArchiveBackend {
         Self {
             big_system: BigFileSystem::new(),
             search_paths: Vec::new(),
-            initialized: false,
+            mounted_search_paths: 0,
         }
     }
 
@@ -1577,35 +1575,6 @@ impl BigArchiveBackend {
         }
     }
 
-    fn load_archives_from_path(&mut self, path: &Path) -> io::Result<()> {
-        let Some(path_str) = path.to_str() else {
-            return Ok(());
-        };
-
-        match self
-            .big_system
-            .load_big_files_from_directory(path_str, "*.big", false)
-        {
-            Ok(true) => {
-                info!("Discovered BIG archives in {}", path_str);
-                Ok(())
-            }
-            Ok(false) => Ok(()),
-            Err(err) => Err(io::Error::new(io::ErrorKind::Other, err.to_string())),
-        }
-    }
-
-    fn reload_archives(&mut self) -> io::Result<()> {
-        self.big_system.close_all_archive_files();
-        let paths: Vec<PathBuf> = self.search_paths.clone();
-        for path in paths {
-            if let Err(err) = self.load_archives_from_path(&path) {
-                warn!("Failed to load BIG archives from {:?}: {}", path, err);
-            }
-        }
-        Ok(())
-    }
-
     pub fn virtual_paths(&self) -> Vec<String> {
         self.big_system.virtual_paths()
     }
@@ -1617,17 +1586,24 @@ impl FileSystemBackend for BigArchiveBackend {
     }
 
     fn init(&mut self) {
-        if !self.initialized {
-            if let Err(err) = self.reload_archives() {
-                warn!("Failed to initialize BIG archive backend: {}", err);
+        // Additional roots may be admitted after the filesystem starts. Append
+        // them in precedence order without tearing down the existing mounts.
+        for path in &self.search_paths[self.mounted_search_paths..] {
+            if let Some(directory) = path.to_str() {
+                match self.big_system.load_big_files_from_directory(directory, "*.big", false)
+                {
+                    Ok(true) => info!("Discovered BIG archives in {directory}"),
+                    Ok(false) => {}
+                    Err(err) => warn!("Failed to load BIG archives from {path:?}: {err}"),
+                }
             }
-            self.initialized = true;
         }
+        self.mounted_search_paths = self.search_paths.len();
     }
 
     fn reset(&mut self) {
         self.big_system.close_all_archive_files();
-        self.initialized = false;
+        self.mounted_search_paths = 0;
     }
 
     fn update(&mut self) {}
