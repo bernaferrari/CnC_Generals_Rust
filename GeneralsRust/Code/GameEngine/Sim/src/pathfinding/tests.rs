@@ -599,6 +599,21 @@ fn hierarchical_zone_prune_jumps_bridge_over_water() {
 }
 
 #[test]
+fn hierarchical_search_reuses_records_after_generation_wrap() {
+    let mut finder = AStarPathfinder::new(41, 31);
+    let start = GridCoord::new(4, 5);
+    let goal = GridCoord::new(35, 25);
+    assert!(finder.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[]));
+    let first_corridor = finder.zone_blocks_passable.clone();
+
+    // The next search will reuse the first generation's identity. It must
+    // forget those recorded costs and closed blocks before visiting them.
+    finder.zone_visit_generation = u32::MAX;
+    assert!(finder.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[]));
+    assert_eq!(finder.zone_blocks_passable, first_corridor);
+}
+
+#[test]
 fn hierarchical_bridge_index_tracks_reclassification_layer_changes_and_reset() {
     let mut pf = AStarPathfinder::new(41, 23);
     let start = GridCoord::new(2, 10);

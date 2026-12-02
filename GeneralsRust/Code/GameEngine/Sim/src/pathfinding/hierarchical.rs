@@ -7,10 +7,31 @@
 // clearPassableFlags / corridor-marking dance.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::BinaryHeap;
 
 use super::astar::AStarPathfinder;
 use super::cell::{GridCoord, PathfindLayerEnum, SURFACE_AIR};
+
+#[derive(Clone, Copy)]
+pub(super) struct ZoneVisit {
+    generation: u32,
+    cost: i32,
+    parent: Option<(i32, i32)>,
+    closed: bool,
+}
+
+impl ZoneVisit {
+    const UNSEEN: Self = Self {
+        generation: 0,
+        cost: 0,
+        parent: None,
+        closed: false,
+    };
+
+    fn blocks_candidate(&self, generation: u32, cost: i32) -> bool {
+        self.generation == generation && (self.closed || cost >= self.cost)
+    }
+}
 
 impl AStarPathfinder {
     /// C++ `Pathfinder::findPath` hierarchical passable dance (AIPathfind.cpp:6375-6381).
@@ -145,7 +166,7 @@ impl AStarPathfinder {
 
     /// Coarse 10×10 block A* (C++ `internal_findHierarchicalPath`).
     fn find_hierarchical_block_path(
-        &self,
+        &mut self,
         start: GridCoord,
         goal: GridCoord,
         surfaces: u32,
@@ -157,89 +178,103 @@ impl AStarPathfinder {
         if start_b == goal_b {
             return Some(vec![start, goal]);
         }
-        let bx_max = self.zone_blocks_wide as i32;
-        let by_max = self.zone_blocks_high as i32;
-        let mut jumps = self.collect_connect_layer_jumps();
-        jumps.extend_from_slice(bridge_jumps);
+        let width = self.zone_blocks_wide;
+        let height = self.zone_blocks_high;
+        let slot = |(x, y): (i32, i32)| y as usize * width + x as usize;
+        let in_bounds = |(x, y): (i32, i32)| (x as usize) < width && (y as usize) < height;
+        let jumps: Vec<_> = self
+            .collect_connect_layer_jumps()
+            .into_iter()
+            .chain(bridge_jumps.iter().copied())
+            .map(|(a, b)| (Self::zone_block_index(a), Self::zone_block_index(b)))
+            .collect();
+
+        let mut generation = self.zone_visit_generation.wrapping_add(1);
+        if generation == 0 {
+            self.zone_visits.fill(ZoneVisit::UNSEEN);
+            generation = 1;
+        }
+        self.zone_visit_generation = generation;
+        self.zone_visits.resize(width * height, ZoneVisit::UNSEEN);
+        self.zone_visits[slot(start_b)] = ZoneVisit {
+            generation,
+            ..ZoneVisit::UNSEEN
+        };
 
         let hier_h = |b: (i32, i32)| (b.0 - goal_b.0).abs() + (b.1 - goal_b.1).abs();
-        let mut open: BinaryHeap<Reverse<(i32, i32, i32, i32)>> = BinaryHeap::new();
-        let mut g_score: HashMap<(i32, i32), i32> = HashMap::new();
-        let mut came_from: HashMap<(i32, i32), (i32, i32)> = HashMap::new();
-        let mut closed: HashSet<(i32, i32)> = HashSet::new();
-        open.push(Reverse((hier_h(start_b), 0, start_b.0, start_b.1)));
-        g_score.insert(start_b, 0);
-
-        let mut reached = false;
+        // Keep the original heap key, including its coordinate tie-break.
+        let mut open = BinaryHeap::from([Reverse((hier_h(start_b), 0, start_b.0, start_b.1))]);
         while let Some(Reverse((_f, g, bx, by))) = open.pop() {
-            if !closed.insert((bx, by)) {
+            let block = (bx, by);
+            let visit = &mut self.zone_visits[slot(block)];
+            if visit.closed {
                 continue;
             }
-            if (bx, by) == goal_b {
-                reached = true;
-                break;
+            visit.closed = true;
+            if block == goal_b {
+                let mut cells = Vec::new();
+                let mut cur = goal_b;
+                loop {
+                    cells.push(GridCoord::new(
+                        cur.0 * Self::ZONE_BLOCK_SIZE,
+                        cur.1 * Self::ZONE_BLOCK_SIZE,
+                    ));
+                    if cur == start_b {
+                        break;
+                    }
+                    cur = self.zone_visits[slot(cur)].parent?;
+                }
+                cells.reverse();
+                cells.push(start);
+                cells.push(goal);
+                return Some(cells);
             }
+
+            let cost = g + 1;
             for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                let nx = bx + dx;
-                let ny = by + dy;
-                if nx < 0 || ny < 0 || nx >= bx_max || ny >= by_max {
+                let next = (bx + dx, by + dy);
+                if !in_bounds(next) {
                     continue;
                 }
-                if closed.contains(&(nx, ny)) {
+                let idx = slot(next);
+                let neighbor = self.zone_visits[idx];
+                if neighbor.blocks_candidate(generation, cost)
+                    || !self.zone_blocks_share_passable_edge(block, next, surfaces, is_crusher)
+                {
                     continue;
                 }
-                if !self.zone_blocks_share_passable_edge((bx, by), (nx, ny), surfaces, is_crusher) {
-                    continue;
-                }
-                let ng = g + 1;
-                if g_score.get(&(nx, ny)).is_some_and(|&og| ng >= og) {
-                    continue;
-                }
-                g_score.insert((nx, ny), ng);
-                came_from.insert((nx, ny), (bx, by));
-                open.push(Reverse((ng + hier_h((nx, ny)), ng, nx, ny)));
+                self.zone_visits[idx] = ZoneVisit {
+                    generation,
+                    cost,
+                    parent: Some(block),
+                    closed: false,
+                };
+                open.push(Reverse((cost + hier_h(next), cost, next.0, next.1)));
             }
             for &(near, far) in &jumps {
-                let ends = [(near, far), (far, near)];
-                for (from, to) in ends {
-                    if Self::zone_block_index(from) != (bx, by) {
-                        continue;
-                    }
-                    let dest_b = Self::zone_block_index(to);
-                    if dest_b.0 < 0
-                        || dest_b.1 < 0
-                        || dest_b.0 >= bx_max
-                        || dest_b.1 >= by_max
-                        || closed.contains(&dest_b)
-                    {
-                        continue;
-                    }
-                    let ng = g + 1;
-                    if g_score.get(&dest_b).is_some_and(|&og| ng >= og) {
-                        continue;
-                    }
-                    g_score.insert(dest_b, ng);
-                    came_from.insert(dest_b, (bx, by));
-                    open.push(Reverse((ng + hier_h(dest_b), ng, dest_b.0, dest_b.1)));
+                let next = if near == block {
+                    far
+                } else if far == block {
+                    near
+                } else {
+                    continue;
+                };
+                if !in_bounds(next) {
+                    continue;
                 }
+                let neighbor = &mut self.zone_visits[slot(next)];
+                if neighbor.blocks_candidate(generation, cost) {
+                    continue;
+                }
+                *neighbor = ZoneVisit {
+                    generation,
+                    cost,
+                    parent: Some(block),
+                    closed: false,
+                };
+                open.push(Reverse((cost + hier_h(next), cost, next.0, next.1)));
             }
         }
-        if !reached {
-            return None;
-        }
-        let mut blocks = vec![goal_b];
-        let mut cur = goal_b;
-        while cur != start_b {
-            cur = *came_from.get(&cur)?;
-            blocks.push(cur);
-        }
-        blocks.reverse();
-        let mut cells: Vec<GridCoord> = blocks
-            .iter()
-            .map(|&(bx, by)| GridCoord::new(bx * Self::ZONE_BLOCK_SIZE, by * Self::ZONE_BLOCK_SIZE))
-            .collect();
-        cells.push(start);
-        cells.push(goal);
-        Some(cells)
+        None
     }
 }

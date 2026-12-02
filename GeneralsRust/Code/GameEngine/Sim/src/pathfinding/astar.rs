@@ -12,6 +12,7 @@ use super::cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, PATHFIND_CELL_SIZE_F, PathfindCell,
     PathfindCellType, PathfindLayerEnum, SURFACE_AIR, ZONE_IMPASSABLE_COST,
 };
+use super::hierarchical::ZoneVisit;
 use super::open_set::{AStarNode, OpenSet, SearchKey};
 use super::passability::ObstacleIgnore;
 
@@ -51,6 +52,9 @@ pub struct AStarPathfinder {
     pub(super) zone_blocks_wide: usize,
     pub(super) zone_blocks_high: usize,
     pub(super) zone_blocks_passable: Vec<bool>,
+    /// Coarse-search scratch. A short route only initializes the blocks it visits.
+    pub(super) zone_visits: Vec<ZoneVisit>,
+    pub(super) zone_visit_generation: u32,
     pub(super) outside_zone_impassable: HashSet<(i32, i32)>,
 }
 
@@ -71,6 +75,8 @@ impl AStarPathfinder {
             zone_blocks_wide,
             zone_blocks_high,
             zone_blocks_passable: vec![true; zone_blocks_wide * zone_blocks_high],
+            zone_visits: Vec::new(),
+            zone_visit_generation: 0,
             outside_zone_impassable: HashSet::new(),
         }
     }
