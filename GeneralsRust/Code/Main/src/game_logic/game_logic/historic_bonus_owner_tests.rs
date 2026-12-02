@@ -261,3 +261,95 @@ fn delayed_impact_uses_consumer_frame_for_historic_expiration() {
     );
     assert_eq!(world.helix_napalm().active_zones()[0].activate_frame, 200);
 }
+
+#[test]
+fn saving_between_projectile_impacts_preserves_the_next_firestorm() {
+    use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
+    let _serial = combat_test_guard();
+    let mut live = GameLogic::new();
+    live.admit_historic_damage_limit(90);
+    let source = admit_source(&mut live, Team::China);
+    live.frame = 100;
+    let pos = Vec3::new(12.0, 3.0, 7.0);
+    // One effect is waiting for the world. Another template needs one more hit.
+    impact(&mut live, source, "pending", pos, 1, 90);
+    impact(&mut live, source, "partial", pos, 2, 90);
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&live).unwrap();
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let mut resumed = GameLogic::new();
+    resumed.admit_historic_damage_limit(90);
+    builder
+        .restore_from_snapshot(&decoded, &mut resumed)
+        .unwrap();
+
+    for world in [&mut live, &mut resumed] {
+        world.drain_historic_bonus_firestorms();
+        assert_eq!(
+            zones(world),
+            1,
+            "pending effect must survive save and restore"
+        );
+        impact(world, source, "partial", pos, 2, 90);
+        world.drain_historic_bonus_firestorms();
+        assert_eq!(
+            zones(world),
+            2,
+            "prior impact must still qualify on the next hit"
+        );
+        world.drain_historic_bonus_firestorms();
+        assert_eq!(zones(world), 2);
+    }
+}
+
+#[test]
+fn projectile_damage_status_survives_save_in_each_delivery_phase() {
+    use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
+    use generals_sim::object::ObjectStatusTypes::{Aflame, FaerieFire, Wet};
+    let _serial = combat_test_guard();
+    let mut live = GameLogic::new();
+    let flight = live.combat_system.fire_projectile(
+        Vec3::ZERO,
+        Vec3::X,
+        &Weapon::default(),
+        ObjectId(1),
+        None,
+        0.0,
+    );
+    live.combat_system
+        .projectile_mut(flight)
+        .unwrap()
+        .damage_status_type = Some(FaerieFire);
+    let mut accepted = lifecycle_test_pending_projectile("", None, Vec3::X);
+    accepted.damage_status_type = Some(Aflame);
+    queue_projectile(&mut live.combat_system, accepted);
+    let mut delayed = lifecycle_test_pending_projectile("", None, Vec3::X);
+    delayed.damage_status_type = Some(Wet);
+    queue_delayed_impact_for_test(&mut live.combat_system, 75, delayed, Vec3::X);
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&live).unwrap();
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let mut resumed = GameLogic::new();
+    builder
+        .restore_from_snapshot(&decoded, &mut resumed)
+        .unwrap();
+    assert_eq!(
+        resumed.combat_system.get_projectiles()[&flight].damage_status_type,
+        Some(FaerieFire)
+    );
+    assert_eq!(
+        resumed.combat_system.take_pending_projectiles()[0].damage_status_type,
+        Some(Aflame)
+    );
+    assert!(take_ready_projectileless_delayed_damage(&mut resumed.combat_system, 74).is_empty());
+    assert_eq!(
+        take_ready_projectileless_delayed_damage(&mut resumed.combat_system, 75)[0]
+            .pending
+            .damage_status_type,
+        Some(Wet)
+    );
+}

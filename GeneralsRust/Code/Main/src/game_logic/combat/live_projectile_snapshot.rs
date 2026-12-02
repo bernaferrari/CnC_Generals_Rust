@@ -6,6 +6,14 @@ pub(crate) use generals_sim::combat::projectile_arena::{
 };
 
 impl CombatSystem {
+    pub(crate) fn historic_damage_snapshot(&self) -> generals_sim::combat::historic_damage::HistoricDamageSnapshot {
+        self.historic_bonus.snapshot()
+    }
+
+    pub(crate) fn restore_historic_damage(&mut self, history: generals_sim::combat::historic_damage::HistoricDamageHistory) {
+        self.historic_bonus = history;
+    }
+
     pub(crate) fn live_projectile_arena_snapshot(&self) -> LiveProjectileArenaSnapshot {
         self.projectiles.snapshot()
     }
@@ -100,7 +108,18 @@ mod tests {
         let mut earlier = p.clone();
         earlier.id = ObjectId(99999);
         saved.projectiles.push(earlier);
+        // Keep an independent wire oracle for the direct simulation conversion.
+        saved.projectiles[1].flight = Some(generals_sim::combat::projectile_flight::ProjectileFlight::Missile(
+            generals_sim::combat::projectile_flight::MissileFlight {
+                lock_distance: -0.0,
+                ignition_fx: "ignition".into(),
+                ..Default::default()
+            },
+        ));
         let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let typed = generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot::from(saved.clone());
+        assert_eq!(bincode_legacy::serialize(&typed).unwrap(), bytes);
+        assert_eq!(bincode_legacy::serialize(&LiveProjectileArenaSnapshot::from(typed)).unwrap(), bytes);
         let decoded: LiveProjectileArenaSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(bincode_legacy::serialize(&decoded).unwrap(), bytes);
         let mut combat = CombatSystem::new();

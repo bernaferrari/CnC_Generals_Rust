@@ -242,6 +242,7 @@ pub enum LifecycleRecordPayload {
     ObjectModuleXfer(ObjectModuleXferRecordSnapshot),
     /// Schema-113 typed OXOB object residual xfer state; exact IEEE bits.
     ObjectXfer(ObjectXferRecordSnapshot),
+    CombatContinuation(super::combat_projectile_persist::CombatContinuationSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -700,6 +701,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
@@ -760,6 +762,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
@@ -1172,6 +1175,16 @@ impl LifecycleRecordSnapshot {
                 })?;
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::CombatContinuation(record) => {
+                record.decode(self.version)?;
+                let bytes = bincode_legacy::serialize(record)
+                    .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+                let len = u32::try_from(bytes.len()).map_err(|_| {
+                    SaveLoadError::Corrupted("combat continuation exceeds u32 framing".into())
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&bytes);
             }
             LifecycleRecordPayload::CombatProjectiles(record) => {
                 let payload = super::combat_projectile_persist::encode_typed_payload(
@@ -1962,6 +1975,13 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::hacker_income_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"CPRJ" && record.version() == super::combat_projectile_persist::COMBAT_CONTINUATION_VERSION {
+                    LifecycleRecordSnapshot {
+                        version: record.version(),
+                        payload: LifecycleRecordPayload::CombatContinuation(
+                            super::combat_projectile_persist::decode_extended_payload(record.payload())?
+                        ),
+                    }
                 } else if **tag == *b"CPRJ" {
                     LifecycleRecordSnapshot::combat_projectiles(
                         record.version(),
@@ -2386,6 +2406,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
@@ -2562,6 +2583,9 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         );
     }
     if &tag == b"CPRJ" {
+        if let LifecycleRecordPayload::CombatContinuation(row) = &record.payload {
+            return row.decode(record.version).map(|_| ());
+        }
         return validate_promoted(
             tag,
             record,
@@ -3109,6 +3133,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)

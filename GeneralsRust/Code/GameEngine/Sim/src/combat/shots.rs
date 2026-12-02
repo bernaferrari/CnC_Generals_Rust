@@ -142,8 +142,8 @@ pub struct PendingProjectile {
     /// C++ HistoricBonus residual peels (stamped at fire).
     pub historic_weapon_key: String,
     /// C++ DamageInfoInput::m_damageStatusType copied from the fired
-    /// WeaponTemplate (Weapon.cpp dealDamageInternal). Instant/laser status
-    /// weapons never persist in flight, so it is not part of the wire format.
+    /// WeaponTemplate (Weapon.cpp dealDamageInternal). Carried by the combat continuation
+    /// when a queued or delayed shot spans a save.
     #[serde(skip)]
     pub damage_status_type: Option<ObjectStatusTypes>,
     pub historic_bonus_time_frames: u32,
@@ -308,6 +308,40 @@ pub struct PendingCombatSnapshot {
 }
 
 impl PendingCombatSnapshot {
+    /// Queue order is part of the save contract: accepted shots precede delayed shots.
+    pub fn damage_statuses(&self) -> Vec<Option<u32>> {
+        self.accepted
+            .iter()
+            .chain(self.delayed.iter().map(|shot| &shot.pending))
+            .map(|shot| shot.damage_status_type.map(|status| status as u32))
+            .collect()
+    }
+
+    pub fn restore_damage_statuses(
+        &mut self,
+        statuses: &[Option<u32>],
+    ) -> Result<(), &'static str> {
+        if statuses.len() != self.accepted.len() + self.delayed.len() {
+            return Err("pending shot status count mismatch");
+        }
+        if statuses
+            .iter()
+            .flatten()
+            .any(|&value| ObjectStatusTypes::from_u32(value) as u32 != value)
+        {
+            return Err("invalid pending shot damage status");
+        }
+        for (shot, status) in self
+            .accepted
+            .iter_mut()
+            .chain(self.delayed.iter_mut().map(|shot| &mut shot.pending))
+            .zip(statuses)
+        {
+            shot.damage_status_type = status.map(ObjectStatusTypes::from_u32);
+        }
+        Ok(())
+    }
+
     /// Validate both accepted and delayed records before committing a restore.
     pub fn validate_launch_transforms(&self) -> Result<(), String> {
         if self

@@ -263,8 +263,12 @@ their typed owners.
 The world builder captures each footer directly from its owning subsystem.
 Object module state (OXFR) bypasses its former tagged record and end locator.
 Projectile capture (CPRJ) assembles stream, team, geometry, missile motion and
-actor identity rows directly. Typed missile controls restore through the simulation
-owner. JSON motion records are read and written only by the detached legacy codec.
+actor identity rows directly. The simulation converts flight and missile controls
+field by field, preserving float bits. CPRJ v11 also carries partial multi-hit
+weapon histories, ordered bonus effects waiting for delivery, and damage statuses
+for active, accepted and delayed shots. Capture retains the v10 representation
+when those additional fields are empty. Loading v10 starts with empty history.
+JSON missile motion appears only in the detached legacy codec.
 The other record families still share a temporary tagged prefix. Capture checks
 that the entire prefix was consumed before returning a snapshot.
 

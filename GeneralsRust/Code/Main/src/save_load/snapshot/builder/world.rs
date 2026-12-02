@@ -215,7 +215,8 @@ impl SnapshotBuilder {
         let mut players = self.snapshot_all_players(game_logic)?;
         super::super::player_upgrade_persist::stamp_completed_upgrades(&mut players, game_logic);
 
-        let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic)?;
+        let pending_combat = game_logic.combat_system.pending_combat_snapshot();
+        let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic, &pending_combat)?;
         let mut lifecycle_records = {
             let mut bytes = Vec::new();
             super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
@@ -394,7 +395,7 @@ impl SnapshotBuilder {
             logic_rng_seed_words: game_logic.logic_random.seed_words(),
             // C++ GameStateMap::xfer moves the exact counter early in load.
             next_object_id: game_logic.next_object_id_for_snapshot().0,
-            pending_combat: game_logic.combat_system.pending_combat_snapshot(),
+            pending_combat,
             audio_policy: AudioPolicySnapshot {
                 version: 1,
                 policy: game_logic.queued_audio_events.policy().clone(),
@@ -657,6 +658,10 @@ impl SnapshotBuilder {
         let projectile_continuation =
             super::super::combat_projectile_persist::decode(&records, snapshot.version >= 28)?;
         projectile_continuation.validate_world_objects(&snapshot.objects)?;
+        let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
+        if let Some(statuses) = &projectile_continuation.queued_statuses {
+            pending.to_mut().restore_damage_statuses(statuses).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
+        }
         let partition_continuation =
             super::super::partition_continuation_persist::decode(&records)?;
         super::super::partition_continuation_persist::validate(
@@ -1204,7 +1209,8 @@ impl SnapshotBuilder {
 
         game_logic
             .combat_system
-            .restore_pending_combat(&snapshot.pending_combat);
+            .restore_pending_combat(&pending);
+        game_logic.combat_system.restore_historic_damage(projectile_continuation.history);
         game_logic
             .queued_audio_events
             .restore_policy(snapshot.audio_policy.policy.clone());

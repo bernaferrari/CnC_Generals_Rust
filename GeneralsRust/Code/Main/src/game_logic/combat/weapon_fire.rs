@@ -166,7 +166,7 @@ pub struct CombatSystem {
     /// Effective GameData retention admitted by this receiving match.
     historic_damage_limit: u32,
     /// Same-template impact history and pending bonuses belong to this match.
-    historic_bonus: crate::game_logic::host_historic_bonus::HostHistoricBonus,
+    historic_bonus: generals_sim::combat::historic_damage::HistoricDamageHistory,
 }
 
 /// C++ `WeaponTemplate::getProjectileTemplate()==NULL` (empty / `NONE`).
