@@ -788,6 +788,24 @@ impl GameLogic {
             return Some(id);
         }
 
+        // GenerateMinefieldBehavior.cpp:199-211 performs no residual mine
+        // manufacture for an authored lookalike. Without a MinefieldBehavior
+        // module there is no LandMineInterface to scoot and no mine runtime;
+        // the factory object still receives only its producer bond.
+        if kind == HostMineKind::LandMine
+            && self.host_object(id).is_some_and(|object| {
+                object
+                    .get_template()
+                    .receiving_object_definition
+                    .is_some()
+            })
+        {
+            let mine = self.objects.get_mut(&id)?;
+            mine.producer_id = producer;
+            self.mine_residual_places = self.mine_residual_places.saturating_add(1);
+            return Some(id);
+        }
+
         let mut data = match kind {
             crate::game_logic::host_mines::HostMineKind::LandMine => {
                 HostMineData::land_mine_for_template(template_name)
