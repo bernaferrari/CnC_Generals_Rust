@@ -633,17 +633,11 @@ fn cave_admission_reads_the_driving_factory_world_not_the_retained_or_active_wor
 
     let first_stores = Arc::new(EngineStores::new_for_world());
     let peer_stores = Arc::new(EngineStores::new_for_world());
-    let first_system = Arc::clone(&first_stores.services().logic_managers().cave);
-    let peer_system = Arc::clone(&peer_stores.services().logic_managers().cave);
-    for (stores, system, capacity) in [
-        (&first_stores, &first_system, 1),
-        (&peer_stores, &peer_system, 0),
-    ] {
+    for (stores, capacity) in [(&first_stores, 1), (&peer_stores, 0)] {
         let mut data = game_engine::common::ini::ini_game_data::GlobalData::new();
         data.max_tunnel_capacity = capacity;
         *stores.services().common().system.global_data.lock().unwrap() =
             Some(Arc::new(parking_lot::RwLock::new(data)));
-        system.lock().unwrap().register_new_cave(0).unwrap();
     }
 
     let mut first = NativeMatch::new(50.0);
@@ -651,6 +645,8 @@ fn cave_admission_reads_the_driving_factory_world_not_the_retained_or_active_wor
     assert_eq!(first.target.read().unwrap().get_id(), peer.target.read().unwrap().get_id());
     first.scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&first_stores));
     peer.scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&peer_stores));
+    first.scheduler.cave_system_mut().register_new_cave(0).unwrap();
+    peer.scheduler.cave_system_mut().register_new_cave(0).unwrap();
     for game in [&mut first, &mut peer] {
         let cave = CaveContain::new(
             Arc::downgrade(&game.target),

@@ -91,8 +91,8 @@ fn cave_factory_uses_the_supplied_owner_when_a_foreign_world_is_active() {
 
     let receiving = Arc::new(EngineStores::new_for_world());
     let foreign = Arc::new(EngineStores::new_for_world());
-    let receiving_cave = Arc::clone(&receiving.services().logic_managers().cave);
-    let foreign_cave = Arc::clone(&foreign.services().logic_managers().cave);
+    let mut scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&receiving));
+    let foreign_logic = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&foreign));
     with_active_stores(&foreign, || {
         let owner = Arc::new(RwLock::new(crate::object::Object::new_test(0xFACA_0003, 100.0)));
         let thing: Arc<dyn ModuleThing> = Arc::new(
@@ -106,9 +106,13 @@ fn cave_factory_uses_the_supplied_owner_when_a_foreign_world_is_active() {
         data.write().set_module_tag_name_key(tag);
         assert_eq!(module.get_module_tag_name_key(), tag);
         assert_eq!(module.get_module_data().get_module_tag_name_key(), tag);
-        module.on_object_created();
-        assert_eq!(receiving_cave.lock().unwrap().registered_indices(), vec![4]);
-        assert!(foreign_cave.lock().unwrap().registered_indices().is_empty());
+        let contain = crate::contain_module_overrides::contain_handle_for_module(module.as_ref()).unwrap();
+        contain.lock().unwrap()
+            .on_owner_created_with_cave(scheduler.cave_system_mut())
+            .unwrap()
+            .unwrap();
+        assert_eq!(scheduler.cave_system().registered_indices(), vec![4]);
+        assert!(foreign_logic.cave_system().registered_indices().is_empty());
 
         // Exercise the same owner propagation through actual native object
         // assembly, not only through the module constructor.
@@ -133,7 +137,6 @@ fn cave_factory_uses_the_supplied_owner_when_a_foreign_world_is_active() {
             Some(&game_engine::common::global_data::GlobalData::default()),
             std::collections::HashMap::new(), std::collections::HashMap::new(),
         ).unwrap());
-        let mut scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&receiving));
         let mut objects = crate::object::object_factory::ObjectFactory::new();
         let id = objects.prepare_object_owned(
             &mut scheduler, template, Coord3D::ZERO, None,
@@ -143,60 +146,72 @@ fn cave_factory_uses_the_supplied_owner_when_a_foreign_world_is_active() {
         ).expect("owned cave assembly");
         let object = objects.get_object(id).unwrap().get_base_object().unwrap();
         object.write().unwrap().on_build_complete();
-        let tracker = receiving_cave.lock().unwrap().get_tunnel_tracker_for_cave_index(5).unwrap();
+        let tracker = scheduler.cave_system().get_tunnel_tracker_for_cave_index(5).unwrap();
         assert_eq!(tracker.read().unwrap().get_tunnel_count(), 1);
-        assert_eq!(receiving_cave.lock().unwrap().registered_indices(), vec![4, 5]);
-        assert!(foreign_cave.lock().unwrap().registered_indices().is_empty());
+        assert_eq!(scheduler.cave_system().registered_indices(), vec![4, 5]);
+        assert!(foreign_logic.cave_system().registered_indices().is_empty());
     });
 }
 
 #[test]
-fn cave_index_script_uses_the_interpreters_world_with_foreign_world_active() {
+fn cave_index_script_without_a_driving_logic_fails_closed_with_foreign_world_active() {
     use crate::object::contain::{CaveContain, CaveContainModuleData};
     use crate::scripting::core::{Parameter, ParameterType, ScriptAction, ScriptActionType};
     use crate::scripting::engine::ScriptEngine;
-    use crate::scripting::executor::{ScriptActionDispatcher};
+    use crate::scripting::executor::ScriptActionDispatcher;
     use generals_sim::scripting::context::ScriptContext;
     use crate::system::engine_stores::{EngineStores, with_active_stores};
     use std::cell::RefCell;
 
     let receiving = Arc::new(EngineStores::new_for_world());
     let foreign = Arc::new(EngineStores::new_for_world());
+    let mut receiving_logic = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&receiving));
+    let mut foreign_logic = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&foreign));
     let id = 0xFACA_0004;
     let mut owners = Vec::new();
-    for world in [&receiving, &foreign] {
+    for (world, logic) in [(&receiving, &mut receiving_logic), (&foreign, &mut foreign_logic)] {
         let owner = Arc::new(RwLock::new(crate::object::Object::new_test(id, 100.0)));
         let data = ModuleDataHandle::new(ContainModuleDataAdapter::new(CaveContainModuleData::default()));
         let mut cave = CaveContain::new(Arc::downgrade(&owner), data, crate::object::ObjectWorld::of(world.services())).unwrap();
-        cave.on_owner_created().unwrap();
+        cave.on_build_complete_in(logic.cave_system_mut()).unwrap();
         owner.write().unwrap().set_contain(Some(Arc::new(Mutex::new(cave))));
         world.services().object_registry().register_object(id, &owner);
         world.services().scripts().named_objects().register_named_object("Cave".into(), id).unwrap();
         owners.push(owner);
     }
-    let receiving_caves = &receiving.services().logic_managers().cave;
-    let foreign_caves = &foreign.services().logic_managers().cave;
-    let old = receiving_caves.lock().unwrap().get_tunnel_tracker_for_cave_index(0).unwrap();
-    old.write().unwrap().add_to_contain_list(123).unwrap();
+    let receiving_old = receiving_logic.cave_system().get_tunnel_tracker_for_cave_index(0).unwrap();
+    receiving_old.write().unwrap().add_to_contain_list(123).unwrap();
+    let foreign_old = foreign_logic.cave_system().get_tunnel_tracker_for_cave_index(0).unwrap();
+    foreign_old.write().unwrap().add_to_contain_list(123).unwrap();
+
+    // The explicit driving-Logic boundary still switches the receiving cave.
+    receiving_old.write().unwrap().remove_from_contain(123, false).unwrap();
+    {
+        let owner = owners[0].read().unwrap();
+        let contain = owner.get_contain().unwrap();
+        contain.lock().unwrap()
+            .try_to_set_cave_index(2, receiving_logic.cave_system_mut())
+            .unwrap();
+    }
+    assert_eq!(receiving_logic.cave_system().registered_indices(), vec![0, 2]);
+    assert_eq!(foreign_logic.cave_system().registered_indices(), vec![0]);
+
+    // Legacy ownerless dispatch has no GameLogic cave to borrow. Even with a
+    // foreign world published it must not mutate either world's trackers.
+    receiving_old.write().unwrap().add_to_contain_list(123).unwrap();
     let engine = ScriptEngine::new_with_services(receiving.services()).unwrap();
     let state = RefCell::new(ScriptContext::at_frame(0));
     let mut action = ScriptAction::new(ScriptActionType::SetCaveIndex);
     action.add_parameter(Parameter::with_string(ParameterType::Unit, "Cave".into())).unwrap();
-    action.add_parameter(Parameter::with_int(ParameterType::Int, 2)).unwrap();
+    action.add_parameter(Parameter::with_int(ParameterType::Int, 3)).unwrap();
     with_active_stores(&foreign, || {
         let mut dispatcher = ScriptActionDispatcher::new(&engine, &state);
         dispatcher.execute_action(&action).unwrap();
-        assert_eq!(receiving_caves.lock().unwrap().registered_indices(), vec![0]);
-        old.write().unwrap().remove_from_contain(123, false).unwrap();
-        dispatcher.execute_action(&action).unwrap();
-        assert_eq!(receiving_caves.lock().unwrap().registered_indices(), vec![0, 2]);
-        assert_eq!(old.read().unwrap().get_tunnel_count(), 0);
-        let moved = receiving_caves.lock().unwrap().get_tunnel_tracker_for_cave_index(2).unwrap();
-        assert_eq!(moved.read().unwrap().get_tunnel_count(), 1);
-        let foreign_old = foreign_caves.lock().unwrap().get_tunnel_tracker_for_cave_index(0).unwrap();
-        assert_eq!(foreign_old.read().unwrap().get_tunnel_count(), 1);
-        assert_eq!(foreign_caves.lock().unwrap().registered_indices(), vec![0]);
     });
+    assert_eq!(receiving_logic.cave_system().registered_indices(), vec![0, 2]);
+    assert_eq!(receiving_old.read().unwrap().get_contain_count().unwrap(), 1);
+    assert_eq!(foreign_logic.cave_system().registered_indices(), vec![0]);
+    assert_eq!(foreign_old.read().unwrap().get_tunnel_count(), 1);
     drop(owners);
 }
 
@@ -291,7 +306,7 @@ fn cave_factory_fails_without_a_receiving_world_instead_of_using_the_published_o
     use crate::system::engine_stores::{EngineStores, with_active_stores};
 
     let published = Arc::new(EngineStores::new_for_world());
-    let published_cave = Arc::clone(&published.services().logic_managers().cave);
+    let published_logic = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&published));
     with_active_stores(&published, || {
         let (_owner, thing) = supplied_owner(0xFACA_0006);
         let mut data = CaveContainModuleData::default();
@@ -312,7 +327,7 @@ fn cave_factory_fails_without_a_receiving_world_instead_of_using_the_published_o
         assert!(error.contains("receiving world's CaveSystem"), "{error}");
     });
     assert!(
-        published_cave.lock().unwrap().registered_indices().is_empty(),
+        published_logic.cave_system().registered_indices().is_empty(),
         "C++ TheCaveSystem of another world is never borrowed"
     );
 }

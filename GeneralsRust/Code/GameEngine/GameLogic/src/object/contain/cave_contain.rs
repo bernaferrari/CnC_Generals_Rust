@@ -1475,19 +1475,15 @@ mod tests {
         cave_index: i32,
         mut data: CaveContainModuleData,
     ) -> (CaveContain, Arc<Mutex<CaveSystem>>) {
-        let cave_system = Arc::clone(&crate::system::engine_stores::active_services().logic_managers().cave);
-        cave_system
-            .lock()
-            .expect("cave system lock")
-            .register_new_cave(cave_index)
-            .expect("register cave");
-
+        let cave_system = Arc::new(Mutex::new(CaveSystem::new()));
         data.cave_index_data = cave_index;
 
         let mut cave =
             CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data.clone())), published_world_owner())
                 .expect("cave contain");
         cave.on_create(&data).expect("on create");
+        cave.on_build_complete_in(&mut cave_system.lock().expect("cave system lock"))
+            .expect("bind cave tracker");
         (cave, cave_system)
     }
 
@@ -1678,11 +1674,6 @@ mod tests {
                 .expect("cave system lock")
                 .get_tunnel_tracker_for_cave_index(0)
                 .expect("tracker");
-            tracker
-                .write()
-                .expect("tracker write")
-                .on_tunnel_created(&*owner.read().expect("owner read"))
-                .expect("register owner tunnel");
             cave.add_to_contain_list(
                 passenger
                     .read()
@@ -1805,7 +1796,7 @@ mod tests {
         let _lock = crate::test_sync::lock();
         with_test_world(|| {
             let owner = test_object("CaveCreateOwner", 93102);
-            let cave_system = Arc::clone(&crate::system::engine_stores::active_services().logic_managers().cave);
+            let cave_system = Arc::new(Mutex::new(CaveSystem::new()));
             let mut data = CaveContainModuleData::default();
             data.cave_index_data = 3;
             let mut cave = CaveContain::new(
@@ -1814,7 +1805,8 @@ mod tests {
                 published_world_owner(),
             )
             .expect("cave");
-            ContainModuleInterface::on_owner_created(&mut cave).expect("owner created");
+            cave.on_build_complete_in(&mut cave_system.lock().expect("cave system lock"))
+                .expect("owner created");
             assert!(!cave.should_do_on_build_complete());
             let tracker = cave_system
                 .lock()
@@ -1851,14 +1843,7 @@ mod tests {
             )
             .expect("cave b");
             cave_b.on_create(&data).expect("on create");
-            cave_system
-                .lock()
-                .expect("lock")
-                .get_tunnel_tracker_for_cave_index(2)
-                .expect("tracker")
-                .write()
-                .expect("write")
-                .on_tunnel_created(&*owner_b.read().expect("b"))
+            cave_b.on_build_complete_in(&mut cave_system.lock().expect("lock"))
                 .expect("register b");
 
             ContainModuleInterface::contain_object(&mut cave_a, 93112).expect("enter a");
@@ -1877,23 +1862,25 @@ mod tests {
 
     fn world_cave_handle() -> (
         Arc<crate::system::engine_stores::WorldServices>,
-        Arc<Mutex<CaveSystem>>,
+        Arc<Mutex<crate::system::game_logic::GameLogic>>,
     ) {
         let services = crate::system::engine_stores::new_world_services();
-        let cave = Arc::clone(&services.logic_managers().cave);
-        (services, cave)
+        let logic = crate::system::game_logic::GameLogic::new_with_world_services(Arc::clone(&services));
+        (services, Arc::new(Mutex::new(logic)))
     }
 
     fn world_cave(
         owner: &Arc<RwLock<Object>>,
         services: &Arc<crate::system::engine_stores::WorldServices>,
+        cave_logic: &Arc<Mutex<crate::system::game_logic::GameLogic>>,
     ) -> CaveContain {
         let mut data = CaveContainModuleData::default();
         data.base.allow_neutral_inside = true;
         data.cave_index_data = 0;
         let mut cave =
             CaveContain::new(Arc::downgrade(owner), ModuleDataHandle::new(ContainModuleDataAdapter::new(data)), crate::object::ObjectWorld::of(services)).expect("cave");
-        ContainModuleInterface::on_owner_created(&mut cave).expect("owner created");
+        cave.on_build_complete_in(cave_logic.lock().expect("cave logic lock").cave_system_mut())
+            .expect("owner created");
         cave
     }
 
@@ -1917,8 +1904,8 @@ mod tests {
             let pax_b1 = make(&_services_b, "CaveWorldPaxB1", 93203);
             let pax_b2 = make(&_services_b, "CaveWorldPaxB2", 93204);
 
-            let mut cave_a = world_cave(&owner_a, &_services_a);
-            let mut cave_b = world_cave(&owner_b, &_services_b);
+            let mut cave_a = world_cave(&owner_a, &_services_a, &handle_a);
+            let mut cave_b = world_cave(&owner_b, &_services_b, &handle_b);
 
             // A same-ID object from another world cannot replace the exact
             // owner carried by the cave module.
@@ -1953,11 +1940,13 @@ mod tests {
             let tracker_a = handle_a
                 .lock()
                 .expect("a lock")
+                .cave_system()
                 .get_tunnel_tracker_for_cave_index(0)
                 .expect("a tracker");
             let tracker_b = handle_b
                 .lock()
                 .expect("b lock")
+                .cave_system()
                 .get_tunnel_tracker_for_cave_index(0)
                 .expect("b tracker");
             assert!(tracker_a.read().expect("a read").get_container_list().expect("a list").is_empty());
@@ -1995,7 +1984,8 @@ mod tests {
 
         let (_services, handle) = world_cave_handle();
         {
-            let mut system = handle.lock().expect("lock");
+            let mut logic = handle.lock().expect("lock");
+            let system = logic.cave_system_mut();
             // C++ XferSave rejects a NULL tracker slot, so a saved system is dense.
             system.register_new_cave(0).expect("register 0");
             system.register_new_cave(1).expect("register 1");
@@ -2009,7 +1999,7 @@ mod tests {
         {
             let mut save = XferSave::new();
             save.open(path_str.clone()).expect("open save");
-            handle.lock().expect("lock").xfer_game_logic(&mut save).expect("save");
+            handle.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut save).expect("save");
             save.close().expect("close save");
         }
 
@@ -2017,12 +2007,13 @@ mod tests {
         {
             let mut load = XferLoad::new();
             load.open(path_str.clone()).expect("open load");
-            other.lock().expect("lock").xfer_game_logic(&mut load).expect("load");
+            other.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut load).expect("load");
             load.close().expect("close load");
         }
         let _ = std::fs::remove_file(&path);
 
-        let restored = other.lock().expect("lock");
+        let restored_logic = other.lock().expect("lock");
+        let restored = restored_logic.cave_system();
         // Slot count and order survive; C++ restores every slot as a tracker.
         assert_eq!(restored.registered_indices(), vec![0, 1, 2]);
         let tracker = restored.get_tunnel_tracker_for_cave_index(2).expect("tracker 2");
@@ -2033,7 +2024,7 @@ mod tests {
         let empty = restored.get_tunnel_tracker_for_cave_index(0).expect("tracker 0");
         assert!(empty.read().expect("read").get_container_list().expect("list").is_empty());
         // The source world is unchanged.
-        assert_eq!(handle.lock().expect("lock").registered_indices(), vec![0, 1, 2]);
+        assert_eq!(handle.lock().expect("lock").cave_system().registered_indices(), vec![0, 1, 2]);
     }
 
     /// Observable cave state of one world after a full entrance lifecycle.
@@ -2061,7 +2052,9 @@ mod tests {
         let mut trace = None;
         with_test_world(|| {
             let services = crate::system::engine_stores::active_services();
-            let handle = Arc::clone(&services.logic_managers().cave);
+            let handle = Arc::new(Mutex::new(
+                crate::system::game_logic::GameLogic::new_with_world_services(Arc::clone(&services)),
+            ));
             // Same entrance ids in every world.
             let entrance_a = test_object("ParallelCaveA", 93401);
             let entrance_b = test_object("ParallelCaveB", 93402);
@@ -2069,8 +2062,8 @@ mod tests {
                 .iter()
                 .map(|&id| test_object("ParallelCaveRider", id))
                 .collect();
-            let mut cave_a = world_cave(&entrance_a, &services);
-            let mut cave_b = world_cave(&entrance_b, &services);
+            let mut cave_a = world_cave(&entrance_a, &services, &handle);
+            let mut cave_b = world_cave(&entrance_b, &services, &handle);
             wait();
 
             for &id in passengers {
@@ -2086,10 +2079,13 @@ mod tests {
 
             cave_a.remove_all_contained(false).expect("evacuate");
             wait();
-            cave_b
-                .try_to_set_cave_index(1, &mut handle.lock().expect("switch lock"))
-                .expect("switch");
-            let indices_after_switch = handle.lock().expect("lock").registered_indices();
+            {
+                let mut logic = handle.lock().expect("switch lock");
+                cave_b
+                    .try_to_set_cave_index(1, logic.cave_system_mut())
+                    .expect("switch");
+            }
+            let indices_after_switch = handle.lock().expect("lock").cave_system().registered_indices();
             wait();
 
             let death = DamageInfo::with_simple(1.0, 0, DamageType::Explosion, DeathType::Exploded);
@@ -2097,6 +2093,7 @@ mod tests {
             let entrances_after_death = handle
                 .lock()
                 .expect("lock")
+                .cave_system()
                 .get_tunnel_tracker_for_cave_index(0)
                 .expect("tracker 0")
                 .read()
@@ -2114,15 +2111,16 @@ mod tests {
             let path_str = path.to_string_lossy().into_owned();
             let mut save = XferSave::new();
             save.open(path_str.clone()).expect("open save");
-            handle.lock().expect("lock").xfer_game_logic(&mut save).expect("save");
+            handle.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut save).expect("save");
             save.close().expect("close save");
             let (_restored_services, restored) = world_cave_handle();
             let mut load = XferLoad::new();
             load.open(path_str).expect("open load");
-            restored.lock().expect("lock").xfer_game_logic(&mut load).expect("load");
+            restored.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut load).expect("load");
             load.close().expect("close load");
             let _ = std::fs::remove_file(&path);
-            let restored = restored.lock().expect("restored");
+            let restored_logic = restored.lock().expect("restored");
+            let restored = restored_logic.cave_system();
             let restored_indices = restored.registered_indices();
             let restored_switched_entrances = restored
                 .get_tunnel_tracker_for_cave_index(1)
@@ -2133,8 +2131,8 @@ mod tests {
                 .expect("list");
             wait();
 
-            handle.lock().expect("lock").reset();
-            let indices_after_reset = handle.lock().expect("lock").registered_indices();
+            handle.lock().expect("lock").cave_system_mut().reset();
+            let indices_after_reset = handle.lock().expect("lock").cave_system().registered_indices();
 
             for id in [93401, 93402].into_iter().chain(passengers.iter().copied()) {
                 OBJECT_REGISTRY.unregister_object(id);
@@ -2180,12 +2178,14 @@ mod tests {
                         crate::object::ObjectWorld::of(stores.services()),
                     )
                     .expect("cave");
-                    ContainModuleInterface::on_owner_created(&mut cave).expect("owner created");
-                    (entrance, rider, cave)
+                    let cave_system = Arc::new(Mutex::new(CaveSystem::new()));
+                    cave.on_build_complete_in(&mut cave_system.lock().expect("cave system lock"))
+                        .expect("owner created");
+                    (entrance, rider, cave, cave_system)
                 })
             };
-            let (_entrance_a, rider_a, mut cave_a) = build(&world_a, "A");
-            let (_entrance_b, rider_b, mut cave_b) = build(&world_b, "B");
+            let (_entrance_a, rider_a, mut cave_a, _system_a) = build(&world_a, "A");
+            let (_entrance_b, rider_b, mut cave_b, _system_b) = build(&world_b, "B");
             let contained_by = |rider: &Arc<RwLock<Object>>| rider.read().expect("rider").get_contained_by();
 
             // World A's entrance, driven while world B is published.
@@ -2319,12 +2319,14 @@ mod tests {
                     crate::object::ObjectWorld::of(stores.services()),
                 )
                 .expect("cave");
-                ContainModuleInterface::on_owner_created(&mut cave).expect("owner created");
-                (entrance, rider, cave)
+                let cave_system = Arc::new(Mutex::new(CaveSystem::new()));
+                cave.on_build_complete_in(&mut cave_system.lock().expect("cave system lock"))
+                    .expect("owner created");
+                (entrance, rider, cave, cave_system)
             })
         };
-        let (_entrance_a, rider_a, cave_a) = build(&world_a, "A", 1);
-        let (_entrance_b, rider_b, cave_b) = build(&world_b, "B", 0);
+        let (_entrance_a, rider_a, cave_a, _system_a) = build(&world_a, "A", 1);
+        let (_entrance_b, rider_b, cave_b, _system_b) = build(&world_b, "B", 0);
 
         with_active_stores(&world_b, || {
             assert_eq!(cave_a.get_contain_max().expect("A max"), 1, "A reads A's GameData");

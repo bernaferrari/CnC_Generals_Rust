@@ -1145,11 +1145,14 @@ mod tests {
         let source = Arc::new(EngineStores::new_for_world());
         let destination = Arc::new(EngineStores::new_for_world());
         let foreign = Arc::new(EngineStores::new_for_world());
-        let source_logic = GameLogic::new_with_engine_stores(Arc::clone(&source));
-        let destination_logic = GameLogic::new_with_engine_stores(Arc::clone(&destination));
-        for (stores, entrances) in [(&source, [501, 502]), (&foreign, [501, 503])] {
-            let system = &stores.services().logic_managers().cave;
-            let mut system = system.lock().unwrap();
+        let mut source_logic = GameLogic::new_with_engine_stores(Arc::clone(&source));
+        let mut destination_logic = GameLogic::new_with_engine_stores(Arc::clone(&destination));
+        let mut foreign_logic = GameLogic::new_with_engine_stores(Arc::clone(&foreign));
+        for (logic, entrances) in [
+            (&mut source_logic, [501, 502]),
+            (&mut foreign_logic, [501, 503]),
+        ] {
+            let system = logic.cave_system_mut();
             system.register_new_cave(0).unwrap();
             let tracker = system.get_tunnel_tracker_for_cave_index(0).unwrap();
             let mut tracker = tracker.write().unwrap();
@@ -1165,25 +1168,24 @@ mod tests {
         let mut save = XferSave::new();
         save.open(path_string.clone()).unwrap();
         with_active_stores(&foreign, || {
-            xfer_cave_system_snapshot(&source_logic, &mut save).unwrap();
+            xfer_cave_system_snapshot(&mut source_logic, &mut save).unwrap();
         });
         save.close().unwrap();
 
         let mut load = XferLoad::new();
         load.open(path_string).unwrap();
         with_active_stores(&foreign, || {
-            xfer_cave_system_snapshot(&destination_logic, &mut load).unwrap();
+            xfer_cave_system_snapshot(&mut destination_logic, &mut load).unwrap();
         });
         load.close().unwrap();
         fs::remove_file(path).unwrap();
 
-        for (stores, expected) in [
-            (&source, vec![501, 502]),
-            (&destination, vec![501, 502]),
-            (&foreign, vec![501, 503]),
+        for (logic, expected) in [
+            (&source_logic, vec![501, 502]),
+            (&destination_logic, vec![501, 502]),
+            (&foreign_logic, vec![501, 503]),
         ] {
-            let system = stores.services().logic_managers().cave.lock().unwrap();
-            let tracker = system.get_tunnel_tracker_for_cave_index(0).unwrap();
+            let tracker = logic.cave_system().get_tunnel_tracker_for_cave_index(0).unwrap();
             assert_eq!(tracker.read().unwrap().get_container_list().unwrap(), expected);
         }
     }
@@ -1242,25 +1244,27 @@ mod tests {
     }
 
     #[test]
-    fn cave_snapshot_rejects_a_logic_without_a_receiving_world() {
+    fn cave_snapshot_ownerless_logic_uses_its_own_empty_system_without_touching_foreign_worlds() {
         use crate::system::engine_stores::{EngineStores, with_active_stores};
         use game_engine::Xfer;
 
         let foreign = Arc::new(EngineStores::new_for_world());
-        foreign.services().logic_managers().cave.lock().unwrap()
-            .register_new_cave(7).unwrap();
+        let mut foreign_logic = GameLogic::new_with_engine_stores(Arc::clone(&foreign));
+        foreign_logic.cave_system_mut().register_new_cave(7).unwrap();
         let path = std::env::temp_dir().join(format!(
             "generals_unowned_cave_snapshot_{}.bin", std::process::id()
         ));
         let mut save = XferSave::new();
         save.open(path.to_string_lossy().into_owned()).unwrap();
+        let mut ownerless = GameLogic::new();
         let result = with_active_stores(&foreign, || {
-            xfer_cave_system_snapshot(&GameLogic::new(), &mut save)
+            xfer_cave_system_snapshot(&mut ownerless, &mut save)
         });
-        assert!(result.is_err());
+        assert!(result.is_ok());
         save.close().unwrap();
         fs::remove_file(path).unwrap();
-        assert_eq!(foreign.services().logic_managers().cave.lock().unwrap().registered_indices(), vec![7]);
+        assert_eq!(foreign_logic.cave_system().registered_indices(), vec![7]);
+        assert!(ownerless.cave_system().registered_indices().is_empty());
     }
 
 
