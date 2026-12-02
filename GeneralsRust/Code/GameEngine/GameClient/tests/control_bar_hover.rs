@@ -1,21 +1,32 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use game_client_rust::core::game_client::GameClient;
-use game_client_rust::gui::control_bar::ControlBar;
+use game_client_rust::gui::control_bar::{ControlBar, SelectedContextFacts};
 use game_client_rust::gui::gadgets::{Gadget, GadgetState};
 use game_client_rust::gui::game_window::{WindowMessage, WindowState, WindowWidget};
-use game_engine::common::system::big_file_system::BigFileSystem;
+use game_client_rust::gui::window_draw_context::WindowDrawContext;
+use game_client_rust::gui::window_manager::WindowManager;
+use game_engine::common::{
+    ini::INILoadType,
+    rts::science::{ScienceNameFacts, ScienceStore},
+    system::{
+        big_file_system::BigFileSystem, build_assistant::CanMakeType,
+        install_layout::find_file_case_insensitive, upgrade::UpgradeCenter,
+    },
+    thing::receiving_module_content::ReceivingActionDefinitions,
+};
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
-use std::{io::Read, path::PathBuf, rc::Rc};
+use std::{io::Read, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 #[test]
 #[ignore = "requires the installed Zero Hour WindowZH.big archive"]
-fn available_stock_command_keeps_hover_and_press_until_input_or_disable() {
+fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
     let root = PathBuf::from(std::env::var_os("GENERALS_ASSETS_DIR").expect("retail install"));
+    let window_archive = find_file_case_insensitive(&root, "WindowZH.big")
+        .or_else(|| find_file_case_insensitive(&root.join("Data"), "WindowZH.big"))
+        .expect("retail WindowZH.big");
     let mut archive = BigFileSystem::new();
-    archive
-        .open_archive_file(root.join("Data/WindowZH.big"))
-        .unwrap();
+    archive.open_archive_file(window_archive).unwrap();
     let mut layout = Vec::new();
     archive
         .open_file("Window/ControlBar.wnd", 1)
@@ -28,6 +39,34 @@ fn available_stock_command_keeps_hover_and_press_until_input_or_disable() {
 
     let world = new_world_services();
     with_world_services(&world, || {
+        const BUILD_ICON: &str = "TestBuildHoverCameo";
+        game_client_rust::display::image::get_mapped_image_collection()
+            .write()
+            .add_image(game_client_rust::display::image::Image::with_name(
+                BUILD_ICON,
+            ));
+        let mut actions = ReceivingActionDefinitions::default();
+        let source = format!(
+            "CommandButton Command_TestBuildHover\n Command = DOZER_CONSTRUCT\n Object = TestPowerPlant\n ButtonImage = {BUILD_ICON}\nEnd\n\
+             CommandSet TestDozerCommands\n 1 = Command_TestBuildHover\nEnd\n"
+        );
+        actions
+            .apply_source_with_load_type(
+                &source,
+                &ScienceNameFacts::from_store(&ScienceStore::new_owned()),
+                INILoadType::Overwrite,
+            )
+            .unwrap();
+        let mut bar = ControlBar::new();
+        bar.set_receiving_upgrade_definitions(&UpgradeCenter::new(), Some(Arc::new(actions)));
+        bar.apply_presentation_selected_context(SelectedContextFacts {
+            controllable: true,
+            ..Default::default()
+        });
+        bar.admit_presentation_selection(vec![1]);
+        bar.apply_presentation_can_make(&[("TestPowerPlant".into(), CanMakeType::Ok as u32)]);
+        bar.sync_command_set_from_presentation(Some("TestDozerCommands"));
+
         let mut client = GameClient::new().unwrap();
         client.with_window_event_effects(None, |effects| {
             effects.with_manager(|manager, effects| {
@@ -35,10 +74,22 @@ fn available_stock_command_keeps_hover_and_press_until_input_or_disable() {
                 manager
                     .load_window(path.to_str().unwrap(), effects)
                     .unwrap();
-                ControlBar::reveal_ingame_command_window_owned(manager);
+                bar.update_owned(Duration::from_millis(33), manager, effects)
+                    .unwrap();
                 let command = manager
                     .find_window_by_name("ControlBar.wnd:ButtonCommand01")
                     .unwrap();
+                assert_eq!(
+                    command
+                        .borrow()
+                        .get_enabled_draw_data(0)
+                        .unwrap()
+                        .image
+                        .unwrap()
+                        .name,
+                    BUILD_ICON,
+                    "the production command bar must bind the base icon"
+                );
                 let mut ancestor = Some(Rc::clone(&command));
                 while let Some(window) = ancestor {
                     let mut window = window.borrow_mut();
@@ -63,9 +114,23 @@ fn available_stock_command_keeps_hover_and_press_until_input_or_disable() {
                     (button.state(), window.instance_data().state)
                 };
 
+                let image_draws = |manager: &WindowManager| {
+                    let mut draw = WindowDrawContext {
+                        manager: Some(manager),
+                        ..Default::default()
+                    };
+                    command.borrow().draw(&mut draw);
+                    draw.win_draw_image_commands
+                };
+                assert_eq!(image_draws(manager), 1, "base icon before hover");
                 manager.process_mouse_event(WindowMessage::MousePos, x, y, data, effects);
                 assert_eq!(state().0, GadgetState::Hovered);
                 assert!(state().1.contains(WindowState::HILITED));
+                assert_eq!(
+                    image_draws(manager),
+                    1,
+                    "hover must keep drawing the base build icon"
+                );
                 for _ in 0..3 {
                     // ControlBarCommand.cpp evaluates Available every frame.
                     command.borrow_mut().enable(true).unwrap();
@@ -73,6 +138,7 @@ fn available_stock_command_keeps_hover_and_press_until_input_or_disable() {
                     manager.process_mouse_event(WindowMessage::MousePos, x, y, data, effects);
                     assert_eq!(state().0, GadgetState::Hovered);
                     assert!(state().1.contains(WindowState::HILITED));
+                    assert_eq!(image_draws(manager), 1);
                 }
 
                 manager.process_mouse_event(WindowMessage::LeftDown, x, y, data, effects);
@@ -82,6 +148,7 @@ fn available_stock_command_keeps_hover_and_press_until_input_or_disable() {
                     manager.update(effects);
                     assert_eq!(state().0, GadgetState::Pressed);
                     assert!(state().1.contains(WindowState::PUSHED));
+                    assert_eq!(image_draws(manager), 1);
                 }
                 manager.process_mouse_event(WindowMessage::LeftUp, x, y, data, effects);
                 assert_eq!(state().0, GadgetState::Hovered);
@@ -91,6 +158,11 @@ fn available_stock_command_keeps_hover_and_press_until_input_or_disable() {
                 command.borrow_mut().enable(false).unwrap();
                 manager.update(effects);
                 assert_eq!(state().0, GadgetState::Disabled);
+                assert_eq!(
+                    image_draws(manager),
+                    1,
+                    "disabled build icon is still drawn"
+                );
                 command.borrow_mut().enable(true).unwrap();
                 manager.update(effects);
                 assert_eq!(state().0, GadgetState::Normal);

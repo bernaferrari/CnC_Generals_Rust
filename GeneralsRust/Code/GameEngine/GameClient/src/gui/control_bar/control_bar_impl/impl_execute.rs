@@ -720,6 +720,10 @@ impl ControlBar {
                 let Some(win) = receiving_manager.find_window_by_name(&name) else {
                     continue;
                 };
+                // ControlBar.cpp:1101 opts all command slots into cameo overlays.
+                // set_control_command supplies only the enabled base image.
+                win.borrow_mut()
+                    .set_status(crate::gui::game_window::WindowStatus::USE_OVERLAY_STATES);
                 if let Some(cmd) = context.available_commands.get(i) {
                     if cmd.button_hidden || cmd.command_name.is_empty() {
                         let _ = win.borrow_mut().hide(true, receiving_manager);
