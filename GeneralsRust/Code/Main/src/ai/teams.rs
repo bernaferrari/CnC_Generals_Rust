@@ -1,5 +1,9 @@
 use super::*;
 use game_engine::common::system::upgrade::UpgradeType;
+use generals_sim::team_production::{
+    plan_team_build_work_orders, select_recruit_candidate, TeamBuildUnitSpec,
+    TeamProductionChoiceSet, TeamRecruitmentCandidate,
+};
 
 pub(super) enum OwnedTeamSelection {
     None,
@@ -340,12 +344,15 @@ impl AIPlayer {
         template_name: &str,
     ) -> u32 {
         let game_logic = &AiWorldView::new(game_logic);
+        let Some(wanted) = game_logic.template(template_name) else {
+            return 0;
+        };
         self.leftover_instance_member_ids(Some(team_id))
             .into_iter()
             .filter(|&id| {
-                game_logic.host_object(ObjectId(id)).is_some_and(|o| {
-                    Self::recruit_template_matches(template_name, &o.template_name)
-                })
+                game_logic
+                    .host_object(ObjectId(id))
+                    .is_some_and(|o| o.get_template().is_equivalent_to(wanted))
             })
             .count() as u32
     }
@@ -1550,10 +1557,8 @@ impl AIPlayer {
         conditions: Option<&HashMap<String, bool>>,
         candidates: Option<Vec<(String, i32)>>,
     ) -> OwnedTeamSelection {
-        const INVALID_PRI: i32 = -99999;
         let candidates = candidates.unwrap_or_else(|| self.player_team_prototype_candidates());
-        let mut good: Vec<(String, i32)> = Vec::new();
-        let mut hi_pri = INVALID_PRI;
+        let mut choices = TeamProductionChoiceSet::new();
         for (name, pri) in candidates {
             let allowed = match conditions {
                 Some(results) => results.get(&name).copied().unwrap_or(false),
@@ -1565,29 +1570,19 @@ impl AIPlayer {
             );
             self.clear_factory_captures(captured);
             if eligible {
-                if pri > hi_pri {
-                    hi_pri = pri;
-                }
-                good.push((name, pri));
+                choices.admit(name, pri);
             }
         }
+        let hi_pri = choices.highest_priority();
         if self.select_team_to_reinforce_with_ai_data(game_logic, hi_pri, current_time, ai_data) {
             return OwnedTeamSelection::Reinforced;
         }
-        if hi_pri == INVALID_PRI {
+        let Some(name) = choices.choose_new_team(|upper| {
+            game_logic.logic_random.next_int(0, upper as i32) as usize
+        }) else {
             return OwnedTeamSelection::None;
-        }
-        let hi: Vec<String> = good
-            .into_iter()
-            .filter(|(_, p)| *p == hi_pri)
-            .map(|(n, _)| n)
-            .collect();
-        if hi.is_empty() {
-            return OwnedTeamSelection::None;
-        }
-        // C++ consumes a game-logic draw even when only one prototype qualifies.
-        let which = game_logic.logic_random.next_int(0, (hi.len() as i32) - 1) as usize;
-        OwnedTeamSelection::New(hi[which].clone())
+        };
+        OwnedTeamSelection::New(name)
     }
 
     /// C++ `selectTeamToBuild` new-pick arm: ready=false, teamTimer =
@@ -1926,7 +1921,7 @@ impl AIPlayer {
 
     fn team_recruit_home(&self, team_name: &str) -> (Vec3, bool) {
         // Leftover Coord3D (X east, Y north, Z up) → host Vec3 (X, Y=up, Z=north).
-        // Recruit rank uses leftover XY only (`leftover_recruit_dist_sqr`); leftover
+        // Recruit rank uses leftover XY only in the sim-owned scan; leftover
         // Z/up must not flip nearest or push a default-team fallback past maxDist.
         if let Ok(factory) = self.team_factory.lock() {
             if let Some(proto) = factory.find_team_prototype(team_name) {
@@ -1937,14 +1932,6 @@ impl AIPlayer {
             }
         }
         (self.base_center, self.base_center_set)
-    }
-
-    /// C++/leftover `Team::tryToRecruit`: `dx = home.x-pos.x; dy = home.y-pos.y`.
-    /// Host Y is leftover Z/up; leftover Y is host Z.
-    pub(super) fn leftover_recruit_dist_sqr(home: Vec3, pos: Vec3) -> f32 {
-        let dx = home.x - pos.x;
-        let dy = home.z - pos.z;
-        dx * dx + dy * dy
     }
 
     pub(super) fn try_to_recruit(
@@ -2043,10 +2030,6 @@ impl AIPlayer {
         (true, proto_ai, false, priority, false)
     }
 
-    pub(super) fn recruit_template_matches(dest_template: &str, candidate: &str) -> bool {
-        crate::game_logic::weapon_bootstrap::splash_templates_equivalent(dest_template, candidate)
-    }
-
     pub(super) fn try_to_recruit_excluding(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -2059,70 +2042,44 @@ impl AIPlayer {
 
         let game_logic = &AiWorldView::new(game_logic);
         let dest_priority = self.dest_team_production_priority(dest_team_name);
-        let mut dist_sqr = max_dist * max_dist;
-        let mut recruit: Option<ObjectId> = None;
+        let wanted_template = game_logic.template(template_name);
+        let mut candidates = Vec::new();
         for (&id, object) in game_logic.host_objects().registered() {
-            if !Self::pad_object_still_ours(object, self.player_id, self.team) {
+            // Host object-retention and queue-batch facts stay outside the C++ scan:
+            // dead rows are not admission candidates in this host, and `assigned`
+            // prevents the deferred queue pass from awarding one object twice.
+            if !object.is_alive() || assigned.contains(&id) {
                 continue;
             }
-            if !object.is_alive() {
-                continue;
-            }
-            // C++ Team::tryToRecruit DISABLED_HELD only (Team.cpp:2353-2356).
-            // No KindOf::Structure skip. No contained-by skip beyond HELD.
-            if object.status.disabled_held {
-                continue;
-            }
-            // C++ AIUpdateInterface::isRecruitable (Team.cpp:2350-2352).
-            if !object.is_recruitable {
-                continue;
-            }
-            if !Self::recruit_template_matches(template_name, &object.template_name) {
-                continue;
-            }
-            if assigned.contains(&id) {
-                continue;
-            }
-
             let source_name = if object.team_instance_name.is_empty() {
                 game_logic.default_host_team_instance_name(object.owner_player_id, object.team)
             } else {
                 object.team_instance_name.clone()
             };
-            let is_default = Self::source_is_default_team(game_logic, object);
             let (active, proto_ai, recruitability_set, source_priority, override_recruitable) =
                 self.source_team_recruitment_state(&source_name, object.team_instance_id);
-            // C++: do not steal from a team still building (Team.cpp:2333-2335).
-            if !active {
-                continue;
-            }
-            // C++ source productionPriority < dest (Team.cpp:2336-2338).
-            if source_priority >= dest_priority {
-                continue;
-            }
-            let team_is_recruitable = if recruitability_set {
-                override_recruitable
-            } else {
-                is_default || proto_ai
-            };
-            if !team_is_recruitable {
-                continue;
-            }
-
             let pos = object.get_position();
-            let d2 = Self::leftover_recruit_dist_sqr(home, pos);
-            // C++ default-team fallback even if farther than maxDist (Team.cpp:2361-2370).
-            if is_default && recruit.is_none() {
-                recruit = Some(id);
-                dist_sqr = d2;
-            }
-            if d2 > dist_sqr {
-                continue;
-            }
-            dist_sqr = d2;
-            recruit = Some(id);
+            candidates.push(TeamRecruitmentCandidate {
+                object_id: id.0,
+                template_matches: wanted_template
+                    .is_some_and(|wanted| object.get_template().is_equivalent_to(wanted)),
+                controlled_by_requesting_player: Self::pad_object_still_ours(
+                    object, self.player_id, self.team,
+                ),
+                source_team_active: active,
+                source_team_production_priority: source_priority,
+                source_prototype_ai_recruitable: proto_ai,
+                source_recruitability_set: recruitability_set,
+                source_recruitable: override_recruitable,
+                source_default_team: Self::source_is_default_team(game_logic, object),
+                object_ai_recruitable: object.is_recruitable,
+                disabled_held: object.status.disabled_held,
+                planar_x: pos.x,
+                planar_y: pos.z,
+            });
         }
-        recruit
+        select_recruit_candidate(home.x, home.z, max_dist, dest_priority, candidates)
+            .map(ObjectId)
 
     
     }
@@ -2505,10 +2462,9 @@ impl AIPlayer {
         if game_logic.contains_template(name) {
             return true;
         }
-        if gamelogic::helpers::TheThingFactory::find_template(name).is_some() {
-            return true;
-        }
-        // Live leftover ThingFactory is often empty; allow factory-mapped units.
+        // Live host template catalogs can still be incomplete; keep the existing
+        // factory-mapped admission residual, but resolve real template identity
+        // from the receiving world rather than the legacy process catalog.
         Self::factory_template_for_unit(name, self.team).is_some()
     }
 
@@ -2524,28 +2480,21 @@ impl AIPlayer {
         if units.is_empty() {
             return self.create_work_orders_for_team(team_name);
         }
-        let mut orders = Vec::new();
-        for (name, min_u, max_u) in &units {
-            if !self.unit_template_known(game_logic, name) {
-                continue;
-            }
-            let count = (*max_u - *min_u).max(0);
-            if count <= 0 {
-                continue;
-            }
-            let mut order = AIWorkOrder::new(name.clone(), count as u32, 100);
-            order.is_required = false;
-            orders.insert(0, order);
-        }
-        for (name, min_u, _max_u) in &units {
-            if !self.unit_template_known(game_logic, name) {
-                continue;
-            }
-            let mut order = AIWorkOrder::new(name.clone(), (*min_u).max(0) as u32, 100);
-            order.is_required = true;
-            orders.insert(0, order);
-        }
-        orders
+        let specs = units.iter().map(|(name, min_u, max_u)| TeamBuildUnitSpec {
+            template_name: name.clone(),
+            min_units: *min_u,
+            max_units: *max_u,
+            template_known: self.unit_template_known(game_logic, name),
+        });
+        plan_team_build_work_orders(specs)
+            .into_iter()
+            .map(|plan| {
+                let mut order =
+                    AIWorkOrder::new(plan.template_name, plan.num_required, 100);
+                order.is_required = plan.required;
+                order
+            })
+            .collect()
     }
 
     /// C++ `isPossibleToBuildTeam(..., requireIdleFactory=false)` factory residual.

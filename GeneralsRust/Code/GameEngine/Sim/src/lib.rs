@@ -53,6 +53,7 @@ pub mod team_catalog;
 pub mod team_instance;
 pub mod team_lifecycle;
 pub mod team_membership;
+pub mod team_production;
 pub mod team_destruction;
 pub mod terrain;
 mod terrain_boundaries;
