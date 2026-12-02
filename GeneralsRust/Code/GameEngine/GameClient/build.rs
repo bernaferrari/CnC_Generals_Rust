@@ -1,5 +1,7 @@
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32")
+        || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("unknown")
+    {
         return;
     }
     assert_eq!(
