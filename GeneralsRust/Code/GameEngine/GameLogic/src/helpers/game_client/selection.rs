@@ -221,6 +221,119 @@ impl ClientSelectionPort {
         Some(())
     }
 
+    /// C++ `TheGameLogic->getFrame()` for the world captured by this port.
+    /// Control-group double-tap timing is per match and must not read whichever
+    /// logic world happens to be process-active at the UI boundary.
+    pub fn logic_frame(&self) -> UnsignedInt {
+        self.stores.logic_frame()
+    }
+
+    fn player_handle(
+        &self,
+        player_id: Int,
+    ) -> Option<Arc<RwLock<crate::player::Player>>> {
+        if player_id < 0 {
+            return None;
+        }
+        self.stores
+            .players()
+            .read()
+            .ok()?
+            .get_player(player_id)
+            .cloned()
+    }
+
+    /// C++ `Player::processCreateTeamGameMessage` in exactly this world
+    /// (`Player.cpp:3629-3648`). Only IDs resolving in this world's registry
+    /// are evicted from other squads and appended, in original message order.
+    pub fn create_player_hotkey_squad(
+        &self,
+        player_id: Int,
+        group: Int,
+        object_ids: &[ObjectID],
+    ) -> Option<()> {
+        let player = self.player_handle(player_id)?;
+        if group < 0 || group as usize >= crate::player::NUM_HOTKEY_SQUADS {
+            return Some(());
+        }
+        let registry = self.stores.object_registry();
+        let mut guard = player.write().ok()?;
+        // Ensure the C++ target squad exists and is cleared before membership
+        // is rebuilt. Passing no object IDs keeps this constructor helper inert
+        // apart from that slot initialization/clear.
+        guard.process_create_team_game_message(group, &[]);
+        for object_id in object_ids.iter().copied() {
+            if registry.with_object(object_id, |_| ()).is_none() {
+                continue;
+            }
+            for hotkey in 0..crate::player::NUM_HOTKEY_SQUADS {
+                if let Some(squad) = guard.get_hotkey_squad(hotkey as Int) {
+                    squad.remove_first_object_id_exact(object_id);
+                }
+            }
+            if let Some(squad) = guard.get_hotkey_squad(group) {
+                squad.push_object_id_exact(object_id);
+            }
+        }
+        Some(())
+    }
+
+    /// C++ `Player::processSelectTeamGameMessage` /
+    /// `Player::processAddTeamGameMessage` in exactly this world
+    /// (`Player.cpp:3654-3703`). Only the operation result presence crosses;
+    /// player and squad state remain owned by the receiving logic world.
+    pub fn process_player_hotkey_squad_selection(
+        &self,
+        player_id: Int,
+        group: Int,
+        add: bool,
+    ) -> Option<()> {
+        let player = self.player_handle(player_id)?;
+        let live_ids = self.player_hotkey_squad_live_objects(player_id, group)?;
+        let mut guard = player.write().ok()?;
+        if !add {
+            guard.set_currently_selected_ai_group(None);
+        }
+        for object_id in live_ids {
+            guard.add_object_to_current_selection(object_id);
+        }
+        Some(())
+    }
+
+    /// Observable object IDs returned by C++ `Squad::getLiveObjects` for one
+    /// hotkey squad in exactly this world (`Squad.cpp:83-102`). Missing objects
+    /// are pruned from squad membership; present-but-unselectable objects are
+    /// retained as membership but omitted from the returned live list.
+    pub fn player_hotkey_squad_live_objects(
+        &self,
+        player_id: Int,
+        group: Int,
+    ) -> Option<Vec<ObjectID>> {
+        let player = self.player_handle(player_id)?;
+        let registry = self.stores.object_registry();
+        let mut guard = player.write().ok()?;
+        let object_ids = guard
+            .get_hotkey_squad_const(group)?
+            .get_object_ids()
+            .clone();
+        let mut present_ids = Vec::with_capacity(object_ids.len());
+        let mut live_ids = Vec::with_capacity(object_ids.len());
+        for object_id in object_ids {
+            let Some(selectable) = registry.with_object(object_id, |object| object.is_selectable())
+            else {
+                continue;
+            };
+            present_ids.push(object_id);
+            if selectable {
+                live_ids.push(object_id);
+            }
+        }
+        guard
+            .get_hotkey_squad(group)?
+            .replace_object_ids_exact(present_ids);
+        Some(live_ids)
+    }
+
     /// C++ `SelectionInfo` counts for the current selection in this world.
     pub fn selection_info(
         &self,

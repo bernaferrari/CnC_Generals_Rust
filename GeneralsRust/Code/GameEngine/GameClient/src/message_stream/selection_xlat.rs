@@ -342,6 +342,23 @@ impl SelectionTranslator {
         ui.get_max_select_count()
     }
 
+    fn exact_selection_port(
+        ui: &crate::message_stream::ReceivingUi<'_>,
+    ) -> Option<gamelogic::helpers::ClientSelectionPort> {
+        crate::gui::ingame_ui::InGameUI::selection_port(ui)
+    }
+
+    fn exact_control_group_live_objects(
+        group: u8,
+        ui: &crate::message_stream::ReceivingUi<'_>,
+    ) -> Option<Vec<ObjectID>> {
+        let port = Self::exact_selection_port(ui)?;
+        Some(
+            port.player_hotkey_squad_live_objects(ui.local_player_id(), group as i32)
+                .unwrap_or_default(),
+        )
+    }
+
     /// C++ `Player::processCreateTeamGameMessage` leftover `m_squads` / Squad xfer.
     fn write_leftover_player_create_team(group: u8, object_ids: &[ObjectID]) {
         let __arc_bind = player_list();
@@ -1144,7 +1161,18 @@ impl SelectionTranslator {
                 members.retain(|id| !selected.contains(id));
             }
             self.control_groups[group as usize] = selected.clone();
-            Self::write_leftover_player_create_team(group, &selected);
+            if let Some(port) = Self::exact_selection_port(ui) {
+                // Exact-world production: C++ Player::processCreateTeamGameMessage
+                // runs against the receiving world's local player/squads. The
+                // ownerless write below remains only for harnesses with no bound world.
+                let _ = port.create_player_hotkey_squad(
+                    ui.local_player_id(),
+                    group as i32,
+                    &selected,
+                );
+            } else {
+                Self::write_leftover_player_create_team(group, &selected);
+            }
 
             messages.push(GameMessageType::CreateTeamSlot(group));
         }
@@ -1164,7 +1192,11 @@ impl SelectionTranslator {
         if group < 10 {
             debug!("Selecting control group {}", group);
 
-            let now = TheGameLogic::get_frame();
+            let exact_port = Self::exact_selection_port(ui);
+            let now = exact_port
+                .as_ref()
+                .map(gamelogic::helpers::ClientSelectionPort::logic_frame)
+                .unwrap_or_else(TheGameLogic::get_frame);
             if self.last_group_sel_time == 0 {
                 self.last_group_sel_time = now;
             }
@@ -1179,13 +1211,36 @@ impl SelectionTranslator {
                 self.deselect_all();
 
                 let mut selected_ids = Vec::new();
-                let group_ids = self.control_groups[group as usize].clone();
-                for object_id in group_ids {
-                    if !Self::leftover_squad_member_is_live(object_id) {
-                        continue;
+                let exact_group = exact_port.as_ref().and_then(|port| {
+                    port.player_hotkey_squad_live_objects(ui.local_player_id(), group as i32)
+                });
+                let group_ids = exact_group.clone().unwrap_or_else(|| {
+                    if exact_port.is_some() {
+                        Vec::new()
+                    } else {
+                        self.control_groups[group as usize].clone()
                     }
-                    if !Self::leftover_squad_member_is_local(object_id) {
-                        continue;
+                });
+                let exact_drawables = exact_port.as_ref().map(|_| self.collect_drawables(ui));
+                for object_id in group_ids {
+                    if exact_port.is_some() {
+                        let controlled = exact_drawables
+                            .as_ref()
+                            .and_then(|drawables| {
+                                drawables.iter().find(|drawable| drawable.object_id == object_id)
+                            })
+                            .map(|drawable| drawable.is_local_controlled)
+                            .unwrap_or(false);
+                        if !controlled {
+                            continue;
+                        }
+                    } else {
+                        if !Self::leftover_squad_member_is_live(object_id) {
+                            continue;
+                        }
+                        if !Self::leftover_squad_member_is_local(object_id) {
+                            continue;
+                        }
                     }
                     if self.selection_limit_reached(ui) {
                         self.warn_selection_limit_once(ui);
@@ -1201,7 +1256,15 @@ impl SelectionTranslator {
                     messages.push(GameMessageType::CreateSelectedGroup(true, Vec::new()));
                 }
                 messages.push(GameMessageType::SelectTeamSlot(group));
-                Self::write_leftover_player_select_team(group, false);
+                if let Some(port) = exact_port.as_ref() {
+                    let _ = port.process_player_hotkey_squad_selection(
+                        ui.local_player_id(),
+                        group as i32,
+                        false,
+                    );
+                } else {
+                    Self::write_leftover_player_select_team(group, false);
+                }
                 if let Some(msg) = messages.first() {
                     crate::message_stream::translators::play_voice_for_command(
                         self.current_selection.iter().copied(),
@@ -1233,7 +1296,11 @@ impl SelectionTranslator {
 
         debug!("Adding control group {} to selection", group);
 
-        let now = TheGameLogic::get_frame();
+        let exact_port = Self::exact_selection_port(ui);
+        let now = exact_port
+            .as_ref()
+            .map(gamelogic::helpers::ClientSelectionPort::logic_frame)
+            .unwrap_or_else(TheGameLogic::get_frame);
         if self.last_group_sel_time == 0 {
             self.last_group_sel_time = now;
         }
@@ -1259,9 +1326,18 @@ impl SelectionTranslator {
         }
 
         let mut added = Vec::new();
-        let group_ids = self.control_groups[group as usize].clone();
+        let exact_group = exact_port.as_ref().and_then(|port| {
+            port.player_hotkey_squad_live_objects(ui.local_player_id(), group as i32)
+        });
+        let group_ids = exact_group.unwrap_or_else(|| {
+            if exact_port.is_some() {
+                Vec::new()
+            } else {
+                self.control_groups[group as usize].clone()
+            }
+        });
         for object_id in group_ids {
-            if !Self::leftover_squad_member_is_live(object_id) {
+            if exact_port.is_none() && !Self::leftover_squad_member_is_live(object_id) {
                 continue;
             }
             if self.selection_limit_reached(ui) {
@@ -1277,7 +1353,15 @@ impl SelectionTranslator {
             messages.push(GameMessageType::CreateSelectedGroup(false, added));
         }
         messages.push(GameMessageType::AddTeamSlot(group));
-        Self::write_leftover_player_select_team(group, true);
+        if let Some(port) = exact_port.as_ref() {
+            let _ = port.process_player_hotkey_squad_selection(
+                ui.local_player_id(),
+                group as i32,
+                true,
+            );
+        } else {
+            Self::write_leftover_player_select_team(group, true);
+        }
 
         self.last_group_sel_time = now;
         self.last_group_sel_group = group as i32;
@@ -1307,7 +1391,15 @@ impl SelectionTranslator {
         }
 
         let drawables = self.collect_drawables(ui);
-        let last_live = self.control_groups[group as usize]
+        let exact_group = Self::exact_control_group_live_objects(group, ui);
+        let local_group;
+        let group_ids: &[ObjectID] = if let Some(exact) = exact_group.as_ref() {
+            exact
+        } else {
+            local_group = self.control_groups[group as usize].clone();
+            &local_group
+        };
+        let last_live = group_ids
             .iter()
             .rev()
             .find_map(|id| {

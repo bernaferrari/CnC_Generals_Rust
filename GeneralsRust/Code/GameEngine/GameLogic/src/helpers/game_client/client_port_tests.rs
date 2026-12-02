@@ -480,6 +480,86 @@ mod radius_cursor_port_tests {
     }
 
     #[test]
+    fn player_hotkey_squad_port_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_C509;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&owner, 1, Color::rgb(10, 20, 30));
+        add_roster_player(&foreign, 1, Color::rgb(40, 50, 60));
+        admit_object(
+            &owner,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(10.0, 10.0, 0.0)),
+        );
+        admit_object(&foreign, &owned_object(OBJECT_ID, 1));
+        owner.session_flags().in_update_frame_plus_one.store(32, std::sync::atomic::Ordering::Relaxed);
+        foreign.session_flags().in_update_frame_plus_one.store(72, std::sync::atomic::Ordering::Relaxed);
+
+        let foreign_port = ClientVisualHandle::new(Arc::clone(&foreign)).selection_port();
+        assert_eq!(foreign_port.create_player_hotkey_squad(1, 2, &[OBJECT_ID]), Some(()));
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        let created = with_world_services(&foreign, || {
+            assert_eq!(port.logic_frame(), 31);
+            port.create_player_hotkey_squad(1, 2, &[OBJECT_ID, OBJECT_ID + 1])
+        });
+        assert_eq!(created, Some(()));
+        assert_eq!(
+            with_world_services(&foreign, || port.player_hotkey_squad_live_objects(1, 2)),
+            Some(vec![OBJECT_ID]),
+            "foreign same-ID object is not selectable; accidental foreign resolution fails this"
+        );
+        let owner_player_before_select = owner.players().read().unwrap().get_player(1).unwrap().clone();
+        assert_eq!(
+            owner_player_before_select
+                .read()
+                .unwrap()
+                .get_hotkey_squad_const(2)
+                .expect("owner hotkey squad")
+                .get_object_ids()
+                .as_slice(),
+            &[OBJECT_ID],
+            "C++ processCreateTeamGameMessage must reject IDs missing from the owner world"
+        );
+
+        let processed = with_world_services(&foreign, || {
+            port.process_player_hotkey_squad_selection(1, 2, false)
+        });
+        assert_eq!(processed, Some(()));
+        let owner_player = owner.players().read().unwrap().get_player(1).unwrap().clone();
+        let foreign_player = foreign.players().read().unwrap().get_player(1).unwrap().clone();
+        assert_eq!(owner_player.read().unwrap().get_current_selection_ids(), vec![OBJECT_ID]);
+        assert!(foreign_player.read().unwrap().get_current_selection_ids().is_empty());
+    }
+
+    #[test]
+    fn player_hotkey_squad_port_empty_owner_world_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_C50A;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        add_roster_player(&owner, 1, Color::rgb(10, 20, 30));
+        add_roster_player(&foreign, 1, Color::rgb(40, 50, 60));
+        admit_object(
+            &foreign,
+            &selectable_owned_object(OBJECT_ID, 1, Coord3D::new(100.0, 100.0, 0.0)),
+        );
+        let foreign_port = ClientVisualHandle::new(Arc::clone(&foreign)).selection_port();
+        assert_eq!(foreign_port.create_player_hotkey_squad(1, 3, &[OBJECT_ID]), Some(()));
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).selection_port();
+        assert_eq!(port.create_player_hotkey_squad(1, 3, &[OBJECT_ID]), Some(()));
+        assert_eq!(
+            with_world_services(&foreign, || port.player_hotkey_squad_live_objects(1, 3)),
+            Some(Vec::new())
+        );
+        assert_eq!(
+            with_world_services(&foreign, || port.process_player_hotkey_squad_selection(1, 3, true)),
+            Some(())
+        );
+        let owner_player = owner.players().read().unwrap().get_player(1).unwrap().clone();
+        let foreign_player = foreign.players().read().unwrap().get_player(1).unwrap().clone();
+        assert!(owner_player.read().unwrap().get_current_selection_ids().is_empty());
+        assert!(foreign_player.read().unwrap().get_current_selection_ids().is_empty());
+    }
+
+    #[test]
     fn control_group_helpers_use_the_port_world_with_same_id_foreign_active() {
         const OBJECT_ID: ObjectID = 0x00A7_C507;
         let owner = new_world_services();

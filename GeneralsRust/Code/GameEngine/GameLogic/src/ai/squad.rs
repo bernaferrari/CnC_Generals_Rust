@@ -56,6 +56,26 @@ impl Squad {
         unregister_legacy_object(object_id);
     }
 
+    /// C++ `Squad::addObjectID` / `addObject`: append membership without
+    /// coalescing repeated message arguments.
+    pub(crate) fn push_object_id_exact(&mut self, object_id: ObjectID) {
+        self.object_ids.push(object_id);
+    }
+
+    /// C++ `Squad::removeObject`: erase only the first matching membership.
+    /// This exact-world operation deliberately has no legacy-registry side effect.
+    pub(crate) fn remove_first_object_id_exact(&mut self, object_id: ObjectID) {
+        if let Some(index) = self.object_ids.iter().position(|id| *id == object_id) {
+            self.object_ids.remove(index);
+        }
+    }
+
+    /// Replace membership after C++ `Squad::getAllObjects` pruned IDs missing
+    /// from the exact owning world. Unselectable-but-present objects remain.
+    pub(crate) fn replace_object_ids_exact(&mut self, object_ids: Vec<ObjectID>) {
+        self.object_ids = object_ids;
+    }
+
     /// Clear all objects from the squad
     pub fn clear_squad(&mut self) {
         self.object_ids.clear();
