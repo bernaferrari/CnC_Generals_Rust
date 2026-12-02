@@ -474,9 +474,9 @@ impl Object {
                 }
                 for entry in &self.modules {
                     let is_overcharge_active = entry.with_module(|module| {
-                        module_behavior_utility_kind(module)
-                            .and_then(BehaviorUtilityModuleKindMut::overcharge_active)
-                            .unwrap_or(false)
+                        module
+                            .get_overcharge_behavior_interface()
+                            .is_some_and(|overcharge| overcharge.is_overcharge_active())
                     });
                     if is_overcharge_active {
                         power_to_adjust += energy_bonus;

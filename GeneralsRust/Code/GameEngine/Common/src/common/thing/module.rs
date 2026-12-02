@@ -750,6 +750,39 @@ pub trait ProductionQueueBehavior: Send + Sync {
     fn cancel_and_refund_all(&mut self);
 }
 
+/// Horde membership state exposed by `HordeUpdate`.
+pub trait HordeUpdateInterface: Send + Sync {
+    fn is_true_horde_member(&self) -> bool {
+        false
+    }
+
+    fn is_in_horde(&self) -> bool {
+        false
+    }
+
+    fn is_allowed_nationalism(&self) -> bool {
+        true
+    }
+
+    fn has_flag(&self) -> bool {
+        false
+    }
+}
+
+/// Power-plant rod control exposed by `PowerPlantUpdate`.
+pub trait PowerPlantUpdateInterface: Send + Sync {
+    fn extend_rods(&mut self, extend: bool) {
+        let _ = extend;
+    }
+}
+
+/// Overcharge control exposed by `OverchargeBehavior`.
+pub trait OverchargeBehaviorInterface: Send + Sync {
+    fn toggle(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    fn enable(&mut self, enable: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    fn is_overcharge_active(&self) -> bool;
+}
+
 pub trait ToppleControlInterface {
     fn apply_toppling_force(&mut self, x: f32, y: f32, z: f32, topple_speed: f32, options: u32);
 }
@@ -1025,6 +1058,18 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
     /// modules override this; the default is the same no-interface result as
     /// C++'s null interface query.
     fn get_production_queue_behavior(&mut self) -> Option<&mut dyn ProductionQueueBehavior> {
+        None
+    }
+
+    fn get_horde_update_interface(&mut self) -> Option<&mut dyn HordeUpdateInterface> {
+        None
+    }
+
+    fn get_power_plant_update_interface(&mut self) -> Option<&mut dyn PowerPlantUpdateInterface> {
+        None
+    }
+
+    fn get_overcharge_behavior_interface(&mut self) -> Option<&mut dyn OverchargeBehaviorInterface> {
         None
     }
 

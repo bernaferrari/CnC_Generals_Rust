@@ -502,6 +502,12 @@ impl Snapshotable for OverchargeBehaviorModule {
 }
 
 impl Module for OverchargeBehaviorModule {
+    fn get_overcharge_behavior_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::OverchargeBehaviorInterface> {
+        Some(self.behavior_mut())
+    }
+
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
     }

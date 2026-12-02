@@ -215,9 +215,7 @@ impl Object {
         let mut func = func;
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_behavior_utility_kind(module)
-                    .and_then(BehaviorUtilityModuleKindMut::into_horde_interface)
-                    .map(&mut func)
+                module.get_horde_update_interface().map(&mut func)
             });
 
             if result.is_some() {
@@ -236,9 +234,7 @@ impl Object {
         let mut func = func;
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_behavior_utility_kind(module)
-                    .and_then(BehaviorUtilityModuleKindMut::into_overcharge_interface)
-                    .map(&mut func)
+                module.get_overcharge_behavior_interface().map(&mut func)
             });
 
             if result.is_some() {
@@ -269,9 +265,7 @@ impl Object {
         let mut found = None;
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_behavior_utility_kind(module)
-                    .and_then(BehaviorUtilityModuleKindMut::into_power_plant_update_interface)
-                    .map(&mut func)
+                module.get_power_plant_update_interface().map(&mut func)
             });
             if result.is_some() {
                 found = result;

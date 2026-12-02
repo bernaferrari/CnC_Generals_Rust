@@ -152,11 +152,7 @@ pub trait BridgeScaffoldBehaviorInterface: Send + Sync {
     fn set_vertical_speed(&mut self, vertical_speed: Real);
 }
 
-pub trait OverchargeBehaviorInterface: Send + Sync {
-    fn toggle(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    fn enable(&mut self, enable: Bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    fn is_overcharge_active(&self) -> Bool;
-}
+pub use game_engine::common::thing::module::OverchargeBehaviorInterface;
 
 pub trait TransportPassengerInterface: Send + Sync {
     fn try_to_evacuate(&mut self, expose_stealthed_units: Bool) -> Bool;

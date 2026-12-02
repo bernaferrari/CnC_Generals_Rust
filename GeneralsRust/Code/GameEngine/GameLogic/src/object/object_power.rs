@@ -247,9 +247,9 @@ impl Object {
             }
             let overcharged = self.modules.iter().any(|entry| {
                 entry.with_module(|module| {
-                    module_behavior_utility_kind(module)
-                        .and_then(BehaviorUtilityModuleKindMut::overcharge_active)
-                        .unwrap_or(false)
+                    module
+                        .get_overcharge_behavior_interface()
+                        .is_some_and(|overcharge| overcharge.is_overcharge_active())
                 })
             });
             if overcharged {

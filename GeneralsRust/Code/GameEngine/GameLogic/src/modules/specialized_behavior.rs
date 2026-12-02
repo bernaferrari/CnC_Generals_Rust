@@ -44,31 +44,7 @@ pub trait SpawnBehaviorInterface: Send + Sync {
 }
 
 /// Horde update interface (API used by group behavior and modules)
-pub trait HordeUpdateInterface: Send + Sync + crate::common::AsAny {
-    fn is_true_horde_member(&self) -> bool {
-        false
-    }
-
-    fn is_in_horde(&self) -> bool {
-        false
-    }
-
-    fn is_allowed_nationalism(&self) -> bool {
-        true
-    }
-
-    fn has_flag(&self) -> bool {
-        false
-    }
-}
-
-/// Power plant update interface (overcharge behavior uses this)
-pub trait PowerPlantUpdateInterface: Send + Sync {
-    /// Extend or retract reactor rods (matches C++ PowerPlantUpdateInterface::extendRods).
-    fn extend_rods(&mut self, extend: Bool) {
-        let _ = extend;
-    }
-}
+pub use game_engine::common::thing::module::{HordeUpdateInterface, PowerPlantUpdateInterface};
 
 /// Railed transport dock update interface
 pub trait RailedTransportDockUpdateInterface: Send + Sync {

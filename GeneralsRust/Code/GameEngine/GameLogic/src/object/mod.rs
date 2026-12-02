@@ -400,10 +400,8 @@ fn module_dock_update_kind(module: &mut dyn Module) -> Option<DockUpdateModuleKi
 }
 
 enum BehaviorUtilityModuleKindMut<'a> {
-    HordeUpdate(&'a mut crate::object::behavior::horde_update::HordeUpdateModule),
     SpawnBehavior(&'a mut crate::object::behavior::spawn_behavior::SpawnBehaviorModule),
     SlavedUpdate(&'a mut crate::object::update::slaved_update::SlavedUpdateModule),
-    PowerPlantUpdate(&'a mut crate::object::behavior::power_plant_update::PowerPlantUpdateModule),
     Overcharge(&'a mut crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule),
     TechBuilding(
         &'a mut crate::object::behavior::tech_building_behavior::TechBuildingBehaviorModule,
@@ -414,13 +412,6 @@ enum BehaviorUtilityModuleKindMut<'a> {
 }
 
 impl<'a> BehaviorUtilityModuleKindMut<'a> {
-    fn into_horde_interface(self) -> Option<&'a mut dyn crate::modules::HordeUpdateInterface> {
-        match self {
-            Self::HordeUpdate(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
-
     fn into_spawn_interface(
         self,
     ) -> Option<&'a mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface> {
@@ -437,30 +428,6 @@ impl<'a> BehaviorUtilityModuleKindMut<'a> {
         }
     }
 
-    fn into_power_plant_update_interface(self) -> Option<&'a mut dyn PowerPlantUpdateInterface> {
-        match self {
-            Self::PowerPlantUpdate(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
-
-    fn overcharge_active(self) -> Option<bool> {
-        match self {
-            Self::Overcharge(module) => Some(module.behavior().is_overcharge_active()),
-            _ => None,
-        }
-    }
-
-    fn into_overcharge_interface(
-        self,
-    ) -> Option<&'a mut dyn crate::object::behavior::behavior_module::OverchargeBehaviorInterface>
-    {
-        match self {
-            Self::Overcharge(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
-
     fn notify_capture(
         self,
         old_owner: Option<&Arc<RwLock<Player>>>,
@@ -472,10 +439,7 @@ impl<'a> BehaviorUtilityModuleKindMut<'a> {
                 let _ = module.behavior_mut().on_capture(None, None);
             }
             Self::PropagandaTower(module) => module.behavior_mut().on_capture(old_owner, new_owner),
-            Self::HordeUpdate(_)
-            | Self::SpawnBehavior(_)
-            | Self::SlavedUpdate(_)
-            | Self::PowerPlantUpdate(_) => {}
+            Self::SpawnBehavior(_) | Self::SlavedUpdate(_) => {}
         }
     }
 }
@@ -483,14 +447,6 @@ impl<'a> BehaviorUtilityModuleKindMut<'a> {
 fn module_behavior_utility_kind(
     module: &mut dyn Module,
 ) -> Option<BehaviorUtilityModuleKindMut<'_>> {
-    if module
-        .as_any()
-        .is::<crate::object::behavior::horde_update::HordeUpdateModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::horde_update::HordeUpdateModule>()
-            .map(|m| BehaviorUtilityModuleKindMut::HordeUpdate(m));
-    }
     if module
         .as_any()
         .is::<crate::object::behavior::spawn_behavior::SpawnBehaviorModule>()
@@ -501,19 +457,10 @@ fn module_behavior_utility_kind(
     }
     if module
         .as_any()
-        .is::<crate::object::behavior::power_plant_update::PowerPlantUpdateModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::power_plant_update::PowerPlantUpdateModule>()
-            .map(|m| BehaviorUtilityModuleKindMut::PowerPlantUpdate(m));
-    }
-    if module
-        .as_any()
         .is::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>()
     {
         return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>(
-            )
+            .downcast_mut::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>()
             .map(|m| BehaviorUtilityModuleKindMut::Overcharge(m));
     }
     if module

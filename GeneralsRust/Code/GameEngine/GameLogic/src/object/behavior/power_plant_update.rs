@@ -300,6 +300,12 @@ impl Module for PowerPlantUpdateModule {
         game_engine::common::thing::module::ModuleDataRead::shared(&self.module_data)
     }
 
+    fn get_power_plant_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::PowerPlantUpdateInterface> {
+        Some(self.behavior_mut())
+    }
+
     /// C++ `UpdateModule : Module` interface query
     /// (`Module::DynamicInterfaceCast(ModuleInterfaceType::UPDATE)`): forwards
     /// to the wrapped behavior's per-frame hooks. Replaces the former
