@@ -2,7 +2,6 @@
 #![allow(unused_imports, non_snake_case)]
 use super::*;
 
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PathRequestKind {
     Move,
@@ -10,9 +9,14 @@ enum PathRequestKind {
 }
 
 impl GameLogic {
-    pub(in crate::game_logic) fn route_for_points(&self, points: Vec<Vec3>) -> crate::game_logic::pathfinding::PathRoute {
+    pub(in crate::game_logic) fn route_for_points(
+        &self,
+        points: Vec<Vec3>,
+    ) -> crate::game_logic::pathfinding::PathRoute {
         let ground_owner = self.world_services.terrain();
-        let ground = ground_owner.read().unwrap_or_else(|error| error.into_inner());
+        let ground = ground_owner
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             &ground,
             self.map_loaded,
@@ -21,23 +25,38 @@ impl GameLogic {
             &self.pathfinding_system.grid,
         );
         crate::game_logic::pathfinding::PathRoute::from_points_with_layer(points, |point| {
-            self.pathfinding_system.grid.layer_for_destination(point, &source) as u8
+            self.pathfinding_system
+                .grid
+                .layer_for_destination(point, &source) as u8
         })
     }
 
     /// Resolve coordinate-only nodes installed by an object operation using
     /// this receiving world's terrain. Existing searched layers are untouched.
     pub(in crate::game_logic) fn resolve_installed_path_layers(&mut self, id: ObjectId) {
-        let Some(unit) = self.objects.get_mut(&id) else { return };
-        if !unit.movement.path.nodes().iter().any(|node| node.layer.is_none()) {
+        let Some(unit) = self.objects.get_mut(&id) else {
+            return;
+        };
+        if !unit
+            .movement
+            .path
+            .nodes()
+            .iter()
+            .any(|node| node.layer.is_none())
+        {
             return;
         }
         let ground_owner = self.world_services.terrain();
-        let ground = ground_owner.read().unwrap_or_else(|error| error.into_inner());
+        let ground = ground_owner
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         let grid = &self.pathfinding_system.grid;
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground, self.map_loaded, self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(), grid,
+            &ground,
+            self.map_loaded,
+            self.terrain.as_ref(),
+            self.pathfinding_height_samples.as_ref(),
+            grid,
         );
         for index in 0..unit.movement.path.nodes().len() {
             let node = &unit.movement.path.nodes()[index];
@@ -50,21 +69,26 @@ impl GameLogic {
 
     pub(in super::super) fn path_layer_for_point(&self, point: Vec3) -> u8 {
         let ground_owner = self.world_services.terrain();
-        let ground = ground_owner.read().unwrap_or_else(|error| error.into_inner());
+        let ground = ground_owner
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            &ground, self.map_loaded, self.terrain.as_ref(),
-            self.pathfinding_height_samples.as_ref(), &self.pathfinding_system.grid,
+            &ground,
+            self.map_loaded,
+            self.terrain.as_ref(),
+            self.pathfinding_height_samples.as_ref(),
+            &self.pathfinding_system.grid,
         );
-        self.pathfinding_system.grid.layer_for_destination(point, &source) as u8
+        self.pathfinding_system
+            .grid
+            .layer_for_destination(point, &source) as u8
     }
     /// C++ ActiveBody::setIndestructible + TerrainLogic.cpp:181 tower inherit.
     pub fn set_object_indestructible(&mut self, id: ObjectId, indestructible: bool) {
         let is_bridge = if let Some(obj) = self.objects.get_mut(&id) {
             obj.set_indestructible(indestructible);
             obj.is_kind_of(crate::game_logic::KindOf::Bridge)
-                || generals_sim::bridge_behavior::is_bridge_span_template(
-                    &obj.template_name,
-                )
+                || generals_sim::bridge_behavior::is_bridge_span_template(&obj.template_name)
         } else {
             return;
         };
@@ -296,7 +320,8 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|ds| ds.is_ready_to_move())
                 {
-                    let has_turret = unit.turret_ai.turret_enabled || unit.turret_ai.turret_turn_rate_rad > 0.0;
+                    let has_turret =
+                        unit.turret_ai.turret_enabled || unit.turret_ai.turret_turn_rate_rad > 0.0;
                     let turret_natural = crate::game_logic::host_deploy_style::leftover_host_turret_is_in_natural_position(
                         unit.status.under_construction,
                         unit.turret_ai.turret_angle_deg,
@@ -712,8 +737,12 @@ impl GameLogic {
                 .read()
                 .with_players(&self.players)
                 .with_team_factory(&self.team_factory);
-            self.pathfinding_system
-                .resolve_aircraft_move_destination(unit, objects, destination, &ground)
+            self.pathfinding_system.resolve_aircraft_move_destination(
+                unit,
+                objects,
+                destination,
+                &ground,
+            )
         };
         self.register_path_goal(unit_id, goal);
         goal
@@ -948,7 +977,10 @@ impl GameLogic {
                         &original,
                         loco,
                         is_crusher,
-                        self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                        self.objects
+                            .read()
+                            .with_players(&self.players)
+                            .with_team_factory(&self.team_factory),
                         Some(unit_id),
                         &ground_source,
                     )
@@ -970,7 +1002,10 @@ impl GameLogic {
                     self.pathfinding_system.find_path_ex_surfaces(
                         segment_start,
                         goal,
-                        self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                        self.objects
+                            .read()
+                            .with_players(&self.players)
+                            .with_team_factory(&self.team_factory),
                         flying,
                         loco,
                         is_crusher,
@@ -983,7 +1018,11 @@ impl GameLogic {
             match segment.filter(|path| !path.is_empty()) {
                 Some(mut segment) => {
                     ground_search |= !leftover_quick && !flying;
-                    let path_len: f32 = segment.iter().zip(segment.iter().skip(1)).map(|(a, b)| horiz(*a, *b)).sum();
+                    let path_len: f32 = segment
+                        .iter()
+                        .zip(segment.iter().skip(1))
+                        .map(|(a, b)| horiz(*a, *b))
+                        .sum();
                     if straight > 1.0 && path_len > straight * 3.5 {
                         log::debug!(
                             "Path detour {:.0} vs straight {:.0} for {:?}",
@@ -1051,7 +1090,10 @@ impl GameLogic {
         after_ground_search: bool,
     ) -> bool {
         let updated_layer = self.objects.lookup(&unit_id).and_then(|unit| {
-            let has_locomotor = unit.cur_locomotor_name.as_ref().is_some_and(|name| !name.is_empty())
+            let has_locomotor = unit
+                .cur_locomotor_name
+                .as_ref()
+                .is_some_and(|name| !name.is_empty())
                 || unit.locomotor_set_names.iter().any(|name| !name.is_empty());
             (after_ground_search && unit.ultra_accurate && has_locomotor)
                 .then(|| self.path_layer_for_point(destination))
@@ -1257,7 +1299,10 @@ impl GameLogic {
             self.pathfinding_system.find_group_ground_path(
                 start,
                 destination,
-                self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                self.objects
+                    .read()
+                    .with_players(&self.players)
+                    .with_team_factory(&self.team_factory),
                 &ground_source,
             )
         }) else {
@@ -1276,16 +1321,62 @@ impl GameLogic {
         } else {
             Vec3::ZERO
         };
+        let facts: Vec<generals_sim::object::group_movement::GroupMovementFacts> = goals
+            .iter()
+            .filter_map(|&(id, _)| {
+                self.objects.lookup(&id).map(|obj| {
+                    let aircraft = obj.is_kind_of(crate::game_logic::KindOf::Aircraft)
+                        || obj.object_type == crate::game_logic::ObjectType::Aircraft;
+                    generals_sim::object::group_movement::GroupMovementFacts {
+                        id,
+                        position: obj.get_position(),
+                        bounding_radius: 1.0,
+                        formation_id: obj.formation_id,
+                        formation_offset: obj.formation_offset,
+                        alive: obj.is_alive(),
+                        held_or_contained: obj.status.disabled_held || obj.contained_by.is_some(),
+                        immobile: obj.is_kind_of(crate::game_logic::KindOf::Immobile),
+                        structure: obj.is_kind_of(crate::game_logic::KindOf::Structure),
+                        has_ai: obj.is_mobile() || obj.can_attack(),
+                        can_move: obj.can_move(),
+                        infantry: obj.is_kind_of(crate::game_logic::KindOf::Infantry),
+                        vehicle: obj.is_kind_of(crate::game_logic::KindOf::Vehicle),
+                        aircraft,
+                        airborne_target: obj.status.airborne_target,
+                        produced_at_helipad: obj
+                            .is_kind_of(crate::game_logic::KindOf::ProducedAtHelipad),
+                        mob_nexus: obj.is_kind_of(crate::game_logic::KindOf::MobNexus),
+                        doing_ground_movement:
+                            crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj),
+                        cliff_jumper: obj.is_kind_of(crate::game_logic::KindOf::CliffJumper),
+                        max_speed: obj.movement.max_speed.max(0.0),
+                        effective_max_speed: obj.effective_max_speed().max(0.0),
+                        movement_penalty_or_worse: matches!(
+                            obj.body_damage_state,
+                            generals_sim::object::BodyDamageType::ReallyDamaged
+                                | generals_sim::object::BodyDamageType::Rubble
+                        ),
+                    }
+                })
+            })
+            .collect();
         let lanes = if dir == Vec3::ZERO {
             std::collections::HashMap::new()
         } else {
-            Self::group_march_lanes(self.objects.read(), goals, destination, (dir.x, dir.z))
+            generals_sim::object::group_movement::plan_group_march_lanes(
+                &facts,
+                goals,
+                destination,
+                glam::Vec2::new(dir.x, dir.z),
+            )
         };
         let mob_column_blocked = goals.iter().any(|(id, _)| {
             self.objects
                 .lookup(id)
                 .is_some_and(|o| o.is_kind_of(crate::game_logic::KindOf::MobNexus))
         });
+        let (world_min, world_max) = self.world_bounds();
+        let cell_size = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
         let mut any = false;
         for &(unit_id, goal) in goals {
             if mob_column_blocked
@@ -1342,17 +1433,21 @@ impl GameLogic {
                 path
             };
             let path = match lanes.get(&unit_id) {
-                Some(&(column_delta, factor, infantry)) => self
-                    .member_column_march_path(
+                Some(&(column_delta, factor, infantry)) => {
+                    generals_sim::object::group_movement::plan_column_march_path(
                         &spine,
                         unit_start,
                         goal,
                         column_delta,
                         factor,
                         infantry,
-                        (dir.x, dir.z),
+                        glam::Vec2::new(dir.x, dir.z),
+                        cell_size,
+                        glam::Vec2::new(world_min.x, world_min.z),
+                        glam::Vec2::new(world_max.x, world_max.z),
                     )
-                    .unwrap_or_else(legacy_spine),
+                    .unwrap_or_else(legacy_spine)
+                }
                 None => legacy_spine(),
             };
             if let Some(unit) = self.objects.get_mut(&unit_id) {
@@ -1368,7 +1463,11 @@ impl GameLogic {
                 any = true;
             }
         }
-        if any { Ok(()) } else { Err(destination) }
+        if any {
+            Ok(())
+        } else {
+            Err(destination)
+        }
     }
 
     /// C++ AIGroup::friend_moveFormationToPos over the path created by
@@ -1381,41 +1480,26 @@ impl GameLogic {
         spine: &[Vec3],
         destination: Vec3,
     ) -> Result<(), Vec3> {
-        const FAR_ENOUGH_SQR: f32 = (6.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL)
-            * (6.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL);
-        let distance_sqr = |a: Vec3, b: Vec3| {
-            let dx = a.x - b.x;
-            let dz = a.z - b.z;
-            dx * dx + dz * dz
-        };
-        let Some(&start_point) = spine.first() else {
+        let Some(end_point) = spine.last().copied() else {
             return Err(destination);
         };
-        let Some(&end_point) = spine.last() else {
-            return Err(destination);
-        };
-        let Some(start_index) = spine
-            .iter()
-            .position(|node| distance_sqr(*node, start_point) > FAR_ENOUGH_SQR)
+        let Some((start_index, end_index)) =
+            generals_sim::object::group_movement::plan_formation_spine_slice(
+                spine,
+                crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL,
+            )
         else {
             return Err(end_point);
         };
-        let Some(end_index) = spine
-            .iter()
-            .rposition(|node| distance_sqr(*node, end_point) > FAR_ENOUGH_SQR)
-        else {
-            return Err(end_point);
-        };
-        if end_index <= start_index {
-            return Err(end_point);
-        }
 
         let mut any = false;
         for &(id, _) in goals {
             let Some(unit) = self.objects.lookup(&id) else {
                 continue;
             };
-            if unit.status.disabled_held || !unit.has_ai_update_interface() || unit.refuses_ai_orders()
+            if unit.status.disabled_held
+                || !unit.has_ai_update_interface()
+                || unit.refuses_ai_orders()
             {
                 continue;
             }
@@ -1429,190 +1513,11 @@ impl GameLogic {
             self.host_script_issue_group_follow_path(id, &path);
             any = true;
         }
-        if any { Ok(()) } else { Err(end_point) }
-    }
-
-    /// Per-member marching lanes for a shared-spine group march.
-    ///
-    /// C++ assigns `columnDelta = 1 - curIndex/divisor` after sorting members
-    /// on the normal projection FAR_TO_NEAR (AIGroup.cpp:801-803, :1269-1272),
-    /// with `divisor = (unitsToPath+1)/numColumns` and lane count from group
-    /// size (3 columns infantry / 2 columns vehicles, min group sizes from
-    /// AIData.ini). The packed column goals encode the lane as
-    /// `destination + n*(delta*width + stagger)`, so descending goal-lateral
-    /// order reproduces the pack order and each member recovers the marching
-    /// lane its goal was packed into.
-    fn group_march_lanes(
-        objects: crate::game_logic::HostObjectRead<'_>,
-        goals: &[(ObjectId, Vec3)],
-        destination: Vec3,
-        dir: (f32, f32),
-    ) -> std::collections::HashMap<ObjectId, (i32, i32, bool)> {
-        use generals_sim::pathfinding::group::{MIN_INFANTRY_FOR_COLUMN, MIN_VEHICLES_FOR_COLUMN};
-        let (nx, nz) = (-dir.1, dir.0);
-        let mut infantry: Vec<(ObjectId, f32)> = Vec::new();
-        let mut vehicles: Vec<(ObjectId, f32)> = Vec::new();
-        for &(id, goal) in goals {
-            let Some(o) = objects.lookup(&id) else {
-                continue;
-            };
-            if o.status.disabled_held || !(o.is_mobile() || o.can_attack()) {
-                continue;
-            }
-            let lateral = (goal.x - destination.x) * nx + (goal.z - destination.z) * nz;
-            if o.is_kind_of(crate::game_logic::KindOf::Infantry)
-                && !o.is_kind_of(crate::game_logic::KindOf::MobNexus)
-            {
-                infantry.push((id, lateral));
-            } else if o.is_kind_of(crate::game_logic::KindOf::Vehicle)
-                && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(o)
-            {
-                vehicles.push((id, lateral));
-            }
+        if any {
+            Ok(())
+        } else {
+            Err(end_point)
         }
-        if goals.iter().any(|(id, _)| {
-            objects
-                .lookup(id)
-                .is_some_and(|o| o.is_kind_of(crate::game_logic::KindOf::MobNexus))
-        }) {
-            infantry.clear();
-        }
-        let mut out = std::collections::HashMap::new();
-        for (list, num_columns, min_count) in [
-            (&mut infantry, 3_i32, MIN_INFANTRY_FOR_COLUMN),
-            (&mut vehicles, 2_i32, MIN_VEHICLES_FOR_COLUMN),
-        ] {
-            let n = list.len() as i32;
-            if n < min_count.max(1) {
-                // C++ m_minInfantry/m_minVehiclesForGroup gate: too few
-                // members of this kind → no column pass for them.
-                continue;
-            }
-            list.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            let divisor = ((n + 1) / num_columns).max(1);
-            let half = num_columns / 2;
-            // Rank stagger counter per lane (C++ columnFactor, :897-907).
-            let mut lane_counts = [0_i32; 3];
-            for (i, &(id, _)) in list.iter().enumerate() {
-                let mut column_delta = 1 - (i as i32 / divisor);
-                if num_columns == 2 && column_delta == 0 {
-                    // C++ 2-column vehicles keep off the center line
-                    // (AIGroup.cpp:1271-1272).
-                    column_delta = -1;
-                }
-                column_delta = column_delta.clamp(-half, half);
-                let factor = lane_counts[(column_delta + 1) as usize];
-                lane_counts[(column_delta + 1) as usize] += 1;
-                out.insert(id, (column_delta, factor, num_columns == 3));
-            }
-        }
-        out
-    }
-
-    /// C++ per-node column walk (AIGroup.cpp:897-965): thin the spine at
-    /// `farEnoughSqr` = (PATH_DIAMETER_IN_CELLS=6 cells)², offset each kept
-    /// node laterally by `columnDelta` lanes along the corner normal
-    /// (`PATHFIND_CELL_SIZE_F*2.1/halfNumColumns` infantry, `*1.5` vehicles),
-    /// stagger alternate ranks ±half a cell, and keep only nodes that make
-    /// forward progress. Returns None when the spine is too short to thin.
-    fn member_column_march_path(
-        &self,
-        spine: &[Vec3],
-        unit_start: Vec3,
-        goal: Vec3,
-        column_delta: i32,
-        factor: i32,
-        infantry: bool,
-        dir: (f32, f32),
-    ) -> Option<Vec<Vec3>> {
-        const CELL: f32 = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-        let far_enough_sqr = (6.0 * CELL) * (6.0 * CELL);
-        let lane_width = if infantry { CELL * 2.1 } else { CELL * 1.5 };
-        let dist_sqr = |a: Vec3, b: Vec3| (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
-        if spine.len() < 2 {
-            return None;
-        }
-        let spine_start = *spine.first()?;
-        // C++ startNode: first spine node past farEnoughSqr of the start
-        // (AIGroup.cpp:673-682).
-        let mut node = spine
-            .iter()
-            .position(|p| dist_sqr(*p, spine_start) > far_enough_sqr)?;
-        let (wmin, wmax) = self.world_bounds();
-        let clamp_map = |mut p: Vec3| {
-            p.x = p.x.clamp(wmin.x + CELL, wmax.x - CELL);
-            p.z = p.z.clamp(wmin.z + CELL, wmax.z - CELL);
-            p
-        };
-        let mut prev_idx = 0_usize;
-        let mut prev_pos = unit_start;
-        let mut path: Vec<Vec3> = Vec::new();
-        while node < spine.len() {
-            // C++ nextNode: first successor past farEnoughSqr of the current
-            // node (:917-924); none → the walk stops (:925).
-            let Some(next) =
-                (node + 1..spine.len()).find(|&j| dist_sqr(spine[j], spine[node]) > far_enough_sqr)
-            else {
-                break;
-            };
-            let corner_x = spine[next].x - spine[prev_idx].x;
-            let corner_z = spine[next].z - spine[prev_idx].z;
-            let clen = (corner_x * corner_x + corner_z * corner_z).sqrt();
-            if clen > 1e-4 {
-                // C++ cornerVectorNormal = left normal of the corner vector
-                // (:926-929).
-                let cn_x = -corner_z / clen;
-                let cn_z = corner_x / clen;
-                let mut dest = spine[node];
-                // Lateral lane offset plus alternating ±half-cell rank
-                // stagger (:935-944).
-                let lateral = lane_width * column_delta as f32
-                    + if factor & 1 == 1 {
-                        0.5 * CELL
-                    } else {
-                        -0.5 * CELL
-                    };
-                dest.x += lateral * cn_x;
-                dest.z += lateral * cn_z;
-                dest = clamp_map(dest);
-                // Only keep nodes that make forward progress (:952-955).
-                let cx = dest.x - prev_pos.x;
-                let cz = dest.z - prev_pos.z;
-                if corner_x * cx + corner_z * cz > 0.0 {
-                    path.push(dest);
-                    prev_pos = dest;
-                }
-            }
-            node += 1; // C++ advances one optimized link (:956).
-            // previousNode lags: last node before `node` past farEnoughSqr
-            // of it (:958-964).
-            if node < spine.len() {
-                let mut k = prev_idx + 1;
-                while k < node {
-                    if dist_sqr(spine[k], spine[node]) > far_enough_sqr {
-                        prev_idx = k;
-                    }
-                    k += 1;
-                }
-            }
-        }
-        if path.is_empty() {
-            return None;
-        }
-        // C++ tail trim (:991-1003): drop trailing nodes the goal does not
-        // lie ahead of; keep at least one en-route node.
-        while path.len() > 1 {
-            let last = *path.last().unwrap();
-            let gx = goal.x - last.x;
-            let gz = goal.z - last.z;
-            if dir.0 * gx + dir.1 * gz <= 0.0 {
-                path.pop();
-            } else {
-                break;
-            }
-        }
-        path.push(goal);
-        Some(path)
     }
 
     /// Units that received a move while they could not path retry here.
@@ -1657,8 +1562,7 @@ impl GameLogic {
             ) {
                 if let Some(unit) = self.objects.get_mut(&id) {
                     let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
-                        ai.flight_status
-                            == generals_sim::chinook::ChinookFlightStatus::Landed
+                        ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
                     });
                     unit.is_final_goal = !unit.is_parachuting()
                         && !landed_chinook
@@ -1867,7 +1771,10 @@ impl GameLogic {
                 is_human,
                 0.0,
                 &ground_source,
-                self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                self.objects
+                    .read()
+                    .with_players(&self.players)
+                    .with_team_factory(&self.team_factory),
                 unit_id,
             )
         });
@@ -1938,9 +1845,7 @@ impl GameLogic {
             unit.final_position = goal_pos;
             unit.do_final_position = false;
             unit.set_locomotor_goal_none();
-            unit.queue_for_path_frame = self.frame.wrapping_add(
-                generals_sim::time::LOGIC_HZ,
-            );
+            unit.queue_for_path_frame = self.frame.wrapping_add(generals_sim::time::LOGIC_HZ);
             unit.is_blocked = false;
             unit.waiting_for_path = true;
         }
@@ -2023,8 +1928,7 @@ impl GameLogic {
         };
         let goal = unit.requested_destination;
         let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
-            ai.flight_status
-                == generals_sim::chinook::ChinookFlightStatus::Landed
+            ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
         });
         let adjusts = !unit.is_parachuting()
             && !landed_chinook
@@ -2102,8 +2006,15 @@ impl GameLogic {
                 self.pathfinding_height_samples.as_ref(),
                 &self.pathfinding_system.grid,
             );
-            self.pathfinding_system
-                .adjust_to_possible_destination_for(obj, self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory), dest, &ground_source)
+            self.pathfinding_system.adjust_to_possible_destination_for(
+                obj,
+                self.objects
+                    .read()
+                    .with_players(&self.players)
+                    .with_team_factory(&self.team_factory),
+                dest,
+                &ground_source,
+            )
         })
     }
 
@@ -2153,8 +2064,8 @@ impl GameLogic {
                 let raw_range = weapon.map(|w| w.range).unwrap_or(0.0);
                 // C++ Weapon.cpp:531 isContactWeapon: authored range only.
                 let contact = crate::game_logic::weapon_bootstrap::is_contact_effective_range(
-                        raw_range - under,
-                    );
+                    raw_range - under,
+                );
                 (
                     u.get_position(),
                     range,
@@ -2220,7 +2131,10 @@ impl GameLogic {
                     is_human,
                     0.2,
                     &ground_source,
-                    self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                    self.objects
+                        .read()
+                        .with_players(&self.players)
+                        .with_team_factory(&self.team_factory),
                     unit_id,
                 )
             })
@@ -2241,7 +2155,10 @@ impl GameLogic {
                     from,
                     target_pos,
                     path_range,
-                    self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                    self.objects
+                        .read()
+                        .with_players(&self.players)
+                        .with_team_factory(&self.team_factory),
                     is_crusher,
                     Some(unit_id),
                     &ground_source,
@@ -2287,7 +2204,8 @@ impl GameLogic {
                     if jam {
                         if let Some(index) = full_path.nodes().len().checked_sub(1) {
                             full_path.set_node_position(index, target_pos);
-                            full_path.set_node_layer(index, Some(self.path_layer_for_point(target_pos)));
+                            full_path
+                                .set_node_layer(index, Some(self.path_layer_for_point(target_pos)));
                         }
                     }
                     let too_short = full_path.last().is_some_and(|last| {
@@ -2718,7 +2636,10 @@ impl GameLogic {
             self.pathfinding_system.find_path_ex(
                 last_goal,
                 waypoint,
-                self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                self.objects
+                    .read()
+                    .with_players(&self.players)
+                    .with_team_factory(&self.team_factory),
                 false,
                 Some(unit_id),
                 &ground_source,
@@ -2734,7 +2655,10 @@ impl GameLogic {
                 // C++ Path::appendGoal: the queued waypoint is the real final
                 // node. A* ends at the goal cell center; retain the requested
                 // position as the terminal node.
-                if segment_path.last().is_none_or(|last| last.distance(waypoint) >= 0.01) {
+                if segment_path
+                    .last()
+                    .is_none_or(|last| last.distance(waypoint) >= 0.01)
+                {
                     segment_path.append_route(self.route_for_points(vec![waypoint]));
                 }
                 appended.append_route(segment_path);
@@ -2765,7 +2689,10 @@ impl GameLogic {
         }
         unit.movement.path = appended;
         if had_no_path {
-            unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(usize::from(unit.movement.path.len() > 1));
+            unit.movement.path_cursor = unit
+                .movement
+                .path
+                .cursor_at_ordinal(usize::from(unit.movement.path.len() > 1));
         } else if unit.movement.path_cursor.current().is_none() {
             unit.movement.path_cursor.advance(&unit.movement.path);
         }
@@ -2774,7 +2701,10 @@ impl GameLogic {
         // Appending a goal must not replace the path segment already being
         // traversed. An idle unit starts toward its new goal instead.
         if unit.movement.target_position.is_none() {
-            unit.movement.target_position = unit.movement.path_cursor.current()
+            unit.movement.target_position = unit
+                .movement
+                .path_cursor
+                .current()
                 .and_then(|index| unit.movement.path.node(index))
                 .map(|node| node.position)
                 .or(Some(waypoint));
@@ -2870,12 +2800,10 @@ mod group_lane_tests {
                 .grid
                 .set_blocked(GridPos::new(x, wall_start.y), true);
         }
-        assert!(
-            logic
-                .pathfinding_system
-                .grid
-                .is_valid_pos(logic.pathfinding_system.grid.world_to_grid(destination))
-        );
+        assert!(logic
+            .pathfinding_system
+            .grid
+            .is_valid_pos(logic.pathfinding_system.grid.world_to_grid(destination)));
         assert!(
             !logic.pathfinding_system.line_passable_for_surfaces(
                 Vec3::new(0.0, 0.0, 5.0),
@@ -2892,9 +2820,8 @@ mod group_lane_tests {
             // group may legitimately skip that corner for some members.
             let mut unit = ranger(8600 + i as u32, Vec3::new((i as f32 - 5.5) * 2.0, 0.0, 5.0));
             let name = "BasicHumanLocomotor";
-            let binding =
-                crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(name)
-                    .expect("authored infantry locomotor");
+            let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(name)
+                .expect("authored infantry locomotor");
             unit.locomotor_set_names = vec![name.to_owned()];
             unit.cur_locomotor_name = Some(name.to_owned());
             crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(
@@ -2924,7 +2851,11 @@ mod group_lane_tests {
             logic.pathfinding_system.find_group_ground_path(
                 start,
                 destination,
-                logic.objects.read().with_players(&logic.players).with_team_factory(&logic.team_factory),
+                logic
+                    .objects
+                    .read()
+                    .with_players(&logic.players)
+                    .with_team_factory(&logic.team_factory),
                 &ground_source,
             )
         })
@@ -3022,7 +2953,14 @@ mod group_lane_tests {
             logic
                 .pathfinding_system
                 .grid
-                .update_dynamic_obstacles_after_creation_events(logic.objects.read().with_players(&logic.players).with_team_factory(&logic.team_factory), &ground_source)
+                .update_dynamic_obstacles_after_creation_events(
+                    logic
+                        .objects
+                        .read()
+                        .with_players(&logic.players)
+                        .with_team_factory(&logic.team_factory),
+                    &ground_source,
+                )
         });
         logic
     }

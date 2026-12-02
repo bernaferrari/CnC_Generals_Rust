@@ -167,8 +167,7 @@ impl Object {
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) {
         let chinook_landed = self.chinook_ai.as_ref().is_some_and(|ai| {
-            ai.flight_status
-                == generals_sim::chinook::ChinookFlightStatus::Landed
+            ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
         });
         let jet_ground_taxi = (self.is_kind_of(crate::game_logic::KindOf::Aircraft)
             || self.object_type == ObjectType::Aircraft)
@@ -467,7 +466,7 @@ impl Object {
     ) -> crate::game_logic::host_partition_collision_physics_residual::VehicleCrashImmobileOutcome
     {
         use crate::game_logic::host_partition_collision_physics_residual::{
-            PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL, vehicle_crash_into_immobile_outcome,
+            vehicle_crash_into_immobile_outcome, PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
         };
         let is_vehicle = self.is_kind_of(KindOf::Vehicle);
         let other_structure = other.is_kind_of(KindOf::Structure);
@@ -683,12 +682,21 @@ impl Object {
         }
     }
 
-    /// C++ `AIUpdate.cpp:2276-2279` / leftover `ai_update_interface.rs:1848-1853`.
-    /// `AirborneTargetingHeight` defaults to `INT_MAX`, so tossed ground locos
-    /// stay `ANTI_GROUND`. Authored INI heights still flag when above threshold.
+    /// C++ `AIUpdate.cpp:2276-2279` reads `m_curLocomotor`'s template after
+    /// movement; `Locomotor.h:255` reads that selected template rather than a
+    /// name-independent object scalar. The selected binding is therefore
+    /// authoritative when this host has one. The serialized/cached scalar is
+    /// only the compatibility fallback for detached legacy host objects that
+    /// never received a locomotor instance.
     pub fn stamp_airborne_target_from_locomotor(&mut self) {
         let height = self.get_position().y - self.ground_height;
-        self.status.airborne_target = height > self.airborne_targeting_height as f32;
+        let targeting_height = self
+            .selected_locomotor_definition
+            .as_ref()
+            .map_or(self.airborne_targeting_height, |definition| {
+                definition.airborne_targeting_height
+            });
+        self.status.airborne_target = height > targeting_height as f32;
     }
 
     /// C++ PhysicsBehavior position integrate + ground clamp residual (one frame).

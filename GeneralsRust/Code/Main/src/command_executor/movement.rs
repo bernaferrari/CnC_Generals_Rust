@@ -7,16 +7,16 @@ use crate::command_system::{
 };
 use crate::game_logic::game_logic::AudioEventRequest;
 use crate::game_logic::{
-    AIState, GameLogic, KindOf, ObjectId, ObjectType, PendingSpecialAbility, Resources, Team,
-    radar_notifications::RadarKind,
+    radar_notifications::RadarKind, AIState, GameLogic, KindOf, ObjectId, ObjectType,
+    PendingSpecialAbility, Resources, Team,
 };
 use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
-use glam::Vec3 as LogicCoord3D;
 use gamelogic::system::game_logic::current_frame;
 use generals_sim::object::group_movement::{self, GroupMovementFacts};
 use generals_sim::pathfinding::group::{MIN_INFANTRY_FOR_COLUMN, MIN_VEHICLES_FOR_COLUMN};
+use glam::Vec3 as LogicCoord3D;
 use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -76,6 +76,7 @@ impl<'a> CommandExecutor<'a> {
             aircraft: obj.is_kind_of(crate::game_logic::KindOf::Aircraft),
             airborne_target: obj.status.airborne_target,
             produced_at_helipad: Self::is_produced_at_helipad(obj),
+            mob_nexus: obj.is_kind_of(crate::game_logic::KindOf::MobNexus),
             doing_ground_movement:
                 crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj),
             cliff_jumper: obj.is_kind_of(crate::game_logic::KindOf::CliffJumper),
@@ -514,7 +515,7 @@ impl<'a> CommandExecutor<'a> {
 
     /// C++ `CommandXlat.cpp:423-443`: VoiceSalvage then VoiceMoveUpgraded overwrite.
     fn play_salvage_or_move_voice(&mut self, units: &[ObjectId]) {
-        use crate::game_logic::audio_dispatch_impl::{UnitVoiceSlot, resolve_receiving_unit_voice};
+        use crate::game_logic::audio_dispatch_impl::{resolve_receiving_unit_voice, UnitVoiceSlot};
         if self.game_logic.try_queue_picked_voice_move_upgraded(units) {
             return;
         }
@@ -890,15 +891,11 @@ impl<'a> CommandExecutor<'a> {
         let goals = self.group_move_destinations(units, destination);
         let mut any = false;
         for (unit_id, goal) in goals {
-            if self
-                .game_logic
-                .host_object(unit_id)
-                .is_some_and(|o| {
-                    o.status.disabled_held
-                        || !(o.is_mobile() || o.can_attack())
-                        || o.refuses_ai_orders()
-                })
-            {
+            if self.game_logic.host_object(unit_id).is_some_and(|o| {
+                o.status.disabled_held
+                    || !(o.is_mobile() || o.can_attack())
+                    || o.refuses_ai_orders()
+            }) {
                 continue;
             }
             // C++ aiMoveToPosition to the unit's own position succeeds as a
@@ -1023,6 +1020,7 @@ mod column_pack_tests {
             aircraft: false,
             airborne_target: false,
             produced_at_helipad: false,
+            mob_nexus: false,
             doing_ground_movement: true,
             cliff_jumper: false,
             max_speed: 20.0,

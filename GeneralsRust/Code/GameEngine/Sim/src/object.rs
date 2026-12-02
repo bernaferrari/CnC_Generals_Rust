@@ -9,7 +9,7 @@ pub mod collision_avoidance;
 pub mod collision_weapon;
 mod geometry;
 pub mod group_movement;
-pub use geometry::{GeometryInfo, GeometryShape, GeometryType, sphere_edge_distance_squared};
+pub use geometry::{sphere_edge_distance_squared, GeometryInfo, GeometryShape, GeometryType};
 mod ids;
 pub mod lifetime;
 pub mod locomotor;
@@ -21,7 +21,9 @@ mod roster;
 pub use generals_game_domain::body::BodyDamageType;
 pub use generals_game_domain::object_status::ObjectShroudStatus;
 pub use ids::ObjectIds;
-pub use movement::Movement;
+pub use movement::{
+    friend_ending_move_ordered, move_completion_enters_idle, Movement, MovementCompletionFacts,
+};
 pub use roster::{
     ConstructorLookupError, ConstructorLookupReceipt, ObjectIdentity, ObjectRoster, RosterEntry,
 };

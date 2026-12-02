@@ -63,6 +63,46 @@ impl<'de> Deserialize<'de> for Movement {
     }
 }
 
+/// Facts for the C++ AI state machine's movement-completion ordering.
+///
+/// `friend_endingMove` is reached only from move/attack-move state-machine
+/// completion (AIStates.cpp:1721-1735); `AIUpdateInterface::update` then
+/// consumes `m_movementComplete` after the state machine and before locomotor
+/// maintenance/path queueing (AIUpdate.cpp:998-1045). Main additionally has a
+/// temporary-move overlay used by script/enter states; it is a fact, not a
+/// substitute AI state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MovementCompletionFacts {
+    pub angle_position_goal: bool,
+    pub explicit_position_goal: bool,
+    pub move_state: bool,
+    pub attack_move_state: bool,
+    pub temporary_move: bool,
+    pub has_next_path_node: bool,
+}
+
+/// Whether the AI-state-machine completion path may consume movement
+/// completion this frame. Explicit angle/position locomotor goals are ordered
+/// outside `friend_endingMove`; a remaining optimized path node means the state
+/// machine has not completed.
+pub fn friend_ending_move_ordered(facts: MovementCompletionFacts) -> bool {
+    !facts.angle_position_goal
+        && !facts.explicit_position_goal
+        && ((facts.move_state || facts.attack_move_state) || facts.temporary_move)
+        && !facts.has_next_path_node
+}
+
+/// Whether completion of the move/attack-move state leaves the ordinary AI
+/// root idle. Jet runway return roots retain their own state machine even when
+/// their host state projection is `Moving`.
+pub fn move_completion_enters_idle(
+    move_or_attack_state: bool,
+    temporary_move: bool,
+    jet_landing_return_root: bool,
+) -> bool {
+    move_or_attack_state && !temporary_move && !jet_landing_return_root
+}
+
 impl Movement {
     /// Replace the route and its original PathNode layers together.
     pub fn set_path_with_layers(&mut self, path: Vec<Vec3>, layers: Vec<u8>) {

@@ -22,11 +22,11 @@
 //! zero-length scatter/relative offsets use the host's deterministic fallback
 //! instead of relying on normalized zero-vector behavior.
 
-use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use crate::pathfinding::group::{
-    DEFAULT_MIN_GROUP_PATH_DISTANCE, MIN_INFANTRY_FOR_COLUMN, MIN_VEHICLES_FOR_COLUMN,
-    is_group_gather_target,
+    is_group_gather_target, DEFAULT_MIN_GROUP_PATH_DISTANCE, MIN_INFANTRY_FOR_COLUMN,
+    MIN_VEHICLES_FOR_COLUMN,
 };
+use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use generals_game_domain::ObjectId;
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
@@ -57,6 +57,8 @@ pub struct GroupMovementFacts {
     pub aircraft: bool,
     pub airborne_target: bool,
     pub produced_at_helipad: bool,
+    /// C++ KINDOF_MOB_NEXUS, which excludes infantry from column marching.
+    pub mob_nexus: bool,
     pub doing_ground_movement: bool,
     pub cliff_jumper: bool,
     /// Raw authored/template march speed. The shipped Main adaptation uses
@@ -74,11 +76,7 @@ impl GroupMovementFacts {
     /// (AIGroup.cpp:1625-1635, :1763, :1861). The host adaptation also treats
     /// structures as non-movers and requires a living object.
     pub fn receives_move(self) -> bool {
-        self.alive
-            && !self.held_or_contained
-            && !self.immobile
-            && !self.structure
-            && self.has_ai
+        self.alive && !self.held_or_contained && !self.immobile && !self.structure && self.has_ai
     }
 
     /// C++ `getMinMaxAndCenter` member admission: skip held/no-AI members
@@ -104,7 +102,11 @@ pub fn evaluate_group_bounds_center(members: &[GroupMovementFacts]) -> Option<Gr
     let mut max_z = f32::NEG_INFINITY;
     let mut sum = Vec3::ZERO;
     let mut count = 0u32;
-    for member in members.iter().copied().filter(|m| m.counts_in_group_bounds()) {
+    for member in members
+        .iter()
+        .copied()
+        .filter(|m| m.counts_in_group_bounds())
+    {
         let p = member.position;
         min_x = min_x.min(p.x);
         max_x = max_x.max(p.x);
@@ -146,7 +148,11 @@ pub fn evaluate_group_speed(members: &[GroupMovementFacts]) -> f32 {
             saw = true;
         }
     }
-    if saw { best } else { 0.0 }
+    if saw {
+        best
+    } else {
+        0.0
+    }
 }
 
 /// Speed factor consumed by the host locomotor. `use_group=false` is the
@@ -404,12 +410,17 @@ pub fn plan_column_kind(
             }
             let (desired_narrow, desired_wide) = desired[ui];
             let narrow_lanes: &[usize] = if infantry { &[0, 1, 2] } else { &[0, 2] };
-            if let Some(best) = pick_min_count_lane(&narrow_counts, narrow_lanes, desired_narrow + 1)
+            if let Some(best) =
+                pick_min_count_lane(&narrow_counts, narrow_lanes, desired_narrow + 1)
             {
                 narrow_counts[best] += 1;
                 assigned[ui].0 = best as i32 - 1;
             }
-            let wide_lanes: &[usize] = if infantry { &[0, 1, 2, 3, 4] } else { &[0, 1, 2] };
+            let wide_lanes: &[usize] = if infantry {
+                &[0, 1, 2, 3, 4]
+            } else {
+                &[0, 1, 2]
+            };
             let wide_desired_index = desired_wide + if infantry { 2 } else { 1 };
             if let Some(best) = pick_min_count_lane(&wide_counts, wide_lanes, wide_desired_index) {
                 wide_counts[best] += 1;
@@ -437,7 +448,11 @@ pub fn plan_column_kind(
         let (_, wide) = assigned[ui];
         let factor = column_factor[(wide + 2) as usize];
         column_factor[(wide + 2) as usize] += 1;
-        let stagger = if factor & 1 == 1 { PATHFIND_CELL_SIZE_F } else { 0.0 };
+        let stagger = if factor & 1 == 1 {
+            PATHFIND_CELL_SIZE_F
+        } else {
+            0.0
+        };
         let priority_depth = if infantry {
             (2 - priority) as f32 * PATHFIND_CELL_SIZE_F
         } else {
@@ -486,7 +501,11 @@ pub fn plan_group_column_destinations(
     ) {
         out.extend(column);
     }
-    if out.is_empty() { None } else { Some(out) }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 /// Full destination planning for `AIGroup::groupMoveToPosition` free and
@@ -673,9 +692,7 @@ pub fn plan_tighten_destinations(
 /// `groupScatter` far-to-near centrifugal destinations (AIGroup.cpp:1736-1785).
 /// The 0.01 center nudge is part of C++'s zero-length disambiguation and is
 /// preserved exactly, including its mutation once per issued mover.
-pub fn plan_scatter_destinations(
-    members: &[GroupMovementFacts],
-) -> Option<Vec<(ObjectId, Vec3)>> {
+pub fn plan_scatter_destinations(members: &[GroupMovementFacts]) -> Option<Vec<(ObjectId, Vec3)>> {
     let mut center = Vec3::ZERO;
     let mut center_count = 0i32;
     let mut movers = Vec::new();
@@ -751,9 +768,8 @@ pub fn plan_follow_waypoint_offsets(
     }
     center /= movers.len() as f32;
     let first_id = movers[0].formation_id;
-    let use_formation = as_team
-        && first_id != 0
-        && movers.iter().all(|member| member.formation_id == first_id);
+    let use_formation =
+        as_team && first_id != 0 && movers.iter().all(|member| member.formation_id == first_id);
     movers.sort_by(|a, b| {
         let da = (a.position.x - first_waypoint.x).hypot(a.position.z - first_waypoint.z);
         let db = (b.position.x - first_waypoint.x).hypot(b.position.z - first_waypoint.z);
@@ -766,10 +782,7 @@ pub fn plan_follow_waypoint_offsets(
                 if use_formation {
                     member.formation_offset
                 } else {
-                    Vec2::new(
-                        member.position.x - center.x,
-                        member.position.z - center.z,
-                    )
+                    Vec2::new(member.position.x - center.x, member.position.z - center.z)
                 }
             } else {
                 Vec2::ZERO
@@ -806,12 +819,225 @@ pub fn clamp_group_waypoint_position(
     let hi_z = world_max.z - margin;
     let inside = pos.x >= lo_x && pos.x <= hi_x && pos.z >= lo_z && pos.z <= hi_z;
     if !inside {
-        let (cx_lo, cx_hi) = if lo_x <= hi_x { (lo_x, hi_x) } else { (hi_x, lo_x) };
-        let (cz_lo, cz_hi) = if lo_z <= hi_z { (lo_z, hi_z) } else { (hi_z, lo_z) };
+        let (cx_lo, cx_hi) = if lo_x <= hi_x {
+            (lo_x, hi_x)
+        } else {
+            (hi_x, lo_x)
+        };
+        let (cz_lo, cz_hi) = if lo_z <= hi_z {
+            (lo_z, hi_z)
+        } else {
+            (hi_z, lo_z)
+        };
         pos.x = pos.x.clamp(cx_lo, cx_hi);
         pos.z = pos.z.clamp(cz_lo, cz_hi);
     }
     pos
+}
+
+/// C++ `PATH_DIAMETER_IN_CELLS` thinning distance used by the shared ground
+/// path column walk (AIGroup.cpp:672 and :917-924).
+pub const GROUP_PATH_THIN_DISTANCE_CELLS: f32 = 6.0;
+
+/// C++ per-member column assignment over the packed group goals
+/// (AIGroup.cpp:769-894 infantry and :1269-1291 vehicles). Main's shipped
+/// destination-side adaptation recovers the lane from the packed goal because
+/// C++'s transient `m_groundPath` node reuse and `ai->setTmpValue` handoff are
+/// not host object state. The lane arithmetic itself is owned here.
+///
+/// Returns `(columnDelta, rank factor, infantry)` by member. The rank factor
+/// is the per-lane occurrence count consumed by the alternating half-cell
+/// stagger in `plan_column_march_path`.
+pub fn plan_group_march_lanes(
+    members: &[GroupMovementFacts],
+    goals: &[(ObjectId, Vec3)],
+    destination: Vec3,
+    dir: Vec2,
+) -> HashMap<ObjectId, (i32, i32, bool)> {
+    let normal = Vec2::new(-dir.y, dir.x);
+    let mut infantry: Vec<(ObjectId, f32)> = Vec::new();
+    let mut vehicles: Vec<(ObjectId, f32)> = Vec::new();
+    for &(id, goal) in goals {
+        let Some(member) = members.iter().copied().find(|member| member.id == id) else {
+            continue;
+        };
+        if member.held_or_contained || !(member.can_move || member.has_ai) {
+            continue;
+        }
+        let lateral = (goal.x - destination.x) * normal.x + (goal.z - destination.z) * normal.y;
+        if member.infantry && !member.mob_nexus {
+            infantry.push((id, lateral));
+        } else if member.vehicle && member.doing_ground_movement {
+            vehicles.push((id, lateral));
+        }
+    }
+    if members.iter().any(|member| member.mob_nexus) {
+        infantry.clear();
+    }
+
+    let mut out = HashMap::new();
+    for (list, num_columns, min_count) in [
+        (&mut infantry, 3_i32, MIN_INFANTRY_FOR_COLUMN),
+        (&mut vehicles, 2_i32, MIN_VEHICLES_FOR_COLUMN),
+    ] {
+        let n = list.len() as i32;
+        if n < min_count.max(1) {
+            continue;
+        }
+        // C++ sorts FAR_TO_NEAR on the normal projection before assigning
+        // lane indices (AIGroup.cpp:801-803 and :1271-1272).
+        list.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let divisor = ((n + 1) / num_columns).max(1);
+        let half = num_columns / 2;
+        let mut lane_counts = [0_i32; 3];
+        for (i, &(id, _)) in list.iter().enumerate() {
+            let mut column_delta = 1 - (i as i32 / divisor);
+            if num_columns == 2 && column_delta == 0 {
+                column_delta = -1;
+            }
+            column_delta = column_delta.clamp(-half, half);
+            let factor = lane_counts[(column_delta + 1) as usize];
+            lane_counts[(column_delta + 1) as usize] += 1;
+            out.insert(id, (column_delta, factor, num_columns == 3));
+        }
+    }
+    out
+}
+
+/// C++ formation-path reuse slice (AIGroup.cpp:683-696 and
+/// friend_moveFormationToPos): retain the first optimized node farther than
+/// six cells from the path start through the last optimized node farther than
+/// six cells from the path end. Main then appends its separately adjusted
+/// destination per member.
+///
+/// Returns `(start_index, end_index)` inclusive, or `None` when the reusable
+/// ground path is too short, matching C++'s path discard/failure branch.
+pub fn plan_formation_spine_slice(spine: &[Vec3], cell_size: f32) -> Option<(usize, usize)> {
+    let far_enough_sqr =
+        (GROUP_PATH_THIN_DISTANCE_CELLS * cell_size) * (GROUP_PATH_THIN_DISTANCE_CELLS * cell_size);
+    let distance_sqr = |a: Vec3, b: Vec3| {
+        let dx = a.x - b.x;
+        let dz = a.z - b.z;
+        dx * dx + dz * dz
+    };
+    let start_point = *spine.first()?;
+    let end_point = *spine.last()?;
+    let start_index = spine
+        .iter()
+        .position(|node| distance_sqr(*node, start_point) > far_enough_sqr)?;
+    let end_index = spine
+        .iter()
+        .rposition(|node| distance_sqr(*node, end_point) > far_enough_sqr)?;
+    (end_index > start_index).then_some((start_index, end_index))
+}
+
+/// C++ per-node column walk over the reusable group ground path
+/// (AIGroup.cpp:897-1008). This owns node thinning, corner normals, lateral
+/// lane offsets, alternating rank stagger, forward-progress admission, and the
+/// tail trim. Main supplies host map clamps and owns path installation,
+/// destination adjustment, terrain height probes, and command effects.
+///
+/// Coordinates use Main's shipped Y-up XZ ground-plane adaptation. `goal` is
+/// already the member's packed destination; C++ derives it at the end of the
+/// same walk, while Main's slice-38 adaptation derives destinations before the
+/// shared path search.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_column_march_path(
+    spine: &[Vec3],
+    unit_start: Vec3,
+    goal: Vec3,
+    column_delta: i32,
+    factor: i32,
+    infantry: bool,
+    dir: Vec2,
+    cell_size: f32,
+    world_min_xz: Vec2,
+    world_max_xz: Vec2,
+) -> Option<Vec<Vec3>> {
+    let far_enough_sqr =
+        (GROUP_PATH_THIN_DISTANCE_CELLS * cell_size) * (GROUP_PATH_THIN_DISTANCE_CELLS * cell_size);
+    let lane_width = if infantry {
+        cell_size * 2.1
+    } else {
+        cell_size * 1.5
+    };
+    let dist_sqr = |a: Vec3, b: Vec3| {
+        let dx = a.x - b.x;
+        let dz = a.z - b.z;
+        dx * dx + dz * dz
+    };
+    if spine.len() < 2 {
+        return None;
+    }
+    let spine_start = *spine.first()?;
+    let mut node = spine
+        .iter()
+        .position(|p| dist_sqr(*p, spine_start) > far_enough_sqr)?;
+    let clamp_map = |mut p: Vec3| {
+        p.x =
+            p.x.clamp(world_min_xz.x + cell_size, world_max_xz.x - cell_size);
+        p.z =
+            p.z.clamp(world_min_xz.y + cell_size, world_max_xz.y - cell_size);
+        p
+    };
+    let mut previous_index = 0usize;
+    let mut previous_position = unit_start;
+    let mut path = Vec::new();
+    while node < spine.len() {
+        let Some(next) =
+            (node + 1..spine.len()).find(|&j| dist_sqr(spine[j], spine[node]) > far_enough_sqr)
+        else {
+            break;
+        };
+        let corner_x = spine[next].x - spine[previous_index].x;
+        let corner_z = spine[next].z - spine[previous_index].z;
+        let corner_len = (corner_x * corner_x + corner_z * corner_z).sqrt();
+        if corner_len > 1e-4 {
+            let normal_x = -corner_z / corner_len;
+            let normal_z = corner_x / corner_len;
+            let mut dest = spine[node];
+            let lateral = lane_width * column_delta as f32
+                + if factor & 1 == 1 {
+                    0.5 * cell_size
+                } else {
+                    -0.5 * cell_size
+                };
+            dest.x += lateral * normal_x;
+            dest.z += lateral * normal_z;
+            dest = clamp_map(dest);
+            let cur_x = dest.x - previous_position.x;
+            let cur_z = dest.z - previous_position.z;
+            if corner_x * cur_x + corner_z * cur_z > 0.0 {
+                path.push(dest);
+                previous_position = dest;
+            }
+        }
+        node += 1;
+        if node < spine.len() {
+            let mut probe = previous_index + 1;
+            while probe < node {
+                if dist_sqr(spine[probe], spine[node]) > far_enough_sqr {
+                    previous_index = probe;
+                }
+                probe += 1;
+            }
+        }
+    }
+    if path.is_empty() {
+        return None;
+    }
+    while path.len() > 1 {
+        let last = *path.last()?;
+        let goal_x = goal.x - last.x;
+        let goal_z = goal.z - last.z;
+        if dir.x * goal_x + dir.y * goal_z <= 0.0 {
+            path.pop();
+        } else {
+            break;
+        }
+    }
+    path.push(goal);
+    Some(path)
 }
 
 #[cfg(test)]
@@ -845,7 +1071,7 @@ mod tests {
     }
 
     fn lane_of(goal: Vec3, destination: Vec3) -> i32 {
-        -( (goal.x - destination.x) / 22.0).round() as i32
+        -((goal.x - destination.x) / 22.0).round() as i32
     }
 
     #[test]
@@ -930,7 +1156,9 @@ mod tests {
         let destination = Vec3::new(100.0, 0.0, 50.0);
         assert!(evaluate_stamped_formation(&[a, b]));
         let goals = plan_group_move_destinations(&[a, b], destination);
-        assert!(goals.iter().any(|(id, goal)| *id == ObjectId(2) && *goal == Vec3::new(105.0, 0.0, 50.0)));
+        assert!(goals
+            .iter()
+            .any(|(id, goal)| *id == ObjectId(2) && *goal == Vec3::new(105.0, 0.0, 50.0)));
         b.aircraft = true;
         b.airborne_target = true;
         assert!(!evaluate_stamped_formation(&[a, b]));

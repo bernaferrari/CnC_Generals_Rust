@@ -430,7 +430,7 @@ fn fire_at_scatter_vs_infantry_only_when_flagged() {
 #[test]
 fn shock_wave_impulse_knocks_ground_units() {
     use crate::game_logic::host_enum_table_residual::{
-        MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING, host_model_condition_has,
+        host_model_condition_has, MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING,
     };
     let mut tmpl = ThingTemplate::new("ShockVic");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -467,7 +467,7 @@ fn shock_stun_ticks_clear_model_bits() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_enum_table_residual::{
-        MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING, host_model_condition_has,
+        host_model_condition_has, MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING,
     };
     let mut tmpl = ThingTemplate::new("StunTick");
     tmpl.add_kind_of(KindOf::Infantry);
@@ -530,7 +530,7 @@ fn crush_selects_front_or_back_by_approach() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_partition_collision_physics_residual::{
-        CrushTarget, select_crush_target_by_perp_residual,
+        select_crush_target_by_perp_residual, CrushTarget,
     };
     // Sanity on residual selector.
     assert_eq!(
@@ -872,8 +872,8 @@ fn first_crush_of_car_is_not_always_total() {
 #[test]
 fn scrub_velocity_and_structure_stiffness_bounce() {
     use crate::game_logic::host_partition_collision_physics_residual::{
-        PHYSICS_STRUCTURE_STIFFNESS_DEFAULT_RESIDUAL, clamp_structure_stiffness,
-        parachute_bounce_out_distance,
+        clamp_structure_stiffness, parachute_bounce_out_distance,
+        PHYSICS_STRUCTURE_STIFFNESS_DEFAULT_RESIDUAL,
     };
     let mut tmpl = ThingTemplate::new("ScrubVic");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -915,8 +915,8 @@ fn scrub_velocity_and_structure_stiffness_bounce() {
 #[test]
 fn vehicle_crash_into_structure_residual() {
     use crate::game_logic::host_partition_collision_physics_residual::{
-        PHYSICS_VEHICLE_CRASHES_INTO_BUILDING_WEAPON, VehicleCrashImmobileOutcome,
-        vehicle_crash_destroys_vehicle, vehicle_crash_weapon_name,
+        vehicle_crash_destroys_vehicle, vehicle_crash_weapon_name, VehicleCrashImmobileOutcome,
+        PHYSICS_VEHICLE_CRASHES_INTO_BUILDING_WEAPON,
     };
     let mut vt = ThingTemplate::new("CrashVic");
     vt.add_kind_of(KindOf::Vehicle);
@@ -1054,7 +1054,7 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::{
-        KindOf, MIN_NON_AERO_FRICTION_RESIDUAL, Object, ObjectId, Team, ThingTemplate,
+        KindOf, Object, ObjectId, Team, ThingTemplate, MIN_NON_AERO_FRICTION_RESIDUAL,
     };
     use glam::Vec3;
 
@@ -1238,11 +1238,32 @@ fn airborne_target_uses_airborne_targeting_height_not_5cm() {
 }
 
 #[test]
+fn airborne_target_prefers_current_locomotor_template_over_detached_cache() {
+    let mut binding =
+        crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("BasicHumanLocomotor")
+            .expect("fixture locomotor");
+    binding.airborne_targeting_height = 0;
+
+    let mut tmpl = ThingTemplate::new("SelectedLocomotorThreshold");
+    tmpl.add_kind_of(KindOf::Vehicle);
+    let mut object = Object::new(tmpl, ObjectId(9103), Team::USA);
+    object.selected_locomotor_definition = Some(binding);
+    // A stale serialized/host scalar must not override the selected template:
+    // C++ AIUpdate.cpp:2276-2279 dereferences m_curLocomotor and Locomotor.h:255
+    // reads that locomotor's template.
+    object.airborne_targeting_height = i32::MAX;
+    object.ground_height = 0.0;
+    object.set_position(Vec3::new(0.0, 1.0, 0.0));
+    object.stamp_airborne_target_from_locomotor();
+    assert!(object.status.airborne_target);
+}
+
+#[test]
 fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_deliver_payload::{
-        RESIDUAL_MAP_EXTENT_MAX_X, is_off_map_default_residual,
+        is_off_map_default_residual, RESIDUAL_MAP_EXTENT_MAX_X,
     };
     let mut tmpl = ThingTemplate::new("GroundTank");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -1628,7 +1649,7 @@ fn shock_fall_damage_splats_on_hard_landing() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::combat::DamageType;
-    use crate::game_logic::host_enum_table_residual::{MC_BIT_SPLATTED, host_model_condition_has};
+    use crate::game_logic::host_enum_table_residual::{host_model_condition_has, MC_BIT_SPLATTED};
     use crate::game_logic::host_usa_pilot::HostDeathType;
     // leftover height_to_speed(40) with retail |g|=64/900 → ~2.385, not sqrt(80).
     let leftover_min = Object::min_fall_speed_for_damage();
@@ -1690,7 +1711,7 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_enum_table_residual::{
-        MC_BIT_FREEFALL, MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING, host_model_condition_has,
+        host_model_condition_has, MC_BIT_FREEFALL, MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING,
     };
     let mut tmpl = ThingTemplate::new("BounceVic");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -1763,7 +1784,7 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
 
 #[test]
 fn shock_applies_random_rotation_and_optional_freefall_bit() {
-    use crate::game_logic::host_enum_table_residual::{MC_BIT_FREEFALL, host_model_condition_has};
+    use crate::game_logic::host_enum_table_residual::{host_model_condition_has, MC_BIT_FREEFALL};
     let mut tmpl = ThingTemplate::new("RotVic");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(7), Team::USA);
@@ -2161,8 +2182,7 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
             };
             use game_engine::common::ini::ini_locomotor::parse_locomotor_template_definition;
             // This jet's own catalog: retail fallback plus the authored lift pair.
-            let mut catalog =
-                crate::game_logic::locomotor_bootstrap::fixture_locomotor_store();
+            let mut catalog = crate::game_logic::locomotor_bootstrap::fixture_locomotor_store();
             for (name, surfaces, speed, lift) in [
                 ("FixtureRaptorFlight", "AIR", "175", "120"),
                 ("FixtureRaptorTaxi", "GROUND", "50", "0"),
@@ -2205,7 +2225,13 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
             // Retail Locomotor.ini: BasicJetTaxiLocomotor Speed = 50 dist/sec.
             assert!((jet.movement.max_speed - 50.0).abs() < 0.05);
 
-            jet.begin_jet_runway_takeoff_in(0, Vec3::new(100.0, 0.0, 0.0), 100.0, false, Some(&catalog));
+            jet.begin_jet_runway_takeoff_in(
+                0,
+                Vec3::new(100.0, 0.0, 0.0),
+                100.0,
+                false,
+                Some(&catalog),
+            );
             assert!(jet.jet_ai.afterburners_on);
             assert!(jet.jet_ai.takeoff_in_progress);
             assert_eq!(jet.max_lift, 0.0);
@@ -2240,10 +2266,9 @@ fn jet_takeoff_recaptures_damage_conditioned_flight_lift_each_episode() {
     let mut template = ThingTemplate::new("AmericaJetRaptor");
     template.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(template, ObjectId(944103), Team::USA);
-    let flight_binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(
-        "RaptorJetLocomotor",
-    )
-    .unwrap();
+    let flight_binding =
+        crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("RaptorJetLocomotor")
+            .unwrap();
     for (now, damage, expected_lift) in [
         (0, BodyDamageType::Pristine, flight_binding.max_lift),
         (
@@ -2459,11 +2484,9 @@ End
         );
         j.target = Some(ObjectId(99));
     }
-    assert!(
-        logic
-            .unit_command_stop(jet)
-            .expect("checked Stop operation")
-    );
+    assert!(logic
+        .unit_command_stop(jet)
+        .expect("checked Stop operation"));
     let j = logic.objects.get(&jet).unwrap();
     assert!(
         j.return_to_base_requested || j.contained_by == Some(af) || j.ai_state() == AIState::Moving
@@ -2675,7 +2698,7 @@ fn extra_friction_overlap_force_and_rest_kill() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::{
-        KindOf, MIN_NON_AERO_FRICTION_RESIDUAL, Object, ObjectId, Team, ThingTemplate,
+        KindOf, Object, ObjectId, Team, ThingTemplate, MIN_NON_AERO_FRICTION_RESIDUAL,
     };
     use glam::Vec3;
 
@@ -2777,7 +2800,9 @@ fn script_emoticon_flash_color_match_cpp() {
 #[test]
 fn live_host_script_visual_status_apply() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
-    use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType::*};
+    use generals_sim::scripting::program::{
+        Parameter, ParameterType, ScriptAction, ScriptActionType::*,
+    };
     use glam::Vec3;
 
     let mut logic = GameLogic::new();
@@ -2789,11 +2814,7 @@ fn live_host_script_visual_status_apply() {
     tmpl.set_health(100.0);
     logic.templates.insert("AmericaInfantryRanger".into(), tmpl);
     let id = logic
-        .create_object_for_player(
-            "AmericaInfantryRanger",
-            0,
-            Vec3::new(10.0, 0.0, 20.0),
-        )
+        .create_object_for_player("AmericaInfantryRanger", 0, Vec3::new(10.0, 0.0, 20.0))
         .expect("ranger");
     assert!(logic.set_host_object_name(id, "FlashRanger"));
     assert!(logic.add_receiving_named_script_object(id));
@@ -2811,11 +2832,19 @@ fn live_host_script_visual_status_apply() {
         world.execute_owned_script_action_for_test(&action);
     };
 
-    execute(&mut logic, NamedCustomColor, vec![unit(), int(0xFFFF_0000u32 as i32)]);
+    execute(
+        &mut logic,
+        NamedCustomColor,
+        vec![unit(), int(0xFFFF_0000u32 as i32)],
+    );
     execute(&mut logic, NamedFlash, vec![unit(), int(2)]);
     assert_eq!(logic.host_object(id).unwrap().flash_color, 0xFFFF_0000);
     execute(&mut logic, TeamFlashWhite, vec![team(), int(3)]);
-    execute(&mut logic, NamedSetEmoticon, vec![unit(), emoticon("EmoticonAlert"), duration(-1.0)]);
+    execute(
+        &mut logic,
+        NamedSetEmoticon,
+        vec![unit(), emoticon("EmoticonAlert"), duration(-1.0)],
+    );
     execute(&mut logic, NamedSetHeld, vec![unit(), int(1)]);
     execute(&mut logic, NamedSetRepulsor, vec![unit(), int(1)]);
 
@@ -2844,7 +2873,11 @@ fn live_host_script_visual_status_apply() {
     execute(&mut logic, NamedSetHeld, vec![unit(), int(0)]);
     execute(&mut logic, NamedCustomColor, vec![unit(), int(0)]);
     execute(&mut logic, TeamSetRepulsor, vec![team(), int(0)]);
-    execute(&mut logic, TeamSetEmoticon, vec![team(), emoticon("EmoticonCheer"), duration(1.5)]);
+    execute(
+        &mut logic,
+        TeamSetEmoticon,
+        vec![team(), emoticon("EmoticonCheer"), duration(1.5)],
+    );
     execute(&mut logic, NamedFlash, vec![unit(), int(2)]);
 
     let obj = logic.host_object(id).expect("toggled");
@@ -3014,7 +3047,10 @@ fn jet_lockon_time_comes_from_authored_jet_ai_not_template_name() {
         authored.jet_lockon_time_frames(),
         STEALTH_FIGHTER_LOCKON_TIME_FRAMES
     );
-    assert_eq!(authored.jet_lockon_cursor_name().as_deref(), Some("LockonCursor"));
+    assert_eq!(
+        authored.jet_lockon_cursor_name().as_deref(),
+        Some("LockonCursor")
+    );
 
     let mut named_t = ThingTemplate::new("AmericaJetStealthFighter");
     named_t.add_kind_of(KindOf::Aircraft);

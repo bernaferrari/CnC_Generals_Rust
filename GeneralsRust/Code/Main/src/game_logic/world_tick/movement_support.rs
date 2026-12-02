@@ -2956,13 +2956,17 @@ impl GameLogic {
                             // C++ friend_endingMove only runs from the move state.
                             // Idle maintain (goal still coincident) must not clear
                             // the queue or the ignored obstacle.
-                            if angle_position_goal.is_none()
-                                && obj.locomotor_goal_type != LocoGoalType::PositionExplicit
-                                && (matches!(
-                                    obj.ai_state(),
-                                    AIState::Moving | AIState::AttackMoving
-                                ) || obj.has_temporary_ai_move())
-                                && !obj.movement.has_next_path_node()
+                            if generals_sim::object::friend_ending_move_ordered(
+                                generals_sim::object::MovementCompletionFacts {
+                                    angle_position_goal: angle_position_goal.is_some(),
+                                    explicit_position_goal: obj.locomotor_goal_type
+                                        == LocoGoalType::PositionExplicit,
+                                    move_state: matches!(obj.ai_state(), AIState::Moving),
+                                    attack_move_state: matches!(obj.ai_state(), AIState::AttackMoving),
+                                    temporary_move: obj.has_temporary_ai_move(),
+                                    has_next_path_node: obj.movement.has_next_path_node(),
+                                },
+                            )
                             {
                                 obj.note_waypoint_path_arrival();
                                 if obj.holds_air_position_when_idle() {
