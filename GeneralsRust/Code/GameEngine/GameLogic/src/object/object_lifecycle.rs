@@ -123,6 +123,35 @@ impl Object {
         Self::new_with_id_preparing_ai(thing_template, object_id, object_status_mask, team, false, None, None)
     }
 
+    /// Compatibility construction against an explicit harness module catalog.
+    /// Tests use this when their probe constructor is not part of the standard
+    /// GameLogic registration set; the catalog remains call-local ownership.
+    #[cfg(test)]
+    pub(crate) fn new_with_id_and_module_catalog(
+        thing_template: Arc<dyn ThingTemplate>,
+        object_id: ObjectID,
+        object_status_mask: ObjectStatusMaskType,
+        team: Option<Arc<RwLock<Team>>>,
+        module_factory: &game_engine::common::thing::module_factory::ModuleFactory,
+    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
+        Self::new_with_id_admission(
+            thing_template,
+            object_id,
+            object_status_mask,
+            team,
+            false,
+            ObjectAssembly::Compatibility,
+            None,
+            None,
+            Some(module_factory),
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+
     /// Factory units prepare their exact AI after module installation and before
     /// onObjectCreated. Direct Object construction keeps its existing policy.
     pub(super) fn new_with_id_preparing_ai(

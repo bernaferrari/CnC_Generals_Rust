@@ -1013,6 +1013,23 @@ impl ModuleFactory {
         self.module_template_map[module_type as usize].insert(name.to_owned(), template);
     }
 
+    /// Ensure a module entry exists without discarding metadata already merged
+    /// from an earlier descriptor. Standalone harness templates can advertise
+    /// their module infos directly; receiving catalogs normally learn the same
+    /// entries through descriptor parsing.
+    pub fn ensure_module_entry(
+        &mut self,
+        module_type: ModuleType,
+        name: &str,
+        which_interfaces: ModuleInterfaceType,
+    ) {
+        if let Some(existing) = self.module_template_map[module_type as usize].get_mut(name) {
+            existing.which_interfaces.0 |= which_interfaces.0;
+            return;
+        }
+        self.add_module_internal(None, None, module_type, name, which_interfaces);
+    }
+
     /// Register constructors on this factory, rebinding an existing template in place.
     /// Subsequent template registration keeps this override, including after `init`.
     pub fn register_override(

@@ -4,7 +4,6 @@ use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{BaseModuleData, ModuleDataHandle, ModuleDataRead};
-use game_engine::common::thing::module_factory::register_module_override;
 use game_engine::system::xfer_load::XferLoad;
 use game_engine::system::xfer_save::XferSave;
 use std::any::Any;
@@ -155,34 +154,23 @@ impl ThingTemplate for AuthoredBodyTemplate {
     }
 }
 
-fn register_creation_probe() {
-    crate::contain_module_overrides::register_active_body_override_for_test()
-        .expect("real ActiveBody descriptor");
-    register_module_override(
-        PROBE_NAME,
-        ModuleType::Behavior,
-        probe_factory,
-        probe_data_factory,
-    )
-    .expect("probe descriptor");
-    init_module_factory().expect("module factory");
-    get_module_factory()
-        .unwrap()
-        .as_mut()
-        .unwrap()
-        .add_module_internal(
-            Some(probe_factory),
-            Some(probe_data_factory),
-            ModuleType::Behavior,
-            &AsciiString::from(PROBE_NAME),
-            ModuleInterfaceType::NONE,
-        );
+fn register_creation_probe(factory: &ObjectFactory) {
+    factory
+        .with_module_catalog_mut(|catalog| {
+            catalog.register_override(
+                PROBE_NAME,
+                ModuleType::Behavior,
+                probe_factory,
+                probe_data_factory,
+            )
+        })
+        .expect("standalone factory module catalog")
+        .expect("probe descriptor");
 }
 
 #[test]
 fn factory_authored_body_creates_once_and_restores_live_health() {
     let _lock = crate::test_sync::lock();
-    register_creation_probe();
     // Full Object wire requires its saved team to exist in the receiving
     // TeamFactory (CPP Object.cpp4104). Keep the actual compatibility owner
     // alive through creation, transfer, callbacks and canonical retirement.
@@ -207,6 +195,7 @@ fn factory_authored_body_creates_once_and_restores_live_health() {
             .unwrap()
     };
     let mut factory = ObjectFactory::new();
+    register_creation_probe(&factory);
     // Avoid retail database startup while still taking the complete production
     // factory -> constructor -> module override -> Object Xfer route.
     crate::system::game_logic::get_game_logic()
@@ -305,8 +294,8 @@ fn factory_authored_body_creates_once_and_restores_live_health() {
 #[test]
 fn factory_behavior_views_keep_identity_and_release_owner_before_callbacks() {
     let _lock = crate::test_sync::lock();
-    register_creation_probe();
     let mut factory = ObjectFactory::new();
+    register_creation_probe(&factory);
     crate::system::game_logic::get_game_logic()
         .lock()
         .unwrap()
@@ -569,8 +558,8 @@ fn wrappers_retain_exact_same_id_owner_and_constructors_do_not_publish() {
 #[test]
 fn factory_destruction_preserves_canonical_callback_and_retirement_order() {
     let _lock = crate::test_sync::lock();
-    register_creation_probe();
     let mut factory = ObjectFactory::new();
+    register_creation_probe(&factory);
     crate::system::game_logic::get_game_logic()
         .lock()
         .unwrap()
@@ -642,6 +631,7 @@ fn projectile_bookkeeping_survives_canonical_retirement_without_object_borrows()
     let mut logic = crate::system::game_logic::GameLogic::new();
     logic.register_object(Arc::clone(&retained)).unwrap();
     let mut factory = ObjectFactory::new();
+    register_creation_probe(&factory);
     factory.object_registry.insert(
         id,
         GameObjectInstance::Projectile {
@@ -674,8 +664,8 @@ fn projectile_bookkeeping_survives_canonical_retirement_without_object_borrows()
 #[test]
 fn factory_reset_retires_owned_objects_and_preserves_a_live_id_namespace() {
     let _lock = crate::test_sync::lock();
-    register_creation_probe();
     let mut factory = ObjectFactory::new();
+    register_creation_probe(&factory);
     crate::system::game_logic::get_game_logic()
         .lock()
         .unwrap()
@@ -728,6 +718,7 @@ fn factory_retirement_queries_the_driving_world_with_identical_ids() {
     first_world.register_object(Arc::clone(&first)).unwrap();
     second_world.register_object(Arc::clone(&second)).unwrap();
     let mut factory = ObjectFactory::new();
+    register_creation_probe(&factory);
     factory.object_registry.insert(
         id,
         GameObjectInstance::BaseObject {
@@ -906,10 +897,10 @@ fn same_id_wrappers_resolve_their_exact_object_not_the_registry_replacement() {
 #[test]
 fn real_factory_structure_and_simple_wrappers_survive_until_retirement_only() {
     let _serial = crate::test_sync::lock();
-    register_creation_probe();
 
     fn one(kind: KindOf, name: &str, id: ObjectID) -> bool {
         let mut factory = ObjectFactory::new();
+        register_creation_probe(&factory);
         crate::system::game_logic::get_game_logic()
             .lock()
             .unwrap()

@@ -240,6 +240,16 @@ impl ObjectFactory {
         }
     }
 
+    /// Mutate this factory's explicit module catalog. This is the harness
+    /// replacement for ambient module-factory registration: custom test
+    /// constructors are installed on the exact factory that will use them.
+    pub fn with_module_catalog_mut<R>(
+        &self,
+        operation: impl FnOnce(&mut ModuleFactory) -> R,
+    ) -> Option<R> {
+        self.module_factory_slot.lock().as_mut().map(operation)
+    }
+
     /// Clear runtime construction state while retaining this factory as the
     /// same receiving owner. ObjectManager::reset replaces factory contents;
     /// it must not sever a world-shared factory handle.
@@ -546,6 +556,15 @@ impl ObjectFactory {
         let mut receiving_module_catalog = module_factory_slot.lock();
         if let Some(factory) = receiving_module_catalog.as_mut() {
             factory.register_descriptor_set(&template_descriptors);
+            for (module_type, entries) in [
+                (ModuleType::Behavior, template.get_behavior_module_info()),
+                (ModuleType::Draw, template.get_draw_module_info()),
+                (ModuleType::ClientUpdate, template.get_client_update_module_info()),
+            ] {
+                for entry in entries {
+                    factory.ensure_module_entry(module_type, &entry.name, entry.interface_flags());
+                }
+            }
         }
         let module_factory = module_factory.or(receiving_module_catalog.as_ref());
         let base_object = Object::new_with_id_admission(

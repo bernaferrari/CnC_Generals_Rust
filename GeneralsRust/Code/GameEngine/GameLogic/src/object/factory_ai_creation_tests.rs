@@ -108,27 +108,32 @@ fn ai_template(name: &str, expect_ai: bool) -> AuthoredBodyTemplate {
         ],
     }
 }
-fn register_ai_probe() {
-    crate::contain_module_overrides::ensure_module_overrides_installed().unwrap();
-    register_module_override(
-        AI_PROBE,
-        ModuleType::Behavior,
-        ai_probe_factory,
-        probe_data_factory,
-    )
-    .unwrap();
-    init_module_factory().unwrap();
-    get_module_factory()
-        .unwrap()
-        .as_mut()
-        .unwrap()
-        .add_module_internal(
-            Some(ai_probe_factory),
-            Some(probe_data_factory),
+fn register_ai_probe(factory: &ObjectFactory) {
+    factory
+        .with_module_catalog_mut(|catalog| {
+            catalog.register_override(
+                AI_PROBE,
+                ModuleType::Behavior,
+                ai_probe_factory,
+                probe_data_factory,
+            )
+        })
+        .expect("standalone factory module catalog")
+        .unwrap();
+}
+
+fn harness_catalog_with_ai_probe() -> game_engine::common::thing::module_factory::ModuleFactory {
+    let mut catalog = game_engine::common::thing::module_factory::ModuleFactory::new();
+    crate::object::object_lifecycle::configure_harness_module_catalog(&mut catalog).unwrap();
+    catalog
+        .register_override(
+            AI_PROBE,
             ModuleType::Behavior,
-            &AsciiString::from(AI_PROBE),
-            ModuleInterfaceType::NONE,
-        );
+            ai_probe_factory,
+            probe_data_factory,
+        )
+        .unwrap();
+    catalog
 }
 fn child(name: &str) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
@@ -150,8 +155,8 @@ fn child(name: &str) -> bool {
 
 fn exercise_factory(no_ai: bool) {
     let _serial = crate::test_sync::lock();
-    register_ai_probe();
     let mut factory = ObjectFactory::new();
+    register_ai_probe(&factory);
     crate::system::game_logic::get_game_logic()
         .lock()
         .unwrap()
@@ -227,10 +232,16 @@ fn direct_object_constructor_keeps_its_existing_ai_preparation_policy() {
         return;
     }
     let _serial = crate::test_sync::lock();
-    register_ai_probe();
+    let catalog = harness_catalog_with_ai_probe();
     let template = Arc::new(ai_template("DirectObjectAiPolicy", false));
-    let owner =
-        Object::new_with_id(template, 0xA1_F0_22, ObjectStatusMaskType::none(), None).unwrap();
+    let owner = Object::new_with_id_and_module_catalog(
+        template,
+        0xA1_F0_22,
+        ObjectStatusMaskType::none(),
+        None,
+        &catalog,
+    )
+    .unwrap();
     assert!(owner.read().unwrap().get_ai_update_interface().is_none());
     OBJECT_REGISTRY.unregister_object(0xA1_F0_22);
     crate::ai::object_registry::unregister_legacy_object(0xA1_F0_22);
@@ -246,7 +257,6 @@ fn factory_unit_owner_survives_registry_replacement_destroy_and_reset_until_reti
     }
 
     let _serial = crate::test_sync::lock();
-    register_ai_probe();
     let team = {
         let published_team_factory = crate::team::get_team_factory();
         let mut teams = published_team_factory.lock().unwrap();
@@ -258,6 +268,7 @@ fn factory_unit_owner_survives_registry_replacement_destroy_and_reset_until_reti
             .unwrap()
     };
     let mut factory = ObjectFactory::new();
+    register_ai_probe(&factory);
     crate::system::game_logic::get_game_logic()
         .lock()
         .unwrap()
