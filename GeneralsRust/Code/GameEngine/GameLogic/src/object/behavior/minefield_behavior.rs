@@ -1416,6 +1416,9 @@ mod tests {
                 .unwrap(),
             );
             let mut factory = ObjectFactory::new();
+            // Do not hold the owner mutex across object assembly: module
+            // construction may re-enter the factory on the same thread.
+            let modules = get_module_factory().unwrap().as_ref().unwrap().clone();
             let id = factory
                 .prepare_object_owned(
                     &mut logic,
@@ -1425,7 +1428,7 @@ mod tests {
                     ObjectCreationFlags::NO_AI,
                     &mut |_: &str| Ok(None),
                     definitions,
-                    get_module_factory().unwrap().as_ref().unwrap(),
+                    &modules,
                     Some(false),
                 )
                 .unwrap();
@@ -1489,8 +1492,9 @@ mod tests {
         let world = new_for_world();
         with_active_stores(&world, || {
             let template = install_mine_template();
-            let modules = get_module_factory().unwrap();
-            let modules = modules.as_ref().unwrap();
+            // Clone the catalog before assembly instead of holding the owner
+            // mutex across re-entrant module construction.
+            let modules = get_module_factory().unwrap().as_ref().unwrap().clone();
             let definitions = Arc::new(
                 BodyDefinitionCatalog::new(
                     Some(&GlobalData::default()),
@@ -1511,7 +1515,7 @@ mod tests {
                     ObjectCreationFlags::NO_AI,
                     &mut |_: &str| Ok(None),
                     Arc::clone(&definitions),
-                    modules,
+                    &modules,
                     Some(false),
                 )
                 .unwrap();
@@ -1535,7 +1539,7 @@ mod tests {
             logic.set_current_frame(717);
             let mut restored = ObjectFactory::new();
             restored
-                .prepare_saved_object(template, id, &mut |_: &str| Ok(None), definitions, modules, Some(false))
+                .prepare_saved_object(template, id, &mut |_: &str| Ok(None), definitions, &modules, Some(false))
                 .unwrap();
             restored
                 .get_object(id)
