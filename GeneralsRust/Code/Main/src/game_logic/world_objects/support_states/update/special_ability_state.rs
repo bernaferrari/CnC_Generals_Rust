@@ -493,28 +493,12 @@ impl GameLogic {
                     self.begin_owned_hijacker_ride(object_id, special_target_id);
                     self.admit_object_drawable_deselection(object_id);
                 } else {
-                    self.mark_destroyed_authority_aware(object_id, None);
-                    // Suppress SlowDeath/jet/heli peels so consume sticks.
-                    if let Some(o) = self.objects.get_mut(&object_id) {
-                        o.slow_death = None;
-                        o.jet_slow_death = None;
-                        o.helicopter_slow_death = None;
-                        o.status.effectively_dead = true;
-                        o.status.destroyed = true;
-                    }
-                    self.mark_object_for_destruction_with_effects(object_id, Some(team), effects)?;
-                    // mark_object may re-enter SlowDeath and clear destroyed;
-                    // re-assert consume residual for hijack steal.
-                    if let Some(o) = self.objects.get_mut(&object_id) {
-                        o.slow_death = None;
-                        o.jet_slow_death = None;
-                        o.helicopter_slow_death = None;
-                        o.status.effectively_dead = true;
-                        o.status.destroyed = true;
-                        if o.health.current > 0.0 {
-                            o.internal_change_health(-o.health.current);
-                        }
-                    }
+                    // ConvertToHijackedVehicleCrateCollide.cpp:186-190: when the
+                    // target has no EjectPilotDie interface, C++ consumes the
+                    // hijacker through GameLogic::destroyObject and returns true.
+                    // That direct deletion is not Object::kill/onDie, so authored
+                    // death modules and slow-death peeling must stay inert.
+                    self.destroy_object_with_effects(object_id, effects)?;
                 }
             }
             PendingSpecialAbility::Sabotage { .. } => {

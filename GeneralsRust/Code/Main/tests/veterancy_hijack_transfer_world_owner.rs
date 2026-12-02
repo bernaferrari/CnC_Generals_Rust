@@ -15,6 +15,7 @@ const PLAYER_USA: u32 = 42;
 const HIJACKER: &str = "GLAInfantryHijacker";
 const TERRORIST: &str = "GLATerrorist";
 const VEHICLE: &str = "ReceivingHijackVehicle";
+const NO_EJECT_VEHICLE: &str = "ReceivingHijackNoEjectVehicle";
 const DEATH_WEAPON: &str = "HijackTransferDeathWeapon";
 const PILOT: &str = "HijackTransferPilot";
 const DEATH_WEAPON_INI: &str = "Weapon HijackTransferDeathWeapon\n PrimaryDamage = 700\n PrimaryDamageRadius = 15\n DamageType = EXPLOSION\n RadiusDamageAffects = SELF ALLIES ENEMIES NEUTRALS\n ProjectileObject = NONE\n WeaponSpeed = 999999\nEnd\n";
@@ -77,6 +78,13 @@ fn world(map: &Path, veteran_bonus: u32, elite_bonus: u32) -> GameLogic {
  End
  Behavior = ConvertToHijackedVehicleCrateCollide HijackerCollide
  End
+ Behavior = FireWeaponWhenDeadBehavior HijackerDeath
+ StartsActive = Yes
+ DeathWeapon = {DEATH_WEAPON}
+ End
+ Behavior = EjectPilotDie HijackerPilot
+ GroundCreationList = OCL_EjectPilotOnGround
+ End
 End
 Object {TERRORIST}
  IsTrainable = Yes
@@ -125,6 +133,28 @@ Object {VEHICLE}
  StatusToSet = {rank_marker}
  End
  Behavior = EjectPilotDie PilotEject
+ End
+ WeaponSet
+ Conditions = NONE
+ End
+ WeaponSet
+ Conditions = CARBOMB
+ End
+End
+Object {NO_EJECT_VEHICLE}
+ KindOf = VEHICLE SELECTABLE SCORE
+ Locomotor = SET_NORMAL HijackOwnerVehicle
+ IsTrainable = Yes
+ ExperienceRequired = 0 60 150 300
+ Body = ActiveBody VehicleBody
+ MaxHealth = 1000
+ InitialHealth = 1000
+ End
+ Behavior = AIUpdateInterface VehicleAI
+ End
+ Behavior = StatusBitsUpgrade RankMarker
+ TriggeredBy = Upgrade_Veterancy_VETERAN
+ StatusToSet = {rank_marker}
  End
  WeaponSet
  Conditions = NONE
@@ -192,11 +222,15 @@ fn save_info() -> SaveGameInfo {
 }
 
 fn start_hijack(world: &mut GameLogic) -> (ObjectId, ObjectId) {
+    start_hijack_on_template(world, VEHICLE)
+}
+
+fn start_hijack_on_template(world: &mut GameLogic, template: &str) -> (ObjectId, ObjectId) {
     let hijacker = world
         .create_object_for_player(HIJACKER, PLAYER_GLA, Vec3::new(100.0, 0.0, 100.0))
         .expect("admitted veteran hijacker");
     let vehicle = world
-        .create_object_for_player(VEHICLE, PLAYER_USA, Vec3::new(102.0, 0.0, 100.0))
+        .create_object_for_player(template, PLAYER_USA, Vec3::new(102.0, 0.0, 100.0))
         .expect("admitted vehicle");
     assert!(world.host_object(hijacker).unwrap().health.current > 0.0);
     assert!(world.host_object(hijacker).unwrap().health.maximum > 0.0);
@@ -420,6 +454,49 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
             "BOOBY_TRAPPED"
         };
         assert!(!object.has_object_status_bit(peer_marker));
+    }
+
+    let mut first_consume = world(&map, 130, 160);
+    let mut peer_consume = world(&map, 175, 220);
+    let (first_actor, first_vehicle) =
+        start_hijack_on_template(&mut first_consume, NO_EJECT_VEHICLE);
+    let (peer_actor, peer_vehicle) =
+        start_hijack_on_template(&mut peer_consume, NO_EJECT_VEHICLE);
+    assert_eq!(first_vehicle, peer_vehicle, "world object IDs should match");
+    update_until_veteran(
+        "first non-riding hijack",
+        &mut first_consume,
+        first_actor,
+        first_vehicle,
+    );
+    update_until_veteran(
+        "peer non-riding hijack",
+        &mut peer_consume,
+        peer_actor,
+        peer_vehicle,
+    );
+    for _ in 0..3 {
+        first_consume.update_with_dt(1.0 / 30.0);
+        peer_consume.update_with_dt(1.0 / 30.0);
+    }
+    for (owner, vehicle, expected_health, scenario) in [
+        (&first_consume, first_vehicle, 1300.0, "first"),
+        (&peer_consume, peer_vehicle, 1750.0, "peer"),
+    ] {
+        let object = owner
+            .host_object(vehicle)
+            .expect("non-riding hijacked vehicle");
+        assert!(
+            (object.health.current - expected_health).abs() < 0.001,
+            "{scenario}: ConvertToHijackedVehicleCrateCollide.cpp:186-190 consumes through GameLogic::destroyObject, so the hijacker death weapon stays inert: current={}, maximum={}",
+            object.health.current,
+            object.health.maximum
+        );
+        assert_eq!(
+            registered_template_count(owner, PILOT),
+            0,
+            "{scenario}: direct non-riding hijacker consumption must not run authored EjectPilotDie"
+        );
     }
 
     let mut first_car_bomb = world(&map, 130, 160);
