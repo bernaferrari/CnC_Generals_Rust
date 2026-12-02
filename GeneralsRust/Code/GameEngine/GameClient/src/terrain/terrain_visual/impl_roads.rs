@@ -28,29 +28,6 @@ impl TerrainVisualImpl {
             && Self::quantize_runtime_road_coord(a.z) == Self::quantize_runtime_road_coord(b.z)
     }
 
-    fn runtime_endpoint_match_count(
-        ordered_segments: &[RuntimeRoadVisualSegment],
-        road_type_id: u32,
-        point: Vec3,
-    ) -> usize {
-        ordered_segments
-            .iter()
-            .filter(|segment| segment.road_type_id == road_type_id)
-            .map(|segment| {
-                let start = Vec3::from_array(segment.start);
-                let end = Vec3::from_array(segment.end);
-                let mut matches = 0usize;
-                if Self::runtime_points_equal(start, point) {
-                    matches += 1;
-                }
-                if Self::runtime_points_equal(end, point) {
-                    matches += 1;
-                }
-                matches
-            })
-            .sum()
-    }
-
     fn runtime_ground_from_point(point: Vec3) -> Vec2 {
         // Runtime road shaping follows the C++ XY map plane; in Rust terrain space this is XZ.
         Vec2::new(point.x, point.z)
@@ -569,90 +546,71 @@ impl TerrainVisualImpl {
         base_priority.saturating_add(stacking.max(0).min(i32::from(u8::MAX - base_priority)) as u8)
     }
 
-    fn insert_runtime_road_segment_ordered(
-        ordered_segments: &mut Vec<RuntimeRoadVisualSegment>,
-        mut candidate: RuntimeRoadVisualSegment,
-    ) {
-        let mut start = Vec3::from_array(candidate.start);
-        let mut end = Vec3::from_array(candidate.end);
+    fn order_runtime_road_segments(
+        segments: &[RuntimeRoadVisualSegment],
+    ) -> Vec<RuntimeRoadVisualSegment> {
+        use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
 
-        // Match C++ duplicate segment rejection (same type, either orientation).
-        for existing in ordered_segments.iter() {
-            if existing.road_type_id != candidate.road_type_id {
+        // Stable input ids let the endpoint index survive insertions into the
+        // ordered list. None denotes an endpoint shared by multiple road ends.
+        let mut endpoint_connections =
+            FxHashMap::with_capacity_and_hasher(segments.len() * 2, Default::default());
+        let mut existing_segments =
+            FxHashSet::with_capacity_and_hasher(segments.len(), Default::default());
+        let mut ordered = Vec::with_capacity(segments.len());
+        for (id, segment) in segments.iter().enumerate() {
+            let start = segment.start.map(Self::quantize_runtime_road_coord);
+            let end = segment.end.map(Self::quantize_runtime_road_coord);
+            let span = (segment.road_type_id, start.min(end), start.max(end));
+            if !existing_segments.insert(span) {
                 continue;
             }
-            let existing_start = Vec3::from_array(existing.start);
-            let existing_end = Vec3::from_array(existing.end);
-            let same_orientation = Self::runtime_points_equal(existing_start, start)
-                && Self::runtime_points_equal(existing_end, end);
-            let flipped_orientation = Self::runtime_points_equal(existing_start, end)
-                && Self::runtime_points_equal(existing_end, start);
-            if same_orientation || flipped_orientation {
-                return;
+
+            let start_key = (segment.road_type_id, start);
+            let end_key = (segment.road_type_id, end);
+            let start_connection: Option<(usize, bool)> =
+                endpoint_connections.get(&start_key).copied().flatten();
+            let end_connection: Option<(usize, bool)> =
+                endpoint_connections.get(&end_key).copied().flatten();
+
+            let (position, flipped) = if start_connection.is_none() && end_connection.is_none() {
+                (ordered.len(), false)
+            } else {
+                // W3DRoadBuffer::addMapObject takes the earliest matching road.
+                // When both endpoints match that road, the second determines
+                // the flip and a match at either road's start inserts after it.
+                ordered
+                    .iter()
+                    .enumerate()
+                    .find_map(|(position, (existing_id, _))| {
+                        let start = start_connection
+                            .filter(|(connected, _)| connected == existing_id)
+                            .map(|(_, at_start)| at_start);
+                        let end = end_connection
+                            .filter(|(connected, _)| connected == existing_id)
+                            .map(|(_, at_start)| at_start);
+                        let flip = end.map(|at_start| !at_start).or(start)?;
+                        let insert_after = start == Some(true) || end == Some(true);
+                        Some((position + usize::from(insert_after), flip))
+                    })
+                    .unwrap_or((ordered.len(), false))
+            };
+            let mut candidate = segment.clone();
+            if flipped {
+                std::mem::swap(&mut candidate.start, &mut candidate.end);
+                std::mem::swap(&mut candidate.start_is_angled, &mut candidate.end_is_angled);
+                std::mem::swap(&mut candidate.start_is_join, &mut candidate.end_is_join);
+            }
+            ordered.insert(position, (id, candidate));
+
+            for (key, at_start) in [(start_key, !flipped), (end_key, flipped)] {
+                endpoint_connections
+                    .entry(key)
+                    .and_modify(|connection| *connection = None)
+                    .or_insert(Some((id, at_start)));
             }
         }
-
-        let pt1_count =
-            Self::runtime_endpoint_match_count(ordered_segments, candidate.road_type_id, start);
-        let pt2_count =
-            Self::runtime_endpoint_match_count(ordered_segments, candidate.road_type_id, end);
-
-        let mut flip = false;
-        let mut add_before = false;
-        let mut add_after = false;
-        let mut add_index = ordered_segments.len();
-
-        for (index, existing) in ordered_segments.iter().enumerate() {
-            if existing.road_type_id != candidate.road_type_id {
-                continue;
-            }
-            let existing_start = Vec3::from_array(existing.start);
-            let existing_end = Vec3::from_array(existing.end);
-
-            if pt1_count == 1 {
-                if Self::runtime_points_equal(existing_start, start) {
-                    flip = true;
-                    add_after = true;
-                    add_index = index;
-                }
-                if Self::runtime_points_equal(existing_end, start) {
-                    flip = false;
-                    add_before = true;
-                    add_index = index;
-                }
-            }
-            if pt2_count == 1 {
-                if Self::runtime_points_equal(existing_start, end) {
-                    flip = false;
-                    add_after = true;
-                    add_index = index;
-                }
-                if Self::runtime_points_equal(existing_end, end) {
-                    flip = true;
-                    add_before = true;
-                    add_index = index;
-                }
-            }
-
-            if add_before || add_after {
-                break;
-            }
-        }
-
-        if flip {
-            std::mem::swap(&mut start, &mut end);
-            std::mem::swap(&mut candidate.start_is_angled, &mut candidate.end_is_angled);
-            std::mem::swap(&mut candidate.start_is_join, &mut candidate.end_is_join);
-        }
-
-        candidate.start = start.to_array();
-        candidate.end = end.to_array();
-
-        if add_after {
-            add_index += 1;
-        }
-        add_index = add_index.min(ordered_segments.len());
-        ordered_segments.insert(add_index, candidate);
+        ordered.into_iter().map(|(_, segment)| segment).collect()
     }
 
     fn compute_runtime_road_topology(
@@ -840,10 +798,7 @@ impl TerrainVisualImpl {
         self.scorch_meshes.clear();
         self.overlay_gpu_meshes_dirty = true;
 
-        let mut ordered_road_segments = Vec::new();
-        for road_segment in road_segments.iter().cloned() {
-            Self::insert_runtime_road_segment_ordered(&mut ordered_road_segments, road_segment);
-        }
+        let mut ordered_road_segments = Self::order_runtime_road_segments(road_segments);
         let endpoint_topology = Self::compute_runtime_road_topology(&ordered_road_segments);
         let synthetic_road_segments = Self::synthesize_runtime_intersection_segments(
             &ordered_road_segments,

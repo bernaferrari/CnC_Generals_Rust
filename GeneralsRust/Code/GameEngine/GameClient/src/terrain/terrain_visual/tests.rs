@@ -671,6 +671,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn road_admission_preserves_link_orientation_and_rejects_reversed_duplicates() {
+        let a = [10.0, 0.0, 0.0];
+        let b = [20.0, 0.0, 0.0];
+        let c = [30.0, 0.0, 0.0];
+        let d = [10.0, 0.0, 20.0];
+        let e = [20.0, 0.0, 20.0];
+        let roads = [
+            runtime_road_segment(a, b, 8.0, 1.0, 1, false),
+            runtime_road_segment(d, e, 8.0, 1.0, 1, false),
+            runtime_road_segment(c, b, 8.0, 1.0, 1, true),
+            runtime_road_segment(b, a, 8.0, 1.0, 1, true),
+            runtime_road_segment(b, a, 8.0, 1.0, 2, true),
+        ];
+
+        let ordered = TerrainVisualImpl::order_runtime_road_segments(&roads);
+        let spans: Vec<_> = ordered
+            .iter()
+            .map(|road| (road.start, road.end, road.road_type_id))
+            .collect();
+        assert_eq!(spans, [(b, c, 1), (a, b, 1), (d, e, 1), (b, a, 2)]);
+        assert!(!ordered[0].start_is_join);
+        assert!(ordered[0].end_is_join);
+    }
+
     pub(super) fn lone_eagle_road_corner_segments() -> [RuntimeRoadVisualSegment; 2] {
         let corner = [3088.018_1, 0.0, 2180.012_7];
         let mut first = runtime_road_segment(
