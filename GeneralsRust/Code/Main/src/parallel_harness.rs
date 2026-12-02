@@ -27,9 +27,7 @@ const HARNESS_MAP_FILE: &str = "Maps/Lone Eagle/Lone Eagle.map";
 /// Immutable retail content read once and shared by all instances.
 pub struct SharedSkirmishAssets {
     definitions: RetailWorldDefinitions,
-    startup_prototype: OnceLock<Result<crate::assets::ReceivingStartupContent, String>>,
     map_path: PathBuf,
-    install_root: Option<PathBuf>,
 }
 
 /// Everything C++ GameEngine::init loads before a game can start (GlobalData,
@@ -37,6 +35,8 @@ pub struct SharedSkirmishAssets {
 /// Upgrade and the ordered Object INI), read once and admitted into each receiving world in
 /// the application boot order.
 pub struct RetailWorldDefinitions {
+    install_root: Option<PathBuf>,
+    startup_prototype: OnceLock<Result<crate::assets::ReceivingStartupContent, String>>,
     startup: StandaloneStartupSources,
     game_data: CameraMovementRules,
     /// GameData.ini Low/Min/MaxLowEnergy* rules (ThingTemplate::calcTimeToBuild).
@@ -251,9 +251,7 @@ impl SharedSkirmishAssets {
         };
         Ok(Self {
             definitions: RetailWorldDefinitions::load_from_install(install_root.as_deref())?,
-            startup_prototype: OnceLock::new(),
             map_path,
-            install_root,
         })
     }
 
@@ -263,49 +261,15 @@ impl SharedSkirmishAssets {
     }
 
     fn match_config(&self, seed: u32) -> SkirmishMatchConfig {
-        let mut config = golden_skirmish_config_in(
-            &self.map_path.to_string_lossy(),
-            &self.definitions.player_templates,
-        );
+        let mut config = self.definitions.skirmish_config(&self.map_path.to_string_lossy());
         config.random_seed = seed;
         config
     }
 
     pub(crate) fn prepare_skirmish(&self, seed: u32) -> Result<GameLogic, String> {
-        let mut logic = {
-            let application = Arc::new(ApplicationChannels::new());
-            // GameEngine.cpp:281-329 mounts loose and BIG files before INI
-            // admission. SidesList.cpp:487 opens SkirmishScripts.scb from
-            // these same application channels when the map lacks scripts.
-            let mut file_system = application.file_system
-                .lock()
-                .map_err(|error| format!("cannot lock the skirmish filesystem: {error}"))?;
-            if let Some(install) = &self.install_root {
-                use game_engine::common::system::{
-                    big_file_system::BigArchiveBackend, local_file_system::LocalFileSystem,
-                };
-
-                file_system
-                    .ensure_backend(LocalFileSystem::new)
-                    .add_search_path(install);
-                file_system
-                    .ensure_backend(BigArchiveBackend::new)
-                    .add_search_path(install);
-            }
-            crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system, &application)
-                .map_err(|error| error.to_string())?;
-            drop(file_system);
-            GameLogic::in_application(&application)
-        };
+        let mut logic = self.definitions.new_mounted_world()?;
         logic.with_own_services_mut(|logic| -> Result<(), String> {
-            self.definitions.admit_with_startup(logic, || {
-                // Parse only after the receiving boot baselines are installed.
-                // The prototype never receives match overrides. Cloning forks
-                // a fresh module-data owner while retaining the source order.
-                self.startup_prototype
-                    .get_or_init(|| self.definitions.startup.admit())
-                    .clone()
-            })?;
+            self.definitions.admit(logic)?;
             apply_skirmish_config(logic, &self.match_config(seed))?;
             if !logic.load_map(&self.map_path.to_string_lossy()) {
                 return Err(format!("load_map failed for {}", self.map_path.display()));
@@ -317,6 +281,34 @@ impl SharedSkirmishAssets {
 }
 
 impl RetailWorldDefinitions {
+    pub(crate) fn skirmish_config(&self, map: &str) -> SkirmishMatchConfig {
+        golden_skirmish_config_in(map, &self.player_templates)
+    }
+
+    /// A fresh receiving world with the same loose files and BIG archives as its INIs.
+    pub(crate) fn new_mounted_world(&self) -> Result<GameLogic, String> {
+        let application = Arc::new(ApplicationChannels::new());
+        // GameEngine.cpp:281-329 mounts loose and BIG files before INI
+        // admission. SidesList.cpp:487 opens SkirmishScripts.scb from
+        // these same application channels when the map lacks scripts.
+        let mut file_system = application.file_system
+            .lock()
+            .map_err(|error| format!("cannot lock the skirmish filesystem: {error}"))?;
+        if let Some(install) = &self.install_root {
+            use game_engine::common::system::{
+                big_file_system::BigArchiveBackend, local_file_system::LocalFileSystem,
+
+    }
+
+    pub(crate) fn load_for_verification() -> Result<Self, HarnessAssetError> {
+        let root = match std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+            Some(root) => Some(explicit_retail_install(Path::new(&root))?),
+            None => crate::map_frame_scenario::find_lone_eagle_retail_install()
+                .and_then(|path| explicit_retail_install(&path).ok()),
+        };
+        Self::load_from_install(root.as_deref())
+    }
+
     /// Read the retail definition sources the application boot admits.
     pub fn load() -> Result<Self, HarnessAssetError> {
         Self::load_from_install(None)
@@ -414,6 +406,8 @@ impl RetailWorldDefinitions {
         }
 
         Ok(Self {
+            install_root: install.map(Path::to_path_buf),
+            startup_prototype: OnceLock::new(),
             startup,
             game_data,
             energy,
@@ -430,14 +424,6 @@ impl RetailWorldDefinitions {
     /// Admit these definitions into a fresh world in CnCGameEngine boot
     /// order, before NewGame (C++ GameEngine::init, GameEngine.cpp:428-458).
     pub fn admit(&self, logic: &mut GameLogic) -> Result<(), String> {
-        self.admit_with_startup(logic, || self.startup.admit())
-    }
-
-    fn admit_with_startup(
-        &self,
-        logic: &mut GameLogic,
-        startup: impl FnOnce() -> Result<crate::assets::ReceivingStartupContent, String>,
-    ) -> Result<(), String> {
         logic.admit_camera_application_movement(self.game_data.clone());
         // The application boot admits GameData's energy rules before any
         // build; without them every calcTimeToBuild hits the 0.01 floor.
@@ -446,7 +432,10 @@ impl RetailWorldDefinitions {
         // Roads and OCL before any object content is admitted.
         self.rules.admit(logic)?;
         logic.admit_locomotor_definitions(self.locomotors.clone())?;
-        logic.admit_startup_content(startup()?)?;
+        // Parse after installing the receiving baselines. Cloning the pristine
+        // content forks the mutable module data before any match overrides.
+        let content = self.startup_prototype.get_or_init(|| self.startup.admit()).clone()?;
+        logic.admit_startup_content(content)?;
         logic.admit_player_template_definitions(self.player_templates.clone())?;
         logic.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
         logic.upgrade_definition_base = self.upgrade_definitions.clone();

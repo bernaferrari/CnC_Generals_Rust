@@ -290,7 +290,10 @@ pub fn run_golden_campaign_ex(
     force_full_campaign: bool,
 ) -> generals_sim::GameLogicResult<GoldenCampaignResult> {
     let frames = frames.max(1);
-    let mut logic = GameLogic::new();
+    let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+        .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
+    let mut logic = definitions.new_mounted_world()
+        .map_err(generals_sim::GameLogicError::Configuration)?;
     #[cfg(not(target_arch = "wasm32"))]
     let profile = tempfile::tempdir().map_err(|error| {
         generals_sim::GameLogicError::Configuration(format!("campaign gate profile: {error}"))
@@ -334,13 +337,13 @@ pub fn run_golden_campaign_ex(
 
     // Default: retail campaign map load when available. Host-safe only when
     // force_full_campaign=false or retail assets missing.
-    let host_resolved = if force_full_campaign {
+    let host_resolved = logic.with_own_services(|| if force_full_campaign {
         campaign_resolved
             .clone()
             .or_else(|| resolve_first_existing(HOST_SAFE_MAP_CANDIDATES))
     } else {
         resolve_first_existing(HOST_SAFE_MAP_CANDIDATES).or_else(|| campaign_resolved.clone())
-    };
+    });
 
     // Retail BoneFX uses the receiving source model for current authored bone
     // queries. A headless gate owns the same mounted content service as Main,
@@ -437,7 +440,9 @@ pub fn run_golden_campaign_ex(
             .unwrap_or(false);
 
     // --- SinglePlayer world ---
-    crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::SinglePlayer)
+    logic.with_own_services_mut(|logic| definitions.admit(logic))
+        .map_err(generals_sim::GameLogicError::Configuration)?;
+    logic.start_new_game(GameMode::SinglePlayer)
         .map_err(generals_sim::GameLogicError::Configuration)?;
     let single_player = matches!(logic.game_mode(), GameMode::SinglePlayer);
 

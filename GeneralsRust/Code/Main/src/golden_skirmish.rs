@@ -639,21 +639,22 @@ fn existing_or_dozer_built(
 fn mid_match_save_load_ok(
     logic: &GameLogic,
     map_identity: &str,
-    definitions: Option<&RetailWorldDefinitions>,
+    definitions: &RetailWorldDefinitions,
 ) -> bool {
     // C++ GameState::loadGame runs in an engine that booted its INI
     // definitions (GameEngine::init) and loads the saved map before the
     // snapshot xfers, so the restore target boots exactly like the source.
     let booted_target = || {
-        let mut dest = boot_golden_world_with_definitions(true, definitions);
-        let _ = apply_skirmish_config(&mut dest, &golden_skirmish_config(map_identity));
-        dest
+        let mut dest = boot_definitions_world(definitions).ok()?;
+        let cfg = definitions.skirmish_config(map_identity);
+        apply_skirmish_config(&mut dest, &cfg).ok()?;
+        Some(dest)
     };
     // GameState::loadGame loads the saved map with loadingSaveGame set, so
     // GameLogic::startNewGame skips PlayerList::newMap (GameLogic.cpp:2069-2071);
     // the snapshot then admits into that saved-map foundation.
     let map_loaded_target = || {
-        let mut dest = booted_target();
+        let mut dest = booted_target()?;
         dest.begin_saved_snapshot_admission().ok()?;
         dest.load_map(map_identity).then_some(dest)
     };
@@ -687,7 +688,7 @@ fn mid_match_save_load_ok(
             log::warn!("golden SaveFileManager save failed: {e}");
         }
         if saved.is_ok() {
-            let mut logic2 = booted_target();
+            let Some(mut logic2) = booted_target() else { return false };
             match mgr.load_game("golden_mid", &mut logic2) {
                 Ok(_) => logic2.get_player(0).is_some(),
                 Err(e) => {
@@ -1568,7 +1569,7 @@ fn run_map_world_skirmish(
     logic: &mut GameLogic,
     map_identity: &str,
     frames: u32,
-    definitions: Option<&RetailWorldDefinitions>,
+    definitions: &RetailWorldDefinitions,
 ) -> generals_sim::GameLogicResult<VerticalSliceOutcome> {
     // The report counts every logic frame this slice simulated, not only the
     // caller's trailing `frames` budget.
@@ -2054,53 +2055,40 @@ fn run_map_world_skirmish(
 /// (GameEngine.cpp:428-458) before NewGame; without them the slice reports
 /// `no_map`.
 #[cfg(test)]
-fn boot_golden_world(map_exists: bool) -> GameLogic {
-    let definitions = RetailWorldDefinitions::load().ok();
-    boot_golden_world_with_definitions(map_exists, definitions.as_ref())
+fn boot_golden_world() -> GameLogic {
+    let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
+    boot_definitions_world(&definitions).unwrap()
 }
 
-fn boot_golden_world_with_definitions(
-    map_exists: bool,
-    definitions: Option<&RetailWorldDefinitions>,
-) -> GameLogic {
-    let mut logic = GameLogic::new();
-    if map_exists {
-        // GameEngine::init brings up TheFileSystem (local + BIG) before INI
-        // and GameLogic (GameEngine.cpp:281-329, 481). Skirmish map admission
-        // still resolves its scripts through its receiving filesystem.
-        let _ = crate::subsystem_manager::SubsystemInterface::init(
-            &mut crate::subsystem_manager::FileSystemSubsystem::new(),
-        );
-    }
-    if let Some(definitions) = definitions {
-        let _ = logic.with_own_services_mut(|logic| definitions.admit(logic));
-    }
-    logic
-}
-
-/// A separate mutable world from the verification run's immutable definitions.
-pub(crate) fn boot_definitions_world(definitions: Option<&RetailWorldDefinitions>) -> GameLogic {
-    boot_golden_world_with_definitions(false, definitions)
+pub(crate) fn boot_definitions_world(
+    definitions: &RetailWorldDefinitions,
+) -> generals_sim::GameLogicResult<GameLogic> {
+    let mut logic = definitions.new_mounted_world()
+        .map_err(generals_sim::GameLogicError::Configuration)?;
+    logic.with_own_services_mut(|logic| definitions.admit(logic))
+        .map_err(generals_sim::GameLogicError::Configuration)?;
+    Ok(logic)
 }
 
 pub fn run_golden_skirmish(
     map_override: Option<&str>,
     frames: u32,
 ) -> generals_sim::GameLogicResult<GoldenSkirmishResult> {
-    let definitions = RetailWorldDefinitions::load().ok();
-    run_golden_skirmish_with_definitions(map_override, frames, definitions.as_ref())
+    let definitions = RetailWorldDefinitions::load_for_verification()
+        .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
+    run_golden_skirmish_with_definitions(map_override, frames, &definitions)
 }
 
 pub(crate) fn run_golden_skirmish_with_definitions(
     map_override: Option<&str>,
     frames: u32,
-    definitions: Option<&RetailWorldDefinitions>,
+    definitions: &RetailWorldDefinitions,
 ) -> generals_sim::GameLogicResult<GoldenSkirmishResult> {
-    let (map_identity, map_exists) = resolve_map(map_override);
-    let config = golden_skirmish_config(&map_identity);
+    let mut logic = boot_definitions_world(definitions)?;
+    let (map_identity, map_exists) = logic.with_own_services(|| resolve_map(map_override));
+    let config = definitions.skirmish_config(&map_identity);
     let slots_active = config.slots.iter().filter(|s| s.is_active).count();
 
-    let mut logic = boot_golden_world_with_definitions(map_exists, definitions);
     let config_applied = apply_skirmish_config(&mut logic, &config).is_ok();
     logic.ensure_ai_faction_templates(Team::USA);
     logic.ensure_ai_faction_templates(Team::GLA);
@@ -2160,14 +2148,14 @@ pub(crate) fn run_golden_skirmish_with_definitions(
     };
 
     // Deterministic config apply checkpoints (two fresh worlds, same config).
-    let mut a = boot_golden_world_with_definitions(map_exists, definitions);
-    let mut b = boot_golden_world_with_definitions(map_exists, definitions);
-    let _ = apply_skirmish_config(&mut a, &config);
-    let _ = apply_skirmish_config(&mut b, &config);
-    let ha = AuthorityProbe::capture(&a, 0).checkpoint_hash();
-    let hb = AuthorityProbe::capture(&b, 0).checkpoint_hash();
-    let mut checkpoint_hashes = vec![ha, hb];
-    checkpoint_hashes.push(AuthorityProbe::capture(&logic, 0).checkpoint_hash());
+    let start_hash = || -> generals_sim::GameLogicResult<u64> {
+        let mut world = boot_definitions_world(definitions)?;
+        apply_skirmish_config(&mut world, &config).map_err(generals_sim::GameLogicError::Configuration)?;
+        Ok(AuthorityProbe::capture(&world, 0).checkpoint_hash())
+    };
+    let ha = start_hash()?;
+    let hb = start_hash()?;
+    let checkpoint_hashes = vec![ha, hb, AuthorityProbe::capture(&logic, 0).checkpoint_hash()];
 
     // The retail INI names the GLA skirmish build list uses (ThingFactory
     // admits only INI templates), not the port's GLA_* aliases.
@@ -2369,7 +2357,7 @@ mod tests {
             return;
         }
         let config = golden_skirmish_config(&map_identity);
-        let mut logic = boot_golden_world(map_exists);
+        let mut logic = boot_golden_world();
         let _ = apply_skirmish_config(&mut logic, &config);
         assert!(logic.load_map(&map_identity));
         let base = logic
@@ -2409,7 +2397,7 @@ mod tests {
             return;
         }
         let config = golden_skirmish_config(&map_identity);
-        let mut logic = boot_golden_world(map_exists);
+        let mut logic = boot_golden_world();
         let _ = apply_skirmish_config(&mut logic, &config);
         assert!(logic.load_map(&map_identity), "map load");
         let base = logic
@@ -2697,7 +2685,7 @@ mod tests {
             return;
         }
         let config = golden_skirmish_config(&map_identity);
-        let mut logic = boot_golden_world(map_exists);
+        let mut logic = boot_golden_world();
         let _ = apply_skirmish_config(&mut logic, &config);
         assert!(logic.load_map(&map_identity));
         let mut by_team = std::collections::BTreeMap::<String, u32>::new();

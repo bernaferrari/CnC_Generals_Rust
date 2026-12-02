@@ -148,16 +148,21 @@ fn corrupted_projectile_template_cannot_rebind_a_live_actor() {
     let (mut original, _, _) = launch(0);
     let id = original.combat_system.projectiles_snapshot()[0].id;
     let mut saved = encoded_snapshot(&original);
-    let frame = saved.lifecycle_tail.windows(4).position(|bytes| bytes == b"CPRJ").unwrap();
-    let payload = frame + 12;
-    let offset = saved.lifecycle_tail[payload..].windows(b"SameMissile".len())
-        .position(|bytes| bytes == b"SameMissile").unwrap() + payload;
-    saved.lifecycle_tail[offset..offset + 11].copy_from_slice(b"OtherMissil");
+    use crate::save_load::snapshot::LifecycleRecordPayload;
+    let payload = &mut saved.lifecycle_records.combat_projectile.as_mut().unwrap().payload;
+    let flights = match payload {
+        LifecycleRecordPayload::CombatProjectiles(flights) => flights,
+        LifecycleRecordPayload::CombatContinuation((flights, _)) => flights,
+        _ => panic!("expected projectile continuation"),
+    };
+    let flight = flights.arena.projectiles.iter_mut().find(|shot| shot.id == id).unwrap();
+    assert_eq!(flight.projectile_object_name, "SameMissile");
+    flight.projectile_object_name = "OtherMissil".into();
     let bytes = bincode_legacy::serialize(&saved).unwrap();
-    let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+    assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).is_err());
     let (mut receiving, _, _) = launch(1000);
     let before = arena_bytes(&receiving);
-    assert!(SnapshotBuilder::new().restore_from_snapshot(&decoded, &mut receiving).is_err());
+    assert!(SnapshotBuilder::new().restore_from_snapshot(&saved, &mut receiving).is_err());
     assert_eq!(arena_bytes(&receiving), before);
 
     original.combat_system.projectile_mut(id).unwrap().projectile_object_name = "OtherMissil".into();
@@ -293,9 +298,7 @@ fn encoded_missing_target_keeps_actual_missile_retirement_without_body_damage() 
 fn corrupt_present_projectile_frame_rejects_before_receiver_mutation() {
     let (original, _, _) = launch(0);
     let mut saved = encoded_snapshot(&original);
-    // The lifecycle_tail blob now begins directly with the CPRJ record.
-    assert_eq!(&saved.lifecycle_tail[0..4], b"CPRJ");
-    saved.lifecycle_tail[4..8].copy_from_slice(&99_u32.to_le_bytes());
+    saved.lifecycle_records.combat_projectile.as_mut().unwrap().version = 99;
     let (mut receiver, _, target) = launch(1000);
     let before = arena_bytes(&receiver);
     let frame = receiver.frame;

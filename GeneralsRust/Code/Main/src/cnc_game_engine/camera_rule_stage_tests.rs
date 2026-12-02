@@ -95,25 +95,10 @@ fn legacy_camera_restore_uses_saved_map_rules_not_active_or_application_maximum(
                 .serialize(&legacy)
                 .unwrap();
             GameLogic::decode_camera_continuation(&logic).unwrap();
-            let mut payload = Vec::new();
-            payload.extend_from_slice(&(logic.len() as u32).to_le_bytes());
-            payload.extend(logic);
-            payload.extend_from_slice(&0u32.to_le_bytes());
-            let mut framed = b"CAMC".to_vec();
-            framed.extend_from_slice(&1u32.to_le_bytes());
-            framed.extend_from_slice(&((payload.len() * 2) as u32).to_le_bytes());
-            for value in payload {
-                framed.extend(format!("{value:02x}").as_bytes());
-            }
-            let at = snapshot
-                .lifecycle_tail
-                .windows(4)
-                .position(|word| word == b"CAMC")
-                .unwrap();
-            let len =
-                u32::from_le_bytes(snapshot.lifecycle_tail[at + 8..at + 12].try_into().unwrap())
-                    as usize;
-            snapshot.lifecycle_tail.splice(at..at + 12 + len, framed);
+            snapshot.camera_continuation = Some(crate::save_load::snapshot::CameraContinuationSnapshot {
+                logic,
+                native: Vec::new(),
+            });
             let info = SaveGameInfo {
                 pristine_map_name: None,
                 filename: "camera".into(),

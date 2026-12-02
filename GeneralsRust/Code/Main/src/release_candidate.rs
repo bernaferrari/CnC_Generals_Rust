@@ -11,12 +11,11 @@ use crate::game_logic::{KindOf, Resources, Team, ThingTemplate};
 use crate::golden_campaign::run_golden_campaign;
 use crate::golden_skirmish::{boot_definitions_world, run_golden_skirmish_with_definitions};
 use crate::parallel_harness::RetailWorldDefinitions;
-use crate::save_load::SaveLoadManager;
 use crate::save_load::campaign::{
     CampaignId, CampaignManager, MissionCompletionData, MissionDifficulty, MissionInfo,
     MissionStatus,
 };
-use crate::skirmish_config::{apply_skirmish_config, golden_skirmish_config};
+use crate::skirmish_config::apply_skirmish_config;
 use crate::ui::hud_state::{UiColor, color_for_player};
 use crate::ui::main_menu::MainMenuState;
 use glam::Vec3;
@@ -263,8 +262,11 @@ pub fn exercise_presentation_paths() -> (bool, String) {
 
 /// Campaign / Generals Challenge progression soak on CampaignManager production API.
 pub fn exercise_campaign_progression_soak() -> (bool, String) {
-    let _ = std::fs::create_dir_all(SaveLoadManager::default_save_directory().join("Campaign"));
-    let mut mgr = CampaignManager::new();
+    let profile = match tempfile::tempdir() {
+        Ok(profile) => profile,
+        Err(error) => return (false, format!("campaign test profile: {error}")),
+    };
+    let mut mgr = CampaignManager::with_campaign_directory(profile.path().to_path_buf());
     mgr.mission_definitions.insert(
         "RC_USA_01".into(),
         MissionInfo {
@@ -344,11 +346,10 @@ pub fn exercise_campaign_progression_soak() -> (bool, String) {
             no_losses: true,
             stealth_completion: false,
         };
-        let _ = mgr.complete_mission("RC_USA_01", MissionDifficulty::Normal, data);
-        usa_done = matches!(
+        usa_done = mgr.complete_mission("RC_USA_01", MissionDifficulty::Normal, data).is_ok() && matches!(
             mgr.get_mission_status("RC_USA_01"),
             MissionStatus::Completed | MissionStatus::CompletedPerfect
-        ) || mgr.get_campaign_completion(CampaignId::USACampaign) > 0.0;
+        );
     }
 
     let ch_start = mgr
@@ -374,11 +375,10 @@ pub fn exercise_campaign_progression_soak() -> (bool, String) {
             no_losses: true,
             stealth_completion: true,
         };
-        let _ = mgr.complete_mission("RC_GEN_01", MissionDifficulty::Hard, data);
-        ch_done = matches!(
+        ch_done = mgr.complete_mission("RC_GEN_01", MissionDifficulty::Hard, data).is_ok() && matches!(
             mgr.get_mission_status("RC_GEN_01"),
             MissionStatus::Completed | MissionStatus::CompletedPerfect
-        ) || mgr.get_campaign_completion(CampaignId::USAGeneral) > 0.0;
+        );
     }
 
     let ok = usa_start && usa_done && ch_start && ch_done;
@@ -412,11 +412,12 @@ pub fn run_release_candidate_package(
     let mut soak_ok = true;
     let mut start_hashes = Vec::new();
     // Every run gets a fresh simulation from the same mounted inputs.
-    let definitions = RetailWorldDefinitions::load().ok();
+    let definitions = RetailWorldDefinitions::load_for_verification()
+        .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
 
     for i in 0..soak_runs.max(1) {
-        let cfg = golden_skirmish_config(&format!("RCSoak{i}"));
-        let mut logic = boot_definitions_world(definitions.as_ref());
+        let cfg = definitions.skirmish_config(&format!("RCSoak{i}"));
+        let mut logic = boot_definitions_world(&definitions)?;
         if apply_skirmish_config(&mut logic, &cfg).is_err() {
             soak_ok = false;
             continue;
@@ -426,11 +427,14 @@ pub fn run_release_candidate_package(
         t.set_health(100.0);
         t.add_kind_of(KindOf::Infantry);
         logic.templates.insert("RCSoakUnit".into(), t);
-        let _ = logic.create_object("RCSoakUnit", Team::USA, Vec3::ZERO);
+        if logic.create_object("RCSoakUnit", Team::USA, Vec3::ZERO).is_none() {
+            soak_ok = false;
+        }
 
         start_hashes.push(AuthorityProbe::capture(&logic, 0).checkpoint_hash());
+        let start_frame = logic.get_frame();
         let probes = advance_authority_frames(&mut logic, 0, frames.max(1));
-        if probes.is_empty() {
+        if probes.last().map(|p| p.frame) != Some(start_frame.wrapping_add(frames.max(1))) {
             soak_ok = false;
         }
     }
@@ -438,47 +442,48 @@ pub fn run_release_candidate_package(
     let deterministic_match =
         !start_hashes.is_empty() && start_hashes.iter().all(|&h| h == start_hashes[0]);
 
-    // Dual-run: identical config + identical frame advances → equal end hashes.
-    let cfg = golden_skirmish_config("RCDual");
-    let mut la = boot_definitions_world(definitions.as_ref());
-    let mut lb = boot_definitions_world(definitions.as_ref());
-    let _ = apply_skirmish_config(&mut la, &cfg);
-    let _ = apply_skirmish_config(&mut lb, &cfg);
-    let pa = advance_authority_frames(&mut la, 0, frames.max(1));
-    let pb = advance_authority_frames(&mut lb, 0, frames.max(1));
-    let dual_run_hash_match = pa
-        .last()
-        .zip(pb.last())
-        .map(|(a, b)| a.checkpoint_hash() == b.checkpoint_hash())
-        .unwrap_or(false);
+    // Compare the two receiving worlds at every frame.
+    let cfg = definitions.skirmish_config("RCDual");
+    let (dual_run_hash_match, retail_map_found) = {
+        let mut a = boot_definitions_world(&definitions)?;
+        let mut b = boot_definitions_world(&definitions)?;
+        apply_skirmish_config(&mut a, &cfg).map_err(generals_sim::GameLogicError::Configuration)?;
+        apply_skirmish_config(&mut b, &cfg).map_err(generals_sim::GameLogicError::Configuration)?;
+        let first = advance_authority_frames(&mut a, 0, frames.max(1));
+        let second = advance_authority_frames(&mut b, 0, frames.max(1));
+        let found = a.with_own_services(|| {
+            crate::game_logic::script_loader::find_map_file("Maps/Lone Eagle/Lone Eagle.map").is_some()
+        });
+        (!first.is_empty() && first == second, found)
+    };
 
-    // Without a retail map both runs report status=no_map from identical
-    // boots, so the cash compare stays a determinism check either way.
-    let g1 = run_golden_skirmish_with_definitions(None, 4, definitions.as_ref())?;
-    let g2 = run_golden_skirmish_with_definitions(None, 4, definitions.as_ref())?;
-    let golden_cash_match = g1.human_cash == g2.human_cash && g1.ai_cash == g2.ai_cash;
+    let g1 = run_golden_skirmish_with_definitions(None, 4, &definitions)?;
+    let g2 = run_golden_skirmish_with_definitions(None, 4, &definitions)?;
+    let golden_runs_match = g1.status == "success"
+        && g2.status == "success"
+        && g1.frames_advanced == g2.frames_advanced
+        && g1.human_cash == g2.human_cash
+        && g1.ai_cash == g2.ai_cash
+        && g1.checkpoint_hashes == g2.checkpoint_hashes;
 
     // Real asset path: known-missing file must diagnose; verification fails closed.
     let missing_verify = handle_gameplay_asset("Data/Missing/NoSuch_RC_Asset.w3d", true);
     let missing_runtime = handle_gameplay_asset("Data/Missing/NoSuch_RC_Asset.w3d", false);
-    let existing = handle_gameplay_asset(
-        "windows_game/extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map",
-        false,
-    );
     // TextureManager production missing path (wired to owned MissingAssetDiagnostics).
     let tex_misses = exercise_texture_manager_missing_path("Data/Missing/RC_NoSuchTex.tga");
     let missing_asset_policy_ok = missing_verify.is_err()
         && matches!(missing_runtime, Ok(AssetLoadOutcome::Missing { .. }))
-        && texture_missing_diagnostic(tex_misses.max(1), "RC_NoSuchTex.tga", true).is_err()
+        && texture_missing_diagnostic(tex_misses, "RC_NoSuchTex.tga", true).is_err()
         && texture_missing_diagnostic(0, "ok.tga", true).is_ok()
         && tex_misses > 0
-        && (matches!(existing, Ok(AssetLoadOutcome::Found { .. }))
-            || matches!(existing, Ok(AssetLoadOutcome::Missing { .. })));
+        && retail_map_found;
 
     let (presentation_ok, presentation_detail) = exercise_presentation_paths();
     let (campaign_soak_ok, campaign_detail) = exercise_campaign_progression_soak();
     let campaign_runtime = run_golden_campaign(None, 5)?;
-    let campaign_runtime_ok = campaign_runtime.campaign_playable_claim
+    let campaign_runtime_ok = campaign_runtime.retail_campaign_map_loaded
+        && campaign_runtime.mission_scripts_installed_count > 0
+        && campaign_runtime.campaign_playable_claim
         && campaign_runtime.status == "success"
         && campaign_runtime.frames_advanced > 0
         && campaign_runtime.scripts_tick_ok;
@@ -486,9 +491,9 @@ pub fn run_release_candidate_package(
 
     // Deterministic trace production path.
     {
-        let mut logic = boot_definitions_world(definitions.as_ref());
-        let cfg = golden_skirmish_config("RCTrace");
-        let _ = apply_skirmish_config(&mut logic, &cfg);
+        let mut logic = boot_definitions_world(&definitions)?;
+        let cfg = definitions.skirmish_config("RCTrace");
+        apply_skirmish_config(&mut logic, &cfg).map_err(generals_sim::GameLogicError::Configuration)?;
         let scenario = TraceScenario::new([1, 2, 3, 4, 5, 6], 3);
         let frames = run_trace_scenario(&mut logic, &scenario)?;
         if frames.is_empty() {
@@ -503,7 +508,7 @@ pub fn run_release_candidate_package(
             && presentation_ok
             && campaign_soak_ok
             && campaign_runtime_ok,
-        deterministic_match: deterministic_match && golden_cash_match,
+        deterministic_match: deterministic_match && golden_runs_match,
         dual_run_hash_match,
         missing_asset_policy_ok,
         presentation_ok,
@@ -512,7 +517,7 @@ pub fn run_release_candidate_package(
         retail_campaign_map_loaded,
         golden_status: g1.status.clone(),
         detail: format!(
-            "g1_frames={} g2_frames={} dual_hash={} cash={} presentation={} campaign={} campaign_runtime={} retail_campaign_map={}",
+            "g1_frames={} g2_frames={} dual_hash={} cash={} presentation={} campaign={} campaign_runtime={} retail_campaign_map={} golden_report={} campaign_report={}",
             g1.frames_advanced,
             g2.frames_advanced,
             dual_run_hash_match,
@@ -520,7 +525,9 @@ pub fn run_release_candidate_package(
             presentation_detail,
             campaign_detail,
             campaign_runtime_ok,
-            retail_campaign_map_loaded
+            retail_campaign_map_loaded,
+            crate::golden_skirmish::format_golden_report(&g1),
+            campaign_runtime.status,
         ),
     })
 }
