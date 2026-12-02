@@ -1049,6 +1049,12 @@ impl SpawnBehavior {
         let mut somebody_is_selected = false;
         let mut somebody_is_not_selected = false;
         self.self_tasking_spawn_count = 0;
+        // SpawnBehavior.cpp:862 captures the parent veterancy once before the
+        // roster walk; child-to-parent promotion must not change the rank used
+        // for later children in the same pass.
+        let vet_level = self
+            .with_object(|obj_guard| obj_guard.get_veterancy_level())
+            .map_err(|_| "Failed to read object")?;
 
         // Process each spawn
         for &spawn_id in &self.spawn_ids {
@@ -1070,11 +1076,8 @@ impl SpawnBehavior {
 
                 // Handle veterancy synchronization
                 let spawn_vet_level = spawn_guard.get_veterancy_level();
-                let obj_vet_level = self
-                    .with_object(|obj_guard| obj_guard.get_veterancy_level())
-                    .map_err(|_| "Failed to read object")?;
 
-                if spawn_vet_level > obj_vet_level {
+                if spawn_vet_level > vet_level {
                     // C++ SpawnBehavior.cpp:889-892: setVeterancyLevel(spawnVetLevel)
                     // on the producer (ExperienceTracker.h:30 default provideFeedback
                     // TRUE); the C++ tracker fires Object::onVeterancyLevelChanged
@@ -1082,14 +1085,14 @@ impl SpawnBehavior {
                     let _ = self.with_object_mut(|obj_guard| {
                         obj_guard.set_veterancy_level_with_side_effects(spawn_vet_level, true);
                     });
-                } else if spawn_vet_level < obj_vet_level {
+                } else if spawn_vet_level < vet_level {
                     // C++ SpawnBehavior.cpp:893-896: setVeterancyLevel(vetLevel) on the
                     // spawn instead — same side-effect fan-out, feedback TRUE.
                     drop(spawn_guard);
                     if let Some(spawn_arc) = TheGameLogic::find_object_by_id(spawn_id) {
                         if let Ok(mut spawn_write_guard) = spawn_arc.write() {
                             spawn_write_guard
-                                .set_veterancy_level_with_side_effects(obj_vet_level, true);
+                                .set_veterancy_level_with_side_effects(vet_level, true);
                         }
                     }
                     spawn_guard = current_spawn.read().map_err(|_| "Failed to read spawn")?;
@@ -1167,18 +1170,18 @@ impl SpawnBehavior {
             }
         }
 
-        // Update health box position (average of spawn positions)
-        if spawn_count > 0 {
-            avg_spawn_pos /= spawn_count as Real;
-            let obj_pos = self
-                .with_object(|obj_guard| *obj_guard.get_position())
-                .map_err(|_| "Failed to read object")?;
-            avg_spawn_pos -= obj_pos;
+        // Update health box position (average of spawn positions). C++
+        // performs this division outside the spawn-count guard, so an empty
+        // roster intentionally propagates the zero-count arithmetic result.
+        avg_spawn_pos /= spawn_count as Real;
+        let obj_pos = self
+            .with_object(|obj_guard| *obj_guard.get_position())
+            .map_err(|_| "Failed to read object")?;
+        avg_spawn_pos -= obj_pos;
 
-            let _ = self.with_object_mut(|obj_guard| {
-                obj_guard.set_health_box_offset(avg_spawn_pos);
-            });
-        }
+        let _ = self.with_object_mut(|obj_guard| {
+            obj_guard.set_health_box_offset(avg_spawn_pos);
+        });
 
         // Update aggregate health
         if spawn_count > 0 {
