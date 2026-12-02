@@ -1419,6 +1419,11 @@ impl ControlBar {
     ) {
         let scheme = game_engine::common::ini::get_control_bar_scheme_manager()
             .and_then(|manager| manager.read().get_active_scheme().cloned());
+        self.build_up_clock_color = leftover_color_from_packed(
+            scheme
+                .as_ref()
+                .map_or(DEFAULT_BUILD_UP_CLOCK_COLOR, |scheme| scheme.build_up_clock_color),
+        );
         let Some(scheme) = scheme else {
             self.set_command_bar_border_colors(None, None, None, None);
             return;

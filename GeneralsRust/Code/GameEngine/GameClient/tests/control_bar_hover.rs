@@ -6,8 +6,10 @@ use game_client_rust::gui::callbacks::control_bar_callbacks::StandaloneControlBa
 use game_client_rust::gui::control_bar::{
     CommandButtonMappedBorderType, ControlBar, SelectedContextFacts,
 };
-use game_client_rust::gui::gadgets::{Color, Gadget, GadgetState};
-use game_client_rust::gui::game_window::{WindowMessage, WindowState, WindowWidget};
+use game_client_rust::gui::gadgets::{ClockMode, Color, Gadget, GadgetState};
+use game_client_rust::gui::game_window::{
+    WindowEventEffects, WindowMessage, WindowState, WindowStatus, WindowWidget,
+};
 use game_client_rust::gui::window_draw_context::WindowDrawContext;
 use game_client_rust::gui::window_manager::WindowManager;
 use game_engine::common::{
@@ -22,9 +24,7 @@ use game_engine::common::{
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
 use std::{io::Read, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
-#[test]
-#[ignore = "requires the installed Zero Hour WindowZH.big and INIZH.big archives"]
-fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
+fn retail_control_bar_files() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let root = PathBuf::from(std::env::var_os("GENERALS_ASSETS_DIR").expect("retail install"));
     let find_archive = |name| {
         find_file_case_insensitive(&root, name)
@@ -52,7 +52,13 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
     };
     let path = extract("Window/ControlBar.wnd", "ControlBar.wnd");
     let scheme = extract("Data/INI/ControlBarScheme.ini", "ControlBarScheme.ini");
+    (directory, path, scheme)
+}
 
+#[test]
+#[ignore = "requires the installed Zero Hour WindowZH.big and INIZH.big archives"]
+fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
+    let (_directory, path, scheme) = retail_control_bar_files();
     let world = new_world_services();
     with_world_services(&world, || {
         INI::new().load(&scheme, INILoadType::Overwrite).unwrap();
@@ -220,6 +226,202 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
 
                 manager.process_mouse_event(WindowMessage::MousePos, x, y, data, effects);
                 assert_eq!(state().0, GadgetState::Hovered);
+            });
+        });
+    });
+}
+
+#[test]
+#[ignore = "requires the installed Zero Hour WindowZH.big and INIZH.big archives"]
+fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
+    let (_directory, path, scheme) = retail_control_bar_files();
+    let world = new_world_services();
+    with_world_services(&world, || {
+        INI::new().load(&scheme, INILoadType::Overwrite).unwrap();
+        game_client_rust::display::image::get_mapped_image_collection()
+            .write()
+            .add_image(game_client_rust::display::image::Image::with_name(
+                "SCBigButton",
+            ));
+        let mut bar = ControlBar::new();
+        let mut client = GameClient::new().unwrap();
+        client.with_window_event_effects(None, |effects| {
+            effects.with_manager(|manager, effects| {
+                manager.set_screen_size(800, 600);
+                manager
+                    .load_window(path.to_str().unwrap(), effects)
+                    .unwrap();
+                let mut view = View::new();
+                let mut viewport = StandaloneControlBarViewport::new(manager, &mut view);
+                let parent = manager.find_window_by_name("ControlBar.wnd:ControlBarParent");
+                bar.set_control_bar_scheme_by_player_side_owned(
+                    "America",
+                    &mut viewport,
+                    false,
+                    false,
+                    parent,
+                    manager,
+                    effects,
+                );
+                let bar = &mut bar;
+                const UPGRADE: &str = "Upgrade_TestQueue";
+                const ART: &str = "TestQueueCameo";
+                game_client_rust::display::image::get_mapped_image_collection()
+                    .write()
+                    .add_image(game_client_rust::display::image::Image::with_name(ART));
+                let mut upgrades = UpgradeCenter::new();
+                let mut ini = INI::new();
+                ini.with_inline_source(
+                    &format!("Upgrade {UPGRADE}\n ButtonImage = {ART}\nEnd\n"),
+                    |ini| {
+                        ini.read_line()?;
+                        upgrades.parse_upgrade_definition(ini)
+                    },
+                )
+                .unwrap();
+                let mut actions = ReceivingActionDefinitions::default();
+                actions
+                    .apply_source_with_load_type(
+                        "CommandSet TestFactoryCommands\nEnd\n",
+                        &ScienceNameFacts::from_store(&ScienceStore::new_owned()),
+                        INILoadType::Overwrite,
+                    )
+                    .unwrap();
+                bar.set_receiving_upgrade_definitions(&upgrades, Some(Arc::new(actions)));
+                bar.apply_presentation_selected_context(SelectedContextFacts {
+                    controllable: true,
+                    ..Default::default()
+                });
+                bar.admit_presentation_selection(vec![1]);
+                bar.sync_command_set_from_presentation(Some("TestFactoryCommands"));
+
+                let fill_queue = |bar: &mut ControlBar,
+                                  manager: &mut WindowManager,
+                                  effects: &mut WindowEventEffects<'_>,
+                                  progress: Option<f32>| {
+                    let queue = [(UPGRADE.to_string(), progress.unwrap_or(0.0_f32), true)];
+                    bar.sync_selection_display_from_presentation(
+                        Some("TestFactory"),
+                        100.0,
+                        100.0,
+                        1,
+                        None,
+                        progress,
+                        Some(UPGRADE),
+                        &queue,
+                        false,
+                    );
+                    bar.update_owned(Duration::from_millis(33), manager, effects)
+                        .unwrap();
+                };
+                fill_queue(bar, manager, effects, Some(0.25));
+
+                let parent = manager
+                    .find_window_by_name("ControlBar.wnd:ProductionQueueWindow")
+                    .unwrap();
+                let first = manager
+                    .find_window_by_name("ControlBar.wnd:ButtonQueue01")
+                    .unwrap();
+                let second = manager
+                    .find_window_by_name("ControlBar.wnd:ButtonQueue02")
+                    .unwrap();
+                assert!(!parent.borrow().is_hidden());
+                let clock = || {
+                    let window = first.borrow();
+                    let Some(WindowWidget::PushButton(button)) = window.widget() else {
+                        panic!("queue slot is a PushButton");
+                    };
+                    button.clock_request()
+                };
+                assert!(
+                    first.borrow().is_enabled(),
+                    "the active queue entry must appear as a clickable cameo"
+                );
+                assert_eq!(
+                    first
+                        .borrow()
+                        .get_enabled_draw_data(0)
+                        .unwrap()
+                        .image
+                        .unwrap()
+                        .name,
+                    ART
+                );
+                assert!(
+                    first
+                        .borrow()
+                        .get_status()
+                        .contains(WindowStatus::USE_OVERLAY_STATES)
+                );
+                assert_eq!(
+                    clock(),
+                    Some((ClockMode::Inverse, 25, Color::rgba(0, 0, 0, 160)))
+                );
+                assert!(!second.borrow().is_enabled());
+                assert_eq!(
+                    second
+                        .borrow()
+                        .get_disabled_draw_data(0)
+                        .unwrap()
+                        .image
+                        .unwrap()
+                        .name,
+                    "SCBigButton"
+                );
+                assert!(
+                    !second
+                        .borrow()
+                        .get_status()
+                        .contains(WindowStatus::USE_OVERLAY_STATES)
+                );
+
+                let (x, y) = first.borrow().get_screen_position();
+                let (width, height) = first.borrow().get_size();
+                let (x, y) = (x + width / 2, y + height / 2);
+                let packed = (((y as u32) << 16) | ((x as u32) & 0xFFFF)) as usize;
+                manager.process_mouse_event(WindowMessage::MousePos, x, y, packed, effects);
+                assert!(
+                    first
+                        .borrow()
+                        .instance_data()
+                        .state
+                        .contains(WindowState::HILITED)
+                );
+                fill_queue(bar, manager, effects, None);
+                assert!(
+                    first
+                        .borrow()
+                        .instance_data()
+                        .state
+                        .contains(WindowState::HILITED)
+                );
+                assert_eq!(
+                    clock(),
+                    None,
+                    "the next frame can withdraw an unpainted clock"
+                );
+
+                bar.sync_selection_display_from_presentation(
+                    Some("TestFactory"),
+                    100.0,
+                    100.0,
+                    1,
+                    None,
+                    None,
+                    None,
+                    &[],
+                    false,
+                );
+                bar.update_owned(Duration::from_millis(33), manager, effects)
+                    .unwrap();
+                assert!(parent.borrow().is_hidden());
+                assert!(!first.borrow().is_enabled());
+                assert!(
+                    !first
+                        .borrow()
+                        .get_status()
+                        .contains(WindowStatus::USE_OVERLAY_STATES)
+                );
             });
         });
     });

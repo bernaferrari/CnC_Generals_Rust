@@ -383,6 +383,7 @@ pub struct ControlBar {
     /// Live-host getCommandAvailability residual (OBJECT_REGISTRY empty).
     presentation_availability: PresentationAvailabilityResidual,
 
+    build_up_clock_color: crate::gui::gadgets::Color,
     border_colors: CommandBarBorderColors,
 }
 

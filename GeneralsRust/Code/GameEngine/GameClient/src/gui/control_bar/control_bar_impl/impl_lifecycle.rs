@@ -252,6 +252,7 @@ impl ControlBar {
             ingame_entry_context_applied: false,
             presentation_availability: PresentationAvailabilityResidual::default(),
 
+            build_up_clock_color: leftover_color_from_packed(DEFAULT_BUILD_UP_CLOCK_COLOR),
             border_colors: CommandBarBorderColors::default(),
         }
     }

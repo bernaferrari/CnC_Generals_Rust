@@ -18,6 +18,9 @@ const MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS: usize = 6;
 /// Foreground image layer boundary (layers 0-2 are foreground, 3-5 are background)
 const CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS: usize = 3;
 
+/// Default from ControlBarScheme.cpp and ControlBar.cpp.
+pub const DEFAULT_BUILD_UP_CLOCK_COLOR: u32 = 0x6400_0000;
+
 /// Represents a single image entry within a control bar scheme layer
 #[derive(Debug, Clone)]
 pub struct SchemeImage {
@@ -148,6 +151,7 @@ pub struct ControlBarScheme {
     pub video_parts: Vec<ControlBarSchemeVideoPart>,
     /// Screen creation resolution (matches C++ m_ScreenCreationRes)
     pub screen_creation_res: ICoord2D,
+    pub build_up_clock_color: u32,
     pub button_border_build_color: Option<u32>,
     pub button_border_action_color: Option<u32>,
     pub button_border_upgrade_color: Option<u32>,
@@ -280,6 +284,7 @@ impl Default for ControlBarScheme {
             animation_parts: Vec::new(),
             video_parts: Vec::new(),
             screen_creation_res: ICoord2D { x: 800, y: 600 },
+            build_up_clock_color: DEFAULT_BUILD_UP_CLOCK_COLOR,
             button_border_build_color: None,
             button_border_action_color: None,
             button_border_upgrade_color: None,
@@ -1264,6 +1269,15 @@ macro_rules! parse_coord_field {
     };
 }
 
+fn parse_build_up_clock_color(
+    _ini: &mut INI,
+    scheme: &mut ControlBarScheme,
+    args: &[&str],
+) -> INIResult<()> {
+    scheme.build_up_clock_color = INI::parse_color_int_ordered(args)?;
+    Ok(())
+}
+
 macro_rules! parse_button_border_color {
     ($fn_name:ident, $field:ident) => {
         fn $fn_name(_ini: &mut INI, scheme: &mut ControlBarScheme, args: &[&str]) -> INIResult<()> {
@@ -1510,6 +1524,10 @@ const CONTROL_BAR_SCHEME_FIELDS: &[FieldParse<ControlBarScheme>] = &[
     FieldParse {
         token: "QueueButtonImage",
         parse: parse_queue_button_image,
+    },
+    FieldParse {
+        token: "BuildUpClockColor",
+        parse: parse_build_up_clock_color,
     },
     FieldParse {
         token: "ButtonBorderBuildColor",

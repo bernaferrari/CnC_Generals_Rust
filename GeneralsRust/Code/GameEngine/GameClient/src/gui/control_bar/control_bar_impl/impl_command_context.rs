@@ -99,54 +99,38 @@ impl ControlBar {
             }
         }
 
-        // C++ updateContextCommand: CP_BUILD_QUEUE vs setPortraitByObject.
+        // ControlBarCommand.cpp:713-780 binds the queue before drawing its head.
         let queue_visible = has_production || !self.build_queue_data.is_empty();
+        let queue_window =
+            receiving_manager.find_window_by_name("ControlBar.wnd:ProductionQueueWindow");
+        if receiving_frame
+            && (queue_visible || queue_window.as_ref().is_some_and(|win| !win.borrow().is_hidden()))
+        {
+            self.leftover_bind_build_queue_windows(&self.context, receiving_manager, effects);
+        }
+        if let Some(window) = queue_window {
+            let _ = window.borrow_mut().hide(!queue_visible, receiving_manager);
+        }
         if queue_visible {
             if !receiving_frame {
                 self.set_portrait_by_object_id(None);
             }
-            (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
-                // C++ ControlBar.cpp:1076-1077 — CP_BUILD_QUEUE parent is
-                // "ControlBar.wnd:ProductionQueueWindow"; ControlBarCommand.cpp
-                // :713-743 shows/hides it around the producer's queue. The
-                // previous "ControlBar.wnd:BuildQueue" name never matched, so
-                // the queue grid stayed painted while empty.
+            if let Some(percent) = first_progress {
                 if let Some(win) =
-                    receiving_manager.find_window_by_name("ControlBar.wnd:ProductionQueueWindow")
+                    receiving_manager.find_window_by_name("ControlBar.wnd:ButtonQueue01")
                 {
-                    let _ = win.borrow_mut().hide(false, receiving_manager);
-                }
-                if let Some(percent) = first_progress {
-                    if let Some(win) =
-                        receiving_manager.find_window_by_name("ControlBar.wnd:ButtonQueue01")
+                    if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
+                        win.borrow_mut().widget_mut()
                     {
-                        if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                            win.borrow_mut().widget_mut()
-                        {
-                            button.set_inverse_clock(
-                                (percent * 100.0).clamp(0.0, 100.0) as u8,
-                                crate::gui::gadgets::Color {
-                                    r: 0,
-                                    g: 0,
-                                    b: 0,
-                                    a: 100,
-                                },
-                            );
-                        }
+                        button.set_inverse_clock(
+                            (percent * 100.0).clamp(0.0, 100.0) as u8,
+                            self.build_up_clock_color,
+                        );
                     }
                 }
-            })(receiving_manager);
-        } else {
-            (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
-                if let Some(win) =
-                    receiving_manager.find_window_by_name("ControlBar.wnd:ProductionQueueWindow")
-                {
-                    let _ = win.borrow_mut().hide(true, receiving_manager);
-                }
-            })(receiving_manager);
-            if !receiving_frame {
-                self.set_portrait_by_object_id(Some(obj_id));
             }
+        } else if !receiving_frame {
+            self.set_portrait_by_object_id(Some(obj_id));
         }
 
         let context = &self.context;
@@ -851,12 +835,6 @@ impl ControlBar {
         availability_by_name: &HashMap<String, (CommandAvailability, Option<u8>)>,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        const CLOCK_COLOR: crate::gui::gadgets::Color = crate::gui::gadgets::Color {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 100,
-        };
         (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
             for i in 0..14 {
                 let win_name = format!("ControlBar.wnd:ButtonCommand{:02}", i + 1);
@@ -900,7 +878,7 @@ impl ControlBar {
                             if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
                                 window.widget_mut()
                             {
-                                button.set_inverse_clock(*percent, CLOCK_COLOR);
+                                button.set_inverse_clock(*percent, self.build_up_clock_color);
                             }
                         }
                     }
@@ -1120,17 +1098,24 @@ impl ControlBar {
                 };
                 {
                     let mut window = win.borrow_mut();
-                    let _ = window.enable(false);
-                    let _ = window
-                        .clear_status(crate::gui::game_window::WindowStatus::USE_OVERLAY_STATES);
                     if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
                         window.widget_mut()
                     {
-                        let _ = button.set_text("");
-                        button.set_overlay_image(None::<String>);
+                        button.set_text("");
+                        button.clear_clock();
                     }
                 }
                 let Some(entry) = self.build_queue_data.get(i) else {
+                    let mut window = win.borrow_mut();
+                    let _ = window.enable(false);
+                    window.clear_status(crate::gui::game_window::WindowStatus::USE_OVERLAY_STATES);
+                    let _ = window.clear_enabled_image(0);
+                    window.user_data = None;
+                    if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
+                        window.widget_mut()
+                    {
+                        button.set_overlay_image(None::<String>);
+                    }
                     continue;
                 };
                 let cancel_name = match entry.production_type {
@@ -1170,6 +1155,8 @@ impl ControlBar {
                     if let Some(image) = mapped_image {
                         let _ = window.set_enabled_image(0, image);
                         window.set_status(crate::gui::game_window::WindowStatus::IMAGE);
+                    } else {
+                        let _ = window.clear_enabled_image(0);
                     }
                     if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
                         window.widget_mut()

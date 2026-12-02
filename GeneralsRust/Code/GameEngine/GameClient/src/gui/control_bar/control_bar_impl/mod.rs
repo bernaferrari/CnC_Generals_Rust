@@ -8,6 +8,7 @@
 //!   GameClient/GUI/ControlBar/ControlBarCommand.cpp
 //! Original Author: Colin Day, March 2002
 
+use game_engine::common::ini::ini_control_bar_scheme::DEFAULT_BUILD_UP_CLOCK_COLOR;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::error::Error;
