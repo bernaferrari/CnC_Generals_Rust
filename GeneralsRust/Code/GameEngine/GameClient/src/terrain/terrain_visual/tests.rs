@@ -5,6 +5,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pack_blend_weights_keeps_shared_slots_and_tie_order() {
+        let slot_map = HashMap::from([(10, 1), (20, 2), (30, 3), (40, 4), (50, 5)]);
+        let source = [
+            TextureWeights {
+                indices: [500, 501, 10, 20],
+                weights: [0.125, 0.125, 0.25, 0.5],
+            },
+            TextureWeights {
+                indices: [30, 40, 50, 60],
+                weights: [0.5, 0.25, 0.25, 0.0],
+            },
+            TextureWeights {
+                indices: [0; 4],
+                weights: [0.0; 4],
+            },
+        ];
+        let vertex = TerrainVertex::from_components(
+            Vec3::ZERO,
+            Vec3::Y,
+            (0.0, 0.0),
+            [0; 4],
+            [0.0; 4],
+            [1.0; 4],
+        );
+        let mut vertices = [vertex; 3];
+        pack_terrain_blend_weights(&source, &slot_map, &mut vertices);
+        assert_eq!(vertices.map(|vertex| vertex.blend_indices), [[0, 1, 2, 3]; 3]);
+        assert_eq!(
+            vertices.map(|vertex| vertex.blend_weights),
+            [
+                [0.25, 0.25, 0.5, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0, 0.0],
+            ],
+        );
+
+        let source = [TextureWeights::single(20), TextureWeights::single(20)];
+        pack_terrain_blend_weights(&source, &slot_map, &mut vertices[..2]);
+        assert_eq!(vertices[0].blend_indices, [2, 0, 0, 0]);
+        assert_eq!(vertices[0].blend_weights, [1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(vertices[1].blend_indices, vertices[0].blend_indices);
+        assert_eq!(vertices[1].blend_weights, vertices[0].blend_weights);
+    }
+
+    #[test]
     fn native_tree_view_cull_matches_cpp() {
         use crate::terrain::tree_buffer::{
             TREE_TILE_DATA_LEN, TreeModuleData, TreeRandom, TreeSphere, TreeTgaHeader,

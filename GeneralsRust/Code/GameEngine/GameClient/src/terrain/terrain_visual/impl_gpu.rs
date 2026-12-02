@@ -451,81 +451,27 @@ impl TerrainVisualImpl {
                 // flat, so every corner of a cell gets the same slot set (the
                 // union over the cell, strongest four, sorted by slot) and its
                 // own weight for each slot.
-                let fallback_slot = 0u16;
-                let slot_weights: Vec<Vec<(u16, f32)>> = vertex_weights
-                    .iter()
-                    .enumerate()
-                    .map(|(vertex_index, blended)| {
-                        let shared_slot_map = &materials[batch_for_vertex[vertex_index]].3;
-                        let mut pairs: Vec<(u16, f32)> = Vec::new();
-                        for (texture_id, weight) in blended.iter_pairs() {
-                            let slot = shared_slot_map
-                                .get(&texture_id)
-                                .copied()
-                                .map(|slot| slot as u16)
-                                .unwrap_or(fallback_slot);
-                            match pairs.iter_mut().find(|(s, _)| *s == slot) {
-                                Some(entry) => entry.1 += weight,
-                                None => pairs.push((slot, weight)),
-                            }
-                        }
-                        pairs
-                    })
-                    .collect();
-                let mut packed_per_vertex =
-                    vec![([0u16; MAX_BLEND_WEIGHTS], [0.0f32; MAX_BLEND_WEIGHTS]); gpu_vertices.len()];
-                let mut group_start = 0usize;
+                let mut group_start = 0;
                 while group_start < gpu_vertices.len() {
+                    let batch = batch_for_vertex[group_start];
                     let mut group_end = group_start + 1;
                     while group_end < gpu_vertices.len()
                         && cell_centers[group_end] == cell_centers[group_start]
-                        && batch_for_vertex[group_end] == batch_for_vertex[group_start]
+                        && batch_for_vertex[group_end] == batch
                     {
                         group_end += 1;
                     }
-                    let mut union: Vec<(u16, f32)> = Vec::new();
-                    for pairs in &slot_weights[group_start..group_end] {
-                        for &(slot, weight) in pairs {
-                            match union.iter_mut().find(|(s, _)| *s == slot) {
-                                Some(entry) => entry.1 += weight,
-                                None => union.push((slot, weight)),
-                            }
-                        }
-                    }
-                    union.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                    union.truncate(MAX_BLEND_WEIGHTS);
-                    union.sort_by_key(|(slot, _)| *slot);
-                    if union.is_empty() {
-                        union.push((fallback_slot, 1.0));
-                    }
-                    for vert in group_start..group_end {
-                        let (indices, weights) = &mut packed_per_vertex[vert];
-                        for (k, &(slot, _)) in union.iter().enumerate() {
-                            indices[k] = slot;
-                            weights[k] = slot_weights[vert]
-                                .iter()
-                                .find(|(s, _)| *s == slot)
-                                .map_or(0.0, |(_, w)| *w);
-                        }
-                        let sum: f32 = weights.iter().sum();
-                        if sum > f32::EPSILON {
-                            for weight in weights.iter_mut() {
-                                *weight /= sum;
-                            }
-                        } else {
-                            *weights = [0.0; MAX_BLEND_WEIGHTS];
-                            weights[0] = 1.0;
-                        }
-                    }
+                    pack_terrain_blend_weights(
+                        &vertex_weights[group_start..group_end],
+                        &materials[batch].3,
+                        &mut gpu_vertices[group_start..group_end],
+                    );
                     group_start = group_end;
                 }
 
                 for (vert_index, vertex) in gpu_vertices.iter_mut().enumerate() {
                     let batch = batch_for_vertex[vert_index];
                     let slots = &materials[batch].3;
-                    let (packed_indices, packed_weights) = packed_per_vertex[vert_index];
-                    vertex.blend_indices = packed_indices;
-                    vertex.blend_weights = packed_weights;
                     if let Some(hm) = self.height_map.as_ref() {
                         vertex.tex_coords = cell_class_uv(
                             hm,
@@ -3159,6 +3105,85 @@ fn cpp_blend_corner_alpha(blend: &crate::terrain::textures::BlendTileInfo) -> ([
         flip = false;
     }
     (alpha.map(|a| f32::from(a) / 255.0), flip)
+}
+
+fn pack_terrain_blend_weights(
+    source: &[TextureWeights],
+    slot_map: &HashMap<TextureId, usize>,
+    vertices: &mut [TerrainVertex],
+) {
+    let single_weight = [1.0, 0.0, 0.0, 0.0];
+    if let Some(texture_id) = source.first().map(|weights| weights.indices[0])
+        && source.iter().all(|weights| {
+            weights.indices[0] == texture_id && weights.weights == single_weight
+        })
+    {
+        let slot = slot_map.get(&texture_id).copied().unwrap_or(0) as u16;
+        for vertex in vertices {
+            vertex.blend_indices = [slot, 0, 0, 0];
+            vertex.blend_weights = single_weight;
+        }
+        return;
+    }
+
+    let mut totals = [0.0; MAX_TEXTURES_PER_CHUNK];
+    for (blended, vertex) in source.iter().zip(&mut *vertices) {
+        let slots = &mut vertex.blend_indices;
+        let weights = &mut vertex.blend_weights;
+        *slots = [0; MAX_BLEND_WEIGHTS];
+        *weights = [0.0; MAX_BLEND_WEIGHTS];
+
+        let mut count = 0;
+        for (id, weight) in blended.iter_pairs() {
+            let slot = slot_map.get(&id).copied().unwrap_or(0) as u16;
+            if let Some(index) = slots[..count].iter().position(|&value| value == slot) {
+                weights[index] += weight;
+            } else {
+                slots[count] = slot;
+                weights[count] = weight;
+                count += 1;
+            }
+        }
+        // Add each corner's combined slot weight in vertex order to preserve
+        // rounding when two textures share a slot or fall back to slot zero.
+        for (&slot, &weight) in slots[..count].iter().zip(weights.iter()) {
+            totals[slot as usize] += weight;
+        }
+    }
+
+    let mut union = [(0, 0.0f32); MAX_TEXTURES_PER_CHUNK];
+    let mut count = 0;
+    for (slot, weight) in totals.into_iter().enumerate() {
+        if weight > 0.0 {
+            union[count] = (slot as u16, weight);
+            count += 1;
+        }
+    }
+    union[..count].sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let slots = &mut union[..count.clamp(1, MAX_BLEND_WEIGHTS)];
+    slots.sort_unstable_by_key(|&(slot, _)| slot);
+
+    for vertex in vertices {
+        let original_slots = vertex.blend_indices;
+        let original_weights = vertex.blend_weights;
+        vertex.blend_indices = [0; MAX_BLEND_WEIGHTS];
+        vertex.blend_weights = [0.0; MAX_BLEND_WEIGHTS];
+        for (index, &(slot, _)) in slots.iter().enumerate() {
+            vertex.blend_indices[index] = slot;
+            vertex.blend_weights[index] = original_slots
+                .iter()
+                .position(|&value| value == slot)
+                .map_or(0.0, |previous| original_weights[previous]);
+        }
+        let sum: f32 = vertex.blend_weights.iter().sum();
+        if sum > f32::EPSILON {
+            for weight in &mut vertex.blend_weights {
+                *weight /= sum;
+            }
+        } else {
+            vertex.blend_weights[0] = 1.0;
+        }
+    }
 }
 
 fn unique_bound_texture_ids(
