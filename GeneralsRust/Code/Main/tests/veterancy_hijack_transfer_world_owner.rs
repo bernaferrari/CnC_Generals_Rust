@@ -5,6 +5,7 @@ use game_engine::common::system::DataChunkOutput;
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team, VeterancyLevel};
 use generals_main::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
+use generals_sim::weapon::{parse_weapon_definitions_ini_into, WeaponDefinitionLoadType};
 use glam::Vec3;
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
@@ -14,6 +15,9 @@ const PLAYER_USA: u32 = 42;
 const HIJACKER: &str = "GLAInfantryHijacker";
 const TERRORIST: &str = "GLATerrorist";
 const VEHICLE: &str = "ReceivingHijackVehicle";
+const DEATH_WEAPON: &str = "HijackTransferDeathWeapon";
+const PILOT: &str = "HijackTransferPilot";
+const DEATH_WEAPON_INI: &str = "Weapon HijackTransferDeathWeapon\n PrimaryDamage = 700\n PrimaryDamageRadius = 15\n DamageType = EXPLOSION\n RadiusDamageAffects = SELF ALLIES ENEMIES NEUTRALS\n ProjectileObject = NONE\n WeaponSpeed = 999999\nEnd\n";
 
 fn map_file(root: &Path) -> std::path::PathBuf {
     let mut map = DataChunkOutput::new();
@@ -90,6 +94,20 @@ Object {TERRORIST}
  End
  Behavior = ConvertToCarBombCrateCollide TerroristCollide
  End
+ Behavior = FireWeaponWhenDeadBehavior TerroristDeath
+ StartsActive = Yes
+ DeathWeapon = {DEATH_WEAPON}
+ End
+ Behavior = EjectPilotDie TerroristPilot
+ GroundCreationList = OCL_EjectPilotOnGround
+ End
+End
+Object {PILOT}
+ KindOf = INFANTRY SELECTABLE
+ Body = ActiveBody PilotBody
+ MaxHealth = 50
+ InitialHealth = 50
+ End
 End
 Object {VEHICLE}
  KindOf = VEHICLE SELECTABLE SCORE
@@ -120,6 +138,23 @@ End
     world
         .admit_object_ini_sources([("VeterancyTransfers.ini".into(), object_ini)])
         .expect("receiving object definitions accepted");
+    let mut weapons = std::collections::HashMap::new();
+    assert_eq!(
+        parse_weapon_definitions_ini_into(
+            &mut weapons,
+            DEATH_WEAPON_INI,
+            WeaponDefinitionLoadType::Normal,
+        ),
+        1,
+    );
+    world
+        .admit_receiving_weapon_snapshot(weapons.into_iter().collect())
+        .expect("receiving death weapon admitted");
+    world
+        .admit_object_creation_list_sources([
+            "ObjectCreationList OCL_EjectPilotOnGround\n CreateObject\n ObjectNames = HijackTransferPilot\n Count = 1\n End\nEnd\n".into(),
+        ])
+        .expect("receiving eject-pilot creation list admitted");
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().expect("map path UTF-8")));
     let mut gla = Player::new(PLAYER_GLA, Team::GLA, "GLA", true);
@@ -129,6 +164,14 @@ End
     world.add_player(gla);
     world.add_player(usa);
     world
+}
+
+fn registered_template_count(world: &GameLogic, template: &str) -> usize {
+    world
+        .host_objects()
+        .registered_values()
+        .filter(|object| object.template_name == template)
+        .count()
 }
 
 fn save_info() -> SaveGameInfo {
@@ -413,14 +456,21 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
             "BOOBY_TRAPPED"
         };
         assert!(!object.has_object_status_bit(peer_marker));
-        let expected_current = expected_health - 700.0;
         assert!(
-            (object.health.current - expected_current).abs() < 0.001,
-            "the consumed terrorist's death weapon applies 700 damage: current={}, maximum={}",
+            (object.health.current - expected_health).abs() < 0.001,
+            "C++ CrateCollide.cpp:106 consumes through GameLogic::destroyObject, so authored Die modules stay inert: current={}, maximum={}",
             object.health.current,
             object.health.maximum
         );
         assert!(object.is_car_bomb());
+    }
+
+    for (owner, scenario) in [(&first_car_bomb, "first"), (&peer_car_bomb, "peer")] {
+        assert_eq!(
+            registered_template_count(owner, PILOT),
+            0,
+            "{scenario}: direct crate consumption must not run the authored EjectPilotDie module"
+        );
     }
 
     let save_directory = tempfile::tempdir().expect("save tempdir");
@@ -449,7 +499,7 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         VeterancyLevel::Veteran
     );
     assert!((before_continuation.health.maximum - 1300.0).abs() < 0.001);
-    assert!((before_continuation.health.current - 600.0).abs() < 0.001);
+    assert!((before_continuation.health.current - 1300.0).abs() < 0.001);
     assert!(before_continuation.is_car_bomb());
 
     first_car_bomb.update_with_dt(1.0 / 30.0);
@@ -481,7 +531,7 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
             .unwrap()
             .health
             .current,
-        1050.0,
+        1750.0,
         "restoring first world leaves peer's same-ID converted vehicle unchanged"
     );
 }

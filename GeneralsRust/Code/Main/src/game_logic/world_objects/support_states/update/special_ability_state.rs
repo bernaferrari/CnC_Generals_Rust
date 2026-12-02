@@ -1125,8 +1125,11 @@ impl GameLogic {
                     "Vehicle converted to car bomb",
                 );
                 self.queue_radar_message_for_team(team, msg);
-                self.mark_destroyed_authority_aware(object_id, None);
-                self.mark_object_for_destruction_with_effects(object_id, Some(team), effects)?;
+                // CrateCollide.cpp:97-106 / ConvertToCarBombCrateCollide.cpp:86-135:
+                // successful conversion returns true and the base collide destroys the
+                // mobile crate through GameLogic::destroyObject. Direct destruction runs
+                // onDestroy/onDelete only; it is not Object::kill and never enters onDie.
+                self.destroy_object_with_effects(object_id, effects)?;
             }
             PendingSpecialAbility::DisableVehicleHack { .. } => {
                 // C++ SpecialAbilityUpdate BLACKLOTUS_DISABLE_VEHICLE_HACK:
