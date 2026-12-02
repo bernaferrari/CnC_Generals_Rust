@@ -470,13 +470,41 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             player_id: 1,
             command_id: 3,
             timestamp: UNIX_EPOCH,
-            selected_units: parents,
+            selected_units: parents.clone(),
             modifier_keys: ModifierKeys::default(),
         })
         .unwrap();
     assert_eq!(owner.host_object(locked).unwrap().target, Some(target));
     assert!(owner.host_object(locked).unwrap().force_attack);
     assert_eq!(owner.host_object(free).unwrap().target, None);
+
+    // aiForceAttackObject is an aiDoCommand operation before it is an attack
+    // state entry. ForbidPlayerCommands rejects only the player-source slave
+    // order; the same locked roster entry remains script-admittable.
+    owner.host_object_mut(locked).unwrap().target = None;
+    owner.host_object_mut(locked).unwrap().set_force_attack(false);
+    owner.host_object_mut(locked).unwrap().forbid_player_commands = true;
+    generals_main::command_executor::CommandExecutor::new(&mut owner, 1)
+        .execute_command(GameCommand {
+            command_type: CommandType::ForceAttackObject { target_id: target },
+            player_id: 1,
+            command_id: 4,
+            timestamp: UNIX_EPOCH,
+            selected_units: parents.clone(),
+            modifier_keys: ModifierKeys::default(),
+        })
+        .unwrap();
+    assert_eq!(owner.host_object(locked).unwrap().target, None);
+    run_action_with_parameters(
+        &mut owner,
+        ScriptActionType::TeamAttackNamed,
+        [
+            Parameter::with_string(ParameterType::Team, "HuntTeam".into()),
+            Parameter::with_string(ParameterType::Unit, "SpawnOrderTarget".into()),
+        ],
+    );
+    assert_eq!(owner.host_object(locked).unwrap().target, Some(target));
+    assert!(owner.host_object(locked).unwrap().force_attack);
     assert_eq!(peer.host_object(locked).unwrap().target, None);
     assert_eq!(peer.host_object(free).unwrap().target, None);
 }

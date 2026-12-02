@@ -452,7 +452,17 @@ impl GameLogic {
         source: u32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        if self.unit_refuses_ai_orders(id) {
+        // AICommandInterface::aiForceAttackObject reaches aiDoCommand first:
+        // AIUpdateInterface::isAllowedToRespondToAiCommands rejects player
+        // commands for an authored ForbidPlayerCommands unit, while script and
+        // AI sources remain admitted (AI.h:547-552, AIUpdate.cpp:2587-2614).
+        let forbids_player_command = source
+            == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
+            && self
+                .objects
+                .get(&id)
+                .is_some_and(|unit| unit.forbid_player_commands);
+        if self.unit_refuses_ai_orders(id) || forbids_player_command {
             return Ok(false);
         }
         if !self.objects.contains_key(&target_id) {
