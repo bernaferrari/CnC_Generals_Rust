@@ -658,49 +658,52 @@ impl TerrainVisualImpl {
     fn compute_runtime_road_topology(
         ordered_segments: &[RuntimeRoadVisualSegment],
     ) -> Vec<RuntimeRoadEndpointTopology> {
-        let mut topology = vec![RuntimeRoadEndpointTopology::default(); ordered_segments.len()];
+        use game_engine::common::fast_hash::FxHashMap;
+
         if ordered_segments.len() <= 1 {
-            return topology;
+            return vec![RuntimeRoadEndpointTopology::default(); ordered_segments.len()];
         }
 
-        // Mirrors C++ W3DRoadBuffer::updateCountsAndFlags ordering semantics.
-        for j in (1..ordered_segments.len()).rev() {
-            let seg_j = &ordered_segments[j];
-            let j_start = Vec3::from_array(seg_j.start);
-            let j_end = Vec3::from_array(seg_j.end);
-            for i in 0..j {
-                let seg_i = &ordered_segments[i];
-                if seg_i.road_type_id != seg_j.road_type_id {
-                    continue;
-                }
-
-                let i_start = Vec3::from_array(seg_i.start);
-                let i_end = Vec3::from_array(seg_i.end);
-
-                if Self::runtime_points_equal(i_start, j_start) {
-                    topology[i].start_last = false;
-                    topology[i].start_count += 1;
-                    topology[j].start_count += 1;
-                }
-                if Self::runtime_points_equal(i_start, j_end) {
-                    topology[i].start_last = false;
-                    topology[i].start_count += 1;
-                    topology[j].end_count += 1;
-                }
-                if Self::runtime_points_equal(i_end, j_start) {
-                    topology[i].end_last = false;
-                    topology[i].end_count += 1;
-                    topology[j].start_count += 1;
-                }
-                if Self::runtime_points_equal(i_end, j_end) {
-                    topology[i].end_last = false;
-                    topology[i].end_count += 1;
-                    topology[j].end_count += 1;
-                }
+        let mut endpoints = FxHashMap::with_capacity_and_hasher(
+            ordered_segments.len() * 2,
+            Default::default(),
+        );
+        let mut segment_endpoints = Vec::with_capacity(ordered_segments.len());
+        for (index, segment) in ordered_segments.iter().enumerate() {
+            let start = (
+                segment.road_type_id,
+                segment.start.map(Self::quantize_runtime_road_coord),
+            );
+            let end = (
+                segment.road_type_id,
+                segment.end.map(Self::quantize_runtime_road_coord),
+            );
+            for key in [start, end] {
+                let (count, last) = endpoints.entry(key).or_insert((0u32, index));
+                *count += 1;
+                *last = index;
             }
+            segment_endpoints.push((start, end));
         }
 
-        topology
+        // W3DRoadBuffer::updateCountsAndFlags only compares different segments.
+        // Two coincident ends on another segment each count, and only the
+        // final segment in the existing road order retains its last flag.
+        segment_endpoints
+            .into_iter()
+            .enumerate()
+            .map(|(index, (start, end))| {
+                let own_endpoints = 1 + u32::from(start == end);
+                let (start_count, start_last) = endpoints[&start];
+                let (end_count, end_last) = endpoints[&end];
+                RuntimeRoadEndpointTopology {
+                    start_count: start_count - own_endpoints,
+                    end_count: end_count - own_endpoints,
+                    start_last: start_last == index,
+                    end_last: end_last == index,
+                }
+            })
+            .collect()
     }
 
     fn synthesize_runtime_intersection_segments(

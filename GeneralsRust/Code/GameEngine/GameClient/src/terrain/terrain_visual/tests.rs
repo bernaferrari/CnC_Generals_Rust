@@ -634,6 +634,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn road_topology_counts_only_matching_endpoints_on_other_segments() {
+        let junction = [4.003, 0.0, 12.0];
+        let same_cell = [4.004, 0.0, 12.0];
+        let higher = [4.003, 1.0, 12.0];
+        let remote = [40.0, 0.0, 12.0];
+        let road = |start, end, kind| runtime_road_segment(start, end, 60.0, 0.95, kind, false);
+        let topology = TerrainVisualImpl::compute_runtime_road_topology(&[
+            road(junction, remote, 1),
+            road(same_cell, junction, 1),
+            road(junction, remote, 2),
+            road(higher, remote, 1),
+            road(remote, junction, 1),
+        ]);
+        let flags: Vec<_> = topology
+            .iter()
+            .map(|endpoints| {
+                (
+                    endpoints.start_count,
+                    endpoints.end_count,
+                    endpoints.start_last,
+                    endpoints.end_last,
+                )
+            })
+            .collect();
+        assert_eq!(
+            flags,
+            [
+                (3, 2, false, false),
+                (2, 2, false, false),
+                (0, 0, true, true),
+                (0, 2, true, false),
+                (2, 3, true, true),
+            ]
+        );
+    }
+
     pub(super) fn lone_eagle_road_corner_segments() -> [RuntimeRoadVisualSegment; 2] {
         let corner = [3088.018_1, 0.0, 2180.012_7];
         let mut first = runtime_road_segment(
