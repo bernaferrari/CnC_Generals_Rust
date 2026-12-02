@@ -1839,11 +1839,24 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
         assert_eq!(&pixels[64..68], &[200, 200, 200, 255]);
     };
     visual.prepare_tank_track_draws(read);
+    let shared_indices = visual.tank_track_draws.index_buffer.as_ref().unwrap().clone();
+    assert_eq!(std::mem::size_of::<TerrainTrackVertex>(), 24);
     let initial = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view);
     // C++ bind inserts at the head of the used list. Blue blends first.
     assert_pixel(&initial, [113, 50, 178, 255]);
+    let uploaded = visual.tank_track_draws.uploaded_vertices.as_ptr();
+    visual.prepare_tank_track_draws(|_| panic!("resident track art was opened again"));
+    assert_eq!(visual.tank_track_draws.uploaded_vertices.as_ptr(), uploaded);
+    assert_eq!(
+        render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view),
+        initial,
+    );
+
     visual.age_tank_tracks(1050);
     visual.prepare_tank_track_draws(|_| panic!("resident track art was opened again"));
+    assert_eq!(visual.tank_track_draws.index_buffer.as_ref(), Some(&shared_indices));
+    assert_ne!(visual.tank_track_draws.uploaded_vertices.as_ptr(), uploaded);
+    assert_eq!(visual.tank_track_draws.uploaded_vertices.last().unwrap().diffuse >> 24, 127);
     let faded = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view);
     assert_pixel(&faded, [160, 113, 176, 255]);
 }

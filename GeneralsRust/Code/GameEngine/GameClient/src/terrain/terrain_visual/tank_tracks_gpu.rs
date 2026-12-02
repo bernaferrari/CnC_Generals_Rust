@@ -1,10 +1,34 @@
+use super::terrain_tracks::{TerrainTrackVertex, track_quad_indices};
+
 #[derive(Default)]
 struct TankTrackDraws {
     materials: HashMap<String, Option<BindGroup>>,
-    flush: crate::terrain::terrain_tracks::TerrainTracksFlush,
-    vertices: Vec<RoadVertex>,
+    bands: Vec<TankTrackBand>,
+    vertices: Vec<TerrainTrackVertex>,
+    uploaded_vertices: Vec<TerrainTrackVertex>,
     vertex_buffer: Option<Buffer>,
     index_buffer: Option<Buffer>,
+}
+
+struct TankTrackBand {
+    base_vertex: i32,
+    index_count: u32,
+    material: BindGroup,
+}
+
+impl TerrainTrackVertex {
+    fn gpu_layout() -> wgpu::VertexBufferLayout<'static> {
+        const ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Uint32,
+            2 => Float32x2,
+        ];
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Self>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &ATTRIBUTES,
+        }
+    }
 }
 
 impl TerrainVisualImpl {
@@ -20,7 +44,7 @@ impl TerrainVisualImpl {
         mut read_asset: impl FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let draws = &mut self.tank_track_draws;
-        draws.flush.ranges.clear();
+        draws.bands.clear();
         if !self.enabled || self.height_map.is_none() {
             return;
         }
@@ -37,80 +61,94 @@ impl TerrainVisualImpl {
             lighting.ambient,
             lighting.scorch_diffuse,
         );
-        self.terrain_tracks
-            .prepare_visible_draws(diffuse, &mut draws.flush);
-        if draws.flush.ranges.is_empty() {
+        let config = self.terrain_tracks.config();
+        draws.vertices.clear();
+        for track in self.terrain_tracks.native_draw_bands() {
+            let key = track.texture_key();
+            let material = if let Some(material) = draws.materials.get(key) {
+                material.clone()
+            } else {
+                let filename = key.replace('\\', "/");
+                let asset_path = if filename.contains('/') {
+                    filename
+                } else {
+                    format!("Art/Textures/{filename}")
+                };
+                let path = std::path::Path::new(&asset_path);
+                let texture = ["dds", "tga"].into_iter().find_map(|extension| {
+                    let path = path.with_extension(extension);
+                    let bytes = read_asset(path.to_str()?)?;
+                    Self::upload_runtime_texture(device, queue, &path, &bytes, u32::MAX).ok()
+                });
+                let material = texture.map(|texture| {
+                    let view = texture.create_view(&Default::default());
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("Authored Tank Track Texture"),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Sampler(sampler),
+                            },
+                        ],
+                    })
+                });
+                draws.materials.insert(key.to_owned(), material.clone());
+                material
+            };
+            let Some(material) = material else {
+                continue;
+            };
+            let base_vertex = draws.vertices.len() as i32;
+            track.append_draw_vertices(config, diffuse, &mut draws.vertices);
+            draws.bands.push(TankTrackBand {
+                base_vertex,
+                index_count: (track.active_edge_count() as u32 - 1) * 6,
+                material,
+            });
+        }
+        if draws.bands.is_empty() {
             return;
         }
-        for range in &mut draws.flush.ranges {
-            range.texture_name.make_ascii_lowercase();
-            if draws.materials.contains_key(&range.texture_name) {
-                continue;
-            }
-            let filename = range.texture_name.replace('\\', "/");
-            let asset_path = if filename.contains('/') {
-                filename
-            } else {
-                format!("Art/Textures/{filename}")
-            };
-            let path = std::path::Path::new(&asset_path);
-            let texture = ["dds", "tga"].into_iter().find_map(|extension| {
-                let path = path.with_extension(extension);
-                let bytes = read_asset(path.to_str()?)?;
-                Self::upload_runtime_texture(device, queue, &path, &bytes, u32::MAX).ok()
-            });
-            let material = texture.map(|texture| {
-                let view = texture.create_view(&Default::default());
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Authored Tank Track Texture"),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(sampler),
-                        },
-                    ],
-                })
-            });
-            draws.materials.insert(range.texture_name.clone(), material);
+
+        // W3DTerrainTracks reuses one immutable index prefix with a different
+        // base vertex for each band, even as the ring fills, wraps and fades.
+        let quads = config.max_tank_track_edges - 1;
+        let index_bytes = (quads * 6 * std::mem::size_of::<u32>()) as u64;
+        if draws
+            .index_buffer
+            .as_ref()
+            .is_none_or(|buffer| buffer.size() < index_bytes)
+        {
+            let indices: Vec<u32> = (0..quads as u32)
+                .flat_map(|i| track_quad_indices(i * 2))
+                .collect();
+            draws.index_buffer = Some(device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("Tank Track Indices"),
+                    contents: cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                },
+            ));
         }
-        draws.vertices.clear();
-        draws
-            .vertices
-            .extend(draws.flush.vertices.iter().map(|vertex| {
-                let mut gpu = OverlayGpuVertex::from_cpp_xyzduv(
-                    vertex.x,
-                    vertex.y,
-                    vertex.z,
-                    vertex.diffuse,
-                    vertex.u1,
-                    vertex.v1,
-                );
-                // Generic overlay conversion treats this slot as opaque. Track
-                // coverage is the faded alpha packed by W3DTerrainTracks::flush.
-                gpu.road_width = (vertex.diffuse >> 24) as f32 / 255.0;
-                gpu
-            }));
-        Self::write_reusable_terrain_buffer(
-            device,
-            Some(queue),
-            &mut draws.vertex_buffer,
-            "Tank Track Vertices",
-            cast_slice(&draws.vertices),
-            wgpu::BufferUsages::VERTEX,
-        );
-        Self::write_reusable_terrain_buffer(
-            device,
-            Some(queue),
-            &mut draws.index_buffer,
-            "Tank Track Indices",
-            cast_slice(&draws.flush.indices),
-            wgpu::BufferUsages::INDEX,
-        );
+        // The fade clock can advance without changing the quantized alpha.
+        // Compare the actual upload bytes, including positions and UVs.
+        let data: &[u8] = cast_slice(&draws.vertices);
+        if data != cast_slice::<_, u8>(&draws.uploaded_vertices) {
+            Self::write_reusable_terrain_buffer(
+                device,
+                Some(queue),
+                &mut draws.vertex_buffer,
+                "Tank Track Vertices",
+                data,
+                wgpu::BufferUsages::VERTEX,
+            );
+            std::mem::swap(&mut draws.vertices, &mut draws.uploaded_vertices);
+        }
     }
 
     fn record_tank_track_draws(&self, pass: &mut RenderPass<'_>) {
@@ -123,19 +161,16 @@ impl TerrainVisualImpl {
         ) else {
             return;
         };
-        if draws.flush.ranges.is_empty() {
+        if draws.bands.is_empty() {
             return;
         }
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
-        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
-        for band in &draws.flush.ranges {
-            if let Some(Some(material)) = draws.materials.get(&band.texture_name) {
-                pass.set_bind_group(1, material, &[]);
-                let first = band.first_index as u32;
-                pass.draw_indexed(first..first + band.index_count as u32, 0, 0..1);
-            }
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+        for band in &draws.bands {
+            pass.set_bind_group(1, &band.material, &[]);
+            pass.draw_indexed(0..band.index_count, band.base_vertex, 0..1);
         }
     }
 }

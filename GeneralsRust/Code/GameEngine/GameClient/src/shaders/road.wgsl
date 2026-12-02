@@ -18,6 +18,12 @@ struct RoadVertex {
     @location(4) packed_diffuse: u32,
 }
 
+struct TankTrackVertex {
+    @location(0) position: vec3<f32>,
+    @location(1) diffuse: u32,
+    @location(2) tex_coords: vec2<f32>,
+}
+
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) color: vec3<f32>,
@@ -41,6 +47,17 @@ fn vs_main(vertex: RoadVertex) -> VertexOutput {
     out.tex_coords = vertex.tex_coords;
     out.road_width = vertex.road_width;
     return out;
+}
+
+@vertex
+fn vs_tank_track(vertex: TankTrackVertex) -> VertexOutput {
+    let diffuse = vertex.diffuse;
+    return VertexOutput(
+        camera.view_proj * vec4<f32>(vertex.position.xzy, 1.0),
+        vec3<f32>(f32((diffuse >> 16u) & 255u), f32((diffuse >> 8u) & 255u), f32(diffuse & 255u)) / 255.0,
+        vertex.tex_coords,
+        f32(diffuse >> 24u) / 255.0,
+    );
 }
 
 @fragment

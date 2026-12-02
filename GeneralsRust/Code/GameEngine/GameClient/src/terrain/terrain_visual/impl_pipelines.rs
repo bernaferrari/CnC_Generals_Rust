@@ -464,14 +464,14 @@ impl TerrainVisualImpl {
         });
         self.road_texture_bind_group_layout = Some(texture_layout);
 
-        let ground_overlay_pipeline = |label, fragment, write_depth| {
+        let ground_overlay_pipeline = |label, vertex_entry, vertex_layout, fragment, write_depth| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Some(RoadVertex::desc())],
+                    entry_point: Some(vertex_entry),
+                    buffers: &[Some(vertex_layout)],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -509,14 +509,24 @@ impl TerrainVisualImpl {
                 cache: None,
             })
         };
-        self.road_pipeline = Some(ground_overlay_pipeline("Road Pipeline", "fs_main", true));
+        self.road_pipeline = Some(ground_overlay_pipeline(
+            "Road Pipeline",
+            "vs_main",
+            RoadVertex::desc(),
+            "fs_main",
+            true,
+        ));
         self.authored_road_pipeline = Some(ground_overlay_pipeline(
             "Authored Road Pipeline",
+            "vs_main",
+            RoadVertex::desc(),
             "fs_texture_diffuse",
             true,
         ));
         self.tank_track_pipeline = Some(ground_overlay_pipeline(
             "Tank Track Pipeline",
+            "vs_tank_track",
+            TerrainTrackVertex::gpu_layout(),
             "fs_texture_diffuse",
             false,
         ));

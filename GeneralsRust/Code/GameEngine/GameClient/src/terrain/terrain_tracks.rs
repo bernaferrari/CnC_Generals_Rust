@@ -46,7 +46,8 @@ pub enum TerrainTrackLayer {
 }
 
 /// C++ `VertexFormatXYZDUV1` subset emitted for track rendering.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct TerrainTrackVertex {
     /// World X.
     pub x: f32,
@@ -130,6 +131,7 @@ pub struct TerrainTracksRenderObjClass {
     width: f32,
     length: f32,
     texture_name: String,
+    lowercase_texture_name: Option<String>,
     owner_layer: TerrainTrackLayer,
     receiving_binding: Option<NativeTerrainTrackBinding>,
     really_visible: bool,
@@ -152,6 +154,7 @@ impl TerrainTracksRenderObjClass {
             width: DEFAULT_TRACK_WIDTH,
             length: DEFAULT_TRACK_SPACING,
             texture_name: String::new(),
+            lowercase_texture_name: None,
             owner_layer: TerrainTrackLayer::Ground,
             receiving_binding: None,
             really_visible: true,
@@ -171,6 +174,7 @@ impl TerrainTracksRenderObjClass {
         self.owner_layer = TerrainTrackLayer::Ground;
         self.receiving_binding = None;
         self.texture_name.clear();
+        self.lowercase_texture_name = None;
     }
 
     /// C++ `init`.
@@ -179,6 +183,11 @@ impl TerrainTracksRenderObjClass {
         self.width = width;
         self.length = length;
         self.texture_name = texture_name.into();
+        self.lowercase_texture_name = self
+            .texture_name
+            .bytes()
+            .any(|byte| byte.is_ascii_uppercase())
+            .then(|| self.texture_name.to_ascii_lowercase());
         self.really_visible = true;
         self.bound = true;
     }
@@ -307,6 +316,47 @@ impl TerrainTracksRenderObjClass {
         (0..self.active_edge_count)
             .map(|i| self.edges[(self.bottom_index + i) % max_edges])
             .collect()
+    }
+
+    pub(crate) fn texture_key(&self) -> &str {
+        self.lowercase_texture_name.as_deref().unwrap_or(&self.texture_name)
+    }
+
+    pub(crate) fn append_draw_vertices(
+        &self,
+        config: TerrainTracksConfig,
+        diffuse_light: u32,
+        vertices: &mut Vec<TerrainTrackVertex>,
+    ) {
+        let count = self.active_edge_count;
+        let max_edges = config.max_tank_track_edges;
+        let opaque = config.max_tank_track_opaque_edges;
+        let num_faded_edges = (max_edges - opaque).max(1) as f32;
+        // The active ring spans at most two contiguous slices, oldest first.
+        let first_count = count.min(max_edges - self.bottom_index);
+        let edges = self.edges[self.bottom_index..self.bottom_index + first_count]
+            .iter()
+            .chain(&self.edges[..count - first_count]);
+        let rgb = diffuse_light & 0x00ff_ffff;
+        vertices.reserve(count * 2);
+        for (i, edge) in edges.enumerate() {
+            let mut distance_fade = 1.0;
+            if count - 1 - i >= opaque {
+                distance_fade = 1.0 - (count - i - opaque) as f32 / num_faded_edges;
+            }
+            let alpha = ((distance_fade * edge.alpha * 255.0) as u32).min(255);
+            let diffuse = rgb | (alpha << 24);
+            for (pos, uv) in edge.endpoint_pos.into_iter().zip(edge.endpoint_uv) {
+                vertices.push(TerrainTrackVertex {
+                    x: pos.x,
+                    y: pos.y,
+                    z: pos.z,
+                    diffuse,
+                    u1: uv[0],
+                    v1: uv[1],
+                });
+            }
+        }
     }
 
     /// Bound flag.
@@ -618,25 +668,20 @@ impl TerrainTracksRenderObjClassSystem {
         flush
     }
 
-    /// Native terrain has no separate WW3D track render-object traversal.
-    /// Track objects are forced visible by C++ init, and the original
-    /// Render callback counts edges before the terrain's flush.
-    pub(crate) fn prepare_visible_draws(
+    /// Native terrain draws the visible bands directly in WW3D used-list order.
+    pub(crate) fn native_draw_bands(
         &mut self,
-        diffuse_light: u32,
-        flush: &mut TerrainTracksFlush,
-    ) {
-        self.edges_to_flush = if self.config.make_track_marks {
-            self.used_modules
-                .iter()
-                .map(|&handle| &self.tracks[handle])
-                .filter(|track| track.really_visible && track.active_edge_count >= 2)
-                .map(|track| track.active_edge_count)
-                .sum()
-        } else {
-            0
-        };
-        self.flush_into(diffuse_light, flush);
+    ) -> impl Iterator<Item = &TerrainTracksRenderObjClass> {
+        self.edges_to_flush = 0;
+        let enabled = self.config.make_track_marks;
+        self.visible_bands().filter_map(move |(_, track)| enabled.then_some(track))
+    }
+
+    fn visible_bands(&self) -> impl Iterator<Item = (usize, &TerrainTracksRenderObjClass)> {
+        self.used_modules.iter().filter_map(|&handle| {
+            let track = &self.tracks[handle];
+            (track.really_visible && track.active_edge_count >= 2).then_some((handle, track))
+        })
     }
 
     fn flush_into(&mut self, diffuse_light: u32, flush: &mut TerrainTracksFlush) {
@@ -647,54 +692,13 @@ impl TerrainTracksRenderObjClassSystem {
             return;
         }
 
-        let num_faded_edges = (self.config.max_tank_track_edges
-            - self.config.max_tank_track_opaque_edges)
-            .max(1) as f32;
-        for &handle in &self.used_modules {
-            let track = &self.tracks[handle];
-            if track.active_edge_count < 2 || !track.really_visible {
-                continue;
-            }
-
+        for (handle, track) in self.visible_bands() {
             let first_vertex = flush.vertices.len();
             let first_index = flush.indices.len();
-            for i in 0..track.active_edge_count {
-                let index = (track.bottom_index + i) % self.config.max_tank_track_edges;
-                let edge = track.edges[index];
-                let mut distance_fade = 1.0;
-                if (track.active_edge_count - 1 - i) >= self.config.max_tank_track_opaque_edges {
-                    distance_fade = 1.0
-                        - (track.active_edge_count - i - self.config.max_tank_track_opaque_edges)
-                            as f32
-                            / num_faded_edges;
-                }
-                distance_fade *= edge.alpha;
-                let alpha = ((distance_fade * 255.0) as u32).min(255);
-                let diffuse = (diffuse_light & 0x00ff_ffff) | (alpha << 24);
-                for endpoint in 0..2 {
-                    let pos = edge.endpoint_pos[endpoint];
-                    let uv = edge.endpoint_uv[endpoint];
-                    flush.vertices.push(TerrainTrackVertex {
-                        x: pos.x,
-                        y: pos.y,
-                        z: pos.z,
-                        diffuse,
-                        u1: uv[0],
-                        v1: uv[1],
-                    });
-                }
-            }
-
+            track.append_draw_vertices(self.config, diffuse_light, &mut flush.vertices);
             for i in 0..(track.active_edge_count - 1) {
-                let base = (first_vertex + i * 2) as u16;
-                flush.indices.extend_from_slice(&[
-                    base,
-                    base + 1,
-                    base + 3,
-                    base,
-                    base + 3,
-                    base + 2,
-                ]);
+                let base = (first_vertex + i * 2) as u32;
+                flush.indices.extend(track_quad_indices(base).map(|index| index as u16));
             }
             flush.ranges.push(TerrainTrackDrawRange {
                 handle,
@@ -745,6 +749,10 @@ impl TerrainTracksRenderObjClassSystem {
             self.free_modules.push(handle);
         }
     }
+}
+
+pub(crate) fn track_quad_indices(base: u32) -> [u32; 6] {
+    [base, base + 1, base + 3, base, base + 3, base + 2]
 }
 
 impl Default for TerrainTracksRenderObjClassSystem {
@@ -862,41 +870,52 @@ mod tests {
     }
 
     #[test]
-    fn native_track_draw_flush_uses_used_order_and_wrapping_sync_time() {
+    fn native_track_draw_bands_use_used_order_and_wrap_edges_and_sync_time() {
         let ground = FlatTerrain;
         let mut tracks = TerrainTracksRenderObjClassSystem::new(config());
         let a = tracks.bind_track(4.0, 10.0, "first.tga").unwrap();
         let b = tracks.bind_track(4.0, 10.0, "second.tga").unwrap();
         let stamp = i32::MAX - 20;
         for handle in [a, b] {
-            for x in [0.0, 20.0, 40.0, 60.0] {
+            for x in [0.0, 20.0, 40.0, 60.0, 80.0, 100.0] {
                 tracks.add_edge_to_track(handle, &ground, x, 0.0, stamp);
             }
         }
-        let mut flush = TerrainTracksFlush::default();
-        tracks.prepare_visible_draws(0x0012_3456, &mut flush);
-        assert_eq!(
-            flush
-                .ranges
-                .iter()
-                .map(|range| range.handle)
-                .collect::<Vec<_>>(),
-            [b, a],
-        );
-        assert_eq!(flush.vertices.last().unwrap().diffuse, 0xff12_3456);
+        let first_bands = tracks
+            .native_draw_bands()
+            .map(|band| band.texture_key().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(first_bands, ["second.tga", "first.tga"]);
+
+        let config = tracks.config();
+        let mut vertices = Vec::new();
+        tracks
+            .native_draw_bands()
+            .last()
+            .unwrap()
+            .append_draw_vertices(config, 0x0012_3456, &mut vertices);
+        assert_eq!(vertices.last().unwrap().diffuse, 0xff12_3456);
+        let edges = tracks.track(a).unwrap().active_edges(config.max_tank_track_edges);
+        assert_eq!(edges.len(), 4);
+        assert_eq!(vertices.len(), 8);
+        for (pair, edge) in vertices.chunks_exact(2).zip(edges) {
+            assert_eq!([pair[0].x, pair[1].x], edge.endpoint_pos.map(|pos| pos.x));
+            assert_eq!([pair[0].u1, pair[1].u1], edge.endpoint_uv.map(|uv| uv[0]));
+        }
 
         tracks.track_mut(b).unwrap().set_really_visible(false);
         tracks.update(stamp.wrapping_add(50));
-        tracks.prepare_visible_draws(0x0012_3456, &mut flush);
-        assert_eq!(flush.ranges.len(), 1);
-        assert_eq!(flush.ranges[0].handle, a);
-        assert_eq!(flush.vertices.last().unwrap().diffuse, 0x7f12_3456);
+        let mut bands = tracks.native_draw_bands();
+        let band = bands.next().unwrap();
+        assert!(bands.next().is_none());
+        assert_eq!(band.texture_key(), "first.tga");
+        vertices.clear();
+        band.append_draw_vertices(config, 0x0012_3456, &mut vertices);
+        assert_eq!(vertices.last().unwrap().diffuse, 0x7f12_3456);
 
+        drop(bands);
         tracks.config.make_track_marks = false;
-        tracks.prepare_visible_draws(0x0012_3456, &mut flush);
-        assert!(flush.ranges.is_empty());
-        assert!(flush.vertices.is_empty());
-        assert!(flush.indices.is_empty());
+        assert!(tracks.native_draw_bands().next().is_none());
     }
 
     #[test]
@@ -946,10 +965,12 @@ mod tests {
             tracks.add_edge_to_track(replacement, &ground, x, 0.0, time);
         }
 
-        let mut flush = TerrainTracksFlush::default();
-        tracks.prepare_visible_draws(0, &mut flush);
-        assert_eq!(flush.ranges[0].texture_name, "ground.tga");
-        assert_eq!(flush.vertices[0].z, 10.0 + 0.2 * MAP_XY_FACTOR);
+        let config = tracks.config();
+        let band = tracks.native_draw_bands().next().unwrap();
+        assert_eq!(band.texture_key(), "ground.tga");
+        let mut vertices = Vec::new();
+        band.append_draw_vertices(config, 0, &mut vertices);
+        assert_eq!(vertices[0].z, 10.0 + 0.2 * MAP_XY_FACTOR);
     }
 
     #[test]

@@ -62,7 +62,7 @@ impl TerrainVisualImpl {
     /// C++ `setTerrainTracksDetail` + HeightMap flush of tread strips.
     pub fn rebuild_tank_tracks(&mut self) {
         self.set_terrain_tracks_detail();
-        self.tank_track_draws.flush.ranges.clear();
+        self.tank_track_draws.bands.clear();
     }
 
     /// C++ `BaseHeightMapRenderObjClass::unitMoved`.
