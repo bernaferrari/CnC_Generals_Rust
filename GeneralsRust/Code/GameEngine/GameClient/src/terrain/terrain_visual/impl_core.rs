@@ -284,7 +284,7 @@ impl TerrainVisualImpl {
             bib_meshes: Vec::new(),
             tank_track_pipeline: None,
             tank_track_draws: TankTrackDraws::default(),
-            snow_mesh: None,
+            snow_mesh: SnowMesh::default(),
             snow_texture: None,
             snow_sampler: None,
             snow_texture_bind_group: None,

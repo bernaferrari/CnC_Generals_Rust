@@ -1011,37 +1011,35 @@ impl TerrainVisualImpl {
 
     fn upload_snow_mesh(
         &mut self,
-        camera: Option<&snow_camera::SnowCamera>,
+        camera: impl FnOnce() -> Option<snow_camera::SnowCamera>,
         snow: Option<&crate::snow::SnowRenderState>,
     ) {
+        self.snow_mesh.index_count = 0;
         let Some(device) = self.device.as_ref() else {
-            self.snow_mesh = None;
             return;
         };
         let Some(snow) = snow.filter(|snow| snow.definition.snow_enabled) else {
-            self.snow_mesh = None;
+            self.snow_mesh = SnowMesh::default();
             return;
         };
-        let guard = &snow.manager;
-        if !guard.is_visible() {
-            self.snow_mesh = None;
+        // C++ W3DSnowManager::render rejects invisible weather before clipping.
+        if !snow.manager.is_visible() {
             return;
         }
-        let Some(camera) = camera else {
-            self.snow_mesh = None;
+        let Some(camera) = camera() else {
             return;
         };
-        let flakes =
-            guard.flake_positions_y_up_clipped(camera.position_y_up, Some(camera.visible_xy));
-        let quad = guard.quad_size();
+        let flakes = snow
+            .manager
+            .flake_positions_y_up_clipped(camera.position_y_up, Some(camera.visible_xy));
         if flakes.is_empty() {
-            self.snow_mesh = None;
             return;
         }
-        let mut vertices = Vec::with_capacity(flakes.len() * 4);
-        let mut indices = Vec::with_capacity(flakes.len() * 6);
+        let quad = snow.manager.quad_size();
+        let vertices = &mut self.snow_mesh.staging;
+        vertices.clear();
+        vertices.reserve(flakes.len() * 4);
         for flake in flakes {
-            let base = vertices.len() as u32;
             for (pos, uv) in camera.quad(flake, quad) {
                 vertices.push(OverlayGpuVertex {
                     position: pos,
@@ -1051,9 +1049,8 @@ impl TerrainVisualImpl {
                     diffuse: 0xc0ff_ffff,
                 });
             }
-            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
         }
-        self.snow_mesh = Self::upload_overlay_mesh(device, "Snow Flakes", &vertices, &indices);
+        self.snow_mesh.upload(device, self.queue.as_deref());
     }
 
     fn upload_smudge_mesh(&mut self) {
@@ -1197,14 +1194,12 @@ impl TerrainVisualImpl {
         ) else {
             return;
         };
-        let extra: Vec<&GpuRoadMesh> = self
-            .prop_meshes
-            .iter()
-            .chain(self.flat_lod_meshes.iter())
-            .chain(self.smudge_mesh.iter())
-            .collect();
         if let Some(road_bg) = self.road_texture_bind_group.as_ref() {
-            if !extra.is_empty() {
+            let mut extra = self.prop_meshes.iter()
+                .chain(self.flat_lod_meshes.iter())
+                .chain(self.smudge_mesh.iter())
+                .peekable();
+            if extra.peek().is_some() {
                 pass.set_pipeline(road_pipeline);
                 pass.set_bind_group(0, camera_bg, &[]);
                 pass.set_bind_group(1, road_bg, &[]);
@@ -1218,17 +1213,20 @@ impl TerrainVisualImpl {
         if inline_bibs {
             self.record_bib_draws(pass);
         }
-        if let (Some(snow), Some(snow_bg), Some(snow_pipeline)) = (
-            self.snow_mesh.as_ref(),
+        if let (Some(vertices), Some(indices), Some(snow_bg), Some(snow_pipeline)) = (
+            self.snow_mesh.vertex_buffer.as_ref(),
+            self.snow_mesh.index_buffer.as_ref(),
             self.snow_texture_bind_group.as_ref(),
             self.snow_pipeline.as_ref(),
-        ) {
+        )
+            && self.snow_mesh.index_count != 0
+        {
             pass.set_pipeline(snow_pipeline);
             pass.set_bind_group(0, camera_bg, &[]);
             pass.set_bind_group(1, snow_bg, &[]);
-            pass.set_vertex_buffer(0, snow.vertex_buffer.slice(..));
-            pass.set_index_buffer(snow.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..snow.index_count, 0, 0..1);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.snow_mesh.index_count, 0, 0..1);
         }
     }
 
@@ -1817,4 +1815,53 @@ fn shoreline_cell_window(
         };
         boundary(min[axis], false)..boundary(max[axis], true).saturating_sub(1)
     })
+}
+
+
+impl SnowMesh {
+    fn upload(&mut self, device: &wgpu::Device, queue: Option<&wgpu::Queue>) {
+        let vertices = cast_slice(&self.staging);
+        let quads = self.staging.len() / 4;
+        self.index_count = (quads * 6) as u32;
+        if quads == 0 {
+            return;
+        }
+        let vertex_bytes = vertices.len() as u64;
+        let max_bytes = device.limits().max_buffer_size;
+        if let Some(queue) = queue {
+            if self.vertex_buffer.as_ref().is_none_or(|buffer| buffer.size() < vertex_bytes) {
+                self.vertex_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Snow vertices"),
+                    size: vertex_bytes.next_power_of_two().min(max_bytes),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+            }
+            queue.write_buffer(self.vertex_buffer.as_ref().unwrap(), 0, vertices);
+        } else {
+            self.vertex_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Snow vertices"),
+                contents: vertices,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            }));
+        }
+
+        let index_bytes_per_quad = (6 * std::mem::size_of::<u32>()) as u64;
+        let index_bytes = quads as u64 * index_bytes_per_quad;
+        if self.index_buffer.as_ref().is_none_or(|buffer| buffer.size() < index_bytes) {
+            // Quad topology only grows. Repeat draws only update the vertex stream.
+            let capacity = quads.next_power_of_two()
+                .min((max_bytes / index_bytes_per_quad) as usize)
+                .max(quads);
+            let indices = (0..capacity as u32).flat_map(|quad| {
+                let base = quad * 4;
+                [base, base + 1, base + 2, base, base + 2, base + 3]
+            }).collect::<Vec<_>>();
+            self.index_buffer = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Snow quad indices"),
+                contents: cast_slice(&indices),
+                usage: wgpu::BufferUsages::INDEX,
+            }));
+        }
+    }
 }

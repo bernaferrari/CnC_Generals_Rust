@@ -14,6 +14,7 @@ impl TerrainVisualImpl {
         if device_changed {
             self.tree_buffer.force_vertex_rebuild();
             self.water_plane_inputs = None;
+            self.snow_mesh = SnowMesh::default();
         }
         if device_changed && self.device.is_some() {
             self.water_sampler = None;

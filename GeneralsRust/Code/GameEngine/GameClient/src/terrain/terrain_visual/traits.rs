@@ -90,7 +90,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.polygon_water_meshes.clear();
         self.bib_meshes.clear();
         self.tank_track_draws = TankTrackDraws::default();
-        self.snow_mesh = None;
+        self.snow_mesh = SnowMesh::default();
         self.smudge_mesh = None;
         self.flat_lod_meshes.clear();
         self.tree_meshes.clear();
@@ -134,7 +134,7 @@ impl TerrainVisualImpl {
         client_random: Option<&mut game_engine::common::random_value::RandomState>,
     ) -> Result<(), TerrainError> {
         self.set_skybox_view(view);
-        let camera = snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
+        let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
         self.render_with_snow_camera(view, projection, camera, Some(snow), None, false, client_random)
     }
 
@@ -149,7 +149,7 @@ impl TerrainVisualImpl {
         client_random: Option<&mut game_engine::common::random_value::RandomState>,
     ) -> Result<(), TerrainError> {
         self.set_skybox_view(view);
-        let camera = snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
+        let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
         self.render_with_snow_camera(view, projection, camera, Some(snow), Some(motion), false, client_random)
     }
 
@@ -167,7 +167,7 @@ impl TerrainVisualImpl {
         self.validate_owned_tree_draw(receipt)
             .map_err(|error| TerrainError::InvalidData(error.into()))?;
         self.set_skybox_view(view);
-        let camera = snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
+        let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
         self.render_with_snow_camera(view, projection, camera, Some(snow), Some(motion), true, None)
     }
     pub fn update_native_after_tree_cpu(
@@ -231,8 +231,8 @@ impl TerrainVisualImpl {
         snow: &crate::snow::SnowRenderState,
     ) -> Result<(), TerrainError> {
         self.set_client_skybox_view(view);
-        let camera =
-            snow_camera::SnowCamera::from_client_view(*view, *projection, self.snow_min_height());
+        let min_height = self.snow_min_height();
+        let camera = || snow_camera::SnowCamera::from_client_view(*view, *projection, min_height);
         self.render_with_snow_camera(view, projection, camera, Some(snow), None, false, None)
     }
 
@@ -247,7 +247,7 @@ impl TerrainVisualImpl {
         &mut self,
         view_matrix: &Mat4,
         projection_matrix: &Mat4,
-        snow_camera: Option<snow_camera::SnowCamera>,
+        snow_camera: impl FnOnce() -> Option<snow_camera::SnowCamera>,
         snow: Option<&crate::snow::SnowRenderState>,
         motion: Option<TerrainVisualMotion>,
         tree_cpu_completed: bool,
@@ -296,7 +296,7 @@ impl TerrainVisualImpl {
                 );
             }
         }
-        self.upload_snow_mesh(snow_camera.as_ref(), snow);
+        self.upload_snow_mesh(snow_camera, snow);
         if self.overlay.overlays_dirty {
             self.rebuild_all_overlays();
         }
@@ -358,11 +358,8 @@ impl TerrainVisualImpl {
 impl TerrainVisual for TerrainVisualImpl {
     fn render(&mut self, view_matrix: &Mat4, projection_matrix: &Mat4) -> Result<(), TerrainError> {
         self.set_client_skybox_view(view_matrix);
-        let camera = snow_camera::SnowCamera::from_client_view(
-            *view_matrix,
-            *projection_matrix,
-            self.snow_min_height(),
-        );
+        let min_height = self.snow_min_height();
+        let camera = || snow_camera::SnowCamera::from_client_view(*view_matrix, *projection_matrix, min_height);
         let snow = crate::snow::SnowRenderState::from_standalone();
         self.render_with_snow_camera(
             view_matrix,

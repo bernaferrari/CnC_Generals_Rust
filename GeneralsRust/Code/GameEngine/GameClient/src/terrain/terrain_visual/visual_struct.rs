@@ -327,7 +327,7 @@ pub struct TerrainVisualImpl {
     bib_meshes: Vec<GpuRoadMesh>,
     tank_track_pipeline: Option<wgpu::RenderPipeline>,
     tank_track_draws: TankTrackDraws,
-    snow_mesh: Option<GpuRoadMesh>,
+    snow_mesh: SnowMesh,
     snow_texture: Option<Texture>,
     snow_sampler: Option<Sampler>,
     snow_texture_bind_group: Option<BindGroup>,
@@ -468,6 +468,15 @@ struct GpuWaterPlane {
     /// drawTrapezoidWater (setupFlatWaterShader + trapezoid pixel shader) when false.
     river: bool,
 }
+
+#[derive(Default)]
+struct SnowMesh {
+    staging: Vec<OverlayGpuVertex>,
+    vertex_buffer: Option<Buffer>,
+    index_buffer: Option<Buffer>,
+    index_count: u32,
+}
+
 
 impl GpuWaterPlane {
     fn vertex_slice(&self) -> wgpu::BufferSlice<'_> {

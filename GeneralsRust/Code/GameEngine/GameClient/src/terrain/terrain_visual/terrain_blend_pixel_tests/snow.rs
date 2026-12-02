@@ -48,12 +48,8 @@ fn snow_preserves_authored_dark_color_and_alpha() {
         (30.5, 1.75, 0.0),
     ]
     .map(|(x, z, u)| OverlayGpuVertex::from_cpp_xyzduv(x, z, 0.0, 0xffff_ffff, u, 0.5));
-    visual.snow_mesh = TerrainVisualImpl::upload_overlay_mesh(
-        &device,
-        "Test Snow Flake",
-        &vertices,
-        &[0, 1, 2, 0, 2, 3],
-    );
+    visual.snow_mesh.staging.extend_from_slice(&vertices);
+    visual.snow_mesh.upload(&device, Some(&queue));
     let pixels = render_live_terrain_visual(&device, &queue, &mut visual);
     let sample = |column: usize| &pixels[4 * 256 + column * 4..4 * 256 + column * 4 + 4];
     assert_eq!(sample(2), [200, 200, 200, 255], "bare terrain");
@@ -64,4 +60,30 @@ fn snow_preserves_authored_dark_color_and_alpha() {
         "half-alpha black snow texel"
     );
     assert_eq!(sample(24), sample(2), "transparent snow texel");
+
+    let raw_vertex = visual.snow_mesh.vertex_buffer.as_ref().unwrap().clone();
+    let raw_index = visual.snow_mesh.index_buffer.as_ref().unwrap().clone();
+    visual.snow_mesh.upload(&device, Some(&queue));
+    assert_eq!(visual.snow_mesh.vertex_buffer.as_ref(), Some(&raw_vertex));
+    assert_eq!(visual.snow_mesh.index_buffer.as_ref(), Some(&raw_index));
+    assert_eq!(render_live_terrain_visual(&device, &queue, &mut visual), pixels);
+
+    // A higher flake count reserves a larger prefix of the same quad topology.
+    for _ in 0..3 {
+        visual.snow_mesh.staging.extend_from_slice(&vertices);
+    }
+    visual.snow_mesh.upload(&device, Some(&queue));
+    let larger_vertex = visual.snow_mesh.vertex_buffer.as_ref().unwrap().clone();
+    let larger_index = visual.snow_mesh.index_buffer.as_ref().unwrap().clone();
+    assert_ne!(larger_vertex, raw_vertex);
+    assert_ne!(larger_index, raw_index);
+    visual.snow_mesh.staging.truncate(4);
+    visual.snow_mesh.upload(&device, Some(&queue));
+    assert_eq!(visual.snow_mesh.vertex_buffer.as_ref(), Some(&larger_vertex));
+    assert_eq!(visual.snow_mesh.index_buffer.as_ref(), Some(&larger_index));
+    assert_eq!(visual.snow_mesh.index_count, 6);
+    assert_eq!(render_live_terrain_visual(&device, &queue, &mut visual), pixels);
+
+    visual.upload_snow_mesh(|| panic!("disabled weather must not sample the camera"), None);
+    assert_eq!(visual.snow_mesh.index_count, 0);
 }
