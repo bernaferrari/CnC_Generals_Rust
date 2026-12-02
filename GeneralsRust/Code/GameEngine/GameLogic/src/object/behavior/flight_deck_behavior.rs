@@ -2381,6 +2381,18 @@ impl game_engine::common::thing::module::ProductionRallyPointBehavior for Flight
     }
 }
 
+impl game_engine::common::thing::module::FlightDeckCommandBehavior for FlightDeckBehavior {
+    fn ai_do_command(
+        &mut self,
+        command: AiCommandType,
+        position: Option<generals_game_domain::primitives::Coord3D>,
+        target: Option<ObjectID>,
+        source: CommandSourceType,
+    ) {
+        FlightDeckBehavior::ai_do_command(self, command, position, target, source);
+    }
+}
+
 impl crate::modules::ProductionRallyBehavior for FlightDeckBehavior {
     fn as_flight_deck_behavior(
         &mut self,
@@ -2702,6 +2714,12 @@ impl Snapshotable for FlightDeckBehaviorModule {
 }
 
 impl Module for FlightDeckBehaviorModule {
+    fn get_flight_deck_command_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::FlightDeckCommandBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_production_rally_point_behavior(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {

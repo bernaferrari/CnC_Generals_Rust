@@ -12,6 +12,7 @@ use super::ai_update_data::AIUpdateModuleData;
 pub use crate::common::rts::NameKeyType;
 use crate::common::{
     ascii_string::AsciiString,
+    game_common::{AiCommandType, CommandSourceType},
     ini::ini_fx_list::{fx_list_obj_runtime, get_fx_list_store},
     system::upgrade::{ObjectCreationUpgradeDefinition, UpgradeCenter, UpgradeTemplate, get_upgrade_center},
     system::{Snapshotable, Xfer, build_assistant::ObjectID},
@@ -750,6 +751,18 @@ pub trait ProductionQueueBehavior: Send + Sync {
     fn cancel_and_refund_all(&mut self);
 }
 
+/// Command forwarding exposed by `FlightDeckBehavior`. All inputs are shared
+/// value primitives; the behavior itself remains in GameLogic.
+pub trait FlightDeckCommandBehavior: Send + Sync {
+    fn ai_do_command(
+        &mut self,
+        command: AiCommandType,
+        position: Option<generals_game_domain::primitives::Coord3D>,
+        target: Option<ObjectID>,
+        source: CommandSourceType,
+    );
+}
+
 /// Rally-point control exposed by production-exit behaviors. The coordinate
 /// type is the shared game-domain leaf primitive; no GameLogic owner type is
 /// needed for this operation.
@@ -1078,6 +1091,10 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
     fn get_production_rally_point_behavior(
         &mut self,
     ) -> Option<&mut dyn ProductionRallyPointBehavior> {
+        None
+    }
+
+    fn get_flight_deck_command_behavior(&mut self) -> Option<&mut dyn FlightDeckCommandBehavior> {
         None
     }
 

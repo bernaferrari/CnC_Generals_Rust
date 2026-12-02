@@ -242,16 +242,6 @@ impl<'a> ProductionBehaviorModuleKindMut<'a> {
         }
     }
 
-    fn into_flight_deck_behavior(
-        self,
-    ) -> Option<&'a mut crate::object::behavior::flight_deck_behavior::FlightDeckBehavior> {
-        match self {
-            Self::FlightDeck(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
-
-
 }
 
 fn module_production_behavior_kind(
@@ -898,9 +888,7 @@ impl ModuleEntry {
         // The concrete module type never changes after installation. This is
         // immutable interface metadata, not another mutable dock runtime.
         let has_dock_update = module_dock_update_kind(module.as_mut()).is_some();
-        let has_flight_deck = module_production_behavior_kind(module.as_mut())
-            .and_then(ProductionBehaviorModuleKindMut::into_flight_deck_behavior)
-            .is_some();
+        let has_flight_deck = module.get_flight_deck_command_behavior().is_some();
         let has_stealth = module
             .as_any()
             .is::<crate::stealth_update::StealthUpdateModule>();

@@ -169,16 +169,14 @@ impl Object {
         for entry in &self.modules {
             if !entry.has_flight_deck { continue; }
             let forwarded = entry.with_module(|module| {
-                module_production_behavior_kind(module)
-                    .and_then(ProductionBehaviorModuleKindMut::into_flight_deck_behavior)
-                    .map(|flight| {
-                        flight.ai_do_command(
-                            params.cmd,
-                            Some(params.pos),
-                            params.obj.map(|id| id as ObjectID),
-                            params.cmd_source,
-                        );
-                    })
+                module.get_flight_deck_command_behavior().map(|flight| {
+                    flight.ai_do_command(
+                        params.cmd,
+                        Some(params.pos),
+                        params.obj.map(|id| id as ObjectID),
+                        params.cmd_source,
+                    );
+                })
             });
             if forwarded.is_some() {
                 return;
