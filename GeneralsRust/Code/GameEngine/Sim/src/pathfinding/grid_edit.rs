@@ -45,6 +45,9 @@ impl AStarPathfinder {
         *cell = super::cell::PathfindCell::new();
         cell.set_layer(layer);
         cell.set_type(terrain);
+        if !Self::is_elevated_layer(layer) {
+            self.ground_connections.remove(&coord);
+        }
         let key = Self::obstacle_key(coord, layer);
         self.obstacle_owners.remove(&key);
         self.obstacle_fence.remove(&key);
@@ -93,6 +96,13 @@ impl AStarPathfinder {
     ) {
         if let Some(cell) = self.get_cell_mut_on_layer(coord, on_layer) {
             cell.set_connect_layer(connect);
+            if !Self::is_elevated_layer(on_layer) {
+                if connect.is_elevated() {
+                    self.ground_connections.insert(coord);
+                } else {
+                    self.ground_connections.remove(&coord);
+                }
+            }
         }
     }
 

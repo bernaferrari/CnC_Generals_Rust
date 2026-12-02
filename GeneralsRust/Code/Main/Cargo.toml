@@ -242,6 +242,10 @@ name = "lone_eagle_bench"
 path = "src/bin/lone_eagle_bench.rs"
 
 [[bin]]
+name = "headless_skirmish_bench"
+path = "src/bin/headless_skirmish_bench.rs"
+
+[[bin]]
 name = "facility_cache_gate"
 path = "src/bin/facility_cache_gate.rs"
 

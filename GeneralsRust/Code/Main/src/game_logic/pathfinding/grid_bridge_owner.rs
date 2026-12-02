@@ -85,7 +85,7 @@ impl PathfindingGrid {
             .map(|b| b.id)
     }
 
-    /// Same rule as `refresh_grid_bridge_states`: a layer is restamped only
+    /// Same rule as the per-frame bridge refresh: a layer is restamped only
     /// while unclassified or when its destroyed state changes. C++ calls
     /// TerrainLogic::changeBridgeState on BridgeBehavior state transitions,
     /// not every frame; restamping an already-live layer only invalidated the
@@ -97,11 +97,17 @@ impl PathfindingGrid {
             .is_none_or(|b| b.cells.is_empty() || b.destroyed != destroyed)
     }
 
-    pub(crate) fn admitted_bridge_states(&self) -> Vec<(u8, u32, bool, bool)> {
+    pub(crate) fn admitted_bridge_states_iter(
+        &self,
+    ) -> impl Iterator<Item = (u8, u32, bool, bool)> + '_ {
         self.bridge_layers
             .iter()
             .map(|b| (b.id, b.object_id, b.destroyed, b.cells.is_empty()))
-            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn admitted_bridge_states(&self) -> Vec<(u8, u32, bool, bool)> {
+        self.admitted_bridge_states_iter().collect()
     }
 }
 

@@ -14,32 +14,36 @@ impl AStarPathfinder {
     /// C++ ZONE_BLOCK_SIZE for hierarchical passable blocks.
     pub const ZONE_BLOCK_SIZE: i32 = 10;
 
+    #[inline]
+    fn zone_block_slot(&self, bx: i32, by: i32) -> Option<usize> {
+        let x = bx as usize;
+        let y = by as usize;
+        (x < self.zone_blocks_wide && y < self.zone_blocks_high)
+            .then(|| y * self.zone_blocks_wide + x)
+    }
+
     /// C++ `PathfindZoneManager::setPassable` — marks the whole zone block.
     pub fn set_zone_passable(&mut self, coord: GridCoord, passable: bool) {
         let bx = coord.x.div_euclid(Self::ZONE_BLOCK_SIZE);
         let by = coord.y.div_euclid(Self::ZONE_BLOCK_SIZE);
-        let key = (bx, by);
-        if passable {
-            self.zone_impassable_blocks.remove(&key);
+        if let Some(slot) = self.zone_block_slot(bx, by) {
+            self.zone_blocks_passable[slot] = passable;
+        } else if passable {
+            self.outside_zone_impassable.remove(&(bx, by));
         } else {
-            self.zone_impassable_blocks.insert(key);
+            self.outside_zone_impassable.insert((bx, by));
         }
     }
 
     pub fn clear_zone_passable_flags(&mut self) {
-        self.zone_impassable_blocks.clear();
+        self.zone_blocks_passable.fill(true);
+        self.outside_zone_impassable.clear();
     }
 
     /// Mark all blocks impassable (hierarchical closed until expanded).
     pub fn mark_all_zone_blocks_impassable(&mut self) {
-        self.zone_impassable_blocks.clear();
-        let bx_max = (self.width as i32 + Self::ZONE_BLOCK_SIZE - 1) / Self::ZONE_BLOCK_SIZE;
-        let by_max = (self.height as i32 + Self::ZONE_BLOCK_SIZE - 1) / Self::ZONE_BLOCK_SIZE;
-        for bx in 0..bx_max {
-            for by in 0..by_max {
-                self.zone_impassable_blocks.insert((bx, by));
-            }
-        }
+        self.zone_blocks_passable.fill(false);
+        self.outside_zone_impassable.clear();
     }
 
     /// C++ `PathfindZoneManager::isPassable`.
@@ -47,7 +51,11 @@ impl AStarPathfinder {
     pub fn is_zone_passable(&self, coord: GridCoord) -> bool {
         let bx = coord.x.div_euclid(Self::ZONE_BLOCK_SIZE);
         let by = coord.y.div_euclid(Self::ZONE_BLOCK_SIZE);
-        !self.zone_impassable_blocks.contains(&(bx, by))
+        if let Some(slot) = self.zone_block_slot(bx, by) {
+            self.zone_blocks_passable[slot]
+        } else {
+            !self.outside_zone_impassable.contains(&(bx, by))
+        }
     }
 
     /// C++ `clipIsPassable` — false when off-map; else block flag.

@@ -243,6 +243,10 @@ impl GameLogic {
 
     /// Terrain phase reads canonical bodies/scaffolds; no extra behavior tick.
     pub(crate) fn refresh_owned_bridge_pathfinder_states(&mut self) {
+        let updates = self.pending_bridge_pathfinder_updates();
+        if updates.is_empty() {
+            return;
+        }
         let owner = self.world_services.terrain();
         let loan = owner.read().unwrap_or_else(|error| error.into_inner());
         let ground = PathfindingGround::for_terrain(
@@ -252,12 +256,11 @@ impl GameLogic {
             self.pathfinding_height_samples.as_ref(),
             &self.pathfinding_system.grid,
         );
-        refresh_grid_bridge_states(
-            &mut self.pathfinding_system.grid,
-            self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
-            &self.bridge_behavior,
-            &ground,
-        );
+        for (layer, destroyed) in updates {
+            self.pathfinding_system
+                .grid
+                .stamp_reserved_bridge_layer(layer, destroyed, &ground);
+        }
     }
 
     /// An existing terrain loan (map/water reclassification) is passed through
@@ -266,12 +269,36 @@ impl GameLogic {
         &mut self,
         ground: &PathfindingGround<'_>,
     ) {
-        refresh_grid_bridge_states(
-            &mut self.pathfinding_system.grid,
-            self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
-            &self.bridge_behavior,
-            ground,
-        );
+        for (layer, destroyed) in self.pending_bridge_pathfinder_updates() {
+            self.pathfinding_system
+                .grid
+                .stamp_reserved_bridge_layer(layer, destroyed, ground);
+        }
+    }
+
+    fn pending_bridge_pathfinder_updates(&self) -> Vec<(u8, bool)> {
+        let objects = self
+            .objects
+            .read()
+            .with_players(&self.players)
+            .with_team_factory(&self.team_factory);
+        self.pathfinding_system
+            .grid
+            .admitted_bridge_states_iter()
+            .filter_map(|(layer, id, old_destroyed, unclassified)| {
+                let destroyed = if id == 0 {
+                    old_destroyed
+                } else {
+                    objects.lookup(&ObjectId(id)).is_none_or(|object| {
+                        object.health.current <= 0.0
+                            || object.health.maximum <= 0.0
+                            || object.body_damage_state == generals_sim::object::BodyDamageType::Rubble
+                            || self.bridge_behavior.is_scaffold_present(ObjectId(id))
+                    })
+                };
+                (unclassified || destroyed != old_destroyed).then_some((layer, destroyed))
+            })
+            .collect()
     }
 
     pub(in super::super) fn sync_owned_bridge_body_state(
@@ -329,29 +356,5 @@ impl GameLogic {
         self.bridge_behavior.unregister_span(id);
         drop(bridge);
         true
-    }
-}
-
-fn refresh_grid_bridge_states(
-    grid: &mut PathfindingGrid,
-    objects: crate::game_logic::HostObjectRead<'_>,
-    bridges: &generals_sim::bridge_behavior::HostBridgeBehaviorRegistry,
-    ground: &PathfindingGround<'_>,
-) {
-    for (layer, id, old_destroyed, unclassified) in grid.admitted_bridge_states() {
-        let destroyed = if id == 0 {
-            old_destroyed
-        } else {
-            objects.lookup(&ObjectId(id)).is_none_or(|object| {
-                object.health.current <= 0.0
-                    || object.health.maximum <= 0.0
-                    || object.body_damage_state
-                        == generals_sim::object::BodyDamageType::Rubble
-                    || bridges.is_scaffold_present(ObjectId(id))
-            })
-        };
-        if unclassified || destroyed != old_destroyed {
-            grid.stamp_reserved_bridge_layer(layer, destroyed, ground);
-        }
     }
 }
