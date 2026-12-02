@@ -54,6 +54,7 @@ fn bound_fixture() -> (
 #[test]
 fn authored_mixed_cell_carries_independent_uvs_and_corner_coverage() {
     let (textures, classes, stable, slots) = bound_fixture();
+    let bound = BoundTerrainTextures::new(&classes, &textures, &stable, &slots);
     let mut hm = HeightMap::new(3, 2, 255.0, 1.0);
     hm.tile_ndxes[0] = 0;
     let mut blend = crate::terrain::textures::BlendTileInfo::new();
@@ -64,9 +65,7 @@ fn authored_mixed_cell_carries_independent_uvs_and_corner_coverage() {
 
     let left = authored_blend_vertex(
         &hm,
-        &classes,
-        &textures,
-        &stable,
+        &bound,
         &slots,
         [0.5, 0.5],
         [0.0, 0.0],
@@ -74,9 +73,7 @@ fn authored_mixed_cell_carries_independent_uvs_and_corner_coverage() {
     .unwrap();
     let right = authored_blend_vertex(
         &hm,
-        &classes,
-        &textures,
-        &stable,
+        &bound,
         &slots,
         [0.5, 0.5],
         [1.0, 0.0],
@@ -97,9 +94,7 @@ fn authored_mixed_cell_carries_independent_uvs_and_corner_coverage() {
     assert!(
         authored_blend_vertex(
             &hm,
-            &classes,
-            &textures,
-            &stable,
+            &bound,
             &slots,
             [1.5, 0.5],
             [1.0, 0.0]
@@ -189,9 +184,10 @@ fn get_texture_class_from_ndx_includes_tile_zero() {
 fn adjacent_classes_bind_different_texture_id_slots() {
     crate::test_support::ensure_ambient_host();
     let (textures, classes, stable, slot_map) = bound_fixture();
-    let grass = bound_texture_id_for_source_tile(0, &classes, &textures, &stable, &slot_map);
-    let rock = bound_texture_id_for_source_tile(4, &classes, &textures, &stable, &slot_map);
-    let snow = bound_texture_id_for_source_tile(8, &classes, &textures, &stable, &slot_map);
+    let bound = BoundTerrainTextures::new(&classes, &textures, &stable, &slot_map);
+    let grass = bound.texture_id(0);
+    let rock = bound.texture_id(4);
+    let snow = bound.texture_id(8);
     assert_eq!(grass, Some(stable[0]));
     assert_eq!(rock, Some(stable[1]));
     assert_eq!(snow, Some(stable[2]));
@@ -206,9 +202,42 @@ fn adjacent_classes_bind_different_texture_id_slots() {
 fn unmapped_tile_is_not_used_as_slot_index() {
     crate::test_support::ensure_ambient_host();
     let (textures, classes, stable, slot_map) = bound_fixture();
+    let bound = BoundTerrainTextures::new(&classes, &textures, &stable, &slot_map);
     // packed 99 is outside firstTile/numTiles — must not become 99%4.
     assert_eq!(
-        bound_texture_id_for_source_tile(99, &classes, &textures, &stable, &slot_map),
+        bound.texture_id(99),
         None
     );
+}
+
+#[test]
+fn bound_terrain_bank_prioritizes_exact_art_then_paths_then_fallback() {
+    let mut textures = TerrainTextures::new();
+    let alias = textures.register_texture(TerrainTexture::new(
+        0,
+        "Other".into(),
+        "Art/Terrain/SnowRock.tga".into(),
+    ));
+    let snow = textures.register_texture(TerrainTexture::new(
+        0,
+        "Snow".into(),
+        "Art/Terrain/Ice.tga".into(),
+    ));
+    let mut stable = [alias; MAX_TEXTURES_PER_CHUNK];
+    stable[1] = snow;
+    let classes = [
+        class(0, 4, "Snow"),
+        class(4, 4, "Rock"),
+        class(8, 4, "Missing"),
+        class(12, 4, "Unavailable"),
+    ];
+    let slots = HashMap::from([(alias, 0), (snow, 1)]);
+    let bank = BoundTerrainTextures::new(&classes, &textures, &stable, &slots);
+    assert_eq!(bank.texture_id(0), Some(snow));
+    assert_eq!(bank.texture_id(4), Some(alias));
+    assert_eq!(bank.texture_id(8), Some(alias));
+    assert_eq!(bank.texture_id(12), Some(snow));
+    assert_eq!(bank.texture_id(16), None);
+    let empty = BoundTerrainTextures::new(&classes, &textures, &stable, &HashMap::new());
+    assert_eq!(empty.texture_id(0), None);
 }

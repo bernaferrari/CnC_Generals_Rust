@@ -338,6 +338,17 @@ impl TerrainVisualImpl {
                 } else {
                     materials.push((0, gpu_vertices.len(), stable_texture_ids, shared_slot_map.clone()));
                 }
+                let bound_materials: Vec<_> = materials
+                    .iter()
+                    .map(|(_, _, ids, slots)| {
+                        BoundTerrainTextures::new(
+                            &self.source_tile_classes,
+                            &self.texture_system,
+                            ids,
+                            slots,
+                        )
+                    })
+                    .collect();
                 let batch_for_vertex: Vec<usize> = materials.iter().enumerate()
                     .flat_map(|(batch, (start, end, _, _))| {
                         let count = if cells_expanded { (end - start) * 4 } else { end - start };
@@ -345,7 +356,7 @@ impl TerrainVisualImpl {
                     }).collect();
                 let mut vertex_weights = Vec::with_capacity(gpu_vertices.len());
                 for ((vertex, center), batch) in gpu_vertices.iter().zip(&cell_centers).zip(&batch_for_vertex) {
-                    let (_, _, stable_texture_ids, shared_slot_map) = &materials[*batch];
+                    let bound_textures = &bound_materials[*batch];
                     let position =
                         Vec3::new(vertex.position[0], vertex.position[1], vertex.position[2]);
                     // C++ WorldHeightMap::getTextureClassFromNdx maps tileNdx>>2
@@ -379,16 +390,9 @@ impl TerrainVisualImpl {
                     });
 
                     let authored = tile_sample.and_then(|(packed, blend, other, frac_x, frac_y)| {
-                        let bound_texture = |tile| {
-                            bound_texture_id_for_source_tile(
-                                tile,
-                                &self.source_tile_classes,
-                                &self.texture_system,
-                                stable_texture_ids,
-                                shared_slot_map,
-                            )
-                        };
-                        match (bound_texture(packed), other.and_then(bound_texture)) {
+                        let base = bound_textures.texture_id(packed);
+                        let other = other.and_then(|tile| bound_textures.texture_id(tile));
+                        match (base, other) {
                             (Some(a), Some(b)) if a != b => {
                                 // C++ getAlphaUVData uses authored per-corner alpha.
                                 let alpha = blend.map_or(0.5, |flags| {
@@ -534,7 +538,8 @@ impl TerrainVisualImpl {
                 }
 
                 for (vert_index, vertex) in gpu_vertices.iter_mut().enumerate() {
-                    let (_, _, stable_texture_ids, shared_slot_map) = &materials[batch_for_vertex[vert_index]];
+                    let batch = batch_for_vertex[vert_index];
+                    let slots = &materials[batch].3;
                     let (packed_indices, packed_weights) = packed_per_vertex[vert_index];
                     vertex.blend_indices = packed_indices;
                     vertex.blend_weights = packed_weights;
@@ -548,10 +553,8 @@ impl TerrainVisualImpl {
                         if let Some((base_slot, blend_slot, alpha, blend_uv)) =
                             authored_blend_vertex(
                                 hm,
-                                &self.source_tile_classes,
-                                &self.texture_system,
-                                &stable_texture_ids,
-                                &shared_slot_map,
+                                &bound_materials[batch],
+                                slots,
                                 cell_centers[vert_index],
                                 [vertex.position[0], vertex.position[2]],
                             )
@@ -2713,6 +2716,12 @@ impl TerrainVisualImpl {
         for (slot, id) in stable_ids.iter().enumerate() {
             slots.entry(*id).or_insert(slot);
         }
+        let bound_textures = BoundTerrainTextures::new(
+            &self.source_tile_classes,
+            &self.texture_system,
+            &stable_ids,
+            &slots,
+        );
         mesh.vertices
             .iter()
             .enumerate()
@@ -2739,10 +2748,7 @@ impl TerrainVisualImpl {
                         if let Some(blend) = hm.blended_tiles.get(index as usize) {
                             let tile = blend.blend_ndx as i16;
                             let packed = ((blend.blend_ndx >> 2).max(0)) as u32;
-                            if let Some(id) = bound_texture_id_for_source_tile(
-                                packed, &self.source_tile_classes, &self.texture_system,
-                                &stable_ids, &slots,
-                            ) {
+                            if let Some(id) = bound_textures.texture_id(packed) {
                                 slot = slots.get(&id).copied().unwrap_or(0) as u16;
                             }
                             let fx = ((vertex.position[0] - origin[0]) / hm.scale).clamp(0.0, 1.0);
@@ -3279,9 +3285,7 @@ fn expand_cells_to_unique_vertices(
 /// Keep both weight entries even when the tiles share a texture class.
 fn authored_blend_vertex(
     hm: &HeightMap,
-    classes: &[TerrainSourceTileClass],
-    textures: &TerrainTextures,
-    stable_ids: &[TextureId; MAX_TEXTURES_PER_CHUNK],
+    bound_textures: &BoundTerrainTextures<'_>,
     slots: &HashMap<TextureId, usize>,
     center: [f32; 2],
     position: [f32; 2],
@@ -3294,8 +3298,8 @@ fn authored_blend_vertex(
     let blend = hm.blended_tiles.get(blend_index as usize)?;
     let base = hm.get_packed_terrain_tile_at_world(center[0], center[1]);
     let other = (blend.blend_ndx >> 2).max(0) as u32;
-    let base_id = bound_texture_id_for_source_tile(base, classes, textures, stable_ids, slots)?;
-    let blend_id = bound_texture_id_for_source_tile(other, classes, textures, stable_ids, slots)?;
+    let base_id = bound_textures.texture_id(base)?;
+    let blend_id = bound_textures.texture_id(other)?;
     let base_slot = *slots.get(&base_id)? as u16;
     let blend_slot = *slots.get(&blend_id)? as u16;
     let scale = if hm.scale.abs() > f32::EPSILON {
@@ -3306,7 +3310,7 @@ fn authored_blend_vertex(
     let fx = (position[0] / scale + hm.border_size as f32 - x as f32).clamp(0.0, 1.0);
     let fy = (position[1] / scale + hm.border_size as f32 - y as f32).clamp(0.0, 1.0);
     let alpha = cpp_blend_corner_alpha(blend).0[cell_corner(fx, fy)];
-    let uv = class_uv_for_tile(hm, classes, x, y, blend.blend_ndx as i16, fx, fy);
+    let uv = class_uv_for_tile(hm, bound_textures.classes, x, y, blend.blend_ndx as i16, fx, fy);
     Some((base_slot, blend_slot, alpha, uv))
 }
 
@@ -3518,43 +3522,58 @@ fn cell_class_uv(
     }
 }
 
-fn bound_texture_id_for_source_tile(
-    packed_tile: u32,
-    classes: &[TerrainSourceTileClass],
-    textures: &TerrainTextures,
-    stable_ids: &[TextureId; MAX_TEXTURES_PER_CHUNK],
-    shared_slot_map: &HashMap<TextureId, usize>,
-) -> Option<TextureId> {
-    let (unique, len) = unique_bound_texture_ids(stable_ids, shared_slot_map);
-    if len == 0 {
-        return None;
+/// Resolve class art and missing-art fallbacks once for the current material
+/// bank. The bank is rebuilt from live texture definitions on every remesh.
+struct BoundTerrainTextures<'a> {
+    classes: &'a [TerrainSourceTileClass],
+    by_class: Vec<TextureId>,
+}
+
+impl<'a> BoundTerrainTextures<'a> {
+    fn new(
+        classes: &'a [TerrainSourceTileClass],
+        textures: &TerrainTextures,
+        stable_ids: &[TextureId; MAX_TEXTURES_PER_CHUNK],
+        slots: &HashMap<TextureId, usize>,
+    ) -> Self {
+        let (unique, len) = unique_bound_texture_ids(stable_ids, slots);
+        let ids = &unique[..len];
+        let by_class = if ids.is_empty() {
+            Vec::new()
+        } else {
+            classes
+                .iter()
+                .enumerate()
+                .map(|(index, class)| {
+                    let name = class.name.trim();
+                    let exact = ids.iter().copied().find(|&id| {
+                        textures.get_texture(id).is_some_and(|texture| {
+                            texture.name.eq_ignore_ascii_case(name)
+                        })
+                    });
+                    exact
+                        .or_else(|| {
+                            ids.iter().copied().find(|&id| {
+                                textures.get_texture(id).is_some_and(|texture| {
+                                    texture_matches_class_name(texture, name)
+                                })
+                            })
+                        })
+                        .unwrap_or(ids[index % len])
+                })
+                .collect()
+        };
+        Self { classes, by_class }
     }
 
-    let Some(class_idx) = texture_class_index_from_ndx(packed_tile, classes) else {
-        // Do not treat the tile index as a slot (tile%4 / tile/4). Unmapped
-        // tiles leave TextureId unset so the caller keeps generated weights.
-        return None;
-    };
-
-    if let Some(class) = classes.get(class_idx) {
-        for &id in &unique[..len] {
-            if textures.get_texture(id).is_some_and(|texture| {
-                texture.name.eq_ignore_ascii_case(class.name.trim())
-            }) {
-                return Some(id);
-            }
+    fn texture_id(&self, packed_tile: u32) -> Option<TextureId> {
+        if self.by_class.is_empty() {
+            return None;
         }
-        for &id in &unique[..len] {
-            if let Some(texture) = textures.get_texture(id) {
-                if texture_matches_class_name(texture, &class.name) {
-                    return Some(id);
-                }
-            }
-        }
+        let index = texture_class_index_from_ndx(packed_tile, self.classes)?;
+        // An unmapped tile must leave the existing procedural weights in place.
+        self.by_class.get(index).copied()
     }
-
-    // Preserve the existing missing-art fallback when no class art resolved.
-    Some(unique[class_idx % len])
 }
 
 /// C++ `loadSetting` packs `RGBAColorInt` as A<<24 | R<<16 | G<<8 | B.
