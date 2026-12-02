@@ -14,10 +14,10 @@ pub struct CaveSystem {
     trackers: Vec<Option<Arc<RwLock<TunnelTracker>>>>,
 }
 
-// C++ `TheCaveSystem` is one subsystem per GameEngine/GameLogic. Each world
-// owns its CaveSystem in `WorldLogicManagers::cave`; callers receive it from
-// their driving GameLogic (`GameLogic::owned_cave_system`) or the Object
-// assembly handle. There is deliberately no published-world accessor.
+// C++ `TheCaveSystem` is one subsystem per GameEngine/GameLogic. In Rust the
+// physical CaveSystem is a plain field of each driving GameLogic; callers
+// receive explicit borrows at construction, script, death/delete, and snapshot
+// boundaries. There is deliberately no published-world accessor.
 
 impl CaveSystem {
     /// Construct an empty cave system.
