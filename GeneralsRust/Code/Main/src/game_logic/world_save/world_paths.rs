@@ -1335,6 +1335,7 @@ impl GameLogic {
                         formation_offset: obj.formation_offset,
                         alive: obj.is_alive(),
                         held_or_contained: obj.status.disabled_held || obj.contained_by.is_some(),
+                        disabled_held: obj.status.disabled_held,
                         immobile: obj.is_kind_of(crate::game_logic::KindOf::Immobile),
                         structure: obj.is_kind_of(crate::game_logic::KindOf::Structure),
                         has_ai: obj.is_mobile() || obj.can_attack(),

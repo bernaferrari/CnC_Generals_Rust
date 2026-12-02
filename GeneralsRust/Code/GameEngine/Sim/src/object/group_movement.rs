@@ -47,6 +47,10 @@ pub struct GroupMovementFacts {
     pub alive: bool,
     /// DISABLED_HELD or any containing parent in the shipped host model.
     pub held_or_contained: bool,
+    /// Exact C++ `isDisabledByType(DISABLED_HELD)` fact. Column marching uses
+    /// this narrower gate; the broader containing-parent fact is for group
+    /// membership/destination planning.
+    pub disabled_held: bool,
     pub immobile: bool,
     pub structure: bool,
     /// Host AIUpdate stand-in: mobile or able to attack.
@@ -861,7 +865,7 @@ pub fn plan_group_march_lanes(
         let Some(member) = members.iter().copied().find(|member| member.id == id) else {
             continue;
         };
-        if member.held_or_contained || !(member.can_move || member.has_ai) {
+        if member.disabled_held || !member.has_ai {
             continue;
         }
         let lateral = (goal.x - destination.x) * normal.x + (goal.z - destination.z) * normal.y;
@@ -1053,6 +1057,7 @@ mod tests {
             formation_offset: Vec2::ZERO,
             alive: true,
             held_or_contained: false,
+            disabled_held: false,
             immobile: false,
             structure: false,
             has_ai: true,
@@ -1062,6 +1067,7 @@ mod tests {
             aircraft: false,
             airborne_target: false,
             produced_at_helipad: false,
+            mob_nexus: false,
             doing_ground_movement: true,
             cliff_jumper: false,
             max_speed: 20.0,
@@ -1204,4 +1210,20 @@ mod tests {
         assert_eq!(evaluate_group_speed_factor(true, 15.0, 30.0), 0.5);
         assert_eq!(evaluate_group_speed_factor(false, 15.0, 30.0), 1.0);
     }
+    #[test]
+    fn march_lane_gate_uses_exact_held_not_containing_parent() {
+        let mut members: Vec<_> = (0..4_u32)
+            .map(|i| member(i + 1, 0.0, i as f32))
+            .collect();
+        members[0].held_or_contained = true; // contained, but not DISABLED_HELD
+        let goals: Vec<_> = members.iter().map(|m| (m.id, m.position)).collect();
+        let lanes = plan_group_march_lanes(&members, &goals, Vec3::ZERO, Vec2::X);
+        assert!(lanes.contains_key(&members[0].id));
+
+        members[0].disabled_held = true;
+        let lanes = plan_group_march_lanes(&members, &goals, Vec3::ZERO, Vec2::X);
+        assert!(!lanes.contains_key(&members[0].id));
+        assert!(lanes.contains_key(&members[1].id));
+    }
+
 }

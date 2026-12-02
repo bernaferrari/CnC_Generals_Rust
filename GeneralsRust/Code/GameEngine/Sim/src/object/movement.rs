@@ -166,3 +166,47 @@ impl Default for Movement {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn movement_completion_ordering_requires_a_real_completed_move() {
+        let facts = MovementCompletionFacts {
+            angle_position_goal: false,
+            explicit_position_goal: false,
+            move_state: true,
+            attack_move_state: false,
+            temporary_move: false,
+            has_next_path_node: false,
+        };
+        assert!(friend_ending_move_ordered(facts));
+        assert!(!friend_ending_move_ordered(MovementCompletionFacts {
+            angle_position_goal: true,
+            ..facts
+        }));
+        assert!(!friend_ending_move_ordered(MovementCompletionFacts {
+            explicit_position_goal: true,
+            ..facts
+        }));
+        assert!(!friend_ending_move_ordered(MovementCompletionFacts {
+            has_next_path_node: true,
+            ..facts
+        }));
+        assert!(friend_ending_move_ordered(MovementCompletionFacts {
+            move_state: false,
+            temporary_move: true,
+            ..facts
+        }));
+    }
+
+    #[test]
+    fn movement_completion_idle_excludes_overlays_and_jet_return_roots() {
+        assert!(move_completion_enters_idle(true, false, false));
+        assert!(!move_completion_enters_idle(true, true, false));
+        assert!(!move_completion_enters_idle(true, false, true));
+        assert!(!move_completion_enters_idle(false, false, false));
+    }
+}

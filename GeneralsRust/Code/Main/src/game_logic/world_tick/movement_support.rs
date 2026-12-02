@@ -1685,15 +1685,14 @@ impl GameLogic {
                                         obj.set_precise_z_pos(false);
                                         obj.ignored_obstacle_id = None;
                                         obj.queue_for_path_frame = 0;
-                                        idle_after_locomotion |= matches!(
-                                            obj.ai_state(),
-                                            AIState::Moving | AIState::AttackMoving
-                                        ) && !obj.has_temporary_ai_move()
-                                            && !matches!(
+                                        idle_after_locomotion |= generals_sim::object::move_completion_enters_idle(
+                                            matches!(obj.ai_state(), AIState::Moving | AIState::AttackMoving),
+                                            obj.has_temporary_ai_move(),
+                                            matches!(
                                                 obj.retained_ai_root_state(),
-                                                AIState::JetReturningForLanding
-                                                    | AIState::JetReturnToDeadAirfield
-                                            );
+                                                AIState::JetReturningForLanding | AIState::JetReturnToDeadAirfield
+                                            ),
+                                        );
                                         obj.stop_moving(
                                             &mut crate::game_logic::ObjectAudio::queue(
                                                 &mut self.queued_audio_events,
@@ -2203,16 +2202,14 @@ impl GameLogic {
                                                 obj.set_precise_z_pos(false);
                                                 obj.ignored_obstacle_id = None;
                                                 obj.queue_for_path_frame = 0;
-                                                idle_after_locomotion |= matches!(
-                                                    obj.ai_state(),
-                                                    AIState::Moving | AIState::AttackMoving
-                                                ) && !obj
-                                                    .has_temporary_ai_move()
-                                                    && !matches!(
+                                                idle_after_locomotion |= generals_sim::object::move_completion_enters_idle(
+                                                    matches!(obj.ai_state(), AIState::Moving | AIState::AttackMoving),
+                                                    obj.has_temporary_ai_move(),
+                                                    matches!(
                                                         obj.retained_ai_root_state(),
-                                                        AIState::JetReturningForLanding
-                                                            | AIState::JetReturnToDeadAirfield
-                                                    );
+                                                        AIState::JetReturningForLanding | AIState::JetReturnToDeadAirfield
+                                                    ),
+                                                );
                                                 obj.stop_moving(
                                                     &mut crate::game_logic::ObjectAudio::queue(
                                                         &mut self.queued_audio_events,
@@ -2848,16 +2845,14 @@ impl GameLogic {
                                             obj.set_precise_z_pos(false);
                                             obj.ignored_obstacle_id = None;
                                             obj.queue_for_path_frame = 0;
-                                            idle_after_locomotion |= matches!(
-                                                obj.ai_state(),
-                                                AIState::Moving | AIState::AttackMoving
-                                            ) && !obj
-                                                .has_temporary_ai_move()
-                                                && !matches!(
+                                            idle_after_locomotion |= generals_sim::object::move_completion_enters_idle(
+                                                matches!(obj.ai_state(), AIState::Moving | AIState::AttackMoving),
+                                                obj.has_temporary_ai_move(),
+                                                matches!(
                                                     obj.retained_ai_root_state(),
-                                                    AIState::JetReturningForLanding
-                                                        | AIState::JetReturnToDeadAirfield
-                                                );
+                                                    AIState::JetReturningForLanding | AIState::JetReturnToDeadAirfield
+                                                ),
+                                            );
                                             obj.stop_moving(
                                                 &mut crate::game_logic::ObjectAudio::queue(
                                                     &mut self.queued_audio_events,
@@ -3032,15 +3027,14 @@ impl GameLogic {
                                         obj.set_precise_z_pos(false);
                                         obj.ignored_obstacle_id = None;
                                         obj.queue_for_path_frame = 0;
-                                        idle_after_locomotion |= matches!(
-                                            obj.ai_state(),
-                                            AIState::Moving | AIState::AttackMoving
-                                        ) && !obj.has_temporary_ai_move()
-                                            && !matches!(
+                                        idle_after_locomotion |= generals_sim::object::move_completion_enters_idle(
+                                            matches!(obj.ai_state(), AIState::Moving | AIState::AttackMoving),
+                                            obj.has_temporary_ai_move(),
+                                            matches!(
                                                 obj.retained_ai_root_state(),
-                                                AIState::JetReturningForLanding
-                                                    | AIState::JetReturnToDeadAirfield
-                                            );
+                                                AIState::JetReturningForLanding | AIState::JetReturnToDeadAirfield
+                                            ),
+                                        );
                                         obj.stop_moving(
                                             &mut crate::game_logic::ObjectAudio::queue(
                                                 &mut self.queued_audio_events,
