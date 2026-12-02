@@ -45,6 +45,24 @@ fn test_window_manager_creation() {
 }
 
 #[test]
+fn receiving_window_manager_instantiates_a_virtual_layout() {
+    crate::test_support::ensure_ambient_host();
+    with_effects(|manager, effects| {
+        manager.bind_layout_source(|path| {
+            assert_eq!(path, "Window/Menus/ArchiveOnly.wnd");
+            Ok(Some(
+                "FILE_VERSION = 2;\nWINDOW\nNAME = \"ArchiveOnly.wnd:Root\";\nWINDOWTYPE = USER;\nEND\n"
+                    .into(),
+            ))
+        });
+        let (_, info) = manager
+            .create_layout_with_windows("Menus\\ArchiveOnly.wnd", effects)
+            .unwrap();
+        assert_eq!(info.windows.len(), 1);
+    });
+}
+
+#[test]
 fn bind_window_callbacks_preserves_editor_callback_names_like_cpp() {
     crate::test_support::ensure_ambient_host();
     let manager = WindowManager::new();

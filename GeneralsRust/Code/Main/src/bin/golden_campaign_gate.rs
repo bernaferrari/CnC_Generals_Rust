@@ -2,7 +2,7 @@
 //!
 //! Proves campaign start, mission scripts install/tick, frames advance, victory
 //! path, and objectives residual without panicking. Fail-closed honesty:
-//! - campaign_playable_claim — SP path advanced with scripts/victory
+//! - campaign_startup_ok — the SinglePlayer world advanced with scripts
 //! - retail_campaign_map_loaded — full MD_*/GC_* load_map (default when assets present)
 //! - objectives_from_campaign — mission objectives wired from CampaignManager
 //!

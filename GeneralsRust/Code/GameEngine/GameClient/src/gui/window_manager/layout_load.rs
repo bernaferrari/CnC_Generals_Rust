@@ -94,14 +94,13 @@ impl WindowManager {
         } else {
             format!("Window/{name}")
         };
-        let definition = match self
+        let source = self
             .layout_source
             .as_ref()
-            .map(|read| read(&virtual_path))
-            .transpose()
-        {
-            Ok(Some(Some(text))) => crate::gui::window_script::parse_window_script_text(&text),
-            Ok(_) => parse_window_script(&resolve_window_script_path(filename)?),
+            .map_or(Ok(None), |read| read(&virtual_path));
+        let definition = match source {
+            Ok(Some(text)) => crate::gui::window_script::parse_window_script_text(&text),
+            Ok(None) => parse_window_script(&resolve_window_script_path(filename)?),
             Err(error) => {
                 log::warn!("WND {virtual_path}: {error}");
                 return Err(WindowError::GeneralFailure);

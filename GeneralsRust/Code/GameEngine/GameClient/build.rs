@@ -9,14 +9,16 @@ fn main() {
     );
 
     // Stable rustc may omit wasm atomics from cfg even when the flag is set.
+    let features = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
     let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
     assert!(
-        !flags.split('\x1f').any(|flag| {
-            flag.contains("--shared-memory")
-                || flag
-                    .split_once("target-feature=")
-                    .is_some_and(|(_, features)| features.split(',').any(|f| f == "+atomics"))
-        }),
+        !features.split(',').any(|feature| feature == "atomics")
+            && !flags.split('\x1f').any(|flag| {
+                flag.contains("--shared-memory")
+                    || flag
+                        .split_once("target-feature=")
+                        .is_some_and(|(_, features)| features.split(',').any(|f| f == "+atomics"))
+            }),
         "GameClient requires a browser WASM build without atomics or shared memory"
     );
 }

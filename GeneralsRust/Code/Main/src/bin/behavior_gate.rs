@@ -152,7 +152,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
         && campaign.frames_advanced > 0)
     {
         failed.push(format!(
-            "campaign residual claim={} status={} scripts_tick={} frames={}",
+            "campaign startup={} status={} scripts_tick={} frames={}",
             campaign.campaign_playable_claim,
             campaign.status,
             campaign.scripts_tick_ok,
