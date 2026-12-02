@@ -2879,11 +2879,12 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     }
 
     fn literal_template_exists(&self, name: &str) -> ScriptOwnerQuery<bool> {
+        let templates = &self.world.templates;
+        // Catalog keys normally match the authored name. Alias keys still
+        // need the exact template-name comparison used by script conditions.
         ScriptOwnerQuery::Present(
-            self.world
-                .templates
-                .values()
-                .any(|template| template.name == name),
+            templates.get(name).is_some_and(|template| template.name == name)
+                || templates.values().any(|template| template.name == name),
         )
     }
 
