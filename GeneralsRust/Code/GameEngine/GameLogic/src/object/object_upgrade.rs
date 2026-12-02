@@ -1001,7 +1001,7 @@ impl Object {
 
         for entry in &self.modules {
             let queued = entry.with_module(|module| {
-                module_production_queue_kind(module).map(|kind| {
+                module.get_production_queue_behavior().map(|kind| {
                     kind.queue_unit(template_name.clone(), build_cost, build_time, player_id)
                 })
             });
@@ -1043,7 +1043,7 @@ impl Object {
 
         for entry in &self.modules {
             let queued = entry.with_module(|module| {
-                module_production_queue_kind(module).map(|kind| {
+                module.get_production_queue_behavior().map(|kind| {
                     kind.queue_unit_with_production_id(
                         template_name.clone(),
                         build_cost,
@@ -1103,7 +1103,7 @@ impl Object {
 
         for entry in &self.modules {
             let queued = entry.with_module(|module| {
-                module_production_queue_kind(module).map(|kind| {
+                module.get_production_queue_behavior().map(|kind| {
                     kind.queue_upgrade(upgrade_name.clone(), build_cost, build_time, player_id)
                 })
             });
@@ -1138,7 +1138,7 @@ impl Object {
 
         for entry in &self.modules {
             let canceled = entry.with_module(|module| {
-                module_production_queue_kind(module).and_then(|kind| {
+                module.get_production_queue_behavior().and_then(|kind| {
                     if kind.cancel_upgrade(&upgrade_name) {
                         Some(())
                     } else {
@@ -1175,7 +1175,7 @@ impl Object {
     pub(super) fn cancel_unit_via_production_id(&self, production_id: u32) -> bool {
         for entry in &self.modules {
             let canceled = entry.with_module(|module| {
-                module_production_queue_kind(module).and_then(|kind| {
+                module.get_production_queue_behavior().and_then(|kind| {
                     if kind.cancel_unit_by_production_id(production_id) {
                         Some(())
                     } else {
@@ -1211,7 +1211,7 @@ impl Object {
 
         for entry in &self.modules {
             let canceled = entry.with_module(|module| {
-                module_production_queue_kind(module).and_then(|kind| {
+                module.get_production_queue_behavior().and_then(|kind| {
                     if kind.cancel_unit_by_template_name(&template_name) {
                         Some(())
                     } else {
@@ -1267,7 +1267,7 @@ impl Object {
     pub fn request_unique_unit_production_id(&mut self) -> Option<u32> {
         for entry in &mut self.modules {
             let id = entry.with_module_mut(|module| {
-                module_production_queue_kind(module).and_then(|kind| kind.request_unique_unit_id())
+                module.get_production_queue_behavior().and_then(|kind| kind.request_unique_unit_id())
             });
 
             if id.is_some() {
@@ -1308,7 +1308,7 @@ impl Object {
     pub(super) fn cancel_and_refund_all_production_for_capture_or_defection(&mut self) {
         for entry in &self.modules {
             entry.with_module(|module| {
-                if let Some(kind) = module_production_queue_kind(module) {
+                if let Some(kind) = module.get_production_queue_behavior() {
                     kind.cancel_and_refund_all();
                 }
             });
@@ -1373,7 +1373,9 @@ impl Object {
     pub fn set_production_enabled(&mut self, enabled: bool) {
         for entry in &self.modules {
             let handled = entry.with_module(|module| {
-                module_production_queue_kind(module).map(|kind| kind.set_enabled(enabled))
+                module.get_production_queue_behavior().map(|kind| {
+                    kind.apply_production_enabled(enabled);
+                })
             });
             if handled.is_some() {
                 return;

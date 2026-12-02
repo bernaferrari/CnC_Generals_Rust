@@ -1546,6 +1546,11 @@ impl ProductionQueueBehavior for ProductionUpdateComplete {
         }
         true
     }
+
+    fn cancel_and_refund_all(&mut self) {
+        let mut refund = Self::refund_player_credits();
+        self.cancel_and_refund_all_production(&mut refund);
+    }
 }
 
 impl BehaviorModuleInterface for ProductionUpdateComplete {
@@ -2125,6 +2130,12 @@ impl Module for ProductionUpdateCompleteModule {
     fn get_update_module_interface(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::update_module::UpdateModuleInterface> {
+        Some(self.behavior_mut())
+    }
+
+    fn get_production_queue_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionQueueBehavior> {
         Some(self.behavior_mut())
     }
 

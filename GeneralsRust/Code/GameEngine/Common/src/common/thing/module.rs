@@ -715,6 +715,41 @@ pub trait ProductionControlInterface {
     ) -> Result<(), String>;
 }
 
+/// Production-queue operations exposed by the exact production-update
+/// implementations. This interface uses only value types, so it can live at
+/// the same module seam as `Module`; implementors opt in through
+/// [`Module::get_production_queue_behavior`].
+pub trait ProductionQueueBehavior: Send + Sync {
+    fn request_unique_unit_id(&mut self) -> Option<u32>;
+    fn queue_unit(
+        &mut self,
+        template_name: String,
+        build_cost: i32,
+        build_time: u32,
+        player_id: ObjectID,
+    ) -> bool;
+    fn queue_unit_with_production_id(
+        &mut self,
+        template_name: String,
+        build_cost: i32,
+        build_time: u32,
+        player_id: ObjectID,
+        production_id: u32,
+    ) -> bool;
+    fn queue_upgrade(
+        &mut self,
+        upgrade_name: String,
+        build_cost: i32,
+        build_time: u32,
+        player_id: ObjectID,
+    ) -> bool;
+    fn cancel_upgrade(&mut self, upgrade_name: &str) -> bool;
+    fn cancel_unit_by_template_name(&mut self, template_name: &str) -> bool;
+    fn cancel_unit_by_production_id(&mut self, production_id: u32) -> bool;
+    fn apply_production_enabled(&mut self, enabled: bool) -> bool;
+    fn cancel_and_refund_all(&mut self);
+}
+
 pub trait ToppleControlInterface {
     fn apply_toppling_force(&mut self, x: f32, y: f32, z: f32, topple_speed: f32, options: u32);
 }
@@ -981,6 +1016,15 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
     }
 
     fn get_production_control_interface(&mut self) -> Option<&mut dyn ProductionControlInterface> {
+        None
+    }
+
+    /// Typed accessor for production-queue behavior (C++
+    /// `BehaviorModule::getProductionUpdateInterface` for the queue operations
+    /// that do not require GameLogic owner types). Only production-update
+    /// modules override this; the default is the same no-interface result as
+    /// C++'s null interface query.
+    fn get_production_queue_behavior(&mut self) -> Option<&mut dyn ProductionQueueBehavior> {
         None
     }
 

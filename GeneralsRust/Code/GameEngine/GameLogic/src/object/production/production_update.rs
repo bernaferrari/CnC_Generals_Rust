@@ -694,6 +694,16 @@ impl ProductionQueueBehavior for ProductionUpdate {
         self.set_production_enabled(enabled);
         true
     }
+
+    fn cancel_and_refund_all(&mut self) {
+        while !self.queue.is_empty() {
+            if self.cancel_production(0).is_err() {
+                self.queue.clear();
+                break;
+            }
+        }
+        self.state = ProductionState::Idle;
+    }
 }
 
 impl BehaviorModuleInterface for ProductionUpdate {

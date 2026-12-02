@@ -6,37 +6,9 @@
 // Module interface traits matching C++ interfaces
 
 /// Production queue operations shared by the exact C++ production-update
-/// implementations. This is a behavior-owned interface query, not a central
-/// concrete-module union.
-pub trait ProductionQueueBehavior: Send + Sync {
-    fn request_unique_unit_id(&mut self) -> Option<u32>;
-    fn queue_unit(
-        &mut self,
-        template_name: String,
-        build_cost: i32,
-        build_time: u32,
-        player_id: ObjectID,
-    ) -> bool;
-    fn queue_unit_with_production_id(
-        &mut self,
-        template_name: String,
-        build_cost: i32,
-        build_time: u32,
-        player_id: ObjectID,
-        production_id: u32,
-    ) -> bool;
-    fn queue_upgrade(
-        &mut self,
-        upgrade_name: String,
-        build_cost: i32,
-        build_time: u32,
-        player_id: ObjectID,
-    ) -> bool;
-    fn cancel_upgrade(&mut self, upgrade_name: &str) -> bool;
-    fn cancel_unit_by_template_name(&mut self, template_name: &str) -> bool;
-    fn cancel_unit_by_production_id(&mut self, production_id: u32) -> bool;
-    fn apply_production_enabled(&mut self, enabled: bool) -> bool;
-}
+/// implementations. The trait definition lives at the Common module seam;
+/// this re-export preserves the GameLogic behavior-interface path.
+pub use game_engine::common::thing::module::ProductionQueueBehavior;
 
 /// Rally-point behavior owned by the exact production-exit implementations.
 /// FlightDeck additionally exposes its command target explicitly.
