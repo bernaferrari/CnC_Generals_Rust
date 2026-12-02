@@ -53,6 +53,48 @@ pub struct PlaceEventTranslator {
     frame_of_up_button: i32,
 }
 
+fn exact_placement_port(
+    ui: &crate::message_stream::ReceivingUi<'_>,
+) -> Option<gamelogic::helpers::ClientPlacementPort> {
+    ui.state
+        .logic_world()
+        .map(gamelogic::helpers::ClientVisualHandle::new)
+        .map(|handle| handle.placement_port())
+}
+
+fn placement_builder(
+    port: Option<&gamelogic::helpers::ClientPlacementPort>,
+    builder_id: u32,
+) -> Option<std::sync::Arc<std::sync::RwLock<Object>>> {
+    if let Some(port) = port {
+        port.find_object_by_id(builder_id)
+    } else {
+        TheGameLogic::find_object_by_id(builder_id)
+    }
+}
+
+fn placement_template(
+    port: Option<&gamelogic::helpers::ClientPlacementPort>,
+    template_name: &str,
+) -> Option<std::sync::Arc<dyn gamelogic::common::ThingTemplate>> {
+    if let Some(port) = port {
+        port.find_template(template_name)
+    } else {
+        TheThingFactory::find_template(template_name)
+    }
+}
+
+fn placement_logic_frame(
+    port: Option<&gamelogic::helpers::ClientPlacementPort>,
+    ui: &crate::message_stream::ReceivingUi<'_>,
+) -> u32 {
+    if port.is_some() {
+        ui.logic_frame
+    } else {
+        TheGameLogic::get_frame()
+    }
+}
+
 impl PlaceEventTranslator {
     pub fn new() -> Self {
         Self::default()
@@ -76,7 +118,9 @@ impl PlaceEventTranslator {
         };
 
         let builder_id = ui.get_pending_place_source_object_id();
-        let Some(builder_arc) = TheGameLogic::find_object_by_id(builder_id) else {
+        let placement_port = exact_placement_port(ui);
+        let builder = placement_builder(placement_port.as_ref(), builder_id);
+        let Some(builder_arc) = builder else {
             clear_completed_placement(ui);
             return GameMessageDisposition::KeepMessage;
         };
@@ -86,7 +130,8 @@ impl PlaceEventTranslator {
             return GameMessageDisposition::KeepMessage;
         }
 
-        if TheThingFactory::find_template(template_name.as_str()).is_none() {
+        let template_exists = placement_template(placement_port.as_ref(), template_name.as_str()).is_some();
+        if !template_exists {
             clear_completed_placement(ui);
             return GameMessageDisposition::KeepMessage;
         }
@@ -133,7 +178,9 @@ impl PlaceEventTranslator {
             return GameMessageDisposition::KeepMessage;
         }
 
-        let Some(template) = TheThingFactory::find_template(template_name.as_str()) else {
+        let placement_port = exact_placement_port(ui);
+        let template = placement_template(placement_port.as_ref(), template_name.as_str());
+        let Some(template) = template else {
             clear_completed_placement(ui);
             return GameMessageDisposition::KeepMessage;
         };
@@ -149,7 +196,8 @@ impl PlaceEventTranslator {
         };
 
         let builder_id = ui.get_pending_place_source_object_id();
-        let Some(builder_arc) = TheGameLogic::find_object_by_id(builder_id) else {
+        let builder = placement_builder(placement_port.as_ref(), builder_id);
+        let Some(builder_arc) = builder else {
             clear_completed_placement(ui);
             return GameMessageDisposition::KeepMessage;
         };
@@ -204,7 +252,7 @@ impl PlaceEventTranslator {
                 pending.source_object_id,
             )));
             clear_completed_placement(ui);
-            self.frame_of_up_button = TheGameLogic::get_frame() as i32;
+            self.frame_of_up_button = placement_logic_frame(placement_port.as_ref(), ui) as i32;
             return GameMessageDisposition::DestroyMessage;
         }
 
@@ -234,7 +282,7 @@ impl PlaceEventTranslator {
         }
 
         clear_completed_placement(ui);
-        self.frame_of_up_button = TheGameLogic::get_frame() as i32;
+        self.frame_of_up_button = placement_logic_frame(placement_port.as_ref(), ui) as i32;
         GameMessageDisposition::DestroyMessage
     }
 }

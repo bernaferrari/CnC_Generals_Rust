@@ -119,6 +119,35 @@ impl ClientObjectFxPort {
     }
 }
 
+/// Narrow build-placement resolution exposed to GameClient for one admitted
+/// logic world.
+///
+/// C++ PlaceEventTranslator resolves its builder through the GameLogic of the
+/// game receiving the click and resolves construction templates through that
+/// same game's ThingFactory namespace. Object/template handles are used only
+/// at the translator operation boundary; no process-active world is consulted
+/// by this port. Ownerless harnesses retain the legacy fallbacks in GameClient.
+#[derive(Clone)]
+pub struct ClientPlacementPort {
+    stores: Arc<crate::system::engine_stores::WorldServices>,
+}
+
+impl ClientPlacementPort {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+        Self { stores }
+    }
+
+    /// Resolve the pending builder in exactly this world.
+    pub fn find_object_by_id(&self, id: ObjectID) -> Option<Arc<RwLock<crate::object::Object>>> {
+        self.stores.object_registry().get_object(id)
+    }
+
+    /// Resolve a construction template in exactly this world's template namespace.
+    pub fn find_template(&self, template_name: &str) -> Option<Arc<dyn crate::common::ThingTemplate>> {
+        crate::helpers::TheThingFactory::find_template_in(self.stores.common(), template_name)
+    }
+}
+
 /// Narrow command ingress exposed to GameClient message routing for one
 /// admitted logic world.
 ///

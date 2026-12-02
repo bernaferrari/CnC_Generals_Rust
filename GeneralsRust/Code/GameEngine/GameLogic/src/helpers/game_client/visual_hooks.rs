@@ -348,6 +348,11 @@ impl ClientVisualHandle {
         ClientCommandIngressPort::new(Arc::clone(&self.stores))
     }
 
+    /// Narrow build-placement object/template resolution pinned to the captured world.
+    pub fn placement_port(&self) -> ClientPlacementPort {
+        ClientPlacementPort::new(Arc::clone(&self.stores))
+    }
+
     /// Narrow radius-cursor lookup input pinned to the captured world.
     pub fn radius_cursor_port(&self) -> ClientRadiusCursorPort {
         ClientRadiusCursorPort::new(Arc::clone(&self.stores))

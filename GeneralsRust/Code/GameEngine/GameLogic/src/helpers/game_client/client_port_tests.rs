@@ -2201,6 +2201,37 @@ mod radius_cursor_port_tests {
     }
 
     #[test]
+    fn placement_port_uses_owner_world_with_same_id_foreign_active() {
+        const OBJECT_ID: ObjectID = 0x00A7_D001;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        named_template_object(&owner, OBJECT_ID, "OwnerPlacementTemplate");
+        named_template_object(&foreign, OBJECT_ID, "ForeignPlacementTemplate");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).placement_port();
+        let object = with_world_services(&foreign, || port.find_object_by_id(OBJECT_ID))
+            .expect("owner placement object");
+        assert_eq!(
+            object.read().unwrap().get_template().get_name().as_str(),
+            "OwnerPlacementTemplate"
+        );
+        assert!(with_world_services(&foreign, || port.find_template("OwnerPlacementTemplate")).is_some());
+        assert!(with_world_services(&foreign, || port.find_template("ForeignPlacementTemplate")).is_none());
+    }
+
+    #[test]
+    fn placement_port_empty_owner_never_uses_foreign_active_world() {
+        const OBJECT_ID: ObjectID = 0x00A7_D002;
+        let owner = new_world_services();
+        let foreign = new_world_services();
+        named_template_object(&foreign, OBJECT_ID, "ForeignPlacementTemplate");
+
+        let port = ClientVisualHandle::new(Arc::clone(&owner)).placement_port();
+        assert!(with_world_services(&foreign, || port.find_object_by_id(OBJECT_ID)).is_none());
+        assert!(with_world_services(&foreign, || port.find_template("ForeignPlacementTemplate")).is_none());
+    }
+
+    #[test]
     fn control_bar_roster_template_query_uses_owner_world_with_same_id_foreign_active() {
         const ROSTER_FIRST: ObjectID = 0x00C8_A001;
         const ROSTER_SECOND: ObjectID = 0x00C8_A002;
