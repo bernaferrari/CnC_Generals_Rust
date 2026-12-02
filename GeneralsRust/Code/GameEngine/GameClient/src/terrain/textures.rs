@@ -1189,6 +1189,14 @@ impl TextureManager {
         Ok(ids)
     }
 
+    pub(crate) fn blend_debug_enabled(&self) -> bool {
+        self.blend_debug_path.is_some()
+    }
+
+    pub(crate) fn note_blend_operation(&mut self) {
+        self.stats.blend_operations = self.stats.blend_operations.wrapping_add(1);
+    }
+
     /// Generate texture weights for terrain vertex based on height and slope
     pub fn generate_texture_weights(
         &mut self,
@@ -1233,7 +1241,7 @@ impl TextureManager {
                 .or_insert(weight);
         }
 
-        self.stats.blend_operations = self.stats.blend_operations.wrapping_add(1);
+        self.note_blend_operation();
 
         if contributions.is_empty() {
             if let Some(rule) = texture_rules.first() {

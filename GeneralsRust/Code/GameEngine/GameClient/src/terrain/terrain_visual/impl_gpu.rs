@@ -302,28 +302,35 @@ impl TerrainVisualImpl {
                         (start, end, packed, slots)
                     };
                     for (cell, center) in cell_centers.chunks_exact(4).map(|v| v[0]).enumerate() {
-                        let mut needed = Vec::with_capacity(2);
-                        if let Some(hm) = self.height_map.as_ref() {
-                            let (x, y) = height_map_cell_at_world(hm, center[0], center[1]);
-                            let base = hm.get_packed_terrain_tile_at_world(center[0], center[1]);
-                            let blend = hm.get_blend_tile_index(x, y);
-                            let other = (blend > 0).then(|| hm.blended_tiles.get(blend as usize)).flatten()
-                                .map(|info| (info.blend_ndx >> 2).max(0) as u32);
-                            for tile in std::iter::once(base).chain(other) {
-                                if let Some(id) = texture_class_index_from_ndx(tile, &self.source_tile_classes)
-                                    .and_then(|index| class_ids[index]) {
-                                    if !needed.contains(&id) { needed.push(id); }
-                                }
-                            }
+                        let [base, mut blend] = self.height_map.as_ref().map_or(
+                            [None, None],
+                            |hm| {
+                                let (x, y) = height_map_cell_at_world(hm, center[0], center[1]);
+                                let base = hm.get_packed_terrain_tile_at_world(center[0], center[1]);
+                                let blend = hm.get_blend_tile_index(x, y);
+                                let other = (blend > 0)
+                                    .then(|| hm.blended_tiles.get(blend as usize))
+                                    .flatten()
+                                    .map(|info| (info.blend_ndx >> 2).max(0) as u32);
+                                [Some(base), other].map(|tile| {
+                                    tile.and_then(|tile| {
+                                        texture_class_index_from_ndx(tile, &self.source_tile_classes)
+                                    }).and_then(|index| class_ids[index])
+                                })
+                            },
+                        );
+                        if base == blend {
+                            blend = None;
                         }
-                        let additional = needed.iter().filter(|id| !ids.contains(id)).count();
+                        let needed = [base, blend];
+                        let additional = needed.iter().flatten().filter(|id| !ids.contains(id)).count();
                         if ids.len() + additional > MAX_TEXTURES_PER_CHUNK {
                             materials.push(finish(start, cell, &ids));
                             start = cell;
                             ids = seed.clone();
                             if ids.is_empty() { ids.push(stable_texture_ids[0]); }
                         }
-                        for id in needed {
+                        for id in needed.into_iter().flatten() {
                             if !ids.contains(&id) { ids.push(id); }
                         }
                     }
@@ -341,20 +348,6 @@ impl TerrainVisualImpl {
                     let (_, _, stable_texture_ids, shared_slot_map) = &materials[*batch];
                     let position =
                         Vec3::new(vertex.position[0], vertex.position[1], vertex.position[2]);
-                    let normal_vec =
-                        Vec3::new(vertex.normal[0], vertex.normal[1], vertex.normal[2]);
-                    let mut normal = if normal_vec.length_squared() > f32::EPSILON {
-                        normal_vec.normalize()
-                    } else {
-                        Vec3::Y
-                    };
-                    if !normal.y.is_finite() {
-                        normal = Vec3::Y;
-                    }
-
-                    let height = position.y;
-                    let slope = normal.dot(Vec3::Y).clamp(-1.0, 1.0).acos();
-
                     // C++ WorldHeightMap::getTextureClassFromNdx maps tileNdx>>2
                     // through m_textureClasses firstTile/numTiles. Weights carry
                     // TextureIds so shared_slot_map (keyed by TextureId, not
@@ -385,81 +378,67 @@ impl TerrainVisualImpl {
                         (packed, blend, other_packed, frac_x, frac_y)
                     });
 
-                    let base_weights = self.texture_system.generate_texture_weights(
-                        height,
-                        slope,
-                        vertex.tex_coords,
-                        &self.texture_rules,
-                    );
+                    let authored = tile_sample.and_then(|(packed, blend, other, frac_x, frac_y)| {
+                        let bound_texture = |tile| {
+                            bound_texture_id_for_source_tile(
+                                tile,
+                                &self.source_tile_classes,
+                                &self.texture_system,
+                                stable_texture_ids,
+                                shared_slot_map,
+                            )
+                        };
+                        match (bound_texture(packed), other.and_then(bound_texture)) {
+                            (Some(a), Some(b)) if a != b => {
+                                // C++ getAlphaUVData uses authored per-corner alpha.
+                                let alpha = blend.map_or(0.5, |flags| {
+                                    cpp_blend_corner_alpha(flags).0[cell_corner(frac_x, frac_y)]
+                                });
+                                Some(TextureWeights::blend_two(a, b, (1.0 - alpha).clamp(0.0, 1.0)))
+                            }
+                            (Some(id), _) | (_, Some(id)) => Some(TextureWeights::single(id)),
+                            (None, None) => None,
+                        }
+                    });
 
-                    let blended = if let Some((packed, blend, other_packed, frac_x, frac_y)) =
-                        tile_sample
-                    {
-                        let base_id = bound_texture_id_for_source_tile(
-                            packed,
-                            &self.source_tile_classes,
-                            &self.texture_system,
-                            &stable_texture_ids,
-                            &shared_slot_map,
-                        );
-                        if blend.is_some() {
-                            let other_id = other_packed.and_then(|other| {
-                                bound_texture_id_for_source_tile(
-                                    other,
-                                    &self.source_tile_classes,
-                                    &self.texture_system,
-                                    &stable_texture_ids,
-                                    &shared_slot_map,
-                                )
-                            });
-                            match (base_id, other_id) {
-                                (Some(a), Some(b)) if a != b => {
-                                    // C++ getAlphaUVData
-                                    // (WorldHeightMap.cpp:2042-2134): the
-                                    // blend tile covers the cell with a
-                                    // directional per-corner alpha; the
-                                    // flat 50/50 painted band-shaped 50%
-                                    // stripes on every blend edge.
-                                    let alpha = blend
-                                        .map(|flags| {
-                                            cpp_blend_corner_alpha(flags).0
-                                                [cell_corner(frac_x, frac_y)]
-                                        })
-                                        .unwrap_or(0.5);
-                                    TextureWeights::blend_two(a, b, (1.0 - alpha).clamp(0.0, 1.0))
-                                }
-                                (Some(a), _) => TextureWeights::single(a),
-                                (_, Some(b)) => TextureWeights::single(b),
-                                _ => self.texture_system.blend_textures_at_position(
+                    // The authored result supersedes rule weights. Generate those
+                    // only for fallback vertices or when requested by the debug trace.
+                    let blended = match authored {
+                        Some(weights) if !self.texture_system.blend_debug_enabled() => {
+                            self.texture_system.note_blend_operation();
+                            weights
+                        }
+                        authored => {
+                            let normal_vec =
+                                Vec3::new(vertex.normal[0], vertex.normal[1], vertex.normal[2]);
+                            let mut normal = if normal_vec.length_squared() > f32::EPSILON {
+                                normal_vec.normalize()
+                            } else {
+                                Vec3::Y
+                            };
+                            if !normal.y.is_finite() {
+                                normal = Vec3::Y;
+                            }
+
+                            let height = position.y;
+                            let slope = normal.dot(Vec3::Y).clamp(-1.0, 1.0).acos();
+                            let base_weights = self.texture_system.generate_texture_weights(
+                                height,
+                                slope,
+                                vertex.tex_coords,
+                                &self.texture_rules,
+                            );
+                            authored.unwrap_or_else(|| {
+                                self.texture_system.blend_textures_at_position(
                                     position,
                                     height,
                                     normal,
                                     vertex.tex_coords,
                                     &base_weights,
                                     &self.texture_rules,
-                                ),
-                            }
-                        } else if let Some(id) = base_id {
-                            TextureWeights::single(id)
-                        } else {
-                            self.texture_system.blend_textures_at_position(
-                                position,
-                                height,
-                                normal,
-                                vertex.tex_coords,
-                                &base_weights,
-                                &self.texture_rules,
-                            )
+                                )
+                            })
                         }
-                    } else {
-                        self.texture_system.blend_textures_at_position(
-                            position,
-                            height,
-                            normal,
-                            vertex.tex_coords,
-                            &base_weights,
-                            &self.texture_rules,
-                        )
                     };
 
                     vertex_weights.push(blended);
@@ -3276,13 +3255,12 @@ fn expand_cells_to_unique_vertices(
     let mut out_indices = Vec::with_capacity(indices.len());
     for quad in indices.chunks_exact(6) {
         let corners = [quad[0], quad[1], quad[2], quad[5]];
-        let Some(corner_vertices) = corners
-            .iter()
-            .map(|&i| vertices.get(i as usize).copied())
-            .collect::<Option<Vec<_>>>()
+        let [Some(a), Some(b), Some(c), Some(d)] =
+            corners.map(|index| vertices.get(index as usize).copied())
         else {
             continue;
         };
+        let corner_vertices = [a, b, c, d];
         let center = corner_vertices.iter().fold([0.0f32; 2], |acc, v| {
             [acc[0] + v.position[0] * 0.25, acc[1] + v.position[2] * 0.25]
         });
