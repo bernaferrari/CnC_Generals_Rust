@@ -532,7 +532,7 @@ fn fire_at_scales_secondary_damage_with_damage_bonus() {
     assert_eq!(
         parse_weapon_definitions_ini_into(
             &mut definitions,
-            "Weapon OwnedSecondaryDamageBonus\nPrimaryDamage = 25\nPrimaryDamageRadius = 5\nSecondaryDamage = 25\nSecondaryDamageRadius = 10\nAttackRange = 100\nWeaponSpeed = 30000000\nProjectileObject = NONE\nDamageType = ARMOR_PIERCING\nDeathType = NORMAL\nDelayBetweenShots = 1000\nClipSize = 0\nClipReloadTime = 0\nEnd\n",
+            "Weapon OwnedSecondaryDamageBonus\nPrimaryDamage = 25\nPrimaryDamageRadius = 5\nSecondaryDamage = 25\nSecondaryDamageRadius = 10\nAttackRange = 100\nWeaponSpeed = 30000000\nProjectileObject = NONE\nDamageType = ARMOR_PIERCING\nDeathType = NORMAL\nDelayBetweenShots = 1000\nClipSize = 0\nClipReloadTime = 0\nWeaponBonus = VETERAN DAMAGE 110%\nEnd\n",
             WeaponDefinitionLoadType::Normal
         ),
         1
