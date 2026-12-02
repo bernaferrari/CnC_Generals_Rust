@@ -1300,6 +1300,46 @@ fn spawned_require_spawner_kills_children_through_their_own_die_modules() {
 }
 
 #[test]
+fn spawn_behavior_die_mux_blocks_excluded_death_type_before_roster_cleanup() {
+    // SpawnBehavior.cpp:118-126 evaluates m_dieMuxData before either roster
+    // pass. An excluded DeathType must not clear producers or invoke the
+    // SpawnedRequireSpawner kill pass.
+    let mut logic = GameLogic::new();
+    logic
+        .admit_object_ini_sources([(
+            "SpawnDieMux.ini".into(),
+            "Object FilteredNest\n KindOf = STRUCTURE SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 500\n InitialHealth = 500\n End\n Behavior = SpawnBehavior Spawn\n OneShot = Yes\n SpawnNumber = 1\n SpawnTemplateName = FilteredChild\n SpawnedRequireSpawner = Yes\n DeathTypes = ALL -EXPLODED\n End\n Behavior = DefaultProductionExitUpdate ExitTag\n UnitCreatePoint = X:0 Y:0 Z:0\n NaturalRallyPoint = X:0 Y:0 Z:0\n End\nEnd\nObject FilteredChild\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n"
+                .into(),
+        )])
+        .expect("ini");
+    logic.add_player(crate::game_logic::Player::new(1, Team::GLA, "Owner", true));
+    let nest = logic
+        .create_object_for_player("FilteredNest", 1, Vec3::ZERO)
+        .expect("nest");
+    for _ in 0..32 {
+        logic.update();
+    }
+    let child = logic
+        .objects
+        .registered_values()
+        .find(|object| object.producer_id == Some(nest))
+        .map(|object| object.id)
+        .expect("one spawned child");
+
+    logic
+        .apply_owned_kill(
+            nest,
+            crate::game_logic::combat::DamageType::Unresistable,
+            crate::game_logic::host_usa_pilot::HostDeathType::Exploded,
+        )
+        .expect("kill nest");
+
+    let child_object = logic.host_object(child).expect("child remains registered");
+    assert!(!child_object.status.effectively_dead);
+    assert_eq!(child_object.producer_id, Some(nest));
+}
+
+#[test]
 fn authored_upgrade_die_removes_each_modules_upgrade_from_producer_like_cpp() {
     // C++ UpgradeDie::onDie (UpgradeDie.cpp): each module removes its own
     // authored UpgradeToRemove from the producer. No template-name inference;

@@ -460,7 +460,11 @@ impl GameLogic {
                 )?;
             }
             NativeDieKind::Spawn => {
-                self.apply_spawned_require_spawner_on_die_with_effects(id, presentation_effects)?;
+                self.apply_spawned_require_spawner_on_die_with_effects(
+                    id,
+                    input.death_type,
+                    presentation_effects,
+                )?;
             }
             NativeDieKind::Upgrade { upgrade_to_remove } => {
                 self.apply_authored_upgrade_die(id, upgrade_to_remove)
