@@ -1,6 +1,88 @@
 // Split from `gui/control_bar/control_bar.rs` dump. Included by `control_bar_impl/mod.rs`.
 
+fn production_queue_is_visible(manager: &crate::gui::window_manager::WindowManager) -> bool {
+    manager
+        .find_window_by_name("ControlBar.wnd:ProductionQueueWindow")
+        .is_some_and(|window| !window.borrow().is_hidden())
+}
+
+/// The eligible selection's authored portrait and veterancy overlay.
+pub struct SelectedUnitPortrait<'a> {
+    pub image: Option<&'a str>,
+    pub veterancy: Option<&'a str>,
+}
+
 impl ControlBar {
+    fn receiving_cameo_image(&self, name: &str) -> Option<crate::gui::game_window::Image> {
+        let source = self.receiving_cameo_images.as_ref()?.find(name)?;
+        let size = source.get_image_size();
+        Some(crate::gui::game_window::Image {
+            name: source.get_name().to_owned(),
+            width: size.x,
+            height: size.y,
+        })
+    }
+
+    /// Apply the frozen selection to the authored right HUD windows.
+    pub fn apply_selected_portrait_to_windows(
+        &self,
+        selection: Option<SelectedUnitPortrait<'_>>,
+        manager: &mut crate::gui::window_manager::WindowManager,
+    ) {
+        use crate::gui::game_window::WindowStatus;
+        use crate::gui::w3d_gadget_draw::AuthoredButtonOverlay;
+
+        let Some(parent) = manager.find_window_by_name("ControlBar.wnd:WinUnitSelected") else {
+            return;
+        };
+        let Some(cameo) = manager.find_window_by_name("ControlBar.wnd:CameoWindow") else {
+            return;
+        };
+        let selection = selection.filter(|_| !production_queue_is_visible(manager));
+        let visible = selection.is_some();
+        let (portrait, overlay) = selection.map_or((None, None), |selection| {
+            (
+                selection
+                    .image
+                    .and_then(|name| self.receiving_cameo_image(name)),
+                selection
+                    .veterancy
+                    .and_then(|name| self.receiving_cameo_image(name)),
+            )
+        });
+
+        // ControlBar.cpp:2601-2661 swaps the scheme background for the
+        // selected portrait, and clears its overlay when the portrait leaves.
+        if let Some(background) = manager.find_window_by_name("ControlBar.wnd:RightHUD") {
+            let mut background = background.borrow_mut();
+            if visible {
+                background.clear_status(WindowStatus::IMAGE);
+            } else {
+                background.set_status(WindowStatus::IMAGE);
+            }
+        }
+        if parent.borrow().is_hidden() == visible {
+            let _ = manager.hide_window(&parent, !visible);
+        }
+
+        let mut cameo = cameo.borrow_mut();
+        if let Some(image) = portrait {
+            let _ = cameo.set_enabled_image(0, image);
+        } else {
+            let _ = cameo.clear_enabled_image(0);
+        }
+        if visible {
+            cameo.set_status(WindowStatus::IMAGE);
+        } else {
+            cameo.clear_status(WindowStatus::IMAGE);
+        }
+        if let Some(image) = overlay {
+            cameo.set_user_data(AuthoredButtonOverlay(image));
+        } else if cameo.get_user_data::<AuthoredButtonOverlay>().is_some() {
+            cameo.user_data = None;
+        }
+    }
+
     /// Apply C++'s five right-HUD upgrade windows to this manager's tree.
     pub fn apply_upgrade_cameos_to_windows(
         &self,
@@ -8,9 +90,7 @@ impl ControlBar {
     ) {
         // ControlBarCommand.cpp:745-750 clears the portrait and its upgrades
         // while the production queue owns the right-hand panel.
-        let queue_visible = manager
-            .find_window_by_name("ControlBar.wnd:ProductionQueueWindow")
-            .is_some_and(|window| !window.borrow().is_hidden());
+        let queue_visible = production_queue_is_visible(manager);
         for index in 0..MAX_RIGHT_HUD_UPGRADE_CAMEOS {
             let name = format!("ControlBar.wnd:UnitUpgrade{}", index + 1);
             let Some(window) = manager.find_window_by_name(&name) else {
@@ -28,16 +108,7 @@ impl ControlBar {
             let Some(cameo) = cameo else {
                 continue;
             };
-            let image = self.receiving_cameo_images.as_ref().and_then(|images| {
-                images.find(&cameo.button_image).map(|source| {
-                    let size = source.get_image_size();
-                    crate::gui::game_window::Image {
-                        name: source.get_name().to_owned(),
-                        width: size.x,
-                        height: size.y,
-                    }
-                })
-            });
+            let image = self.receiving_cameo_image(&cameo.button_image);
             let current_image = window
                 .borrow()
                 .get_enabled_draw_data(0)

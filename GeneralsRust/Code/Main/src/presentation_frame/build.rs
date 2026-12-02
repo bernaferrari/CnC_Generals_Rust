@@ -2064,6 +2064,8 @@ impl PresentationFrame {
             #[cfg(feature = "game_client")]
             inventory_occupants,
             #[cfg(feature = "game_client")]
+            selected_portraits: Default::default(),
+            #[cfg(feature = "game_client")]
             disabled_only_underpowered,
             receiving_science_player,
             superweapon_timers,
@@ -2286,6 +2288,10 @@ impl PresentationFrame {
             gameworld_rebuilt: 0,
             gameworld_primary_objects: false,
         };
+        #[cfg(feature = "game_client")]
+        if let Some(content) = &logic.receiving_module_content {
+            frame.selected_portraits = frame.freeze_selected_portraits(content);
+        }
         frame.stamp_restrict_a(logic);
         // Wave 500: named damage/death/bone FX residual → particle observe list.
         let _ = frame.append_object_fx_particles();

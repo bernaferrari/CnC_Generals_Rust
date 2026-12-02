@@ -523,6 +523,19 @@ impl ControlBar {
         let selected_objects = context.selected_objects.clone();
         let player_id = context.player_id;
 
+        // C++ switchToContext hides CP_BUILD_QUEUE before entering another
+        // panel. In the receiving path, evaluate_context_ui sets the state
+        // directly, so the previous factory's queue must be cleared here.
+        if current_state != ControlBarState::Command
+            && production_queue_is_visible(receiving_manager)
+        {
+            leftover_hide_window(
+                "ControlBar.wnd:ProductionQueueWindow",
+                true,
+                receiving_manager,
+            );
+        }
+
         if current_state == ControlBarState::MultiSelect {
             self.update_context_multi_select(receiving_manager)?;
             return Ok(());

@@ -193,6 +193,23 @@ impl AdmittedReceivingTemplate {
             .map(|image| image.name.as_str())
             .unwrap_or_else(|| self.template.button_image_name.as_str())
     }
+    /// Whether ControlBar must suppress this template's portrait for other players.
+    pub fn show_portrait_when_controlled(&self) -> bool {
+        use crate::common::system::kind_of::KindOfMask;
+
+        self.template
+            .is_kind_of_mask(KindOfMask::SHOW_PORTRAIT_WHEN_CONTROLLED.bits())
+    }
+
+    /// The template's authored SelectPortrait mapped-image name.
+    pub fn selected_portrait_name(&self) -> Option<&str> {
+        let name = self
+            .template
+            .get_selected_portrait_image()
+            .map(|image| image.name.as_str())
+            .unwrap_or_else(|| self.template.selected_portrait_image_name.as_str());
+        (!name.is_empty()).then_some(name)
+    }
     pub fn buildable_status(&self) -> u32 {
         self.template.get_buildable() as u32
     }

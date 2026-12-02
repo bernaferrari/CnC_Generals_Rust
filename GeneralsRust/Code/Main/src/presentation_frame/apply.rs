@@ -1517,6 +1517,13 @@ impl PresentationFrame {
                 0.0
             },
         );
+        let portrait = primary
+            .and_then(|object| self.selected_portraits.get(&object.id))
+            .map(|image| game_client::gui::control_bar::SelectedUnitPortrait {
+                image: image.as_deref(),
+                veterancy: panel.veterancy_overlay.as_deref(),
+            });
+        control_bar.apply_selected_portrait_to_windows(portrait, manager);
         control_bar.apply_upgrade_cameos_to_windows(manager);
         update_result
     }

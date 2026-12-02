@@ -4,7 +4,7 @@ use game_client_rust::core::game_client::GameClient;
 use game_client_rust::display::view::View;
 use game_client_rust::gui::callbacks::control_bar_callbacks::StandaloneControlBarViewport;
 use game_client_rust::gui::control_bar::{
-    CommandButtonMappedBorderType, ControlBar, SelectedContextFacts,
+    CommandButtonMappedBorderType, ControlBar, SelectedContextFacts, SelectedUnitPortrait,
 };
 use game_client_rust::gui::gadgets::{ClockMode, Color, Gadget, GadgetState};
 use game_client_rust::gui::game_window::{
@@ -266,6 +266,7 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                 let bar = &mut bar;
                 const UPGRADE: &str = "Upgrade_TestQueue";
                 const ART: &str = "TestQueueCameo";
+                const PORTRAIT: &str = "TestFactoryPortrait";
                 game_client_rust::display::image::get_mapped_image_collection()
                     .write()
                     .add_image(game_client_rust::display::image::Image::with_name(ART));
@@ -295,6 +296,9 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                 let mut source_image = Image::new();
                 source_image.set_name(ART.into());
                 source_images.add_image(source_image);
+                let mut source_portrait = Image::new();
+                source_portrait.set_name(PORTRAIT.into());
+                source_images.add_image(source_portrait);
                 bar.set_receiving_cameo_images(&OwnedMappedImages::from_collection(&source_images));
                 bar.sync_upgrade_cameos_from_presentation(
                     &[UPGRADE.into()],
@@ -344,6 +348,29 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                 let upgrade = manager
                     .find_window_by_name("ControlBar.wnd:UnitUpgrade1")
                     .unwrap();
+                let portrait_panel = manager
+                    .find_window_by_name("ControlBar.wnd:WinUnitSelected")
+                    .unwrap();
+                let cameo = manager
+                    .find_window_by_name("ControlBar.wnd:CameoWindow")
+                    .unwrap();
+                let background = manager
+                    .find_window_by_name("ControlBar.wnd:RightHUD")
+                    .unwrap();
+                let selected_portrait = |name| {
+                    Some(SelectedUnitPortrait {
+                        image: Some(name),
+                        veterancy: None,
+                    })
+                };
+                bar.apply_selected_portrait_to_windows(selected_portrait(PORTRAIT), manager);
+                assert!(portrait_panel.borrow().is_hidden());
+                assert!(
+                    background
+                        .borrow()
+                        .get_status()
+                        .contains(WindowStatus::IMAGE)
+                );
                 assert!(!parent.borrow().is_hidden());
                 assert!(
                     upgrade.borrow().is_hidden(),
@@ -438,6 +465,39 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                 bar.update_owned(Duration::from_millis(33), manager, effects)
                     .unwrap();
                 assert!(parent.borrow().is_hidden());
+                bar.apply_selected_portrait_to_windows(selected_portrait(PORTRAIT), manager);
+                assert!(
+                    !portrait_panel.borrow().is_hidden(),
+                    "selected portrait returns when the queue empties"
+                );
+                assert!(
+                    !background
+                        .borrow()
+                        .get_status()
+                        .contains(WindowStatus::IMAGE)
+                );
+                assert_eq!(
+                    cameo
+                        .borrow()
+                        .get_enabled_draw_data(0)
+                        .and_then(|slot| slot.image)
+                        .map(|image| image.name)
+                        .as_deref(),
+                    Some(PORTRAIT),
+                );
+                let mut draw = WindowDrawContext {
+                    manager: Some(manager),
+                    ..Default::default()
+                };
+                let mut render_images = game_client_rust::display::image::ImageCollection::new();
+                render_images
+                    .add_image(game_client_rust::display::image::Image::with_name(PORTRAIT));
+                draw.set_receiving_images(&mut render_images);
+                cameo.borrow().draw(&mut draw);
+                assert_eq!(
+                    draw.win_draw_image_commands, 1,
+                    "stock CameoWindow draws the selected portrait"
+                );
                 assert!(
                     !upgrade.borrow().is_hidden(),
                     "empty queue restores the selection upgrade strip"
@@ -457,6 +517,50 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                         .borrow()
                         .get_status()
                         .contains(WindowStatus::USE_OVERLAY_STATES)
+                );
+                bar.apply_selected_portrait_to_windows(
+                    selected_portrait("UnknownTestPortrait"),
+                    manager,
+                );
+                assert!(!portrait_panel.borrow().is_hidden());
+                assert!(
+                    cameo
+                        .borrow()
+                        .get_enabled_draw_data(0)
+                        .unwrap()
+                        .image
+                        .is_none(),
+                    "an eligible selection with absent art must clear the previous image"
+                );
+                bar.apply_selected_portrait_to_windows(None, manager);
+                assert!(portrait_panel.borrow().is_hidden());
+                assert!(
+                    background
+                        .borrow()
+                        .get_status()
+                        .contains(WindowStatus::IMAGE)
+                );
+
+                fill_queue(bar, manager, effects, Some(0.5));
+                assert!(!parent.borrow().is_hidden());
+                bar.sync_selection_display_from_presentation(
+                    Some("TestConstruction"),
+                    50.0,
+                    100.0,
+                    1,
+                    None,
+                    None,
+                    None,
+                    &[],
+                    false,
+                );
+                bar.sync_structure_context_from_presentation(0, 0, true, 0.5);
+                bar.admit_presentation_selection(vec![2]);
+                bar.update_owned(Duration::from_millis(33), manager, effects)
+                    .unwrap();
+                assert!(
+                    parent.borrow().is_hidden(),
+                    "switching from a producing factory to construction clears the old queue"
                 );
             });
         });

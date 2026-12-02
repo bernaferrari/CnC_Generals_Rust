@@ -23,16 +23,30 @@ pub(super) fn draw_video_buffer(
     });
 }
 
+/// Optional overlay for a WND USER window using the authored push-button draw.
+pub(crate) struct AuthoredButtonOverlay(pub(crate) crate::gui::game_window::Image);
+
 pub(super) fn draw_overlay_image(
     window: &GameWindow,
     name: &str,
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
+    let image = crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
+        manager.win_find_image(name)
+    });
+    if let Some(image) = image {
+        draw_resolved_button_overlay(window, &image, draw_context);
+    }
+}
+
+fn draw_resolved_button_overlay(
+    window: &GameWindow,
+    image: &crate::gui::game_window::Image,
+    draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
+) {
     let (x, y, w, h) = authored_window_bounds_i32(window);
     crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-        if let Some(image) = manager.win_find_image(name) {
-            manager.win_draw_transparent_overlay_image(&image, x, y, x + w, y + h, draw_context);
-        }
+        manager.win_draw_transparent_overlay_image(image, x, y, x + w, y + h, draw_context);
     });
 }
 
@@ -531,10 +545,10 @@ pub fn w3d_gadget_push_button_image_draw(
     draw_push_button_image_base(window, inst_data, draw_context);
     draw_button_text(window, inst_data, draw_context);
     draw_video_buffer(window, inst_data, draw_context);
-    if let Some(widget) = window.widget() {
-        if let crate::gui::game_window::WindowWidget::PushButton(button) = widget {
-            draw_button_style_overlay(window, button, draw_context);
-        }
+    if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) = window.widget() {
+        draw_button_style_overlay(window, button, draw_context);
+    } else if let Some(overlay) = window.get_user_data::<AuthoredButtonOverlay>() {
+        draw_resolved_button_overlay(window, &overlay.0, draw_context);
     }
     draw_button_overlays(window, inst_data, draw_context);
 }

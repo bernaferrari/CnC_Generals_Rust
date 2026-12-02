@@ -345,6 +345,17 @@ impl PresentationFrame {
             && self.local_stealth_viewer_sees_as_allied(object)
     }
 
+    /// C++ StealthUpdate::calcStealthedStatusForPlayer's DISGUISED_ENEMY branch.
+    #[cfg(feature = "game_client")]
+    pub(super) fn local_viewer_sees_enemy_disguise(&self, object: &RenderableObject) -> bool {
+        object.stealthed
+            && object.can_disguise_as_team
+            && object.disguised
+            && !object.drawable_shroud.effectively_dead
+            && self.local_is_alive
+            && !self.local_stealth_viewer_sees_as_allied(object)
+    }
+
     /// True only for a proven, active opposing player. This avoids inventing
     /// hostility for neutral props or ownerless compatibility records.
     pub fn is_enemy_of_local(&self, object: &RenderableObject) -> bool {

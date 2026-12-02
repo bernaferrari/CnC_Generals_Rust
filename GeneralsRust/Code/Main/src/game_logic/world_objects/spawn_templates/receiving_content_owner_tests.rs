@@ -82,6 +82,41 @@ fn rate(world: &GameLogic, name: &str) -> f32 {
         .tread_animation_rate
 }
 
+#[cfg(feature = "game_client")]
+#[test]
+fn selected_portraits_freeze_from_the_owning_match_template() {
+    let selection = |portrait| {
+        let text = source(Some(2.5)).replacen(
+            "KindOf = VEHICLE",
+            &format!("KindOf = VEHICLE\nSelectPortrait = {portrait}"),
+            1,
+        );
+        let mut world = seeded(&text);
+        world
+            .admit_receiving_module_content(producer(&text))
+            .unwrap();
+        let id = world.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
+        world.host_object_mut(id).unwrap().selected = true;
+        (world, id)
+    };
+    let (mut first, a) = selection("FirstPortrait");
+    let (mut peer, b) = selection("PeerPortrait");
+    assert_eq!(a, b);
+    let first_frame = frame(&mut first, a);
+    let peer_frame = frame(&mut peer, b);
+    assert_eq!(
+        first_frame.selected_portraits[&a].as_deref(),
+        Some("FirstPortrait"),
+    );
+    assert_eq!(
+        peer_frame.selected_portraits[&b].as_deref(),
+        Some("PeerPortrait"),
+    );
+
+    first.host_object_mut(a).unwrap().selected = false;
+    assert!(!frame(&mut first, a).selected_portraits.contains_key(&a));
+}
+
 #[test]
 fn receiving_factory_and_frozen_frame_keep_same_name_same_id_peer_data_after_foreign_reset() {
     let mut first = receiving(Some(2.5));

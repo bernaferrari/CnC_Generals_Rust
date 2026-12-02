@@ -58,6 +58,8 @@ mod restrict_a;
 mod science_purchase;
 #[cfg(feature = "game_client")]
 mod shortcuts;
+#[cfg(feature = "game_client")]
+mod selected_portrait;
 mod terrain_motion;
 mod types;
 mod unit_render;

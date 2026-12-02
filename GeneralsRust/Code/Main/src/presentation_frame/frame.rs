@@ -157,6 +157,10 @@ pub struct PresentationFrame {
     #[cfg(feature = "game_client")]
     #[serde(skip)]
     pub(crate) receiving_shortcuts: game_client::gui::control_bar::ReceivingShortcutSnapshot,
+    /// Eligible selection portraits for this viewer. An entry may have no authored art.
+    #[cfg(feature = "game_client")]
+    #[serde(skip)]
+    pub(crate) selected_portraits: game_engine::common::fast_hash::FxHashMap<ObjectId, Option<String>>,
     /// Inventory portraits include hidden passengers, owned by this frame.
     #[cfg(feature = "game_client")]
     #[serde(skip)]
