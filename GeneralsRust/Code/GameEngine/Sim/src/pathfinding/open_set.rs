@@ -23,7 +23,6 @@ pub(crate) struct AStarNode {
     pub(crate) layer: PathfindLayerEnum,
     pub(crate) g_score: u32, // Cost from start
     pub(crate) f_score: u32, // g_score + h_score
-    pub(crate) parent: Option<SearchKey>,
     /// FIFO position assigned at enqueue time. CPP inserts after existing
     /// nodes with the same total cost.
     pub(crate) enqueue_order: u64,
@@ -103,10 +102,12 @@ impl OpenSet {
         None
     }
 
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.nodes.len()
     }

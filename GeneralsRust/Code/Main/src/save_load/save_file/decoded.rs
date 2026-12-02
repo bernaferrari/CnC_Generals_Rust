@@ -52,7 +52,8 @@ pub struct SaveArchive {
     pub version: u32,
     pub save_info: SaveGameInfo,
     pub pristine_map_name: Option<String>,
-    pub snapshot: WorldSnapshot,
+    /// Keep the world out of the archive's by-value Serde decode frames.
+    pub snapshot: Box<WorldSnapshot>,
     pub campaign_state: Option<game_engine::System::CampaignManagerXferState>,
     pub map_admission_intent: MapAdmissionIntent,
     pub saved_game_mode: Option<i32>,

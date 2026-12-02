@@ -808,7 +808,6 @@ fn cpp_open_list_equal_total_cost_nodes_pop_in_neighbor_insertion_order() {
             layer: PathfindLayerEnum::Ground,
             g_score: 10,
             f_score: 20,
-            parent: None,
             enqueue_order: 0,
         });
     }
@@ -828,7 +827,6 @@ fn cpp_open_list_sequence_rebases_without_changing_fifo_order() {
         layer: PathfindLayerEnum::Ground,
         g_score: 1,
         f_score: 10,
-        parent: None,
         enqueue_order: 0,
     };
     open.push(node(a));
@@ -867,7 +865,6 @@ fn cpp_open_list_cheaper_line_seed_reinserts_after_peer_and_skips_stale_entry() 
         layer: PathfindLayerEnum::Ground,
         g_score: 20,
         f_score: 30,
-        parent: None,
         enqueue_order: 0,
     });
     open.push(AStarNode {
@@ -875,7 +872,6 @@ fn cpp_open_list_cheaper_line_seed_reinserts_after_peer_and_skips_stale_entry() 
         layer: PathfindLayerEnum::Ground,
         g_score: 10,
         f_score: 15,
-        parent: None,
         enqueue_order: 0,
     });
 
@@ -1047,7 +1043,7 @@ fn check_change_layers_enqueues_same_xy_at_parent_cost() {
     assert_eq!(node.layer, PathfindLayerEnum::Top);
     assert_eq!(node.g_score, 40);
     assert_eq!(node.f_score, 99);
-    assert_eq!(node.parent, Some((start, PathfindLayerEnum::Ground)));
+    assert_eq!(came_from.get(&key), Some(&(start, PathfindLayerEnum::Ground)));
 
     // Already on open: do not re-enqueue.
     open_members.insert(key);
@@ -1497,7 +1493,6 @@ fn cpp_open_list_compares_total_cost_only_not_g_or_coords() {
         layer: PathfindLayerEnum::Ground,
         g_score: 50,
         f_score: 10,
-        parent: None,
         enqueue_order: 0,
     });
     open.push(AStarNode {
@@ -1505,7 +1500,6 @@ fn cpp_open_list_compares_total_cost_only_not_g_or_coords() {
         layer: PathfindLayerEnum::Ground,
         g_score: 1,
         f_score: 10,
-        parent: None,
         enqueue_order: 0,
     });
     open.push(AStarNode {
@@ -1513,7 +1507,6 @@ fn cpp_open_list_compares_total_cost_only_not_g_or_coords() {
         layer: PathfindLayerEnum::Ground,
         g_score: 3,
         f_score: 9,
-        parent: None,
         enqueue_order: 0,
     });
 
@@ -1575,7 +1568,6 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
         layer,
         g_score: 20,
         f_score: 30,
-        parent: None,
         enqueue_order: 0,
     });
     open.push(AStarNode {
@@ -1583,7 +1575,6 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
         layer,
         g_score: 15,
         f_score: 15,
-        parent: None,
         enqueue_order: 0,
     });
 
@@ -1631,7 +1622,6 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
         layer,
         g_score: 15,
         f_score: 15,
-        parent: None,
         enqueue_order: 0,
     });
 

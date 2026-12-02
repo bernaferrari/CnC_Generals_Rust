@@ -355,18 +355,22 @@ impl PathRoute {
         }
         // C++ Path::optimize ALLOWED_STEPS = 3 past a layer change.
         const ALLOWED_STEPS: usize = 3;
+        let layer_of = |node: &PathRouteNode| {
+            PathfindLayerEnum::from_u32(u32::from(
+                node.layer.expect("grid routes assign every node a layer"),
+            ))
+        };
         let mut optimized_count = 1;
         let mut anchor = 0usize;
         while anchor < len - 1 {
-            let mut layer = PathfindLayerEnum::from_u32(nodes[anchor].layer.unwrap() as u32);
+            let mut layer = layer_of(&nodes[anchor]);
             let mut cur_layer = layer;
             let mut count = 0usize;
             let mut node_idx = anchor + 1;
             while node_idx + 1 < len {
                 count += 1;
                 if cur_layer == PathfindLayerEnum::Ground {
-                    let node_layer =
-                        PathfindLayerEnum::from_u32(nodes[node_idx].layer.unwrap() as u32);
+                    let node_layer = layer_of(&nodes[node_idx]);
                     if node_layer != cur_layer {
                         layer = node_layer;
                         cur_layer = layer;
@@ -379,7 +383,7 @@ impl PathRoute {
                 {
                     break;
                 }
-                cur_layer = PathfindLayerEnum::from_u32(nodes[node_idx].layer.unwrap() as u32);
+                cur_layer = layer_of(&nodes[node_idx]);
                 if !ground_path && respect_anchors && !nodes[node_idx].can_optimize {
                     break;
                 }
@@ -388,7 +392,7 @@ impl PathRoute {
             // Path::optimize pins its first visibility check to the starting
             // layer; optimizeGroundPath deliberately does not.
             if !ground_path && anchor == 0 {
-                layer = PathfindLayerEnum::from_u32(nodes[0].layer.unwrap() as u32);
+                layer = layer_of(&nodes[0]);
             }
             let mut found = false;
             let mut far = node_idx;
@@ -396,16 +400,10 @@ impl PathRoute {
                 // Uniformity uses the layers assigned to the original nodes.
                 let layers_uniform = (anchor..=far).all(|i| nodes[i].layer == Some(layer as u8));
                 if can_shortcut(anchor, far, layer, layers_uniform) {
-                    if far == anchor {
-                        break;
-                    }
                     nodes[anchor].next_optimized = Some(far);
                     optimized_count += 1;
                     anchor = far;
                     found = true;
-                    break;
-                }
-                if far == 0 {
                     break;
                 }
                 far -= 1;
@@ -426,11 +424,13 @@ impl PathRoute {
                 };
                 let dx = nodes[next].position.x - nodes[i].position.x;
                 let dz = nodes[next].position.z - nodes[i].position.z;
-                if dx * dx + dz * dz < thresh {
+                i = if dx * dx + dz * dz < thresh {
                     nodes[i].next_optimized = Some(after);
                     optimized_count -= 1;
-                }
-                i = nodes[i].next_optimized.unwrap();
+                    after
+                } else {
+                    next
+                };
             }
         }
         Self {
@@ -445,25 +445,23 @@ impl PathRoute {
         if segment.nodes.is_empty() {
             return;
         }
-        if self.nodes.is_empty() {
+        let offset = self.nodes.len();
+        let Some(last) = self.nodes.last_mut() else {
             *self = segment;
             return;
-        }
+        };
         self.blocked_by_ally |= segment.blocked_by_ally;
-        let duplicate = self
-            .last()
-            .is_some_and(|last| last.distance_squared(segment.nodes[0].position) < 0.0001);
+        let duplicate = last.position.distance_squared(segment.nodes[0].position) < 0.0001;
         let skip = usize::from(duplicate);
         if duplicate && segment.nodes.len() == 1 {
             return;
         }
-        let offset = self.nodes.len();
         let next = if duplicate {
             segment.nodes[0].next_optimized.map(|i| offset + i - 1)
         } else {
             Some(offset)
         };
-        self.nodes.last_mut().unwrap().next_optimized = next;
+        last.next_optimized = next;
         self.optimized_count += segment.optimized_count - skip;
         self.nodes.reserve(segment.nodes.len() - skip);
         for mut node in segment.nodes.drain(skip..) {

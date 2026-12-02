@@ -90,6 +90,25 @@ fn encode_snapshot_archive(snapshot: &WorldSnapshot, save_info: &SaveGameInfo) -
     .expect("encode snapshot test archive")
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn archive_decoder_fits_a_constrained_native_stack() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "archive_decoder_fits_a_constrained_native_stack",
+        || {
+            let bytes = encode_snapshot_archive(&WorldSnapshot::default(), &fixture_save_info());
+            let version = std::thread::Builder::new()
+                .stack_size(768 * 1024)
+                .spawn(move || decode_versioned_save_archive(&bytes).unwrap().snapshot.version)
+                .expect("spawn constrained archive decoder")
+                .join()
+                .expect("decode on constrained stack");
+            assert_eq!(version, WORLD_SNAPSHOT_BINCODE_VERSION);
+        },
+    );
+}
+
 #[test]
 fn test_save_file_paths() {
     let manager = SaveFileManager::new();
@@ -1355,7 +1374,7 @@ fn malformed_typed_footer_rows_are_rejected_before_restore() {
     ] {
         let mut bad = make_snapshot();
         corrupt(&mut bad);
-        assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&mut bad).is_err());
+        assert!(crate::save_load::snapshot::validate_decoded_world_snapshot(&bad).is_err());
     }
 }
 

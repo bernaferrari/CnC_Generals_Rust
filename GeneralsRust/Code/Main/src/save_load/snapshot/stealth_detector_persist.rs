@@ -286,136 +286,136 @@ mod tests {
         assert!(!object.is_detector);
         assert_eq!(object.detection_rate_frames, 0);
         assert_eq!(object.next_detection_scan_frame, 0);
+    }
 
-        fn sample_row(object_id: ObjectId) -> StealthDetectorRecordSnapshot {
-            StealthDetectorRecordSnapshot {
-                object_id,
-                enabled: true,
-                detection_range_bits: 500.0f32.to_bits(),
-                detection_rate_frames: 15,
-                next_detection_scan_frame: 42,
-            }
+    fn sample_row(object_id: ObjectId) -> StealthDetectorRecordSnapshot {
+        StealthDetectorRecordSnapshot {
+            object_id,
+            enabled: true,
+            detection_range_bits: 500.0f32.to_bits(),
+            detection_rate_frames: 15,
+            next_detection_scan_frame: 42,
         }
+    }
 
-        #[test]
-        fn typed_stealth_detector_payload_round_trips_exact_legacy_bits() {
-            let rows = vec![sample_row(ObjectId(7))];
-            let mut expected = 1u64.to_le_bytes().to_vec();
-            expected.extend_from_slice(&7u32.to_le_bytes());
-            expected.push(1);
-            expected.extend_from_slice(&500.0f32.to_bits().to_le_bytes());
-            expected.extend_from_slice(&15u32.to_le_bytes());
-            expected.extend_from_slice(&42u32.to_le_bytes());
-            assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-            assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-            assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-            let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::stealth_detectors(
-                SDEN_VERSION,
-                rows,
-            );
-            let mut legacy_body = SDEN_VERSION.to_le_bytes().to_vec();
-            legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-            legacy_body.extend_from_slice(&expected);
-            assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-        }
+    #[test]
+    fn typed_stealth_detector_payload_round_trips_exact_legacy_bits() {
+        let rows = vec![sample_row(ObjectId(7))];
+        let mut expected = 1u64.to_le_bytes().to_vec();
+        expected.extend_from_slice(&7u32.to_le_bytes());
+        expected.push(1);
+        expected.extend_from_slice(&500.0f32.to_bits().to_le_bytes());
+        expected.extend_from_slice(&15u32.to_le_bytes());
+        expected.extend_from_slice(&42u32.to_le_bytes());
+        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
+        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
+        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
+        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::stealth_detectors(
+            SDEN_VERSION,
+            rows,
+        );
+        let mut legacy_body = SDEN_VERSION.to_le_bytes().to_vec();
+        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
+        legacy_body.extend_from_slice(&expected);
+        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
+    }
 
-        #[test]
-        fn legacy_stealth_detector_payload_rejects_trailing_bytes() {
-            let valid = encode_typed_payload(&[sample_row(ObjectId(1))]).unwrap();
-            let mut trailing = valid;
-            trailing.push(0);
-            assert!(decode_legacy_payload(&trailing).is_err());
-        }
+    #[test]
+    fn legacy_stealth_detector_payload_rejects_trailing_bytes() {
+        let valid = encode_typed_payload(&[sample_row(ObjectId(1))]).unwrap();
+        let mut trailing = valid;
+        trailing.push(0);
+        assert!(decode_legacy_payload(&trailing).is_err());
+    }
 
-        #[test]
-        fn malformed_typed_stealth_detector_rejects_before_receiver_mutation() {
-            let mut source = GameLogic::new();
-            let mut center = ThingTemplate::new("AmericaStrategyCenter");
-            center.add_kind_of(KindOf::Structure);
-            source
-                .templates
-                .insert("AmericaStrategyCenter".to_string(), center);
-            source.add_player(Player::new(0, Team::USA, "USA", true));
-            let id = source
-                .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
-                .unwrap();
-            source
-                .host_object_mut(id)
-                .unwrap()
-                .set_detector_state(true, 500.0, 15);
-            source
-                .host_object_mut(id)
-                .unwrap()
-                .next_detection_scan_frame = 42;
-            let builder = super::super::SnapshotBuilder::new();
-            let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            let LifecycleRecordPayload::StealthDetectors(rows) = &mut snapshot
-                .lifecycle_records
-                .stealth_detector
-                .as_mut()
-                .unwrap()
-                .payload
-            else {
-                panic!("schema-74 SDEN payload must be typed rows");
-            };
-            rows[0].detection_range_bits = f32::NAN.to_bits();
+    #[test]
+    fn malformed_typed_stealth_detector_rejects_before_receiver_mutation() {
+        let mut source = GameLogic::new();
+        let mut center = ThingTemplate::new("AmericaStrategyCenter");
+        center.add_kind_of(KindOf::Structure);
+        source
+            .templates
+            .insert("AmericaStrategyCenter".to_string(), center);
+        source.add_player(Player::new(0, Team::USA, "USA", true));
+        let id = source
+            .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
+            .unwrap();
+        source
+            .host_object_mut(id)
+            .unwrap()
+            .set_detector_state(true, 500.0, 15);
+        source
+            .host_object_mut(id)
+            .unwrap()
+            .next_detection_scan_frame = 42;
+        let builder = super::super::SnapshotBuilder::new();
+        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        let LifecycleRecordPayload::StealthDetectors(rows) = &mut snapshot
+            .lifecycle_records
+            .stealth_detector
+            .as_mut()
+            .unwrap()
+            .payload
+        else {
+            panic!("schema-74 SDEN payload must be typed rows");
+        };
+        rows[0].detection_range_bits = f32::NAN.to_bits();
 
-            let mut receiving = GameLogic::new();
-            receiving.templates = source.templates.clone();
-            receiving.add_player(Player::new(0, Team::USA, "USA", true));
-            let receiving_id = receiving
-                .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
-                .unwrap();
+        let mut receiving = GameLogic::new();
+        receiving.templates = source.templates.clone();
+        receiving.add_player(Player::new(0, Team::USA, "USA", true));
+        let receiving_id = receiving
+            .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
+            .unwrap();
+        receiving
+            .host_object_mut(receiving_id)
+            .unwrap()
+            .set_detector_state(true, 250.0, 9);
+        let error = builder
+            .restore_from_snapshot(&snapshot, &mut receiving)
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("invalid stealth-detector range"),
+            "{error}"
+        );
+        assert_eq!(
+            receiving.host_object(receiving_id).unwrap().detection_range,
+            250.0
+        );
+        assert_eq!(
             receiving
-                .host_object_mut(receiving_id)
+                .host_object(receiving_id)
                 .unwrap()
-                .set_detector_state(true, 250.0, 9);
-            let error = builder
-                .restore_from_snapshot(&snapshot, &mut receiving)
-                .unwrap_err();
-            assert!(
-                error.to_string().contains("invalid stealth-detector range"),
-                "{error}"
-            );
-            assert_eq!(
-                receiving.host_object(receiving_id).unwrap().detection_range,
-                250.0
-            );
-            assert_eq!(
-                receiving
-                    .host_object(receiving_id)
-                    .unwrap()
-                    .detection_rate_frames,
-                9
-            );
-        }
+                .detection_rate_frames,
+            9
+        );
+    }
 
-        #[test]
-        fn duplicate_typed_stealth_detector_rows_are_rejected() {
-            let rows = vec![sample_row(ObjectId(7)), sample_row(ObjectId(7))];
-            let error = validate_typed_payload(&rows).unwrap_err();
-            assert!(error.to_string().contains("duplicate"), "{error}");
-        }
+    #[test]
+    fn duplicate_typed_stealth_detector_rows_are_rejected() {
+        let rows = vec![sample_row(ObjectId(7)), sample_row(ObjectId(7))];
+        let error = validate_typed_payload(&rows).unwrap_err();
+        assert!(error.to_string().contains("duplicate"), "{error}");
+    }
 
-        #[test]
-        fn stealth_detector_payload_on_wrong_record_is_rejected() {
-            let mut snapshot = super::super::WorldSnapshot::default();
-            snapshot
-                .lifecycle_records
-                .combat_projectile
-                .as_mut()
-                .unwrap()
-                .payload = LifecycleRecordPayload::StealthDetectors(vec![sample_row(ObjectId(7))]);
-            let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-                Ok(_) => panic!("semantic SDEN payload on CPRJ must be rejected"),
-                Err(error) => error,
-            };
-            assert!(
-                error
-                    .to_string()
-                    .contains("semantic payload on the wrong record"),
-                "{error}"
-            );
-        }
+    #[test]
+    fn stealth_detector_payload_on_wrong_record_is_rejected() {
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot
+            .lifecycle_records
+            .combat_projectile
+            .as_mut()
+            .unwrap()
+            .payload = LifecycleRecordPayload::StealthDetectors(vec![sample_row(ObjectId(7))]);
+        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+            Ok(_) => panic!("semantic SDEN payload on CPRJ must be rejected"),
+            Err(error) => error,
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("semantic payload on the wrong record"),
+            "{error}"
+        );
     }
 }

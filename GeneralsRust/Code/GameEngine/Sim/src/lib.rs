@@ -1,5 +1,7 @@
 //! Simulation components shared by the native game and its tools.
 
+#![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
+
 pub mod armor;
 pub mod beacon;
 pub mod bridge_behavior;

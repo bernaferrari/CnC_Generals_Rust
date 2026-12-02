@@ -86,6 +86,7 @@ fn clone_world_snapshot_for_detached_migration(
         .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
     let mut cloned: WorldSnapshot = bincode_legacy::deserialize(&encoded)
         .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+    cloned.lifecycle_tail = snapshot.lifecycle_tail.clone();
     cloned.garrison_original_team_instances = snapshot.garrison_original_team_instances.clone();
     cloned.persist_v18.script_engine_tail = snapshot.persist_v18.script_engine_tail.clone();
     cloned.w3d_ghost_archive = snapshot.w3d_ghost_archive.clone();
@@ -450,14 +451,12 @@ impl SnapshotBuilder {
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         validate_direct_world_snapshot_version(snapshot.version)?;
-        // CPRJ-prefixed positional lifecycle bytes are the documented detached
-        // in-memory migration shape. Apply the same one-shot decode migration
-        // on a cloned candidate so malformed input cannot mutate the caller's
-        // detached value before validation succeeds.
+        // Convert detached positional records on a copy before touching the
+        // receiving world or the caller's snapshot.
         let mut migrated_snapshot;
         let snapshot = if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
             migrated_snapshot = clone_world_snapshot_for_detached_migration(snapshot)?;
-            super::super::world_codec::validate_decoded_world_snapshot(&mut migrated_snapshot)?;
+            super::super::world_codec::migrate_detached_world_snapshot(&mut migrated_snapshot)?;
             &migrated_snapshot
         } else {
             snapshot

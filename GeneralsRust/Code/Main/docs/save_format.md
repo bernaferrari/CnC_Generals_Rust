@@ -158,9 +158,9 @@ bincode must consume the payload exactly.
 - `#[serde(default)]` supplies values where the deserializer reports a field
   missing. The positional bincode layout still requires matching field order
   and types. Bump the world version for layout changes.
-- `#[serde(skip)]` fields (`w3d_ghost_archive`, `particle_system_archive`,
-  `garrison_original_team_instances`) are archive-owned companions moved into
-  the snapshot at decode time; they are not part of the world body schema.
+- The archive owns `w3d_ghost_archive` and `particle_system_archive` and moves
+  them into the snapshot at decode time. `lifecycle_tail` and
+  `garrison_original_team_instances` are in-memory fields.
 
 ## lifecycle_tail migration
 
@@ -229,9 +229,10 @@ re-encodes without inventing fields that older saves never stored. Each is a del
 break. `validate_direct_world_snapshot_version` accepts exactly world schema 117.
 Archive readers reject archive versions older than 7 before decoding the
 world body. The save writer requires the temporary `lifecycle_tail` to be
-empty before encoding. The remaining tagged capture helpers and detached
-fixtures use it to pass `CPRJ`-prefixed records and `AIQF`, `A10F`, `BDRF`,
-and `GOTS` frames to their typed owners.
+empty before encoding. The reader validates typed state directly. Tagged
+capture helpers and detached fixtures still use `lifecycle_tail` to pass
+`CPRJ`-prefixed records and `AIQF`, `A10F`, `BDRF`, and `GOTS` frames to
+their typed owners.
 
 ### Footer payloads
 

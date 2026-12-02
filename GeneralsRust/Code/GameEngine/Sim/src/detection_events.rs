@@ -183,11 +183,8 @@ pub enum DetectionEvent {
 }
 
 /// Per-object detection event history
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct ObjectDetectionHistory {
-    /// Object ID being tracked
-    object_id: ObjectID,
-
     /// List of detection events for this object
     events: Vec<DetectionEvent>,
 
@@ -195,31 +192,20 @@ struct ObjectDetectionHistory {
     last_detection_frame: UnsignedInt,
 }
 
-impl ObjectDetectionHistory {
-    /// Create new detection history for object
-    fn new(object_id: ObjectID) -> Self {
-        Self {
-            object_id,
-            events: Vec::new(),
-            last_detection_frame: 0,
-        }
-    }
-}
-
 /// Eva event entry in the pending queue
 #[derive(Debug, Clone)]
 pub struct PendingEvaEvent {
     /// Message type to fire
-    message_type: EvaMessageType,
+    pub message_type: EvaMessageType,
 
     /// Player who receives this message
-    player_id: usize,
+    pub player_id: usize,
 
     /// Unit that triggered this detection
-    detected_unit_id: ObjectID,
+    pub detected_unit_id: ObjectID,
 
     /// Frame when Eva event was queued
-    frame: UnsignedInt,
+    pub frame: UnsignedInt,
 }
 
 /// Detection Events Manager singleton
@@ -530,7 +516,7 @@ impl DetectionEventManager {
             let history = self
                 .event_history
                 .entry(*object_id)
-                .or_insert_with(|| ObjectDetectionHistory::new(*object_id));
+                .or_default();
             history.events.push(event.clone());
             history.last_detection_frame = *frame;
         }

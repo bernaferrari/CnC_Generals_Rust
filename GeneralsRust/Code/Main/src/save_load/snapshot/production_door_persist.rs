@@ -407,159 +407,159 @@ mod tests {
         assert_eq!(factory.production_door_phases[0], 2);
         assert!(factory.production_door_hold_open);
         assert!(factory.production_door_hold_opens[0]);
+    }
 
-        fn world_with_factory() -> (GameLogic, ObjectId) {
-            let mut world = GameLogic::new();
-            world.templates.insert(
-                "AmericaWarFactory".to_string(),
-                ThingTemplate::new("AmericaWarFactory"),
-            );
-            world.add_player(Player::new(0, Team::USA, "USA", true));
-            let factory = world
-                .create_object("AmericaWarFactory", Team::USA, Vec3::new(20.0, 0.0, 16.0))
-                .expect("factory");
-            (world, factory)
+    fn world_with_factory() -> (GameLogic, ObjectId) {
+        let mut world = GameLogic::new();
+        world.templates.insert(
+            "AmericaWarFactory".to_string(),
+            ThingTemplate::new("AmericaWarFactory"),
+        );
+        world.add_player(Player::new(0, Team::USA, "USA", true));
+        let factory = world
+            .create_object("AmericaWarFactory", Team::USA, Vec3::new(20.0, 0.0, 16.0))
+            .expect("factory");
+        (world, factory)
+    }
+
+    fn sample_row(object_id: ObjectId) -> ProductionDoorRecordSnapshot {
+        ProductionDoorRecordSnapshot {
+            object_id,
+            phases: [1, 0, 2, 4],
+            phase_end_frames: [140, 0, 220, 320],
+            active_index: 2,
+            hold_open: true,
+            hold_opens: [true, false, true, false],
+            construction_complete_clear_frame: 90,
         }
+    }
 
-        fn sample_row(object_id: ObjectId) -> ProductionDoorRecordSnapshot {
-            ProductionDoorRecordSnapshot {
-                object_id,
-                phases: [1, 0, 2, 4],
-                phase_end_frames: [140, 0, 220, 320],
-                active_index: 2,
-                hold_open: true,
-                hold_opens: [true, false, true, false],
-                construction_complete_clear_frame: 90,
-            }
+    #[test]
+    fn typed_production_door_payload_round_trips_exact_legacy_bits() {
+        let rows = vec![sample_row(ObjectId(7))];
+        let mut expected = 1u64.to_le_bytes().to_vec();
+        expected.extend_from_slice(&7u32.to_le_bytes());
+        expected.extend_from_slice(&[1, 0, 2, 4]);
+        for frame in [140u32, 0, 220, 320] {
+            expected.extend_from_slice(&frame.to_le_bytes());
         }
+        expected.push(2);
+        expected.push(1);
+        expected.extend_from_slice(&[1, 0, 1, 0]);
+        expected.extend_from_slice(&90u32.to_le_bytes());
 
-        #[test]
-        fn typed_production_door_payload_round_trips_exact_legacy_bits() {
-            let rows = vec![sample_row(ObjectId(7))];
-            let mut expected = 1u64.to_le_bytes().to_vec();
-            expected.extend_from_slice(&7u32.to_le_bytes());
-            expected.extend_from_slice(&[1, 0, 2, 4]);
-            for frame in [140u32, 0, 220, 320] {
-                expected.extend_from_slice(&frame.to_le_bytes());
-            }
-            expected.push(2);
-            expected.push(1);
-            expected.extend_from_slice(&[1, 0, 1, 0]);
-            expected.extend_from_slice(&90u32.to_le_bytes());
+        assert_eq!(encode_typed_payload(PDRP_VERSION, &rows).unwrap(), expected);
+        assert_eq!(
+            decode_legacy_payload(PDRP_VERSION, &expected).unwrap(),
+            rows
+        );
+        assert!(decode_legacy_payload(PDRP_VERSION, &expected[..expected.len() - 1]).is_err());
+        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::production_doors(
+            PDRP_VERSION,
+            rows,
+        );
+        let mut legacy_body = PDRP_VERSION.to_le_bytes().to_vec();
+        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
+        legacy_body.extend_from_slice(&expected);
+        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
+    }
 
-            assert_eq!(encode_typed_payload(PDRP_VERSION, &rows).unwrap(), expected);
-            assert_eq!(
-                decode_legacy_payload(PDRP_VERSION, &expected).unwrap(),
-                rows
-            );
-            assert!(decode_legacy_payload(PDRP_VERSION, &expected[..expected.len() - 1]).is_err());
-            let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::production_doors(
-                PDRP_VERSION,
-                rows,
-            );
-            let mut legacy_body = PDRP_VERSION.to_le_bytes().to_vec();
-            legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-            legacy_body.extend_from_slice(&expected);
-            assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
+    #[test]
+    fn production_door_v1_legacy_payload_lifts_and_reencodes_exactly() {
+        let rows = vec![ProductionDoorRecordSnapshot {
+            hold_opens: [true, false, false, false],
+            ..sample_row(ObjectId(7))
+        }];
+        let mut expected = 1u64.to_le_bytes().to_vec();
+        expected.extend_from_slice(&7u32.to_le_bytes());
+        expected.extend_from_slice(&[1, 0, 2, 4]);
+        for frame in [140u32, 0, 220, 320] {
+            expected.extend_from_slice(&frame.to_le_bytes());
         }
+        expected.push(2);
+        expected.push(1);
+        expected.extend_from_slice(&90u32.to_le_bytes());
+        assert_eq!(decode_legacy_payload(1, &expected).unwrap(), rows);
+        assert_eq!(encode_typed_payload(1, &rows).unwrap(), expected);
+    }
 
-        #[test]
-        fn production_door_v1_legacy_payload_lifts_and_reencodes_exactly() {
-            let rows = vec![ProductionDoorRecordSnapshot {
-                hold_opens: [true, false, false, false],
-                ..sample_row(ObjectId(7))
-            }];
-            let mut expected = 1u64.to_le_bytes().to_vec();
-            expected.extend_from_slice(&7u32.to_le_bytes());
-            expected.extend_from_slice(&[1, 0, 2, 4]);
-            for frame in [140u32, 0, 220, 320] {
-                expected.extend_from_slice(&frame.to_le_bytes());
-            }
-            expected.push(2);
-            expected.push(1);
-            expected.extend_from_slice(&90u32.to_le_bytes());
-            assert_eq!(decode_legacy_payload(1, &expected).unwrap(), rows);
-            assert_eq!(encode_typed_payload(1, &rows).unwrap(), expected);
+    #[test]
+    fn legacy_production_door_payload_rejects_trailing_bytes() {
+        let valid = encode_typed_payload(PDRP_VERSION, &[sample_row(ObjectId(1))]).unwrap();
+        let mut trailing = valid;
+        trailing.push(0);
+        assert!(decode_legacy_payload(PDRP_VERSION, &trailing).is_err());
+    }
+
+    #[test]
+    fn malformed_typed_production_door_rejects_before_receiver_mutation() {
+        let (mut source, factory) = world_with_factory();
+        {
+            let object = source.host_object_mut(factory).unwrap();
+            object.production_door_phases = [1, 0, 0, 0];
+            object.production_door_phase_end_frames = [140, 0, 0, 0];
+            object.production_door_hold_open = true;
+            object.construction_complete_clear_frame = 90;
         }
+        let builder = super::super::SnapshotBuilder::new();
+        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        let record = snapshot
+            .lifecycle_records
+            .production_doors
+            .as_mut()
+            .unwrap();
+        let LifecycleRecordPayload::ProductionDoors(rows) = &mut record.payload else {
+            panic!("schema-74 PDRP payload must be typed rows");
+        };
+        rows[0].object_id = ObjectId(0);
 
-        #[test]
-        fn legacy_production_door_payload_rejects_trailing_bytes() {
-            let valid = encode_typed_payload(PDRP_VERSION, &[sample_row(ObjectId(1))]).unwrap();
-            let mut trailing = valid;
-            trailing.push(0);
-            assert!(decode_legacy_payload(PDRP_VERSION, &trailing).is_err());
+        let (mut receiving, receiving_factory) = world_with_factory();
+        {
+            let object = receiving.host_object_mut(receiving_factory).unwrap();
+            object.production_door_phases = [4, 0, 0, 0];
+            object.production_door_phase_end_frames = [300, 0, 0, 0];
+            object.construction_complete_clear_frame = 30;
         }
+        let error = builder
+            .restore_from_snapshot(&snapshot, &mut receiving)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("invalid or duplicate production-door Object"),
+            "{error}"
+        );
+        let object = receiving.host_object(receiving_factory).unwrap();
+        assert_eq!(object.production_door_phases, [4, 0, 0, 0]);
+        assert_eq!(object.production_door_phase_end_frames, [300, 0, 0, 0]);
+        assert_eq!(object.construction_complete_clear_frame, 30);
+    }
 
-        #[test]
-        fn malformed_typed_production_door_rejects_before_receiver_mutation() {
-            let (mut source, factory) = world_with_factory();
-            {
-                let object = source.host_object_mut(factory).unwrap();
-                object.production_door_phases = [1, 0, 0, 0];
-                object.production_door_phase_end_frames = [140, 0, 0, 0];
-                object.production_door_hold_open = true;
-                object.construction_complete_clear_frame = 90;
-            }
-            let builder = super::super::SnapshotBuilder::new();
-            let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            let record = snapshot
-                .lifecycle_records
-                .production_doors
-                .as_mut()
-                .unwrap();
-            let LifecycleRecordPayload::ProductionDoors(rows) = &mut record.payload else {
-                panic!("schema-74 PDRP payload must be typed rows");
-            };
-            rows[0].object_id = ObjectId(0);
+    #[test]
+    fn duplicate_typed_production_door_rows_are_rejected() {
+        let rows = vec![sample_row(ObjectId(7)), sample_row(ObjectId(7))];
+        let error = validate_typed_payload(&rows).unwrap_err();
+        assert!(error.to_string().contains("duplicate"), "{error}");
+    }
 
-            let (mut receiving, receiving_factory) = world_with_factory();
-            {
-                let object = receiving.host_object_mut(receiving_factory).unwrap();
-                object.production_door_phases = [4, 0, 0, 0];
-                object.production_door_phase_end_frames = [300, 0, 0, 0];
-                object.construction_complete_clear_frame = 30;
-            }
-            let error = builder
-                .restore_from_snapshot(&snapshot, &mut receiving)
-                .unwrap_err();
-            assert!(
-                error
-                    .to_string()
-                    .contains("invalid or duplicate production-door Object"),
-                "{error}"
-            );
-            let object = receiving.host_object(receiving_factory).unwrap();
-            assert_eq!(object.production_door_phases, [4, 0, 0, 0]);
-            assert_eq!(object.production_door_phase_end_frames, [300, 0, 0, 0]);
-            assert_eq!(object.construction_complete_clear_frame, 30);
-        }
-
-        #[test]
-        fn duplicate_typed_production_door_rows_are_rejected() {
-            let rows = vec![sample_row(ObjectId(7)), sample_row(ObjectId(7))];
-            let error = validate_typed_payload(&rows).unwrap_err();
-            assert!(error.to_string().contains("duplicate"), "{error}");
-        }
-
-        #[test]
-        fn production_door_payload_on_wrong_record_is_rejected() {
-            let mut snapshot = super::super::WorldSnapshot::default();
-            snapshot
-                .lifecycle_records
-                .combat_projectile
-                .as_mut()
-                .unwrap()
-                .payload = LifecycleRecordPayload::ProductionDoors(vec![sample_row(ObjectId(7))]);
-            let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-                Ok(_) => panic!("semantic PDRP payload on CPRJ must be rejected"),
-                Err(error) => error,
-            };
-            assert!(
-                error
-                    .to_string()
-                    .contains("semantic payload on the wrong record"),
-                "{error}"
-            );
-        }
+    #[test]
+    fn production_door_payload_on_wrong_record_is_rejected() {
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot
+            .lifecycle_records
+            .combat_projectile
+            .as_mut()
+            .unwrap()
+            .payload = LifecycleRecordPayload::ProductionDoors(vec![sample_row(ObjectId(7))]);
+        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+            Ok(_) => panic!("semantic PDRP payload on CPRJ must be rejected"),
+            Err(error) => error,
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("semantic payload on the wrong record"),
+            "{error}"
+        );
     }
 }

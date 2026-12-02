@@ -197,7 +197,6 @@ pub struct PathfindCell {
     layer: PathfindLayerEnum,
     /// C++ PathfindCell::m_connectLayer (bridge/wall entry link).
     connect_layer: PathfindLayerEnum,
-    zone: u16,
     pinched: bool,
 }
 
@@ -208,7 +207,6 @@ impl PathfindCell {
             flags: CellFlags::NoUnits,
             layer: PathfindLayerEnum::Ground,
             connect_layer: PathfindLayerEnum::Invalid,
-            zone: 0,
             pinched: false,
         }
     }

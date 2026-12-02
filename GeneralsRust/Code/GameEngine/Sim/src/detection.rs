@@ -102,37 +102,9 @@ impl DetectionModifier {
     }
 }
 
-/// Per-object detection capability tracking
-#[derive(Debug, Clone)]
-struct ObjectDetectionState {
-    /// Object ID being tracked
-    object_id: ObjectID,
-
-    /// Base detection strength (0.0-100.0)
-    detection_strength: DetectionStrength,
-
-    /// Last frame detection was updated
-    last_update_frame: UnsignedInt,
-}
-
-impl ObjectDetectionState {
-    /// Create new detection state for object
-    fn new(object_id: ObjectID) -> Self {
-        Self {
-            object_id,
-            detection_strength: DetectionStrength::none(),
-            last_update_frame: 0,
-        }
-    }
-}
-
-/// Detection Manager singleton
-///
-/// Manages detection capabilities for all game objects. Provides detection checks
-/// against stealth. Thread-safe access via mutex.
+/// Detection strengths and the most recent update frame for a world.
 pub struct DetectionManager {
-    /// Per-object detection capability tracking
-    object_detection: HashMap<ObjectID, ObjectDetectionState>,
+    object_detection: HashMap<ObjectID, DetectionStrength>,
 
     /// Last frame detection was updated
     last_update_frame: UnsignedInt,
@@ -153,7 +125,7 @@ impl DetectionManager {
             return Err(format!("Object {} already registered", object_id));
         }
         self.object_detection
-            .insert(object_id, ObjectDetectionState::new(object_id));
+            .insert(object_id, DetectionStrength::none());
         trace!("Registered object {} for detection tracking", object_id);
         Ok(())
     }
@@ -174,12 +146,12 @@ impl DetectionManager {
         object_id: ObjectID,
         strength: DetectionStrength,
     ) -> Result<(), String> {
-        let state = self
+        let current = self
             .object_detection
             .get_mut(&object_id)
             .ok_or_else(|| format!("Object {} not registered", object_id))?;
 
-        state.detection_strength = strength;
+        *current = strength;
         trace!(
             "Set detection strength for object {}: {:.1}",
             object_id,
@@ -190,12 +162,10 @@ impl DetectionManager {
 
     /// Get detection strength for object
     pub fn get_detection_strength(&self, object_id: ObjectID) -> Result<DetectionStrength, String> {
-        let state = self
-            .object_detection
+        self.object_detection
             .get(&object_id)
-            .ok_or_else(|| format!("Object {} not registered", object_id))?;
-
-        Ok(state.detection_strength)
+            .copied()
+            .ok_or_else(|| format!("Object {} not registered", object_id))
     }
 
     /// Check if detector can detect stealth
@@ -208,14 +178,13 @@ impl DetectionManager {
         stealth_strength: f32,
         modifier: DetectionModifier,
     ) -> Result<bool, String> {
-        let detector_state = self
+        let strength = self
             .object_detection
             .get(&detector_id)
             .ok_or_else(|| format!("Detector object {} not registered", detector_id))?;
 
         // Apply modifiers to detection strength
-        let modified_detection =
-            detector_state.detection_strength.value() * modifier.combined_factor();
+        let modified_detection = strength.value() * modifier.combined_factor();
 
         // Stealth is detected if modified detection exceeds stealth strength
         let can_detect = modified_detection > stealth_strength;
@@ -223,7 +192,7 @@ impl DetectionManager {
         trace!(
             "Detection check: detector {} (strength {:.1}, modified {:.1}) vs stealth {:.1} = {}",
             detector_id,
-            detector_state.detection_strength.value(),
+            strength.value(),
             modified_detection,
             stealth_strength,
             can_detect
@@ -240,12 +209,12 @@ impl DetectionManager {
         detector_id: ObjectID,
         modifier: DetectionModifier,
     ) -> Result<f32, String> {
-        let detector_state = self
+        let strength = self
             .object_detection
             .get(&detector_id)
             .ok_or_else(|| format!("Detector object {} not registered", detector_id))?;
 
-        Ok(detector_state.detection_strength.value() * modifier.combined_factor())
+        Ok(strength.value() * modifier.combined_factor())
     }
 
     /// Calculate if a stealth unit is revealed based on distance
@@ -292,7 +261,7 @@ impl DetectionManager {
     pub fn get_detectors(&self) -> Vec<ObjectID> {
         self.object_detection
             .iter()
-            .filter(|(_, state)| state.detection_strength.value() > 0.0)
+            .filter(|(_, strength)| strength.value() > 0.0)
             .map(|(id, _)| *id)
             .collect()
     }
