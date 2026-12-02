@@ -7,6 +7,7 @@ use crate::game_logic::combat::{
 };
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::combat::projectile_flight::MissilePhase;
+pub use generals_sim::combat::missile_motion::MissileMotionSnapshot;
 use generals_sim::combat::projectile_lifecycle::ProjectileLifecycle;
 use generals_sim::damage::{CombatDamage, DeathOutcome};
 use generals_sim::kind_of::KindOf;
@@ -185,38 +186,6 @@ pub struct GeometryShapeSnapshot {
     pub authored: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MissileMotionSnapshot {
-    pub gravity_bits: u32,
-    pub no_turn_distance_bits: u32,
-    pub previous_position_bits: [u32; 3],
-    pub dive_distance_bits: u32,
-    pub attack_turn_enabled: bool,
-    pub physics_initialized: bool,
-    pub last_controls: Option<(bool, bool, bool, bool)>,
-    pub idle_position_bits: Option<[u32; 3]>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct MissileMotionJsonWire {
-    gravity: f32,
-    no_turn_distance: f32,
-    previous_position: glam::Vec3,
-    dive_distance: f32,
-    attack_turn_enabled: bool,
-    physics_initialized: bool,
-    last_controls: Option<(bool, bool, bool, bool)>,
-    idle_position: Option<glam::Vec3>,
-}
-
-fn vec3_bits(position: glam::Vec3) -> [u32; 3] {
-    [position.x.to_bits(), position.y.to_bits(), position.z.to_bits()]
-}
-
-fn vec3_from_bits(bits: [u32; 3]) -> glam::Vec3 {
-    glam::Vec3::new(f32::from_bits(bits[0]), f32::from_bits(bits[1]), f32::from_bits(bits[2]))
-}
-
 fn geometry_to_typed(geometry: crate::game_logic::HostGeometryInfo) -> GeometryShapeSnapshot {
     GeometryShapeSnapshot {
         geom_type: geometry.geom_type,
@@ -236,32 +205,6 @@ fn geometry_from_typed(geometry: GeometryShapeSnapshot) -> crate::game_logic::Ho
         major_radius: f32::from_bits(geometry.major_radius_bits),
         minor_radius: f32::from_bits(geometry.minor_radius_bits),
         authored: geometry.authored,
-    }
-}
-
-fn motion_to_json_wire(motion: MissileMotionSnapshot) -> MissileMotionJsonWire {
-    MissileMotionJsonWire {
-        gravity: f32::from_bits(motion.gravity_bits),
-        no_turn_distance: f32::from_bits(motion.no_turn_distance_bits),
-        previous_position: vec3_from_bits(motion.previous_position_bits),
-        dive_distance: f32::from_bits(motion.dive_distance_bits),
-        attack_turn_enabled: motion.attack_turn_enabled,
-        physics_initialized: motion.physics_initialized,
-        last_controls: motion.last_controls,
-        idle_position: motion.idle_position_bits.map(vec3_from_bits),
-    }
-}
-
-fn motion_from_json_wire(motion: MissileMotionJsonWire) -> MissileMotionSnapshot {
-    MissileMotionSnapshot {
-        gravity_bits: motion.gravity.to_bits(),
-        no_turn_distance_bits: motion.no_turn_distance.to_bits(),
-        previous_position_bits: vec3_bits(motion.previous_position),
-        dive_distance_bits: motion.dive_distance.to_bits(),
-        attack_turn_enabled: motion.attack_turn_enabled,
-        physics_initialized: motion.physics_initialized,
-        last_controls: motion.last_controls,
-        idle_position_bits: motion.idle_position.map(vec3_bits),
     }
 }
 
@@ -308,7 +251,7 @@ pub(crate) fn encode_typed_payload(
     let motions = row.motions.clone().unwrap_or_default().into_iter()
         .map(|(id, motion)| {
             let bytes = motion.map(|motion| {
-                serde_json::to_vec(&motion_to_json_wire(motion))
+                serde_json::to_vec(&MissileMotion::from(motion))
                     .map_err(|error| corrupted(format!("encoding projectile missile motion: {error}")))
             }).transpose()?;
             Ok((id, bytes))
@@ -389,9 +332,9 @@ fn typed_from_parts(
     let motions = motions.map(|motions| {
         motions.into_iter().map(|(id, motion)| {
             let motion = motion.map(|bytes| {
-                let wire: MissileMotionJsonWire = serde_json::from_slice(&bytes)
+                let wire: MissileMotion = serde_json::from_slice(&bytes)
                     .map_err(|error| corrupted(format!("invalid projectile missile motion: {error}")))?;
-                Ok::<MissileMotionSnapshot, SaveLoadError>(motion_from_json_wire(wire))
+                Ok::<MissileMotionSnapshot, SaveLoadError>(MissileMotionSnapshot::from(&wire))
             }).transpose()?;
             Ok((id, motion))
         }).collect::<SaveLoadResult<Vec<_>>>()
@@ -491,21 +434,7 @@ fn raw_arena_from_typed(row: &CombatProjectileRecordSnapshot) -> SaveLoadResult<
         }
     }
     if let Some(motions) = &row.motions {
-        let motions = motions.iter().map(|(id, motion)| {
-            let bytes = motion.as_ref().map(|motion| {
-                if !f32::from_bits(motion.gravity_bits).is_finite()
-                    || !f32::from_bits(motion.no_turn_distance_bits).is_finite()
-                    || !f32::from_bits(motion.dive_distance_bits).is_finite()
-                    || motion.previous_position_bits.iter().any(|bits| !f32::from_bits(*bits).is_finite())
-                    || motion.idle_position_bits.is_some_and(|bits| bits.iter().any(|bits| !f32::from_bits(*bits).is_finite()))
-                {
-                    return Err(corrupted("invalid projectile missile motion"));
-                }
-                serde_json::to_vec(&motion_to_json_wire(*motion))
-                    .map_err(|error| corrupted(format!("encoding projectile missile motion: {error}")))
-            }).transpose()?;
-            Ok((*id, bytes))
-        }).collect::<SaveLoadResult<Vec<_>>>()?;
+        let motions = motions.iter().map(|(id, motion)| Ok((*id, motion.map(MissileMotion::from))));
         apply_motions(&mut arena, motions)?;
     }
     Ok(arena)
@@ -542,7 +471,7 @@ pub(super) fn empty_lifecycle_tail() -> Vec<u8> {
     bytes
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
     world.validate_projectile_actor_births().map_err(corrupted)?;
     let record = world.combat_system.live_projectile_arena_snapshot();
     let actor_templates = record.projectiles.iter()
@@ -556,21 +485,15 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
             Ok((projectile.id, object.template_name.clone()))
         })
         .collect::<SaveLoadResult<Vec<_>>>()?;
-    append_record_with_identities(bytes, &record, actor_templates)
+    let row = capture_arena(&record, actor_templates)?;
+    validate_typed_payload(VERSION, &row)?;
+    Ok(super::LifecycleRecordSnapshot::combat_projectiles(VERSION, row))
 }
 
-pub(super) fn append_record(
-    bytes: &mut Vec<u8>,
-    record: &LiveProjectileArenaSnapshot,
-) -> SaveLoadResult<()> {
-    append_record_with_identities(bytes, record, Vec::new())
-}
-
-fn append_record_with_identities(
-    bytes: &mut Vec<u8>,
+fn capture_arena(
     record: &LiveProjectileArenaSnapshot,
     actor_templates: Vec<(crate::game_logic::ObjectId, String)>,
-) -> SaveLoadResult<()> {
+) -> SaveLoadResult<CombatProjectileRecordSnapshot> {
     let arena = bincode_legacy::serialize(record)
         .map_err(|error| corrupted(format!("encoding projectile arena: {error}")))?;
     let bindings = record
@@ -593,29 +516,25 @@ fn append_record_with_identities(
         })
         .collect();
     let geometries = record.projectiles.iter().filter_map(|projectile| {
-        projectile.collision_geometry.map(|geometry| (projectile.id, geometry))
+        projectile.collision_geometry.map(|geometry| (projectile.id, geometry_to_typed(geometry)))
     }).collect();
     let motions = record.projectiles.iter().map(|projectile| {
-        let motion = projectile.missile_motion.as_ref().map(|motion| {
-            if !motion.validate() {
-                return Err(corrupted("invalid projectile missile motion"));
-            }
-            serde_json::to_vec(motion)
-                .map_err(|error| corrupted(format!("encoding projectile missile motion: {error}")))
-        }).transpose()?;
-        Ok((projectile.id, motion))
-    }).collect::<SaveLoadResult<Vec<_>>>()?;
-    let payload = bincode_legacy::serialize(&ArenaWithActorIdentity {
-        motion: ArenaWithMotion {
-            arena,
-            bindings,
-            projectile_team_ids,
-            geometries,
-            motions,
-        },
-        actor_templates,
+        (projectile.id, projectile.missile_motion.as_ref().map(MissileMotionSnapshot::from))
+    }).collect();
+    Ok(CombatProjectileRecordSnapshot {
+        arena: decode_exact(&arena)?,
+        bindings,
+        projectile_team_ids,
+        geometries: Some(geometries),
+        motions: Some(motions),
+        actor_templates: Some(actor_templates),
     })
-    .map_err(|error| corrupted(format!("encoding projectile stream bindings: {error}")))?;
+}
+
+#[cfg(test)]
+fn append_record(bytes: &mut Vec<u8>, record: &LiveProjectileArenaSnapshot) -> SaveLoadResult<()> {
+    let row = capture_arena(record, Vec::new())?;
+    let payload = encode_typed_payload(VERSION, &row)?;
     let length = u32::try_from(payload.len())
         .map_err(|_| corrupted("projectile arena exceeds u32 framing"))?;
     bytes.extend_from_slice(TAG);
@@ -732,6 +651,12 @@ pub(super) fn decode(
                 projectile.collision_geometry = Some(geometry);
             }
             if let Some(motions) = motions {
+                let motions = motions.into_iter().map(|(id, bytes)| {
+                    let motion = bytes.map(|bytes| serde_json::from_slice(&bytes))
+                        .transpose()
+                        .map_err(|error| corrupted(format!("invalid projectile missile motion: {error}")))?;
+                    Ok((id, motion))
+                });
                 apply_motions(&mut arena, motions)?;
             }
             (arena, actor_templates)
@@ -784,10 +709,11 @@ fn apply_bindings(
 
 fn apply_motions(
     arena: &mut LiveProjectileArenaSnapshot,
-    motions: Vec<(crate::game_logic::ObjectId, Option<Vec<u8>>)>,
+    motions: impl ExactSizeIterator<Item = SaveLoadResult<(crate::game_logic::ObjectId, Option<MissileMotion>)>>,
 ) -> SaveLoadResult<()> {
     let mut by_id = std::collections::HashMap::with_capacity(motions.len());
-    for (id, motion) in motions {
+    for row in motions {
+        let (id, motion) = row?;
         if by_id.insert(id, motion).is_some() {
             return Err(corrupted("duplicate projectile missile motion identity"));
         }
@@ -795,14 +721,10 @@ fn apply_motions(
     for projectile in &mut arena.projectiles {
         let motion = by_id.remove(&projectile.id)
             .ok_or_else(|| corrupted("missing projectile missile motion identity"))?;
-        projectile.missile_motion = motion.map(|bytes| {
-            let motion: MissileMotion = serde_json::from_slice(&bytes)
-                .map_err(|error| corrupted(format!("invalid projectile missile motion: {error}")))?;
-            if !motion.validate() {
-                return Err(corrupted("invalid projectile missile motion"));
-            }
-            Ok(motion)
-        }).transpose()?;
+        if motion.as_ref().is_some_and(|motion| !motion.validate()) {
+            return Err(corrupted("invalid projectile missile motion"));
+        }
+        projectile.missile_motion = motion;
     }
     if !by_id.is_empty() {
         return Err(corrupted("projectile missile motion references unknown flight"));

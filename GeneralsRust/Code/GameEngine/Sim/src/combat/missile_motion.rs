@@ -68,6 +68,52 @@ pub struct MissileMotion {
     idle_position: Option<Vec3>,
 }
 
+/// Saved missile controls and physics state, including the exact floating-point bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissileMotionSnapshot {
+    pub gravity_bits: u32,
+    pub no_turn_distance_bits: u32,
+    pub previous_position_bits: [u32; 3],
+    pub dive_distance_bits: u32,
+    pub attack_turn_enabled: bool,
+    pub physics_initialized: bool,
+    pub last_controls: Option<(bool, bool, bool, bool)>,
+    pub idle_position_bits: Option<[u32; 3]>,
+}
+
+impl From<&MissileMotion> for MissileMotionSnapshot {
+    fn from(motion: &MissileMotion) -> Self {
+        Self {
+            gravity_bits: motion.gravity.to_bits(),
+            no_turn_distance_bits: motion.no_turn_distance.to_bits(),
+            previous_position_bits: motion.previous_position.to_array().map(f32::to_bits),
+            dive_distance_bits: motion.dive_distance.to_bits(),
+            attack_turn_enabled: motion.attack_turn_enabled,
+            physics_initialized: motion.physics_initialized,
+            last_controls: motion.last_controls,
+            idle_position_bits: motion
+                .idle_position
+                .map(|pos| pos.to_array().map(f32::to_bits)),
+        }
+    }
+}
+impl From<MissileMotionSnapshot> for MissileMotion {
+    fn from(motion: MissileMotionSnapshot) -> Self {
+        Self {
+            gravity: f32::from_bits(motion.gravity_bits),
+            no_turn_distance: f32::from_bits(motion.no_turn_distance_bits),
+            previous_position: Vec3::from_array(motion.previous_position_bits.map(f32::from_bits)),
+            dive_distance: f32::from_bits(motion.dive_distance_bits),
+            attack_turn_enabled: motion.attack_turn_enabled,
+            physics_initialized: motion.physics_initialized,
+            last_controls: motion.last_controls,
+            idle_position: motion
+                .idle_position_bits
+                .map(|bits| Vec3::from_array(bits.map(f32::from_bits))),
+        }
+    }
+}
+
 impl MissileMotion {
     pub fn new(gravity: f32, no_turn_distance: f32, position: Vec3, dive_distance: f32) -> Self {
         Self {
@@ -247,5 +293,28 @@ impl MissileMotion {
         self.attack_turn_enabled = saved_turn;
         self.last_controls = Some((ignited, powered, turn, braking));
         contact
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn typed_motion_preserves_legacy_controls_and_coordinate_bits() {
+        let bytes = br#"{"gravity":-0.0,"no_turn_distance":1.5,"previous_position":[-0.0,2.0,3.0],"dive_distance":7.25,"attack_turn_enabled":true,"physics_initialized":true,"last_controls":[true,false,true,false],"idle_position":[4.0,-0.0,6.0]}"#;
+        let live: MissileMotion = serde_json::from_slice(bytes).unwrap();
+        let saved = MissileMotionSnapshot::from(&live);
+        assert_eq!(saved.previous_position_bits[0], (-0.0_f32).to_bits());
+        let restored = MissileMotion::from(saved);
+        assert!(restored.validate());
+        assert_eq!(serde_json::to_vec(&restored).unwrap(), bytes);
+        assert_eq!(MissileMotionSnapshot::from(&restored), saved);
+
+        let invalid = MissileMotionSnapshot {
+            gravity_bits: f32::NAN.to_bits(),
+            ..saved
+        };
+        assert!(!MissileMotion::from(invalid).validate());
     }
 }

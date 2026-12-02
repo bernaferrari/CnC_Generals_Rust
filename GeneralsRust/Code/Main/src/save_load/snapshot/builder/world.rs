@@ -214,9 +214,9 @@ impl SnapshotBuilder {
         let mut players = self.snapshot_all_players(game_logic)?;
         super::super::player_upgrade_persist::stamp_completed_upgrades(&mut players, game_logic);
 
+        let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic)?;
         let mut lifecycle_records = {
             let mut bytes = Vec::new();
-            super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
             super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
             super::super::geometry_shape_persist::append(&mut bytes, game_logic)?;
             super::super::body_kind_persist::append(&mut bytes, game_logic)?;
@@ -291,6 +291,7 @@ impl SnapshotBuilder {
             )?
         };
         use crate::save_load::snapshot;
+        lifecycle_records.combat_projectile = Some(combat_projectile);
         lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
             ai_player_queue: Some(snapshot::ai_player_queue_persist::capture_footer(game_logic)?),

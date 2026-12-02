@@ -260,7 +260,10 @@ and `GOTS` frames to their typed owners.
 ### Legacy compatibility inventory
 
 The world builder captures each footer directly from its owning subsystem.
-Object module state (OXFR) also bypasses its former tagged record and end locator.
+Object module state (OXFR) bypasses its former tagged record and end locator.
+Projectile capture (CPRJ) assembles stream, team, geometry, missile motion and
+actor identity rows directly. Typed missile controls restore through the simulation
+owner. JSON motion records are read and written only by the detached legacy codec.
 The other record families still share a temporary tagged prefix. Capture checks
 that the entire prefix was consumed before returning a snapshot.
 
