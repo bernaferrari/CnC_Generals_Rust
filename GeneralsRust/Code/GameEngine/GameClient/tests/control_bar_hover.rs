@@ -1,7 +1,11 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use game_client_rust::core::game_client::GameClient;
-use game_client_rust::gui::control_bar::{ControlBar, SelectedContextFacts};
+use game_client_rust::display::view::View;
+use game_client_rust::gui::callbacks::control_bar_callbacks::StandaloneControlBarViewport;
+use game_client_rust::gui::control_bar::{
+    CommandButtonMappedBorderType, ControlBar, SelectedContextFacts,
+};
 use game_client_rust::gui::gadgets::{Color, Gadget, GadgetState};
 use game_client_rust::gui::game_window::{WindowMessage, WindowState, WindowWidget};
 use game_client_rust::gui::window_draw_context::WindowDrawContext;
@@ -79,7 +83,27 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
                 manager
                     .load_window(path.to_str().unwrap(), effects)
                     .unwrap();
-                bar.set_control_bar_scheme_by_player_side("America", manager, effects);
+                let mut view = View::new();
+                let mut viewport = StandaloneControlBarViewport::new(manager, &mut view);
+                let parent = manager.find_window_by_name("ControlBar.wnd:ControlBarParent");
+                bar.set_control_bar_scheme_by_player_side_owned(
+                    "America",
+                    &mut viewport,
+                    false,
+                    false,
+                    parent,
+                    manager,
+                    effects,
+                );
+                use CommandButtonMappedBorderType::{Action, Build, System, Upgrade};
+                for (category, color) in [
+                    (Build, 0xFF43_6CBE),
+                    (Action, 0xFF01_AF02),
+                    (Upgrade, 0xFFD0_6C00),
+                    (System, 0xFFCF_C302),
+                ] {
+                    assert_eq!(bar.get_border_color_for_type(category), Some(color));
+                }
                 bar.apply_presentation_selected_context(SelectedContextFacts {
                     controllable: true,
                     ..Default::default()

@@ -1371,7 +1371,7 @@ impl ControlBar {
 
     /// Apply the existing scheme receiving_manager for `player_side` (C++ ControlBarScheme.cpp:1139).
     fn apply_control_bar_scheme_for_side(
-        &self,
+        &mut self,
         player_side: &str,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -1413,17 +1413,24 @@ impl ControlBar {
     /// so the image draw paints nothing (W3DPushButton.cpp:288-368) — never a
     /// color fill from the authored placeholder.
     fn apply_scheme_button_art(
-        &self,
+        &mut self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
-        let Some(scheme_manager) = game_engine::common::ini::get_control_bar_scheme_manager()
-        else {
+        let scheme = game_engine::common::ini::get_control_bar_scheme_manager()
+            .and_then(|manager| manager.read().get_active_scheme().cloned());
+        let Some(scheme) = scheme else {
+            self.set_command_bar_border_colors(None, None, None, None);
             return;
         };
-        let Some(scheme) = scheme_manager.read().get_active_scheme().cloned() else {
-            return;
-        };
+
+        // ControlBarScheme.cpp:409 applies the four colors to the receiving bar.
+        self.set_command_bar_border_colors(
+            scheme.button_border_build_color,
+            scheme.button_border_action_color,
+            scheme.button_border_upgrade_color,
+            scheme.button_border_system_color,
+        );
 
         // C++ resMultiplier = display / m_ScreenCreationRes
         // (ControlBarScheme.cpp:417-419).

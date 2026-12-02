@@ -148,6 +148,10 @@ pub struct ControlBarScheme {
     pub video_parts: Vec<ControlBarSchemeVideoPart>,
     /// Screen creation resolution (matches C++ m_ScreenCreationRes)
     pub screen_creation_res: ICoord2D,
+    pub button_border_build_color: Option<u32>,
+    pub button_border_action_color: Option<u32>,
+    pub button_border_upgrade_color: Option<u32>,
+    pub button_border_system_color: Option<u32>,
     // --- C++ ControlBarScheme fixed-HUD button art (ControlBarScheme.cpp field
     // table, "…ButtonEnable/Hightlited/Pushed/Disabled" mapped-image names) ---
     pub options_button_enable: String,
@@ -276,6 +280,10 @@ impl Default for ControlBarScheme {
             animation_parts: Vec::new(),
             video_parts: Vec::new(),
             screen_creation_res: ICoord2D { x: 800, y: 600 },
+            button_border_build_color: None,
+            button_border_action_color: None,
+            button_border_upgrade_color: None,
+            button_border_system_color: None,
             options_button_enable: String::new(),
             options_button_hightlited: String::new(),
             options_button_pushed: String::new(),
@@ -1256,6 +1264,20 @@ macro_rules! parse_coord_field {
     };
 }
 
+macro_rules! parse_button_border_color {
+    ($fn_name:ident, $field:ident) => {
+        fn $fn_name(_ini: &mut INI, scheme: &mut ControlBarScheme, args: &[&str]) -> INIResult<()> {
+            scheme.$field = Some(INI::parse_color_int_ordered(args)?);
+            Ok(())
+        }
+    };
+}
+
+parse_button_border_color!(parse_button_border_build_color, button_border_build_color);
+parse_button_border_color!(parse_button_border_action_color, button_border_action_color);
+parse_button_border_color!(parse_button_border_upgrade_color, button_border_upgrade_color);
+parse_button_border_color!(parse_button_border_system_color, button_border_system_color);
+
 parse_string_field!(parse_queue_button_image, queue_button_image);
 parse_string_field!(parse_right_hud_image, right_hud_image);
 parse_string_field!(parse_options_button_enable, options_button_enable);
@@ -1488,6 +1510,22 @@ const CONTROL_BAR_SCHEME_FIELDS: &[FieldParse<ControlBarScheme>] = &[
     FieldParse {
         token: "QueueButtonImage",
         parse: parse_queue_button_image,
+    },
+    FieldParse {
+        token: "ButtonBorderBuildColor",
+        parse: parse_button_border_build_color,
+    },
+    FieldParse {
+        token: "ButtonBorderActionColor",
+        parse: parse_button_border_action_color,
+    },
+    FieldParse {
+        token: "ButtonBorderUpgradeColor",
+        parse: parse_button_border_upgrade_color,
+    },
+    FieldParse {
+        token: "ButtonBorderSystemColor",
+        parse: parse_button_border_system_color,
     },
     FieldParse {
         token: "RightHUDImage",
