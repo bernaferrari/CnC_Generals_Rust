@@ -143,8 +143,29 @@ impl ClientPlacementPort {
     }
 
     /// Resolve a construction template in exactly this world's template namespace.
-    pub fn find_template(&self, template_name: &str) -> Option<Arc<dyn crate::common::ThingTemplate>> {
+    pub fn find_template(
+        &self,
+        template_name: &str,
+    ) -> Option<Arc<dyn crate::common::ThingTemplate>> {
         crate::helpers::TheThingFactory::find_template_in(self.stores.common(), template_name)
+    }
+
+    /// Validate a proposed foundation in exactly this world.
+    ///
+    /// This is the GameClient-facing form of C++ `TheBuildAssistant`'s legality
+    /// query: the validator observes the receiving world's terrain, templates,
+    /// shroud, partition, objects, and players. Main-owned service worlds have
+    /// no Core AI pathfinder slot, so the clear-path probe is absent there by
+    /// ownership rather than substituted from another instance.
+    pub fn validate_placement(
+        &self,
+        position: &crate::common::Coord3D,
+        template_name: &str,
+        angle: f32,
+        player_id: ObjectID,
+    ) -> Result<(), String> {
+        crate::object::production::construction::FoundationValidator::new_strict()
+            .validate_placement_in_world(&self.stores, position, template_name, angle, player_id)
     }
 }
 
@@ -274,7 +295,11 @@ impl ClientScriptActionPort {
             return None;
         }
         let divisor = count as Real;
-        Some(Coord3D::new(sum_x / divisor, sum_y / divisor, sum_z / divisor))
+        Some(Coord3D::new(
+            sum_x / divisor,
+            sum_y / divisor,
+            sum_z / divisor,
+        ))
     }
 
     /// Clear this world's player selection for the cinematic-input-disable
@@ -286,10 +311,12 @@ impl ClientScriptActionPort {
             .selection()
             .write()
             .ok()
-            .and_then(|mut manager| manager.get_player_selection(player_id).map(|selection| {
-                selection.clear_selection();
-                true
-            }))
+            .and_then(|mut manager| {
+                manager.get_player_selection(player_id).map(|selection| {
+                    selection.clear_selection();
+                    true
+                })
+            })
             .unwrap_or(false)
     }
 

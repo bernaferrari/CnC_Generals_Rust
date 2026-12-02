@@ -5,12 +5,12 @@ use super::message_stream::{GameMessageDisposition, GameMessageTranslator};
 use crate::display::view::{IPoint2, with_tactical_view_ref};
 use crate::helpers::PendingSpecialPower;
 use game_engine::common::system::build_assistant::CanMakeType as BuildCanMakeType;
-use generals_sim::kind_of::classic::KindOf;
-use glam::Vec3 as LogicCoord3D;
 use gamelogic::helpers::{TheGameLogic, TheThingFactory};
 use gamelogic::modules::{BehaviorModuleInterface, ProductionUpdateInterface};
 use gamelogic::object::Object;
 use gamelogic::object::production::construction::FoundationValidator;
+use generals_sim::kind_of::classic::KindOf;
+use glam::Vec3 as LogicCoord3D;
 
 const PLACEMENT_DRAG_THRESHOLD_DIST: f32 = 5.0;
 
@@ -130,7 +130,8 @@ impl PlaceEventTranslator {
             return GameMessageDisposition::KeepMessage;
         }
 
-        let template_exists = placement_template(placement_port.as_ref(), template_name.as_str()).is_some();
+        let template_exists =
+            placement_template(placement_port.as_ref(), template_name.as_str()).is_some();
         if !template_exists {
             clear_completed_placement(ui);
             return GameMessageDisposition::KeepMessage;
@@ -231,11 +232,18 @@ impl PlaceEventTranslator {
         }
 
         let player_id = builder_guard.get_controlling_player_id().unwrap_or(0);
-        let validator = FoundationValidator::new_strict();
         let logic_world = LogicCoord3D::new(world.x, world.y, world.z);
-        if let Err(err) =
-            validator.validate_placement(&logic_world, template_name.as_str(), angle, player_id)
-        {
+        let validation = if let Some(port) = placement_port.as_ref() {
+            port.validate_placement(&logic_world, template_name.as_str(), angle, player_id)
+        } else {
+            FoundationValidator::new_strict().validate_placement(
+                &logic_world,
+                template_name.as_str(),
+                angle,
+                player_id,
+            )
+        };
+        if let Err(err) = validation {
             ui.display_cant_build_message(err.as_str());
             super::place_event_confirm::play_illegal_place_feedback(&builder_guard);
             ui.set_placement_start(None);
@@ -374,15 +382,15 @@ mod tests {
     fn special_power_routes_only_for_matching_source_and_template() {
         crate::test_support::ensure_ambient_host();
         with_receiving_ui(|ui| {
-        ui.place_build_available(Some("TestStructure".to_string()), Some(42));
-        ui.set_pending_special_power(7, 11, 42);
+            ui.place_build_available(Some("TestStructure".to_string()), Some(42));
+            ui.set_pending_special_power(7, 11, 42);
 
-        assert!(active_special_power_construction(42, "TestStructure", ui).is_some());
-        assert!(active_special_power_construction(7, "TestStructure", ui).is_none());
-        assert!(active_special_power_construction(42, "OtherStructure", ui).is_none());
+            assert!(active_special_power_construction(42, "TestStructure", ui).is_some());
+            assert!(active_special_power_construction(7, "TestStructure", ui).is_none());
+            assert!(active_special_power_construction(42, "OtherStructure", ui).is_none());
 
-        ui.clear_pending_special_power();
-        ui.place_build_available(None, None);
+            ui.clear_pending_special_power();
+            ui.place_build_available(None, None);
         });
     }
 

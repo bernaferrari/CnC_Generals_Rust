@@ -574,8 +574,17 @@ impl InGameUI {
             return false;
         };
 
-        let validator = FoundationValidator::new_strict();
-        validator
+        if let Some(port) = self.bound_placement_port() {
+            return port
+                .validate_placement(
+                    pos,
+                    &preview.template_name,
+                    preview.rotation,
+                    self.player_id as ObjectID,
+                )
+                .is_ok();
+        }
+        FoundationValidator::new_strict()
             .validate_placement(
                 pos,
                 &preview.template_name,

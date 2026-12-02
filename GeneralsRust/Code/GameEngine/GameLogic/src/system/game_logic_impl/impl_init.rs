@@ -33,9 +33,29 @@ impl GameLogic {
         Arc::downgrade(&self.partition)
     }
 
-    pub(crate) fn owning_world_services(&self) -> Option<Arc<crate::system::engine_stores::WorldServices>> {
-        self.pathfinding_owner.as_ref().map(|owner| Arc::clone(owner.services()))
-            .or_else(|| self.world_services.as_ref().and_then(std::sync::Weak::upgrade))
+    pub(crate) fn owning_world_services(
+        &self,
+    ) -> Option<Arc<crate::system::engine_stores::WorldServices>> {
+        self.pathfinding_owner
+            .as_ref()
+            .map(|owner| Arc::clone(owner.services()))
+            .or_else(|| {
+                self.world_services
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+            })
+    }
+
+    /// Pathfinder owned by this logic's Core runtime, when this logic has one.
+    /// Main compatibility logic has no Core AI owner; callers must treat that
+    /// as absent rather than substituting whichever world is process-active.
+    pub(crate) fn owned_pathfinder_handle(&self) -> Option<Arc<RwLock<crate::ai::Pathfinder>>> {
+        self.pathfinding_owner
+            .as_ref()?
+            .ai()
+            .read()
+            .ok()?
+            .pathfinder()
     }
 
     /// Borrow this driving logic's cave system. There is no ownerless or
@@ -53,7 +73,8 @@ impl GameLogic {
 
     /// The receiving world Objects built by this logic are assembled in.
     pub(crate) fn owned_object_world(&self) -> Option<crate::object::ObjectWorld> {
-        self.owning_world_services().map(|services| crate::object::ObjectWorld::of(&services))
+        self.owning_world_services()
+            .map(|services| crate::object::ObjectWorld::of(&services))
     }
 
     /// C++ tunnel capacity belongs to the receiving world's GameData.
@@ -65,7 +86,8 @@ impl GameLogic {
     }
 
     pub(crate) fn owned_player_list(&self) -> Option<Arc<RwLock<crate::player::PlayerList>>> {
-        self.owning_world_services().map(|services| Arc::clone(services.players()))
+        self.owning_world_services()
+            .map(|services| Arc::clone(services.players()))
     }
 
     /// This logic's script engine slot (C++ `TheScriptEngine` of the world
@@ -84,7 +106,9 @@ impl GameLogic {
     /// no world rebuilds the world published on its thread.
     fn refresh_owned_control_bar_bridge(&self) -> Result<(), String> {
         match self.owning_world_services() {
-            Some(services) => crate::control_bar::refresh_control_bar_bridge_for_world(&services, None),
+            Some(services) => {
+                crate::control_bar::refresh_control_bar_bridge_for_world(&services, None)
+            }
             // A GameLogic of no world has no ControlBar to rebuild.
             None => Ok(()),
         }
@@ -158,7 +182,9 @@ impl GameLogic {
     pub fn get_rank_level_limit(&self) -> Int {
         match self.owning_world_services() {
             Some(services) => {
-                let cap = services.players().read()
+                let cap = services
+                    .players()
+                    .read()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .rank_level_limit();
                 cap
@@ -188,7 +214,9 @@ impl GameLogic {
     pub fn set_rank_level_limit(&mut self, level: Int) {
         match self.owning_world_services() {
             Some(services) => {
-                services.players().write()
+                services
+                    .players()
+                    .write()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .set_rank_level_limit(level);
             }
@@ -321,7 +349,10 @@ impl GameLogic {
         }
 
         // C++ line 413: m_controlBarOverrides.clear()
-        self.control_bar_overrides.write().unwrap_or_else(|e| e.into_inner()).clear();
+        self.control_bar_overrides
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
 
         // C++ line 462: m_scriptHulkMaxLifetimeOverride = -1
         crate::helpers::TheGameLogic::set_hulk_max_lifetime_override(-1);

@@ -89,17 +89,27 @@ impl InGameUI {
         // Handle building placement
         if self.placement_preview.is_some() {
             if let Some(world_pos) = self.screen_to_world(mouse_pos) {
+                let placement_port = self.bound_placement_port();
                 if let Some(preview) = self.placement_preview.as_mut() {
                     preview.position = Vec3::new(world_pos.x, world_pos.y, world_pos.z);
-                    let validator = FoundationValidator::new_strict();
-                    preview.is_legal = validator
-                        .validate_placement(
+                    preview.is_legal = if let Some(port) = placement_port {
+                        port.validate_placement(
                             &world_pos,
                             &preview.template_name,
                             preview.rotation,
                             self.player_id as ObjectID,
                         )
-                        .is_ok();
+                        .is_ok()
+                    } else {
+                        FoundationValidator::new_strict()
+                            .validate_placement(
+                                &world_pos,
+                                &preview.template_name,
+                                preview.rotation,
+                                self.player_id as ObjectID,
+                            )
+                            .is_ok()
+                    };
                     ui.set_placement_angle(preview.rotation);
                 }
             }
