@@ -653,7 +653,15 @@ pub fn breadth_scripts_victory_hooks() -> BreadthCategoryResult {
 }
 
 pub fn breadth_campaign_hooks() -> BreadthCategoryResult {
-    let mut mgr = CampaignManager::new();
+    let profile = match tempfile::tempdir() {
+        Ok(profile) => profile,
+        Err(error) => return BreadthCategoryResult {
+            category: "campaign_hooks".into(),
+            ok: false,
+            detail: format!("create campaign verification profile: {error}"),
+        },
+    };
+    let mut mgr = CampaignManager::with_campaign_directory(profile.path().to_owned());
     // Standard USA campaign mission
     let mission = MissionInfo {
         id: "TEST_USA_01".into(),
@@ -712,11 +720,6 @@ pub fn breadth_campaign_hooks() -> BreadthCategoryResult {
     mgr.mission_definitions
         .insert("TEST_USA_GEN_01".into(), challenge_mission);
 
-    // Ensure campaign progress I/O has a writable directory (production save root).
-    let _ = std::fs::create_dir_all(
-        crate::save_load::SaveLoadManager::default_save_directory().join("Campaign"),
-    );
-
     let started = mgr.start_campaign(CampaignId::USACampaign, "breadth_tester");
     let mut campaign_progressed = false;
     if started.is_ok() {
@@ -739,11 +742,11 @@ pub fn breadth_campaign_hooks() -> BreadthCategoryResult {
             no_losses: true,
             stealth_completion: false,
         };
-        let _ = mgr.complete_mission("TEST_USA_01", MissionDifficulty::Normal, data);
-        campaign_progressed = matches!(
+        campaign_progressed = mgr.complete_mission("TEST_USA_01", MissionDifficulty::Normal, data).is_ok()
+            && matches!(
             mgr.get_mission_status("TEST_USA_01"),
             MissionStatus::Completed | MissionStatus::CompletedPerfect
-        ) || mgr.get_campaign_completion(CampaignId::USACampaign) > 0.0;
+        );
     }
 
     let challenge_started = mgr.start_campaign(CampaignId::USAGeneral, "breadth_challenger");
@@ -772,11 +775,11 @@ pub fn breadth_campaign_hooks() -> BreadthCategoryResult {
             no_losses: false,
             stealth_completion: true,
         };
-        let _ = mgr.complete_mission("TEST_USA_GEN_01", MissionDifficulty::Hard, data);
-        challenge_progressed = matches!(
+        challenge_progressed = mgr.complete_mission("TEST_USA_GEN_01", MissionDifficulty::Hard, data).is_ok()
+            && matches!(
             mgr.get_mission_status("TEST_USA_GEN_01"),
             MissionStatus::Completed | MissionStatus::CompletedPerfect
-        ) || mgr.get_campaign_completion(CampaignId::USAGeneral) > 0.0;
+        );
     }
 
     let ok =

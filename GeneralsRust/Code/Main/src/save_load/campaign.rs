@@ -1229,7 +1229,8 @@ mod tests {
 
     #[test]
     fn current_campaign_metadata_none_without_active_campaign() {
-        let manager = CampaignManager::new();
+        let profile = tempfile::tempdir().unwrap();
+        let manager = CampaignManager::with_campaign_directory(profile.path().to_owned());
         assert_eq!(manager.current_campaign_id(), None);
         assert_eq!(manager.current_campaign_side_name(), None);
         assert_eq!(manager.current_mission_id(), None);
