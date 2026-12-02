@@ -57,11 +57,138 @@ struct ProjectedShadowVertex {
     uv: [f32; 2],
 }
 
+struct ProjectedDecalGrid {
+    bounds: [i32; 4],
+    center: Vec2,
+    u: Vec2,
+    v: Vec2,
+    size: Vec2,
+    layer_height: Option<f32>,
+}
+
+impl ProjectedDecalGrid {
+    fn uv_at(&self, planar: Vec2) -> [f32; 2] {
+        let rel = planar - self.center;
+        // queueDecal applies addShadow's negative V scale.
+        [
+            rel.dot(self.u) / self.size.x + 0.5,
+            0.5 - rel.dot(self.v) / self.size.y,
+        ]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DecalMeshKey {
+    bounds: [i32; 4],
+    center: [u32; 2],
+    u: [u32; 2],
+    v: [u32; 2],
+    size: [u32; 2],
+    layer_height: Option<u32>,
+}
+
+#[derive(Default)]
+struct CachedDecalMesh {
+    key: Option<DecalMeshKey>,
+    generation: u64,
+    vertices: std::ops::Range<usize>,
+    indices: std::ops::Range<usize>,
+}
+
+#[derive(Default)]
+struct DecalMeshCache {
+    generation: u64,
+    meshes: HashMap<(u32, Option<u32>), CachedDecalMesh>,
+    previous_vertices: Vec<ProjectedShadowVertex>,
+    previous_indices: Vec<u32>,
+    #[cfg(test)]
+    tessellations: usize,
+}
+
+impl DecalMeshCache {
+    fn begin(&mut self, vertices: &mut Vec<ProjectedShadowVertex>, indices: &mut Vec<u32>) {
+        // Retained ranges refer to the previous output. Reuse both sets of
+        // buffers and tessellate misses directly into this frame's output.
+        std::mem::swap(&mut self.previous_vertices, vertices);
+        std::mem::swap(&mut self.previous_indices, indices);
+        vertices.clear();
+        indices.clear();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    fn append(
+        &mut self,
+        ground: &TerrainReceiverHeight<'_>,
+        draw_window: ([i32; 2], [i32; 2]),
+        caster: (u32, Option<u32>),
+        shadow: DecalProjection,
+        vertices: &mut Vec<ProjectedShadowVertex>,
+        indices: &mut Vec<u32>,
+    ) {
+        let Some(grid) = project_decal_grid(ground.map, draw_window.0, draw_window.1, shadow) else {
+            return;
+        };
+        let key = DecalMeshKey {
+            bounds: grid.bounds,
+            center: grid.center.to_array().map(f32::to_bits),
+            u: grid.u.to_array().map(f32::to_bits),
+            v: grid.v.to_array().map(f32::to_bits),
+            size: grid.size.to_array().map(f32::to_bits),
+            layer_height: grid.layer_height.map(f32::to_bits),
+        };
+        let mesh = self.meshes.entry(caster).or_default();
+        let vertex_start = vertices.len();
+        let index_start = indices.len();
+        let from_previous_frame = mesh.generation == self.generation.wrapping_sub(1);
+        let same_receiver = from_previous_frame
+            && mesh.key.is_some_and(|old| {
+                old.bounds == key.bounds && old.layer_height == key.layer_height
+            });
+        if same_receiver {
+            vertices.extend_from_slice(&self.previous_vertices[mesh.vertices.clone()]);
+            if mesh.key != Some(key) {
+                // Inside the same cells, only the projection UV changes.
+                for vertex in &mut vertices[vertex_start..] {
+                    vertex.uv = grid.uv_at(Vec2::new(vertex.position[0], vertex.position[2]));
+                }
+            }
+            let previous_base = mesh.vertices.start as u32;
+            let base = vertex_start as u32;
+            indices.extend(self.previous_indices[mesh.indices.clone()].iter().map(|&index| {
+                base + (index - previous_base)
+            }));
+        } else {
+            #[cfg(test)]
+            {
+                self.tessellations += 1;
+            }
+            append_decal_grid(ground, &grid, vertices, indices);
+        }
+        *mesh = CachedDecalMesh {
+            key: Some(key),
+            generation: self.generation,
+            vertices: vertex_start..vertices.len(),
+            indices: index_start..indices.len(),
+        };
+    }
+
+    fn finish(&mut self) {
+        // Keep only decals in this rebuilt draw list. A moving caster does not
+        // accumulate old poses, and a clipped-out decal will be built on return.
+        self.meshes.retain(|_, mesh| mesh.generation == self.generation);
+    }
+
+    fn invalidate(&mut self) {
+        self.meshes.clear();
+    }
+}
+
 #[derive(Default)]
 struct TreeProjectedDecals {
     ready: bool,
     casters: Vec<TreeDecalCaster>,
     geometry_draw_window: Option<([i32; 2], [i32; 2])>,
+    mesh_cache: DecalMeshCache,
     vertices: Vec<ProjectedShadowVertex>,
     indices: Vec<u32>,
     vertex_buffer: Option<Buffer>,
@@ -78,6 +205,7 @@ struct ProjectedShadowGpu {
     inputs: Vec<ProjectedUnitShadow>,
     pending_inputs: Option<Vec<ProjectedUnitShadow>>,
     geometry_draw_window: Option<([i32; 2], [i32; 2])>,
+    mesh_cache: DecalMeshCache,
     vertices: Vec<ProjectedShadowVertex>,
     indices: Vec<u32>,
     batches: Vec<(String, std::ops::Range<u32>)>,
@@ -177,6 +305,7 @@ impl ProjectedShadowGpu {
             inputs: Vec::new(),
             pending_inputs: None,
             geometry_draw_window: None,
+            mesh_cache: DecalMeshCache::default(),
             vertices: Vec::new(),
             indices: Vec::new(),
             batches: Vec::new(),
@@ -291,6 +420,7 @@ impl TerrainVisualImpl {
                 gpu.inputs.clear();
                 gpu.pending_inputs = None;
                 gpu.geometry_draw_window = None;
+                gpu.mesh_cache.invalidate();
                 gpu.batches.clear();
             }
             return HashSet::new();
@@ -418,7 +548,9 @@ impl TerrainVisualImpl {
     fn invalidate_projected_unit_shadow_meshes(&mut self) {
         if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
             gpu.geometry_draw_window = None;
+            gpu.mesh_cache.invalidate();
             gpu.tree_decals.geometry_draw_window = None;
+            gpu.tree_decals.mesh_cache.invalidate();
         }
     }
 
@@ -449,8 +581,7 @@ impl TerrainVisualImpl {
             return 0;
         }
         gpu.geometry_draw_window = Some(draw_window);
-        gpu.vertices.clear();
-        gpu.indices.clear();
+        gpu.mesh_cache.begin(&mut gpu.vertices, &mut gpu.indices);
         gpu.batches.clear();
         let ground = TerrainReceiverHeight {
             map,
@@ -458,8 +589,13 @@ impl TerrainVisualImpl {
         };
         for shadow in &gpu.inputs {
             let before = gpu.indices.len() as u32;
-            append_projected_shadow(
-                &ground, start, end, shadow.projection(), &mut gpu.vertices, &mut gpu.indices,
+            gpu.mesh_cache.append(
+                &ground,
+                draw_window,
+                (shadow.object_id, shadow.module_index),
+                shadow.projection(),
+                &mut gpu.vertices,
+                &mut gpu.indices,
             );
             let after = gpu.indices.len() as u32;
             if before == after {
@@ -474,6 +610,7 @@ impl TerrainVisualImpl {
                     .push((shadow.texture_name.clone(), before..after));
             }
         }
+        gpu.mesh_cache.finish();
         if gpu.indices.is_empty() {
             return 0;
         }
@@ -523,17 +660,23 @@ impl TerrainVisualImpl {
             return 0;
         }
         tree.geometry_draw_window = Some(window);
-        tree.vertices.clear();
-        tree.indices.clear();
+        tree.mesh_cache.begin(&mut tree.vertices, &mut tree.indices);
         if tree.casters.is_empty() {
+            tree.mesh_cache.invalidate();
             return 0;
         }
         let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes };
         for caster in &tree.casters {
-            append_projected_shadow(
-                &ground, start, end, caster.projection(), &mut tree.vertices, &mut tree.indices,
+            tree.mesh_cache.append(
+                &ground,
+                window,
+                (caster.drawable_id, None),
+                caster.projection(),
+                &mut tree.vertices,
+                &mut tree.indices,
             );
         }
+        tree.mesh_cache.finish();
         if tree.indices.is_empty() {
             return 0;
         }
@@ -612,17 +755,13 @@ impl TerrainVisualImpl {
     }
 }
 
-/// `W3DProjectedShadowManager::queueDecal`: project UV onto the active
-/// heightfield grid and use its same cell diagonal for receiver depth.
-fn append_projected_shadow(
-    ground: &TerrainReceiverHeight<'_>,
+/// Clip the C++ queueDecal footprint before sampling receiver heights or diagonals.
+fn project_decal_grid(
+    map: &HeightMap,
     draw_start: [i32; 2],
     draw_end: [i32; 2],
     shadow: DecalProjection,
-    vertices: &mut Vec<ProjectedShadowVertex>,
-    indices: &mut Vec<u32>,
-) {
-    let map = ground.map;
+) -> Option<ProjectedDecalGrid> {
     if !shadow.transform.is_finite()
         || !shadow.offset.is_finite()
         || !shadow.size.is_finite()
@@ -631,7 +770,7 @@ fn append_projected_shadow(
         || draw_start[0] >= draw_end[0]
         || draw_start[1] >= draw_end[1]
     {
-        return;
+        return None;
     }
     let x = Vec2::new(shadow.transform.x_axis.x, shadow.transform.x_axis.z).normalize_or_zero();
     let (u, v) = if x != Vec2::ZERO {
@@ -664,26 +803,39 @@ fn append_projected_shadow(
     let (x0, x1) = clamp(min.x, max.x, draw_start[0], draw_end[0]);
     let (z0, z1) = clamp(min.y, max.y, draw_start[1], draw_end[1]);
     if x0 == x1 || z0 == z1 {
-        return;
+        return None;
     }
+    Some(ProjectedDecalGrid {
+        bounds: [x0, x1, z0, z1],
+        center,
+        u,
+        v,
+        size: shadow.size,
+        layer_height: shadow.layer_height,
+    })
+}
+
+fn append_decal_grid(
+    ground: &TerrainReceiverHeight<'_>,
+    grid: &ProjectedDecalGrid,
+    vertices: &mut Vec<ProjectedShadowVertex>,
+    indices: &mut Vec<u32>,
+) {
+    let [x0, x1, z0, z1] = grid.bounds;
+    let map = ground.map;
     let base = vertices.len() as u32;
     for z in z0..=z1 {
         for x in x0..=x1 {
             let planar =
                 Vec2::new((x - map.border_size) as f32, (z - map.border_size) as f32) * map.scale;
             let height = map.world_height_at_index(x as u32, z as u32);
-            let y = shadow.layer_height.map_or_else(
+            let y = grid.layer_height.map_or_else(
                 || height + 0.01 * map.scale,
                 |layer| height.max(layer + 1.5),
             );
-            let rel = planar - center;
             vertices.push(ProjectedShadowVertex {
                 position: [planar.x, y, planar.y],
-                uv: [
-                    rel.dot(u) / shadow.size.x + 0.5,
-                    // queueDecal applies addShadow's negative V scale.
-                    0.5 - rel.dot(v) / shadow.size.y,
-                ],
+                uv: grid.uv_at(planar),
             });
         }
     }
@@ -703,8 +855,61 @@ fn append_projected_shadow(
 }
 
 #[cfg(test)]
+fn append_projected_shadow(
+    ground: &TerrainReceiverHeight<'_>,
+    draw_start: [i32; 2],
+    draw_end: [i32; 2],
+    shadow: DecalProjection,
+    vertices: &mut Vec<ProjectedShadowVertex>,
+    indices: &mut Vec<u32>,
+) {
+    if let Some(grid) = project_decal_grid(ground.map, draw_start, draw_end, shadow) {
+        append_decal_grid(ground, &grid, vertices, indices);
+    }
+}
+
+#[cfg(test)]
 mod projected_unit_shadow_tests {
     use super::*;
+
+    #[test]
+    fn decal_cache_reuses_static_casters_and_preserves_order_and_clipping() {
+        let map = HeightMap::new(64, 64, 255.0, 10.0);
+        let ground = TerrainReceiverHeight { map: &map, classes: &[] };
+        let shadow = |x, z| DecalProjection {
+            transform: Mat4::from_translation(Vec3::new(x, 0.0, z)),
+            size: Vec2::splat(40.0),
+            offset: Vec2::ZERO,
+            layer_height: None,
+        };
+        let first = ((4, None), shadow(72.0, 81.0));
+        let second = ((12, Some(3)), shadow(133.0, 122.0));
+        let moved = (first.0, shadow(74.0, 81.0));
+        let mut cache = DecalMeshCache::default();
+        let mut actual_vertices = Vec::new();
+        let mut actual_indices = Vec::new();
+
+        let mut compare = |casters: &[((u32, Option<u32>), DecalProjection)], window, builds| {
+            cache.begin(&mut actual_vertices, &mut actual_indices);
+            let mut expected_vertices = Vec::new();
+            let mut expected_indices = Vec::new();
+            let (start, end) = window;
+            for &(id, projection) in casters {
+                cache.append(&ground, window, id, projection, &mut actual_vertices, &mut actual_indices);
+                append_projected_shadow(&ground, start, end, projection, &mut expected_vertices, &mut expected_indices);
+            }
+            cache.finish();
+            assert_eq!(cache.tessellations, builds);
+            assert_eq!(cache.meshes.len(), casters.len());
+            assert_eq!(cast_slice::<_, u8>(&actual_vertices), cast_slice::<_, u8>(&expected_vertices));
+            assert_eq!(actual_indices, expected_indices);
+        };
+        compare(&[first, second], ([0, 0], [30, 30]), 2);
+        compare(&[second, moved], ([0, 0], [30, 30]), 2);
+        compare(&[second, moved], ([1, 0], [31, 30]), 2);
+        compare(&[second, moved], ([7, 0], [31, 30]), 3);
+        compare(&[second], ([7, 0], [31, 30]), 3);
+    }
 
     #[test]
     fn projected_unit_shadow_uses_rotated_offsets_and_receiver_triangles() {
