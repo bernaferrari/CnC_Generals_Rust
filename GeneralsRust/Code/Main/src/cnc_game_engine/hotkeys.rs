@@ -428,6 +428,9 @@ impl CnCGameEngine {
                 if selected.is_empty() {
                     // no-op
                 } else {
+                    if self.is_rmb_scrolling {
+                        self.update_mouse_world_position();
+                    }
                     let loc = self.mouse_world_position;
                     self.host_queue_and_process_command_silent(
                         crate::command_system::GameCommand {

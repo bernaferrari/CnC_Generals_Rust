@@ -572,7 +572,18 @@ impl CnCGameEngine {
         let _ = self.dispatch_os_mouse_move(mx, my)?;
         self.ui_manager.handle_mouse_move(mx, my);
         if matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.update_mouse_world_position();
+            // LookAt uses the screen pixel while panning. Picking against the
+            // old view on each motion is redundant with the camera update and
+            // the fresh pick at the button boundary. Keep live targeting and
+            // placement previews responsive if a mode is armed during a pan.
+            if !self.is_rmb_scrolling
+                || self.is_mmb_rotating
+                || self.is_dragging
+                || self.pending_map_command.is_some()
+                || self.pending_structure_placement.is_some()
+            {
+                self.update_mouse_world_position();
+            }
             self.update_anchored_placement_from_cursor();
             self.update_area_selection_from_cursor();
             self.sync_context_mouse_cursor();

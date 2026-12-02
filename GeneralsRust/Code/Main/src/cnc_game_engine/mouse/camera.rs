@@ -217,15 +217,17 @@ impl CnCGameEngine {
                 }
                 LookAtScrollType::Rmb => {
                     if let Some(mut anchor) = self.rmb_scroll_anchor {
-                        let (display_w, display_h) =
-                            super::super::types::logical_window_extent(&self.window);
-                        crate::cnc_game_engine::options_bridge::clamp_move_rmb_scroll_anchor(
-                            &mut anchor,
-                            self.mouse_position,
-                            (display_w as f32, display_h as f32),
-                            self.move_rmb_scroll_anchor,
-                        );
-                        self.rmb_scroll_anchor = Some(anchor);
+                        if self.move_rmb_scroll_anchor {
+                            let (display_w, display_h) =
+                                super::super::types::logical_window_extent(&self.window);
+                            crate::cnc_game_engine::options_bridge::clamp_move_rmb_scroll_anchor(
+                                &mut anchor,
+                                self.mouse_position,
+                                (display_w as f32, display_h as f32),
+                                true,
+                            );
+                            self.rmb_scroll_anchor = Some(anchor);
+                        }
                         let dx = self.mouse_position.0 - anchor.0;
                         let dy = self.mouse_position.1 - anchor.1;
                         let mut offset = Vec2::new(
@@ -986,6 +988,11 @@ impl CnCGameEngine {
                 modes.scroll_type = LookAtScrollType::None;
             }
         }
+        if self.is_rmb_scrolling
+            && matches!(self.current_state, GameState::InGame | GameState::Paused)
+        {
+            self.update_mouse_world_position();
+        }
         self.is_rmb_scrolling = false;
         self.rmb_scroll_anchor = None;
         self.set_lookat_scroll_mouse_lock(false);
@@ -1022,6 +1029,11 @@ impl CnCGameEngine {
     }
     /// The cursor event is admitted once; idle update_camera never calls this.
     pub(in crate::cnc_game_engine) fn admit_delivered_camera_cursor(&mut self) {
+        // Only MMB motion can invoke the native angle setter from this event.
+        // RMB and free motion already publish their screen pixel in Main.
+        if !self.is_mmb_rotating {
+            return;
+        }
         let position = self.mouse_position;
         let in_match = matches!(self.current_state, GameState::InGame | GameState::Paused);
         let enabled = in_match && self.lookat_input_enabled();

@@ -751,6 +751,9 @@ impl CnCGameEngine {
         if r <= 0.0 {
             return;
         }
+        if self.is_rmb_scrolling {
+            self.update_mouse_world_position();
+        }
         let mut ov = RadiusCursorOverlay::new(cursor_type, r);
         let loc = self.mouse_world_position;
         ov.centre = (loc.x, loc.z);

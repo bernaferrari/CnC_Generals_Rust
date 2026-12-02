@@ -471,8 +471,19 @@ impl CnCGameEngine {
         facts: game_client::gui::WindowMouseFacts,
         input_provenance: game_client::gui::control_bar::HostControlBarInputProvenance,
     ) -> Result<game_client::gui::game_window::WindowInputReturnCode, String> {
-        let observation = self.receiving_control_bar_callback_observation();
-        if observation.mouse.is_none() && !(facts.mouse_locked && game_client::message_stream::window_xlat::should_skip_os_window_manager_while_mouse_locked(msg,facts.scrolling)) {
+        use game_client::gui::game_window::{WindowInputReturnCode, WindowMessage};
+        // WindowXlat rejects locked motion before it visits a WND callback.
+        // Apply that gate before building the callback context or counting units.
+        if facts.mouse_locked
+            && game_client::message_stream::window_xlat::should_skip_os_window_manager_while_mouse_locked(
+                msg,
+                facts.scrolling,
+            )
+        {
+            return Ok(WindowInputReturnCode::NotUsed);
+        }
+        let control_bar_observation = self.receiving_control_bar_callback_observation();
+        if control_bar_observation.mouse.is_none() {
             let requires_mouse = self
                 .game_client
                 .window_manager_owner_ref()
@@ -497,7 +508,11 @@ impl CnCGameEngine {
         );
         let game_ending = self.game_logic.owned_script_game_ending();
         let tooltips_disabled = self.receiving_tooltips_disabled();
-        let observer_roster = self.receiving_observer_roster();
+        // The observer roster is consumed by player-button notifications,
+        // never by a cursor-position event or its enter/leave callbacks.
+        let observer_roster = (msg != WindowMessage::MousePos)
+            .then(|| self.receiving_observer_roster())
+            .flatten();
         let mut replay_operation =
             game_client::gui::callbacks::replay_menu::ingress::ReplayMenuOperation::new(
                 !self.game_logic.isInNetworkGame(),
@@ -506,7 +521,6 @@ impl CnCGameEngine {
         let camera_rules = self.game_logic.camera_input_rules();
         let upgrade_tooltip = self.game_logic.receiving_upgrade_tooltip_observer();
         let menu_world = self.receiving_menu_world_facts();
-        let control_bar_observation = self.receiving_control_bar_callback_observation();
         self.menu_audio
             .require_bound()
             .expect("native input admission requires initialized menu audio");
