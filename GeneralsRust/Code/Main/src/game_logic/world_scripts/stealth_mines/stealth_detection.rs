@@ -34,10 +34,14 @@ impl DetectorScanIndex {
     }
 
     fn build(
-        detectors: impl Iterator<Item = (Vec3, f32)>,
+        detectors: impl ExactSizeIterator<Item = (Vec3, f32)>,
     ) -> Option<FxHashMap<(i32, i32), Vec<usize>>> {
-        let mut buckets = FxHashMap::<_, Vec<_>>::default();
-        for (index, (position, range)) in detectors.enumerate() {
+        let count = detectors.len();
+        let mut footprints = Vec::with_capacity(count);
+        let (mut left, mut bottom) = (i32::MAX, i32::MAX);
+        let (mut right, mut top) = (i32::MIN, i32::MIN);
+        let mut total_cells = 0u128;
+        for (position, range) in detectors {
             // Round outwards so the existing f32 distance test owns the edge.
             let radius = f64::from(range) * (1.0 + 4.0 * f64::from(f32::EPSILON)) + 1.0;
             let (x, z) = (f64::from(position.x), f64::from(position.z));
@@ -48,6 +52,22 @@ impl DetectorScanIndex {
             if !(1..=64).contains(&columns) || !(1..=64 / columns).contains(&rows) {
                 return None;
             }
+            left = left.min(min_x);
+            right = right.max(max_x);
+            bottom = bottom.min(min_z);
+            top = top.max(max_z);
+            total_cells += (columns * rows) as u128;
+            footprints.push((min_x, max_x, min_z, max_z));
+        }
+        // When the footprints cover much of the same area, retain the
+        // contiguous scan instead of duplicating most detectors into buckets.
+        let area = (i64::from(right) - i64::from(left) + 1) as u128
+            * (i64::from(top) - i64::from(bottom) + 1) as u128;
+        if total_cells * 4 > area.saturating_mul(count as u128) {
+            return None;
+        }
+        let mut buckets = FxHashMap::<_, Vec<_>>::default();
+        for (index, (min_x, max_x, min_z, max_z)) in footprints.into_iter().enumerate() {
             for z in min_z..=max_z {
                 for x in min_x..=max_x {
                     buckets.entry((x, z)).or_default().push(index);
@@ -81,7 +101,9 @@ mod detector_scan_index_tests {
 
     #[test]
     fn spatial_candidates_keep_exact_radius_results_and_scan_order() {
-        let mut detectors = vec![(Vec3::new(128.0, 200.0, 0.0), 128.0); 64];
+        let mut detectors: Vec<_> = (0..64)
+            .map(|i| (Vec3::new(128.0 + i as f32 * 512.0, 200.0, 0.0), 128.0))
+            .collect();
         detectors[1] = (Vec3::new(256.0, -50.0, 128.0), 128.0);
         detectors[3] = (Vec3::new(-128.0, 0.0, -128.0), 400.0);
         detectors[6] = (Vec3::new(1024.0, 0.0, 0.0), 256.0);
@@ -110,6 +132,9 @@ mod detector_scan_index_tests {
         let mut candidates = Vec::new();
         fallback.for_each_candidate(Vec3::ZERO, |i| candidates.push(i));
         assert!(candidates.into_iter().eq(0..detectors.len()));
+
+        detectors.fill((Vec3::ZERO, 128.0));
+        assert!(DetectorScanIndex::new(detectors.iter().copied(), 1024).buckets.is_none());
     }
 }
 

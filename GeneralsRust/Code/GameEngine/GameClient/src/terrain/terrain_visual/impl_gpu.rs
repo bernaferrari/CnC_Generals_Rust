@@ -824,13 +824,17 @@ impl TerrainVisualImpl {
         {
             return;
         }
-        self.source_class_texture_ids = self
+        let ids = self
             .source_tile_classes
             .iter()
             .map(|class| self.texture_id_for_class_name(&class.name))
-            .collect();
+            .collect::<Vec<_>>();
+        if ids != self.source_class_texture_ids {
+            self.source_class_texture_ids = ids;
+            self.chunk_meshes.clear();
+            self.extra_blend_upload_key = None;
+        }
         self.source_class_texture_revision = Some(Arc::clone(revision));
-        self.extra_blend_upload_key = None;
     }
 
     fn update_road_meshes(&mut self) -> TerrainResult<()> {
