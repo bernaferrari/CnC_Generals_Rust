@@ -38,6 +38,12 @@ pub struct DynamicShroudConfig {
     pub grow_interval: u32,
 }
 
+impl Default for DynamicShroudState {
+    fn default() -> Self {
+        Self::NotStartedYet
+    }
+}
+
 impl DynamicShroudConfig {
     fn grow_frames(self) -> f32 {
         self.grow_time.max(1) as f32
@@ -91,7 +97,11 @@ impl DynamicShroudRuntime {
     /// C++ constructor timeline arithmetic. Unsigned deadline subtraction is
     /// wrapping because the original uses `UnsignedInt` even for inconsistent
     /// authored timing combinations.
-    pub fn new(config: DynamicShroudConfig, current_frame: u32, native_clearing_range: f32) -> Self {
+    pub fn new(
+        config: DynamicShroudConfig,
+        current_frame: u32,
+        native_clearing_range: f32,
+    ) -> Self {
         let total_unsigned = config.shrink_delay.wrapping_add(config.shrink_time);
         let state_countdown = total_unsigned as i32;
         let total_frames = state_countdown.max(1);
@@ -387,6 +397,9 @@ mod tests {
         let first = runtime.update(config, 0);
         assert_eq!(first.apply_clearing_range, Some(7.0));
         assert_eq!(runtime.state, DynamicShroudState::Sleeping);
-        assert_eq!(runtime.update(config, 1), DynamicShroudUpdateEffects::default());
+        assert_eq!(
+            runtime.update(config, 1),
+            DynamicShroudUpdateEffects::default()
+        );
     }
 }
