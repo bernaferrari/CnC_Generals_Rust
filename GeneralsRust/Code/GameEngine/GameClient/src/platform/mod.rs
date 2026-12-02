@@ -1,6 +1,6 @@
 /*
 **  Command & Conquer Generals Zero Hour™
-**  Minimal cross-platform bootstrap built on winit/wgpu/kira.
+**  Minimal cross-platform bootstrap built on winit/wgpu.
 */
 
 #![allow(missing_docs)]
@@ -13,7 +13,6 @@
 //!
 //! * [`winit`] for windowing and input.
 //! * [`wgpu`] for cross-platform graphics.
-//! * [`kira`] for high level audio playback.
 
 use std::sync::Arc;
 
@@ -32,9 +31,6 @@ pub enum PlatformError {
 
     #[error("Graphics device creation failed: {0}")]
     DeviceCreation(String),
-
-    #[error("Audio initialization failed: {0}")]
-    AudioInitialization(String),
 }
 
 /// Encapsulates the state required to render with wgpu.
@@ -157,39 +153,16 @@ impl Clone for GraphicsContext {
     }
 }
 
-/// Minimal audio context using Kira.
-pub struct AudioContext {
-    manager: kira::AudioManager<kira::DefaultBackend>,
-}
-
-impl AudioContext {
-    fn new() -> Result<Self, PlatformError> {
-        let manager = kira::AudioManager::<kira::DefaultBackend>::new(
-            kira::AudioManagerSettings::default(),
-        )
-        .map_err(|e| PlatformError::AudioInitialization(e.to_string()))?;
-        Ok(Self { manager })
-    }
-
-    /// Obtain a mutable handle to the underlying audio manager.
-    pub fn manager(
-        &mut self,
-    ) -> &mut kira::AudioManager<kira::DefaultBackend> {
-        &mut self.manager
-    }
-}
-
-/// Bundles together the window, graphics, and audio systems.
+/// Owns the platform window and its graphics device.
 pub struct PlatformContext {
     pub event_loop: EventLoop<()>,
     /// Kept in an Arc so the WGPU surface can own a clone safely.
     pub window: Arc<Window>,
     pub graphics: GraphicsContext,
-    pub audio: AudioContext,
 }
 
 impl PlatformContext {
-    /// Create a new window, graphics device, and audio manager.
+    /// Create a new window and graphics device.
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self, PlatformError> {
         let event_loop =
             EventLoop::new().map_err(|e| PlatformError::WindowCreation(e.to_string()))?;
@@ -204,13 +177,11 @@ impl PlatformContext {
         );
 
         let graphics = GraphicsContext::new(Arc::clone(&window))?;
-        let audio = AudioContext::new()?;
 
         Ok(Self {
             event_loop,
             window,
             graphics,
-            audio,
         })
     }
 }
