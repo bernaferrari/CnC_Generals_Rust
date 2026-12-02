@@ -215,13 +215,10 @@ impl SnapshotBuilder {
         let mut players = self.snapshot_all_players(game_logic)?;
         super::super::player_upgrade_persist::stamp_completed_upgrades(&mut players, game_logic);
 
-        // Capture the legacy module payloads once, then lift their tagged prefix
-        // records into typed serde fields. Unpromoted footer-owned bytes remain in
-        // lifecycle_tail; this conversion preserves exact capsule presence,
-        // ordering-independent identity, versions, and validation failures.
-        let (lifecycle_records, lifecycle_tail, lifecycle_footers) = {
+        let pending_combat = game_logic.combat_system.pending_combat_snapshot();
+        let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic, &pending_combat)?;
+        let mut lifecycle_records = {
             let mut bytes = Vec::new();
-            super::super::combat_projectile_persist::append(&mut bytes, game_logic)?;
             super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
             super::super::geometry_shape_persist::append(&mut bytes, game_logic)?;
             super::super::body_kind_persist::append(&mut bytes, game_logic)?;
@@ -290,39 +287,30 @@ impl SnapshotBuilder {
                 &mut bytes, game_logic,
             );
 
-            super::super::object_module_xfer_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            )?;
-            super::super::ai_player_queue_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-
-            // Capture the remaining tagged registry state.
-            super::super::a10_flight_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
-            super::super::body_rules_persist::append(&mut bytes, game_logic);
-            super::super::garrison_team_identity_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            )?;
-            let player_academy = super::super::player_academy_persist::capture(game_logic);
-            let combat_particle_attachments =
-                super::super::combat_particle_attachment_persist::capture(game_logic)?;
-            let construction_completion =
-                super::super::construction_completion_persist::capture(game_logic);
-            let side_script_lists = super::super::script_lists_persist::capture(game_logic)?;
-            let (records, prefix_len) =
-                super::super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes_at_frame(
-                    &bytes,
-                    game_logic.get_current_frame() as u32,
-                )?;
-            bytes.drain(..prefix_len);
-            let mut footers = crate::save_load::snapshot::LifecycleFooterSnapshots::default();
-            crate::save_load::snapshot::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
-                &mut bytes,
-                &mut footers,
-            )?;
-            footers.player_academy = Some(player_academy);
-            footers.combat_particle_attachments = Some(combat_particle_attachments);
-            footers.construction_completion = Some(construction_completion);
-            footers.side_script_lists = Some(side_script_lists);
-            (records, bytes, footers)
+            super::super::lifecycle_records::LifecycleRecordSnapshots::from_captured_prefix(
+                &bytes,
+                game_logic.get_current_frame() as u32,
+            )?
+        };
+        use crate::save_load::snapshot;
+        lifecycle_records.combat_projectile = Some(combat_projectile);
+        lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);
+        let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
+            ai_player_queue: Some(snapshot::ai_player_queue_persist::capture_footer(game_logic)?),
+            a10_flight: Some(snapshot::a10_flight_persist::capture_footer(game_logic)?),
+            body_rules: Some(snapshot::body_rules_persist::capture_footer(game_logic)?),
+            garrison_team_identity: Some(
+                snapshot::garrison_team_identity_persist::capture_footer(game_logic)?,
+            ),
+            player_academy: Some(snapshot::player_academy_persist::capture(game_logic)),
+            combat_particle_attachments: Some(
+                snapshot::combat_particle_attachment_persist::capture(game_logic)?,
+            ),
+            construction_completion: Some(
+                snapshot::construction_completion_persist::capture(game_logic),
+            ),
+            side_script_lists: Some(snapshot::script_lists_persist::capture(game_logic)?),
+            ..Default::default()
         };
 
         // Create the world snapshot with actual game state
@@ -364,7 +352,7 @@ impl SnapshotBuilder {
             shroud: self.snapshot_shroud_state(game_logic)?,
             lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
-            lifecycle_tail,
+            lifecycle_tail: Vec::new(),
             player_ranks: self.snapshot_player_ranks(game_logic)?,
             object_instance_guards: self.snapshot_object_instance_guards(game_logic),
             overcharge_active: self.snapshot_overcharge_active(game_logic),
@@ -407,7 +395,7 @@ impl SnapshotBuilder {
             logic_rng_seed_words: game_logic.logic_random.seed_words(),
             // C++ GameStateMap::xfer moves the exact counter early in load.
             next_object_id: game_logic.next_object_id_for_snapshot().0,
-            pending_combat: game_logic.combat_system.pending_combat_snapshot(),
+            pending_combat,
             audio_policy: AudioPolicySnapshot {
                 version: 1,
                 policy: game_logic.queued_audio_events.policy().clone(),
@@ -670,6 +658,10 @@ impl SnapshotBuilder {
         let projectile_continuation =
             super::super::combat_projectile_persist::decode(&records, snapshot.version >= 28)?;
         projectile_continuation.validate_world_objects(&snapshot.objects)?;
+        let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
+        if let Some(statuses) = &projectile_continuation.queued_statuses {
+            pending.to_mut().restore_damage_statuses(statuses).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
+        }
         let partition_continuation =
             super::super::partition_continuation_persist::decode(&records)?;
         super::super::partition_continuation_persist::validate(
@@ -1217,7 +1209,8 @@ impl SnapshotBuilder {
 
         game_logic
             .combat_system
-            .restore_pending_combat(&snapshot.pending_combat);
+            .restore_pending_combat(&pending);
+        game_logic.combat_system.restore_historic_damage(projectile_continuation.history);
         game_logic
             .queued_audio_events
             .restore_policy(snapshot.audio_policy.policy.clone());

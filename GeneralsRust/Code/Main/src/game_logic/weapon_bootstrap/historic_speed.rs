@@ -1,37 +1,6 @@
 use super::*;
 
-/// C++ Weapon.ini HistoricBonus residual peels.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HostHistoricBonusPeel {
-    /// Frames window (HistoricBonusTime msec → frames @ 30 FPS).
-    pub time_frames: u32,
-    pub count: i32,
-    pub radius: f32,
-    /// Bonus weapon template name (FirestormSmallCreationWeapon residual).
-    pub bonus_weapon: String,
-}
-
-impl Default for HostHistoricBonusPeel {
-    fn default() -> Self {
-        Self {
-            time_frames: 0,
-            count: 0,
-            radius: 0.0,
-            bonus_weapon: String::new(),
-        }
-    }
-}
-
-impl HostHistoricBonusPeel {
-    pub fn is_active(&self) -> bool {
-        self.count > 0 && self.time_frames > 0 && !self.bonus_weapon.is_empty()
-    }
-
-    pub fn is_black_napalm_bonus(&self) -> bool {
-        let n = self.bonus_weapon.to_ascii_lowercase();
-        n.contains("black")
-    }
-}
+pub use generals_sim::combat::historic_damage::HistoricBonusRule as HostHistoricBonusPeel;
 
 /// Resolve HistoricBonus peels from leftover Weapon.ini store / seeds.
 ///

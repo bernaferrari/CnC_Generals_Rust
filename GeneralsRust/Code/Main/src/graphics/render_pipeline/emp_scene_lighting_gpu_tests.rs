@@ -95,8 +95,6 @@ fn render_emp_sphere(
         .unwrap()
         .pause_animation();
 
-    let retail = crate::fixture_content::retail_content_root()
-        .join("Command & Conquer Generals Zero Hour/Data");
     let mut assets = crate::assets::AssetManager::new().unwrap();
     assets
         .archive_file_system_mut()
@@ -105,7 +103,7 @@ fn render_emp_sphere(
         futures::executor::block_on(
             assets
                 .archive_file_system_mut()
-                .load_big_file(retail.join(name)),
+                .load_big_file(crate::fixture_content::retail_zero_hour_big_archive(name)),
         )
         .expect("retail EXEMPSphere needs both authored archives");
     }
@@ -224,7 +222,6 @@ fn render_emp_sphere(
                 Some(&mut capture),
                 None,
                 None,
-                (0., 0., 32., 32.),
                 wgpu::Color::BLACK,
             )
             .unwrap();

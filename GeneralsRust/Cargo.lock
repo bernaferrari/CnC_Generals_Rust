@@ -3612,7 +3612,6 @@ dependencies = [
  "tokio-test",
  "tracing",
  "tracing-subscriber",
- "web-time",
  "wgpu",
  "winapi",
  "winit",

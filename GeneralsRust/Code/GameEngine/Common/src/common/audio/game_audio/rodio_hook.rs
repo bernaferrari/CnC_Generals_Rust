@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(any(not(target_arch = "wasm32"), feature = "browser-audio"))]
+use std::sync::atomic::{AtomicI32, Ordering};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../tests/rodio_voice_owner_tests.rs"]
@@ -60,6 +62,39 @@ pub(super) enum RodioVoice {
 
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
 impl RodioVoice {
+    fn append(&self, source: impl Source + Send + 'static) {
+        match self {
+            Self::Flat(sink) => sink.append(source),
+            Self::Spatial(sink) => sink.append(source),
+        }
+    }
+
+    fn append_event(&self, source: impl Source + Send + 'static, music: bool) -> Option<Arc<AtomicI32>> {
+        if !music {
+            self.append(source);
+            return None;
+        }
+
+        // MilesAudioManager::hasMusicTrackCompleted reads the stream's remaining
+        // loop count. Publish each completed pass from the mixer callback.
+        const INFINITE_LOOP_COUNT: i32 = 1_000_000;
+        let completed = Arc::new(AtomicI32::new(0));
+        let observed = Arc::clone(&completed);
+        let track = source.buffered();
+        if track.clone().next().is_some() {
+            let mut pass = 0;
+            self.append(rodio::source::from_factory(move || {
+                observed.store(pass, Ordering::Relaxed);
+                if pass == INFINITE_LOOP_COUNT {
+                    return None;
+                }
+                pass += 1;
+                Some(track.clone())
+            }));
+        }
+        Some(completed)
+    }
+
     fn set_volume(&self, volume: f32) {
         match self {
             Self::Flat(sink) => sink.set_volume(volume),
@@ -132,9 +167,7 @@ pub(super) struct RodioSinkState {
     position: Option<Coord3D>,
     min_distance: Real,
     max_distance: Real,
-    is_music: bool,
-    started_at: Instant,
-    duration_ms: Option<Real>,
+    completed_music_loops: Option<Arc<AtomicI32>>,
 }
 
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
@@ -144,8 +177,7 @@ impl RodioSinkState {
         base_volume: Real,
         position: Option<Coord3D>,
         ranges: (Real, Real),
-        is_music: bool,
-        duration_ms: Option<Real>,
+        completed_music_loops: Option<Arc<AtomicI32>>,
     ) -> Self {
         let (min_distance, max_distance) = ranges;
         Self {
@@ -154,9 +186,7 @@ impl RodioSinkState {
             position,
             min_distance,
             max_distance,
-            is_music,
-            started_at: Instant::now(),
-            duration_ms,
+            completed_music_loops,
         }
     }
 }
@@ -398,15 +428,11 @@ impl RodioPlaybackHook {
                 event.get_filename()
             )
         })?;
-        #[cfg(not(target_arch = "wasm32"))]
-        let duration_ms = AudioManager::duration_ms_from_audio_data(audio_data.as_ref());
         #[cfg(feature = "audio")]
         let source = Self::decode_source(&file_path, audio_data)?;
         #[cfg(not(feature = "audio"))]
         let source = Decoder::new(Cursor::new(CachedAudioBytes(audio_data)))
             .map_err(|error| format!("Failed to decode audio file '{file_path}': {error}"))?;
-        #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
-        let duration_ms = source.total_duration().map(|duration| duration.as_secs_f32() * 1000.0);
         #[cfg(all(test, not(target_arch = "wasm32")))]
         let stream_handle = if self.offline_mixer.is_some() {
             None
@@ -489,36 +515,8 @@ impl RodioPlaybackHook {
         let pitch = event.get_effective_pitch();
         // C++ MilesAudioManager::playStream (MilesAudioManager.cpp:2762-2764)
         // AIL_set_stream_loop_count(stream, INFINITE_LOOP_COUNT) for AT_Music.
-        let is_music = music_repeats_source_infinitely(event);
-        let pitched = (pitch - 1.0).abs() > 0.01;
-        match &voice {
-            RodioVoice::Flat(sink) => {
-                if is_music {
-                    if pitched {
-                        sink.append(source.speed(pitch).repeat_infinite());
-                    } else {
-                        sink.append(source.repeat_infinite());
-                    }
-                } else if pitched {
-                    sink.append(source.speed(pitch));
-                } else {
-                    sink.append(source);
-                }
-            }
-            RodioVoice::Spatial(sink) => {
-                if is_music {
-                    if pitched {
-                        sink.append(source.speed(pitch).repeat_infinite());
-                    } else {
-                        sink.append(source.repeat_infinite());
-                    }
-                } else if pitched {
-                    sink.append(source.speed(pitch));
-                } else {
-                    sink.append(source);
-                }
-            }
-        }
+        let pitch = if (pitch - 1.0).abs() > 0.01 { pitch } else { 1.0 };
+        let completed_music_loops = voice.append_event(source.speed(pitch), music_repeats_source_infinitely(event));
         let (min_distance, max_distance) = miles_positional_ranges(
             event.get_audio_event_info().as_deref(),
             sliders.global_min_range,
@@ -529,8 +527,7 @@ impl RodioPlaybackHook {
             volume,
             position,
             (min_distance, max_distance),
-            is_music,
-            duration_ms,
+            completed_music_loops,
         );
         self.refresh_sink_volume(&state);
         self.sinks.lock().unwrap().insert(handle, state);
@@ -636,14 +633,7 @@ impl SoundPlaybackHook for RodioPlaybackHook {
         let Some(state) = sinks.get(&handle) else {
             return 0;
         };
-        if !state.is_music {
-            return 0;
-        }
-        let Some(duration) = state.duration_ms.filter(|ms| *ms > 0.0) else {
-            return 0;
-        };
-        let elapsed_ms = state.started_at.elapsed().as_secs_f32() * 1000.0;
-        (elapsed_ms / duration) as Int
+        state.completed_music_loops.as_ref().map_or(0, |count| count.load(Ordering::Relaxed))
     }
 
     fn is_sink_paused(&self, handle: AudioHandle) -> bool {

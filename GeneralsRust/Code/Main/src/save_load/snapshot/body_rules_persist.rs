@@ -11,9 +11,19 @@ fn corrupt(message: &str) -> SaveLoadError {
     SaveLoadError::Corrupted(message.into())
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) {
-    append_policy(bytes, world.body_damage_policy());
+pub(super) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::BodyRulesFooterSnapshot> {
+    let footer = policy_footer(world.body_damage_policy());
+    validate_typed_payload(&footer.payload)?;
+    Ok(footer)
 }
+
+pub(super) fn policy_footer(policy: BodyDamagePolicy) -> super::BodyRulesFooterSnapshot {
+    super::BodyRulesFooterSnapshot {
+        frame_version: VERSION,
+        payload: typed_policy(policy),
+    }
+}
+#[cfg(test)]
 pub(super) fn append_policy(bytes: &mut Vec<u8>, policy: BodyDamagePolicy) {
     let (receiving, rules) = match policy {
         BodyDamagePolicy::StandaloneRetail => (0u8, BodyDamageRules::standalone_retail()),
@@ -126,7 +136,11 @@ pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<BodyRulesP
     let Some(policy) = decode_policy(payload)? else {
         return Err(corrupt("invalid Body rules payload"));
     };
-    Ok(match policy {
+    Ok(typed_policy(policy))
+}
+
+fn typed_policy(policy: BodyDamagePolicy) -> BodyRulesPayloadSnapshot {
+    match policy {
         BodyDamagePolicy::StandaloneRetail => BodyRulesPayloadSnapshot::StandaloneRetail,
         BodyDamagePolicy::Receiving(rules) => {
             let (damaged, really_damaged) = rules.thresholds();
@@ -135,7 +149,7 @@ pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<BodyRulesP
                 really_damaged_bits: really_damaged.to_bits(),
             }
         }
-    })
+    }
 }
 
 pub(super) fn decode_policy(payload: &[u8]) -> SaveLoadResult<Option<BodyDamagePolicy>> {

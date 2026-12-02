@@ -523,7 +523,6 @@ impl ForwardPass {
         #[cfg(feature = "game_client")] native_terrain: Option<
             &game_client::terrain::terrain_visual::TerrainVisualImpl,
         >,
-        #[cfg(feature = "game_client")] terrain_viewport: (f32, f32, f32, f32),
         #[cfg(feature = "game_client")] terrain_clear_color: wgpu::Color,
     ) -> Result<()> {
         #[cfg(feature = "game_client")]
@@ -817,11 +816,13 @@ impl ForwardPass {
         // Scene effects finish on this frame, before its UI overlay and submission.
         #[cfg(feature = "game_client")]
         {
+            let viewport = self.tactical_viewport;
             let particle_renderer = &mut self.particle_renderer;
             let waypoint_gpu = self.waypoint_ribbon_gpu.as_ref();
             let mut draw_waypoints = |frame: &mut ww3d_engine::RenderFrame| {
                 if let Some(waypoints) = prepared_waypoints.as_ref() {
-                    waypoints.record(frame, &renderer_handle, waypoint_gpu, terrain_viewport)?;
+                    let rect = viewport.attachment_rect(frame.size());
+                    waypoints.record(frame, &renderer_handle, waypoint_gpu, rect)?;
                 }
                 Ok(())
             };
@@ -832,11 +833,12 @@ impl ForwardPass {
                         _=>Err(ww3d_renderer_3d::Error::InvalidOperation("native client effect marker has no receiving owner/frame".into())),
                     };
                 }
+                let rect = viewport.attachment_rect(frame.size());
                 native_terrain_pass::record(
                     kind,
                     native_terrain,
                     frame,
-                    terrain_viewport,
+                    rect,
                     terrain_clear_color,
                     prepared_waypoints.as_ref().map(|_| &mut draw_waypoints as &mut _),
                 )

@@ -167,7 +167,6 @@ fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {
                 None,
                 None,
                 render.native_terrain.as_ref(),
-                (0.0, 0.0, SIZE as f32, SIZE as f32),
                 wgpu::Color::BLACK,
             )
             .unwrap();
@@ -274,13 +273,12 @@ fn mounted_waypoint_overlay_resolves_and_prepares_base_game_assets() {
         )
         .unwrap()
     };
-    let base = crate::fixture_content::retail_content_root().join("Command & Conquer Generals");
     let mut assets = crate::assets::AssetManager::new().unwrap();
     futures::executor::block_on(assets.init(&graphics.device_arc(), &graphics.queue_arc()))
         .expect("initialize the receiving asset manager");
     assets.archive_file_system_mut().set_local_search_roots([]);
     for name in ["W3D.big", "Textures.big"] {
-        futures::executor::block_on(assets.archive_file_system_mut().load_big_file(base.join(name)))
+        futures::executor::block_on(assets.archive_file_system_mut().load_big_file(crate::fixture_content::retail_base_big_archive(name)))
             .expect("waypoint assets require the mounted base archive");
     }
     let assets = Arc::new(Mutex::new(assets));

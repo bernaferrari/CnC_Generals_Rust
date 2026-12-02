@@ -6,7 +6,7 @@ use game_engine::common::message_stream::{
     GameMessageType as MessageStreamGameMessageType, get_message_stream,
 };
 use game_engine::common::system::{
-    Xfer, big_file_system::BigArchiveBackend, file_system::{FileSystem, get_file_system},
+    Xfer, big_file_system::BigArchiveBackend, file_system::FileSystem,
     local_file_system::LocalFileSystem,
     subsystem_interface::SubsystemInterface as CommonSubsystemInterface,
 };
@@ -171,7 +171,10 @@ impl FileSystemSubsystem {
     }
 
     /// Mount the loose and BIG backends on the receiving application's filesystem.
-    pub(crate) fn mount_common_files(file_system: &mut FileSystem) -> Result<()> {
+    pub(crate) fn mount_common_files(
+        file_system: &mut FileSystem,
+        application: &game_engine::common::common_services::ApplicationChannels,
+    ) -> Result<()> {
         // Initialize the shared Common file system used by INI/map/texture loaders.
         let mut search_paths = vec![
             PathBuf::from("."),
@@ -232,6 +235,7 @@ impl FileSystemSubsystem {
         }
 
         let local_backend = file_system.ensure_backend(LocalFileSystem::new);
+        local_backend.bind_archives(application);
         for path in &deduped {
             local_backend.add_search_path(path);
         }
@@ -262,11 +266,11 @@ impl SubsystemInterface for FileSystemSubsystem {
         info!("Initializing FileSystem subsystem");
 
         {
-            let file_system = get_file_system();
-            let mut file_system = file_system
+            let services = game_engine::common::common_services::common_services();
+            let mut file_system = services.application.file_system
                 .lock()
                 .map_err(|_| anyhow!("Failed to lock Common FileSystem"))?;
-            Self::mount_common_files(&mut file_system)?;
+            Self::mount_common_files(&mut file_system, &services.application)?;
         }
 
         // Create local file system first (matches C++ order)

@@ -293,16 +293,14 @@ impl SpeechSystem {
         // If nothing is playing, try to play the next line.
         if self.current_handle == 0 {
             // EVA takes priority.
-            if let Some(entry) = self.eva_queue.front() {
+            if let Some(entry) = self.eva_queue.pop_front() {
                 // Interrupt any unit voice currently playing (should not happen
                 // since we checked current_handle == 0 above, but be safe).
                 if self.current_source == SpeechSource::Unit {
                     self.stop_current(engine);
                 }
-                let entry = self.eva_queue.pop_front().unwrap();
                 self.play_entry(entry, engine);
-            } else if let Some(entry) = self.unit_queue.front() {
-                let entry = self.unit_queue.pop_front().unwrap();
+            } else if let Some(entry) = self.unit_queue.pop_front() {
                 self.play_entry(entry, engine);
             }
         }
@@ -343,10 +341,10 @@ impl SpeechSystem {
     // -----------------------------------------------------------------------
 
     /// Enable or disable speech.
-    pub fn set_enabled(&mut self, enabled: bool) {
+    pub fn set_enabled(&mut self, enabled: bool, engine: &mut AudioEngine) {
         self.enabled = enabled;
         if !enabled {
-            self.stop_all(&mut AudioEngine::new().unwrap());
+            self.stop_all(engine);
         }
     }
 

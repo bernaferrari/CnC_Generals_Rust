@@ -2,11 +2,12 @@ use anyhow::{Context, Result, bail};
 #[cfg(test)]
 use generals_main::deterministic_trace::TraceDifference;
 use generals_main::deterministic_trace::{
-    FrameTrace, TraceFieldDifference, first_trace_field_difference,
+    FrameTrace, TraceFieldDifference, calculate_frame_crc_with_diagnostics, first_trace_field_difference,
 };
 use serde::Deserialize;
 use std::env;
 use std::fs;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -19,6 +20,7 @@ struct Args {
 struct TraceInput {
     schema: String,
     scenario: String,
+    final_frame: Option<u32>,
     frames: Vec<FrameTrace>,
 }
 
@@ -84,22 +86,12 @@ impl Args {
 }
 
 fn read_trace(path: &Path) -> Result<TraceInput> {
-    let json = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    parse_trace(&json).with_context(|| format!("parsing {}", path.display()))
+    let file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    parse_trace(BufReader::new(file)).with_context(|| format!("parsing {}", path.display()))
 }
 
-fn parse_trace(json: &str) -> Result<TraceInput> {
-    let value: serde_json::Value = serde_json::from_str(json)?;
-    if let Some(frames) = value.get("frames").and_then(serde_json::Value::as_array) {
-        for (index, frame) in frames.iter().enumerate() {
-            for field in ["players", "events", "xfer_bytes"] {
-                if frame.get(field).is_none() {
-                    bail!("frame {index} is missing required v2 field {field:?}");
-                }
-            }
-        }
-    }
-    let input: TraceInput = serde_json::from_value(value)?;
+fn parse_trace(reader: impl Read) -> Result<TraceInput> {
+    let input: TraceInput = serde_json::from_reader(reader)?;
     if input.schema != "generals.frame_trace.v2" {
         bail!("unsupported trace schema {:?}", input.schema);
     }
@@ -109,10 +101,39 @@ fn parse_trace(json: &str) -> Result<TraceInput> {
     if input.frames.is_empty() {
         bail!("trace contains no frames");
     }
-    for pair in input.frames.windows(2) {
-        if pair[1].frame <= pair[0].frame {
+    if let Some(end) = input.final_frame
+        && input.frames.last().map(|frame| frame.frame) != Some(end)
+    {
+        bail!("trace does not reach its declared final frame {end}");
+    }
+    if input.scenario == "lone_eagle.v1"
+        && input
+            .frames
+            .iter()
+            .zip(1..)
+            .any(|(frame, expected)| frame.frame != expected)
+    {
+        bail!("retail trace must capture every logic frame starting at 1");
+    }
+    let mut previous = None;
+    for frame in &input.frames {
+        if previous.is_some_and(|id| id >= frame.frame) {
             bail!("trace frames must be strictly increasing");
         }
+        let crc = calculate_frame_crc_with_diagnostics(
+            frame.frame,
+            &frame.rng_seed,
+            &frame.commands,
+            &frame.objects,
+            &frame.players,
+            &frame.events,
+            &frame.xfer_bytes,
+            frame.victory_state.as_deref(),
+        );
+        if crc != frame.crc {
+            bail!("frame {} records CRC {:#010x}, its fields produce {crc:#010x}", frame.frame, frame.crc);
+        }
+        previous = Some(frame.frame);
     }
     Ok(input)
 }
@@ -157,24 +178,38 @@ mod tests {
             "frames": [empty_frame(1)]
         });
 
-        let input = parse_trace(&json.to_string()).expect("wrapped trace should parse");
+        let input = parse_trace(json.to_string().as_bytes()).expect("wrapped trace should parse");
         assert_eq!(input.frames.len(), 1);
         assert_eq!(input.frames[0].frame, 1);
     }
 
     #[test]
     fn parser_rejects_unversioned_or_empty_traces() {
-        assert!(parse_trace(&serde_json::json!([empty_frame(1)]).to_string()).is_err());
+        assert!(parse_trace(serde_json::json!([empty_frame(1)]).to_string().as_bytes()).is_err());
         for (schema, frames) in [
             ("generals.frame_trace.v1", vec![empty_frame(1)]),
             ("generals.frame_trace.v2", vec![]),
-            ("generals.frame_trace.v2", vec![empty_frame(1), empty_frame(1)]),
+            (
+                "generals.frame_trace.v2",
+                vec![empty_frame(1), empty_frame(1)],
+            ),
         ] {
             let json = serde_json::json!({
                 "schema": schema, "scenario": "unit", "frames": frames
             });
-            assert!(parse_trace(&json.to_string()).is_err());
+            assert!(parse_trace(json.to_string().as_bytes()).is_err());
         }
+    }
+
+    #[test]
+    fn parser_rejects_a_stale_checksum_even_if_both_files_have_it() {
+        let mut frame = empty_frame(1);
+        frame.rng_seed[3] = 1;
+        let input = serde_json::json!({
+            "schema": "generals.frame_trace.v2", "scenario": "unit", "frames": [frame],
+        });
+        let err = parse_trace(input.to_string().as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("frame 1 records CRC"));
     }
 
     #[test]
@@ -184,7 +219,7 @@ mod tests {
         let json = serde_json::json!({
             "schema": "generals.frame_trace.v2", "scenario": "unit", "frames": [frame]
         });
-        assert!(parse_trace(&json.to_string()).is_err());
+        assert!(parse_trace(json.to_string().as_bytes()).is_err());
     }
 
     #[test]

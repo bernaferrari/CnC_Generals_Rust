@@ -274,6 +274,10 @@ impl RenderPipeline {
         self.forward_pass.tactical_viewport = viewport;
     }
 
+    pub(crate) fn tactical_viewport(&self) -> crate::presentation_frame::camera::viewport::TacticalViewport {
+        self.tactical_viewport
+    }
+
     pub fn tactical_viewport_pixel_size(&self) -> (f32, f32) {
         let (width, height) = self.tactical_viewport.size();
         (width as f32, height as f32)

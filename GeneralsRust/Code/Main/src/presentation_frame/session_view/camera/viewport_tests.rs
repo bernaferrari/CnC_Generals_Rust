@@ -6,6 +6,18 @@ use super::*;
 use crate::save_load::camera_codec::CameraCodec;
 use serde::Deserialize;
 
+#[test]
+fn attachment_rect_scales_offset_and_size_without_changing_logical_hit_tests() {
+    let mut viewport = TacticalViewport::for_display(800, 600).unwrap();
+    viewport.set_rect(40, 30, 640, 400).unwrap();
+    assert_eq!(viewport.attachment_rect((800, 600)), (40.0, 30.0, 640.0, 400.0));
+    let (x, y, w, h) = viewport.attachment_rect((1600, 1200));
+    for (actual, expected) in [(x, 80.0), (y, 60.0), (w, 1280.0), (h, 800.0)] {
+        assert!((actual - expected).abs() < 0.001);
+    }
+    assert_eq!(viewport.pixel_rect(), (40.0, 30.0, 640.0, 400.0));
+}
+
 #[derive(Deserialize)]
 struct OriginalViewport {
     case: String,

@@ -3,7 +3,8 @@
 #
 # path: relative to GeneralsRust/
 # cpp:  C++ counterpart relative to the repo root
-# note: one-line status
+# evidence: tracked comparison test or capture, required for new entries
+# note: comparison command, scope and deviations
 
 [[module]]
 path = "Code/GameEngine/GameLogic/src/supply_system/gathering.rs"

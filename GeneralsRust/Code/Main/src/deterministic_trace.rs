@@ -1,4 +1,4 @@
-//! Wave 957: host_object/host_objects authority dual-read seal.
+//! Canonical frame observations for deterministic simulation comparisons.
 use crate::command_system::{CommandType, GameCommand};
 use crate::game_logic::{AIState, GameLogic, Object, ObjectId, Player, Team};
 use crc32fast::Hasher;
@@ -76,14 +76,10 @@ impl TracePlayer {
             low_power: player.power_available < 0,
             has_radar: player.has_radar(),
             is_dead: !player.is_alive,
-            rank_level: 0,
-            skill_points: 0,
-            science_purchase_points: player.unlocked_sciences.len() as i32,
-            total_score: player.statistics.units_destroyed() as i32
-                + player.statistics.structures_destroyed() as i32
-                + player.statistics.resources_collected as i32
-                - player.statistics.units_lost() as i32
-                - player.statistics.structures_lost() as i32,
+            rank_level: player.rank_level as i32,
+            skill_points: player.skill_points,
+            science_purchase_points: player.science_purchase_points,
+            total_score: player.calculate_score(),
         }
     }
 }
@@ -130,13 +126,10 @@ pub struct FrameTrace {
     pub rng_seed: [u32; 6],
     pub commands: Vec<TraceCommand>,
     pub objects: Vec<TraceObject>,
-    #[serde(default)]
     pub players: Vec<TracePlayer>,
-    #[serde(default)]
     pub events: Vec<TraceEvent>,
     /// Canonical snapshot/Xfer bytes captured at this frame when the scenario
     /// requests serialization evidence.
-    #[serde(default)]
     pub xfer_bytes: Vec<u8>,
     pub victory_state: Option<String>,
     pub crc: u32,
@@ -293,7 +286,6 @@ impl FrameTrace {
 
     pub fn from_game_logic(
         game_logic: &GameLogic,
-        rng_seed: [u32; 6],
         commands: Vec<GameCommand>,
         victory_state: Option<String>,
     ) -> Self {
@@ -310,7 +302,7 @@ impl FrameTrace {
 
         Self::new_with_players(
             game_logic.get_frame(),
-            rng_seed,
+            game_logic.logic_random.seed_words(),
             commands,
             objects,
             players,
@@ -326,7 +318,12 @@ pub fn run_trace_scenario(
     let mut commands_by_frame = scenario.commands.clone();
     commands_by_frame.sort_by_key(|entry| entry.frame);
 
-    let mut command_index = 0usize;
+    // A partially played or restored match already owns its advanced stream.
+    if game_logic.get_frame() == 0 && scenario.final_frame > 0 {
+        game_logic.logic_random.set_seed_words(scenario.rng_seed);
+    }
+    let mut command_index =
+        commands_by_frame.partition_point(|entry| entry.frame <= game_logic.get_frame());
     let mut trace = Vec::new();
 
     while game_logic.get_frame() < scenario.final_frame {
@@ -344,11 +341,15 @@ pub fn run_trace_scenario(
         }
 
         game_logic.update();
-
+        if game_logic.get_frame() != next_frame {
+            return Err(generals_sim::GameLogicError::Configuration(format!(
+                "trace expected frame {next_frame}, simulation reached {}",
+                game_logic.get_frame()
+            )));
+        }
         game_logic.headless_camera_view_offer(33)?;
         trace.push(FrameTrace::from_game_logic(
             game_logic,
-            scenario.rng_seed,
             frame_commands,
             None,
         ));
@@ -404,6 +405,9 @@ pub fn first_trace_field_difference(
     right: &[FrameTrace],
 ) -> Option<TraceFieldDifference> {
     for (index, (left_frame, right_frame)) in left.iter().zip(right).enumerate() {
+        if left_frame == right_frame {
+            continue;
+        }
         let candidates = [
             (
                 "frame",
@@ -735,5 +739,37 @@ fn hash_object_id(hasher: &mut Hasher, value: Option<ObjectId>) {
     hasher.update(&[value.is_some() as u8]);
     if let Some(value) = value {
         hasher.update(&value.0.to_le_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn continuing_trace_observes_draws_from_the_receiving_match() {
+        let mut game = GameLogic::new();
+        let seed = [11, 12, 13, 14, 15, 16];
+        let first = run_trace_scenario(&mut game, &TraceScenario::new(seed, 1)).unwrap();
+        assert_eq!(first[0].rng_seed, game.logic_random.seed_words());
+
+        game.logic_random.next_int(1, 100);
+        let after_draw = game.logic_random.seed_words();
+        assert_ne!(after_draw, first[0].rng_seed);
+        let peer = GameLogic::new();
+        let capture = peer.with_own_services(|| FrameTrace::from_game_logic(&game, vec![], None));
+        assert_eq!(capture.rng_seed, after_draw);
+
+        let mut reference = GameLogic::new();
+        run_trace_scenario(&mut reference, &TraceScenario::new(seed, 1)).unwrap();
+        reference.logic_random.next_int(1, 100);
+        reference.update();
+        reference.headless_camera_view_offer(33).unwrap();
+
+        let continuation = run_trace_scenario(&mut game, &TraceScenario::new([0; 6], 2)).unwrap();
+        assert_eq!(
+            continuation[0].rng_seed,
+            reference.logic_random.seed_words()
+        );
     }
 }

@@ -1,0 +1,152 @@
+//! Live Object::look, reveal-to-all and shroud cover applied to a world's grid.
+use generals_game_domain::ObjectId;
+use glam::Vec3;
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sighting {
+    /// Center in the partition grid's coordinate system.
+    pub center: Vec3,
+    pub range: f32,
+    pub mask: u32,
+}
+
+impl Sighting {
+    fn covers_same_area(self, other: Self) -> bool {
+        (self.center - other.center)
+            .abs()
+            .cmplt(Vec3::splat(1e-4))
+            .all()
+            && (self.range - other.range).abs() < 1e-4
+            && self.mask == other.mask
+    }
+}
+
+/// Sparse receipts for one kind of grid operation. A full visibility pass
+/// visits current receipts and then retires any it did not visit. Individual
+/// movement and death callbacks can replace a receipt between full passes.
+#[derive(Debug, Default)]
+pub struct SightingLayer {
+    entries: HashMap<ObjectId, (Sighting, bool)>,
+}
+
+impl SightingLayer {
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn get(&self, id: &ObjectId) -> Option<&Sighting> {
+        self.entries.get(id).map(|(stamp, _)| stamp)
+    }
+
+    pub fn remove(&mut self, id: &ObjectId) -> Option<Sighting> {
+        self.entries.remove(id).map(|(stamp, _)| stamp)
+    }
+
+    /// Record an unconditional grid write made between passes. The next full
+    /// pass must observe it again to keep it.
+    pub fn record(&mut self, id: ObjectId, stamp: Sighting) {
+        self.entries.insert(id, (stamp, false));
+    }
+
+    /// Undo and replace a changed stamp. Keep the originally applied geometry
+    /// on a sub-tolerance movement so its eventual undo is exact.
+    pub fn visit(&mut self, id: ObjectId, next: Sighting, apply: impl FnOnce(Option<Sighting>)) {
+        use std::collections::hash_map::Entry;
+        match self.entries.entry(id) {
+            Entry::Occupied(mut entry) => {
+                let (old, seen) = entry.get_mut();
+                if !old.covers_same_area(next) {
+                    apply(Some(*old));
+                    *old = next;
+                }
+                *seen = true;
+            }
+            Entry::Vacant(entry) => {
+                apply(None);
+                entry.insert((next, true));
+            }
+        }
+    }
+
+    fn begin_pass(&mut self) {
+        for (_, seen) in self.entries.values_mut() {
+            *seen = false;
+        }
+    }
+
+    pub fn retire_unseen(&mut self, mut undo: impl FnMut(Sighting)) {
+        self.entries.retain(|_, (stamp, seen)| {
+            if !*seen {
+                undo(*stamp);
+            }
+            *seen
+        });
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ObjectSightings {
+    pub look: SightingLayer,
+    pub reveal_all: SightingLayer,
+    pub cover: SightingLayer,
+}
+
+impl ObjectSightings {
+    pub fn begin_pass(&mut self) {
+        self.look.begin_pass();
+        self.reveal_all.begin_pass();
+        self.cover.begin_pass();
+    }
+
+    pub fn clear(&mut self) {
+        self.look.entries.clear();
+        self.reveal_all.entries.clear();
+        self.cover.entries.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_id_two_worlds_replacement_undo_and_same_frame_revisit() {
+        let id = ObjectId(17);
+        let original = Sighting {
+            center: Vec3::ZERO,
+            range: 20.0,
+            mask: 1,
+        };
+        let moved = Sighting {
+            center: Vec3::X,
+            ..original
+        };
+        let mut a = ObjectSightings::default();
+        let mut b = ObjectSightings::default();
+        b.cover.record(id, moved);
+        a.look.visit(id, original, |old| assert!(old.is_none()));
+        a.begin_pass();
+        let tiny = Sighting {
+            range: 20.00001,
+            ..original
+        };
+        a.look
+            .visit(id, tiny, |_| panic!("unchanged area restamped"));
+        a.look.retire_unseen(|_| panic!("active look retired"));
+        a.look
+            .visit(id, moved, |old| assert_eq!(old, Some(original)));
+        // A boundary callback between full passes does not keep a dead looker alive.
+        a.begin_pass();
+        let mut retired = Vec::new();
+        a.look.retire_unseen(|old| retired.push(old));
+        assert_eq!(retired, [moved]);
+        a.clear();
+        assert_eq!(b.cover.remove(&id), Some(moved));
+        assert!(a.look.is_empty());
+    }
+}

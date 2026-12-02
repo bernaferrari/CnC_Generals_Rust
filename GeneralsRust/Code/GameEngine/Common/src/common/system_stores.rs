@@ -11,7 +11,6 @@ use crate::common::ini::ini_damage_fx::FxBonePosQuery;
 use crate::common::ini::ini_fx_list::{DispatchedFxNugget, FxListObjRuntime};
 use crate::common::ini::ini_game_data::GlobalData;
 use crate::common::rts::team::TeamFactory;
-use crate::common::system::archive_file_system::ArchiveFileSystem;
 use crate::common::system::build_assistant::BuildAssistant;
 use crate::common::system::cd_manager::CDManagerInterface;
 use crate::common::system::debug::{DebugSystem, Profiler};
@@ -61,9 +60,6 @@ pub struct SystemStores {
     /// C++ `TheBuildAssistant`.
     pub build_assistant: Arc<ParkingMutex<BuildAssistant>>,
     pub build_assistant_ready: AtomicBool,
-    /// C++ `TheArchiveFileSystem`.
-    pub archive_file_system: Arc<ParkingMutex<ArchiveFileSystem>>,
-    pub archive_file_system_ready: AtomicBool,
     /// C++ `TheLocalFileSystem`.
     pub local_file_system: Arc<ParkingMutex<LocalFileSystem>>,
     /// C++ `TheCDManager`.
@@ -173,8 +169,6 @@ impl SystemStores {
             upgrade_center_active: Mutex::new(None),
             build_assistant: Arc::new(ParkingMutex::new(BuildAssistant::new())),
             build_assistant_ready: AtomicBool::new(false),
-            archive_file_system: Arc::new(ParkingMutex::new(ArchiveFileSystem::new())),
-            archive_file_system_ready: AtomicBool::new(false),
             local_file_system: Arc::new(ParkingMutex::new(LocalFileSystem::new())),
             cd_manager: Mutex::new(None),
             zh_registry: Mutex::new(Registry::new()),

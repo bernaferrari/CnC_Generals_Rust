@@ -136,8 +136,6 @@ impl RenderPipeline {
         >,
     ) -> Result<()> {
         #[cfg(feature = "game_client")]
-        let native_terrain_viewport = self.tactical_viewport.pixel_rect();
-        #[cfg(feature = "game_client")]
         let native_terrain_clear_color = self.terrain_clear_color();
 
         let execute_started = std::time::Instant::now();
@@ -645,8 +643,6 @@ impl RenderPipeline {
             ui_overlay,
             #[cfg(feature = "game_client")]
             self.native_terrain.as_ref(),
-            #[cfg(feature = "game_client")]
-            native_terrain_viewport,
             #[cfg(feature = "game_client")]
             native_terrain_clear_color,
         )?;

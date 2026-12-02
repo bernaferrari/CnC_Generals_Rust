@@ -90,7 +90,7 @@ test-ambient-services = []
 default = ["async", "graphics", "audio"]
 async = ["tokio", "async-trait", "futures"]
 audio = ["cpal", "symphonia", "realfft"]
-browser-audio = ["audio", "dep:rodio", "dep:rodio_compat", "rodio/wasm-bindgen", "dep:web-time"]
+browser-audio = ["audio", "dep:rodio", "dep:rodio_compat", "rodio/wasm-bindgen"]
 compression = ["lz4", "zstd"]
 graphics = ["wgpu", "winit"]
 windows = []
@@ -138,7 +138,6 @@ getrandom_04 = { package = "getrandom", version = "0.4.2", features = ["wasm_js"
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 rodio = { workspace = true, optional = true }
 rodio_compat = { workspace = true, optional = true }
-web-time = { workspace = true, optional = true }
 
 # Native Windows URL launching is compiled by target, independently of features.
 [target.'cfg(windows)'.dependencies]

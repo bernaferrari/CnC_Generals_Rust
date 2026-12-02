@@ -2183,9 +2183,7 @@ impl GameLogic {
         retirement: RetiredProjectileActor,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let current = self.combat_system.get_projectiles().get(&id);
-        if current.is_some_and(|shot| shot.projectile_actor_birth == birth) {
-            self.combat_system.retire_projectile_impacts(&[id]);
+        if self.combat_system.retire_projectile_incarnation(id, birth) {
             if matches!(retirement, RetiredProjectileActor::Destroy)
                 && let Some((generation, epoch)) = birth
                 && self.spawn_identity_matches(id, generation, epoch)

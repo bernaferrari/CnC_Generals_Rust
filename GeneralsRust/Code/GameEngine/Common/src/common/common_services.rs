@@ -36,6 +36,7 @@ use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use crate::common::message_stream::message_stream::MessageStream;
 use crate::common::system::file_system::FileSystem;
+use crate::common::system::archive_file_system::ArchiveFileSystem;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use parking_lot::Mutex as ParkingMutex;
@@ -167,6 +168,8 @@ impl Default for CrcRuntimeFlags {
 pub struct ApplicationChannels {
     pub message_stream: Arc<RwLock<MessageStream>>,
     pub file_system: Arc<Mutex<FileSystem>>,
+    /// The BIG index used by loose-file fallback and legacy archive readers.
+    pub(crate) archives: std::sync::OnceLock<Arc<ParkingMutex<ArchiveFileSystem>>>,
     /// Typed application singletons of crates above Common (for example the
     /// GameClient command list), created on first use.
     extensions: ParkingMutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
@@ -177,6 +180,7 @@ impl ApplicationChannels {
         Self {
             message_stream: Arc::new(RwLock::new(MessageStream::new())),
             file_system: Arc::new(Mutex::new(FileSystem::new())),
+            archives: Default::default(),
             extensions: ParkingMutex::new(HashMap::new()),
         }
     }

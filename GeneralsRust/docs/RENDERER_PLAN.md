@@ -205,8 +205,8 @@ shadow casters are not a parity gap: C++ `W3DVolumetricShadow.cpp:631-633,699-70
 | Creation | `Main/src/cnc_game_engine/boot.rs:414-426` with `EngineConfig::default()` plus width/height | |
 | Surface config | `WindowSurfaceState::new` lib.rs:258-316: sRGB format preferred (`select_surface_format` lib.rs:2164), `Fifo`, `Opaque`, `desired_maximum_frame_latency: 2`, usage `RENDER_ATTACHMENT \| COPY_SRC` | |
 | Depth | `Depth32Float`, **no stencil** (lib.rs:89), `sample_count: 1` (no MSAA) | |
-| Extent | logical window size, not physical (`boot.rs:410-414` comment) | Retina renders at 1x and is upscaled |
-| Resize and VSync | `Engine::resize` reconfigures the surface, depth, and occlusion fallback. `WindowSurfaceState::set_swap_interval` selects a supported present mode and reconfigures the surface when that mode changes. | The backbuffer still uses logical points on HiDPI displays. |
+| Extent | physical client pixels for windowed presentation | WND layout and pointer coordinates use logical points; offscreen captures use the requested dimensions |
+| Resize and VSync | `Engine::resize` reconfigures the surface, depth, and occlusion fallback. `WindowSurfaceState::set_swap_interval` selects a supported present mode and reconfigures the surface when that mode changes. | Terrain, waypoint and selection viewports scale to the attachment. |
 | Occluded window | Draws into a COPY_SRC fallback target (lib.rs:1175-1209) | needed for smoke gates on macOS |
 | Other device creators | Test and demo code only. The census test `ww3d-gpu/tests/game_path_request_device_census.rs` enforces this | OK |
 

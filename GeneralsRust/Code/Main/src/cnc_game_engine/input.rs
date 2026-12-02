@@ -177,13 +177,16 @@ impl CnCGameEngine {
 
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
         if new_size.width > 0 && new_size.height > 0 {
-            // The swapchain follows the logical window size (C++ TheDisplay
-            // width/height): the WND window manager, UI renderer, and tactical
-            // viewport all lay out and draw in logical points, so a physical
-            // (Retina) backbuffer leaves them painting the top-left quadrant.
             let (logical_w, logical_h) =
                 super::types::logical_surface_extent(new_size, self.window.scale_factor());
-            self.ww3d.lock().resize(logical_w, logical_h);
+            {
+                let mut renderer = self.ww3d.lock();
+                if self.runtime_host_headless {
+                    renderer.resize(logical_w, logical_h);
+                } else {
+                    renderer.resize(new_size.width, new_size.height);
+                }
+            }
 
             if let Err(error) = self
                 .game_logic
@@ -1027,7 +1030,7 @@ impl CnCGameEngine {
         // often reports Used + live hit at center; probe several view points and
         // pick the first without a live under-cursor gadget so RMB reaches
         // handle_right_click + note_gameplay_order (fifth claim flag).
-        let (display_w, display_h) = super::types::render_surface_extent(&self.window);
+        let (display_w, display_h) = super::types::logical_window_extent(&self.window);
         let w = display_w.max(2) as f32;
         let h = display_h.max(2) as f32;
         // Prefer mid-world / lower thirds (away from top menu chrome and bottom HUD).
@@ -2197,7 +2200,7 @@ impl CnCGameEngine {
         // W3D scene effects such as shadows and targeting radii share the ground pass.
         if !skip_world_scene && matches!(self.current_state, GameState::InGame | GameState::Paused)
         {
-            let (display_w, display_h) = super::types::render_surface_extent(&self.window);
+            let (display_w, display_h) = super::types::logical_window_extent(&self.window);
             let drag_rect = if self.is_dragging {
                 self.selection_start_screen.map(|start| {
                     crate::graphics::selection_renderer::DragSelectRect {
@@ -2558,8 +2561,6 @@ impl CnCGameEngine {
         let Some(mode) = self.game_client.take_pending_display_mode() else {
             return;
         };
-        // C++ WW3D::Set_Device_Resolution + Render2DClass::Set_Screen_Resolution.
-        self.ww3d.lock().resize(mode.xres.max(1), mode.yres.max(1));
         // C++ TheDisplay width/height is the logical client size; winit maps it
         // to the physical backbuffer via scale_factor, so request LogicalSize.
         let logical = winit::dpi::LogicalSize::new(f64::from(mode.xres), f64::from(mode.yres));

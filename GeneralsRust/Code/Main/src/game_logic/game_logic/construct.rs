@@ -142,9 +142,7 @@ impl GameLogic {
             objects: HostObjectStore::new_for_world(&live_draw_playback_world),
             ai_groups: Default::default(),
             warehouse_crippling_states: HashMap::new(),
-            vision_last_looks: HashMap::new(),
-            vision_last_reveal_all: HashMap::new(),
-            vision_last_shroud: HashMap::new(),
+            sightings: Default::default(),
 
             players: HashMap::new(),
             local_player_id: None,
@@ -1039,9 +1037,7 @@ impl GameLogic {
         self.warehouse_crippling_states.clear();
         self.mission_scripts.clear_warehouse_set_values();
         self.host_dock_approach_queues.clear();
-        self.vision_last_looks.clear();
-        self.vision_last_reveal_all.clear();
-        self.vision_last_shroud.clear();
+        self.sightings.clear();
 
         self.players.clear();
         self.select_local_player(None);

@@ -242,6 +242,7 @@ pub enum LifecycleRecordPayload {
     ObjectModuleXfer(ObjectModuleXferRecordSnapshot),
     /// Schema-113 typed OXOB object residual xfer state; exact IEEE bits.
     ObjectXfer(ObjectXferRecordSnapshot),
+    CombatContinuation(super::combat_projectile_persist::CombatContinuationSnapshot),
 }
 
 /// One module-owned lifecycle record. The tag and positional ordering remain
@@ -700,6 +701,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
@@ -760,6 +762,7 @@ impl LifecycleRecordSnapshot {
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
@@ -1172,6 +1175,16 @@ impl LifecycleRecordSnapshot {
                 })?;
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
+            }
+            LifecycleRecordPayload::CombatContinuation(record) => {
+                super::combat_projectile_persist::decode_continuation(self.version, record)?;
+                let bytes = bincode_legacy::serialize(record)
+                    .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+                let len = u32::try_from(bytes.len()).map_err(|_| {
+                    SaveLoadError::Corrupted("combat continuation exceeds u32 framing".into())
+                })?;
+                body.extend_from_slice(&len.to_le_bytes());
+                body.extend_from_slice(&bytes);
             }
             LifecycleRecordPayload::CombatProjectiles(record) => {
                 let payload = super::combat_projectile_persist::encode_typed_payload(
@@ -1710,6 +1723,27 @@ impl LifecycleRecordSnapshots {
         point_defense_receiving_frame: u32,
     ) -> SaveLoadResult<(Self, usize)> {
         let records = LifecycleRecords::parse(bytes)?;
+        let end = records.records_end();
+        Ok((
+            Self::from_index(&records, point_defense_receiving_frame)?,
+            end,
+        ))
+    }
+
+    pub(super) fn from_captured_prefix(bytes: &[u8], frame: u32) -> SaveLoadResult<Self> {
+        let records = LifecycleRecords::parse_prefix(bytes, bytes.len())?;
+        if records.records_end() != bytes.len() {
+            return Err(SaveLoadError::Serialization(
+                "unrecognized record in captured lifecycle prefix".into(),
+            ));
+        }
+        Self::from_index(&records, frame)
+    }
+
+    fn from_index(
+        records: &LifecycleRecords<'_>,
+        point_defense_receiving_frame: u32,
+    ) -> SaveLoadResult<Self> {
         let mut typed = Self::default();
         for tag in TYPED_RECORD_TAGS {
             if let Some(record) = records.get(tag) {
@@ -1941,6 +1975,13 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::hacker_income_persist::decode_legacy_payload(record.payload())?,
                     )
+                } else if **tag == *b"CPRJ" && record.version() == super::combat_projectile_persist::COMBAT_CONTINUATION_VERSION {
+                    LifecycleRecordSnapshot {
+                        version: record.version(),
+                        payload: LifecycleRecordPayload::CombatContinuation(
+                            super::combat_projectile_persist::decode_extended_payload(record.payload())?
+                        ),
+                    }
                 } else if **tag == *b"CPRJ" {
                     LifecycleRecordSnapshot::combat_projectiles(
                         record.version(),
@@ -2028,7 +2069,7 @@ impl LifecycleRecordSnapshots {
                 *typed.field_mut(tag).expect("every typed tag has a field") = Some(snapshot);
             }
         }
-        Ok((typed, records.records_end()))
+        Ok(typed)
     }
 
     /// Locate a record in canonical detached legacy bytes, including OXFR's
@@ -2249,10 +2290,11 @@ impl<'a> LifecycleRecords<'a> {
         // is the only reliable way to keep the AIQF-embedded AITQ from looking
         // like an independent prefix record; when no footer exists this is
         // simply bytes.len(), preserving detached-record behavior.
-        let (mut start, end) = (
-            super::combat_projectile_persist::prefix_len(bytes)?,
-            footer_region_start(bytes)?,
-        );
+        Self::parse_prefix(bytes, footer_region_start(bytes)?)
+    }
+
+    fn parse_prefix(bytes: &'a [u8], end: usize) -> SaveLoadResult<Self> {
+        let mut start = super::combat_projectile_persist::prefix_len(bytes)?;
         let through_records = bytes.get(start..end).ok_or_else(|| {
             SaveLoadError::Corrupted("lifecycle record boundaries overlap".into())
         })?;
@@ -2364,6 +2406,7 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
@@ -2540,6 +2583,9 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         );
     }
     if &tag == b"CPRJ" {
+        if let LifecycleRecordPayload::CombatContinuation(row) = &record.payload {
+            return super::combat_projectile_persist::decode_continuation(record.version, row).map(|_| ());
+        }
         return validate_promoted(
             tag,
             record,
@@ -3087,6 +3133,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             | LifecycleRecordPayload::ChinookAis(_)
             | LifecycleRecordPayload::HackerIncome(_)
             | LifecycleRecordPayload::CombatProjectiles(_)
+            | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
             | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
@@ -3459,6 +3506,18 @@ mod tests {
     }
 
     #[test]
+    fn captured_prefix_uses_the_explicit_end_and_rejects_unclaimed_bytes() {
+        let mut bytes = Vec::new();
+        append(&mut bytes, b"OXFR", 9, b"AIQF");
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.extend_from_slice(b"OXFE");
+        let index = LifecycleRecords::parse_prefix(&bytes, bytes.len()).unwrap();
+        assert_eq!(index.get(b"OXFR").unwrap().payload(), b"AIQF");
+        assert_eq!(index.records_end(), bytes.len());
+        assert!(LifecycleRecordSnapshots::from_captured_prefix(b"junk", 0).is_err());
+    }
+
+    #[test]
     fn object_module_locator_preserves_the_following_record_boundary() {
         let mut bytes = Vec::new();
         append(&mut bytes, b"OXFR", 9, b"STLG");
@@ -3509,6 +3568,7 @@ mod tests {
         assert_eq!(drained, bytes.len());
         let cprj = typed.combat_projectile.as_ref().unwrap();
         assert_eq!(cprj.version, 10);
+        assert_eq!(cprj, &super::super::combat_projectile_persist::empty_record());
         assert!(matches!(
             cprj.payload,
             LifecycleRecordPayload::CombatProjectiles(_)

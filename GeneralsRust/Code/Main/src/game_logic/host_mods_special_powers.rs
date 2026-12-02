@@ -99,8 +99,7 @@ pub mod host_gps_scrambler;
 #[path = "host_hero_abilities.rs"]
 pub mod host_hero_abilities;
 
-#[path = "host_historic_bonus.rs"]
-pub mod host_historic_bonus;
+pub use generals_sim::combat::historic_damage as host_historic_bonus;
 
 #[path = "host_leaflet_drop.rs"]
 pub mod host_leaflet_drop;

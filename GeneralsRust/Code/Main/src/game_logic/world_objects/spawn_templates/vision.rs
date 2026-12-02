@@ -27,13 +27,6 @@ struct ObjectShroudObservation {
     footprint: HostPartitionFootprint,
 }
 
-#[derive(Default)]
-struct ObjectVisionReceipts {
-    lookers: HashSet<ObjectId>,
-    reveal_all: HashSet<ObjectId>,
-    covers: HashSet<ObjectId>,
-}
-
 impl GameLogic {
     /// Feed Main-crate object positions into ShroudManager.
     ///
@@ -75,30 +68,19 @@ impl GameLogic {
                 )
             })
             .collect();
-        let mut live = ObjectVisionReceipts::default();
+        self.sightings.begin_pass();
         for &(observation, _) in &observations {
-            self.stamp_object_vision(observation, &player_ids, &mut live, &mut shroud_mgr);
+            self.stamp_object_vision(observation, &player_ids, &mut shroud_mgr);
         }
 
-        unlook_stale_host_partition_looks(
-            &mut self.vision_last_looks,
-            &live.lookers,
-            &mut shroud_mgr,
-            persist,
-            frame,
-        );
-        unlook_stale_host_partition_looks(
-            &mut self.vision_last_reveal_all,
-            &live.reveal_all,
-            &mut shroud_mgr,
-            persist,
-            frame,
-        );
-        unshroud_stale_host_partition_covers(
-            &mut self.vision_last_shroud,
-            &live.covers,
-            &mut shroud_mgr,
-        );
+        for layer in [&mut self.sightings.look, &mut self.sightings.reveal_all] {
+            layer.retire_unseen(|old| {
+                shroud_mgr.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+            });
+        }
+        self.sightings.cover.retire_unseen(|old| {
+            shroud_mgr.undo_shroud_cover(&old.center, old.range, old.mask);
+        });
 
         // Reveal/cover counters, delayed expiry and object COI mixing all read
         // this session's grid. No competing global partition stamp/writeback.
@@ -238,18 +220,16 @@ impl GameLogic {
         &mut self,
         object: ObjectVisionObservation,
         players: &[u32],
-        live: &mut ObjectVisionReceipts,
         shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
     ) {
-        self.stamp_object_looks(object, players, live, shroud);
-        self.stamp_object_cover(object, players, live, shroud);
+        self.stamp_object_looks(object, players, shroud);
+        self.stamp_object_cover(object, players, shroud);
     }
 
     fn stamp_object_cover(
         &mut self,
         object: ObjectVisionObservation,
         players: &[u32],
-        live: &mut ObjectVisionReceipts,
         shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
     ) {
         let center = glam::Vec3::new(
@@ -266,15 +246,13 @@ impl GameLogic {
                     }
                 }
                 if mask != 0 {
-                    restamp_host_partition_shroud(
-                        &mut self.vision_last_shroud,
-                        &mut live.covers,
-                        shroud,
-                        object.id,
-                        center,
-                        object.cover_range,
-                        mask,
-                    );
+                    let stamp = generals_sim::shroud::Sighting { center, range: object.cover_range, mask };
+                    self.sightings.cover.visit(object.id, stamp, |previous| {
+                        if let Some(old) = previous {
+                            shroud.undo_shroud_cover(&old.center, old.range, old.mask);
+                        }
+                        shroud.do_shroud_cover(&center, stamp.range, mask);
+                    });
                 }
             }
         }
@@ -284,7 +262,6 @@ impl GameLogic {
         &mut self,
         object: ObjectVisionObservation,
         players: &[u32],
-        live: &mut ObjectVisionReceipts,
         shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
     ) {
         if object.blocked {
@@ -314,8 +291,7 @@ impl GameLogic {
             mask |= object.vision_spied_mask;
             if mask != 0 {
                 restamp_host_partition_look(
-                    &mut self.vision_last_looks,
-                    &mut live.lookers,
+                    &mut self.sightings.look,
                     shroud,
                     object.id,
                     center,
@@ -339,8 +315,7 @@ impl GameLogic {
                 }
                 if mask != 0 {
                     restamp_host_partition_look(
-                        &mut self.vision_last_reveal_all,
-                        &mut live.reveal_all,
+                        &mut self.sightings.reveal_all,
                         shroud,
                         object.id,
                         center,
@@ -373,10 +348,9 @@ impl GameLogic {
         let mut shroud = shroud
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned")?;
-        let mut live = ObjectVisionReceipts::default();
         // Object::handleShroud restores cover before its own look.
-        self.stamp_object_cover(observation, &players, &mut live, &mut shroud);
-        self.stamp_object_looks(observation, &players, &mut live, &mut shroud);
+        self.stamp_object_cover(observation, &players, &mut shroud);
+        self.stamp_object_looks(observation, &players, &mut shroud);
         Ok(())
     }
 
@@ -645,9 +619,7 @@ mod boundary_relook_tests {
             .unwrap()
             .snapshot_state();
         // Boundary reset retires the previous receipts before reattaching objects.
-        world.vision_last_looks.clear();
-        world.vision_last_reveal_all.clear();
-        world.vision_last_shroud.clear();
+        world.sightings = Default::default();
         world
             .world_services
             .shroud()

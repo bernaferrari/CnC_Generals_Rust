@@ -1,6 +1,9 @@
 //! Host binding for the sim-owned Object::onDie partition maintenance phase.
 //! Shroud/partition storage and scalar cell mutation remain Main effects.
 use super::*;
+use generals_sim::shroud::{Sighting, SightingLayer};
+use gamelogic::system::shroud_manager::ShroudManager;
+use std::sync::Mutex;
 use generals_sim::object_death::{
     ObjectDeathPartitionEffect, ObjectDeathPartitionFacts, ObjectDeathPartitionMaintenanceHost,
     ObjectDeathPartitionMaintenanceOutcome, ObjectDeathPartitionPlayer,
@@ -64,21 +67,20 @@ impl OwnedObjectDeathPartitionHost<'_> {
     }
 
     fn unlook(
-        world: &mut GameLogic,
-        receipts: &mut std::collections::HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
+        shroud: &Mutex<ShroudManager>,
+        frame: u32,
+        receipts: &mut SightingLayer,
         id: ObjectId,
     ) {
         if let Some(prev) = receipts.remove(&id) {
             let persist =
                 crate::game_logic::host_gamedata_lobby_residual::UNLOOK_PERSIST_DURATION_FRAMES_RESIDUAL
                     .max(0) as u32;
-            let frame = world.frame;
-            let shroud = std::sync::Arc::clone(world.world_services.shroud());
             let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
             shroud.queue_undo_shroud_reveal(
-                &glam::Vec3::new(prev.0, prev.1, prev.2),
-                prev.3,
-                prev.4,
+                &prev.center,
+                prev.range,
+                prev.mask,
                 persist,
                 frame,
             );
@@ -86,26 +88,26 @@ impl OwnedObjectDeathPartitionHost<'_> {
     }
 
     fn apply_look(
-        world: &mut GameLogic,
-        receipts: &mut std::collections::HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
+        shroud: &Mutex<ShroudManager>,
+        frame: u32,
+        receipts: &mut SightingLayer,
         id: ObjectId,
         position: glam::Vec3,
         range: f32,
         mask: u32,
     ) {
-        Self::unlook(world, receipts, id);
+        Self::unlook(shroud, frame, receipts, id);
         let center = Self::shroud_center(position);
-        let shroud = std::sync::Arc::clone(world.world_services.shroud());
         let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
         shroud.do_shroud_reveal(&center, range, mask);
-        receipts.insert(id, (center.x, center.y, center.z, range, mask));
+        receipts.record(id, Sighting { center, range, mask });
     }
 
     fn unshroud(world: &mut GameLogic, id: ObjectId) {
-        if let Some(prev) = world.vision_last_shroud.remove(&id) {
+        if let Some(prev) = world.sightings.cover.remove(&id) {
             let shroud = std::sync::Arc::clone(world.world_services.shroud());
             let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
-            shroud.undo_shroud_cover(&glam::Vec3::new(prev.0, prev.1, prev.2), prev.3, prev.4);
+            shroud.undo_shroud_cover(&prev.center, prev.range, prev.mask);
         }
     }
 }
@@ -168,9 +170,9 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
             reveal_to_all: template.reveal_to_all,
             build_cost: object.partition_cash_value,
             threat_value: object.partition_threat_value,
-            look_stamp_present: self.world.vision_last_looks.contains_key(&id),
-            reveal_all_stamp_present: self.world.vision_last_reveal_all.contains_key(&id),
-            shroud_stamp_present: self.world.vision_last_shroud.contains_key(&id),
+            look_stamp_present: self.world.sightings.look.get(&id).is_some(),
+            reveal_all_stamp_present: self.world.sightings.reveal_all.get(&id).is_some(),
+            shroud_stamp_present: self.world.sightings.cover.get(&id).is_some(),
             value_stamp_present: scalar_stamp_present,
             threat_stamp_present: scalar_stamp_present,
         })
@@ -191,14 +193,10 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
                 // performs its position publication before all receipt refreshes.
             }
             ObjectDeathPartitionEffect::UndoLook => {
-                let mut receipts = std::mem::take(&mut self.world.vision_last_looks);
-                Self::unlook(self.world, &mut receipts, id);
-                self.world.vision_last_looks = receipts;
+                Self::unlook(self.world.world_services.shroud(), self.world.frame, &mut self.world.sightings.look, id);
             }
             ObjectDeathPartitionEffect::UndoRevealAllLook => {
-                let mut receipts = std::mem::take(&mut self.world.vision_last_reveal_all);
-                Self::unlook(self.world, &mut receipts, id);
-                self.world.vision_last_reveal_all = receipts;
+                Self::unlook(self.world.world_services.shroud(), self.world.frame, &mut self.world.sightings.reveal_all, id);
             }
             ObjectDeathPartitionEffect::UndoShroudCover => {
                 Self::unshroud(self.world, id);
@@ -215,26 +213,22 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
                 shroud.do_shroud_cover(&center, range, mask);
                 drop(shroud);
                 self.world
-                    .vision_last_shroud
-                    .insert(id, (center.x, center.y, center.z, range, mask));
+                    .sightings.cover
+                    .record(id, Sighting { center, range, mask });
             }
             ObjectDeathPartitionEffect::ApplyLook {
                 position,
                 range,
                 mask,
             } => {
-                let mut receipts = std::mem::take(&mut self.world.vision_last_looks);
-                Self::apply_look(self.world, &mut receipts, id, position, range, mask);
-                self.world.vision_last_looks = receipts;
+                Self::apply_look(self.world.world_services.shroud(), self.world.frame, &mut self.world.sightings.look, id, position, range, mask);
             }
             ObjectDeathPartitionEffect::ApplyRevealAllLook {
                 position,
                 range,
                 mask,
             } => {
-                let mut receipts = std::mem::take(&mut self.world.vision_last_reveal_all);
-                Self::apply_look(self.world, &mut receipts, id, position, range, mask);
-                self.world.vision_last_reveal_all = receipts;
+                Self::apply_look(self.world.world_services.shroud(), self.world.frame, &mut self.world.sightings.reveal_all, id, position, range, mask);
             }
             ObjectDeathPartitionEffect::UndoValueAffect => {
                 self.pending_value_add = None;
@@ -374,9 +368,9 @@ mod tests {
         world
             .update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
-        assert!(world.vision_last_looks.contains_key(&id));
-        assert!(world.vision_last_reveal_all.contains_key(&id));
-        assert!(world.vision_last_shroud.contains_key(&id));
+        assert!(world.sightings.look.get(&id).is_some());
+        assert!(world.sightings.reveal_all.get(&id).is_some());
+        assert!(world.sightings.cover.get(&id).is_some());
         assert!(
             world
                 .host_object(id)
@@ -392,9 +386,9 @@ mod tests {
         world.host_object_mut(id).unwrap().status.effectively_dead = true;
         world.mark_object_for_destruction(id, None).unwrap();
 
-        assert!(!world.vision_last_looks.contains_key(&id));
-        assert!(!world.vision_last_reveal_all.contains_key(&id));
-        assert!(!world.vision_last_shroud.contains_key(&id));
+        assert!(world.sightings.look.get(&id).is_none());
+        assert!(world.sightings.reveal_all.get(&id).is_none());
+        assert!(world.sightings.cover.get(&id).is_none());
         assert!(
             world
                 .host_object(id)
@@ -421,10 +415,10 @@ mod tests {
 
         world.mark_object_for_destruction(id, None).unwrap();
 
-        assert!(!world.vision_last_looks.contains_key(&id));
-        assert!(!world.vision_last_reveal_all.contains_key(&id));
+        assert!(world.sightings.look.get(&id).is_none());
+        assert!(world.sightings.reveal_all.get(&id).is_none());
         assert!(
-            world.vision_last_shroud.contains_key(&id),
+            world.sightings.cover.get(&id).is_some(),
             "C++ shroud/value/threat gates use EFFECTIVELY_DEAD, not DESTROYED"
         );
         assert!(
@@ -445,13 +439,13 @@ mod tests {
             .create_object_for_player(PROBE, 0, Vec3::ZERO)
             .unwrap();
         world.update_main_crate_vision();
-        assert!(!world.vision_last_looks.contains_key(&id));
-        assert!(world.vision_last_reveal_all.contains_key(&id));
+        assert!(world.sightings.look.get(&id).is_none());
+        assert!(world.sightings.reveal_all.get(&id).is_some());
 
         world.mark_object_for_destruction(id, None).unwrap();
 
         assert!(
-            world.vision_last_reveal_all.contains_key(&id),
+            world.sightings.reveal_all.get(&id).is_some(),
             "C++ Object::unlook returns before reveal-all undo when the ordinary look receipt is invalid"
         );
     }

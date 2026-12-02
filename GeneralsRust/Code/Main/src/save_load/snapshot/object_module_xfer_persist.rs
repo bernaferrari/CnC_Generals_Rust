@@ -633,6 +633,20 @@ struct ObjectCreationUpgradePersist {
     cost_modifier_executed: Vec<bool>,
 }
 
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+    let payload = capture(game_logic);
+    validate_finite_payload(&payload)?;
+    Ok(typed_record(payload))
+}
+
+fn typed_record(payload: ObjectModuleXferPersistPayload) -> super::LifecycleRecordSnapshot {
+    super::LifecycleRecordSnapshot::object_module_xfer(
+        OXFR_VERSION,
+        ObjectModuleXferRecordSnapshot::V13(payload),
+    )
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) -> SaveLoadResult<()> {
     let payload = capture(game_logic);
     append_payload_record(bytes, &payload)
@@ -816,13 +830,12 @@ pub(super) fn validate_completion_provenance_before_restore(
 }
 
 /// WorldSnapshot::default is a valid current empty save value.
-pub fn append_empty_completion_capsule(bytes: &mut Vec<u8>) -> SaveLoadResult<()> {
-    let payload = ObjectModuleXferPersistPayload {
+pub(super) fn empty_record() -> super::LifecycleRecordSnapshot {
+    typed_record(ObjectModuleXferPersistPayload {
         completion_snapshot_present: true,
         particle_drive_snapshot_present: true,
         ..Default::default()
-    };
-    append_payload_record(bytes, &payload)
+    })
 }
 
 pub fn upgrade_completion_capsule_for_save(

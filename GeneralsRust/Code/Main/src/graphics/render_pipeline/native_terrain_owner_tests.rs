@@ -462,7 +462,6 @@ fn draw_forward_shroud(
             None,
             None,
             render.native_terrain.as_ref(),
-            (0.0, 0.0, 64.0, 64.0),
             wgpu::Color::BLACK,
         )
         .unwrap();

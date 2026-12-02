@@ -166,6 +166,10 @@ impl CombatSystem {
         self.projectiles.get_mut(&id)
     }
 
+    pub(in crate::game_logic) fn retire_projectile_incarnation(&mut self, id: ObjectId, birth: Option<(u64, u64)>) -> bool {
+        self.projectiles.retire_incarnation(id, birth)
+    }
+
     /// Remove one projectile and its pending initialization.
     pub fn remove_projectile(&mut self, id: ObjectId) -> bool {
         self.projectiles.remove(id)
@@ -246,7 +250,7 @@ impl CombatSystem {
     /// Update all projectiles
 
     fn maybe_record_historic_bonus(
-        historic_bonus: &mut crate::game_logic::host_historic_bonus::HostHistoricBonus,
+        historic_bonus: &mut generals_sim::combat::historic_damage::HistoricDamageHistory,
         frame: u32,
         historic_damage_limit: u32,
         projectile: &Projectile,
@@ -1032,7 +1036,7 @@ impl CombatSystem {
 
     pub(in crate::game_logic) fn take_historic_bonus_firestorms(
         &mut self,
-    ) -> Vec<crate::game_logic::host_historic_bonus::PendingHistoricFirestorm> {
+    ) -> Vec<generals_sim::combat::historic_damage::PendingHistoricFirestorm> {
         self.historic_bonus.drain_pending_firestorms()
     }
 

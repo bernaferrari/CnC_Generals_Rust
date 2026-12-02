@@ -54,6 +54,23 @@ pub struct ValidatedLiveProjectileArena {
     projectiles: HashMap<ObjectId, Projectile>,
 }
 
+impl ValidatedLiveProjectileArena {
+    /// Apply a separately framed status exactly once to an admitted flight.
+    pub(super) fn bind_damage_status(
+        &mut self,
+        id: ObjectId,
+        status: crate::object::ObjectStatusTypes,
+    ) -> bool {
+        if let Some(shot) = self.projectiles.get_mut(&id)
+            && shot.damage_status_type.is_none()
+        {
+            shot.damage_status_type = Some(status);
+            return true;
+        }
+        false
+    }
+}
+
 impl LiveProjectileArenaSnapshot {
     /// Detached validation. Missing launchers/victims are legitimate flight state.
     pub fn validate(self) -> Result<ValidatedLiveProjectileArena, ProjectileArenaError> {
@@ -199,6 +216,20 @@ impl ProjectileArena {
             {
                 visit(projectile);
             }
+        }
+    }
+
+    /// A callback can create another Object with the same numeric ID before
+    /// retirement. Only unlink the flight selected by the original callback.
+    pub fn retire_incarnation(&mut self, id: ObjectId, birth: Option<(u64, u64)>) -> bool {
+        if self
+            .active
+            .get(&id)
+            .is_some_and(|shot| shot.projectile_actor_birth == birth)
+        {
+            self.remove(id)
+        } else {
+            false
         }
     }
 

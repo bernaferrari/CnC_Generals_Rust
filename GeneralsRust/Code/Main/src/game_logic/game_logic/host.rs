@@ -152,13 +152,7 @@ pub struct GameLogic {
     /// C++ `SupplyWarehouseCripplingBehavior` clocks, scoped to this game.
     pub(in crate::game_logic) warehouse_crippling_states:
         HashMap<ObjectId, crate::game_logic::host_supply_gather::WarehouseCripplingState>,
-    /// C++ Object partition last-look: unlook previous then look on move/death.
-    /// (x, y, z, radius, player_mask) in shroud Coord3D space.
-    pub(super) vision_last_looks: HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
-    /// C++ `m_partitionRevealAllLastLook` (ShroudRevealToAllRange).
-    pub(super) vision_last_reveal_all: HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
-    /// C++ `m_partitionLastShroud` (Object::shroud / doShroudCover).
-    pub(super) vision_last_shroud: HashMap<ObjectId, (f32, f32, f32, f32, u32)>,
+    pub(super) sightings: generals_sim::shroud::ObjectSightings,
 
     /// Canonical player state, including supplies, power, sciences and selection.
     pub(super) players: HashMap<u32, Player>,

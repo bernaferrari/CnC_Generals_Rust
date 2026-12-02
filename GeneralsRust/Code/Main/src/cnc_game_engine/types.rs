@@ -29,17 +29,14 @@ pub(super) fn query_window_is_iconic(window: &Window, fallback: bool) -> bool {
     let zero_sized = size.width == 0 || size.height == 0;
     window.is_minimized().unwrap_or(fallback || zero_sized) || zero_sized
 }
-/// Render-surface extent in logical points (C++ `TheDisplay` width/height).
-///
-/// The swapchain and every logical-space consumer (WND window manager, UI
-/// renderer, tactical viewport, pointer input, and selection overlays) share
-/// this size; winit's `inner_size` reports physical pixels on HiDPI displays.
-pub(super) fn render_surface_extent(window: &Window) -> (u32, u32) {
+
+/// Window dimensions in the points used by WND layout, hit tests and tactical input.
+pub(super) fn logical_window_extent(window: &Window) -> (u32, u32) {
     logical_surface_extent(window.inner_size(), window.scale_factor())
 }
 
 /// Convert winit's physical client extent to the display coordinates shared
-/// by mouse input, WND hit tests, selection overlays, and the WGPU viewport.
+/// by mouse input, WND hit tests, selection overlays, and the tactical camera.
 pub(super) fn logical_surface_extent(
     size: winit::dpi::PhysicalSize<u32>,
     scale: f64,

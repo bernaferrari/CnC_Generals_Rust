@@ -247,7 +247,6 @@ fn offline_managers_keep_live_stream_sliders_and_pause_on_the_receiving_sinks() 
                     1.0,
                     None,
                     (10.0, 100.0),
-                    kind == AudioType::Music,
                     None,
                 ),
             );
@@ -340,8 +339,7 @@ fn offline_flat_voice_preserves_pause_volume_completion_and_registry_removal() {
             0.5,
             None,
             (10.0, 100.0),
-            false,
-            Some(4_096.0 / 44.1),
+            None,
         ),
     );
 
@@ -393,8 +391,7 @@ fn offline_spatial_voice_preserves_listener_pan_and_volume_controls() {
                 z: 0.0,
             }),
             (10.0, 100.0),
-            false,
-            Some(8_192.0 / 44.1),
+            None,
         ),
     );
     hook.set_listener_position(&Coord3D::ZERO);
@@ -448,7 +445,6 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
             0.5,
             None,
             (10.0, 100.0),
-            false,
             None,
         ),
     );
@@ -519,4 +515,35 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
 
     hook.stop(1_003);
     assert!(!hook.is_playing(1_003));
+}
+
+#[test]
+fn music_loop_queries_follow_only_samples_consumed_by_the_receiving_mixer() {
+    fn music() -> (RodioPlaybackHook, rodio::mixer::MixerSource) {
+        let (mixer, output) = offline_mixer();
+        let voice = RodioVoice::Flat(Sink::connect_new(&mixer));
+        let loops = voice.append_event(finite_pcm(0.25, 441), true);
+        let hook = empty_hook();
+        hook.sinks.lock().unwrap().insert(1001, RodioSinkState::new(voice, 1.0, None, (0.0, 0.0), loops));
+        (hook, output)
+    }
+    let (own, mut samples) = music();
+    let (other, _other_samples) = music();
+    assert_eq!(own.music_loop_count(1001), 0);
+    // The offline mixer may emit silence before admitting its first voice.
+    assert!(samples.by_ref().take(44_100).any(|sample| sample != 0.0));
+    // 441 mono frames at 44.1 kHz become 882 stereo output samples per lap.
+    assert_eq!(samples.by_ref().take(3 * 882 + 100).count(), 3 * 882 + 100);
+    assert_eq!(own.music_loop_count(1001), 3);
+    own.pause(1001);
+    samples.by_ref().take(4 * 882).for_each(drop);
+    let paused = own.music_loop_count(1001);
+    samples.by_ref().take(4 * 882).for_each(drop);
+    assert_eq!(own.music_loop_count(1001), paused);
+    assert_eq!(other.music_loop_count(1001), 0);
+    own.resume(1001);
+    samples.by_ref().take(4 * 882).for_each(drop);
+    assert!(own.music_loop_count(1001) > paused);
+    own.stop(1001);
+    assert_eq!(own.music_loop_count(1001), 0);
 }

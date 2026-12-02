@@ -7,7 +7,7 @@
 //! KILLS_SELF escalation, projectile-launcher attribution, shock-vector input
 //! construction, and the post-Body shock force calculation. Hosts own object
 //! lookup, partition enumeration, Body/death execution, physics mutation, FX,
-//! radar, and the concrete weapon-history store.
+//! and radar. Weapon-template history belongs to the simulation.
 //!
 //! Vectors in this module are canonical C++ coordinates: x/y are the ground
 //! plane and z is up. Hosts using Y-up presentation coordinates must convert at

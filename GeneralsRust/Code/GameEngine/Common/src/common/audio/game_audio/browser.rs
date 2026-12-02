@@ -72,6 +72,7 @@ impl AudioManager {
                 output: output.clone(),
                 content: Arc::clone(&content),
             })));
+        manager.movie_pcm_output = Some(movie_pcm::MoviePcmOutput::from_device(output.device.clone()));
         manager.browser_audio_content = Some(content);
         manager
     }

@@ -101,26 +101,37 @@ pub(crate) fn retail_ini_text(relative: &str) -> String {
 }
 
 pub(crate) fn retail_base_w3d_archive() -> std::path::PathBuf {
+    retail_base_big_archive("W3D.big")
+}
+
+pub(crate) fn retail_base_big_archive(name: &str) -> std::path::PathBuf {
     use game_engine::common::system::install_layout::find_file_case_insensitive;
 
     let explicit = std::env::var_os("GENERALS_BASE_W3D_BIG").map(std::path::PathBuf::from);
     let root = retail_content_root();
-    let mut candidates: Vec<std::path::PathBuf> = explicit.into_iter().collect();
+    let mut candidates = Vec::new();
+    if let Some(path) = explicit {
+        if name.eq_ignore_ascii_case("W3D.big") {
+            candidates.push(path);
+        } else if let Some(parent) = path.parent() {
+            candidates.extend(find_file_case_insensitive(parent, name));
+        }
+    }
     candidates.extend([
-        root.join("Command & Conquer Generals/W3D.big"),
-        root.join("Command & Conquer Generals/Data/W3D.big"),
-        root.join("Command and Conquer Generals/W3D.big"),
-        root.join("Command and Conquer Generals/Data/W3D.big"),
+        root.join("Command & Conquer Generals").join(name),
+        root.join("Command & Conquer Generals/Data").join(name),
+        root.join("Command and Conquer Generals").join(name),
+        root.join("Command and Conquer Generals/Data").join(name),
     ]);
     for dir in crate::assets::archive::base_generals_mount_dirs() {
-        if let Some(path) = find_file_case_insensitive(&dir, "W3D.big") {
+        if let Some(path) = find_file_case_insensitive(&dir, name) {
             candidates.push(path);
         }
     }
     candidates
         .into_iter()
         .find(|path| path.metadata().is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
-        .expect("retail Patriot needs the original Generals W3D.big; set GENERALS_BASE_W3D_BIG")
+        .unwrap_or_else(|| panic!("missing original Generals archive {name}"))
 }
 
 // WeaponObjects.ini RemoteC4Charge and Weapon.ini BurtonC4ChargeWeapon.

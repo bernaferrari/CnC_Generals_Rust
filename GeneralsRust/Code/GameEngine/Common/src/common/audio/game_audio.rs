@@ -14,7 +14,19 @@ mod music_tracks;
 mod locality_limits;
 mod playing_list;
 mod rodio_hook;
+#[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
 mod movie_pcm;
+#[cfg(all(target_arch = "wasm32", not(all(target_os = "unknown", feature = "browser-audio"))))]
+mod movie_pcm {
+    /// Builds without an output device cannot create a movie voice.
+    pub enum MoviePcmVoice {}
+    impl MoviePcmVoice {
+        pub fn enqueue(&mut self, _: Vec<f32>) { match *self {} }
+        pub fn set_gain(&mut self, _: f32) { match *self {} }
+        pub fn has_pending_samples(&self) -> bool { match *self {} }
+        pub fn discard(&mut self) { match *self {} }
+    }
+}
 pub use movie_pcm::MoviePcmVoice;
 mod animation_bridge;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
@@ -67,10 +79,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
-use web_time::Instant;
 use ww3d_animation::{initialize_animated_sound_mgr, set_sound_library, SoundLibraryBridge};
 use ww3d_core::errors::{W3DError, W3DResult};
 
@@ -700,7 +708,7 @@ pub struct AudioManager {
     browser_audio_content: Option<Arc<BrowserAudioContent>>,
     #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
     browser_play_failures: browser::FailureLog,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
     movie_pcm_output: Option<movie_pcm::MoviePcmOutput>,
     // Settings and configuration
     audio_settings: AudioSettings,
@@ -762,13 +770,13 @@ pub struct AudioManager {
 
 impl AudioManager {
     /// Receive decoded movie audio on an already running application mixer.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
     pub fn bind_movie_pcm_mixer(&mut self, mixer: rodio::mixer::Mixer) {
         self.movie_pcm_output = Some(movie_pcm::MoviePcmOutput::from_mixer(mixer));
     }
 
     pub fn open_movie_pcm(&self, sample_rate: u32, channels: u8, gain: f32) -> Option<MoviePcmVoice> {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
         {
             if sample_rate == 0 || channels == 0 {
                 return None;
@@ -776,7 +784,7 @@ impl AudioManager {
             let output = self.movie_pcm_output.as_ref()?;
             Some(MoviePcmVoice::new(output.mixer.clone(), sample_rate, channels, gain))
         }
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "unknown", feature = "browser-audio"))))]
         {
             let _ = (sample_rate, channels, gain);
             None
@@ -796,7 +804,7 @@ impl AudioManager {
             browser_audio_content: None,
             #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
             browser_play_failures: Default::default(),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
             movie_pcm_output: None,
             audio_settings: AudioSettings::default(),
             misc_audio: MiscAudio::default(),

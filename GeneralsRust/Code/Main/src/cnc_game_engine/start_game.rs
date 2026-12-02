@@ -2443,7 +2443,7 @@ impl CnCGameEngine {
         NetworkClock::clear_override();
 
         *self.game_hud_mut() = GameHUD::new();
-        let (hud_w, hud_h) = super::types::render_surface_extent(&self.window);
+        let (hud_w, hud_h) = super::types::logical_window_extent(&self.window);
         self.game_hud_mut().resize(hud_w, hud_h);
 
         self.game_logic.session_view.camera.camera_position = Vec3::new(0.0, 200.0, 200.0);

@@ -375,10 +375,10 @@ fn frame_trace_captures_real_game_logic_command_and_damage_frames() {
     let first_processed_frame = game_logic.get_frame();
     game_logic.queue_command(attack.clone());
     game_logic.update();
-    let frame_1 = FrameTrace::from_game_logic(&game_logic, seed(), vec![attack], None);
+    let frame_1 = FrameTrace::from_game_logic(&game_logic, vec![attack], None);
 
     game_logic.update();
-    let frame_2 = FrameTrace::from_game_logic(&game_logic, seed(), Vec::new(), None);
+    let frame_2 = FrameTrace::from_game_logic(&game_logic, Vec::new(), None);
 
     assert_eq!(frame_1.frame, 1);
     assert_eq!(frame_1.commands[0].command_id, 1);
@@ -437,6 +437,18 @@ fn trace_scenario_runs_scheduled_commands_before_each_frame_capture() {
         first_processed_frame,
         &trace.iter().collect::<Vec<_>>(),
     );
+}
+
+#[test]
+fn frame_trace_captures_player_progression_and_scorekeeper() {
+    let mut player = Player::new(3, Team::GLA, "GLA", false);
+    player.rank_level = 4;
+    player.skill_points = 375;
+    player.science_purchase_points = 7;
+    player.add_money_earned(525);
+    let trace = TracePlayer::from_player(&player);
+    assert_eq!((trace.rank_level, trace.skill_points, trace.science_purchase_points), (4, 375, 7));
+    assert_eq!(trace.total_score, 525);
 }
 
 #[test]
