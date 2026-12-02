@@ -479,6 +479,24 @@ struct ShroudGpuState {
     water_pipeline: Option<wgpu::RenderPipeline>,
     road_pipeline: Option<wgpu::RenderPipeline>,
     dirty: bool,
+    changed_cells: Option<ShroudRect>,
+    uploaded_params: Option<[u32; 12]>,
+}
+
+#[derive(Clone, Copy)]
+struct ShroudRect {
+    min: [u32; 2],
+    end: [u32; 2],
+}
+
+impl ShroudGpuState {
+    fn mark_cells(&mut self, rect: ShroudRect) {
+        self.dirty = true;
+        self.changed_cells = Some(self.changed_cells.map_or(rect, |previous| ShroudRect {
+            min: [previous.min[0].min(rect.min[0]), previous.min[1].min(rect.min[1])],
+            end: [previous.end[0].max(rect.end[0]), previous.end[1].max(rect.end[1])],
+        }));
+    }
 }
 
 #[derive(Default)]

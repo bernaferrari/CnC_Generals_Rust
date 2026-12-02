@@ -298,16 +298,34 @@ impl TerrainVisualImpl {
         ) else {
             return 0;
         };
-        queue.write_texture(
-            texture.as_image_copy(),
-            &pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w),
-                rows_per_image: Some(h),
-            },
-            extent,
-        );
+        let changed_cells = self.shroud_gpu.changed_cells.take();
+        let rect = if need_new {
+            Some(ShroudRect { min: [0, 0], end: [w, h] })
+        } else {
+            changed_cells
+        };
+        let mut uploaded = 0;
+        if let Some(ShroudRect { min: [x, y], end: [end_x, end_y] }) = rect {
+            let width = end_x.min(w).saturating_sub(x);
+            let height = end_y.min(h).saturating_sub(y);
+            if width != 0 && height != 0 {
+                let offset = (y as usize * w as usize) + x as usize;
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        origin: wgpu::Origin3d { x, y, z: 0 },
+                        ..texture.as_image_copy()
+                    },
+                    &pixels[offset..],
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(w),
+                        rows_per_image: Some(h),
+                    },
+                    wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                );
+                uploaded = width as usize * height as usize;
+            }
+        }
         let tint = self.overlay.shroud_tint.unwrap_or([255; 3]);
         let tint = tint.map(|channel| f32::from(channel) / 255.0);
         let params = [
@@ -324,13 +342,17 @@ impl TerrainVisualImpl {
             tint[2],
             0.0,
         ];
-        queue.write_buffer(buf, 0, bytemuck::cast_slice(&params));
+        let param_bits = params.map(f32::to_bits);
+        if self.shroud_gpu.uploaded_params != Some(param_bits) {
+            queue.write_buffer(buf, 0, bytemuck::bytes_of(&params));
+            self.shroud_gpu.uploaded_params = Some(param_bits);
+        }
         if self.shroud_gpu.bind_group.is_none() {
             self.shroud_gpu.bind_group =
                 Some(Self::make_shroud_bind_group(device, layout, view, sampler, buf));
         }
         self.shroud_gpu.dirty = false;
-        pixels.len()
+        uploaded
     }
 
     /// C++ applies the shroud in a second pass over the same water geometry
@@ -414,4 +436,22 @@ impl TerrainVisualImpl {
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         }
     }
+}
+
+/// Called for unequal, equal-shaped masks. Equal rows require only a slice comparison.
+fn changed_shroud_rectangle(previous: &[u8], next: &[u8], width: usize) -> ShroudRect {
+    let mut min = [width as u32, (previous.len() / width) as u32];
+    let mut end = [0, 0];
+    for (y, (a, b)) in previous.chunks_exact(width).zip(next.chunks_exact(width)).enumerate() {
+        if a == b {
+            continue;
+        }
+        let first = a.iter().zip(b).position(|(a, b)| a != b).unwrap() as u32;
+        let last = width as u32 - a.iter().zip(b).rev().position(|(a, b)| a != b).unwrap() as u32;
+        min[0] = min[0].min(first);
+        min[1] = min[1].min(y as u32);
+        end[0] = end[0].max(last);
+        end[1] = y as u32 + 1;
+    }
+    ShroudRect { min, end }
 }

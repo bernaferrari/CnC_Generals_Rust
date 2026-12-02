@@ -168,8 +168,12 @@ impl TerrainVisualImpl {
         pass.set_bind_group(0, camera, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+        let mut current_material = None;
         for band in &draws.bands {
-            pass.set_bind_group(1, &band.material, &[]);
+            if current_material != Some(&band.material) {
+                pass.set_bind_group(1, &band.material, &[]);
+                current_material = Some(&band.material);
+            }
             pass.draw_indexed(0..band.index_count, band.base_vertex, 0..1);
         }
     }

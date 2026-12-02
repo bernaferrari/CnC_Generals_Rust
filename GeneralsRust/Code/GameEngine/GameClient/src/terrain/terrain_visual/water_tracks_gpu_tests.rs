@@ -958,7 +958,13 @@ fn adjacent_water_tracks_preserve_ordered_color_and_shroud_pixels() {
         "the overlapping alpha colors must detect a change in primitive order",
     );
 
-    visual.upload_water_track_meshes(&flush);
+    visual.receive_water_track_flush(flush.clone());
+    let vertices: Vec<_> = visual.water_track_meshes.iter().map(|mesh| mesh.vertex_buffer.clone()).collect();
+    visual.receive_water_track_flush(flush.clone());
+    assert_eq!(
+        visual.water_track_meshes.iter().map(|mesh| &mesh.vertex_buffer).collect::<Vec<_>>(),
+        vertices.iter().collect::<Vec<_>>(),
+    );
     assert_eq!(
         read_water_pixels(&visual, &device, &queue, false),
         separate_color
@@ -1058,19 +1064,30 @@ fn check_projected_shroud_uploads(
 
     visual.set_shroud_level(18, 13, 255);
     cells[13 * width as usize + 18] = 255;
-    assert_eq!(visual.sync_shroud_dest_texture(), mask_bytes);
+    assert_eq!(visual.sync_shroud_dest_texture(), 1);
     let after_cell = read_water_pixels(visual, device, queue, true);
     assert_ne!(after_cell, r8_pixels);
     visual.set_shroud_level(18, 13, 255);
     assert_eq!(visual.sync_shroud_dest_texture(), 0);
 
     visual.set_shroud_overlay_r8(width, height, 1.0, [-18.0, -13.0], &cells);
-    assert_eq!(visual.sync_shroud_dest_texture(), mask_bytes);
+    assert_eq!(visual.sync_shroud_dest_texture(), 0);
     let after_origin = read_water_pixels(visual, device, queue, true);
     assert_ne!(after_origin, after_cell);
     visual.create_shroud_overlay_pipelines(device).unwrap();
     assert_eq!(visual.sync_shroud_dest_texture(), mask_bytes);
     assert_eq!(read_water_pixels(visual, device, queue, true), after_origin);
+
+    for (x, y) in [(18, 14), (20, 18)] {
+        let value = &mut cells[(y * width + x) as usize];
+        *value ^= 255;
+    }
+    visual.set_shroud_overlay_r8(width, height, 1.0, [-18.0, -13.0], &cells);
+    assert_eq!(visual.sync_shroud_dest_texture(), 3 * 5);
+    let partial = read_water_pixels(visual, device, queue, true);
+    visual.create_shroud_overlay_pipelines(device).unwrap();
+    assert_eq!(visual.sync_shroud_dest_texture(), mask_bytes);
+    assert_eq!(read_water_pixels(visual, device, queue, true), partial);
 
     visual.clear_shroud_overlay();
     assert_eq!(visual.sync_shroud_dest_texture(), 1);
@@ -1380,7 +1397,7 @@ fn mounted_wake_dds_is_bound_before_first_native_water_draw() {
             .matching_shroud_sampling_resources(&device, (2, 2), &cells)
             .is_none()
     );
-    assert_eq!(visual.sync_shroud_dest_texture(), cells.len());
+    assert_eq!(visual.sync_shroud_dest_texture(), 1);
     assert!(
         visual
             .matching_shroud_sampling_resources(&device, (2, 2), &cells)
@@ -1393,7 +1410,7 @@ fn mounted_wake_dds_is_bound_before_first_native_water_draw() {
     );
     visual.set_shared_projected_shroud_overlay_r8(2, 2, cell_size, origin, tint, &cells);
     assert!(Arc::ptr_eq(&visual.overlay.shroud_cells, &cells));
-    assert_eq!(visual.sync_shroud_dest_texture(), cells.len());
+    assert_eq!(visual.sync_shroud_dest_texture(), 1);
     assert_eq!(read_water_pixels(&visual, &device, &queue, true), tinted);
 }
 

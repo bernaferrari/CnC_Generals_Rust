@@ -315,6 +315,7 @@ impl TerrainVisualImpl {
 
         // Update uniforms
         if let (Some(queue), Some(uniform_buffer)) = (self.queue.as_ref(), &self.uniform_buffer) {
+            let (fog_color, fog_range) = self.terrain_fog_uniforms();
             let uniforms = TerrainUniforms {
                 view_proj: matrix4_to_array(&view_proj),
                 view_matrix: matrix4_to_array(view_matrix),
@@ -335,11 +336,16 @@ impl TerrainVisualImpl {
                 },
                 time: self.time,
                 _time_padding: [0.0; 3],
-                fog_color: self.terrain_fog_uniforms().0,
-                fog_range: self.terrain_fog_uniforms().1,
+                fog_color,
+                fog_range,
             };
 
-            queue.write_buffer(uniform_buffer, 0, cast_slice(&[uniforms]));
+            if self.terrain_uniforms_uploaded.as_ref().is_none_or(|previous| {
+                bytemuck::bytes_of(previous) != bytemuck::bytes_of(&uniforms)
+            }) {
+                queue.write_buffer(uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
+                self.terrain_uniforms_uploaded = Some(uniforms);
+            }
         }
 
         // Render water

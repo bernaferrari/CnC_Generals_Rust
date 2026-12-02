@@ -83,6 +83,7 @@ impl TerrainVisualImpl {
         self.upload_extra_blend_overlay();
 
         // Create uniform buffer
+        self.terrain_uniforms_uploaded = None;
         self.uniform_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Terrain Uniform Buffer"),
             size: std::mem::size_of::<TerrainUniforms>() as u64,
@@ -172,10 +173,17 @@ impl TerrainVisualImpl {
         // the uploaded bytes of the same lighting observation.
         let needs_light_rebake = lights_active || self.had_dynamic_lights;
 
-        let mut shared_slot_map: HashMap<TextureId, usize> = HashMap::new();
-        for (slot, texture_id) in stable_texture_ids.iter().enumerate() {
-            shared_slot_map.entry(*texture_id).or_insert(slot);
-        }
+        // A steady frame already owns all its material bindings and meshes.
+        let shared_slot_map = std::cell::OnceCell::new();
+        let shared_slots = || {
+            shared_slot_map.get_or_init(|| {
+                let mut slots = HashMap::with_capacity(MAX_TEXTURES_PER_CHUNK);
+                for (slot, texture_id) in stable_texture_ids.iter().enumerate() {
+                    slots.entry(*texture_id).or_insert(slot);
+                }
+                slots
+            })
+        };
 
         let mut binding_updates = 0usize;
         let mut mesh_uploads = 0usize;
@@ -204,7 +212,7 @@ impl TerrainVisualImpl {
                 let binding = self.prepare_chunk_texture_binding(
                     chunk_id,
                     &stable_texture_ids,
-                    &shared_slot_map,
+                    shared_slots(),
                     device.as_ref(),
                     queue.as_ref(),
                 )?;
@@ -320,7 +328,7 @@ impl TerrainVisualImpl {
                     }
                     materials.push(finish(start, gpu_vertices.len() / 4, &ids));
                 } else {
-                    materials.push((0, gpu_vertices.len(), stable_texture_ids, shared_slot_map.clone()));
+                    materials.push((0, gpu_vertices.len(), stable_texture_ids, shared_slots().clone()));
                 }
                 let bound_materials: Vec<_> = materials
                     .iter()
@@ -936,7 +944,7 @@ impl TerrainVisualImpl {
                         &gpu_vertices,
                         &gpu_indices,
                     ) {
-                        mesh.texture_name = texture_name.to_owned();
+                        mesh.set_texture_name(texture_name.to_owned());
                         bridge_meshes.push(mesh);
                     }
                     return;
@@ -1132,6 +1140,7 @@ impl TerrainVisualImpl {
             }),
             index_count: indices.len() as u32,
             texture_name: String::new(),
+            texture_key: Box::default(),
             diffuse_mode: RoadDiffuseMode::Compatibility,
             bib_highlight: false,
         })
@@ -1363,6 +1372,7 @@ impl TerrainVisualImpl {
         {
             pass.set_bind_group(0, camera_bg, &[]);
             let mut current_pipeline: Option<&wgpu::RenderPipeline> = None;
+            let mut current_texture = None;
             for mesh in self
                 .road_meshes
                 .iter()
@@ -1370,7 +1380,7 @@ impl TerrainVisualImpl {
                 .chain(&self.bridge_meshes) {
                 let texture = self
                     .road_named_bind_groups
-                    .get(&mesh.texture_name.to_ascii_lowercase());
+                    .get(mesh.texture_key.as_ref());
                 let pipeline = match (mesh.diffuse_mode, texture) {
                     (RoadDiffuseMode::AuthoredRoad, Some(_)) => self
                         .authored_road_pipeline
@@ -1381,9 +1391,13 @@ impl TerrainVisualImpl {
                 if current_pipeline.is_none_or(|current| !std::ptr::eq(current, pipeline)) {
                     pass.set_pipeline(pipeline);
                     current_pipeline = Some(pipeline);
+                    current_texture = None;
                 }
                 let texture_bg = texture.map_or(road_bg, |named| &named.bind_group);
-                pass.set_bind_group(1, texture_bg, &[]);
+                if current_texture != Some(texture_bg) {
+                    pass.set_bind_group(1, texture_bg, &[]);
+                    current_texture = Some(texture_bg);
+                }
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -3762,7 +3776,7 @@ impl<'a> RoadMeshBatches<'a> {
             &lighting.vertices,
             &self.indices,
         ) {
-            draw.texture_name = std::mem::take(&mut self.texture_name);
+            draw.set_texture_name(std::mem::take(&mut self.texture_name));
             draw.diffuse_mode = self.diffuse_mode;
             self.meshes.push(GpuLitRoadMesh { draw, lighting });
         }

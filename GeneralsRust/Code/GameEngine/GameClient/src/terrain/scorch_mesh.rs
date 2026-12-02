@@ -230,21 +230,26 @@ impl TerrainScorchBuffer {
             }
 
             let start_vertex = mesh.vertices.len();
+            let columns = max_x.saturating_sub(min_x).max(0) as usize;
+            let rows = max_y.saturating_sub(min_y).max(0) as usize;
+            mesh.vertices.reserve(
+                columns.saturating_mul(rows).min(MAX_SCORCH_VERTEX - start_vertex),
+            );
+            let u_offset = (ty % SCORCH_PER_ROW) as f32 * 1.5;
+            let v_offset = (ty / SCORCH_PER_ROW) as f32 * 1.5;
+            let diameter = 2.0 * radius;
+            let atlas_width = SCORCH_PER_ROW as f32 + 1.0;
             for j in min_y..max_y {
+                let y = j as f32 * MAP_XY_FACTOR;
+                let v1 = (v_offset + 0.5 + (y - loc[1]) / diameter) / atlas_width;
                 for i in min_x..max_x {
                     if mesh.vertices.len() >= MAX_SCORCH_VERTEX {
                         return mesh;
                     }
                     let the_z =
                         SCORCH_FLOAT_AMOUNT + height.clip_height_world(i + border, j + border);
-                    let u_offset = (ty % SCORCH_PER_ROW) as f32 * 1.5;
-                    let v_offset = (ty / SCORCH_PER_ROW) as f32 * 1.5;
                     let x = i as f32 * MAP_XY_FACTOR;
-                    let y = j as f32 * MAP_XY_FACTOR;
-                    let u1 = (u_offset + 0.5 + (x - loc[0]) / (2.0 * radius))
-                        / (SCORCH_PER_ROW as f32 + 1.0);
-                    let v1 = (v_offset + 0.5 + (y - loc[1]) / (2.0 * radius))
-                        / (SCORCH_PER_ROW as f32 + 1.0);
+                    let u1 = (u_offset + 0.5 + (x - loc[0]) / diameter) / atlas_width;
                     mesh.vertices.push(ScorchVertex {
                         x,
                         y,
@@ -256,34 +261,31 @@ impl TerrainScorchBuffer {
                 }
             }
 
-            let y_offset = max_x - min_x;
+            let stride = columns as u16;
+            let index_count = rows.saturating_sub(1)
+                .saturating_mul(columns.saturating_sub(1))
+                .saturating_mul(6);
+            mesh.indices.reserve(index_count.min(MAX_SCORCH_INDEX - mesh.indices.len()));
+            if columns < 2 {
+                continue;
+            }
             for j in 0..(max_y - min_y - 1) {
+                let row_base = start_vertex as u16 + (j as u16) * stride;
+                let y_ndx = j + min_y + border;
                 for i in 0..(max_x - min_x - 1) {
                     if mesh.indices.len() + 6 > MAX_SCORCH_INDEX {
                         return mesh;
                     }
-                    let x_ndx = i + min_x + border;
-                    let y_ndx = j + min_y + border;
-                    let flip = height.flip_state(x_ndx, y_ndx);
-                    let base = start_vertex as u16;
-                    let yo = y_offset as u16;
-                    let ii = i as u16;
-                    let jj = j as u16;
-                    if flip {
-                        mesh.indices.push(base + jj * yo + ii + 1);
-                        mesh.indices.push(base + jj * yo + ii + yo);
-                        mesh.indices.push(base + jj * yo + ii);
-                        mesh.indices.push(base + jj * yo + ii + 1);
-                        mesh.indices.push(base + jj * yo + ii + 1 + yo);
-                        mesh.indices.push(base + jj * yo + ii + yo);
+                    let first = row_base + i as u16;
+                    let second = first + 1;
+                    let third = second + stride;
+                    let fourth = first + stride;
+                    let indices = if height.flip_state(i + min_x + border, y_ndx) {
+                        [second, fourth, first, second, third, fourth]
                     } else {
-                        mesh.indices.push(base + jj * yo + ii);
-                        mesh.indices.push(base + jj * yo + ii + 1 + yo);
-                        mesh.indices.push(base + jj * yo + ii + yo);
-                        mesh.indices.push(base + jj * yo + ii);
-                        mesh.indices.push(base + jj * yo + ii + 1);
-                        mesh.indices.push(base + jj * yo + ii + 1 + yo);
-                    }
+                        [first, third, fourth, first, second, third]
+                    };
+                    mesh.indices.extend_from_slice(&indices);
                 }
             }
         }

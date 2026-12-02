@@ -1049,6 +1049,22 @@ impl HeightMap {
         transparent_depth: f32,
         show_soft_edge: bool,
     ) -> Vec<ShoreLineTile> {
+        let x = 0..self.width.saturating_sub(1) as i32;
+        let y = 0..self.height.saturating_sub(1) as i32;
+        self.rebuild_shoreline_cells(water_height, transparent_depth, show_soft_edge, x, y)
+    }
+
+    pub(crate) fn rebuild_shoreline_cells(
+        &self,
+        water_height: impl Fn(f32, f32) -> f32,
+        transparent_depth: f32,
+        show_soft_edge: bool,
+        columns: std::ops::Range<i32>,
+        rows: std::ops::Range<i32>,
+    ) -> Vec<ShoreLineTile> {
+        if columns.is_empty() || rows.is_empty() {
+            return Vec::new();
+        }
         if !show_soft_edge || transparent_depth <= f32::EPSILON || self.width < 2 || self.height < 2 {
             return Vec::new();
         }
@@ -1059,27 +1075,25 @@ impl HeightMap {
         } else {
             MAP_XY_FACTOR
         };
-        let max_x = self.width.saturating_sub(1) as i32;
-        let max_y = self.height.saturating_sub(1) as i32;
         let sample_row = |row, samples: &mut [f32]| {
             let y = (row - border) as f32 * scale;
             for (col, water) in samples.iter_mut().enumerate() {
-                let x = (col as i32 - border) as f32 * scale;
+                let x = (columns.start + col as i32 - border) as f32 * scale;
                 *water = water_height(x, y);
             }
         };
-        let mut top = vec![0.0; self.width as usize];
-        let mut bottom = vec![0.0; self.width as usize];
-        sample_row(0, &mut top);
+        let sample_count = (columns.end - columns.start + 1) as usize;
+        let mut top = vec![0.0; sample_count];
+        let mut bottom = vec![0.0; sample_count];
+        sample_row(rows.start, &mut top);
         let mut tiles = Vec::new();
-        for j in 0..max_y {
+        for j in rows {
             sample_row(j + 1, &mut bottom);
-            for i in 0..max_x {
+            for (col, i) in columns.clone().enumerate() {
                 let x0 = (i - border) as f32 * scale;
                 let y0 = (j - border) as f32 * scale;
                 let x1 = (i - border + 1) as f32 * scale;
                 let y1 = (j - border + 1) as f32 * scale;
-                let col = i as usize;
                 let [w0, w1, w2, w3] = [top[col], top[col + 1], bottom[col + 1], bottom[col]];
                 if w0 <= 0.0 || w1 <= 0.0 || w2 <= 0.0 || w3 <= 0.0 {
                     continue;

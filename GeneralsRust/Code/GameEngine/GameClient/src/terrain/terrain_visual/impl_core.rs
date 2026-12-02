@@ -152,6 +152,7 @@ impl TerrainVisualImpl {
             device: None,
             queue: None,
             uniform_buffer: None,
+            terrain_uniforms_uploaded: None,
             terrain_pipeline: None,
             terrain_depth_pipeline: None,
             water_pipeline: None,
@@ -776,6 +777,22 @@ impl TerrainVisualImpl {
             grid: use_grid.then_some(&self.water_grid),
             world_to_grid: std::cell::OnceCell::new(),
         });
+        self.receive_water_track_flush(flush);
+    }
+
+    fn receive_water_track_flush(&mut self, flush: crate::terrain::WaterTracksFlush) {
+        let previous = &self.last_water_tracks_flush;
+        if !self.water_track_meshes.is_empty()
+            && bytemuck::cast_slice::<_, u8>(&previous.vertices)
+                == bytemuck::cast_slice::<_, u8>(&flush.vertices)
+            && previous.indices == flush.indices
+            && previous.ranges == flush.ranges
+            && self.water_track_meshes.iter().all(|mesh| {
+                self.water_named_bind_groups.contains_key(&mesh.texture_name)
+            })
+        {
+            return;
+        }
         self.upload_water_track_meshes(&flush);
         self.last_water_tracks_flush = flush;
     }

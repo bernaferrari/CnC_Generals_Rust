@@ -125,6 +125,7 @@ pub struct TerrainVisualImpl {
 
     /// Terrain uniform buffer
     uniform_buffer: Option<Buffer>,
+    terrain_uniforms_uploaded: Option<TerrainUniforms>,
 
     /// Terrain shaders
     terrain_pipeline: Option<wgpu::RenderPipeline>,
@@ -370,15 +371,27 @@ impl GpuChunkMesh {
         lights_active: bool,
         dynamic_light_revision: u64,
     ) {
-        for (vertex, color) in self.vertices.iter_mut().zip(&self.static_colors) {
-            vertex.color = TerrainVisualImpl::bake_terrain_vertex_dynamic_light(
+        let baked = |vertex: &TerrainVertex, color| {
+            TerrainVisualImpl::bake_terrain_vertex_dynamic_light(
                 vertex.position,
                 vertex.normal,
-                *color,
+                color,
                 lights,
-            );
-        }
-        if !self.vertices.is_empty() {
+            )
+        };
+        let mut vertices = self.vertices.iter_mut().zip(&self.static_colors);
+        let changed = vertices.by_ref().any(|(vertex, &base)| {
+            let color = baked(vertex, base);
+            if vertex.color.map(f32::to_bits) == color.map(f32::to_bits) {
+                return false;
+            }
+            vertex.color = color;
+            true
+        });
+        if changed {
+            for (vertex, &base) in vertices {
+                vertex.color = baked(vertex, base);
+            }
             queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&self.vertices));
         }
         self.uploaded_with_dynamic_lights = lights_active;
@@ -447,10 +460,18 @@ struct GpuRoadMesh {
     index_count: u32,
     /// Empty for overlays that use a separate bind group (bibs, scorch, tracks).
     texture_name: String,
+    texture_key: Box<str>,
     diffuse_mode: RoadDiffuseMode,
     /// Faction-bib split (C++ renderBibs W3DBibBuffer.cpp:404-412): highlight
     /// bibs draw with the TBRedBib.tga bind group after the normal TBBib set.
     bib_highlight: bool,
+}
+
+impl GpuRoadMesh {
+    fn set_texture_name(&mut self, name: String) {
+        self.texture_key = name.to_ascii_lowercase().into_boxed_str();
+        self.texture_name = name;
+    }
 }
 
 struct GpuLitRoadMesh {

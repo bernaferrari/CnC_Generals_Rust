@@ -43,7 +43,17 @@ impl TerrainVisualImpl {
         use game_engine::base_type::real_to_int_floor;
         use glam::IVec3 as ICoord3D;
         let areas = &self.overlay.shoreline_water_areas;
-        let tiles = height_map.rebuild_shoreline_tiles(
+        let mut min = [i32::MAX; 2];
+        let mut max = [i32::MIN; 2];
+        for area in areas.iter().filter(|area| area.get_point(0).is_some_and(|p| p.z > 0)) {
+            let bounds = area.get_bounds();
+            min[0] = min[0].min(bounds.lo.x);
+            min[1] = min[1].min(bounds.lo.y);
+            max[0] = max[0].max(bounds.hi.x);
+            max[1] = max[1].max(bounds.hi.y);
+        }
+        let [columns, rows] = shoreline_cell_window(height_map, min, max);
+        let tiles = height_map.rebuild_shoreline_cells(
             |x, z| {
                 let query = ICoord3D::new(real_to_int_floor(x + 0.5), real_to_int_floor(z + 0.5), 0);
                 areas.iter()
@@ -53,6 +63,8 @@ impl TerrainVisualImpl {
             },
             transparent,
             show_soft,
+            columns,
+            rows,
         );
         self.overlay.shoreline_tiles = tiles;
         self.upload_shoreline_meshes();
@@ -127,7 +139,10 @@ impl TerrainVisualImpl {
         if let Some(&current) = self.overlay.shroud_cells.get(idx) {
             if current != alpha {
                 Arc::make_mut(&mut self.overlay.shroud_cells)[idx] = alpha;
-                self.shroud_gpu.dirty = true;
+                self.shroud_gpu.mark_cells(ShroudRect {
+                    min: [cell_x as u32, cell_y as u32],
+                    end: [cell_x as u32 + 1, cell_y as u32 + 1],
+                });
             }
             self.overlay.overlays_dirty = true;
         }
@@ -150,6 +165,10 @@ impl TerrainVisualImpl {
         self.overlay.shroud_cells =
             vec![255u8; (width as usize).saturating_mul(height as usize)].into();
         self.shroud_gpu.dirty = true;
+        self.shroud_gpu.changed_cells = Some(ShroudRect {
+            min: [0, 0],
+            end: if width == 0 || height == 0 { [1, 1] } else { [width as u32, height as u32] },
+        });
     }
 
     /// Remove the previous world's projected shroud. An inactive presentation
@@ -162,6 +181,7 @@ impl TerrainVisualImpl {
             || self.overlay.shroud_tint.is_some();
         if !self.overlay.shroud_cells.is_empty() {
             self.overlay.shroud_cells = Arc::default();
+            self.shroud_gpu.changed_cells = Some(ShroudRect { min: [0, 0], end: [1, 1] });
         }
         self.overlay.shroud_width = 0;
         self.overlay.shroud_height = 0;
@@ -233,11 +253,19 @@ impl TerrainVisualImpl {
         let current = self.overlay.shroud_cells.as_ref();
         let same_allocation = std::ptr::eq(current, cells);
         let same_cells = same_allocation || current == cells;
+        let resized = self.overlay.shroud_width != width || self.overlay.shroud_height != height;
+        if resized || current.len() != expected {
+            self.shroud_gpu.changed_cells = Some(ShroudRect {
+                min: [0, 0],
+                end: [width as u32, height as u32],
+            });
+        } else if !same_cells {
+            self.shroud_gpu.mark_cells(changed_shroud_rectangle(current, cells, width as usize));
+        }
         let cell_size = cell_size.max(1.0);
         let tint = (tint != [255; 3]).then_some(tint);
         self.shroud_gpu.dirty |= !same_cells
-            || self.overlay.shroud_width != width
-            || self.overlay.shroud_height != height
+            || resized
             || self.overlay.shroud_cell_size != cell_size
             || self.overlay.shroud_origin != origin
             || self.overlay.shroud_tint != tint;
@@ -1742,4 +1770,51 @@ mod overlay_gpu_tests {
         visual.set_shroud_overlay_r8(2, 2, 20.0, [80.0, 0.0], &[0, 255, 0, 255]);
         assert_eq!(visual.shroud_alpha_at_world(80.0, 0.0), 0.0);
     }
+}
+
+/// Each drawable shoreline cell needs four positive water samples. Bound the
+/// corner queries using the same integer rounding as the water lookup.
+fn shoreline_cell_window(
+    map: &HeightMap,
+    min: [i32; 2],
+    max: [i32; 2],
+) -> [std::ops::Range<i32>; 2] {
+    use game_engine::base_type::real_to_int_floor;
+    if min[0] > max[0] || min[1] > max[1] {
+        return [0..0, 0..0];
+    }
+    let scale = if map.scale.abs() > f32::EPSILON { map.scale } else {
+        generals_sim::terrain::MAP_XY_FACTOR
+    };
+    std::array::from_fn(|axis| {
+        let samples = [map.width, map.height][axis] as i32;
+        let full = 0..samples.saturating_sub(1).max(0);
+        if samples < 2 || scale <= 0.0 || !scale.is_finite() {
+            return full;
+        }
+        // The C++ conversion returns a sentinel on overflow. Only binary
+        // search when all inputs stay in its monotone integer range.
+        let max_distance = i64::from(map.border_size)
+            .abs()
+            .max((i64::from(samples - 1) - i64::from(map.border_size)).abs());
+        if max_distance > i64::from(i32::MAX) || max_distance as f32 * scale >= 1_073_741_824.0 {
+            return full;
+        }
+        let boundary = |bound, inclusive| {
+            let mut start = 0;
+            let mut end = samples;
+            while start < end {
+                let mid = start + (end - start) / 2;
+                let world = (mid - map.border_size) as f32 * scale;
+                let sample = real_to_int_floor(world + 0.5);
+                if sample < bound || (inclusive && sample == bound) {
+                    start = mid + 1;
+                } else {
+                    end = mid;
+                }
+            }
+            start
+        };
+        boundary(min[axis], false)..boundary(max[axis], true).saturating_sub(1)
+    })
 }

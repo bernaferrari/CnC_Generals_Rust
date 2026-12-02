@@ -5,6 +5,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shoreline_window_preserves_rounded_cells_at_map_and_polygon_edges() {
+        use game_engine::base_type::real_to_int_floor;
+        let mut map = HeightMap::new(19, 17, 10.0, 2.25);
+        map.border_size = 3;
+        for (min, max) in [
+            ([-5, -3], [15, 20]),
+            ([-20, -20], [100, 100]),
+            ([50, 50], [51, 51]),
+            ([0, 0], [0, 0]),
+        ] {
+            let sample = |x, y| {
+                let x = real_to_int_floor(x + 0.5);
+                let y = real_to_int_floor(y + 0.5);
+                if (min[0]..=max[0]).contains(&x) && (min[1]..=max[1]).contains(&y) {
+                    5.0
+                } else {
+                    0.0
+                }
+            };
+            let [columns, rows] = shoreline_cell_window(&map, min, max);
+            assert_eq!(
+                map.rebuild_shoreline_cells(sample, 8.0, true, columns, rows),
+                map.rebuild_shoreline_tiles(sample, 8.0, true),
+            );
+        }
+    }
+
+    #[test]
     fn road_pulse_relight_matches_vertex_math_and_restores_static_diffuse() {
         use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
         use crate::terrain::w3d_overlay_mesh::{do_road_dynamic_light, unpack_bgra_rgb};

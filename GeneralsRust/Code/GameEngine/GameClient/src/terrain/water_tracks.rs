@@ -181,7 +181,8 @@ pub trait WaterTrackHeightProvider {
 }
 
 /// C++ `VertexFormatXYZDUV1` subset emitted by water-track rendering.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct WaterTrackVertex {
     pub x: f32,
     pub y: f32,
