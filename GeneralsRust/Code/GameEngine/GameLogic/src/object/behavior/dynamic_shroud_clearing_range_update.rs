@@ -7,21 +7,25 @@
 
 use crate::common::{
     AsciiString, Coord3D, CoordOrigin, LegacyModuleData as RealLegacyModuleData, ModuleData,
-    ObjectID, RadiusDecal, RadiusDecalTemplate, Real, SHADOW_NAMES, UnsignedInt,
+    ObjectID, RadiusDecal, RadiusDecalTemplate, Real, UnsignedInt, SHADOW_NAMES,
 };
 use crate::helpers::TheGameLogic;
 use crate::modules::{
-    BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
+    BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime, UPDATE_SLEEP_NONE,
 };
+use crate::object::behavior::behavior_module::{xfer_update_module_base_state, BehaviorModuleData};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use crate::player::ThePlayerList;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{FieldParse, INIError, INI};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     DynamicShroudClearingRangeUpdateConfig, Module, ModuleData as EngineModuleData, NameKeyType,
     RadiusDecalTemplateConfig,
+};
+use generals_sim::object::dynamic_shroud::{
+    grid_decal_planar_position, DynamicShroudConfig, DynamicShroudGridFrame, DynamicShroudRuntime,
+    GRID_FX_DECAL_COUNT,
 };
 use std::sync::{Arc, RwLock, Weak};
 
@@ -31,24 +35,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-const GRID_FX_DECAL_COUNT: usize = 30;
-
-/// State machine states for shroud clearing
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum DSCRUState {
-    NotStartedYet,
-    Growing,
-    Sustaining,
-    Shrinking,
-    DoneForever,
-    Sleeping,
-}
-
-impl Default for DSCRUState {
-    fn default() -> Self {
-        DSCRUState::NotStartedYet
-    }
-}
+pub use generals_sim::object::dynamic_shroud::DynamicShroudState as DSCRUState;
 
 /// INI-configurable data for DynamicShroudClearingRangeUpdate
 #[derive(Clone, Debug)]
@@ -92,6 +79,18 @@ impl Default for DynamicShroudClearingRangeUpdateModuleData {
 }
 
 impl DynamicShroudClearingRangeUpdateModuleData {
+    pub(crate) fn sim_config(&self) -> DynamicShroudConfig {
+        DynamicShroudConfig {
+            shrink_delay: self.shrink_delay,
+            shrink_time: self.shrink_time,
+            grow_delay: self.grow_delay,
+            grow_time: self.grow_time,
+            final_vision: self.final_vision,
+            change_interval: self.change_interval,
+            grow_interval: self.grow_interval,
+        }
+    }
+
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, DYNAMIC_SHROUD_UPDATE_FIELDS)
     }
@@ -412,30 +411,8 @@ pub struct DynamicShroudClearingRangeUpdate {
     module_data: game_engine::common::thing::module::ModuleDataHandle,
     next_call_frame_and_phase: UnsignedInt,
 
-    /// Current state machine state
-    state: DSCRUState,
-    /// Countdown timer for state transitions
-    state_countdown: i32,
-    /// Total frames for animation
-    total_frames: i32,
-    /// Deadline for grow start
-    grow_start_deadline: u32,
-    /// Deadline for sustain phase
-    sustain_deadline: u32,
-    /// Deadline for shrink start  
-    shrink_start_deadline: u32,
-    /// Failsafe frame to force shutdown
-    done_forever_frame: u32,
-    /// Countdown for change interval
-    change_interval_countdown: u32,
-    /// Whether decals have been created
-    decals_created: bool,
-    /// Vision change per interval
-    vision_change_per_interval: Real,
-    /// Object's native shroud clearing range
-    native_clearing_range: Real,
-    /// Current shroud clearing range
-    current_clearing_range: Real,
+    /// Simulation-owned C++ countdown/runtime state.
+    runtime: DynamicShroudRuntime,
     /// Grid decals for visual effect
     grid_decals: Vec<RadiusDecal>,
 }
@@ -453,27 +430,11 @@ impl DynamicShroudClearingRangeUpdate {
         module_data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let guard = module_data.read();
-        let data = guard.downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>()
+        let data = guard
+            .downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>()
             .ok_or("DynamicShroudClearingRangeUpdateModuleData expected")?;
-        // Calculate state timeline (see C++ diagram comment)
-        let state_countdown = (data.shrink_delay + data.shrink_time) as i32;
-        let total_frames = state_countdown.max(1);
-        let shrink_start_deadline = state_countdown as u32 - data.shrink_delay;
-        let grow_start_deadline = state_countdown as u32 - data.grow_delay;
-        let sustain_deadline = grow_start_deadline - data.grow_time;
+        let config = data.sim_config();
         drop(guard);
-
-        debug_assert!(
-            sustain_deadline >= shrink_start_deadline,
-            "DynamicShroudClearingRangeUpdate: sustain deadline before shrink start"
-        );
-        debug_assert!(
-            grow_start_deadline >= shrink_start_deadline,
-            "DynamicShroudClearingRangeUpdate: grow start before shrink start"
-        );
-
-        let done_forever_frame = TheGameLogic::get_frame() + state_countdown as u32;
-
         // Get native clearing range from object
         let native_clearing_range = if let Ok(obj) = object.read() {
             obj.get_shroud_clearing_range()
@@ -497,22 +458,14 @@ impl DynamicShroudClearingRangeUpdate {
                 .unwrap_or(crate::common::INVALID_ID),
             module_data,
             next_call_frame_and_phase: 0,
-            state: DSCRUState::NotStartedYet,
-            state_countdown,
-            total_frames,
-            grow_start_deadline,
-            sustain_deadline,
-            shrink_start_deadline,
-            done_forever_frame,
-            change_interval_countdown: 0,
-            decals_created: false,
-            vision_change_per_interval: 0.0,
-            native_clearing_range,
-            current_clearing_range: 0.0,
+            runtime: DynamicShroudRuntime::new(
+                config,
+                TheGameLogic::get_frame(),
+                native_clearing_range,
+            ),
             grid_decals,
         })
     }
-
 
     /// Create grid decals for visual effect
     fn create_grid_decals(&mut self, template: &RadiusDecalTemplate, radius: Real, pos: &Coord3D) {
@@ -533,7 +486,8 @@ impl DynamicShroudClearingRangeUpdate {
                 .and_then(|o| o.with_controlling_player(|p| p.get_player_index()))
         });
         let __player_list_arc = ThePlayerList();
-            let local_index = __player_list_arc.read()
+        let local_index = __player_list_arc
+            .read()
             .ok()
             .map(|list| list.get_local_player_index());
         let allow_decal = if template.only_visible_to_owning_player {
@@ -569,7 +523,7 @@ impl DynamicShroudClearingRangeUpdate {
     }
 
     /// Animate grid decals based on current state
-    fn animate_grid_decals(&mut self) {
+    fn animate_grid_decals(&mut self, grid: DynamicShroudGridFrame) {
         // Wave 383: empty dual-world → no-op.
         if dual_world_registry_unavailable() {
             return;
@@ -590,24 +544,12 @@ impl DynamicShroudClearingRangeUpdate {
             return;
         };
 
-        let radius =
-            self.current_clearing_range + ((self.total_frames - self.state_countdown) as f32 * 2.0);
-        let angle_inc = (std::f32::consts::PI * 2.0) / GRID_FX_DECAL_COUNT as f32;
-        let opacity = 1.0 - (self.current_clearing_range / self.native_clearing_range);
+        let radius = grid.radius;
+        let opacity = grid.opacity;
 
         for (i, decal) in self.grid_decals.iter_mut().enumerate() {
-            let angle = i as f32 * angle_inc;
-            let mut pos = Coord3D::new(
-                center.x + angle.sin() * radius,
-                center.y + angle.cos() * radius,
-                0.0,
-            );
-
-            // Grid snapping effect from C++ (pos.x -= ((Int)pos.x)%23)
-            pos.x -= (pos.x as i32 % 23) as f32;
-            pos.y -= (pos.y as i32 % 23) as f32;
-
-            decal.set_position(pos);
+            let (x, y) = grid_decal_planar_position(center.x, center.y, radius, i);
+            decal.set_position(Coord3D::new(x, y, 0.0));
             decal.set_opacity(opacity);
         }
     }
@@ -620,109 +562,48 @@ impl UpdateModuleInterface for DynamicShroudClearingRangeUpdate {
             return UpdateSleepTime::Forever;
         }
 
-        if self.state == DSCRUState::Sleeping {
-            return UPDATE_SLEEP_NONE;
-        }
-
+        let config = self
+            .module_data
+            .read()
+            .downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>()
+            .expect("Invalid module data")
+            .sim_config();
         let current_frame = TheGameLogic::get_frame();
+        let effects = self.runtime.update(config, current_frame);
 
-        // Create decals on first update
-        if !self.decals_created {
-            if let Some(obj_arc) = (if self.object_id == crate::common::INVALID_ID {
-                None
-            } else {
-                crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
-                    .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
-            }) {
+        let object_arc = if self.object_id == crate::common::INVALID_ID {
+            None
+        } else {
+            crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
+                .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
+        };
+
+        if effects.create_grid_decals {
+            if let Some(obj_arc) = &object_arc {
                 if let Ok(obj) = obj_arc.read() {
                     let pos = *obj.get_position();
-                    let template = self.module_data.read().downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>().expect("Invalid module data").grid_decal_template.clone();
-                    self.create_grid_decals(
-                        &template,
-                        100.0,
-                        &pos,
-                    );
-                    self.decals_created = true;
+                    let template = self
+                        .module_data
+                        .read()
+                        .downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>()
+                        .expect("Invalid module data")
+                        .grid_decal_template
+                        .clone();
+                    self.create_grid_decals(&template, 100.0, &pos);
                 }
             }
         }
-
-        // State transition logic
-        if self.state_countdown <= 0 || current_frame > self.done_forever_frame {
-            self.state = DSCRUState::DoneForever;
-        } else if self.state_countdown <= self.shrink_start_deadline as i32 {
-            self.state = DSCRUState::Shrinking;
-        } else if self.state_countdown <= self.sustain_deadline as i32 {
-            self.state = DSCRUState::Sustaining;
-        } else if self.state_countdown <= self.grow_start_deadline as i32 {
-            self.state = DSCRUState::Growing;
+        if let Some(grid) = effects.animate_grid_decals {
+            self.animate_grid_decals(grid);
         }
-
-        // Execute state behavior
-        match self.state {
-            DSCRUState::NotStartedYet => {
-                self.animate_grid_decals();
-            }
-            DSCRUState::Growing => {
-                self.animate_grid_decals();
-                let grow_time = self.module_data.read().downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>().expect("Invalid module data").grow_time.max(1) as f32;
-                self.current_clearing_range += self.native_clearing_range / grow_time;
-                if self.current_clearing_range >= self.native_clearing_range {
-                    self.state = DSCRUState::Sustaining;
-                }
-            }
-            DSCRUState::Sustaining => {
-                self.current_clearing_range = self.native_clearing_range;
-                self.kill_grid_decals();
-            }
-            DSCRUState::Shrinking => {
-                let guard = self.module_data.read();
-                let data = guard.downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>().expect("Invalid module data");
-                let shrink_time = data.shrink_time.max(1) as f32;
-                let range_diff = self.native_clearing_range - data.final_vision;
-                self.current_clearing_range -= range_diff / shrink_time;
-            }
-            DSCRUState::DoneForever => {
-                self.kill_grid_decals();
-                self.current_clearing_range = self.module_data.read().downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>().expect("Invalid module data").final_vision;
-            }
-            DSCRUState::Sleeping => {}
+        if effects.kill_grid_decals {
+            self.kill_grid_decals();
         }
-
-        // Decrement state countdown
-        if self.state_countdown > 0 {
-            self.state_countdown -= 1;
-        }
-
-        // Update object shroud clearing range at intervals
-        if self.change_interval_countdown > 0 {
-            self.change_interval_countdown -= 1;
-        } else {
-            let guard = self.module_data.read();
-            let data = guard.downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>().expect("Invalid module data");
-            let interval = if self.state == DSCRUState::Growing {
-                data.grow_interval
-            } else {
-                data.change_interval
-            };
-            drop(guard);
-            self.change_interval_countdown = interval;
-
-            // Apply range to object
-            if let Some(obj_arc) = (if self.object_id == crate::common::INVALID_ID {
-                None
-            } else {
-                crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
-                    .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
-            }) {
+        if let Some(range) = effects.apply_clearing_range {
+            if let Some(obj_arc) = &object_arc {
                 if let Ok(mut obj) = obj_arc.write() {
-                    obj.set_shroud_clearing_range(self.current_clearing_range);
+                    obj.set_shroud_clearing_range(range);
                 }
-            }
-
-            // Transition to sleeping when done
-            if self.state == DSCRUState::DoneForever {
-                self.state = DSCRUState::Sleeping;
             }
         }
 
@@ -759,28 +640,7 @@ impl Snapshotable for DynamicShroudClearingRangeUpdate {
 
         xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
 
-        xfer.xfer_i32(&mut self.state_countdown)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_i32(&mut self.total_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.grow_start_deadline)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.sustain_deadline)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.shrink_start_deadline)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.done_forever_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.change_interval_countdown)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.decals_created)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.vision_change_per_interval)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.native_clearing_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.current_clearing_range)
-            .map_err(|e| e.to_string())?;
+        self.runtime.xfer_fields(xfer)?;
 
         Ok(())
     }
@@ -868,10 +728,9 @@ impl DynamicShroudClearingRangeUpdateFactory {
         thing: Arc<RwLock<GameObject>>,
         module_data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> Result<Box<dyn BehaviorModuleInterface>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(Box::new(DynamicShroudClearingRangeUpdate::new_with_module_data(
-            thing,
-            module_data,
-        )?))
+        Ok(Box::new(
+            DynamicShroudClearingRangeUpdate::new_with_module_data(thing, module_data)?,
+        ))
     }
 }
 

@@ -2,10 +2,13 @@
 use crate::game_logic::{GameLogic, ObjectId, ScriptPresentationEffects};
 use game_client::radius_decal::{ShadowHandle, ShadowTypeInfo};
 use gamelogic::object::behavior::dynamic_shroud_clearing_range_update::DynamicShroudClearingRangeUpdateModuleData;
+use generals_sim::object::dynamic_shroud::{
+    grid_decal_planar_position, replay_after_updates, DynamicShroudConfig, DynamicShroudState,
+    GRID_FX_DECAL_COUNT,
+};
 use std::sync::{Arc, Weak};
 
-const MARK_COUNT: usize = 30;
-const GRID_SPACING: i32 = 23;
+const MARK_COUNT: usize = GRID_FX_DECAL_COUNT;
 const DECAL_WIDTH: f32 = 200.0;
 
 #[derive(Debug, Default)]
@@ -24,10 +27,8 @@ struct SpyGrid {
     ping: ObjectId,
     identity: Weak<()>,
     start_frame: u32,
-    grow_delay: u32,
-    grow_time: u32,
+    config: DynamicShroudConfig,
     native_range: f32,
-    current_range: f32,
     last_frame: Option<u32>,
     info: ShadowTypeInfo,
     color: u32,
@@ -88,10 +89,16 @@ impl GameLogic {
             ping,
             identity: Arc::downgrade(&ping_object.visual_draw_identity_token),
             start_frame: self.frame,
-            grow_delay: module.grow_delay,
-            grow_time: module.grow_time,
+            config: DynamicShroudConfig {
+                shrink_delay: module.shrink_delay,
+                shrink_time: module.shrink_time,
+                grow_delay: module.grow_delay,
+                grow_time: module.grow_time,
+                final_vision: module.final_vision,
+                change_interval: module.change_interval,
+                grow_interval: module.grow_interval,
+            },
             native_range: ping_object.get_shroud_clearing_range(),
-            current_range: 0.0,
             last_frame: None,
             info: ShadowTypeInfo {
                 allow_updates: false,
@@ -128,7 +135,7 @@ impl GameLogic {
                 return false;
             }
             let elapsed = frame.saturating_sub(grid.start_frame);
-            if elapsed >= grid.grow_delay.saturating_add(grid.grow_time) {
+            if elapsed >= grid.config.grow_delay.saturating_add(grid.config.grow_time) {
                 return false;
             }
             if grid.last_frame == Some(frame) {
@@ -147,25 +154,25 @@ impl GameLogic {
             }
 
             let center = object.get_position();
-            let radius = grid.current_range + elapsed as f32 * 2.0;
-            let opacity = game_engine::base_type::real_to_int(
-                255.0 * (1.0 - grid.current_range / grid.native_range),
-            );
-            let angle_increment = (std::f32::consts::PI * 2.0) / MARK_COUNT as f32;
-            let mut angle: f32 = 0.0;
-            for mark in &grid.marks {
+            let replay = replay_after_updates(grid.config, grid.native_range, elapsed);
+            let grid_frame = replay
+                .last_effects
+                .animate_grid_decals
+                .unwrap_or_else(|| replay.runtime.grid_frame());
+            let opacity = game_engine::base_type::real_to_int(255.0 * grid_frame.opacity);
+            for (i, mark) in grid.marks.iter().enumerate() {
                 if let Some(mark) = mark {
-                    let mut x = center.x + angle.sin() * radius;
-                    let mut y = center.z + angle.cos() * radius;
-                    x -= (x as i32 % GRID_SPACING) as f32;
-                    y -= (y as i32 % GRID_SPACING) as f32;
+                    let (x, y) =
+                        grid_decal_planar_position(center.x, center.z, grid_frame.radius, i);
                     mark.set_position(x, y, 0.0);
                     mark.set_opacity(opacity);
                 }
-                angle += angle_increment;
             }
-            if elapsed >= grid.grow_delay {
-                grid.current_range += grid.native_range / grid.grow_time.max(1) as f32;
+            if !matches!(
+                replay.runtime.state,
+                DynamicShroudState::NotStartedYet | DynamicShroudState::Growing
+            ) {
+                return false;
             }
             grid.last_frame = Some(frame);
             true

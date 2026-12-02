@@ -7,6 +7,7 @@ pub mod body;
 pub mod body_damage;
 pub mod collision_avoidance;
 pub mod collision_weapon;
+pub mod dynamic_shroud;
 mod geometry;
 pub mod group_movement;
 pub use geometry::{sphere_edge_distance_squared, GeometryInfo, GeometryShape, GeometryType};
