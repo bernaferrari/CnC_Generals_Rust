@@ -2008,27 +2008,27 @@ impl RadarSystem {
                 self.y_sample.to_bits(),
             ],
         };
-        if self.partition_paint.as_ref().is_none_or(|last| last.key != key) {
-            self.partition_paint = Some(PartitionPaint {
-                key,
-                columns: partition_paint_axis::<{ RADAR_CELL_WIDTH as usize }>(
-                    width,
-                    cell_size,
-                    world_origin_xy[0],
-                    self.map_extent.lo.x,
-                    has_map_extent.then_some(self.x_sample),
-                ),
-                rows: partition_paint_axis::<{ RADAR_CELL_HEIGHT as usize }>(
-                    height,
-                    cell_size,
-                    world_origin_xy[1],
-                    self.map_extent.lo.y,
-                    has_map_extent.then_some(self.y_sample),
-                ),
-                painted_revision: None,
-            });
+        if self.partition_paint.as_ref().is_some_and(|last| last.key != key) {
+            self.partition_paint = None;
         }
-        let paint = self.partition_paint.as_mut().expect("partition paint geometry");
+        let paint = self.partition_paint.get_or_insert_with(|| PartitionPaint {
+            key,
+            columns: partition_paint_axis::<{ RADAR_CELL_WIDTH as usize }>(
+                width,
+                cell_size,
+                world_origin_xy[0],
+                self.map_extent.lo.x,
+                has_map_extent.then_some(self.x_sample),
+            ),
+            rows: partition_paint_axis::<{ RADAR_CELL_HEIGHT as usize }>(
+                height,
+                cell_size,
+                world_origin_xy[1],
+                self.map_extent.lo.y,
+                has_map_extent.then_some(self.y_sample),
+            ),
+            painted_revision: None,
+        });
         // Until another radar operation touches the grid, every rectangle
         // still has the uniform value set by its last partition paint.
         let rects_are_uniform = paint.painted_revision == Some(self.shroud_revision);
