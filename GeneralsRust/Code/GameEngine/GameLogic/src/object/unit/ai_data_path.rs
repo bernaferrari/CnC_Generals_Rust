@@ -138,9 +138,10 @@ impl UnitAiData {
     }
 
     pub(super) fn has_valid_locomotor_surfaces(&self) -> bool {
-        self.locomotor_set
-            .get_active()
-            .is_some_and(|loco| loco.get_legal_surfaces() != 0)
+        // C++ AIUpdateInterface::requestPath checks
+        // m_locomotorSet.getValidSurfaces(), the aggregate mask for the set,
+        // rather than requiring a currently active locomotor.
+        self.locomotor_set.get_valid_surfaces() != 0
     }
     pub(super) fn installed_path_last_layer(&self) -> Option<u8> {
         self.current_path_snapshot

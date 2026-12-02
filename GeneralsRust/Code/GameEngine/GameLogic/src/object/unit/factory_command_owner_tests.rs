@@ -174,25 +174,42 @@ fn factory_attack_sets_live_victim_position_and_weapon_limit_before_update() {
 }
 
 #[test]
-fn stationary_factory_move_to_object_does_not_enter_movement_state() {
+fn locomotorless_mobile_factory_move_to_object_enters_movement_state() {
     if !child(concat!(
         module_path!(),
-        "::stationary_factory_move_to_object_does_not_enter_movement_state"
+        "::locomotorless_mobile_factory_move_to_object_enters_movement_state"
     )) {
         return;
     }
     let _serial = crate::test_sync::lock();
     definitions();
     let actual = FactoryRuntime::new();
+    let target_id = actual.id + 1000;
+    let target = Arc::new(RwLock::new(Object::new_test(target_id, 100.0)));
+    crate::ai::object_registry::register_legacy_object(&target);
+    crate::object::registry::OBJECT_REGISTRY.register_object(target_id, &target);
     let mut command =
         AiCommandParams::new(AiCommandType::MoveToObject, CommandSourceType::FromPlayer);
-    command.obj = Some(actual.id + 1000);
+    command.obj = Some(target_id);
     let mut ai = actual.ai.lock().unwrap();
-    // No authored locomotor: CPP privateMoveToObject returns before clearing.
+    // AIUpdate.cpp:2902-2923 gates privateMoveToObject on Object::isMobile,
+    // not on an active locomotor. Object.cpp:2878-2888 makes this VEHICLE
+    // fixture mobile unless it is KINDOF_IMMOBILE or disabled.
+    // The set has valid surfaces, but no locomotor is currently active.
+    ai.unit_ai_for_test()
+        .expect("factory cached UnitAI")
+        .runtime
+        .data
+        .locomotor_set = crate::locomotor::LocomotorSet::from_surfaces(
+        crate::ai::pathfind_complete::SURFACE_GROUND,
+    );
     let mut has_active = false;
     ai.with_cur_locomotor(&mut |_| has_active = true);
     assert!(!has_active);
     ai.execute_command(&command).unwrap();
-    assert_eq!(ai.get_current_state_id(), None);
-    assert_eq!(ai.get_goal_object_id(), crate::common::INVALID_ID);
+    assert_eq!(
+        ai.get_current_state_id(),
+        Some(AIStateType::MoveTo as u32)
+    );
+    assert_eq!(ai.get_goal_object_id(), target_id);
 }

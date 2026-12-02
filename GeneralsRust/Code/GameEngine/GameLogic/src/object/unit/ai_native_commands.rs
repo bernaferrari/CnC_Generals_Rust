@@ -446,8 +446,16 @@ impl UnitAiStateRuntime<'_, '_> {
             }
             crate::ai::AiCommandType::MoveToObject => {
                 let mut machine = &mut *native_driver;
-                if self.runtime.data.ai_dead
-                    || self.runtime.data.locomotor_set.get_active().is_none()
+                if self.runtime.data.ai_dead {
+                    return Ok(());
+                }
+                // AIUpdate.cpp:2902-2923 gates on Object::isMobile, not on
+                // whether a locomotor is currently active.
+                let owner = self.owner().ok_or("native AI owner no longer available")?;
+                if !owner
+                    .read()
+                    .map_err(|_| "native AI owner lock poisoned")?
+                    .is_mobile()
                 {
                     return Ok(());
                 }
