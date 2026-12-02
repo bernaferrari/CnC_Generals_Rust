@@ -27,7 +27,9 @@ use crate::command_system::{CommandResult, CommandSystem, CommandType, GameComma
 use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId, Team, VictoryCondition};
 use crate::parallel_harness::RetailWorldDefinitions;
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
-use crate::skirmish_config::{apply_skirmish_config, golden_skirmish_config};
+use crate::skirmish_config::apply_skirmish_config;
+#[cfg(test)]
+use crate::skirmish_config::golden_skirmish_config;
 use glam::Vec3;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -2063,11 +2065,8 @@ fn boot_golden_world() -> GameLogic {
 pub(crate) fn boot_definitions_world(
     definitions: &RetailWorldDefinitions,
 ) -> generals_sim::GameLogicResult<GameLogic> {
-    let mut logic = definitions.new_mounted_world()
-        .map_err(generals_sim::GameLogicError::Configuration)?;
-    logic.with_own_services_mut(|logic| definitions.admit(logic))
-        .map_err(generals_sim::GameLogicError::Configuration)?;
-    Ok(logic)
+    definitions.boot_skirmish_world()
+        .map_err(generals_sim::GameLogicError::Configuration)
 }
 
 pub fn run_golden_skirmish(
