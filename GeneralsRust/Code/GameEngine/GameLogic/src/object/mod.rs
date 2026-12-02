@@ -1017,7 +1017,6 @@ fn module_upgrade_kind(module: &mut dyn Module) -> Option<UpgradeModuleKindMut<'
 
 enum DieModuleKindMut<'a> {
     Wrapper(&'a mut DieModuleWrapper),
-    LegacyBox(&'a mut Box<dyn DieModuleInterface>),
     Minefield(&'a mut crate::object::behavior::minefield_behavior::MinefieldBehaviorModule),
     ProductionUpdate(
         &'a mut crate::object::production::production_update_complete::ProductionUpdateCompleteModule,
@@ -1031,7 +1030,6 @@ impl<'a> DieModuleKindMut<'a> {
     fn into_interface(self) -> &'a mut dyn DieModuleInterface {
         match self {
             Self::Wrapper(module) => module,
-            Self::LegacyBox(module) => module.as_mut(),
             Self::Minefield(module) => module.behavior_mut(),
             Self::ProductionUpdate(module) => module.behavior_mut(),
             Self::SlowDeath(module) => module,
@@ -1069,11 +1067,6 @@ fn module_die_kind(module: &mut dyn Module) -> Option<DieModuleKindMut<'_>> {
         return (module as &mut dyn Any)
             .downcast_mut::<crate::object::behavior::slow_death_behavior::SlowDeathBehavior>()
             .map(DieModuleKindMut::SlowDeath);
-    }
-    if module.as_any().is::<Box<dyn DieModuleInterface>>() {
-        return (module as &mut dyn Any)
-            .downcast_mut::<Box<dyn DieModuleInterface>>()
-            .map(DieModuleKindMut::LegacyBox);
     }
     if module
         .as_any()
