@@ -826,10 +826,11 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
 
     let mut logic = GameLogic::new();
+    logic.admit_default_locomotors_if_unadmitted();
     // Retail WeaponObjects.ini nexus: SpawnBehavior (SpawnNumber 10,
     // InitialBurst 5, ExitDelay 5000ms). Members exist only through that
     // authored module; a hand-built template has none to spawn from.
-    let source = "Object GLAInfantryAngryMobNexus\nKindOf = INFANTRY SELECTABLE\nBody = ImmortalBody NexusBody\nMaxHealth = 99999\nInitialHealth = 99999\nEnd\nBehavior = AIUpdateInterface NexusAI\nEnd\nBehavior = SpawnBehavior Spawn\nSpawnNumber = 10\nSpawnReplaceDelay = 30000\nSpawnTemplateName = CombatMobMember\nInitialBurst = 5\nAggregateHealth = Yes\nExitByBudding = Yes\nEnd\nBehavior = QueueProductionExitUpdate Exit\nUnitCreatePoint = X:0 Y:0 Z:0\nNaturalRallyPoint = X:0 Y:0 Z:0\nExitDelay = 5000\nInitialBurst = 5\nEnd\nEnd\nObject CombatMobMember\nKindOf = INFANTRY SELECTABLE IGNORED_IN_GUI\nBody = ActiveBody Body\nMaxHealth = 50\nInitialHealth = 50\nEnd\nBehavior = MobMemberSlavedUpdate Slave\nEnd\nEnd\n";
+    let source = "Object GLAInfantryAngryMobNexus\nKindOf = INFANTRY SELECTABLE\nBody = ImmortalBody NexusBody\nMaxHealth = 99999\nInitialHealth = 99999\nEnd\nBehavior = AIUpdateInterface NexusAI\nEnd\nBehavior = SpawnBehavior Spawn\nSpawnNumber = 10\nSpawnReplaceDelay = 30000\nSpawnTemplateName = CombatMobMember\nInitialBurst = 5\nAggregateHealth = Yes\nExitByBudding = Yes\nEnd\nBehavior = QueueProductionExitUpdate Exit\nUnitCreatePoint = X:0 Y:0 Z:0\nNaturalRallyPoint = X:0 Y:0 Z:0\nExitDelay = 5000\nInitialBurst = 5\nEnd\nEnd\nObject CombatMobMember\nKindOf = INFANTRY SELECTABLE IGNORED_IN_GUI\nBody = ActiveBody Body\nMaxHealth = 50\nInitialHealth = 50\nEnd\nLocomotor = SET_NORMAL BasicHumanLocomotor\nBehavior = AIUpdateInterface MemberAI\nEnd\nBehavior = MobMemberSlavedUpdate Slave\nEnd\nEnd\n";
     logic
         .admit_receiving_module_content(
             crate::assets::ReceivingObjectContent::from_sources([(
@@ -908,7 +909,12 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     assert_eq!(members2 as u32, ANGRY_MOB_MAX_MEMBERS);
     let _ = ANGRY_MOB_INITIAL_MEMBERS;
 
-    // Follow nexus move via pathfind, not orbit teleport.
+    // Follow nexus movement through the exact autonomous scan, not the former
+    // orbit residual. MobMemberSlavedUpdate.cpp:51 desynchronizes construction
+    // with GameLogicRandomValue(0,20); lines 163-166 preincrement that counter
+    // and scan only when it reaches 16. There is no first-follow exemption:
+    // only a scan can issue the catch-up aiMoveToPosition (lines 193-226), so
+    // sixteen update frames are the worst-case scan window.
     if let Some((n, fixture_partition_n)) = logic.host_object_and_partition_mut(nid) {
         n.set_position_with_partition_owner(
             Vec3::new(50.0, 0.0, 20.0),
@@ -917,7 +923,9 @@ fn angry_mob_spawns_member_objects_on_nexus() {
             fixture_partition_n,
         );
     }
-    logic.update_angry_mob_member_follow();
+    for _ in 0..16 {
+        logic.update_angry_mob_member_follow();
+    }
     let mid = logic
         .host_objects()
         .registered_values()
@@ -930,22 +938,18 @@ fn angry_mob_spawns_member_objects_on_nexus() {
         .expect("member must path-follow the nexus");
     assert!((dest.x - 50.0).abs() < 20.0 && (dest.z - 20.0).abs() < 20.0);
 
-    // Nexus death destroys members.
-    if let Some(n) = logic.objects.get_mut(&nid) {
-        // Wave 752: under damage authority, do not zero host HP mid-frame
-        // (dual with GW HP writeback). Project lethal via damage log + flags.
-        {
-            n.health.current = 0.0;
-        }
-        n.status.destroyed = true;
-        n.status.effectively_dead = true;
-    }
+    // Master removal suicide is also pre-throttle: MobMemberSlavedUpdate.cpp
+    // checks for a missing master and calls Object::kill before the 16-frame
+    // scan gate (lines 121-128). Directly removing the master is therefore
+    // enough; a dead-but-present ImmortalBody nexus is not the trigger.
+    logic.destroy_object(nid).unwrap();
+    logic.process_destroy_list();
     logic.update_angry_mob_member_follow();
     assert!(
         logic
             .host_object(mid)
-            .map(|o| !o.is_alive() || o.status.destroyed)
-            .unwrap_or(true)
+            .is_some_and(|o| o.status.on_die_started),
+        "missing master must start Object::kill semantics on the member"
     );
 }
 
