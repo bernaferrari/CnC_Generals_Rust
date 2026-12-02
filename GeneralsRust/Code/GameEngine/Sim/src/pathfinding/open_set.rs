@@ -15,6 +15,26 @@ use super::cell::{GridCoord, PathfindLayerEnum};
 /// Public GridCoord stays (x, y); layer is search-only.
 pub(crate) type SearchKey = (GridCoord, PathfindLayerEnum);
 
+/// One search's C++ PathfindCellInfo fields for an admitted cell.
+pub(super) struct SearchVisit {
+    pub(super) g_score: u32,
+    pub(super) parent: Option<SearchKey>,
+    pub(super) closed: bool,
+    pub(super) blocked_by_ally: bool,
+}
+
+impl SearchVisit {
+    pub(super) fn open(g_score: u32, parent: Option<SearchKey>, blocked_by_ally: bool) -> Self {
+        Self { g_score, parent, closed: false, blocked_by_ally }
+    }
+
+    pub(super) fn accepts(&self, node: &AStarNode) -> bool {
+        !self.closed && node.g_score <= self.g_score
+    }
+}
+
+pub(super) type SearchVisits = rustc_hash::FxHashMap<SearchKey, SearchVisit>;
+
 /// A* node for priority queue
 /// Matches C++ PathfindCell structure at AIPathfind.cpp:6137-6357
 #[derive(Debug, Clone)]
@@ -55,7 +75,7 @@ impl Ord for AStarNode {
 
 /// Open-list storage preserving CPP's stable insertion order for equal costs.
 /// Decreased nodes are enqueued as new generations; callers reject stale
-/// generations against their current membership and g-score tables.
+/// generations against their current search record.
 pub(crate) struct OpenSet {
     nodes: BinaryHeap<AStarNode>,
     /// Rebased directly by the comparator fixtures when pinning overflow.

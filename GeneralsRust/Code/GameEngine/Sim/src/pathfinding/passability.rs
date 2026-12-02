@@ -5,13 +5,16 @@
 // Passability and movement cost: C++ validMovementPosition(),
 // validLocomotorSurfacesForCellType() and PathfindCell::costSoFar().
 
-use std::collections::{HashMap, HashSet};
+#[cfg(test)]
+use std::collections::HashMap;
+use std::collections::HashSet;
 
 use super::astar::AStarPathfinder;
 use super::cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, CellFlags, GridCoord, PathfindCellType, PathfindLayerEnum,
     SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };
+#[cfg(test)]
 use super::open_set::SearchKey;
 
 // Common/GameType.h: INVALID_ID is zero.
@@ -170,11 +173,11 @@ impl AStarPathfinder {
             surfaces,
             is_crusher,
             ObstacleIgnore::Cells(ignore_cells),
-            came_from,
+            came_from.get(&(from, from_layer)).map(|parent| parent.0),
         )
     }
 
-    pub(crate) fn movement_cost_with_policy(
+    pub(super) fn movement_cost_with_policy(
         &self,
         from: GridCoord,
         to: GridCoord,
@@ -182,7 +185,7 @@ impl AStarPathfinder {
         surfaces: u32,
         is_crusher: bool,
         ignore: ObstacleIgnore<'_>,
-        came_from: &HashMap<SearchKey, SearchKey>,
+        parent_coord: Option<GridCoord>,
     ) -> u32 {
         let Some(to_cell) = self.get_cell_on_layer(to, from_layer) else {
             return u32::MAX;
@@ -233,9 +236,8 @@ impl AStarPathfinder {
 
         // Apply turn cost penalty (AIPathfind.cpp:1705-1720)
         // This adds extra cost for turns in the path
-        if let Some(&parent_key) = came_from.get(&(from, from_layer)) {
+        if let Some(parent_coord) = parent_coord {
             // Calculate direction vectors
-            let parent_coord = parent_key.0;
             let prev_dir_x = from.x - parent_coord.x;
             let prev_dir_y = from.y - parent_coord.y;
             let curr_dir_x = to.x - from.x;

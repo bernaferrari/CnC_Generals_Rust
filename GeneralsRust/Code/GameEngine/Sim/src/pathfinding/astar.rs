@@ -6,14 +6,14 @@
 // ladder and its main expansion loop, the examineCellsCallback line seed,
 // path reconstruction and checkChangeLayers.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, hash_map::Entry};
 
 use super::cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, PATHFIND_CELL_SIZE_F, PathfindCell,
     PathfindCellType, PathfindLayerEnum, SURFACE_AIR, ZONE_IMPASSABLE_COST,
 };
 use super::hierarchical::ZoneVisit;
-use super::open_set::{AStarNode, OpenSet, SearchKey};
+use super::open_set::{AStarNode, OpenSet, SearchKey, SearchVisit, SearchVisits};
 use super::passability::ObstacleIgnore;
 
 /// A cell on the accepted A* parent chain, before Path node construction.
@@ -748,14 +748,10 @@ impl AStarPathfinder {
         dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
         blocked_by_ally: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
     ) -> Option<(Vec<SearchPathNode>, usize)> {
-        // Initialize open and closed sets
-        // Matches C++ at AIPathfind.cpp:6575-6581
+        // The heap alone orders work (C++ putOnSortedOpenList). Membership,
+        // costs, ancestry and ally flags share one record per search cell.
         let mut open_set = OpenSet::new();
-        let mut open_members: HashSet<SearchKey> = HashSet::new();
-        let mut closed_set: HashSet<SearchKey> = HashSet::new();
-        let mut came_from: HashMap<SearchKey, SearchKey> = HashMap::new();
-        let mut g_scores: HashMap<SearchKey, u32> = HashMap::new();
-        let mut ally_blocked_cells: HashSet<SearchKey> = HashSet::new();
+        let mut visits = SearchVisits::default();
 
         let start_layer = match start_layer {
             PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
@@ -803,8 +799,7 @@ impl AStarPathfinder {
         };
 
         open_set.push(start_node);
-        open_members.insert(start_key);
-        g_scores.insert(start_key, 0);
+        visits.insert(start_key, SearchVisit::open(0, None, false));
 
         // C++ m_isTunneling — clear once we expand into valid non-pinched cell.
         let mut is_tunneling = starts_tunneling;
@@ -815,11 +810,7 @@ impl AStarPathfinder {
         // Matches C++ while loop at AIPathfind.cpp:6589-6633
         while let Some(current) = open_set.pop_live(|node| {
             let key = (node.coord, node.layer);
-            open_members.contains(&key)
-                && g_scores
-                    .get(&key)
-                    .map(|&best_g| node.g_score <= best_g)
-                    .unwrap_or(true)
+            visits.get(&key).is_some_and(|visit| visit.accepts(node))
         }) {
             let current_key: SearchKey = (current.coord, current.layer);
             iterations += 1;
@@ -827,21 +818,18 @@ impl AStarPathfinder {
                 // Prevent infinite loops
                 if allow_partial {
                     return Some((
-                        self.reconstruct_path_with_layers(&came_from, &ally_blocked_cells, best_key),
+                        self.reconstruct_path_with_layers(&visits, best_key),
                         iterations,
                     ));
                 }
                 return None;
             }
 
-            // Popped from open (C++ removeFromOpenList).
-            open_members.remove(&current_key);
-
             // Goal reached!
             // C++ compares PathfindCell pointers: dest XY on destinationLayer.
             if current.coord == goal && current.layer == dest_layer {
                 return Some((
-                    self.reconstruct_path_with_layers(&came_from, &ally_blocked_cells, current_key),
+                    self.reconstruct_path_with_layers(&visits, current_key),
                     iterations,
                 ));
             }
@@ -854,7 +842,7 @@ impl AStarPathfinder {
 
             // Move current to closed set
             // Matches C++ at AIPathfind.cpp:6626
-            closed_set.insert(current_key);
+            visits.get_mut(&current_key)?.closed = true;
 
             // C++ checkChangeLayers(parent) before examineNeighboringCells.
             self.check_change_layers(
@@ -863,10 +851,7 @@ impl AStarPathfinder {
                 current.g_score,
                 current.f_score,
                 &mut open_set,
-                &mut open_members,
-                &closed_set,
-                &mut came_from,
-                &mut g_scores,
+                &mut visits,
             );
 
             // C++ examineNeighboringCells: examineCellsCallback along parent→goal
@@ -885,17 +870,14 @@ impl AStarPathfinder {
                     line_cell_ok,
                     cell_allowed,
                     &mut open_set,
-                    &mut open_members,
-                    &mut closed_set,
-                    &mut came_from,
-                    &mut g_scores,
-                    &mut ally_blocked_cells,
+                    &mut visits,
                 );
             }
 
             // Examine all neighbors
             // Matches C++ examineNeighboringCells() at AIPathfind.cpp:6125-6226
             // Neighbors stay on the CURRENT node's layer (C++ getCell(parent->getLayer())).
+            let parent_coord = visits[&current_key].parent.map(|parent| parent.0);
             let neighbors = current.coord.neighbors();
             // C++: firstDiagonal=4, adjacent={0,1,2,3,0}, neighborFlags[8]={false...}
             let mut neighbor_flags = [false; 8];
@@ -905,9 +887,9 @@ impl AStarPathfinder {
                 let neighbor_key: SearchKey = (neighbor_coord, current.layer);
                 // C++ AIPathfind.cpp:6167-6180: onList = getOpen() || getClosed(); skip.
                 // Never update g / never reopen from examineNeighboringCells.
-                if open_members.contains(&neighbor_key) || closed_set.contains(&neighbor_key) {
+                let Entry::Vacant(neighbor) = visits.entry(neighbor_key) else {
                     continue;
-                }
+                };
 
                 // C++ isHuman logical extent clamp (examineNeighboringCells).
                 if let Some(ok) = cell_allowed {
@@ -976,7 +958,7 @@ impl AStarPathfinder {
                     surfaces,
                     is_crusher,
                     ignore,
-                    &came_from,
+                    parent_coord,
                 );
                 if movement_cost == u32::MAX {
                     // Tunneling / force / dozerHack: still expand with base ortho/diag step.
@@ -1058,12 +1040,9 @@ impl AStarPathfinder {
 
                 // First visit only (onList already skipped). C++ 6321-6327 is unreachable
                 // after the 6177-6180 continue.
-                if blocked_by_ally.is_some_and(|observe| observe(neighbor_coord, current.layer)) {
-                    ally_blocked_cells.insert(neighbor_key);
-                }
-                came_from.insert(neighbor_key, current_key);
-                g_scores.insert(neighbor_key, tentative_g);
-                open_members.insert(neighbor_key);
+                let ally_blocked =
+                    blocked_by_ally.is_some_and(|observe| observe(neighbor_coord, current.layer));
+                neighbor.insert(SearchVisit::open(tentative_g, Some(current_key), ally_blocked));
 
                 // Calculate h_score and f_score
                 // C++: if m_isTunneling, costRemaining = 0 (closest valid cell).
@@ -1092,7 +1071,7 @@ impl AStarPathfinder {
         // Matches C++ at AIPathfind.cpp:6635-6693
         if allow_partial {
             Some((
-                self.reconstruct_path_with_layers(&came_from, &ally_blocked_cells, best_key),
+                self.reconstruct_path_with_layers(&visits, best_key),
                 iterations,
             ))
         } else {
@@ -1103,46 +1082,7 @@ impl AStarPathfinder {
     /// C++ Pathfinder::examineCellsCallback line seed (AIPathfind.cpp:5996-6093).
     /// Walks Bresenham from parent toward goal; inserts clear cells at half ortho cost.
     /// Unlike examineNeighboringCells, this CAN reopen if the new g is better (C++ 6063-6088).
-    #[cfg(test)]
-    pub(crate) fn examine_cells_toward_goal(
-        &self,
-        parent: GridCoord,
-        layer: PathfindLayerEnum,
-        parent_g: u32,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-        open_set: &mut OpenSet,
-        open_members: &mut HashSet<SearchKey>,
-        closed_set: &mut HashSet<SearchKey>,
-        came_from: &mut HashMap<SearchKey, SearchKey>,
-        g_scores: &mut HashMap<SearchKey, u32>,
-    ) {
-        self.examine_cells_toward_goal_with_policy(
-            parent,
-            layer,
-            parent_g,
-            goal,
-            surfaces,
-            is_crusher,
-            ObstacleIgnore::Cells(ignore_cells),
-            force_passable,
-            line_cell_ok,
-            cell_allowed,
-            open_set,
-            open_members,
-            closed_set,
-            came_from,
-            g_scores,
-            &mut HashSet::new(),
-        );
-    }
-
-    fn examine_cells_toward_goal_with_policy(
+    pub(super) fn examine_cells_toward_goal_with_policy(
         &self,
         parent: GridCoord,
         layer: PathfindLayerEnum,
@@ -1155,11 +1095,7 @@ impl AStarPathfinder {
         line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
         cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
         open_set: &mut OpenSet,
-        open_members: &mut HashSet<SearchKey>,
-        closed_set: &mut HashSet<SearchKey>,
-        came_from: &mut HashMap<SearchKey, SearchKey>,
-        g_scores: &mut HashMap<SearchKey, u32>,
-        ally_blocked_cells: &mut HashSet<SearchKey>,
+        visits: &mut SearchVisits,
     ) {
         let mut from_g = parent_g;
         super::visit_cell_line((parent.x, parent.y), (goal.x, goal.y), |from, to| {
@@ -1187,18 +1123,22 @@ impl AStarPathfinder {
             // The original callback may improve an open or closed cell.
             let new_g = from_g.saturating_add(COST_ORTHOGONAL / 2);
             let to_key: SearchKey = (to, to_layer);
-            // C++ clears this even if the existing cheaper parent is retained.
-            ally_blocked_cells.remove(&to_key);
-            if (open_members.contains(&to_key) || closed_set.contains(&to_key))
-                && g_scores.get(&to_key).is_some_and(|&old| old <= new_g)
-            {
-                from_g = g_scores[&to_key];
-                return true;
+            let parent = Some((from, from_layer));
+            match visits.entry(to_key) {
+                Entry::Occupied(mut old) => {
+                    let visit = old.get_mut();
+                    // C++ clears the ally flag even when it retains the existing parent.
+                    if visit.g_score <= new_g {
+                        visit.blocked_by_ally = false;
+                        from_g = visit.g_score;
+                        return true;
+                    }
+                    *visit = SearchVisit::open(new_g, parent, false);
+                }
+                Entry::Vacant(new) => {
+                    new.insert(SearchVisit::open(new_g, parent, false));
+                }
             }
-            closed_set.remove(&to_key);
-            open_members.insert(to_key);
-            came_from.insert(to_key, (from, from_layer));
-            g_scores.insert(to_key, new_g);
             let h_score = to.diagonal_distance(&goal);
             open_set.push(AStarNode {
                 coord: to,
@@ -1214,20 +1154,20 @@ impl AStarPathfinder {
 
     fn reconstruct_path_with_layers(
         &self,
-        came_from: &HashMap<SearchKey, SearchKey>,
-        ally_blocked_cells: &HashSet<SearchKey>,
+        visits: &SearchVisits,
         mut current: SearchKey,
     ) -> Vec<SearchPathNode> {
         let mut path = Vec::new();
         loop {
+            let visit = visits.get(&current);
             path.push(SearchPathNode {
                 coord: current.0,
                 layer: current.1,
-                blocked_by_ally: ally_blocked_cells.contains(&current),
+                blocked_by_ally: visit.is_some_and(|visit| visit.blocked_by_ally),
                 is_cliff: self.get_cell_on_layer(current.0, current.1)
                     .is_some_and(|cell| cell.get_type() == PathfindCellType::Cliff),
             });
-            let Some(&parent) = came_from.get(&current) else { break };
+            let Some(parent) = visit.and_then(|visit| visit.parent) else { break };
             current = parent;
         }
         path.reverse();
@@ -1239,17 +1179,14 @@ impl AStarPathfinder {
     /// If `connectLayer != LAYER_INVALID`, enqueue the same (x,y) on that layer
     /// with the parent's costSoFar and totalCost (0 extra), unless already on open/closed.
     /// Returns true when a new same-xy layered node was inserted.
-    pub(crate) fn check_change_layers(
+    pub(super) fn check_change_layers(
         &self,
         coord: GridCoord,
         current_layer: PathfindLayerEnum,
         parent_g: u32,
         parent_f: u32,
         open_set: &mut OpenSet,
-        open_members: &mut HashSet<SearchKey>,
-        closed_set: &HashSet<SearchKey>,
-        came_from: &mut HashMap<SearchKey, SearchKey>,
-        g_scores: &mut HashMap<SearchKey, u32>,
+        visits: &mut SearchVisits,
     ) -> bool {
         let Some(cell) = self.get_cell_on_layer(coord, current_layer) else {
             return false;
@@ -1272,13 +1209,11 @@ impl AStarPathfinder {
             PathfindLayerEnum::Ground
         };
         let key: SearchKey = (coord, resolved_connect);
-        if open_members.contains(&key) || closed_set.contains(&key) {
+        let Entry::Vacant(visit) = visits.entry(key) else {
             return false;
-        }
+        };
         let parent_key: SearchKey = (coord, current_layer);
-        came_from.insert(key, parent_key);
-        g_scores.insert(key, parent_g);
-        open_members.insert(key);
+        visit.insert(SearchVisit::open(parent_g, Some(parent_key), false));
         open_set.push(AStarNode {
             coord,
             layer: resolved_connect,

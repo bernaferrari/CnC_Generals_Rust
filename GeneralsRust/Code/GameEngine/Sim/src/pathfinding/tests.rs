@@ -1,4 +1,6 @@
 use super::*;
+use super::open_set::{SearchVisit, SearchVisits};
+use super::passability::ObstacleIgnore;
 
 #[test]
 fn obstacle_removal_uses_the_resolved_layer_and_owner() {
@@ -906,10 +908,9 @@ fn cpp_open_list_cheaper_line_seed_reinserts_after_peer_and_skips_stale_entry() 
     let target_key = (target, PathfindLayerEnum::Ground);
     let peer_key = (peer, PathfindLayerEnum::Ground);
     let mut open = OpenSet::new();
-    let mut open_members = HashSet::from([target_key, peer_key]);
-    let mut closed = HashSet::new();
-    let mut came_from = HashMap::new();
-    let mut g_scores = HashMap::from([(target_key, 20), (peer_key, 10)]);
+    let mut visits = SearchVisits::default();
+    visits.insert(target_key, SearchVisit::open(20, None, true));
+    visits.insert(peer_key, SearchVisit::open(10, None, false));
 
     // Existing target has total 30. The line callback improves it to g=5,
     // h=10, total 15, equal to the peer already waiting at total 15.
@@ -929,37 +930,31 @@ fn cpp_open_list_cheaper_line_seed_reinserts_after_peer_and_skips_stale_entry() 
     });
 
     let only_target_on_line = |cell, _layer| cell != goal;
-    pathfinder.examine_cells_toward_goal(
+    pathfinder.examine_cells_toward_goal_with_policy(
         parent,
         PathfindLayerEnum::Ground,
         0,
         goal,
         SURFACE_GROUND,
         false,
-        None,
+        ObstacleIgnore::Cells(None),
         None,
         Some(&only_target_on_line),
         None,
         &mut open,
-        &mut open_members,
-        &mut closed,
-        &mut came_from,
-        &mut g_scores,
+        &mut visits,
     );
 
-    assert_eq!(g_scores.get(&target_key), Some(&5));
+    assert_eq!(visits[&target_key].g_score, 5);
+    assert!(!visits[&target_key].blocked_by_ally);
     assert_eq!(open.len(), 3, "old and replacement heap entries coexist");
     let mut expanded = Vec::new();
     while let Some(node) = open.pop_live(|node| {
         let key = (node.coord, node.layer);
-        open_members.contains(&key)
-            && g_scores
-                .get(&key)
-                .map(|&best_g| node.g_score <= best_g)
-                .unwrap_or(true)
+        visits.get(&key).is_some_and(|visit| visit.accepts(node))
     }) {
         let key = (node.coord, node.layer);
-        open_members.remove(&key);
+        visits.get_mut(&key).unwrap().closed = true;
         expanded.push(node.coord);
     }
     assert_eq!(expanded, vec![peer, target]);
@@ -1066,29 +1061,27 @@ fn check_change_layers_enqueues_same_xy_at_parent_cost() {
     pf.set_cell_connect_layer(start, PathfindLayerEnum::Top);
 
     let mut open_set = OpenSet::new();
-    let mut open_members = HashSet::new();
-    let mut closed_set = HashSet::new();
-    closed_set.insert((start, PathfindLayerEnum::Ground));
-    let mut came_from = HashMap::new();
-    let mut g_scores = HashMap::new();
+    let mut visits = SearchVisits::default();
+    let ground = (start, PathfindLayerEnum::Ground);
+    visits.insert(ground, SearchVisit {
+        closed: true,
+        ..SearchVisit::open(40, None, false)
+    });
     let enqueued = pf.check_change_layers(
         start,
         PathfindLayerEnum::Ground,
         40,
         99,
         &mut open_set,
-        &mut open_members,
-        &closed_set,
-        &mut came_from,
-        &mut g_scores,
+        &mut visits,
     );
     assert!(
         enqueued,
         "checkChangeLayers must enqueue same-xy connect layer"
     );
     let key = (start, PathfindLayerEnum::Top);
-    assert!(open_members.contains(&key));
-    assert_eq!(g_scores.get(&key).copied(), Some(40));
+    assert!(!visits[&key].closed);
+    assert_eq!(visits[&key].g_score, 40);
     let node = open_set
         .pop_live(|_| true)
         .expect("layered node on open set");
@@ -1096,10 +1089,9 @@ fn check_change_layers_enqueues_same_xy_at_parent_cost() {
     assert_eq!(node.layer, PathfindLayerEnum::Top);
     assert_eq!(node.g_score, 40);
     assert_eq!(node.f_score, 99);
-    assert_eq!(came_from.get(&key), Some(&(start, PathfindLayerEnum::Ground)));
+    assert_eq!(visits[&key].parent, Some(ground));
 
     // Already on open: do not re-enqueue.
-    open_members.insert(key);
     assert!(
         !pf.check_change_layers(
             start,
@@ -1107,10 +1099,7 @@ fn check_change_layers_enqueues_same_xy_at_parent_cost() {
             40,
             99,
             &mut open_set,
-            &mut open_members,
-            &closed_set,
-            &mut came_from,
-            &mut g_scores,
+            &mut visits,
         ),
         "already on open list must not re-enqueue"
     );
@@ -1146,26 +1135,23 @@ fn check_change_layers_missing_top_falls_back_to_closed_ground() {
     pf.set_cell_connect_layer(start, PathfindLayerEnum::Top);
 
     let mut open_set = OpenSet::new();
-    let mut open_members = HashSet::new();
-    let mut closed_set = HashSet::new();
-    closed_set.insert((start, PathfindLayerEnum::Ground));
-    let mut came_from = HashMap::new();
-    let mut g_scores = HashMap::new();
+    let mut visits = SearchVisits::default();
+    let ground = (start, PathfindLayerEnum::Ground);
+    visits.insert(ground, SearchVisit {
+        closed: true,
+        ..SearchVisit::open(40, None, false)
+    });
     assert!(!pf.check_change_layers(
         start,
         PathfindLayerEnum::Ground,
         40,
         99,
         &mut open_set,
-        &mut open_members,
-        &closed_set,
-        &mut came_from,
-        &mut g_scores,
+        &mut visits,
     ));
     assert!(open_set.is_empty());
-    assert!(open_members.is_empty());
-    assert!(came_from.is_empty());
-    assert!(g_scores.is_empty());
+    assert_eq!(visits.len(), 1);
+    assert!(visits[&ground].closed);
 }
 
 #[test]
@@ -1611,10 +1597,9 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
     let peer_after_key = (peer_after, layer);
 
     let mut open = OpenSet::new();
-    let mut open_members = HashSet::from([target_key, peer_before_key]);
-    let mut closed = HashSet::new();
-    let mut came_from = HashMap::new();
-    let mut g_scores = HashMap::from([(target_key, 20u32), (peer_before_key, 15u32)]);
+    let mut visits = SearchVisits::default();
+    visits.insert(target_key, SearchVisit::open(20, None, false));
+    visits.insert(peer_before_key, SearchVisit::open(15, None, false));
 
     open.push(AStarNode {
         coord: target,
@@ -1633,29 +1618,26 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
 
     // Line walk stops before the goal so it only re-costs the target.
     let stop_before_goal = |cell: GridCoord, _layer: PathfindLayerEnum| cell != goal;
-    pf.examine_cells_toward_goal(
+    pf.examine_cells_toward_goal_with_policy(
         parent,
         layer,
         0,
         goal,
         SURFACE_GROUND,
         false,
-        None,
+        ObstacleIgnore::Cells(None),
         None,
         Some(&stop_before_goal),
         None,
         &mut open,
-        &mut open_members,
-        &mut closed,
-        &mut came_from,
-        &mut g_scores,
+        &mut visits,
     );
 
     // Decrease took effect (C++ 6071-6075 setCostSoFar/setParentCell/setTotalCost).
-    assert_eq!(g_scores.get(&target_key), Some(&5), "g must drop to 0+5");
+    assert_eq!(visits[&target_key].g_score, 5, "g must drop to 0+5");
     assert_eq!(
-        came_from.get(&target_key),
-        Some(&(parent, layer)),
+        visits[&target_key].parent,
+        Some((parent, layer)),
         "re-discovery must re-parent the cell (C++ 6073 setParentCell)"
     );
     // 3 heap generations coexist: stale target (t=0), peer_before (t=1),
@@ -1669,7 +1651,7 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
     // peer_after is enqueued only AFTER the reinsertion — exactly the C++ order.
     // (The search always pairs a push with open-membership bookkeeping; mirror
     // that here so pop_live's is_live filter accepts the node.)
-    open_members.insert(peer_after_key);
+    visits.insert(peer_after_key, SearchVisit::open(15, None, false));
     open.push(AStarNode {
         coord: peer_after,
         layer,
@@ -1681,14 +1663,10 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
     let mut expanded = Vec::new();
     while let Some(node) = open.pop_live(|node| {
         let key = (node.coord, node.layer);
-        open_members.contains(&key)
-            && g_scores
-                .get(&key)
-                .map(|&best_g| node.g_score <= best_g)
-                .unwrap_or(true)
+        visits.get(&key).is_some_and(|visit| visit.accepts(node))
     }) {
         let key = (node.coord, node.layer);
-        open_members.remove(&key);
+        visits.get_mut(&key).unwrap().closed = true;
         expanded.push(node.coord);
     }
 
@@ -1721,26 +1699,20 @@ fn line_seed_passes_the_resolved_previous_layer_to_occupancy() {
         true
     };
     let mut open = OpenSet::new();
-    let mut open_members = HashSet::new();
-    let mut closed = HashSet::new();
-    let mut parents = HashMap::new();
-    let mut costs = HashMap::new();
-    pf.examine_cells_toward_goal(
+    let mut visits = SearchVisits::default();
+    pf.examine_cells_toward_goal_with_policy(
         parent,
         PathfindLayerEnum::Top,
         0,
         goal,
         SURFACE_GROUND,
         false,
-        None,
+        ObstacleIgnore::Cells(None),
         None,
         Some(&observe),
         None,
         &mut open,
-        &mut open_members,
-        &mut closed,
-        &mut parents,
-        &mut costs,
+        &mut visits,
     );
     assert_eq!(
         *seen.borrow(),
@@ -1750,7 +1722,7 @@ fn line_seed_passes_the_resolved_previous_layer_to_occupancy() {
             (GridCoord::new(4, 1), PathfindLayerEnum::Ground),
         ]
     );
-    assert!(costs.contains_key(&(GridCoord::new(3, 1), PathfindLayerEnum::Ground)));
+    assert!(visits.contains_key(&(GridCoord::new(3, 1), PathfindLayerEnum::Ground)));
 }
 
 #[test]
