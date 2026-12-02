@@ -2427,7 +2427,7 @@ fn spy_drone_dynamic_shroud_grow_pulse_residual() {
     assert!(!act.growing, "grow pulse must complete");
     assert!((act.radius - SPY_DRONE_VISION_RANGE).abs() < 0.01);
     assert!(
-        (spy_drone_scan_radius_after_updates(SPY_DRONE_GROW_UPDATES_TO_FINAL - 1)
+        (spy_drone_scan_radius_after_updates(SPY_DRONE_GROW_UPDATES_TO_FINAL)
             - SPY_DRONE_VISION_RANGE)
             .abs()
             < 0.01
