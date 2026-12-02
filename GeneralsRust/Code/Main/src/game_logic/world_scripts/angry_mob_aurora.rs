@@ -1111,7 +1111,10 @@ impl GameLogic {
         let mut sum_health = 0.0;
         let mut sum_max_health = 0.0;
         let mut count = 0u32;
-        for (child_id, child_birth) in children {
+        let mut self_tasking_count = 0u32;
+        let mut somebody_is_selected = false;
+        let mut somebody_is_not_selected = false;
+        for (child_id, child_birth) in children.iter().copied() {
             if self.visual_world_epoch != epoch { return; }
             let Some(parent) = self.objects.lookup(&parent_id)
                 .filter(|parent| parent.visual_object_generation == birth)
@@ -1119,6 +1122,12 @@ impl GameLogic {
             let Some(child) = self.objects.lookup(&child_id)
                 .filter(|child| parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child))
             else { continue; };
+            // C++ scans the first SlavedUpdate interface before the veterancy
+            // propagation. Ordinary SlavedUpdate is never self-tasking; the
+            // MobMemberSlavedUpdate runtime flag is the only true case.
+            if child.mob_member_self_tasking {
+                self_tasking_count += 1;
+            }
             let child_level = child.experience.level;
             let target = if rank(child_level) > rank(parent_level) {
                 Some((parent_id, child_level))
@@ -1144,8 +1153,78 @@ impl GameLogic {
             sum_position += child.get_position();
             sum_health += child.health.current;
             sum_max_health += child.health.maximum;
+            if child.selected {
+                somebody_is_selected = true;
+            } else {
+                somebody_is_not_selected = true;
+            }
             count += 1;
         }
+        if self.visual_world_epoch != epoch { return; }
+        let Some(parent) = self.objects.get_mut(&parent_id)
+            .filter(|parent| parent.visual_object_generation == birth)
+        else { return; };
+        parent.spawn_behavior_self_tasking_count = self_tasking_count;
+        let parent_selected = parent.selected;
+        drop(parent);
+
+        // C++ selection propagation: when any live spawn is selected and
+        // either the parent or another spawn is not, unselected spawns are
+        // selected in m_spawnIDs order, followed by the parent. The direct UI
+        // selection has no mass-selectable gate; the accompanying logical
+        // selection does (GameLogic::selectObject with createNewSelection=false).
+        if somebody_is_selected && (!parent_selected || somebody_is_not_selected) {
+            let mut propagated = false;
+            if somebody_is_not_selected {
+                for (child_id, child_birth) in children.iter().copied() {
+                    if self.visual_world_epoch != epoch { return; }
+                    let valid_unselected = self
+                        .objects
+                        .lookup(&parent_id)
+                        .zip(self.objects.lookup(&child_id))
+                        .is_some_and(|(parent, child)| {
+                            parent.visual_object_generation == birth
+                                && parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child)
+                                && !child.selected
+                        });
+                    if valid_unselected && self.admit_spawn_aggregate_drawable_selection(child_id) {
+                        propagated = true;
+                    }
+                }
+            }
+            if self.visual_world_epoch != epoch { return; }
+            let parent_needs_selection = self
+                .objects
+                .lookup(&parent_id)
+                .is_some_and(|parent| parent.visual_object_generation == birth && !parent.selected);
+            if parent_needs_selection && self.admit_spawn_aggregate_drawable_selection(parent_id) {
+                propagated = true;
+            }
+            if propagated {
+                let mut voice_ids = Vec::new();
+                for (child_id, child_birth) in children.iter().copied() {
+                    let valid_selected = self
+                        .objects
+                        .lookup(&parent_id)
+                        .zip(self.objects.lookup(&child_id))
+                        .is_some_and(|(parent, child)| {
+                            parent.visual_object_generation == birth
+                                && parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child)
+                                && child.selected
+                        });
+                    if valid_selected {
+                        voice_ids.push(child_id);
+                    }
+                }
+                if self.objects.lookup(&parent_id).is_some_and(|parent| {
+                    parent.visual_object_generation == birth && parent.selected
+                }) {
+                    voice_ids.push(parent_id);
+                }
+                self.queue_create_selected_group_voice(&voice_ids);
+            }
+        }
+
         if self.visual_world_epoch != epoch { return; }
         let Some(parent) = self.objects.get_mut(&parent_id)
             .filter(|parent| parent.visual_object_generation == birth)
@@ -1159,7 +1238,9 @@ impl GameLogic {
             (100.0 * sum_health / perfect_health) as i32
         };
         parent.set_initial_health_percent(percent);
-        parent.set_status_masked(true);
+        // SpawnBehavior.cpp:996 uses Object::setStatus, not maskObject: this
+        // sets the MASKED bit without the maskObject deselection side effect.
+        parent.status.masked = true;
     }
 
 

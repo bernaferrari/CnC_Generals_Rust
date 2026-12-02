@@ -87,3 +87,72 @@ fn aggregate_health_and_offset_use_ordinary_authored_children() {
     let expected = mean - parent_object.get_position();
     assert_eq!(parent_object.health_box_offset, [expected.x, expected.y, expected.z]);
 }
+
+#[test]
+fn aggregate_selection_and_self_tasking_are_instance_scoped() {
+    let (mut world_a, parent_a, children_a) = session();
+    let (world_b, parent_b, children_b) = session();
+    assert_eq!(parent_a, parent_b);
+    assert_eq!(children_a, children_b);
+
+    assert!(world_a.admit_spawn_aggregate_drawable_selection(children_a[0]));
+    world_a
+        .objects
+        .get_mut(&children_a[1])
+        .unwrap()
+        .mob_member_self_tasking = true;
+    world_a.compute_spawn_behavior_aggregate(parent_a);
+
+    // SpawnBehavior.cpp:877-897: unselected spawns are selected in roster
+    // order, then the parent. InGameUI::selectDrawable push_front ordering is
+    // therefore parent, second child, originally selected first child.
+    for id in [parent_a, children_a[0], children_a[1]] {
+        assert!(world_a.host_object(id).unwrap().selected, "{id:?} selected");
+    }
+    assert_eq!(
+        world_a.selected_objects,
+        vec![parent_a, children_a[1], children_a[0]]
+    );
+    assert_eq!(
+        world_a.host_object(parent_a).unwrap().spawn_behavior_self_tasking_count,
+        1
+    );
+
+    for id in [parent_b, children_b[0], children_b[1]] {
+        assert!(!world_b.host_object(id).unwrap().selected, "{id:?} isolated");
+    }
+    assert!(world_b.selected_objects.is_empty());
+    assert_eq!(
+        world_b.host_object(parent_b).unwrap().spawn_behavior_self_tasking_count,
+        0
+    );
+}
+
+#[test]
+fn self_tasking_count_recounts_first_slaved_flag_and_missing_children() {
+    let (mut world, parent, children) = session();
+    for child in &children {
+        world.objects.get_mut(child).unwrap().mob_member_self_tasking = true;
+    }
+    world.compute_spawn_behavior_aggregate(parent);
+    assert_eq!(
+        world.host_object(parent).unwrap().spawn_behavior_self_tasking_count,
+        2
+    );
+
+    world.objects.get_mut(&children[0]).unwrap().mob_member_self_tasking = false;
+    world.compute_spawn_behavior_aggregate(parent);
+    assert_eq!(
+        world.host_object(parent).unwrap().spawn_behavior_self_tasking_count,
+        1
+    );
+
+    // A stale roster id is skipped, matching the C++ findObjectByID null
+    // branch; the count is recomputed rather than decrementing a cached total.
+    world.objects.remove(&children[1]);
+    world.compute_spawn_behavior_aggregate(parent);
+    assert_eq!(
+        world.host_object(parent).unwrap().spawn_behavior_self_tasking_count,
+        0
+    );
+}
