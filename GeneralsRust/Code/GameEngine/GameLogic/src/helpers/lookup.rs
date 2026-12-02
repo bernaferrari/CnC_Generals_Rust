@@ -912,7 +912,7 @@ impl TheThingFactory {
         )
     }
 
-    fn new_object_with_team_handle_and_factory_flags(
+    pub(crate) fn new_object_with_team_handle_and_factory_flags(
         &self,
         template: Arc<dyn crate::common::ThingTemplate>,
         team: Option<Arc<RwLock<crate::team::Team>>>,

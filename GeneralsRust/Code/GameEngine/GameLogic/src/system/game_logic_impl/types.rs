@@ -153,43 +153,19 @@ impl TheObjectFactory {
         team: Option<Arc<RwLock<Team>>>,
         status_bits: crate::common::ObjectStatusMaskType,
     ) -> Result<Arc<RwLock<Object>>, Box<dyn std::error::Error + Send + Sync>> {
-        let object_id = {
-            let mutex = get_game_logic();
-            let mut logic = mutex
-                .lock()
-                .map_err(|_| "GameLogic mutex poisoned when allocating object id")?;
-            logic.allocate_object_id()
-        };
-
-        let mut status_mask = template.get_initial_object_status();
-        status_mask |= status_bits;
-        let object = Object::new_with_id(template.clone(), object_id, status_mask, team)?;
-
-        {
-            let mutex = get_game_logic();
-            let mut logic = mutex
-                .lock()
-                .map_err(|_| "GameLogic mutex poisoned when registering object")?;
-            logic
-                .admit_object(object.clone())
-                .map_err(|err| format!("Failed to register object: {:?}", err))?;
-        }
-
-        // ThingFactory.cpp:303-319: onCreate, partition registration, initObject.
-        object
-            .write()
-            .map_err(|e| format!("object write lock poisoned: {}", e))?
-            .run_on_create();
-        get_game_logic()
-            .lock()
-            .map_err(|_| "GameLogic mutex poisoned when registering object partition")?
-            .register_object_with_partition(object_id, &object);
-        object
-            .write()
-            .map_err(|e| format!("object write lock poisoned: {}", e))?
-            .init_object_after_create();
-
-        Ok(object)
+        // ThingFactory.cpp:281-319 selects any build variation, creates through
+        // the receiving object manager/factory, runs onCreate, registers the
+        // partition identity, then initObject. That owning factory carries the
+        // world's module catalog; this compatibility facade must not assemble
+        // modules from whichever catalog is ambiently published.
+        crate::helpers::TheThingFactory::get()?
+            .new_object_with_team_handle_and_factory_flags(
+                template,
+                team,
+                status_bits,
+                crate::object::object_factory::ObjectCreationFlags::NONE,
+                None,
+            )
     }
 }
 
