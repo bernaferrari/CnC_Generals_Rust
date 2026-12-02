@@ -1864,6 +1864,72 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
+fn road_light_updates_reuse_scorch_buffers_until_their_inputs_change() {
+    use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+
+    crate::test_support::ensure_ambient_host();
+    let instance = wgpu::Instance::default();
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("scorch buffer test requires a GPU adapter");
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("scorch buffer test requires a GPU device");
+    let device = Arc::new(device);
+    let queue = Arc::new(queue);
+    let mut visual = live_terrain_visual(
+        &device,
+        &queue,
+        &[],
+        HeightMap::new(64, 64, 0.0, 10.0),
+        1.0,
+    );
+    visual.create_road_pipeline(&device).unwrap();
+    assert!(visual.add_scorch([142.0, 152.0, 0.0], 18.0, 0));
+    visual.update_road_meshes().unwrap();
+    assert!(!visual.scorches_need_gpu_rebuild());
+    let vertex_buffer = visual.scorch_meshes[0].vertex_buffer.clone();
+    let index_buffer = visual.scorch_meshes[0].index_buffer.clone();
+
+    let mut scene = DisplayLightScene::default();
+    assert!(scene.create_pulse(DisplayLightPulse {
+        pos: [142.0, 152.0, 0.0],
+        color: [1.0, 0.0, 0.0],
+        inner_radius: 10.0,
+        outer_radius: 80.0,
+        increase_frames: 0,
+        decay_frames: 0,
+    }));
+    visual.admit_dynamic_lights(scene.lights());
+    assert!(visual.overlay_gpu_meshes_dirty);
+    visual.update_road_meshes().unwrap();
+    assert_eq!(visual.scorch_meshes[0].vertex_buffer, vertex_buffer);
+    assert_eq!(visual.scorch_meshes[0].index_buffer, index_buffer);
+
+    assert!(visual.add_scorch([182.0, 152.0, 0.0], 18.0, 1));
+    assert!(visual.scorches_need_gpu_rebuild());
+    visual.update_scorch_meshes(&device);
+    let added_buffer = visual.scorch_meshes[0].vertex_buffer.clone();
+    assert_ne!(added_buffer, vertex_buffer);
+
+    visual.apply_accepted_height(14, 15, 50);
+    assert!(visual.scorches_need_gpu_rebuild());
+    visual.update_scorch_meshes(&device);
+    let reshaped_buffer = visual.scorch_meshes[0].vertex_buffer.clone();
+    assert_ne!(reshaped_buffer, added_buffer);
+    assert!(!visual.scorches_need_gpu_rebuild());
+
+    visual
+        .load_heightmap_from_data(HeightMap::new(64, 64, 30.0, 10.0), None, None)
+        .unwrap();
+    assert!(visual.scorches_need_gpu_rebuild());
+    visual.update_scorch_meshes(&device);
+    assert_ne!(visual.scorch_meshes[0].vertex_buffer, reshaped_buffer);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
 fn native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv() {
     use crate::terrain::{
         TREE_TILE_DATA_LEN, TreeModuleData, TreeSphere, TreeTgaHeader, TreeTileImageSpec,

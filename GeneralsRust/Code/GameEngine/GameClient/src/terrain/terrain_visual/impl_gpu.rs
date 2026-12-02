@@ -1045,6 +1045,11 @@ impl TerrainVisualImpl {
 
     fn update_scorch_meshes(&mut self, device: &wgpu::Device) {
         self.ensure_scorch_texture_bind_group(device);
+        // BaseHeightMap::updateScorches reuses the baked vertices during road
+        // rebuilds. Scorch vertices use static terrain height and diffuse.
+        if !self.scorches_need_gpu_rebuild() {
+            return;
+        }
         let Some(height_map) = self.height_map.as_ref() else {
             self.scorch_meshes.clear();
             return;
@@ -2939,7 +2944,7 @@ impl TerrainVisualImpl {
         if count == 0 {
             return !self.scorch_meshes.is_empty();
         }
-        in_buffer == 0 || self.scorch_meshes.is_empty()
+        in_buffer == 0 || in_buffer > count as i32 || self.scorch_meshes.is_empty()
     }
 
     pub(crate) fn scorch_overlay_texture_name() -> &'static str {
