@@ -502,8 +502,19 @@ fn garrison_range_bonus_extends_is_within_attack_range() {
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
+    // GarrisonContain::onContaining sets WEAPONBONUSCONDITION_GARRISONED
+    // separately from the AI state (GarrisonContain.cpp:1605); the session
+    // GameData set supplies RANGE 133% (Weapon.cpp:1797-1816).
+    atk.weapon_bonus_garrisoned = true;
+    let mut garrison_bonus = generals_sim::weapon::WeaponBonus::new();
+    garrison_bonus.set_field(generals_sim::weapon::WeaponBonusField::Range, 1.33);
+    let mut bonus_set = generals_sim::weapon::WeaponBonusSet::new();
+    bonus_set.set_bonus(
+        generals_sim::weapon::WeaponBonusConditionType::Garrisoned,
+        garrison_bonus,
+    );
     assert!(
-        atk.is_within_attack_range(&vic),
+        atk.is_within_attack_range_with_solo_set(&vic, &bonus_set),
         "garrison RANGE 133% should cover 120 with base 100"
     );
 }
