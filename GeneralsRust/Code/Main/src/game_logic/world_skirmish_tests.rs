@@ -412,3 +412,27 @@ fn installed_map_freezes_first_256_nonempty_placement_names_in_order() {
     assert!(world.prewarm_template_names().is_empty());
     assert_eq!(frozen[255], "Model253");
 }
+
+#[test]
+fn frozen_road_spans_survive_world_reset_without_reappearing_in_new_frames() {
+    use crate::presentation_frame::{PresentationRoadSegment, PresentationWorldEnv};
+    use std::sync::Arc;
+
+    let mut world = GameLogic::new();
+    world.runtime_road_segments = vec![PresentationRoadSegment {
+        template_name: "RoadA".into(),
+        from: [9.0, 4.0, 2.0],
+        to: [20.0, 4.0, 5.0],
+        road_type_id: 17,
+        ..Default::default()
+    }]
+    .into();
+    let first = PresentationWorldEnv::from_logic(&world);
+    let second = PresentationWorldEnv::from_logic(&world);
+    assert!(Arc::ptr_eq(&first.road_segments, &second.road_segments));
+    world.reset();
+    let cleared = PresentationWorldEnv::from_logic(&world);
+    assert!(cleared.road_segments.is_empty());
+    assert_eq!(first.road_segments[0].template_name, "RoadA");
+    assert_eq!(first.road_segments[0].from, [9.0, 4.0, 2.0]);
+}

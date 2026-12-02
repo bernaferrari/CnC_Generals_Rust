@@ -763,7 +763,7 @@ impl GameLogic {
             last_map_settings: None,
             spawned_map_object_ids: Vec::new(),
             terrain: None,
-            runtime_road_segments: Vec::new(),
+            runtime_road_segments: Default::default(),
             runtime_water_triggers: Vec::new(),
             runtime_terrain_texture_classes: Vec::new(),
             pending_map_heightmap: None,
@@ -1596,7 +1596,7 @@ impl GameLogic {
         self.host_beacons.clear();
         self.recent_beacons.clear();
         self.terrain = None;
-        self.runtime_road_segments.clear();
+        self.runtime_road_segments = Default::default();
         self.runtime_water_triggers.clear();
         self.pathfinding_height_samples = None;
         self.weather_state = RuntimeWeatherState::default();

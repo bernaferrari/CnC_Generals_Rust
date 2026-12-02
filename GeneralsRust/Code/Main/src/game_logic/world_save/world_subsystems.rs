@@ -935,8 +935,8 @@ if let Ok(mut list) = __arc_bind.write() {
         };
         let roads = self.effective_terrain_roads();
         terrain
-            .bridge_data_snapshot()
-            .into_iter()
+            .authored_bridge_data()
+            .iter()
             .map(|bridge| {
                 let identity = roads
                     .find_bridge(&bridge.template_name)
@@ -953,7 +953,7 @@ if let Ok(mut list) = __arc_bind.write() {
                             ],
                         )
                     })
-                    .unwrap_or(bridge.template_name);
+                    .unwrap_or_else(|| bridge.template_name.clone());
                 (
                     Vec3::new(bridge.from.x, bridge.from.z, bridge.from.y),
                     Vec3::new(bridge.to.x, bridge.to.z, bridge.to.y),
@@ -965,8 +965,10 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     /// Snapshot map road spans parsed from map-object ROAD_POINT flags.
-    pub fn terrain_road_segments_snapshot(&self) -> Vec<super::script_loader::RuntimeRoadSegment> {
-        self.runtime_road_segments.clone()
+    pub(crate) fn terrain_road_segments(
+        &self,
+    ) -> Arc<[crate::presentation_frame::PresentationRoadSegment]> {
+        Arc::clone(&self.runtime_road_segments)
     }
 
     /// C++ WaterRenderObjClass::renderWater uses every authored water polygon,

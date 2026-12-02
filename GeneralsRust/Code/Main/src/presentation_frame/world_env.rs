@@ -244,6 +244,24 @@ pub struct PresentationRoadSegment {
     pub curve_radius: f32,
 }
 
+impl From<crate::game_logic::script_loader::RuntimeRoadSegment> for PresentationRoadSegment {
+    fn from(road: crate::game_logic::script_loader::RuntimeRoadSegment) -> Self {
+        Self {
+            template_name: road.template_name,
+            from: [road.from.x, road.from.y, road.from.z],
+            to: [road.to.x, road.to.y, road.to.z],
+            width: road.width,
+            width_in_texture: road.width_in_texture,
+            road_type_id: road.road_type_id,
+            start_is_angled: road.start_is_angled,
+            start_is_join: road.start_is_join,
+            end_is_angled: road.end_is_angled,
+            end_is_join: road.end_is_join,
+            curve_radius: road.curve_radius,
+        }
+    }
+}
+
 /// Compact bridge segment (start/end world xyz, width, template).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct PresentationBridgeSegment {
@@ -591,7 +609,7 @@ pub struct PresentationWorldEnv {
     /// True when at least one sample came from live terrain (not empty default).
     pub height_samples_from_terrain: bool,
     /// Map road segments frozen for terrain-road bake without live GameLogic.
-    pub road_segments: Vec<PresentationRoadSegment>,
+    pub road_segments: Arc<[PresentationRoadSegment]>,
     /// Bridge segments frozen for terrain-road bake.
     pub bridge_segments: Vec<PresentationBridgeSegment>,
     /// Map water polygons frozen from this GameLogic instance for WGPU.
@@ -790,23 +808,6 @@ impl PresentationWorldEnv {
             })
         });
 
-        let road_segments: Vec<PresentationRoadSegment> = logic
-            .terrain_road_segments_snapshot()
-            .into_iter()
-            .map(|s| PresentationRoadSegment {
-                template_name: s.template_name,
-                from: [s.from.x, s.from.y, s.from.z],
-                to: [s.to.x, s.to.y, s.to.z],
-                width: s.width,
-                width_in_texture: s.width_in_texture,
-                road_type_id: s.road_type_id,
-                start_is_angled: s.start_is_angled,
-                start_is_join: s.start_is_join,
-                end_is_angled: s.end_is_angled,
-                end_is_join: s.end_is_join,
-                curve_radius: s.curve_radius,
-            })
-            .collect();
         let bridge_segments: Vec<PresentationBridgeSegment> = logic
             .terrain_bridge_segments_snapshot()
             .into_iter()
@@ -922,7 +923,7 @@ impl PresentationWorldEnv {
             height_grid_h: COARSE_HEIGHT_GRID_HEIGHT,
             height_samples: height_grid.samples,
             height_samples_from_terrain: height_grid.has_terrain,
-            road_segments,
+            road_segments: logic.terrain_road_segments(),
             bridge_segments,
             water_areas,
             runtime_heightmap,

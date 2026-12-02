@@ -1446,7 +1446,7 @@ pub struct GameLogic {
     pub(super) last_map_settings: Option<std::sync::Arc<super::script_loader::InstalledMapSettings>>,
     pub(super) spawned_map_object_ids: Vec<(ObjectId, usize)>,
     pub(super) terrain: Option<super::terrain::TerrainData>,
-    pub(super) runtime_road_segments: Vec<super::script_loader::RuntimeRoadSegment>,
+    pub(super) runtime_road_segments: Arc<[crate::presentation_frame::PresentationRoadSegment]>,
     /// Authored map water geometry retained by this game instance for the
     /// presentation freeze (C++ PolygonTrigger water areas).
     pub(super) runtime_water_triggers: Vec<game_engine::polygon_trigger::PolygonTrigger>,

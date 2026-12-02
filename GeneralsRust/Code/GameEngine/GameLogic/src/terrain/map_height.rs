@@ -168,9 +168,9 @@ impl TerrainLogic {
             .map(|bridge| &bridge.properties)
     }
 
-    /// Snapshot parsed map bridge geometry.
-    pub fn bridge_data_snapshot(&self) -> Vec<BridgeData> {
-        self.authored_bridges.clone()
+    /// Parsed map bridge geometry in its authored order under the terrain loan.
+    pub fn authored_bridge_data(&self) -> &[BridgeData] {
+        &self.authored_bridges
     }
 
     /// Get map extent including border in world coordinates.
