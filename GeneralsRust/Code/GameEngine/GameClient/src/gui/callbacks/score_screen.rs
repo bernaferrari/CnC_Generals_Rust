@@ -1004,6 +1004,13 @@ fn finish_single_player_init(effects: &mut WindowEventEffects<'_>) {
                 let score_parent =
                     Rc::downgrade(score.parent.as_ref().expect("native ScoreScreen parent"));
                 score.waiting_for_mission_checkpoint = true;
+                // The original synchronous missionSave returns before showing these controls.
+                effects.with_manager(|manager, effects| {
+                    let score = effects.score_screen();
+                    hide_window(&score.button_ok, true, manager);
+                    hide_window(&score.button_continue, true, manager);
+                    hide_window(&score.static_text_game_saved, true, manager);
+                });
                 effects.request_menu_host(MenuHostRequest::SaveCampaignCheckpoint(
                     CampaignCheckpoint {
                         next_map,
