@@ -89,12 +89,8 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&dying_id) else {
             return Ok(());
         };
-        let has_receiving_die_declarations = obj
-            .thing()
-            .template
-            .native_die_declarations
-            .as_ref()
-            .is_some_and(|declarations| !declarations.is_empty());
+        let has_receiving_die_declarations =
+            obj.thing().template.native_die_declarations.is_some();
         if obj.fire_weapon_when_dead_fired || has_receiving_die_declarations {
             return Ok(());
         }
@@ -556,7 +552,9 @@ impl GameLogic {
             && self
                 .objects
                 .get(&id)
-                .is_some_and(|object| object.thing().template.native_die_declarations.is_some())
+                .is_some_and(|object| {
+                    object.thing().template.native_die_declarations.is_some()
+                })
         {
             self.run_authored_die_modules_with_effects(
                 id,

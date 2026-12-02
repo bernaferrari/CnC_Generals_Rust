@@ -1266,3 +1266,36 @@ fn authored_temporary_player_upgrades_are_receiving_owned_and_death_conflicts_st
     assert_eq!(peer.objects[&peer_victim].health.current, 83.0);
     assert_eq!(temporary_children(&peer), 1);
 }
+
+#[test]
+fn authored_death_weapon_fires_at_death_start_before_physical_retirement() {
+    use crate::game_logic::object::OnDieInput;
+
+    let modules = "Behavior = FireWeaponWhenDeadBehavior Death\n StartsActive = Yes\n DeathWeapon = OwnedTemporary\n End\n\
+        Behavior = DestroyDie Retire\n End";
+    let weapons = "Weapon OwnedTemporary\n PrimaryDamage = 700\n PrimaryDamageRadius = 15\n DamageType = EXPLOSION\n RadiusDamageAffects = ENEMIES\n ProjectileObject = NONE\n WeaponSpeed = 999999\nEnd";
+    let (mut logic, source, victim) =
+        authored_temporary_world_with_victim_health(modules, weapons, 1000);
+    logic
+        .mark_object_for_destruction_with_topple(
+            source,
+            None,
+            OnDieInput {
+                source: None,
+                damage_type: crate::game_logic::combat::DamageType::Unresistable,
+                death_type: crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                actual_damage_dealt: 100.0,
+                actual_damage_clipped: 100.0,
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        logic.objects[&victim].health.current,
+        300.0,
+        "C++ FireWeaponWhenDeadBehavior::onDie is synchronous before destruction-list retirement"
+    );
+    logic.fire_temporary_weapons_for_pending_deaths().unwrap();
+    logic.process_destroy_list();
+    assert_eq!(logic.objects[&victim].health.current, 300.0);
+}
