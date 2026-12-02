@@ -896,6 +896,25 @@ pub(super) fn seed_known_host_weapons() -> usize {
             clip_size: 30,
             weapon_speed: 600.0,
         },
+        // Retail ToxinShellWeapon — no direct damage; FireOCL lays the poison field.
+        SeedWeapon {
+            name: "ToxinShellWeapon",
+            primary_damage: 0.0,
+            attack_range: 100.0,
+            delay_frames: 0,
+            clip_size: 1,
+            weapon_speed: 99_999.0,
+        },
+        // Retail DemoTrapDetonationWeapon — detonation-only payload; it has no
+        // authored AttackRange because the host mine/demotrap path fires it at self.
+        SeedWeapon {
+            name: "DemoTrapDetonationWeapon",
+            primary_damage: 600.0,
+            attack_range: 0.0,
+            delay_frames: 0,
+            clip_size: 1,
+            weapon_speed: 99_999.0,
+        },
         // ToxinTruckSprayer — contaminate residual (retail PrimaryDamage 0; host
         // store needs >0 to bind — spray area dmg is SecondaryDamage 2 via residual).
         SeedWeapon {
@@ -1340,6 +1359,75 @@ pub(super) fn seed_known_host_weapons() -> usize {
             };
             t.fire_fx = std::array::from_fn(|_| {
                 Some(generals_sim::weapon::WeaponFxName::new(fx_name))
+            });
+        }
+        // Retail Weapon.ini CrusaderTankGun: MinTargetPitch -15 / MaxTargetPitch 15,
+        // FireFX WeaponFX_GenericTankGunNoTracer (HEROIC override), and
+        // ProjectileDetonationFX WeaponFX_GenericTankShellDetonation.
+        if seed.name == CRUSADER_TANK_GUN {
+            t.min_target_pitch = (-15.0_f32).to_radians();
+            t.max_target_pitch = 15.0_f32.to_radians();
+            t.fire_fx = std::array::from_fn(|_| {
+                Some(generals_sim::weapon::WeaponFxName::new(
+                    "WeaponFX_GenericTankGunNoTracer",
+                ))
+            });
+            t.fire_fx[generals_sim::object::VeterancyLevel::Heroic as usize] =
+                Some(generals_sim::weapon::WeaponFxName::new(
+                    "WeaponFX_HeroicGenericTankGunNoTracer",
+                ));
+            t.projectile_detonate_fx = std::array::from_fn(|_| {
+                Some(generals_sim::weapon::WeaponFxName::new(
+                    "WeaponFX_GenericTankShellDetonation",
+                ))
+            });
+        }
+        // Retail Weapon.ini ChinaInfantryTankHunterMissileLauncher exact effect references.
+        if seed.name == TANK_HUNTER_PRIMARY_WEAPON {
+            t.fire_fx = std::array::from_fn(|_| {
+                Some(generals_sim::weapon::WeaponFxName::new(
+                    "FX_BuggyMissileIgnition",
+                ))
+            });
+            t.projectile_detonate_fx = std::array::from_fn(|_| {
+                Some(generals_sim::weapon::WeaponFxName::new(
+                    "WeaponFX_RocketBuggyMissileDetonation",
+                ))
+            });
+            t.projectile_exhaust_names =
+                std::array::from_fn(|_| Some("MissileExhaust".to_string()));
+            t.projectile_exhaust_names[generals_sim::object::VeterancyLevel::Heroic as usize] =
+                Some("HeroicMissileExhaust".to_string());
+        }
+        // Retail ToxinShellWeapon: EXPLOSION/EXPLODED payload with FireOCL
+        // OCL_PoisonFieldSmall and DamageDealtAtSelfPosition; AutoReloadsClip No.
+        if seed.name == "ToxinShellWeapon" {
+            t.primary_damage_radius = 1.0;
+            t.damage_type = generals_sim::damage::DamageType::Explosion;
+            t.death_type = generals_sim::damage::DeathType::Exploded;
+            t.damage_dealt_at_self_position = true;
+            t.reload_type = generals_sim::weapon::WeaponReloadType::NoReload;
+            t.fire_fx = std::array::from_fn(|_| {
+                Some(generals_sim::weapon::WeaponFxName::new(
+                    "WeaponFX_ToxinShellWeapon",
+                ))
+            });
+            t.fire_ocl_names =
+                std::array::from_fn(|_| Some("OCL_PoisonFieldSmall".to_string()));
+        }
+        // Retail DemoTrapDetonationWeapon: Primary 600/r25 + Secondary 400/r50,
+        // FireFX WeaponFX_DemoTrapDetonation, PlayFXWhenStealthed Yes,
+        // AutoReloadsClip No.
+        if seed.name == "DemoTrapDetonationWeapon" {
+            t.primary_damage_radius = 25.0;
+            t.secondary_damage = 400.0;
+            t.secondary_damage_radius = 50.0;
+            t.reload_type = generals_sim::weapon::WeaponReloadType::NoReload;
+            t.play_fx_when_stealthed = true;
+            t.fire_fx = std::array::from_fn(|_| {
+                Some(generals_sim::weapon::WeaponFxName::new(
+                    "WeaponFX_DemoTrapDetonation",
+                ))
             });
         }
         if seed.name == RANGER_PRIMARY_WEAPON {
