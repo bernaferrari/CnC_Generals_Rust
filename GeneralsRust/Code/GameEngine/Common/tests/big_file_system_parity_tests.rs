@@ -268,3 +268,45 @@ fn buffered_big_directory_rejects_an_unterminated_entry_name() {
     );
     assert_eq!(system.total_virtual_files(), 0);
 }
+
+#[test]
+fn replacing_a_patch_at_the_same_path_restores_older_members() {
+    let directory = tempfile::tempdir().unwrap();
+    let base = directory.path().join("Base.big");
+    let patch = directory.path().join("Patch.big");
+    let replacement = directory.path().join("Replacement.big");
+    create_test_big_file(base.to_str().unwrap(), &[("Data/Old.ini", b"base")]).unwrap();
+    create_test_big_file(
+        patch.to_str().unwrap(),
+        &[("Data/Old.ini", b"patch"), ("Data/Removed.ini", b"gone")],
+    )
+    .unwrap();
+    create_test_big_file(
+        replacement.to_str().unwrap(),
+        &[("Data/Current.ini", b"current")],
+    )
+    .unwrap();
+
+    let mut system = BigFileSystem::new();
+    system.open_archive_file(&base).unwrap();
+    system.open_archive_file(&patch).unwrap();
+    let list = |system: &BigFileSystem| {
+        let mut names = FilenameList::new();
+        system.collect_matching_files(
+            &AsciiString::from("Data"),
+            &AsciiString::from("*.ini"),
+            &mut names,
+            true,
+        );
+        names.iter().map(|name| name.as_str().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(list(&system), ["Data/Old.ini", "Data/Removed.ini"]);
+
+    fs::rename(replacement, &patch).unwrap();
+    system.open_archive_file(&patch).unwrap();
+    assert_eq!(list(&system), ["Data/Current.ini", "Data/Old.ini"]);
+    let mut reader = system.open_file("Data/Old.ini", 0).unwrap();
+    let mut data = String::new();
+    reader.read_to_string(&mut data).unwrap();
+    assert_eq!(data, "base");
+}

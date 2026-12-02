@@ -1150,12 +1150,13 @@ impl BigFileSystem {
             }
         }
 
-        let mut loaded_any = false;
+        let first_new = self.archives.len();
+        let mut replaced = false;
 
         for (_, candidate) in candidates {
             match self.register_archive(candidate.as_path(), overwrite) {
-                Ok(true) => loaded_any = true,
-                Ok(false) => {}
+                Ok(Some(index)) => replaced |= index < first_new,
+                Ok(None) => {}
                 Err(err) => {
                     warn!(
                         "Failed to load BIG archive {}: {}",
@@ -1166,19 +1167,20 @@ impl BigFileSystem {
             }
         }
 
+        let loaded_any = replaced || self.archives.len() != first_new;
         if loaded_any {
-            self.rebuild_file_index();
+            self.update_file_index(first_new, replaced);
         }
         Ok(loaded_any)
     }
 
-    fn register_archive(&mut self, path: &Path, overwrite: bool) -> io::Result<bool> {
+    fn register_archive(&mut self, path: &Path, overwrite: bool) -> io::Result<Option<usize>> {
         let archive_key = normalize_archive_path_key(path);
-        let name = AsciiString::from(path.to_string_lossy().as_ref());
-
-        if !overwrite && self.archive_lookup.contains_key(&archive_key) {
-            return Ok(false);
+        let existing = self.archive_lookup.get(&archive_key).copied();
+        if !overwrite && existing.is_some() {
+            return Ok(None);
         }
+        let name = AsciiString::from(path.to_string_lossy().as_ref());
 
         let mut big_file = BigFile::new();
         big_file.open(path)?;
@@ -1186,24 +1188,47 @@ impl BigFileSystem {
         self.load_counter = self.load_counter.wrapping_add(1);
 
         let entry = ArchiveEntry {
-            name: name.clone(),
+            name,
             path: path.to_path_buf(),
             big_file,
             override_existing: overwrite,
             load_sequence: self.load_counter,
         };
 
-        let was_existing = if let Some(index) = self.archive_lookup.get(&archive_key).copied() {
+        let index = if let Some(index) = existing {
             self.archives[index] = entry;
-            true
+            index
         } else {
-            self.archive_lookup.insert(archive_key, self.archives.len());
+            let index = self.archives.len();
+            self.archive_lookup.insert(archive_key, index);
             self.archives.push(entry);
-            false
+            index
         };
 
         info!("BigFileSystem loaded archive {}", path.display());
-        Ok(!was_existing || overwrite)
+        Ok(Some(index))
+    }
+
+    fn update_file_index(&mut self, first_new: usize, replaced: bool) {
+        let (previous, added) = self.archives.split_at(first_new);
+        // Replacements can uncover an older entry. A wrapped load counter can
+        // also reorder precedence. Only pure appends can keep the old index.
+        let append_order = added.first().is_some_and(|first| {
+            previous
+                .iter()
+                .all(|archive| archive.load_sequence <= first.load_sequence)
+                && added
+                    .windows(2)
+                    .all(|pair| pair[0].load_sequence <= pair[1].load_sequence)
+        });
+        if replaced || !append_order {
+            self.rebuild_file_index();
+        } else {
+            self.ordered_paths.take();
+            for index in first_new..self.archives.len() {
+                self.index_archive(index);
+            }
+        }
     }
 
     fn rebuild_file_index(&mut self) {
@@ -1219,24 +1244,28 @@ impl BigFileSystem {
         ordered.sort_by_key(|(_, seq)| *seq);
 
         for (archive_index, _) in ordered {
-            let archive = &self.archives[archive_index];
-            let override_existing = archive.override_existing;
+            self.index_archive(archive_index);
+        }
+    }
 
-            for (entry_index, entry) in archive.big_file.entries().iter().enumerate() {
-                let normalized = entry.filename.replace('\\', "/");
-                let canonical = Arc::from(normalized.to_lowercase());
-                let locator = FileLocator {
-                    archive_index,
-                    entry_index,
-                    normalized_path: AsciiString::from(normalized.as_str()),
-                    original_path: AsciiString::from(entry.filename.as_str()),
-                };
+    fn index_archive(&mut self, archive_index: usize) {
+        let archive = &self.archives[archive_index];
+        let override_existing = archive.override_existing;
 
-                if override_existing {
-                    self.file_index.insert(canonical, locator);
-                } else {
-                    self.file_index.entry(canonical).or_insert(locator);
-                }
+        for (entry_index, entry) in archive.big_file.entries().iter().enumerate() {
+            let normalized = entry.filename.replace('\\', "/");
+            let canonical = Arc::from(normalized.to_lowercase());
+            let locator = || FileLocator {
+                archive_index,
+                entry_index,
+                normalized_path: normalized.into(),
+                original_path: AsciiString::from(entry.filename.as_str()),
+            };
+
+            if override_existing {
+                self.file_index.insert(canonical, locator());
+            } else {
+                self.file_index.entry(canonical).or_insert_with(locator);
             }
         }
     }
@@ -1300,8 +1329,10 @@ impl BigFileSystem {
 
     /// Open a specific archive file
     pub fn open_archive_file<P: AsRef<Path>>(&mut self, filename: P) -> Result<(), io::Error> {
-        self.register_archive(filename.as_ref(), true)?;
-        self.rebuild_file_index();
+        let first_new = self.archives.len();
+        if let Some(index) = self.register_archive(filename.as_ref(), true)? {
+            self.update_file_index(first_new, index < first_new);
+        }
         Ok(())
     }
 
