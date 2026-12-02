@@ -1751,6 +1751,86 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
     );
 }
 
+fn slice41_recruitment_world(
+    source_ai_recruitable: bool,
+) -> (crate::game_logic::GameLogic, crate::game_logic::ObjectId, u32) {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
+    player.resources.supplies = 50_000;
+    logic.add_player(player);
+    let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
+    ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
+    logic
+        .templates
+        .insert("AmericaInfantryRanger".into(), ranger);
+    let unit = logic
+        .create_object(
+            "AmericaInfantryRanger",
+            Team::USA,
+            Vec3::new(10.0, 0.0, 0.0),
+        )
+        .expect("recruitable ranger");
+    let source_team_id = {
+        let mut tf = logic.team_factory.lock().expect("world team factory");
+        let mut dest = gamelogic::team::TeamPrototype::new("Slice41_Dest".into());
+        dest.set_production_priority(50);
+        tf.replace_team_prototype(dest);
+        let mut src = gamelogic::team::TeamPrototype::new("Slice41_Source".into());
+        src.set_production_priority(0);
+        src.set_ai_recruitable(source_ai_recruitable);
+        tf.replace_team_prototype(src);
+        let team = tf.create_team("Slice41_Source").expect("source team");
+        let id = team.read().expect("source team read").get_id();
+        team.write().expect("source team write").add_member(unit.0);
+        id
+    };
+    let frame = logic.frame;
+    if let Some(obj) = logic.host_object_mut(unit) {
+        obj.owner_player_id = Some(1);
+        obj.team_instance_name = "Slice41_Source".into();
+        obj.team_instance_id = Some(source_team_id);
+        obj.set_ai_state(
+            crate::game_logic::AIState::Idle,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+    (logic, unit, source_team_id)
+}
+
+fn slice41_try_recruit(logic: &crate::game_logic::GameLogic) -> Option<crate::game_logic::ObjectId> {
+    let ai = ai_for_world(logic, 1, Team::USA, AIDifficulty::Medium);
+    let ai_data = AiDataView::from_world(logic);
+    ai.try_to_recruit(
+        logic,
+        "Slice41_Dest",
+        "AmericaInfantryRanger",
+        Vec3::ZERO,
+        Some(1_000.0),
+        &ai_data,
+    )
+}
+
+#[test]
+fn recruitment_uses_receiving_team_facts_for_same_id_instances() {
+    let (recruitable_world, recruitable_unit, recruitable_team_id) =
+        slice41_recruitment_world(true);
+    let (blocked_world, blocked_unit, blocked_team_id) = slice41_recruitment_world(false);
+
+    assert_eq!(recruitable_unit, blocked_unit);
+    assert_eq!(recruitable_team_id, blocked_team_id);
+    assert_eq!(
+        slice41_try_recruit(&recruitable_world),
+        Some(recruitable_unit),
+        "the receiving world whose same-ID source team is AI-recruitable must recruit"
+    );
+    assert_eq!(
+        slice41_try_recruit(&blocked_world),
+        None,
+        "the peer world must not leak the other world's recruitability fact"
+    );
+}
+
 #[test]
 fn try_to_recruit_ranks_leftover_xy_not_host_3d() {
     // C++ Team.cpp:2357-2370 / leftover team_members.rs:241-264: leftover XY only.

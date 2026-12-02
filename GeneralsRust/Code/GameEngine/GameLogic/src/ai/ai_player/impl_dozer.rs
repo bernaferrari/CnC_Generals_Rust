@@ -863,8 +863,6 @@ impl AIPlayer {
     /// 3. Random pick among hiPri set via GameLogicRandomValue
     /// 4. buildSpecificAITeam(low priority) + arm teamTimer with wealth mods
     pub(crate) fn select_team_to_build(&mut self) -> Result<bool, AiError> {
-        const INVALID_PRI: i32 = -99999;
-
         // C++ iterates m_player->getPlayerTeams(), not the global TeamFactory.
         let candidates: Vec<(String, i32)> = {
             let __player_list_arc = player_list();
@@ -889,32 +887,20 @@ impl AIPlayer {
                 .collect()
         };
 
-        let mut good: Vec<(String, i32)> = Vec::new();
-        let mut hi_pri = INVALID_PRI;
+        let mut choices = generals_sim::team_production::TeamProductionChoiceSet::new();
         for (name, pri) in candidates {
             if self.is_a_good_idea_to_build_team(&name)? {
-                if pri > hi_pri {
-                    hi_pri = pri;
-                }
-                good.push((name, pri));
+                choices.admit(name, pri);
             }
         }
+        let hi_pri = choices.highest_priority();
 
         // C++: try reinforce at hiPri before picking a new team.
         if self.select_team_to_reinforce(hi_pri)? {
             return Ok(true);
         }
 
-        if hi_pri == INVALID_PRI {
-            return Ok(false);
-        }
-
-        let hi: Vec<String> = good
-            .into_iter()
-            .filter(|(_, p)| *p == hi_pri)
-            .map(|(n, _)| n)
-            .collect();
-        if hi.is_empty() {
+        if hi_pri == generals_sim::team_production::INVALID_TEAM_PRODUCTION_PRIORITY {
             return Ok(false);
         }
 
@@ -922,8 +908,12 @@ impl AIPlayer {
         // UNCONDITIONALLY — even for a single candidate the draw is consumed
         // from the network-sync-critical GameLogic RNG stream. Skipping it
         // desyncs every downstream shared-RNG roll.
-        let which = game_logic_random_value(0, (hi.len() as u32) - 1) as usize;
-        let team_name = &hi[which.min(hi.len() - 1)];
+        let Some(team_name) = choices.choose_new_team(|upper| {
+            game_logic_random_value(0, upper) as usize
+        }) else {
+            return Ok(false);
+        };
+        let team_name = &team_name;
 
         // C++ buildSpecificAITeam(teamProto, false) — auto pick is low priority.
         // Low-priority path appends (push_back); frame_started already stamped inside.

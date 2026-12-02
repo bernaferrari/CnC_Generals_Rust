@@ -173,100 +173,80 @@ impl Team {
             })
             .unwrap_or(Int::MAX);
 
-        let mut dist_sqr = max_dist * max_dist;
-        let mut recruit_id: Option<ObjectID> = None;
-
+        let mut candidates = Vec::new();
         for object_id in OBJECT_REGISTRY.get_all_object_ids() {
-            let Some(decision) = OBJECT_REGISTRY
+            let candidate = OBJECT_REGISTRY
                 .with_object(object_id, |object_guard| {
+                    if object_guard.is_effectively_dead() {
+                        return None;
+                    }
                     let obj_template = object_guard.get_template().clone();
                     let candidate_name = object_guard.get_template().get_name().to_string();
                     let template_matches = obj_template.is_equivalent_to(template.as_ref())
                         || TheThingFactory::has_build_variation_name(template, &candidate_name);
-                    if !template_matches {
-                        return None;
-                    }
-                    if object_guard.get_controlling_player_id() != Some(controller_id) {
-                        return None;
-                    }
-                    if object_guard.is_effectively_dead()
-                        || object_guard.is_disabled_by_type(DisabledType::Held)
-                    {
-                        return None;
-                    }
                     let source_team_arc = object_guard.get_team()?;
                     let Ok(source_team_guard) = source_team_arc.read() else {
                         return None;
                     };
-                    if !source_team_guard.is_active() {
-                        return None;
-                    }
 
                     let published_team_factory = get_team_factory();
-                    let source_priority = published_team_factory
+                    let (source_priority, prototype_ai_recruitable) = published_team_factory
                         .lock()
                         .ok()
                         .and_then(|factory| {
                             factory
                                 .find_team_prototype(source_team_guard.get_name().as_str())
-                                .map(|prototype| prototype.get_production_priority())
+                                .map(|prototype| {
+                                    (
+                                        prototype.get_production_priority(),
+                                        prototype.is_ai_recruitable(),
+                                    )
+                                })
                         })
-                        .unwrap_or(Int::MAX);
-                    if source_priority >= my_priority {
-                        return None;
-                    }
+                        .unwrap_or((Int::MAX, false));
 
-                    let is_default_team = default_team_id == Some(source_team_guard.get_id());
-                    let mut team_is_recruitable = is_default_team;
-                    if source_team_guard.is_recruitable() {
-                        team_is_recruitable = true;
-                    }
-                    if source_team_guard.is_recruitability_set() {
-                        team_is_recruitable = source_team_guard.is_recruitable();
-                    }
-                    if !team_is_recruitable {
-                        return None;
-                    }
-
-                    // C++ Team.cpp:2350-2352 — per-unit AI isRecruitable override.
-                    if let Some(ai) = object_guard.get_ai_update_interface() {
-                        let recruitable = ai
-                            .lock()
-                            .ok()
-                            .map(|ai_guard| ai_guard.is_recruitable())
-                            .unwrap_or(true);
-                        if !recruitable {
-                            return None;
-                        }
-                    }
-
+                    let object_ai_recruitable = object_guard
+                        .get_ai_update_interface()
+                        .map(|ai| {
+                            ai.lock()
+                                .ok()
+                                .map(|ai_guard| ai_guard.is_recruitable())
+                                .unwrap_or(true)
+                        })
+                        .unwrap_or(true);
                     let pos = *object_guard.get_position();
-                    let dx = team_home.x - pos.x;
-                    let dy = team_home.y - pos.y;
-                    let this_dist_sqr = dx * dx + dy * dy;
-                    Some((is_default_team, this_dist_sqr))
+                    Some(generals_sim::team_production::TeamRecruitmentCandidate {
+                        object_id,
+                        template_matches,
+                        controlled_by_requesting_player: object_guard
+                            .get_controlling_player_id()
+                            == Some(controller_id),
+                        source_team_active: source_team_guard.is_active(),
+                        source_team_production_priority: source_priority,
+                        source_prototype_ai_recruitable: prototype_ai_recruitable,
+                        source_recruitability_set: source_team_guard.is_recruitability_set(),
+                        source_recruitable: source_team_guard.is_recruitable(),
+                        source_default_team: default_team_id == Some(source_team_guard.get_id()),
+                        object_ai_recruitable,
+                        disabled_held: object_guard.is_disabled_by_type(DisabledType::Held),
+                        planar_x: pos.x,
+                        planar_y: pos.y,
+                    })
                 })
-                .flatten()
-            else {
-                continue;
-            };
-
-            let (is_default_team, this_dist_sqr) = decision;
-
-            if is_default_team && recruit_id.is_none() {
-                recruit_id = Some(object_id);
-                dist_sqr = this_dist_sqr;
+                .flatten();
+            if let Some(candidate) = candidate {
+                candidates.push(candidate);
             }
-
-            if this_dist_sqr > dist_sqr {
-                continue;
-            }
-
-            dist_sqr = this_dist_sqr;
-            recruit_id = Some(object_id);
         }
 
-        recruit_id.and_then(|id| OBJECT_REGISTRY.get_object(id))
+        generals_sim::team_production::select_recruit_candidate(
+            team_home.x,
+            team_home.y,
+            max_dist,
+            my_priority,
+            candidates,
+        )
+        .and_then(|id| OBJECT_REGISTRY.get_object(id))
     }
 
     /// Count objects with specific kind flags

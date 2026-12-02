@@ -456,32 +456,23 @@ impl AIPlayer {
         // Optional units first (max-min), then required (min) — C++ prepend order
         // so required ends up first in list after both prepends.
         // C++ still creates required WorkOrders when minUnits==0 (numRequired=0).
-        let mut orders: Vec<WorkOrder> = Vec::new();
-        // Optional
-        for (name, min_u, max_u) in &units {
-            let count = (*max_u - *min_u).max(0);
-            if count <= 0 {
-                continue;
+        let specs = units.iter().map(|(name, min_u, max_u)| {
+            generals_sim::team_production::TeamBuildUnitSpec {
+                template_name: name.clone(),
+                min_units: *min_u,
+                max_units: *max_u,
+                template_known: TheThingFactory::find_template(name).is_some(),
             }
-            if TheThingFactory::find_template(name).is_none() {
-                continue;
-            }
-            let mut order = WorkOrder::new(name.clone());
-            order.num_required = count;
-            order.required = false;
-            orders.insert(0, order); // prepend
-        }
-        // Required — always when template exists (even minUnits==0).
-        for (name, min_u, _max_u) in &units {
-            if TheThingFactory::find_template(name).is_none() {
-                continue;
-            }
-            let count = (*min_u).max(0);
-            let mut order = WorkOrder::new(name.clone());
-            order.num_required = count;
-            order.required = true;
-            orders.insert(0, order); // prepend
-        }
+        });
+        let orders: Vec<WorkOrder> = generals_sim::team_production::plan_team_build_work_orders(specs)
+            .into_iter()
+            .map(|plan| {
+                let mut order = WorkOrder::new(plan.template_name);
+                order.num_required = plan.num_required as i32;
+                order.required = plan.required;
+                order
+            })
+            .collect();
 
         if orders.is_empty() {
             log::debug!("{} - contains 0 buildable units.", team_name);
