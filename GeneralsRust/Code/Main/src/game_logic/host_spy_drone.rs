@@ -249,7 +249,12 @@ mod tests {
             spy_drone_duration_ms_to_frames(SPY_DRONE_RELOAD_MS),
             SPY_DRONE_RELOAD_FRAMES
         );
-        assert!(spy_drone_grow_is_final(SPY_DRONE_GROW_UPDATES_TO_FINAL - 1));
+        // DynamicShroudClearingRangeUpdate applies the object range through
+        // the grow-interval gate after mutating the current range. With
+        // GrowInterval=1 the final grown value becomes visible one update
+        // after the thirtieth growth step.
+        assert!(!spy_drone_grow_is_final(SPY_DRONE_GROW_UPDATES_TO_FINAL - 1));
+        assert!(spy_drone_grow_is_final(SPY_DRONE_GROW_UPDATES_TO_FINAL));
         assert!((SPY_DRONE_RADIUS_GROW_RATE - SPY_DRONE_VISION_RANGE / 30.0).abs() < 0.001);
     }
 
