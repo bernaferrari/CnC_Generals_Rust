@@ -599,6 +599,44 @@ fn hierarchical_zone_prune_jumps_bridge_over_water() {
 }
 
 #[test]
+fn hierarchical_bridge_index_tracks_reclassification_layer_changes_and_reset() {
+    let mut pf = AStarPathfinder::new(41, 23);
+    let start = GridCoord::new(2, 10);
+    let goal = GridCoord::new(35, 10);
+    let near = GridCoord::new(19, 10);
+    let far = GridCoord::new(21, 10);
+    let wall_off_east = |pf: &mut AStarPathfinder| {
+        for y in 0..23 {
+            pf.set_cell_type(GridCoord::new(20, y), PathfindCellType::Water);
+        }
+    };
+    let reaches_goal = |pf: &mut AStarPathfinder| {
+        pf.apply_hierarchical_zone_prune(start, goal, SURFACE_GROUND, false, &[])
+    };
+
+    wall_off_east(&mut pf);
+    pf.set_cell_connect_layer(near, PathfindLayerEnum::Top);
+    pf.set_cell_connect_layer(far, PathfindLayerEnum::Top);
+    assert!(reaches_goal(&mut pf));
+    assert!(!pf.is_zone_passable(GridCoord::new(40, 22)));
+
+    pf.set_cell_connect_layer(far, PathfindLayerEnum::Bridge1);
+    assert!(!reaches_goal(&mut pf));
+    pf.set_cell_connect_layer(near, PathfindLayerEnum::Bridge1);
+    assert!(reaches_goal(&mut pf));
+
+    pf.reclassify_cell_on_layer(near, PathfindLayerEnum::Ground, PathfindCellType::Clear);
+    assert!(!reaches_goal(&mut pf));
+    pf.set_cell_connect_layer(near, PathfindLayerEnum::Bridge1);
+    assert!(reaches_goal(&mut pf));
+
+    pf.reset();
+    wall_off_east(&mut pf);
+    pf.set_cell_connect_layer(near, PathfindLayerEnum::Bridge1);
+    assert!(!reaches_goal(&mut pf));
+}
+
+#[test]
 fn examine_cells_line_seed_half_ortho_cost() {
     let mut pf = AStarPathfinder::new(20, 20);
     for x in 0..20 {

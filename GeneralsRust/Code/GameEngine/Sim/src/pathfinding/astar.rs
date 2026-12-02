@@ -6,7 +6,7 @@
 // ladder and its main expansion loop, the examineCellsCallback line seed,
 // path reconstruction and checkChangeLayers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, PATHFIND_CELL_SIZE_F, PathfindCell,
@@ -44,14 +44,21 @@ pub struct AStarPathfinder {
     pub(crate) obstacle_fence: HashSet<(i32, i32, u8)>,
     /// C++ PathfindCellInfo::m_obstacleIsTransparent (KINDOF_CAN_SEE_THROUGH).
     pub(crate) obstacle_transparent: HashSet<(i32, i32, u8)>,
-    /// C++ PathfindZoneManager block passable (blockX, blockY).
-    /// Only false entries stored; missing = true (default passable).
-    pub(crate) zone_impassable_blocks: HashSet<(i32, i32)>,
+    /// Ground cells with a stamped connection to an elevated layer, in
+    /// ground-grid visitation order (x, then y).
+    pub(super) ground_connections: BTreeSet<GridCoord>,
+    /// C++ PathfindZoneManager block passability, indexed by block coordinate.
+    pub(super) zone_blocks_wide: usize,
+    pub(super) zone_blocks_high: usize,
+    pub(super) zone_blocks_passable: Vec<bool>,
+    pub(super) outside_zone_impassable: HashSet<(i32, i32)>,
 }
 
 impl AStarPathfinder {
     pub fn new(width: usize, height: usize) -> Self {
         let grid = vec![vec![PathfindCell::new(); height]; width];
+        let zone_blocks_wide = width.div_ceil(Self::ZONE_BLOCK_SIZE as usize);
+        let zone_blocks_high = height.div_ceil(Self::ZONE_BLOCK_SIZE as usize);
         Self {
             grid,
             layer_grids: HashMap::new(),
@@ -60,7 +67,11 @@ impl AStarPathfinder {
             obstacle_owners: HashMap::new(),
             obstacle_fence: HashSet::new(),
             obstacle_transparent: HashSet::new(),
-            zone_impassable_blocks: HashSet::new(),
+            ground_connections: BTreeSet::new(),
+            zone_blocks_wide,
+            zone_blocks_high,
+            zone_blocks_passable: vec![true; zone_blocks_wide * zone_blocks_high],
+            outside_zone_impassable: HashSet::new(),
         }
     }
 
@@ -74,7 +85,8 @@ impl AStarPathfinder {
         self.obstacle_owners.clear();
         self.obstacle_fence.clear();
         self.obstacle_transparent.clear();
-        self.zone_impassable_blocks.clear();
+        self.ground_connections.clear();
+        self.clear_zone_passable_flags();
     }
 
     #[inline]

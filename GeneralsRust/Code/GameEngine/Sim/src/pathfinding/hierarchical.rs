@@ -40,13 +40,16 @@ impl AStarPathfinder {
             for c in path {
                 self.set_zone_passable(c, true);
             }
-            let half = Self::ZONE_BLOCK_SIZE;
-            for dx in -half..=half {
-                for dy in -half..=half {
-                    let c = GridCoord::new(start.x + dx, start.y + dy);
-                    if self.in_bounds(c) {
-                        self.set_zone_passable(c, true);
-                    }
+            // The clipped start box touches at most three blocks on each axis.
+            let (start_bx, start_by) = Self::zone_block_index(start);
+            let last_bx = self.zone_blocks_wide as i32 - 1;
+            let last_by = self.zone_blocks_high as i32 - 1;
+            for bx in (start_bx - 1).max(0)..=(start_bx + 1).min(last_bx) {
+                for by in (start_by - 1).max(0)..=(start_by + 1).min(last_by) {
+                    self.set_zone_passable(
+                        GridCoord::new(bx * Self::ZONE_BLOCK_SIZE, by * Self::ZONE_BLOCK_SIZE),
+                        true,
+                    );
                 }
             }
             true
@@ -65,37 +68,22 @@ impl AStarPathfinder {
     }
 
     fn collect_connect_layer_jumps(&self) -> Vec<(GridCoord, GridCoord)> {
-        let mut by_layer: HashMap<u8, Vec<GridCoord>> = HashMap::new();
-        for x in 0..self.width as i32 {
-            for y in 0..self.height as i32 {
-                let c = GridCoord::new(x, y);
-                if let Some(cl) = self.get_cell_connect_layer(c) {
-                    if cl != PathfindLayerEnum::Invalid && cl != PathfindLayerEnum::Ground {
-                        by_layer.entry(cl as u8).or_default().push(c);
-                    }
-                }
-            }
-        }
-        let mut pairs = Vec::new();
-        for cells in by_layer.values() {
-            if cells.len() < 2 {
+        let mut ends = [None; PathfindLayerEnum::LAST as usize + 1];
+        for &coord in &self.ground_connections {
+            let Some(layer) = self.get_cell_connect_layer(coord) else {
                 continue;
+            };
+            let (lo, hi) = ends[layer as usize].get_or_insert((coord, coord));
+            // Strict comparisons retain the original x-first tie order.
+            let distance = coord.x + coord.y;
+            if distance < lo.x + lo.y {
+                *lo = coord;
             }
-            let mut lo = cells[0];
-            let mut hi = cells[0];
-            for &c in cells {
-                if c.x + c.y < lo.x + lo.y {
-                    lo = c;
-                }
-                if c.x + c.y > hi.x + hi.y {
-                    hi = c;
-                }
-            }
-            if lo != hi {
-                pairs.push((lo, hi));
+            if distance > hi.x + hi.y {
+                *hi = coord;
             }
         }
-        pairs
+        ends.into_iter().flatten().filter(|(lo, hi)| lo != hi).collect()
     }
 
     fn zone_blocks_share_passable_edge(
@@ -169,8 +157,8 @@ impl AStarPathfinder {
         if start_b == goal_b {
             return Some(vec![start, goal]);
         }
-        let bx_max = (self.width as i32 + Self::ZONE_BLOCK_SIZE - 1) / Self::ZONE_BLOCK_SIZE;
-        let by_max = (self.height as i32 + Self::ZONE_BLOCK_SIZE - 1) / Self::ZONE_BLOCK_SIZE;
+        let bx_max = self.zone_blocks_wide as i32;
+        let by_max = self.zone_blocks_high as i32;
         let mut jumps = self.collect_connect_layer_jumps();
         jumps.extend_from_slice(bridge_jumps);
 

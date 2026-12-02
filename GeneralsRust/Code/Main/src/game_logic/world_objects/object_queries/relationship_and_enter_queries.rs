@@ -87,6 +87,22 @@ impl GameLogic {
         let Some(target) = players.get(&target_player_id) else {
             return Relationship::Neutral;
         };
+        Self::relationship_between_admitted_players(
+            source,
+            target,
+            source_player_id,
+            target_player_id,
+        )
+    }
+
+    fn relationship_between_admitted_players(
+        source: &crate::game_logic::Player,
+        target: &crate::game_logic::Player,
+        source_player_id: u32,
+        target_player_id: u32,
+    ) -> game_engine::common::game_common::Relationship {
+        use game_engine::common::game_common::Relationship;
+
         // Player::getRelationship reads the stored team/player relations even
         // after defeat; activity is a separate predicate at callers that need it.
         if let Some(rel) = source.map_relationship(target_player_id) {
@@ -297,10 +313,22 @@ impl GameLogic {
     pub fn refresh_pathfind_ally_masks(&mut self) {
         use game_engine::common::game_common::Relationship;
         let mut masks = [0u16; 16];
-        for a in 0..16u32 {
-            for b in 0..16u32 {
-                if self.player_relationship(a, b) == Relationship::Allies {
-                    masks[a as usize] |= 1u16 << b;
+        let mut slots = [None; 16];
+        for (&id, player) in &self.players {
+            if let Some(slot) = slots.get_mut(id as usize) {
+                *slot = Some(player);
+            }
+        }
+        let admitted = slots.iter().enumerate().filter_map(|(id, player)| {
+            player.map(|player| (id, player))
+        });
+        for (a, source) in admitted.clone() {
+            for (b, target) in admitted.clone() {
+                if Self::relationship_between_admitted_players(
+                    source, target, a as u32, b as u32,
+                ) == Relationship::Allies
+                {
+                    masks[a] |= 1u16 << b;
                 }
             }
         }

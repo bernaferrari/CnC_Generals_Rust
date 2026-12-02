@@ -272,8 +272,9 @@ impl SharedSkirmishAssets {
     }
 
     pub(crate) fn prepare_skirmish(&self, seed: u32) -> Result<GameLogic, String> {
-        let mut logic = {
-            let application = Arc::new(ApplicationChannels::new());
+        let application = Arc::new(ApplicationChannels::new());
+        let mut logic = GameLogic::in_application(&application);
+        logic.with_own_services(|| -> Result<(), String> {
             // GameEngine.cpp:281-329 mounts loose and BIG files before INI
             // admission. SidesList.cpp:487 opens SkirmishScripts.scb from
             // these same application channels when the map lacks scripts.
@@ -294,9 +295,8 @@ impl SharedSkirmishAssets {
             }
             crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system)
                 .map_err(|error| error.to_string())?;
-            drop(file_system);
-            GameLogic::in_application(&application)
-        };
+            Ok(())
+        })?;
         logic.with_own_services_mut(|logic| -> Result<(), String> {
             self.definitions.admit_with_startup(logic, || {
                 // Parse only after the receiving boot baselines are installed.
