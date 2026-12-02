@@ -1177,7 +1177,7 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&payload);
             }
             LifecycleRecordPayload::CombatContinuation(record) => {
-                record.decode(self.version)?;
+                super::combat_projectile_persist::decode_continuation(self.version, record)?;
                 let bytes = bincode_legacy::serialize(record)
                     .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
                 let len = u32::try_from(bytes.len()).map_err(|_| {
@@ -2584,7 +2584,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
     }
     if &tag == b"CPRJ" {
         if let LifecycleRecordPayload::CombatContinuation(row) = &record.payload {
-            return row.decode(record.version).map(|_| ());
+            return super::combat_projectile_persist::decode_continuation(record.version, row).map(|_| ());
         }
         return validate_promoted(
             tag,

@@ -6,8 +6,14 @@ pub(crate) use generals_sim::combat::projectile_arena::{
 };
 
 impl CombatSystem {
-    pub(crate) fn historic_damage_snapshot(&self) -> generals_sim::combat::historic_damage::HistoricDamageSnapshot {
-        self.historic_bonus.snapshot()
+    pub(crate) fn projectile_effect_snapshot(
+        &self,
+        flights: &LiveProjectileArenaSnapshot,
+        pending: &PendingCombatSnapshot,
+    ) -> generals_sim::combat::combat_effect_snapshot::CombatEffectSnapshot {
+        generals_sim::combat::combat_effect_snapshot::CombatEffectSnapshot::capture(
+            &self.historic_bonus, &flights.projectiles, pending,
+        )
     }
 
     pub(crate) fn restore_historic_damage(&mut self, history: generals_sim::combat::historic_damage::HistoricDamageHistory) {

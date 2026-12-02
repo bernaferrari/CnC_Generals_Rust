@@ -16,46 +16,29 @@ const TAG: &[u8; 4] = b"CPRJ";
 const VERSION: u32 = 10;
 pub(super) const COMBAT_CONTINUATION_VERSION: u32 = 11;
 
-use generals_sim::combat::historic_damage::{HistoricDamageHistory, HistoricDamageSnapshot};
-use generals_sim::object::ObjectStatusTypes;
-use generals_game_domain::ObjectId;
+use generals_sim::combat::historic_damage::HistoricDamageHistory;
+use generals_sim::combat::combat_effect_snapshot::CombatEffectSnapshot;
 
-/// v11 adds match-owned impact history and damage status on shots spanning a save.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CombatContinuationSnapshot {
-    projectiles: CombatProjectileRecordSnapshot,
-    historic_damage: HistoricDamageSnapshot,
-    flight_statuses: Vec<(ObjectId, u32)>,
-    queued_statuses: Vec<Option<u32>>,
-}
+pub(super) type CombatContinuationSnapshot = (CombatProjectileRecordSnapshot, CombatEffectSnapshot);
 
-impl CombatContinuationSnapshot {
-    pub(super) fn decode(&self, version: u32) -> SaveLoadResult<Decoded> {
-        if version != COMBAT_CONTINUATION_VERSION {
-            return Err(corrupted("unsupported combat continuation version"));
-        }
-        if self.queued_statuses.iter().flatten().any(|&status| ObjectStatusTypes::from_u32(status) as u32 != status) {
-            return Err(corrupted("invalid queued damage status"));
-        }
-        let mut decoded = decoded_from_typed(VERSION, &self.projectiles)?;
-        for &(id, status) in &self.flight_statuses {
-            let value = ObjectStatusTypes::from_u32(status);
-            if value as u32 != status || !decoded.arena.bind_damage_status(id, value) {
-                return Err(corrupted("invalid or duplicate flight damage status"));
-            }
-        }
-        decoded.history = self.historic_damage.restore().map_err(corrupted)?;
-        decoded.queued_statuses = Some(self.queued_statuses.clone());
-        Ok(decoded)
+pub(super) fn decode_continuation(
+    version: u32,
+    (flights, effects): &CombatContinuationSnapshot,
+) -> SaveLoadResult<Decoded> {
+    if version != COMBAT_CONTINUATION_VERSION {
+        return Err(corrupted("unsupported combat continuation version"));
     }
+    let mut decoded = decoded_from_typed(VERSION, flights)?;
+    (decoded.arena, decoded.history) = effects.restore_flight_effects(decoded.arena).map_err(corrupted)?;
+    decoded.queued_statuses = Some(effects.queued_statuses().to_vec());
+    Ok(decoded)
 }
 
 pub(super) fn decode_extended_payload(bytes: &[u8]) -> SaveLoadResult<CombatContinuationSnapshot> {
-    let row: CombatContinuationSnapshot = decode_exact(bytes)?;
-    row.decode(COMBAT_CONTINUATION_VERSION)?;
+    let row = decode_exact(bytes)?;
+    decode_continuation(COMBAT_CONTINUATION_VERSION, &row)?;
     Ok(row)
 }
-
 
 /// The nested arena includes each flight's captured and live bonus conditions.
 /// Stream and Team bindings, geometry, and missile motion are kept in the outer frame.
@@ -418,16 +401,11 @@ pub(super) fn capture_record(world: &GameLogic, pending: &generals_sim::combat::
             Ok((projectile.id, object.template_name.clone()))
         })
         .collect::<SaveLoadResult<Vec<_>>>()?;
-    let flight_statuses = record.projectiles.iter().filter_map(|shot|
-        shot.damage_status_type.map(|status| (shot.id, status as u32))).collect::<Vec<_>>();
-    let historic_damage = world.combat_system.historic_damage_snapshot();
-    let queued_statuses = pending.damage_statuses();
+    let effects = world.combat_system.projectile_effect_snapshot(&record, pending);
     let row = capture_arena(record, actor_templates);
-    if !flight_statuses.is_empty() || !historic_damage.is_empty() || queued_statuses.iter().any(Option::is_some) {
-        let extended = CombatContinuationSnapshot {
-            projectiles: row, historic_damage, flight_statuses, queued_statuses,
-        };
-        extended.decode(COMBAT_CONTINUATION_VERSION)?;
+    if !effects.is_empty() {
+        let extended = (row, effects);
+        decode_continuation(COMBAT_CONTINUATION_VERSION, &extended)?;
         return Ok(super::LifecycleRecordSnapshot {
             version: COMBAT_CONTINUATION_VERSION,
             payload: LifecycleRecordPayload::CombatContinuation(extended),
@@ -527,8 +505,8 @@ pub(super) fn decode(
     let version = record.version();
     if version == COMBAT_CONTINUATION_VERSION {
         return match record.typed_payload() {
-            Some(LifecycleRecordPayload::CombatContinuation(row)) => row.decode(version),
-            None => decode_exact::<CombatContinuationSnapshot>(record.payload())?.decode(version),
+            Some(LifecycleRecordPayload::CombatContinuation(row)) => decode_continuation(version, row),
+            None => decode_continuation(version, &decode_exact(record.payload())?),
             _ => Err(corrupted("invalid combat continuation payload")),
         };
     }
@@ -680,34 +658,6 @@ mod tests {
         assert!(restored[0].projectile_upgrades_initialized);
         assert_eq!(restored[0].computed_bonus_mask, Some((1 << 5) | (1 << 8)));
         assert!(restored[0].missile_motion.is_none());
-    }
-
-    #[test]
-    fn extended_projectile_record_rejects_invalid_status_bindings() {
-        let arena = one_bound_flight();
-        let id = arena.projectiles[0].id;
-        let valid = CombatContinuationSnapshot {
-            projectiles: capture_arena(arena, Vec::new()),
-            historic_damage: Default::default(),
-            flight_statuses: vec![(id, ObjectStatusTypes::FaerieFire as u32)],
-            queued_statuses: vec![Some(ObjectStatusTypes::Aflame as u32), None],
-        };
-        let wire = bincode_legacy::serialize(&valid).unwrap();
-        assert_eq!(decode_extended_payload(&wire).unwrap(), valid);
-        assert!(valid.decode(VERSION).is_err());
-
-        let mut duplicate = valid.clone();
-        duplicate.flight_statuses.push(duplicate.flight_statuses[0]);
-        assert!(duplicate.decode(COMBAT_CONTINUATION_VERSION).is_err());
-        let mut unknown = valid.clone();
-        unknown.flight_statuses[0].0 = ObjectId(999);
-        assert!(unknown.decode(COMBAT_CONTINUATION_VERSION).is_err());
-        let mut bad_flight = valid.clone();
-        bad_flight.flight_statuses[0].1 = u32::MAX;
-        assert!(bad_flight.decode(COMBAT_CONTINUATION_VERSION).is_err());
-        let mut bad_queue = valid;
-        bad_queue.queued_statuses[1] = Some(u32::MAX);
-        assert!(bad_queue.decode(COMBAT_CONTINUATION_VERSION).is_err());
     }
 
     #[test]

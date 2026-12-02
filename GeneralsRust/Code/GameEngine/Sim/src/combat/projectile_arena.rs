@@ -56,7 +56,7 @@ pub struct ValidatedLiveProjectileArena {
 
 impl ValidatedLiveProjectileArena {
     /// Apply a separately framed status exactly once to an admitted flight.
-    pub fn bind_damage_status(
+    pub(super) fn bind_damage_status(
         &mut self,
         id: ObjectId,
         status: crate::object::ObjectStatusTypes,
