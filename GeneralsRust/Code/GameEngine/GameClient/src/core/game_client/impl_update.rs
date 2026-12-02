@@ -530,10 +530,11 @@ impl GameClient {
         applied
     }
 
-    /// Admit the construction-label geometry for the current drawable association.
-    pub fn admit_drawable_construction_center(
+    /// Admit the Object's icon geometry for the current drawable association.
+    pub fn admit_drawable_icon_geometry(
         &mut self,
         binding_key: PresentationDirectDrawableBindingKey,
+        health_box_position: [f32; 3],
         center_height: f32,
     ) {
         let Some(state) = self
@@ -548,7 +549,7 @@ impl GameClient {
                 .get_mut(&binding_key.drawable_id)
                 .and_then(|drawable| drawable.downcast_mut::<BasicDrawable>())
             {
-                drawable.set_presentation_construction_center_height(center_height);
+                drawable.set_presentation_icon_geometry(health_box_position, center_height);
             }
         }
     }

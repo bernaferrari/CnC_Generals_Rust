@@ -37,7 +37,6 @@ use game_engine::common::{
     },
 };
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
-use glam::Vec2;
 use std::{
     io::Read,
     path::PathBuf,

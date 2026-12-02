@@ -73,7 +73,7 @@ impl BasicDrawable {
         let obj_arc = OBJECT_REGISTRY.get_object(obj_id)?;
         let obj_guard = obj_arc.read().ok()?;
 
-        let (health_box_height, mut health_box_width) = obj_guard.get_health_box_dimensions();
+        let (health_box_height, health_box_width) = obj_guard.get_health_box_dimensions();
         // C++: if (!obj->getHealthBoxDimensions(...)) return FALSE;
         if health_box_width <= 0.0 || health_box_height <= 0.0 {
             return None;
@@ -104,28 +104,51 @@ impl BasicDrawable {
 
     fn health_region_from_world_point(
         world_pt: Point3,
-        mut health_box_width: f32,
+        health_box_width: f32,
     ) -> Option<IRegion2D> {
         let (screen_center, zoom) = with_tactical_view_ref(|view| {
             let screen = view.world_to_screen(&world_pt)?;
             Some((screen, view.zoom()))
         })?;
+        Some(Self::health_region_from_screen_center(
+            ICoord2D::new(screen_center.x, screen_center.y),
+            health_box_width,
+            zoom,
+        ))
+    }
 
+    fn compute_health_region_from_receiving_camera(
+        &self,
+        camera: &DrawableIconCamera,
+    ) -> Option<IRegion2D> {
+        let (width, _) = self.presentation_health_box?;
+        if width <= 0.0 {
+            return None;
+        }
+        let world = glam::Vec3::from_array(self.presentation_health_box_position?);
+        let (screen, on_screen) = camera.project(world)?;
+        on_screen.then(|| Self::health_region_from_screen_center(screen, width, camera.zoom))
+    }
+
+    fn health_region_from_screen_center(
+        screen_center: ICoord2D,
+        health_box_width: f32,
+        zoom: f32,
+    ) -> IRegion2D {
         // C++: widthScale = 1.0f / zoom; height forced to 3.0 after scale.
         let zoom = if zoom.abs() < f32::EPSILON { 1.0 } else { zoom };
-        let width_scale = 1.0 / zoom;
-        health_box_width *= width_scale;
+        let health_box_width = health_box_width / zoom;
         let health_box_height = 3.0_f32;
 
-        let lo_x = (screen_center.x as f32 - health_box_width * 0.45).round() as i32;
-        let lo_y = (screen_center.y as f32 - health_box_height * 0.5).round() as i32;
-        let hi_x = lo_x + health_box_width.round() as i32;
-        let hi_y = lo_y + health_box_height.round() as i32;
+        let lo_x = (screen_center.x as f32 - health_box_width * 0.45) as i32;
+        let lo_y = (screen_center.y as f32 - health_box_height * 0.5) as i32;
+        let hi_x = (lo_x as f32 + health_box_width) as i32;
+        let hi_y = (lo_y as f32 + health_box_height) as i32;
 
-        Some(IRegion2D::new(
+        IRegion2D::new(
             ICoord2D::new(lo_x, lo_y),
             ICoord2D::new(hi_x, hi_y),
-        ))
+        )
     }
 
     fn draw_health_bar(&mut self, health_region: &IRegion2D) {
@@ -234,7 +257,7 @@ impl BasicDrawable {
         }
     }
 
-    fn draw_construct_percent(&mut self) {
+    fn draw_construct_percent(&mut self, camera: Option<&DrawableIconCamera>) {
         let facts = if dual_world_registry_unavailable() {
             (self.presentation_under_construction && !self.presentation_sold).then_some((
                 self.presentation_construction_percent,
@@ -256,9 +279,16 @@ impl BasicDrawable {
         self.overlay_data.construct_center = facts.and_then(|(_, height)| {
             // Drawable.cpp:3718-3729 projects geometry center, independently
             // of whether the health-box projection produced a screen region.
-            let center = Point3::new(self.position.x, self.position.y, self.position.z + height);
-            let screen = with_tactical_view_ref(|view| view.world_to_screen(&center))?;
-            (screen.x >= 1).then_some(ICoord2D::new(screen.x, screen.y))
+            let pos = self.position;
+            let screen = if let Some(camera) = camera {
+                let center = glam::Vec3::new(pos.x, pos.y + height, pos.z);
+                camera.project(center).map(|(screen, _)| screen)
+            } else {
+                let center = Point3::new(pos.x, pos.y, pos.z + height);
+                with_tactical_view_ref(|view| view.world_to_screen_tri_return(&center).1)
+                    .map(|screen| ICoord2D::new(screen.x, screen.y))
+            }?;
+            (screen.x >= 1).then_some(screen)
         });
         self.overlay_data.construct_text = self.overlay_data.construct_center.map(|_| {
             format_under_construction_desc(self.overlay_data.construction_percent)
@@ -844,6 +874,15 @@ impl BasicDrawable {
     }
 
     pub fn draw_icon_ui_with_group(&mut self, draw_icon_ui: bool, group: Option<Option<u8>>) {
+        self.draw_icon_ui_with_group_and_camera(draw_icon_ui, group, None);
+    }
+
+    pub(crate) fn draw_icon_ui_with_group_and_camera(
+        &mut self,
+        draw_icon_ui: bool,
+        group: Option<Option<u8>>,
+        camera: Option<&DrawableIconCamera>,
+    ) {
         // C++ `setStealthLook` is independent of drawIconUI. Friendly cloak
         // stays VisibleFriendly (translucent); only Invisible hides.
         if dual_world_registry_unavailable() {
@@ -858,12 +897,16 @@ impl BasicDrawable {
         }
 
         // C++ Drawable::drawIconUI (`Drawable.cpp:2738-2788`).
-        if !self.icon_ui_allowed(draw_icon_ui) {
+        if !self.icon_ui_allowed(draw_icon_ui) || camera.is_some_and(|camera| camera.fx_pitch < 0.0) {
             self.clear_icon_ui_overlay();
             return;
         }
 
-        let region = self.compute_health_region();
+        let region = if let Some(camera) = camera {
+            self.compute_health_region_from_receiving_camera(camera)
+        } else {
+            self.compute_health_region()
+        };
         if region.is_none() && self.presentation_health_box.is_some() {
             self.overlay_data.health_region = None;
             self.clear_icon_ui_overlay();
@@ -881,7 +924,7 @@ impl BasicDrawable {
             self.draw_emoticon(health_region);
             self.draw_caption(health_region);
         }
-        self.draw_construct_percent();
+        self.draw_construct_percent(camera);
 
         let is_dead = if group.is_none() || dual_world_registry_unavailable() {
             self.presentation_health_pct <= 0.0

@@ -1520,6 +1520,44 @@ fn draw_construct_percent_fail_closed_on_sold_not_dead_health() {
 }
 
 #[test]
+fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() {
+    use game_engine::common::message_stream::TranslatorPickCamera;
+
+    crate::test_support::ensure_ambient_host();
+    let projection = TranslatorPickCamera {
+        view_matrix: glam::Mat4::IDENTITY.to_cols_array(),
+        projection_matrix: glam::Mat4::IDENTITY.to_cols_array(),
+        camera_position: [0.0; 3],
+        viewport_origin: [11, 23],
+        viewport_size: [200, 100],
+    };
+    let camera = DrawableIconCamera::new(projection, 2.0, 1.0);
+    let mut site = BasicDrawable::new(DrawableId(8));
+    site.position = Vector3::new(0.125, 0.0, 0.75);
+    site.set_presentation_icon_geometry([0.25, 0.5, 0.5], 0.25);
+    site.set_presentation_health_box(64.0, 0.0);
+    site.presentation_under_construction = true;
+    site.presentation_health_pct = 1.0;
+    site.draw_icon_ui_with_group_and_camera(true, None, Some(&camera));
+    assert_eq!(
+        site.overlay_data.health_region,
+        Some(IRegion2D::new(ICoord2D::new(121, 46), ICoord2D::new(153, 49)))
+    );
+    assert_eq!(site.overlay_data.construct_center, Some(ICoord2D::new(123, 60)));
+    assert!(site.overlay_data.construct_text.as_deref().is_some_and(|text| text.ends_with("0%")));
+
+    site.set_presentation_icon_geometry([2.0, 0.5, 0.5], 0.25);
+    site.draw_icon_ui_with_group_and_camera(true, None, Some(&camera));
+    assert_eq!(site.overlay_data.health_region, None);
+    assert_eq!(site.overlay_data.construct_center, Some(ICoord2D::new(123, 60)));
+    assert!(site.overlay_data.visible);
+
+    let tilted_camera = DrawableIconCamera::new(projection, 2.0, -0.01);
+    site.draw_icon_ui_with_group_and_camera(true, None, Some(&tilted_camera));
+    assert!(!site.overlay_data.visible);
+}
+
+#[test]
 fn compute_health_region_falls_back_to_seeded_region_without_object() {
     crate::test_support::ensure_ambient_host();
     if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(

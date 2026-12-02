@@ -675,25 +675,6 @@ impl PresentationFrame {
                     let mut p = canonical.map_or(pos, |object| object.get_position());
                     p.y += obj.presentation_collapse_height_offset();
                     p.y += obj.presentation_slow_death_sink_offset();
-                    if crate::assets::authored_draw_adjusts_height_by_construction(&draw_models) {
-                        let geom = &(*obj.geometry_info());
-                        let height = if geom.authored {
-                            geom.max_height_above_position()
-                        } else {
-                            obj.selection_radius.max(1.0)
-                        };
-                        let cpp_percent =
-                            if auth_under_construction || auth_construction_percent + 1e-4 < 1.0 {
-                                auth_construction_percent * 100.0
-                            } else {
-                                -1.0
-                            };
-                        if let Some(dy) =
-                            crate::assets::construction_percent_height_delta(cpp_percent, height)
-                        {
-                            p.y += dy;
-                        }
-                    }
                     let (sx, sz) = obj.presentation_collapse_shudder();
                     p.x += sx;
                     p.z += sz;
@@ -1216,6 +1197,7 @@ impl PresentationFrame {
             direct_host_drawables.push(PresentationDirectHostDrawable {
                 object: renderable.clone(),
                 construction_center_height: obj.geometry_info().center_height(),
+                health_box_position: obj.get_health_box_position().to_array(),
                 receiving_client_template,
                 authored_client_template_required: obj
                     .get_template()

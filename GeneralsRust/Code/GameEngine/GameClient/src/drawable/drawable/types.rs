@@ -561,8 +561,51 @@ impl From<glam::Mat4> for Matrix4 {
 }
 /// Camera committed by the receiving W3DView for drawable post-draw icons.
 pub(crate) struct DrawableIconCamera {
-    pub projection: game_engine::common::message_stream::TranslatorPickCamera,
+    view_projection: glam::Mat4,
+    viewport_origin: [i32; 2],
+    viewport_size: [i32; 2],
     pub zoom: f32,
     pub fx_pitch: f32,
+}
+
+impl DrawableIconCamera {
+    pub(crate) fn new(
+        camera: game_engine::common::message_stream::TranslatorPickCamera,
+        zoom: f32,
+        fx_pitch: f32,
+    ) -> Self {
+        Self {
+            view_projection: glam::Mat4::from_cols_array(&camera.projection_matrix)
+                * glam::Mat4::from_cols_array(&camera.view_matrix),
+            viewport_origin: camera.viewport_origin,
+            viewport_size: camera.viewport_size,
+            zoom,
+            fx_pitch,
+        }
+    }
+
+    /// W3DView::worldToScreen writes XY for both on- and off-screen points
+    /// within the depth planes. Construction text can overlap the view edge.
+    pub(crate) fn project(&self, world: glam::Vec3) -> Option<(ICoord2D, bool)> {
+        let [width, height] = self.viewport_size;
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let clip = self.view_projection * world.extend(1.0);
+        if !clip.is_finite() || clip.w <= 0.0 {
+            return None;
+        }
+        let ndc = clip.truncate() / clip.w;
+        if !ndc.is_finite() || !(0.0..=1.0).contains(&ndc.z) {
+            return None;
+        }
+        let [x, y] = self.viewport_origin;
+        let screen = ICoord2D::new(
+            ((ndc.x + 1.0) * 0.5 * width as f32) as i32 + x,
+            ((1.0 - ndc.y) * 0.5 * height as f32) as i32 + y,
+        );
+        let on_screen = (-1.0..=1.0).contains(&ndc.x) && (-1.0..=1.0).contains(&ndc.y);
+        Some((screen, on_screen))
+    }
 }
 

@@ -466,7 +466,15 @@ impl CnCGameEngine {
         // keep their existing presentation observation current. This operation
         // neither selects nor advances a simulation or its camera/HAG.
         #[cfg(feature = "game_client")]
-        self.game_client.get_view_mut(|view| viewport.observe_in_core_view(view));
+        {
+            self.game_client.get_view_mut(|view| viewport.observe_in_core_view(view));
+            let camera = &self.game_logic.session_view.camera;
+            self.game_client.admit_drawable_icon_camera(
+                camera.screen_projection(),
+                camera.camera_zoom,
+                camera.camera_fx_pitch,
+            );
+        }
         Ok(())
     }
 }

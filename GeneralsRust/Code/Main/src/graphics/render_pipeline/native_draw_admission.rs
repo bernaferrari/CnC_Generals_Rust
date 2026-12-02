@@ -809,22 +809,12 @@ impl ObjectVisualState {
         if let InstalledDrawObject::Ready(pose) = &mut self.installed_draw_pose {
             let mut adjusted = world;
             if let Some(selected) = self.native_selected_condition.as_ref() {
-                if selected.flags
-                    & (1 << crate::assets::ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT)
-                    != 0
-                {
-                    let percent = if under_construction {
-                        construction_percent.clamp(0., 1.) * 100.
-                    } else {
-                        -1.
-                    };
-                    if let Some(delta) = crate::assets::construction_percent_height_delta(
-                        percent,
-                        max_height_above_position,
-                    ) {
-                        adjusted *= Mat4::from_translation(Vec3::Y * delta);
-                    }
-                }
+                selected.adjust_construction_height(
+                    &mut adjusted,
+                    under_construction,
+                    construction_percent,
+                    max_height_above_position,
+                );
             }
             pose.install_transform(adjusted);
         }

@@ -32,6 +32,18 @@ impl GameClient {
         self.receiving_draw_icon_ui = enabled;
     }
 
+    /// Use the completed display camera for this world's drawable post-draw.
+    pub fn admit_drawable_icon_camera(
+        &mut self,
+        projection: game_engine::common::message_stream::TranslatorPickCamera,
+        zoom: f32,
+        fx_pitch: f32,
+    ) {
+        self.drawable_icon_camera = Some(crate::drawable::drawable::DrawableIconCamera::new(
+            projection, zoom, fx_pitch,
+        ));
+    }
+
     pub fn draw_display(&mut self) -> GameClientResult<()> {
         self.draw_display_with_window_owner()
     }
@@ -239,7 +251,11 @@ client_random: &mut self.client_random,
                     .as_any_mut()
                     .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
                 {
-                    basic.draw_icon_ui_with_group(self.receiving_draw_icon_ui, group);
+                    basic.draw_icon_ui_with_group_and_camera(
+                        self.receiving_draw_icon_ui,
+                        group,
+                        self.drawable_icon_camera.as_ref(),
+                    );
                 } else {
                     drawable.draw_icon_ui();
                 }
@@ -522,6 +538,10 @@ client_random: &mut self.client_random,
         use crate::drawable::drawable::health_bar_colors;
         use crate::gui::ui_renderer::UIRect;
         use glam::Vec2;
+
+        if self.drawable_icon_camera.as_ref().is_some_and(|camera| camera.fx_pitch < 0.0) {
+            return;
+        }
 
         let overlays: Vec<_> = self
             .drawables

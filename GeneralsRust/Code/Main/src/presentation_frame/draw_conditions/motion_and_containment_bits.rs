@@ -109,32 +109,8 @@ impl DrawConditionFacts {
             bits &= !(1u128 << radar_up_b);
             bits &= !(1u128 << radar_ext_b);
         }
-        // Wave 503: construction scaffold model-condition residual.
-        {
-            use crate::game_logic::host_enum_table_residual::{
-                actively_being_constructed_model_bit, awaiting_construction_model_bit,
-                construction_complete_model_bit, partially_constructed_model_bit,
-            };
-            let await_b = awaiting_construction_model_bit();
-            let part_b = partially_constructed_model_bit();
-            let active_b = actively_being_constructed_model_bit();
-            let complete_b = construction_complete_model_bit();
-            bits &= !(1u128 << await_b);
-            bits &= !(1u128 << part_b);
-            bits &= !(1u128 << active_b);
-            if self.under_construction {
-                bits &= !(1u128 << complete_b);
-                let p = self.construction_percent;
-                if p <= 0.01 {
-                    bits |= 1u128 << await_b;
-                } else if p < 1.0 {
-                    bits |= 1u128 << part_b;
-                    bits |= 1u128 << active_b;
-                } else {
-                    bits |= 1u128 << complete_b;
-                }
-            }
-        }
+        // DozerAIUpdate and BuildAssistant own the construction phase bits.
+        // They can change before the percent moves, and also during selling.
         // Wave 504/507: garrisoned residual for structures; transports use RIDER bits.
         // Wave 521: stamp RIDER1..n from occupant_count; DOCKING_* from ai_state_ordinal.
         {

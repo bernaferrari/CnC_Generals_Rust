@@ -55,7 +55,7 @@ mod terrain_decal_tests;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use types::{DEFAULT_STEALTH_FRIENDLY_OPACITY, xfer_vector3};
+pub(crate) use types::{DEFAULT_STEALTH_FRIENDLY_OPACITY, DrawableIconCamera, xfer_vector3};
 
 pub use types::{
     Color, DARK_GRAY_DISABLED_COLOR, DrawableId, DrawableOverlayData, DrawableStatus,
@@ -218,6 +218,7 @@ pub struct BasicDrawable {
     /// Frozen C++ health-box width and height lift. None is an offline drawable.
     presentation_health_box: Option<(f32, f32)>,
     presentation_construction_center_height: f32,
+    presentation_health_box_position: Option<[f32; 3]>,
     presentation_icon_shroud_status: Option<generals_sim::object::ObjectShroudStatus>,
 
     /// Animation loop duration in frames setAnimationLoopDuration)
@@ -380,6 +381,7 @@ impl BasicDrawable {
             presentation_garrisoned_ids: Vec::new(),
             presentation_health_box: None,
             presentation_construction_center_height: 0.0,
+            presentation_health_box_position: None,
             presentation_icon_shroud_status: None,
 
             animation_loop_duration: 0,

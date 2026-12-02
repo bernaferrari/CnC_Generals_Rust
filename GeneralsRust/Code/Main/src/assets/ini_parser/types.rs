@@ -800,10 +800,24 @@ pub fn construction_percent_height_delta(cpp_percent: f32, height: f32) -> Optio
     }
 }
 
-/// True when any selected Draw module authored `ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT`.
-pub fn authored_draw_adjusts_height_by_construction(models: &[AuthoredDrawModel]) -> bool {
-    let mask = 1u32 << ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT;
-    models.iter().any(|model| model.flags & mask != 0)
+impl AuthoredDrawModel {
+    /// W3DModelDraw::adjustTransformMtx translates only the requesting state's RenderObj.
+    pub(crate) fn adjust_construction_height(
+        &self,
+        world: &mut glam::Mat4,
+        under_construction: bool,
+        construction_percent: f32,
+        max_height_above_position: f32,
+    ) {
+        if (under_construction || (0.0..1.0).contains(&construction_percent))
+            && self.flags & (1 << ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT) != 0
+        {
+            let percent = construction_percent.clamp(0.0, 1.0) * 100.0;
+            if let Some(delta) = construction_percent_height_delta(percent, max_height_above_position) {
+                *world *= glam::Mat4::from_translation(glam::Vec3::Y * delta);
+            }
+        }
+    }
 }
 
 pub(super) fn parse_ac_bits_flags(value: &str) -> u32 {

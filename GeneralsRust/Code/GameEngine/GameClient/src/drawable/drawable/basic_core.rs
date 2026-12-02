@@ -693,8 +693,13 @@ impl BasicDrawable {
         )
     }
 
-    pub(crate) fn set_presentation_construction_center_height(&mut self, height: f32) {
-        self.presentation_construction_center_height = height;
+    pub(crate) fn set_presentation_icon_geometry(
+        &mut self,
+        health_box_position: [f32; 3],
+        center_height: f32,
+    ) {
+        self.presentation_health_box_position = Some(health_box_position);
+        self.presentation_construction_center_height = center_height;
     }
 
     /// Current volatile C++ `Drawable::m_shroudClearFrame` value.
@@ -760,6 +765,8 @@ impl BasicDrawable {
     pub(super) fn reset_volatile_shroud_state(&mut self) {
         self.shroud_clear_state.reset();
         self.presentation_icon_shroud_status = None;
+        self.presentation_health_box_position = None;
+        self.presentation_construction_center_height = 0.0;
         self.set_fully_obscured_by_shroud(false);
     }
 

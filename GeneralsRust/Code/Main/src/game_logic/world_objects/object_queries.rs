@@ -38,14 +38,12 @@ impl GameLogic {
         &self,
     ) -> game_engine::common::message_stream::TranslatorPickObjectView {
         use game_engine::common::message_stream::{
-            TranslatorPickCamera, TranslatorPickObjectFact, TranslatorPickObjectView,
+            TranslatorPickObjectFact, TranslatorPickObjectView,
         };
         use generals_sim::object::ObjectShroudStatus;
 
         let local_player = self.local_player_id();
         let camera = &self.session_view.camera;
-        let (viewport_width, viewport_height) = camera.viewport.size();
-        let (viewport_x, viewport_y) = camera.viewport.origin();
         let mut facts = Vec::with_capacity(self.objects.registered_len());
         let shroud = self.world_services.shroud().lock().ok();
         for (id, object) in self.objects.registered() {
@@ -88,17 +86,7 @@ impl GameLogic {
             local_player_index: local_player.map_or(-1, |player| player as i32),
             objects: facts,
             native_drawables: Vec::new(),
-            camera: Some(TranslatorPickCamera {
-                view_matrix: camera.view_matrix.to_cols_array(),
-                projection_matrix: camera.projection_matrix.to_cols_array(),
-                camera_position: [
-                    camera.camera_position.x,
-                    camera.camera_position.y,
-                    camera.camera_position.z,
-                ],
-                viewport_origin: [viewport_x, viewport_y],
-                viewport_size: [viewport_width, viewport_height],
-            }),
+            camera: Some(camera.screen_projection()),
         }
     }
 }

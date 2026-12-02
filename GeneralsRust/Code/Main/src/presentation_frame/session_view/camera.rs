@@ -67,6 +67,23 @@ pub(crate) struct SessionCamera {
     pub(crate) camera_follow_factor: f32,
     pub(crate) camera_follow_snap_immediate: bool,
 }
+
+impl SessionCamera {
+    pub(crate) fn screen_projection(
+        &self,
+    ) -> game_engine::common::message_stream::TranslatorPickCamera {
+        let (width, height) = self.viewport.size();
+        let (x, y) = self.viewport.origin();
+        game_engine::common::message_stream::TranslatorPickCamera {
+            view_matrix: self.view_matrix.to_cols_array(),
+            projection_matrix: self.projection_matrix.to_cols_array(),
+            camera_position: self.camera_position.to_array(),
+            viewport_origin: [x, y],
+            viewport_size: [width, height],
+        }
+    }
+}
+
 impl Default for SessionCamera {
     fn default() -> Self {
         let native_camera = height::CameraHeight::new(300., 37.5, 0.);

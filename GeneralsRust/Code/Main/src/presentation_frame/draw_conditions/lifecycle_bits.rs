@@ -79,15 +79,13 @@ impl DrawConditionFacts {
             // Wave 525: FRONTCRUSHED / BACKCRUSHED / PREORDER / USER_1 / USER_2 residual bits.
             {
                 use crate::game_logic::host_enum_table_residual::{
-                    backcrushed_model_bit, frontcrushed_model_bit, preorder_model_bit,
-                    user_1_model_bit, user_2_model_bit,
+                    backcrushed_model_bit, frontcrushed_model_bit, user_1_model_bit, user_2_model_bit,
                 };
                 let fc = frontcrushed_model_bit();
                 let bc = backcrushed_model_bit();
-                let pre = preorder_model_bit();
                 let u1 = user_1_model_bit();
                 let u2 = user_2_model_bit();
-                for b in [fc, bc, pre, u1, u2] {
+                for b in [fc, bc, u1, u2] {
                     bits &= !(1u128 << b);
                 }
                 if self.front_crushed {
@@ -101,10 +99,6 @@ impl DrawConditionFacts {
                 }
                 if self.user_2 {
                     bits |= 1u128 << u2;
-                }
-                // PREORDER residual: structures under construction still building.
-                if self.is_structure && self.under_construction && self.construction_percent < 1.0 {
-                    bits |= 1u128 << pre;
                 }
             }
 

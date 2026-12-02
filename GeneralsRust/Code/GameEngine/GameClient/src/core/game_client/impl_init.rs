@@ -167,6 +167,7 @@ impl GameClient {
             video_player_slot: None,
             startup_shell_image_reported: std::collections::HashSet::new(),
             receiving_draw_icon_ui: true,
+            drawable_icon_camera: None,
             snow: crate::snow::SnowManager::new(),
             snow_definition: crate::snow::WeatherSetting::default(),
             snow_base_definition: crate::snow::WeatherSetting::default(),
@@ -586,6 +587,7 @@ impl GameClient {
         self.pending_drawable_post_process_order = None;
         self.command_hints.clear();
         self.receiving_draw_icon_ui = true;
+        self.drawable_icon_camera = None;
         self.startup_sizzle_pending = false;
 
         // C++ parity: show a blank transition window while subsystems reset.

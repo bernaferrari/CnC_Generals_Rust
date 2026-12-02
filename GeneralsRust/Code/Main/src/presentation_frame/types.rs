@@ -982,6 +982,8 @@ pub struct PresentationDirectHostDrawable {
     pub object: RenderableObject,
     /// GeometryInfo::getZDeltaToCenterPosition for the construction label.
     pub(crate) construction_center_height: f32,
+    /// Object::getHealthBoxPosition, in native Y-up world coordinates.
+    pub(crate) health_box_position: [f32; 3],
     /// Stable C++ visual identity.  A completed disguise selects
     /// `disguise_as_template`; otherwise this is the immutable ThingTemplate
     /// name, never the mutable Object `template_name` bookkeeping field.

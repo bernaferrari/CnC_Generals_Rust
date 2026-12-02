@@ -92,7 +92,9 @@ impl<'a> NativeDrawSource<'a> {
                 position: sync.position.map(f32::to_bits),
                 orientation: sync.orientation.to_bits(),
                 scale: self.mesh_scale.to_bits(),
-                construction: self.under_construction.then_some((
+                construction: (self.under_construction
+                    || (0.0..1.0).contains(&self.construction_percent))
+                .then_some((
                     self.construction_percent.to_bits(),
                     self.max_height_above_position.to_bits(),
                 )),
@@ -114,7 +116,7 @@ impl<'a> NativeDrawSource<'a> {
             float_yaw: 0.0,
             float_pitch: 0.0,
             under_construction: false,
-            construction_percent: 0.0,
+            construction_percent: 1.0,
             max_height_above_position: 0.0,
         }
     }

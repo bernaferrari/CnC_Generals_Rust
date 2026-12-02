@@ -475,8 +475,7 @@ impl RenderPipeline {
                 }
                 _ => Vec::new(),
             };
-            let world_matrix =
-                gameplay_to_render_transform(u.world_matrix_with_drawable_instance(instance));
+            let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
             #[cfg(feature = "game_client")]
             let specialized_draw = u.specialized_draw.as_deref();
             // Presentation froze the exact destination model for each
@@ -581,6 +580,14 @@ impl RenderPipeline {
                     model_missing += 1;
                     continue;
                 }
+                let mut draw_world_matrix = drawable_world_matrix;
+                draw_model.adjust_construction_height(
+                    &mut draw_world_matrix,
+                    u.under_construction,
+                    u.construction_percent,
+                    u.max_height_above_position,
+                );
+                let world_matrix = gameplay_to_render_transform(draw_world_matrix);
                 let world_position = world_matrix.w_axis.truncate();
                 let model_name = model_name_owned.as_str();
                 let template_name_for_cull = template_name_owned.as_str();
@@ -730,9 +737,10 @@ impl RenderPipeline {
                                 // Drawable instance scale remains in its matrix.
                                 // Geometry owns the absolute scale. Reuse the
                                 // pose kernel without it; never invert zero.
-                                let parent = gameplay_to_render_transform(
-                                    u.world_matrix_without_geometry_scale_and_instance(instance),
-                                );
+                                let mut parent =
+                                    u.world_matrix_without_geometry_scale_and_instance(instance);
+                                parent.w_axis = draw_world_matrix.w_axis;
+                                let parent = gameplay_to_render_transform(parent);
                                 if let Some(render_object) = w3d_model
                                     .capture_native_ghost_with_mesh_pose(
                                         parent,

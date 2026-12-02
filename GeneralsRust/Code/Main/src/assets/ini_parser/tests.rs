@@ -501,7 +501,16 @@ End
     assert_eq!(construction_percent_height_delta(0.0, 40.0), Some(-40.0));
     assert_eq!(construction_percent_height_delta(25.0, 40.0), Some(-30.0));
     assert_eq!(construction_percent_height_delta(-1.0, 40.0), None);
-    assert!(authored_draw_adjusts_height_by_construction(&dest));
+    let original = glam::Mat4::from_translation(glam::Vec3::Y * 80.0);
+    let mut building = original;
+    dest[0].adjust_construction_height(&mut building, true, 0.25, 40.0);
+    assert_eq!(building.w_axis.y, 50.0);
+    let mut scaffold = original;
+    AuthoredDrawModel::default().adjust_construction_height(&mut scaffold, true, 0.25, 40.0);
+    assert_eq!(scaffold, original);
+    let mut selling = original;
+    dest[0].adjust_construction_height(&mut selling, false, 0.25, 40.0);
+    assert_eq!(selling, building);
 }
 
 #[test]

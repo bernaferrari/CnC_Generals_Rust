@@ -105,6 +105,7 @@ pub struct GameClient {
     startup_shell_image_reported: std::collections::HashSet<String>,
     /// DrawIconUI admitted from the driving Main session before native draw.
     receiving_draw_icon_ui: bool,
+    drawable_icon_camera: Option<crate::drawable::drawable::DrawableIconCamera>,
     snow: crate::snow::SnowManager,
     snow_definition: crate::snow::WeatherSetting,
     snow_base_definition: crate::snow::WeatherSetting,
