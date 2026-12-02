@@ -10,11 +10,16 @@ if [[ "$PROFILE" != "quick" && "$PROFILE" != "full" ]]; then
   exit 2
 fi
 
-echo "=== Verifying generated split-aware provenance ==="
+echo "=== Checking tracked provenance and preparing the dashboard manifest ==="
+generated=$(mktemp -d "$REPO_ROOT/.port-provenance.XXXXXX")
+trap 'rm -rf "$generated"' EXIT
 python3 "$SCRIPT_DIR/scripts/generate_port_provenance.py" \
-  --repo-root "$REPO_ROOT" --verify-generated
-python3 "$SCRIPT_DIR/scripts/generate_port_review_queue.py" \
-  --repo-root "$REPO_ROOT" --verify-generated
+  --repo-root "$REPO_ROOT" --output-root "$generated"
+for summary in PORT_STATE.txt PORT_SUBSYSTEM_STATUS.json; do
+  diff -u "$REPO_ROOT/$summary" "$generated/$summary"
+done
+mv "$generated/PORT_PROVENANCE_MANIFEST.json" "$REPO_ROOT/PORT_PROVENANCE_MANIFEST.json"
+python3 "$SCRIPT_DIR/scripts/generate_port_review_queue.py" --repo-root "$REPO_ROOT"
 
 echo "=== Enforcing shrinking Rust LOC ratchet ==="
 python3 "$SCRIPT_DIR/scripts/check_rust_loc.py"

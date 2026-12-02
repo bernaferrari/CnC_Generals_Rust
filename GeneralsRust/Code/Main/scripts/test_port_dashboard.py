@@ -335,10 +335,13 @@ class PortDashboardTests(unittest.TestCase):
             shutil.copy2(source, script)
             shim_dir = root / "bin"
             shim_dir.mkdir()
+            for summary in ("PORT_STATE.txt", "PORT_SUBSYSTEM_STATUS.json"):
+                (root / summary).write_text("current\n", encoding="utf-8")
             shim = shim_dir / "python3"
             shim.write_text(
                 "#!/bin/sh\n"
                 "case \" $* \" in\n"
+                '  *generate_port_provenance.py*) for name in PORT_STATE.txt PORT_SUBSYSTEM_STATUS.json; do echo current > "$5/$name"; done; echo "{}" > "$5/PORT_PROVENANCE_MANIFEST.json" ;;\n'
                 "  *port_dashboard.py*) echo 'simulated gate failure' >&2; exit 19 ;;\n"
                 "  *) exit 0 ;;\n"
                 "esac\n",
