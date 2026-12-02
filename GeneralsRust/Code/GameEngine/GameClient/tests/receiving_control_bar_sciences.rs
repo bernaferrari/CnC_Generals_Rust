@@ -116,7 +116,7 @@ fn check_receiving_science_catalogs() {
         .set_in_game_ui_subsystem(game_client_rust::core::subsystems::InGameUISubsystem::default());
     client.with_window_event_effects(None, |effects| {
         effects.with_manager(|manager, effects| {
-            first.admit_presentation_selection(vec![730]);
+            first.admit_presentation_selection(0, vec![730]);
             first
                 .update_owned(Duration::from_millis(33), manager, effects)
                 .unwrap();
@@ -188,7 +188,7 @@ fn check_receiving_upgrade_commands() {
     peer_client.set_in_game_ui_subsystem(Default::default());
     owner_client.with_window_event_effects(None, |effects| {
         effects.with_manager(|manager, effects| {
-            owner.admit_presentation_selection(vec![41]);
+            owner.admit_presentation_selection(0, vec![41]);
             owner
                 .update_owned(Duration::from_millis(33), manager, effects)
                 .expect("update owner control bar");
@@ -196,7 +196,7 @@ fn check_receiving_upgrade_commands() {
     });
     peer_client.with_window_event_effects(None, |effects| {
         effects.with_manager(|manager, effects| {
-            peer.admit_presentation_selection(vec![41]);
+            peer.admit_presentation_selection(0, vec![41]);
             peer
                 .update_owned(Duration::from_millis(33), manager, effects)
                 .expect("update peer control bar");

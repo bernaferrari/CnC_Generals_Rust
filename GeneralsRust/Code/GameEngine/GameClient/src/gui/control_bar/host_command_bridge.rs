@@ -345,14 +345,18 @@ pub(crate) fn host_request_from_button_with_weapon_slot(
     );
     let special_power_construct_from_shortcut =
         gui_command == "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT";
+    // ControlBarCommandProcessing.cpp handles DOZER_CONSTRUCT in the
+    // switch for commands without target flags. The stock buttons have no Options.
+    let dozer_construct =
+        button.command_type == CommandType::DozerConstruct && !button.object.is_empty();
     // `MaxShotsToFire` belongs specifically to FIRE_WEAPON.  Preserve the
     // parsed signed value verbatim: C++ uses `NO_MAX_SHOTS_LIMIT` as a real
     // value, and a zero budget must not be rewritten into an unlimited order.
     let max_shots_to_fire =
         (button.command_type == CommandType::FireWeapon).then_some(button.max_shots_to_fire);
-    if command_needs_target || special_power_construct {
+    if command_needs_target || dozer_construct || special_power_construct {
         let target =
-            if button.command_type == CommandType::DozerConstruct && !button.object.is_empty() {
+            if dozer_construct {
                 HostControlBarTarget::DozerConstruct {
                     template_name: button.object.clone(),
                 }
@@ -1011,12 +1015,11 @@ mod tests {
         transport_ui.admit_native_control_bar_transport();
 
         let mut dozer = CommandButton::default();
-        dozer.command_name = "Command_ConstructAmericaPowerPlant".to_string();
+        dozer.command_name = "Command_ConstructChinaPowerPlant".to_string();
         dozer.command_type = CommandType::DozerConstruct;
-        dozer.object = "AmericaPowerPlant".to_string();
-        dozer.options = 0x20;
+        dozer.object = "ChinaPowerPlant".to_string();
         let arm =
-            host_request_from_button(&dozer, &context(), CommandSourceType::FromUser, None, true);
+            host_request_from_button(&dozer, &context(), CommandSourceType::FromUser, None, false);
         assert!(publish_host_control_bar_request(
             input_provenance,
             arm,
@@ -1076,11 +1079,12 @@ mod tests {
             &requests[0],
             HostControlBarRequest::ArmTarget {
                 command_name,
+                options: 0,
                 source_object_id: Some(41),
                 target: HostControlBarTarget::DozerConstruct { template_name },
                 ..
-            } if command_name == "Command_ConstructAmericaPowerPlant"
-                && template_name == "AmericaPowerPlant"
+            } if command_name == "Command_ConstructChinaPowerPlant"
+                && template_name == "ChinaPowerPlant"
         ));
         assert!(matches!(
             &requests[1],

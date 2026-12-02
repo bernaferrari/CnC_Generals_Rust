@@ -1451,7 +1451,7 @@ impl PresentationFrame {
                     .or_else(|| self.command_set_name_including_disabled()),
             );
         }
-        control_bar.admit_presentation_selection(ids);
+        control_bar.admit_presentation_selection(self.local_player_id, ids);
         let update_result = update(control_bar, manager, effects);
         // Re-project the frozen selection identity after context evaluation:
         // C++ updateContextCommand's queue branch swaps the portrait for the

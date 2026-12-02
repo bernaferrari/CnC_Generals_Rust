@@ -2910,7 +2910,8 @@ impl ControlBar {
     }
 
     /// Install the receiving frame's selection before the next ControlBar update.
-    pub fn admit_presentation_selection(&mut self, selected_objects: Vec<u32>) {
+    pub fn admit_presentation_selection(&mut self, local_player_id: u32, selected_objects: Vec<u32>) {
+        self.context.player_id = local_player_id;
         self.context.selected_objects = selected_objects;
         self.mark_ui_dirty();
     }

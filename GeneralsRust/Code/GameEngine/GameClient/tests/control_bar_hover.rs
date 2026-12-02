@@ -1,18 +1,27 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use game_client_rust::core::game_client::GameClient;
+use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
 use game_client_rust::display::view::View;
 use game_client_rust::gui::callbacks::control_bar_callbacks::StandaloneControlBarViewport;
+use game_client_rust::gui::callbacks::control_bar_observation::{
+    ControlBarCallbackObservation, ControlBarPlayerObservation,
+};
 use game_client_rust::gui::control_bar::{
-    CommandButtonMappedBorderType, ControlBar, ReceivingShortcutSnapshot, SelectedContextFacts,
-    SelectedUnitPortrait,
+    CommandButtonMappedBorderType, ControlBar, HostControlBarInputProvenance,
+    HostControlBarRequest, HostControlBarTarget, ReceivingShortcutSnapshot, SelectedContextFacts,
+    SelectedUnitPortrait, take_host_control_bar_requests,
 };
 use game_client_rust::gui::gadgets::{ClockMode, Color, Gadget, GadgetState};
 use game_client_rust::gui::game_window::{
-    WindowEventEffects, WindowMessage, WindowState, WindowStatus, WindowWidget,
+    WindowEventEffects, WindowInputReturnCode, WindowMessage, WindowState, WindowStatus,
+    WindowWidget,
 };
+use game_client_rust::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource;
 use game_client_rust::gui::window_draw_context::WindowDrawContext;
-use game_client_rust::gui::window_manager::WindowManager;
+use game_client_rust::gui::window_manager::{
+    ControlBarInputContext, WindowManager, WindowMouseFacts,
+    dispatch_os_mouse_to_window_manager_with_control_bar_for_owner,
+};
 use game_engine::common::{
     ini::{INI, INILoadType},
     rts::science::{ScienceNameFacts, ScienceStore},
@@ -83,8 +92,10 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
             .unwrap();
         let mut bar = ControlBar::new();
         bar.set_receiving_upgrade_definitions(&UpgradeCenter::new(), Some(Arc::new(actions)));
-        let mut client = GameClient::new().unwrap();
-        client.with_window_event_effects(None, |effects| {
+        let mut client =
+            GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        client.set_in_game_ui_subsystem(Default::default());
+        let (x, y) = client.with_window_event_effects(None, |effects| {
             effects.with_manager(|manager, effects| {
                 manager.set_screen_size(800, 600);
                 manager
@@ -115,7 +126,7 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
                     controllable: true,
                     ..Default::default()
                 });
-                bar.admit_presentation_selection(vec![1]);
+                bar.admit_presentation_selection(7, vec![1]);
                 bar.apply_presentation_can_make(&[(
                     "TestPowerPlant".into(),
                     CanMakeType::Ok as u32,
@@ -227,8 +238,83 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
 
                 manager.process_mouse_event(WindowMessage::MousePos, x, y, data, effects);
                 assert_eq!(state().0, GadgetState::Hovered);
-            });
+                (x, y)
+            })
         });
+        let (owner, campaign, main_menu, menu_host, display, videos, ime, menus, ui, mouse) =
+            client.window_owner_campaign_menu_and_host_mut();
+        let mut view = View::new();
+        let mut viewport =
+            owner.with_manager_ref(|manager| StandaloneControlBarViewport::new(manager, &mut view));
+        let mut messages = Vec::new();
+        let mut context = ControlBarInputContext {
+            control_bar_observation: Some(ControlBarCallbackObservation {
+                game_ending: false,
+                multiplayer: false,
+                local_player: Some(ControlBarPlayerObservation {
+                    id: 7,
+                    active: true,
+                    selection_count: 1,
+                }),
+                local_player_side: Some("America".into()),
+                mouse: None,
+            }),
+            input_provenance: HostControlBarInputProvenance::InjectedOrUnknown,
+            ui,
+            control_bar: &mut bar,
+            viewport: &mut viewport,
+            window_manager_owner: Some(owner),
+            emitted_messages: Some(&mut messages),
+            upgrade_tooltip: UpgradeTooltipSource::Standalone,
+            tooltips_disabled: true,
+            game_ending: false,
+            replay: false,
+            client_frame: None,
+            logic_frame: None,
+            diplomacy_world: None,
+            menu_audio: None,
+            menus: Some(menus),
+            ime: Some(ime),
+            camera_options: None,
+            replay_menu: None,
+            replay_version: None,
+            observer_roster: None,
+            cursor_mouse: mouse,
+            campaign_manager: Some(campaign),
+            menu_world: None,
+            menu_host: Some(menu_host),
+            window_videos: Some(&mut videos.challenge),
+            in_game_movies: Some(&mut videos.in_game),
+            script_display: Some(display),
+            main_menu: Some(main_menu),
+        };
+        for message in [WindowMessage::LeftDown, WindowMessage::LeftUp] {
+            assert_eq!(
+                dispatch_os_mouse_to_window_manager_with_control_bar_for_owner(
+                    owner,
+                    message,
+                    x,
+                    y,
+                    WindowMouseFacts::default(),
+                    &mut context,
+                ),
+                WindowInputReturnCode::Used
+            );
+        }
+        let requests = take_host_control_bar_requests(client.in_game_ui_subsystem_mut().unwrap());
+        assert!(
+            matches!(
+                requests.as_slice(),
+                [HostControlBarRequest::ArmTarget {
+                    player_id: 7,
+                    options: 0,
+                    selected_object_ids,
+                    target: HostControlBarTarget::DozerConstruct { template_name },
+                    ..
+                }] if selected_object_ids == &[1] && template_name == "TestPowerPlant"
+            ),
+            "stock button with no targeting options must arm local placement, got {requests:?}"
+        );
     });
 }
 
@@ -356,7 +442,7 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                     controllable: true,
                     ..Default::default()
                 });
-                bar.admit_presentation_selection(vec![1]);
+                bar.admit_presentation_selection(0, vec![1]);
                 bar.sync_command_set_from_presentation(Some("TestFactoryCommands"));
 
                 let fill_queue = |bar: &mut ControlBar,
@@ -599,7 +685,7 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                     false,
                 );
                 bar.sync_structure_context_from_presentation(0, 0, true, 0.5);
-                bar.admit_presentation_selection(vec![2]);
+                bar.admit_presentation_selection(0, vec![2]);
                 bar.update_owned(Duration::from_millis(33), manager, effects)
                     .unwrap();
                 assert!(
