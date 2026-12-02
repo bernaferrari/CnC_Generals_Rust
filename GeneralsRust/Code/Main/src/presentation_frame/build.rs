@@ -1192,18 +1192,29 @@ impl PresentationFrame {
                 objects.push(renderable);
                 continue;
             }
+            let visual_template = logic.templates.get(&visual_template_name);
+            let object_visual = (visual_template_name == obj.get_template().name)
+                .then(|| obj.get_template());
+            let object_plan =
+                object_visual.and_then(|template| template.receiving_client_template.as_ref());
+            let current_admission = logic
+                .receiving_module_content
+                .as_ref()
+                .and_then(|content| content.admitted_template(&visual_template_name));
+            let receiving_client_template = match current_admission {
+                Some(plan) => {
+                    let installed = visual_template
+                        .and_then(|template| template.receiving_client_template.as_ref())
+                        .or(object_plan);
+                    Some(crate::game_logic::thing::ReceivingClientTemplate::for_presentation(
+                        plan, installed,
+                    ))
+                }
+                None => object_plan.cloned(),
+            };
             direct_host_drawables.push(PresentationDirectHostDrawable {
                 object: renderable.clone(),
-                receiving_client_template: logic
-                    .receiving_module_content
-                    .as_ref()
-                    .and_then(|content| content.admitted_template(&visual_template_name))
-                    .map(crate::game_logic::thing::ReceivingClientTemplate::new)
-                    .or_else(|| {
-                        (visual_template_name == obj.get_template().name)
-                            .then(|| obj.get_template().receiving_client_template.clone())
-                            .flatten()
-                    }),
+                receiving_client_template,
                 authored_client_template_required: obj
                     .get_template()
                     .receiving_object_definition
@@ -1250,15 +1261,9 @@ impl PresentationFrame {
                     // Object.cpp1621-1667: absent controlling Player is black.
                     [0, 0, 0]
                 },
-                receiving_visual_draw_models: logic
-                    .templates
-                    .get(&visual_template_name)
+                receiving_visual_draw_models: visual_template
                     .and_then(|template| template.receiving_draw_models())
-                    .or_else(|| {
-                        (visual_template_name == obj.get_template().name)
-                            .then(|| obj.get_template().receiving_draw_models())
-                            .flatten()
-                    }),
+                    .or_else(|| object_visual.and_then(|template| template.receiving_draw_models())),
                 debris_model_override: obj
                     .debris_draw
                     .as_ref()
