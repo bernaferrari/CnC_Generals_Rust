@@ -1107,7 +1107,7 @@ fn wave_guide_pushes_add_water_velocity_onto_grid_queue() {
 }
 
 #[test]
-fn fire_weapon_when_dead_terrorist_splash() {
+fn terrorist_name_without_authored_die_module_does_not_splash() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("GLAInfantryTerrorist");
@@ -1129,19 +1129,16 @@ fn fire_weapon_when_dead_terrorist_splash() {
     let tank_id = logic
         .create_object("TestTank", Team::USA, glam::Vec3::new(5.0, 0.0, 0.0))
         .unwrap();
-    // Direct destroy path (skip slow death by using non-vehicle/infantry... terrorist is infantry)
-    // Force mark then process destroy.
     logic.objects.get_mut(&terror_id).unwrap().health.current = 0.0;
-    // Bypass slow death: mark after clearing wants by using apply path
     logic
         .objects_to_destroy
         .push_back(DestructionEvent::after_death(terror_id, None));
     logic.process_destroy_list();
     let tank = logic.objects.get(&tank_id);
-    assert!(
-        tank.map(|t| t.health.current < 200.0 || !t.is_alive())
-            .unwrap_or(true),
-        "terrorist death weapon must splash nearby tank"
+    assert_eq!(
+        tank.map(|t| t.health.current),
+        Some(200.0),
+        "C++ FireWeaponWhenDeadBehavior requires authored module content; the name alone is inert"
     );
 }
 

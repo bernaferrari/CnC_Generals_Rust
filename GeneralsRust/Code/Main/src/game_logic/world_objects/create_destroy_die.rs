@@ -64,6 +64,7 @@ pub(crate) struct HostSpawnBehaviorSpec {
     spawned_require_spawner: bool,
     slaves_have_free_will: bool,
     initial_burst: i32,
+    die_mux: gamelogic::object::die::DieMuxData,
 }
 
 /// C++ `MAX_SPAWN_POINTS` (`SpawnPointProductionExitUpdate.h:20`).
@@ -515,6 +516,7 @@ impl GameLogic {
             spawned_require_spawner: data.spawned_require_spawner,
             slaves_have_free_will: data.slaves_have_free_will,
             initial_burst: data.initial_burst,
+            die_mux: data.die_mux_data.clone(),
         })
     }
 
@@ -694,23 +696,46 @@ impl GameLogic {
 
     /// C++ `SpawnBehavior::onDie` / `onDelete` SpawnedRequireSpawner kill.
     pub(crate) fn apply_spawned_require_spawner_on_die(&mut self, parent_id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.apply_spawned_require_spawner_on_die_with_effects(parent_id, &mut Default::default())
+        self.apply_spawned_require_spawner_on_die_with_effects(
+            parent_id,
+            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+            &mut Default::default(),
+        )
     }
 
     pub(crate) fn apply_spawned_require_spawner_on_die_with_effects(
         &mut self,
         parent_id: ObjectId,
+        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some((children, spawned_require_spawner)) = self.host_object(parent_id).map(|parent| {
+        let Some((children, spec)) = self.host_object(parent_id).map(|parent| {
             (
                 parent.spawn_behavior_children(),
-                Self::resolve_host_spawn_behavior_spec(parent)
-                    .is_some_and(|spec| spec.spawned_require_spawner),
+                Self::resolve_host_spawn_behavior_spec(parent),
             )
         }) else {
             return Ok(());
         };
+        if let Some(spec) = spec.as_ref() {
+            // SpawnBehavior::onDie applies its own DieMux before either roster
+            // pass (SpawnBehavior.cpp:118-126). Main object_status_mask_for_queries
+            // is the same full C++ status projection used by the other die modules.
+            let status = self.host_object(parent_id).map_or(0, |parent| parent.object_status_mask_for_queries());
+            let veterancy = self.host_object(parent_id).map_or(crate::game_logic::VeterancyLevel::Rookie, |parent| parent.experience.level);
+            let death = gamelogic::damage::DeathType::from_u32(u32::from(death_type.ordinal()));
+            let applies = spec.die_mux.is_die_applicable_for_death(
+                veterancy,
+                gamelogic::object::die::ObjectStatusMask::from_bits_truncate(status),
+                death,
+            );
+            if !applies {
+                return Ok(());
+            }
+        }
+        let spawned_require_spawner = spec
+            .as_ref()
+            .is_some_and(|spec| spec.spawned_require_spawner);
         let epoch = self.visual_world_epoch;
         if children.is_empty() {
             return Ok(());

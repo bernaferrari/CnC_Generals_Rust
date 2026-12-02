@@ -23,19 +23,10 @@ pub struct DeathWeaponSplash {
 }
 
 /// Resolve leftover DeathWeapon splash for a dying object.
-/// Skips terrorist SUICIDED deaths — host_terrorist already applied the pack.
 pub fn death_weapon_for_dying_object(
     template_name: &str,
-    death_type: crate::game_logic::host_usa_pilot::HostDeathType,
+    _death_type: crate::game_logic::host_usa_pilot::HostDeathType,
 ) -> Option<DeathWeaponSplash> {
-    if crate::game_logic::host_terrorist::is_terrorist_template(template_name)
-        && matches!(
-            death_type,
-            crate::game_logic::host_usa_pilot::HostDeathType::Suicided
-        )
-    {
-        return None;
-    }
     death_weapon_for_template(template_name)
 }
 
@@ -95,16 +86,6 @@ pub fn death_weapon_for_template(template_name: &str) -> Option<DeathWeaponSplas
             weapon_name: "DemoTrapWeapon",
         });
     }
-    // Terrorist death pack when not intentional suicide residual.
-    if n.contains("terrorist") {
-        return Some(DeathWeaponSplash {
-            primary_damage: 700.0,
-            primary_radius: 15.0,
-            secondary_damage: 0.0,
-            secondary_radius: 0.0,
-            weapon_name: "SuicideDynamitePack",
-        });
-    }
     // Anthrax bomb / toxin truck death residual peel.
     if n.contains("anthraxbomb") || (n.contains("toxin") && n.contains("truck")) {
         return Some(DeathWeaponSplash {
@@ -141,8 +122,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terrorist_and_scud_have_death_weapons() {
-        assert!(death_weapon_for_template("GLAInfantryTerrorist").is_some());
+    fn terrorist_name_has_no_death_weapon_peel() {
+        assert!(death_weapon_for_template("GLAInfantryTerrorist").is_none());
         assert!(death_weapon_for_template("GLAScudStorm").is_some());
         assert!(death_weapon_for_template("AmericaTankCrusader").is_none());
         assert!(
@@ -157,7 +138,7 @@ mod tests {
                 "GLAInfantryTerrorist",
                 crate::game_logic::host_usa_pilot::HostDeathType::Normal
             )
-            .is_some()
+            .is_none()
         );
     }
 

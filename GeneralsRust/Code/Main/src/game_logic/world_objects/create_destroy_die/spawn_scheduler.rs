@@ -383,10 +383,16 @@ impl GameLogic {
                 if exit.is_queue() {
                     let parent = self.host_object(parent_id).unwrap();
                     let origin = parent.get_position();
+                    let planar_distance = |child: &Object| {
+                        let position = child.get_position();
+                        let dx = position.x - origin.x;
+                        let dz = position.z - origin.z;
+                        dx * dx + dz * dz
+                    };
                     let nearest = parent.spawn_behavior_children.iter()
                         .filter_map(|entry| (entry.id != child_id).then(|| self.host_object(entry.id)).flatten())
                         .filter(|child| parent.contains_current_spawn_behavior_child(child))
-                        .min_by(|a, b| a.get_position().distance_squared(origin).total_cmp(&b.get_position().distance_squared(origin)));
+                        .min_by(|a, b| planar_distance(a).total_cmp(&planar_distance(b)));
                     let (position, orientation, layer) = nearest.map(|bud| (bud.get_position(), bud.get_orientation(), bud.pathfind_layer))
                         .unwrap_or((origin, parent.get_orientation(), parent.pathfind_layer));
                     if !self.set_owned_object_position_with_effects(child_id, position, self.frame, effects) { return Ok(false); }
@@ -597,6 +603,44 @@ End
             assert!(peer.host_object(peer_parent).unwrap().spawn_behavior_children().is_empty());
             assert!(!peer.host_object(peer_parent).unwrap().spawn_behavior_initial_times_inited);
         }
+    }
+
+    #[test]
+    fn budding_host_choice_uses_center_2d_not_height() {
+        let mut world = GameLogic::new();
+        world.admit_object_ini_sources([("budding-planar.ini".into(), r#"
+Object PlanarBuddingNest
+ KindOf = STRUCTURE
+ Behavior = QueueProductionExitUpdate Exit
+ End
+ Behavior = SpawnBehavior Spawn
+  SpawnNumber = 1
+  SpawnTemplateName = PlanarBuddingChild
+  ExitByBudding = Yes
+ End
+End
+Object PlanarBuddingChild
+ KindOf = INFANTRY
+End
+"#.into())]).unwrap();
+        let parent = world.create_object("PlanarBuddingNest", Team::GLA, Vec3::ZERO).unwrap();
+        let high_near = world.create_object("PlanarBuddingChild", Team::GLA, Vec3::new(3.0, 1000.0, 0.0)).unwrap();
+        let low_far = world.create_object("PlanarBuddingChild", Team::GLA, Vec3::new(10.0, 0.0, 0.0)).unwrap();
+        for id in [high_near, low_far] {
+            let birth = world.host_object(id).unwrap().visual_object_generation;
+            world.host_object_mut(parent).unwrap().remember_spawn_behavior_child(id, birth, None);
+        }
+        world.set_current_frame(2);
+
+        world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
+
+        let children = world.host_object(parent).unwrap().spawn_behavior_children();
+        assert_eq!(children.len(), 3);
+        let spawned = children.iter().map(|(id, _)| *id)
+            .find(|id| ![high_near, low_far].contains(id))
+            .expect("new spawn");
+        assert_eq!(world.host_object(spawned).unwrap().get_position(), Vec3::new(3.0, 1000.0, 0.0),
+            "SpawnBehavior.cpp:666 uses PartitionManager FROM_CENTER_2D: the planar-nearest high spawn is the bud host");
     }
 
     #[test]

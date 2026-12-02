@@ -89,12 +89,8 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&dying_id) else {
             return Ok(());
         };
-        let has_receiving_die_declarations = obj
-            .thing()
-            .template
-            .native_die_declarations
-            .as_ref()
-            .is_some_and(|declarations| !declarations.is_empty());
+        let has_receiving_die_declarations =
+            obj.thing().template.native_die_declarations.is_some();
         if obj.fire_weapon_when_dead_fired || has_receiving_die_declarations {
             return Ok(());
         }
@@ -556,7 +552,9 @@ impl GameLogic {
             && self
                 .objects
                 .get(&id)
-                .is_some_and(|object| object.thing().template.native_die_declarations.is_some())
+                .is_some_and(|object| {
+                    object.thing().template.native_die_declarations.is_some()
+                })
         {
             self.run_authored_die_modules_with_effects(
                 id,
@@ -657,7 +655,15 @@ impl GameLogic {
             id, input.and_then(|hit| hit.source), topple_interpreter, presentation_effects,
         )?;
         // C++ SpawnBehavior::onDie SpawnedRequireSpawner — kill remaining slaves.
-        self.apply_spawned_require_spawner_on_die_with_effects(id, presentation_effects)?;
+        let spawn_death_type = input
+            .map(|input| input.death_type)
+            .or_else(|| self.objects.get(&id).map(|object| object.status.death_type))
+            .unwrap_or(crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+        self.apply_spawned_require_spawner_on_die_with_effects(
+            id,
+            spawn_death_type,
+            presentation_effects,
+        )?;
         self.maybe_apply_upgrade_die(id);
         // C++ RebuildHoleExposeDie::onDie at death start (before topple/slow-death).
         // WorkerRespawnDelay starts here, not after collapse Done.

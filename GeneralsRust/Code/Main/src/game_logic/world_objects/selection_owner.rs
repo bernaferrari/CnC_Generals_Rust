@@ -117,4 +117,42 @@ impl GameLogic {
     pub(crate) fn is_local_selection_player(&self, id: u32) -> bool {
         self.is_local_player(id)
     }
+
+    /// Direct `TheInGameUI->selectDrawable` admission used by
+    /// `SpawnBehavior::computeAggregateStates`. The UI half is deliberately
+    /// not gated by `Object::isMassSelectable`; the follow-on logical player
+    /// selection is, matching `GameLogic::selectObject(..., false, ...)`.
+    pub(in crate::game_logic) fn admit_spawn_aggregate_drawable_selection(
+        &mut self,
+        id: ObjectId,
+    ) -> bool {
+        let newly_selected = {
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
+            if object.selected {
+                false
+            } else {
+                object.select_drawable_unconditionally();
+                object.flash_as_selected();
+                true
+            }
+        };
+        if !newly_selected {
+            return false;
+        }
+        self.admit_local_drawable_selected(id);
+        self.client_visible_contained_flash_as_selected(id);
+        let mass_selectable = self.objects.get(&id).is_some_and(|object| {
+            object.is_selectable() && !object.is_kind_of(KindOf::Structure)
+        });
+        if mass_selectable && let Some(player_id) = self.local_player_id() {
+            if let Some(player) = self.players.get_mut(&player_id)
+                && !player.selected_objects.contains(&id)
+            {
+                player.selected_objects.push(id);
+            }
+        }
+        true
+    }
 }

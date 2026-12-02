@@ -443,6 +443,10 @@ pub struct Object {
     pub(crate) spawn_behavior_template_index: u32,
     #[serde(default)]
     pub(crate) spawn_behavior_initial_burst_remaining: u32,
+    /// C++ SpawnBehavior::m_selfTaskingSpawnCount runtime value. Save/load
+    /// admission remains a separate owned lane, so this is not serialized here.
+    #[serde(skip, default)]
+    pub(crate) spawn_behavior_self_tasking_count: u32,
 
     /// Controlling player.  `team` is faction/template identity and is not a
     /// unique owner in same-faction skirmishes.
@@ -1951,6 +1955,10 @@ pub struct Object {
     /// C++ AngryMob SpawnBehavior member residual.
     #[serde(default)]
     pub angry_mob_member: bool,
+    /// C++ MobMemberSlavedUpdate::m_isSelfTasking runtime flag. Persistence is
+    /// part of the separate save lane and intentionally not admitted here.
+    #[serde(skip, default)]
+    pub(crate) mob_member_self_tasking: bool,
     /// Nexus owner for AngryMob member residual.
     #[serde(default)]
     pub angry_mob_nexus_id: Option<ObjectId>,
