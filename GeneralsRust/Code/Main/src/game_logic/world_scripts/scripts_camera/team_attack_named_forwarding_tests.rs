@@ -16,10 +16,12 @@ fn roster(owner: &GameLogic, members: &[ObjectId]) {
     }
 }
 /// A garrison authored with an InitialRoster of two named infantry
-/// (GarrisonContain/OpenContain ContainMax, InitialRoster).
+/// (GarrisonContain/OpenContain ContainMax, InitialRoster). The fixture has
+/// no art FIREPOINT bones, so it authors the C++ non-enclosing path instead of
+/// depending on a fire-point position that cannot exist here.
 fn garrison(name: &str) -> FixtureObject {
     FixtureObject::new(name).kind_of("STRUCTURE").health(100.0).module(
-        "Behavior = GarrisonContain ModuleTag_Contain\n ContainMax = 2\n InitialRoster = OwnedNamedInfantry 2\nEnd",
+        "Behavior = GarrisonContain ModuleTag_Contain\n ContainMax = 2\n IsEnclosingContainer = No\n InitialRoster = OwnedNamedInfantry 2\nEnd",
     )
 }
 /// Startup content: both garrisons, a jet whose JetAIUpdate keeps a targeter
