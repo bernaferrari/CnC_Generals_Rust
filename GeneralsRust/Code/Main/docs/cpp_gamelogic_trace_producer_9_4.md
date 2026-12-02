@@ -10,6 +10,7 @@ differential.
 | Piece | Role | Limit |
 | --- | --- | --- |
 | `GeneralsMD/Code/ParityHarness/` | Portable C++ producer over `parity_scenarios/smoke_attack.v1.json` | Compiles original `Common/crc.cpp` + `Common/RandomValue.cpp` via `original_random_adapter.cpp`. Does **not** call `GameLogic::update()`. Object/player/command records are fixture-only. |
+| Rust `deterministic_trace_dump --scenario lone_eagle.v1` | Live retail Rust skirmish | Captures after each logic update. The C++ counterpart still requires the original Windows engine. |
 | Rust `deterministic_fixture_trace` | Matching fixture producer | Same schema; also not a full game loop. |
 | `deterministic_trace_compare` / `run_cpp_rust_differential.py` | Frame CRC + RNG-state compare | Grades component-only (`rng_seed`, CRC framing). `full_game_loop` stays false until a real C++ tick producer lands. |
 
@@ -91,6 +92,20 @@ current RNG words. Positions and health are sampled each frame. Internal AI
 commands, individual RNG draws, ordered gameplay events, victory notifications
 and Xfer bytes are outside this producer's instrumentation. A full C++ match
 requires a corresponding original-engine capture from the same scenario.
+
+## Recorded Rust capture
+
+On December 1, 2026, two independent processes loaded Lone Eagle from the retail
+BIG archives and produced byte-identical 1,000-frame traces. The comparator
+verified each frame CRC against its fields. Frames 1 and 1,000 contained 163
+and 169 registered objects respectively, with five player records each. The
+six-word RNG state took 20 distinct values over the run.
+
+| Input or output | SHA-256 |
+| --- | --- |
+| `Maps/Lone Eagle/Lone Eagle.map` inside `MapsZH.big` | `1aa0b8880fbc7d224b928745e248a94135f8c15ee11338cdb25c9b14b8fa51f1` |
+| `INIZH.big` | `1a6d41a7a2cb31e67ad2f868aca9264ad069c275e0074f8a0d970a336071e9a0` |
+| Compact JSON capture | `afef063b7cdd772f6859cd81a9d15505fb6c3801ed61f18c2e9d97fa9f0b318a` |
 
 ## Comparison
 
