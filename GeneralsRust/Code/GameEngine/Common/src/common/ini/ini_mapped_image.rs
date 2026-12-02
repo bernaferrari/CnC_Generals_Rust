@@ -476,12 +476,7 @@ impl ImageCollection {
         self.clear();
         load_global_mapped_image_collection(texture_size);
         if let Some(global) = get_mapped_image_collection() {
-            let global = global.read();
-            for index in 0..global.len() {
-                if let Some(image) = global.enum_image(index) {
-                    self.add_image(image.clone());
-                }
-            }
+            self.images.clone_from(&global.read().images);
         }
     }
 
@@ -622,7 +617,7 @@ fn ensure_mapped_image_game_fs_backends() {
             for path in &roots {
                 big.add_search_path(path);
             }
-            big.reset();
+            big.init();
         }
         fs.clear_cache();
         if fs.state() != SubsystemState::Running {
