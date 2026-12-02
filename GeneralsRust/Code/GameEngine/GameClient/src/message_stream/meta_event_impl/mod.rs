@@ -45,7 +45,7 @@ use generals_game_domain::primitives::GeometryExtentModType;
 use gamelogic::common::types::GeometryInfo;
 use generals_sim::kind_of::classic::KindOf;
 use gamelogic::helpers::{
-    TheAudio, TheGameClient, TheGameLogic, TheThingFactory, TheVictoryConditions,
+    ClientMetaEventPort, TheAudio, TheGameClient, TheGameLogic, TheThingFactory, TheVictoryConditions,
 };
 use gamelogic::object::drawable::Drawable;
 use gamelogic::object::registry::OBJECT_REGISTRY;

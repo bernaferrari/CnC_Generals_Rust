@@ -205,29 +205,18 @@ fn format_extent_debug(geometry: &GeometryInfo) -> String {
 }
 
 fn apply_extent_adjust_to_local_selection(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
     spec: ExtentAdjustSpec,
     ui: &mut crate::message_stream::ReceivingUi<'_>,
 ) {
-    // Wave 976: host empty dual-world still routes extent adjust through TheGameLogic IDs.
-    for object_id in local_selection_object_ids(ui.local_player_id()) {
-        let Some(object_arc) = TheGameLogic::find_object_by_id(object_id) else {
-            continue;
-        };
-        let Ok(mut object) = object_arc.write() else {
-            continue;
-        };
-
-        let old_geometry = object.get_geometry_info().clone();
-        let mut new_geometry = old_geometry.clone();
-        apply_extent_adjust(&mut new_geometry, spec);
-        object.set_geometry_info(new_geometry.clone());
-
-        ui.message(&format!(
-            "Extent {} --> {}   {} {}",
-            format_extent_debug(&old_geometry),
-            format_extent_debug(&new_geometry),
-            geometry_extent_mod_type_code(spec.axis),
-            spec.amount
-        ));
+    let Some(port) = meta_port else {
+        return;
+    };
+    for message in port.adjust_selected_geometry(
+        ui.local_player_id(),
+        geometry_extent_mod_type_code(spec.axis),
+        spec.amount,
+    ) {
+        ui.message(&message);
     }
 }

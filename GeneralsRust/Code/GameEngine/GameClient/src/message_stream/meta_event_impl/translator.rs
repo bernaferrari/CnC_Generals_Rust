@@ -76,14 +76,15 @@ impl MetaEventTranslator {
         world: Option<&gamelogic::system::engine_stores::WorldServices>,
         command_map: Option<&MetaMap>,
     ) -> GameMessageDisposition {
-        let receiving_multiplayer = if world.is_some() || client.native_hosted {
-            matches!(
-                client.game_mode,
-                generals_game_domain::primitives::GAME_LAN | generals_game_domain::primitives::GAME_INTERNET
-            )
-        } else {
-            TheGameLogic::is_in_multiplayer_game()
-        };
+        let receiving_multiplayer = world
+            .map(|world| ClientMetaEventPort::new(world).is_multiplayer_game())
+            .unwrap_or_else(|| {
+                matches!(
+                    client.game_mode,
+                    generals_game_domain::primitives::GAME_LAN
+                        | generals_game_domain::primitives::GAME_INTERNET
+                )
+            });
         let time_of_day = ui
             .state
             .requested_session_time_of_day

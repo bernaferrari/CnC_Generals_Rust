@@ -17,6 +17,15 @@ fn dispatch_map_entry(
     let shroud_control = world
         .map(|world| world.shroud_control())
         .or_else(|| ui.shroud_control());
+    let meta_port = world.map(ClientMetaEventPort::new);
+    let receiving_replay = meta_port
+        .as_ref()
+        .map(|port| port.is_replay_game())
+        .unwrap_or(false);
+    let receiving_in_game = meta_port
+        .as_ref()
+        .map(|port| port.is_in_game())
+        .unwrap_or(false);
     let action = if record.name.eq_ignore_ascii_case("DEMO_GIVE_RANKLEVEL") {
         Some(RankAction::GiveRank)
     } else if record.name.eq_ignore_ascii_case("DEMO_TAKE_RANKLEVEL") {
@@ -47,7 +56,7 @@ fn dispatch_map_entry(
         if matches!(meta, GameMessageType::MetaToggleFastForwardReplay) {
             // C++ MetaEvent.cpp:473-489: replay-gated (unless debug cheats),
             // localized GUI:FF_ON / GUI:FF_OFF, KEEP_MESSAGE.
-            if TheGameLogic::is_in_replay_game() {
+            if receiving_replay {
                 if let Some(global_data) = get_global_data() {
                     let enabled = {
                         let mut guard = global_data.write();
@@ -66,7 +75,7 @@ fn dispatch_map_entry(
     // Runtime CommandMap currently relies on these aliases. Keep behavior close to C++:
     // consume the key regardless of whether runtime game-state allows the command.
     if record.name.eq_ignore_ascii_case("PLACE_BEACON") {
-        if can_enter_place_beacon_mode() {
+        if can_enter_place_beacon_mode(meta_port.as_ref(), receiving_multiplayer, receiving_replay) {
             const CMD_NEED_TARGET_POS: u32 = 0x0000_0020;
             ui.clear_pending_special_power();
             ui.set_pending_command(CommandType::PlaceBeacon, CMD_NEED_TARGET_POS, 0);
@@ -78,7 +87,7 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("DELETE_BEACON") {
-        if TheGameLogic::is_in_multiplayer_game() && !TheGameLogic::is_in_replay_game() {
+        if receiving_multiplayer && !receiving_replay {
             ui.emit(GameMessage::new(GameMessageType::RemoveBeacon(
                 Coord3D::default(),
             )));
@@ -124,22 +133,22 @@ fn dispatch_map_entry(
 
     if record.name.eq_ignore_ascii_case("DEMO_DESHROUD") {
         // C++ KEEP_MESSAGE after applying.
-        reveal_local_player_map_permanently(shroud_control.as_ref());
+        reveal_local_player_map_permanently(meta_port.as_ref(), shroud_control.as_ref());
         return None;
     }
 
     if record.name.eq_ignore_ascii_case("CHEAT_DESHROUD") {
         // C++ CommandXlat: apply in SP, KEEP_MESSAGE (no DESTROY).
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
-        reveal_local_player_map_permanently(shroud_control.as_ref());
+        reveal_local_player_map_permanently(meta_port.as_ref(), shroud_control.as_ref());
         return None;
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_ENSHROUD") {
         // C++ KEEP_MESSAGE after applying.
-        shroud_local_player_map(shroud_control.as_ref());
+        shroud_local_player_map(meta_port.as_ref(), shroud_control.as_ref());
         return None;
     }
 
@@ -181,7 +190,7 @@ fn dispatch_map_entry(
     }
 
     if let Some(extent_adjust) = parse_extent_adjust_alias(&record.name) {
-        apply_extent_adjust_to_local_selection(extent_adjust, ui);
+        apply_extent_adjust_to_local_selection(meta_port.as_ref(), extent_adjust, ui);
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -207,7 +216,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("DEMO_TOGGLE_HAND_OF_GOD_MODE")
     {
-        if !TheGameLogic::is_in_multiplayer_game() {
+        if !receiving_multiplayer {
             let enabled = toggle_shared_bool_state(&mut ui.state.meta_demo.hand_of_god_mode);
             ui.message(if enabled {
                 "Meta Hand-Of-God Mode is ON"
@@ -223,7 +232,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("CHEAT_TOGGLE_HAND_OF_GOD_MODE")
     {
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
         let enabled = toggle_shared_bool_state(&mut ui.state.meta_demo.hand_of_god_mode);
@@ -236,7 +245,7 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_HURT_ME_MODE") {
-        if !TheGameLogic::is_in_multiplayer_game() {
+        if !receiving_multiplayer {
             let enabled = toggle_shared_bool_state(&mut ui.state.meta_demo.hurt_me_mode);
             ui.message(if enabled {
                 "Hurt-Me Mode is ON"
@@ -268,7 +277,7 @@ fn dispatch_map_entry(
 
     if record.name.eq_ignore_ascii_case("CHEAT_ADD_CASH") {
         // C++ CommandXlat.cpp MSG_CHEAT_ADD_CASH: deposit in SP, never DESTROY_MESSAGE.
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
         let _ = with_local_player_mut(world, |player| {
@@ -279,7 +288,7 @@ fn dispatch_map_entry(
 
     if record.name.eq_ignore_ascii_case("DEMO_ADDCASH") {
         // Parity with MSG_META_DEMO_ADD_CASH / CHEAT_ADD_CASH keep semantics.
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
         let _ = with_local_player_mut(world, |player| {
@@ -289,7 +298,7 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("CHEAT_INSTANT_BUILD") {
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
         #[cfg(any(debug_assertions, feature = "internal"))]
@@ -371,11 +380,11 @@ fn dispatch_map_entry(
 
     if record.name.eq_ignore_ascii_case("CHEAT_SWITCH_TEAMS") {
         // C++: only destroy/apply outside multiplayer; MP leaves KEEP_MESSAGE.
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
-        if TheGameLogic::is_in_game() {
-            let _ = switch_to_next_non_neutral_player(ui.state, shroud_control.as_ref(), logic_frame);
+        if receiving_in_game {
+            let _ = switch_to_next_non_neutral_player(meta_port.as_ref(), ui.state, shroud_control.as_ref(), logic_frame);
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -420,8 +429,8 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_SWITCH_TEAMS") {
-        if TheGameLogic::is_in_game() {
-            let _ = switch_to_next_non_neutral_player(ui.state, shroud_control.as_ref(), logic_frame);
+        if receiving_in_game {
+            let _ = switch_to_next_non_neutral_player(meta_port.as_ref(), ui.state, shroud_control.as_ref(), logic_frame);
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -434,6 +443,7 @@ fn dispatch_map_entry(
             .eq_ignore_ascii_case("DEMO_SWITCH_TEAMS_BETWEEN_CHINA_USA")
     {
         let _ = switch_local_player_between_sides(
+            meta_port.as_ref(),
             "America",
             "China",
             ui.state,
@@ -444,20 +454,20 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("CHEAT_KILL_SELECTION") {
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
-        kill_local_player_selection(ui.local_player_id());
+        kill_local_player_selection(meta_port.as_ref(), ui.local_player_id());
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_KILL_SELECTION") {
-        kill_local_player_selection(ui.local_player_id());
+        kill_local_player_selection(meta_port.as_ref(), ui.local_player_id());
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_KILL_ALL_ENEMIES") {
-        kill_all_enemy_objects_for_local_player();
+        kill_all_enemy_objects_for_local_player(meta_port.as_ref());
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -473,13 +483,13 @@ fn dispatch_map_entry(
     if record.name.eq_ignore_ascii_case("DEMO_GIVE_VETERANCY")
         || record.name.eq_ignore_ascii_case("DEMO_TAKE_VETERANCY")
     {
-        if !TheGameLogic::is_in_multiplayer_game() {
+        if !receiving_multiplayer {
             let delta = if record.name.eq_ignore_ascii_case("DEMO_GIVE_VETERANCY") {
                 1
             } else {
                 -1
             };
-            adjust_local_selection_veterancy(delta, ui.local_player_id());
+            adjust_local_selection_veterancy(meta_port.as_ref(), delta, ui.local_player_id());
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -489,7 +499,7 @@ fn dispatch_map_entry(
         .eq_ignore_ascii_case("DEMO_LOCK_CAMERA_TO_PLANES")
     {
         let local_player_id = ui.local_player_id();
-        if let Some(object_id) = next_plane_camera_lock_object_id(&mut ui.state.meta_demo, local_player_id) {
+        if let Some(object_id) = next_plane_camera_lock_object_id(meta_port.as_ref(), &mut ui.state.meta_demo, local_player_id) {
             with_tactical_view(|view| {
                 view.set_camera_lock(Some(object_id));
             });
@@ -501,7 +511,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("DEMO_LOCK_CAMERA_TO_SELECTION")
     {
-        let selected_id = first_selected_object_id_for_local_player(ui.local_player_id());
+        let selected_id = first_selected_object_id_for_local_player(meta_port.as_ref(), ui.local_player_id());
         with_tactical_view(|view| {
             let mut next_camera_lock = selected_id;
             if next_camera_lock.is_some() && view.camera_lock_id() == next_camera_lock {
@@ -514,10 +524,10 @@ fn dispatch_map_entry(
     }
 
     if let Some((is_cheat_alias, script_index)) = parse_runscript_alias(&record.name) {
-        if is_cheat_alias && TheGameLogic::is_in_multiplayer_game() {
+        if is_cheat_alias && receiving_multiplayer {
             return None;
         }
-        run_key_script_alias(script_index);
+        run_key_script_alias(meta_port.as_ref(), script_index);
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -552,7 +562,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("DEMO_NEXT_OBJECTIVE_MOVIE")
     {
-        if TheGameLogic::is_in_game() {
+        if receiving_in_game {
             let _ = dispatch_display_input(
                 game_engine::common::message_stream::DisplayInputAction::NextObjectiveMovie,
                 display_dispatch,
@@ -563,7 +573,7 @@ fn dispatch_map_entry(
     }
 
     if let Some(movie_index) = parse_objective_movie_alias(&record.name) {
-        if TheGameLogic::is_in_game() {
+        if receiving_in_game {
             let _ = dispatch_display_input(
                 game_engine::common::message_stream::DisplayInputAction::PlayObjectiveMovie(
                     movie_index as u8,
@@ -576,7 +586,7 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_PLAY_CAMEO_MOVIE") {
-        if TheGameLogic::is_in_game() {
+        if receiving_in_game {
             let _ = dispatch_display_input(
                 game_engine::common::message_stream::DisplayInputAction::ToggleCameoMovie,
                 display_dispatch,
@@ -679,10 +689,16 @@ fn dispatch_map_entry(
                 ui,
             ), "native marker toggle requires its receiving world");
         } else if get_global_data().is_some() {
-            let mut show_markers = TheGameLogic::get_show_behind_building_markers();
-            let label = toggle_behind_buildings(&mut show_markers);
-            TheGameLogic::set_show_behind_building_markers(show_markers);
-            ui.message(label);
+            if let Some(shown) = meta_port
+                .as_ref()
+                .and_then(|port| port.toggle_behind_building_markers())
+            {
+                ui.message(if shown {
+                    "GUI:HideBehindBuildings"
+                } else {
+                    "GUI:ShowBehindBuildings"
+                });
+            }
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -712,7 +728,7 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_BW_VIEW") {
-        toggle_bw_view_mode(&mut ui.state.meta_demo);
+        toggle_bw_view_mode(meta_port.as_ref(), &mut ui.state.meta_demo);
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -913,7 +929,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("DEBUG_DUMP_PLAYER_OBJECTS")
     {
-        dump_player_object_counts(false, ui);
+        dump_player_object_counts(meta_port.as_ref(), false, ui);
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -921,7 +937,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("DEBUG_DUMP_ALL_PLAYER_OBJECTS")
     {
-        dump_player_object_counts(true, ui);
+        dump_player_object_counts(meta_port.as_ref(), true, ui);
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -929,7 +945,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("DEBUG_OBJECT_ID_PERFORMANCE")
     {
-        report_object_id_lookup_performance(ui);
+        report_object_id_lookup_performance(meta_port.as_ref(), ui);
         return None;
     }
 
@@ -945,7 +961,7 @@ fn dispatch_map_entry(
         .name
         .eq_ignore_ascii_case("DEBUG_SLEEPY_UPDATE_PERFORMANCE")
     {
-        let count = TheGameLogic::get_number_sleepy_updates();
+        let count = meta_port.as_ref().map(|port| port.number_sleepy_updates()).unwrap_or(0);
         ui.message(&format!("Number of Sleepy Modules: {count}."));
         return None;
     }
@@ -1013,14 +1029,14 @@ fn dispatch_map_entry(
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_MUSIC_NEXT_TRACK") {
-        if let Some(track_name) = cycle_music_track(true) {
+        if let Some(track_name) = cycle_music_track(meta_port.as_ref(), true) {
             ui.message(&format!("Playing Track: {track_name}"));
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_MUSIC_PREV_TRACK") {
-        if let Some(track_name) = cycle_music_track(false) {
+        if let Some(track_name) = cycle_music_track(meta_port.as_ref(), false) {
             ui.message(&format!("Playing Track: {track_name}"));
         }
         return Some(GameMessageDisposition::DestroyMessage);
@@ -1035,26 +1051,14 @@ fn dispatch_map_entry(
         }
         ui.message(&format!(
             "Statistics dump made on frame: {}",
-            TheGameLogic::get_frame()
+            logic_frame
         ));
         return None;
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_WIN") {
-        TheVictoryConditions::set_local_allied_victory(true);
-        let __arc_bind = ThePlayerList();
-if let Ok(list) = __arc_bind.read() {
-            if let Some(local_player) = list.get_local_player() {
-                if let Ok(mut guard) = local_player.write() {
-                    guard.set_defeated(false);
-                }
-            }
-        }
-        let script_engine = get_script_engine();
-        if let Ok(mut guard) = script_engine.write() {
-            if let Some(engine) = guard.as_mut() {
-                engine.start_end_game_timer();
-            }
+        if let Some(port) = meta_port.as_ref() {
+            port.debug_win();
         }
         ui.message("Instant Win");
         return Some(GameMessageDisposition::DestroyMessage);
@@ -1106,7 +1110,7 @@ if let Ok(list) = __arc_bind.read() {
 
     if record.name.eq_ignore_ascii_case("CHEAT_SHOW_HEALTH") {
         // C++ KEEP_MESSAGE; gated out of multiplayer.
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
         if let Some(global_data) = get_global_data() {
@@ -1125,7 +1129,7 @@ if let Ok(list) = __arc_bind.read() {
         .name
         .eq_ignore_ascii_case("CHEAT_TOGGLE_MESSAGE_TEXT")
     {
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
         ui.toggle_messages();
@@ -1147,7 +1151,7 @@ if let Ok(list) = __arc_bind.read() {
         .name
         .eq_ignore_ascii_case("CHEAT_TOGGLE_SPECIAL_POWER_DELAYS")
     {
-        if TheGameLogic::is_in_multiplayer_game() {
+        if receiving_multiplayer {
             return None;
         }
         if let Some(global_data) = get_global_data() {
@@ -1172,23 +1176,18 @@ if let Ok(list) = __arc_bind.read() {
     None
 }
 
-fn can_enter_place_beacon_mode() -> bool {
-    if !TheGameLogic::is_in_multiplayer_game() || TheGameLogic::is_in_replay_game() {
+fn can_enter_place_beacon_mode(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    receiving_multiplayer: bool,
+    receiving_replay: bool,
+) -> bool {
+    if !receiving_multiplayer || receiving_replay {
         return false;
     }
-
-    let Some(local_player) = ThePlayerList()
-        .read()
-        .ok()
-        .and_then(|list| list.get_local_player().cloned())
-    else {
+    let Some(port) = meta_port else {
         return false;
     };
-
-    let Ok(local_guard) = local_player.read() else {
-        return false;
-    };
-    if !local_guard.is_player_active() {
+    if !port.local_player_is_active() {
         return false;
     }
 
@@ -1202,31 +1201,19 @@ fn can_enter_place_beacon_mode() -> bool {
         return false;
     }
 
-    let Some(template_name) = local_guard
-        .get_player_template()
-        .map(|template| template.beacon_name.clone())
-    else {
+    let Some(template_name) = port.local_player_beacon_template_name() else {
         return false;
     };
     if template_name.is_empty() {
         return false;
     }
 
-    let Some(beacon_template) = TheThingFactory::find_template(&template_name) else {
-        return false;
-    };
-    let mut count = [0];
-    local_guard.count_objects_by_thing_template(
-        std::slice::from_ref(&beacon_template),
-        false,
-        false,
-        &mut count,
-    );
+    let count = port.count_local_player_objects_by_template_name(&template_name);
     debug!(
         "MSG_META_PLACE_BEACON - Player already has {} beacons active",
-        count[0]
+        count
     );
 
     let max_beacons = with_multiplayer_settings(|settings| settings.max_beacons_per_player);
-    count[0] < max_beacons
+    count < max_beacons
 }

@@ -47,4 +47,11 @@ impl Player {
             }
         }
     }
+
+    /// Crate-internal exact-owner snapshot for migration ports that resolve
+    /// those IDs against an explicit world registry instead of the legacy
+    /// ambient object lookup.
+    pub(crate) fn owned_object_ids_snapshot(&self) -> Vec<ObjectID> {
+        self.owned_objects.clone()
+    }
 }

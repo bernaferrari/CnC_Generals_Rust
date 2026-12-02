@@ -115,6 +115,118 @@ mod tests {
         })
     }
 
+    fn meta_test_object(id: u32, template_name: &str) -> Arc<RwLock<gamelogic::object::Object>> {
+        let mut template = gamelogic::common::DefaultThingTemplate::new(template_name.into());
+        template.add_kind_of(gamelogic::common::KindOf::AlwaysVisible);
+        template.add_kind_of(gamelogic::common::KindOf::Selectable);
+        Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
+            Arc::new(template),
+            id,
+            gamelogic::common::ObjectStatusMaskType::none(),
+            None,
+        )))
+    }
+
+    fn admit_meta_test_object(
+        world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+        object: &Arc<RwLock<gamelogic::object::Object>>,
+    ) {
+        gamelogic::system::engine_stores::with_world_services(world, || {
+            gamelogic::helpers::TheGameLogic::register_object(Arc::clone(object)).unwrap();
+        });
+    }
+
+    #[test]
+    fn kill_selection_uses_receiving_world_with_same_id_foreign_active() {
+        crate::test_support::ensure_ambient_host();
+        let _guard = test_state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        const OBJECT_ID: u32 = 0x00D3_A710;
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        let owner_object = meta_test_object(OBJECT_ID, "MetaKillOwner");
+        let foreign_object = meta_test_object(OBJECT_ID, "MetaKillForeign");
+        admit_meta_test_object(&owner, &owner_object);
+        admit_meta_test_object(&foreign, &foreign_object);
+
+        for world in [&owner, &foreign] {
+            let selection = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(world)).selection_port();
+            selection.initialize_player(0).unwrap();
+            assert_eq!(
+                selection.select_objects(
+                    0,
+                    vec![OBJECT_ID],
+                    gamelogic::commands::selection::SelectionType::Replace,
+                ),
+                Some(true),
+            );
+        }
+
+        let mut client = crate::core::subsystems::InGameUISubsystem::default();
+        client.set_local_player_id(0);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            let mut ui = crate::message_stream::ReceivingUi::new(&mut client, 0, 0);
+            assert_eq!(
+                dispatch_map_entry(
+                    &alias_record("DEMO_KILL_SELECTION"),
+                    &mut noop_display_dispatch,
+                    Some(&owner),
+                    false,
+                    false,
+                    0,
+                    &mut ui,
+                ),
+                Some(GameMessageDisposition::DestroyMessage),
+            );
+        });
+
+        assert!(owner_object.read().unwrap().is_effectively_dead());
+        assert!(!foreign_object.read().unwrap().is_effectively_dead());
+    }
+
+    #[test]
+    fn switch_teams_uses_receiving_roster_with_foreign_world_active() {
+        crate::test_support::ensure_ambient_host();
+        let _guard = test_state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let owner = gamelogic::system::engine_stores::new_world_services();
+        let foreign = gamelogic::system::engine_stores::new_world_services();
+        for world in [&owner, &foreign] {
+            gamelogic::system::engine_stores::with_world_services(world, || {
+                get_game_logic()
+                    .lock()
+                    .unwrap()
+                    .set_game_mode(GAME_SINGLE_PLAYER);
+            });
+            let mut roster = world.players().write().unwrap();
+            roster.clear();
+            for index in 0..2 {
+                roster.add_player(Arc::new(RwLock::new(Player::new_for_world(index, world))));
+            }
+            roster.set_local_player_index(0);
+        }
+
+        let mut client = crate::core::subsystems::InGameUISubsystem::default();
+        client.set_local_player_id(0);
+        gamelogic::system::engine_stores::with_world_services(&foreign, || {
+            let mut ui = crate::message_stream::ReceivingUi::new(&mut client, 0, 0);
+            assert_eq!(
+                dispatch_map_entry(
+                    &alias_record("DEMO_SWITCH_TEAMS"),
+                    &mut noop_display_dispatch,
+                    Some(&owner),
+                    false,
+                    false,
+                    0,
+                    &mut ui,
+                ),
+                Some(GameMessageDisposition::DestroyMessage),
+            );
+        });
+
+        assert_eq!(owner.players().read().unwrap().get_local_player_index(), 1);
+        assert_eq!(foreign.players().read().unwrap().get_local_player_index(), 0);
+        assert_eq!(client.local_player_id(), 1);
+    }
+
     #[test]
     fn test_fast_forward_replay_meta_record_is_kept() {
         crate::test_support::ensure_ambient_host();

@@ -1,139 +1,52 @@
 // Split from `message_stream/meta_event.rs` dump. Included by `meta_event_impl/mod.rs`.
 
-fn kill_local_player_selection(local_player_id: i32) {
-    // Wave 976: host empty dual-world still routes kills through TheGameLogic IDs
-    // (selection manager + TheGameLogic::find_object_by_id), not OBJECT_REGISTRY walks.
-    let selected_ids = local_selection_object_ids(local_player_id);
-
-    for object_id in selected_ids {
-        if let Some(object_arc) = TheGameLogic::find_object_by_id(object_id) {
-            if let Ok(mut object) = object_arc.write() {
-                object.kill(None, None);
-            }
-        }
+fn kill_local_player_selection(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    local_player_id: i32,
+) {
+    if let Some(port) = meta_port {
+        port.kill_selected_objects(local_player_id);
     }
 }
 
-fn kill_all_enemy_objects_for_local_player() {
-    let Some(local_team) = ThePlayerList().read().ok().and_then(|list| {
-        list.get_local_player().and_then(|player| {
-            player
-                .read()
-                .ok()
-                .and_then(|guard| guard.get_default_team())
-        })
-    }) else {
-        return;
-    };
-    let Ok(local_team_guard) = local_team.read() else {
-        return;
-    };
-
-    // Wave 979: host empty dual-world → kill non-local catalog IDs via TheGameLogic.
-    if dual_world_registry_unavailable() {
-        use crate::presentation_translator_residual::{
-            translator_entry_is_local, with_translator_catalog,
-        };
-        let mut enemy_ids: Vec<u32> = Vec::new();
-        with_translator_catalog(|catalog| {
-            for entry in catalog {
-                if !translator_entry_is_local(entry) {
-                    enemy_ids.push(entry.object_id);
-                }
-            }
-        });
-        for object_id in enemy_ids {
-            if let Some(object_arc) = TheGameLogic::find_object_by_id(object_id) {
-                if let Ok(mut object) = object_arc.write() {
-                    object.kill(None, None);
-                }
-            }
-        }
-        return;
-    }
-    for object in OBJECT_REGISTRY.get_all_objects() {
-        let Ok(mut object_guard) = object.write() else {
-            continue;
-        };
-        let is_enemy = object_guard
-            .get_controlling_player()
-            .and_then(|player| {
-                player
-                    .read()
-                    .ok()
-                    .map(|guard| guard.is_enemy_with_team(&local_team_guard))
-            })
-            .unwrap_or(false);
-        if is_enemy {
-            object_guard.kill(None, None);
-        }
+fn kill_all_enemy_objects_for_local_player(meta_port: Option<&ClientMetaEventPort<'_>>) {
+    if let Some(port) = meta_port {
+        port.kill_enemy_objects_of_local_player();
     }
 }
 
-fn first_selected_object_id_for_local_player(local_player_id: i32) -> Option<u32> {
-    local_selection_object_ids(local_player_id).into_iter().next()
+fn first_selected_object_id_for_local_player(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    local_player_id: i32,
+) -> Option<u32> {
+    meta_port?.selected_objects(local_player_id).into_iter().next()
 }
 
-fn adjust_local_selection_veterancy(delta: i32, local_player_id: i32) {
-    // Wave 976: host empty dual-world still routes veterancy through TheGameLogic IDs.
-    for object_id in local_selection_object_ids(local_player_id) {
-        let Some(object_arc) = TheGameLogic::find_object_by_id(object_id) else {
-            continue;
-        };
-        let Ok(mut object) = object_arc.write() else {
-            continue;
-        };
-        let promoted = object.with_experience_tracker_mut(|tracker| {
-            if !tracker.is_trainable() {
-                return None;
-            }
-            let old_level = tracker.get_veterancy_level();
-            let new_level = old_level.saturating_add_levels(delta);
-            tracker
-                .set_veterancy_level(new_level)
-                .map(|_| (old_level, new_level))
-        });
-        let Some((old_level, new_level)) = promoted.flatten() else {
-            continue;
-        };
-        object.on_veterancy_level_changed(old_level, new_level, true);
+fn adjust_local_selection_veterancy(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    delta: i32,
+    local_player_id: i32,
+) {
+    if let Some(port) = meta_port {
+        port.adjust_selected_veterancy(local_player_id, delta);
     }
 }
 
-fn clear_local_player_selection(local_player_id: i32) {
-    let __arc_bind = get_selection_manager();
-if let Ok(mut manager) = __arc_bind.write() {
-        if manager.get_player_selection_ref(local_player_id).is_none() {
-            manager.initialize_player(local_player_id);
-        }
-        if let Some(selection) = manager.get_player_selection(local_player_id) {
-            selection.clear_selection();
-        }
+fn clear_local_player_selection(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    local_player_id: i32,
+) {
+    if let Some(port) = meta_port {
+        port.clear_selection(local_player_id);
     }
 }
 
-fn local_player_side_name() -> Option<String> {
-    let __arc_bind = ThePlayerList();
-
-    let list = __arc_bind.read().ok()?;
-    let index = list.get_local_player_index();
-    if index == PLAYER_INDEX_INVALID || index < 0 {
-        return None;
-    }
-    let player = list.get_player(index)?;
-    let guard = player.read().ok()?;
-    Some(guard.get_side().to_string())
+fn local_player_side_name(meta_port: Option<&ClientMetaEventPort<'_>>) -> Option<String> {
+    meta_port?.local_player_side_name()
 }
 
-fn local_player_index_u32() -> Option<u32> {
-    let __arc_bind = ThePlayerList();
-
-    let list = __arc_bind.read().ok()?;
-    let index = list.get_local_player_index();
-    if index == PLAYER_INDEX_INVALID || index < 0 {
-        return None;
-    }
-    Some(index as u32)
+fn local_player_index_u32(meta_port: Option<&ClientMetaEventPort<'_>>) -> Option<u32> {
+    meta_port?.local_player_index_u32()
 }
 
 fn adjust_texture_reduction_factor(delta: i32) {
@@ -145,27 +58,32 @@ fn adjust_texture_reduction_factor(delta: i32) {
 }
 
 fn reveal_local_player_map_permanently(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
     shroud_control: Option<&generals_sim::shroud::ShroudControl>,
 ) {
-    let (Some(player_id), Some(shroud)) = (local_player_index_u32(), shroud_control) else {
+    let (Some(player_id), Some(shroud)) = (local_player_index_u32(meta_port), shroud_control) else {
         return;
     };
     let _ = shroud.reveal_map_for_player_permanently(player_id);
 }
 
-fn shroud_local_player_map(shroud_control: Option<&generals_sim::shroud::ShroudControl>) {
-    let (Some(player_id), Some(shroud)) = (local_player_index_u32(), shroud_control) else {
+fn shroud_local_player_map(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    shroud_control: Option<&generals_sim::shroud::ShroudControl>,
+) {
+    let (Some(player_id), Some(shroud)) = (local_player_index_u32(meta_port), shroud_control) else {
         return;
     };
     let _ = shroud.undo_reveal_and_shroud_map_for_player(player_id);
 }
 
 fn apply_local_player_switch_side_effects(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
     initialize_shortcut_bar: bool,
     ui: &mut crate::core::subsystems::InGameUISubsystem,
 ) {
-    clear_local_player_selection(ui.local_player_id());
-    if let Some(side) = local_player_side_name() {
+    clear_local_player_selection(meta_port, ui.local_player_id());
+    if let Some(side) = local_player_side_name(meta_port) {
         if initialize_shortcut_bar {
             TheControlBar::init_special_power_shortcut_bar_for_player(&side, ui);
         }
@@ -174,61 +92,45 @@ fn apply_local_player_switch_side_effects(
 }
 
 fn set_local_player_index_with_refresh(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
     index: i32,
     initialize_shortcut_bar: bool,
     ui: &mut crate::core::subsystems::InGameUISubsystem,
     shroud_control: Option<&generals_sim::shroud::ShroudControl>,
     logic_frame: u32,
 ) {
-    {
-        let __arc_bind = ThePlayerList();
-
-        let Ok(mut list) = __arc_bind.write() else {
-            return;
-        };
-        list.set_local_player_index(index);
+    let Some(port) = meta_port else {
+        return;
+    };
+    if !port.set_local_player_index(index) {
+        return;
     }
     ui.set_local_player_id(index);
     if let Some(shroud) = shroud_control {
-        let local_index = ThePlayerList()
-            .read()
-            .map(|list| list.get_local_player_index())
-            .unwrap_or(PLAYER_INDEX_INVALID);
+        let local_index = port.local_player_index();
         let radar = game_engine::common::system::radar::get_radar_system();
         let _ = shroud.refresh_local_player(logic_frame, local_index, &radar);
     }
-    apply_local_player_switch_side_effects(initialize_shortcut_bar, ui);
+    apply_local_player_switch_side_effects(meta_port, initialize_shortcut_bar, ui);
 }
 
 fn switch_to_next_non_neutral_player(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
     ui: &mut crate::core::subsystems::InGameUISubsystem,
     shroud_control: Option<&generals_sim::shroud::ShroudControl>,
     logic_frame: u32,
 ) -> bool {
-    let __arc_bind = ThePlayerList();
-
-    let Ok(mut list) = __arc_bind.write() else {
+    let Some(port) = meta_port else {
         return false;
     };
-
-    let player_count = list.get_player_count() as i32;
+    let player_count = port.player_count() as i32;
     if player_count <= 0 {
         return false;
     }
-
-    let current = list.get_local_player_index();
+    let current = port.local_player_index();
     if current == PLAYER_INDEX_INVALID || current < 0 || current >= player_count {
         return false;
     }
-
-    let neutral_index = list.iter().enumerate().find_map(|(idx, player)| {
-        let guard = player.read().ok()?;
-        if guard.get_player_type() == PlayerType::Neutral {
-            Some(idx as i32)
-        } else {
-            None
-        }
-    });
 
     let mut target = current;
     if player_count > 1 {
@@ -238,69 +140,68 @@ fn switch_to_next_non_neutral_player(
             if idx >= player_count {
                 idx = 0;
             }
-
             if idx == current {
                 break;
             }
-            if neutral_index == Some(idx) {
+            if port.player_type_at_index(idx) == Some(PlayerType::Neutral) {
                 continue;
             }
-
             target = idx;
             break;
         }
     }
 
-    drop(list);
-    set_local_player_index_with_refresh(target, true, ui, shroud_control, logic_frame);
+    set_local_player_index_with_refresh(
+        meta_port,
+        target,
+        true,
+        ui,
+        shroud_control,
+        logic_frame,
+    );
     target != current
 }
 
 fn switch_local_player_between_sides(
+    meta_port: Option<&ClientMetaEventPort<'_>>,
     side_a: &str,
     side_b: &str,
     ui: &mut crate::core::subsystems::InGameUISubsystem,
     shroud_control: Option<&generals_sim::shroud::ShroudControl>,
     logic_frame: u32,
 ) -> bool {
-    let __arc_bind = ThePlayerList();
-
-    let Ok(list) = __arc_bind.read() else {
+    let Some(port) = meta_port else {
         return false;
     };
-
-    let current = list.get_local_player_index();
+    let current = port.local_player_index();
     if current == PLAYER_INDEX_INVALID || current < 0 {
         return false;
     }
-
-    let Some(current_player) = list.get_player(current) else {
+    let Some(current_side) = port.player_side_at_index(current) else {
         return false;
     };
-    let Ok(current_guard) = current_player.read() else {
-        return false;
-    };
-    let target_side = if current_guard.get_side().eq_ignore_ascii_case(side_a) {
+    let target_side = if current_side.eq_ignore_ascii_case(side_a) {
         side_b
-    } else if current_guard.get_side().eq_ignore_ascii_case(side_b) {
+    } else if current_side.eq_ignore_ascii_case(side_b) {
         side_a
     } else {
         return false;
     };
-    drop(current_guard);
 
-    let target_index = list.iter().enumerate().find_map(|(idx, player)| {
-        let guard = player.read().ok()?;
-        if guard.get_side().eq_ignore_ascii_case(target_side) {
-            Some(idx as i32)
-        } else {
-            None
-        }
+    let target_index = (0..port.player_count() as i32).find(|index| {
+        port.player_side_at_index(*index)
+            .is_some_and(|side| side.eq_ignore_ascii_case(target_side))
     });
-    drop(list);
 
     if let Some(index) = target_index {
-        set_local_player_index_with_refresh(index, false, ui, shroud_control, logic_frame);
+        set_local_player_index_with_refresh(
+            meta_port,
+            index,
+            false,
+            ui,
+            shroud_control,
+            logic_frame,
+        );
         true
     } else {
         false
@@ -324,17 +225,14 @@ fn stop_movies_for_sound_toggle(
     );
 }
 
-fn cycle_music_track(next: bool) -> Option<String> {
+fn cycle_music_track(meta_port: Option<&ClientMetaEventPort<'_>>, next: bool) -> Option<String> {
     let manager = get_global_audio_manager()?;
     let mut audio = manager.lock().ok()?;
 
     let mut current = audio.get_music_track_name().to_string();
-    let script_engine = get_script_engine();
-    let mut script_guard = script_engine.write().ok();
-    if let Some(engine) = script_guard.as_deref_mut().and_then(Option::as_mut) {
-        let script_current = engine.get_current_track_name();
+    if let Some(script_current) = meta_port.and_then(|port| port.script_current_track_name()) {
         if !script_current.is_empty() {
-            current = script_current.to_string();
+            current = script_current;
             audio.set_music_track_name(current.clone());
         }
     }
@@ -351,11 +249,8 @@ fn cycle_music_track(next: bool) -> Option<String> {
     }
     drop(audio);
 
-    if let Some(engine) = script_guard.as_deref_mut().and_then(Option::as_mut) {
-        if let Some(action_handler) = engine.action_handler() {
-            let _ = action_handler.music_set_track(&next_track, false, false);
-        }
-        engine.set_current_track_name(next_track.clone());
+    if let Some(port) = meta_port {
+        port.script_set_music_track(&next_track);
     }
     Some(next_track)
 }

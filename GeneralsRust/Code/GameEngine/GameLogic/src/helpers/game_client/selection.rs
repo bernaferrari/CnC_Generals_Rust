@@ -119,6 +119,18 @@ impl ClientSelectionPort {
         )
     }
 
+    /// Initialize one player's selection state in this world's manager. This
+    /// preserves the legacy lazy initialization point without consulting any
+    /// process-active selection manager.
+    pub fn initialize_player(&self, player_id: Int) -> Option<()> {
+        self.stores
+            .selection()
+            .write()
+            .ok()?
+            .initialize_player(player_id);
+        Some(())
+    }
+
     /// Apply an ID-list selection mutation in this world's manager.
     pub fn select_objects(
         &self,
