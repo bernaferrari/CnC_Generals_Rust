@@ -611,15 +611,7 @@ pub fn pilot_levels_to_gain(pilot_level: VeterancyLevel) -> u8 {
 /// Gain whatever levels fit up to Heroic (`LEVEL_LAST`). Elite + 2 still
 /// promotes to Heroic; only a Heroic vehicle (or `levels == 0`) is blocked.
 pub fn vehicle_can_gain_exp_for_levels(vehicle_level: VeterancyLevel, levels: u8) -> bool {
-    if levels == 0 {
-        return false;
-    }
-    let current = veterancy_rank(vehicle_level);
-    let mut new_level = current.saturating_add(levels);
-    if new_level > 3 {
-        new_level = 3;
-    }
-    new_level > current
+    generals_sim::object::veterancy::can_gain_exp_for_level(vehicle_level, i32::from(levels))
 }
 
 /// Combined PilotFindVehicle scan target residual (recrewable + MinHealth + range

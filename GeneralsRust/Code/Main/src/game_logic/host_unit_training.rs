@@ -281,22 +281,12 @@ pub fn unit_training_level_for_template(
 
 /// Rank for residual setMin comparison (higher wins).
 pub fn veterancy_rank(level: VeterancyLevel) -> u8 {
-    match level {
-        VeterancyLevel::Rookie => 0,
-        VeterancyLevel::Veteran => 1,
-        VeterancyLevel::Elite => 2,
-        VeterancyLevel::Heroic => 3,
-    }
+    generals_sim::object::veterancy::level_index(level) as u8
 }
 
 /// XP seed so residual level does not immediately drop on first gain_experience.
 pub fn residual_xp_seed_for_level(level: VeterancyLevel, thresholds: [f32; 3]) -> f32 {
-    match level {
-        VeterancyLevel::Rookie => 0.0,
-        VeterancyLevel::Veteran => thresholds[0],
-        VeterancyLevel::Elite => thresholds[1],
-        VeterancyLevel::Heroic => thresholds[2],
-    }
+    generals_sim::object::veterancy::experience_required_for_level(level, thresholds)
 }
 
 /// Host residual honesty registry for unit-training sciences.
@@ -428,12 +418,7 @@ pub fn veterancy_bonus_multipliers(level: VeterancyLevel) -> (f32, f32, f32) {
 /// `Object::onVeterancyLevelChanged` sets one and clears the other two.
 /// Same triple drives `WEAPONBONUSCONDITION_VETERAN` / `ELITE` / `HERO`.
 pub fn veterancy_weapon_set_flags(level: VeterancyLevel) -> (bool, bool, bool) {
-    match level {
-        VeterancyLevel::Rookie => (false, false, false),
-        VeterancyLevel::Veteran => (true, false, false),
-        VeterancyLevel::Elite => (false, true, false),
-        VeterancyLevel::Heroic => (false, false, true),
-    }
+    generals_sim::object::veterancy::veterancy_level_flags(level)
 }
 
 /// C++ `TheWeaponSetNames` token for the exclusive veterancy WeaponSet flag.
@@ -528,7 +513,12 @@ pub fn hide_promote_fx_for_stealth(
     detected: bool,
     disguised: bool,
 ) -> bool {
-    !locally_controlled && stealthed && !detected && !disguised
+    generals_sim::object::veterancy::hide_promote_feedback_for_stealth(
+        locally_controlled,
+        stealthed,
+        detected,
+        disguised,
+    )
 }
 
 /// C++ `doAnimation && getDrawIconUI && provideFeedback`.
@@ -540,11 +530,14 @@ pub fn should_queue_promote_fx(
     draw_icon_ui: bool,
     provide_feedback: bool,
 ) -> bool {
-    provide_feedback
-        && draw_icon_ui
-        && !hide_for_stealth
-        && !ignored_in_gui
-        && veterancy_rank(new_level) > veterancy_rank(previous_level)
+    generals_sim::object::veterancy::should_queue_promote_feedback(
+        previous_level,
+        new_level,
+        ignored_in_gui,
+        hide_for_stealth,
+        draw_icon_ui,
+        provide_feedback,
+    )
 }
 
 /// Apply AdvancedTraining ExperienceScalar residual to a base XP gain.

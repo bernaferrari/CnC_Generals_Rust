@@ -727,12 +727,9 @@ impl Object {
 
                 // Seed XP to at least the threshold for the donor level residual.
                 let thr = self.thing.template.veterancy_xp_thresholds;
-                let need = match donor_level {
-                    crate::game_logic::VeterancyLevel::Veteran => thr[0],
-                    crate::game_logic::VeterancyLevel::Elite => thr[1],
-                    crate::game_logic::VeterancyLevel::Heroic => thr[2],
-                    crate::game_logic::VeterancyLevel::Rookie => 0.0,
-                };
+                let need = generals_sim::object::veterancy::experience_required_for_level(
+                    donor_level, thr,
+                );
                 if self.experience.current < need {
                     self.experience.current = need;
                 }
@@ -950,12 +947,9 @@ impl Object {
                 self.experience.level = highest;
 
                 let thr = self.thing.template.veterancy_xp_thresholds;
-                let need = match highest {
-                    VeterancyLevel::Veteran => thr[0],
-                    VeterancyLevel::Elite => thr[1],
-                    VeterancyLevel::Heroic => thr[2],
-                    VeterancyLevel::Rookie => 0.0,
-                };
+                let need = generals_sim::object::veterancy::experience_required_for_level(
+                    highest, thr,
+                );
                 if self.experience.current < need {
                     self.experience.current = need;
                 }

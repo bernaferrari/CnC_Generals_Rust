@@ -523,3 +523,81 @@ fn battle_bus_second_life_is_held() {
     // gated by its container's isPassengerAllowedToFire, not by the hold).
     assert!(obj.can_attack());
 }
+
+#[test]
+fn same_object_id_in_two_worlds_scales_promotion_health_from_receiving_table_only() {
+    // Two-instance same-ID regression: one ObjectId lives in two sessions
+    // whose admitted GameData HealthBonus rows differ. The sim-owned
+    // promotion arithmetic must read only the receiving world's table, and
+    // interleaved peer operations must never perturb this world's scaling.
+    let mut world_a = promotion_world();
+    world_a
+        .admit_combat_bonus_ini_sources([
+            "GameData\n HealthBonus_Veteran = 120%\n HealthBonus_Elite = 130%\nEnd\n",
+        ])
+        .unwrap();
+    let mut world_b = promotion_world();
+    world_b
+        .admit_combat_bonus_ini_sources([
+            "GameData\n HealthBonus_Veteran = 200%\n HealthBonus_Elite = 250%\nEnd\n",
+        ])
+        .unwrap();
+
+    let build = || {
+        let mut object = make_test_object();
+        object.health.maximum = 250.0;
+        object.health.current = 250.0;
+        object.max_health = 250.0;
+        object
+    };
+    let probe = build();
+    let id = probe.id;
+    world_a.objects.insert(id, probe);
+    world_b.objects.insert(id, build());
+    assert_eq!(world_a.objects[&id].id, world_b.objects[&id].id);
+
+    // Interleave: a partial award in A, then a full Veteran promotion in B.
+    world_a.award_experience(id, 25.0);
+    world_b.award_experience(id, 60.0);
+    assert_eq!(world_a.objects[&id].experience.level, VeterancyLevel::Rookie);
+    assert_eq!(world_b.objects[&id].experience.level, VeterancyLevel::Veteran);
+    assert!(
+        (world_b.objects[&id].health.maximum - 500.0).abs() < 0.5,
+        "B scales 250 by its own 200% row, got {}",
+        world_b.objects[&id].health.maximum
+    );
+    assert!(
+        (world_a.objects[&id].health.maximum - 250.0).abs() < 0.01,
+        "unpromoted A must not observe B's promotion"
+    );
+
+    // A catches up; B must not observe A's promotion.
+    world_a.award_experience(id, 35.0);
+    assert_eq!(world_a.objects[&id].experience.level, VeterancyLevel::Veteran);
+    assert!(
+        (world_a.objects[&id].health.maximum - 300.0).abs() < 0.5,
+        "A scales 250 by its own 120% row, got {}",
+        world_a.objects[&id].health.maximum
+    );
+    assert!(
+        (world_b.objects[&id].health.maximum - 500.0).abs() < 0.5,
+        "B ledger is independent of A"
+    );
+
+    // Elite promotions interleave in the opposite order; each world's ratio
+    // uses its own Elite/Veteran rows against its own current maximum.
+    world_a.award_experience(id, 90.0);
+    world_b.award_experience(id, 90.0);
+    assert_eq!(world_a.objects[&id].experience.level, VeterancyLevel::Elite);
+    assert_eq!(world_b.objects[&id].experience.level, VeterancyLevel::Elite);
+    assert!(
+        (world_a.objects[&id].health.maximum - 325.0).abs() < 0.75,
+        "A scales 300 by 130/120, got {}",
+        world_a.objects[&id].health.maximum
+    );
+    assert!(
+        (world_b.objects[&id].health.maximum - 625.0).abs() < 0.75,
+        "B scales 500 by 250/200, got {}",
+        world_b.objects[&id].health.maximum
+    );
+}

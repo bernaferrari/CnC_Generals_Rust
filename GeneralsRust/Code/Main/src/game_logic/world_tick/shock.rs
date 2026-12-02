@@ -1533,16 +1533,23 @@ impl GameLogic {
         // C++ forwards `experienceGain * m_experienceScalar` to the sink, then
         // the sink may scale again. Untrainable objects without an explicit
         // sink do not accept XP (no implicit producer_id).
-        let source_scalar = if obj.experience_scalar.is_finite() && obj.experience_scalar > 0.0 {
+        let source_scalar = if obj.experience_scalar.is_finite() {
             obj.experience_scalar
         } else {
             1.0
         };
-        let dest = obj
-            .experience_sink
-            .filter(|sid| *sid != recipient_id && self.objects.contains_key(sid));
+        // Sim owns the forwarding arithmetic: the source scalar multiplies
+        // unconditionally before the sink re-applies its own scaling.
+        let dest = generals_sim::object::veterancy::sink_forward_target(
+            recipient_id,
+            obj.experience_sink,
+            |sid| self.objects.contains_key(&sid),
+        );
         let (dest_id, forwarded) = if let Some(sink_id) = dest {
-            (sink_id, amount * source_scalar)
+            (
+                sink_id,
+                generals_sim::object::veterancy::forwarded_sink_amount(amount, source_scalar),
+            )
         } else {
             (recipient_id, amount)
         };

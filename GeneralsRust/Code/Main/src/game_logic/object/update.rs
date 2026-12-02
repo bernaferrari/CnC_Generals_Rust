@@ -765,15 +765,11 @@ impl Object {
 
     /// C++ ActiveBody::onVeterancyLevelChanged armor-set flag switch.
     fn set_veterancy_armor_set_flags(&mut self, level: VeterancyLevel) {
-        self.armor_set_veteran = false;
-        self.armor_set_elite = false;
-        self.armor_set_hero = false;
-        match level {
-            VeterancyLevel::Rookie => {}
-            VeterancyLevel::Veteran => self.armor_set_veteran = true,
-            VeterancyLevel::Elite => self.armor_set_elite = true,
-            VeterancyLevel::Heroic => self.armor_set_hero = true,
-        }
+        // Sim owns the exclusive-flag matrix; the host only stores it.
+        let (veteran, elite, hero) = generals_sim::object::veterancy::veterancy_level_flags(level);
+        self.armor_set_veteran = veteran;
+        self.armor_set_elite = elite;
+        self.armor_set_hero = hero;
     }
 
     /// C++ `Object::onVeterancyLevelChanged` exclusive WEAPONSET + WEAPONBONUSCONDITION.
@@ -858,19 +854,18 @@ impl Object {
         health_bonus: Option<&[f32; game_engine::common::global_data::LEVEL_COUNT]>,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) {
-        use crate::game_logic::VeterancyLevel;
-        let cur = self.experience.level;
-        if matches!(cur, VeterancyLevel::Heroic) {
+        // C++ ExperienceTracker::gainExpForLevel(1, ...): grant exactly
+        // required(next) - current in one addition. There is no minimum-1.0
+        // clamp; the target computation is sim-owned.
+        let Some((_target, needed)) = generals_sim::object::veterancy::gain_exp_for_level_target(
+            self.experience.level,
+            self.experience.current,
+            1,
+            self.thing.template.veterancy_xp_thresholds,
+        ) else {
             return;
-        }
-        let need = match cur {
-            VeterancyLevel::Rookie => self.thing.template.veterancy_xp_thresholds[0],
-            VeterancyLevel::Veteran => self.thing.template.veterancy_xp_thresholds[1],
-            VeterancyLevel::Elite => self.thing.template.veterancy_xp_thresholds[2],
-            VeterancyLevel::Heroic => return,
         };
-        let add = (need - self.experience.current).max(1.0);
-        self.gain_experience_inner(add, health_bonus, audio, feedback, locomotors);
+        self.gain_experience_inner(needed, health_bonus, audio, feedback, locomotors);
     }
 
     /// C++ ExperienceTracker::gainExpForLevel residual.
@@ -899,16 +894,21 @@ impl Object {
         if levels == 0 || !can_level_up {
             return 0;
         }
-        use crate::game_logic::VeterancyLevel;
-        let mut gained = 0u8;
-        for _ in 0..levels {
-            if matches!(self.experience.level, VeterancyLevel::Heroic) {
-                break;
-            }
-            self.apply_salvage_level_gain_in(audio, feedback, health_bonus, locomotors);
-            gained += 1;
-        }
-        gained
+        // C++ ExperienceTracker::gainExpForLevel: one addition of
+        // required(target) - current points and one old->final transition,
+        // never a per-rank loop of intermediate promotions.
+        let current = self.experience.level;
+        let Some((target, needed)) = generals_sim::object::veterancy::gain_exp_for_level_target(
+            current,
+            self.experience.current,
+            i32::from(levels),
+            self.thing.template.veterancy_xp_thresholds,
+        ) else {
+            return 0;
+        };
+        self.gain_experience_inner(needed, health_bonus, audio, feedback, locomotors);
+        generals_sim::object::veterancy::level_index(target) as u8
+            - generals_sim::object::veterancy::level_index(current) as u8
     }
 
     /// C++ ThingTemplate::isTrainable.
@@ -1031,43 +1031,34 @@ impl Object {
         if !self.is_trainable() {
             return None;
         }
-        // C++ amountToGain *= m_experienceScalar when canScaleForBonus.
-        let scalar = if scale_for_bonus
-            && self.experience_scalar.is_finite()
-            && self.experience_scalar > 0.0
-        {
+        // Sim owns the ExperienceTracker arithmetic: scalar composition is
+        // unconditional when scaling is enabled (C++ has no positivity
+        // re-test), and the ordered scan recomputes the rank from Regular so
+        // point loss can demote. The f32 ledger only keeps a finiteness
+        // admission because C++ Int cannot be NaN.
+        let scalar = if self.experience_scalar.is_finite() {
             self.experience_scalar
         } else {
             1.0
         };
-        let amount = amount * scalar;
-        if amount <= 0.0 || !amount.is_finite() {
+        let decision = generals_sim::object::veterancy::accumulation_decision(
+            self.experience.current,
+            self.experience.level,
+            amount,
+            scalar,
+            scale_for_bonus,
+            self.thing.template.veterancy_xp_thresholds,
+        );
+        if !decision.new_experience.is_finite() {
             return None;
         }
-        let projected = self.experience.current + amount;
         // ExperienceTracker.cpp updates points before onVeterancyLevelChanged.
         // This object's ledger is authoritative at every callback observation.
-        self.experience.current = projected;
+        self.experience.current = decision.new_experience;
 
-        // C++ parity: veterancy thresholds are per-template (Object::ExperienceValues
-        // in INI).  Use template-defined thresholds, falling back to defaults.
-        let thresholds = self.thing.template.veterancy_xp_thresholds;
-
-        // Check for level up against the points already committed to this owner.
-        let previous_level = self.experience.level;
-        let new_level = if projected >= thresholds[2] {
-            VeterancyLevel::Heroic
-        } else if projected >= thresholds[1] {
-            VeterancyLevel::Elite
-        } else if projected >= thresholds[0] {
-            VeterancyLevel::Veteran
-        } else {
-            VeterancyLevel::Rookie
-        };
-
-        if new_level != previous_level {
-            self.experience.level = new_level;
-            Some((previous_level, new_level))
+        if decision.level_changed() {
+            self.experience.level = decision.new_level;
+            Some((decision.previous_level, decision.new_level))
         } else {
             None
         }
@@ -1102,13 +1093,11 @@ impl Object {
         previous_level: VeterancyLevel,
         new_level: VeterancyLevel,
     ) -> f32 {
-        let idx = |level: VeterancyLevel| match level {
-            VeterancyLevel::Rookie => 0usize,
-            VeterancyLevel::Veteran => 1,
-            VeterancyLevel::Elite => 2,
-            VeterancyLevel::Heroic => 3,
-        };
-        table[idx(new_level)] / table[idx(previous_level)]
+        generals_sim::object::veterancy::veterancy_health_bonus_scale(
+            &table[..],
+            previous_level,
+            new_level,
+        )
     }
 
     /// C++ ActiveBody::onVeterancyLevelChanged → setMaxHealth(..., PRESERVE_RATIO).
@@ -1341,12 +1330,8 @@ impl Object {
         }
         self.experience.level = level;
         let thresholds = self.thing.template.veterancy_xp_thresholds;
-        self.experience.current = match level {
-            VeterancyLevel::Rookie => 0.0,
-            VeterancyLevel::Veteran => thresholds[0],
-            VeterancyLevel::Elite => thresholds[1],
-            VeterancyLevel::Heroic => thresholds[2],
-        };
+        self.experience.current =
+            generals_sim::object::veterancy::experience_required_for_level(level, thresholds);
         Some(previous)
     }
 
@@ -1384,12 +1369,8 @@ impl Object {
         }
         self.experience.level = level;
         let thresholds = self.thing.template.veterancy_xp_thresholds;
-        self.experience.current = match level {
-            VeterancyLevel::Rookie => 0.0,
-            VeterancyLevel::Veteran => thresholds[0],
-            VeterancyLevel::Elite => thresholds[1],
-            VeterancyLevel::Heroic => thresholds[2],
-        };
+        self.experience.current =
+            generals_sim::object::veterancy::experience_required_for_level(level, thresholds);
         self.apply_veterancy_bonuses_impl(
             previous,
             level,
@@ -1443,32 +1424,17 @@ impl Object {
         feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) -> bool {
-        fn rank(level: VeterancyLevel) -> u8 {
-            match level {
-                VeterancyLevel::Rookie => 0,
-                VeterancyLevel::Veteran => 1,
-                VeterancyLevel::Elite => 2,
-                VeterancyLevel::Heroic => 3,
-            }
-        }
-        fn xp_seed(level: VeterancyLevel, thresholds: [f32; 3]) -> f32 {
-            match level {
-                VeterancyLevel::Rookie => 0.0,
-                VeterancyLevel::Veteran => thresholds[0],
-                VeterancyLevel::Elite => thresholds[1],
-                VeterancyLevel::Heroic => thresholds[2],
-            }
-        }
-
         let previous = self.experience.level;
         let thresholds = self.thing.template.veterancy_xp_thresholds;
         // C++ ExperienceTracker.cpp:65-78: no-op unless promoting; on promotion
         // XP is assigned the template minimum for the new level.
-        if rank(level) <= rank(previous) {
+        let Some(seed) =
+            generals_sim::object::veterancy::min_level_assignment(previous, level, thresholds)
+        else {
             return false;
-        }
+        };
         self.experience.level = level;
-        self.experience.current = xp_seed(level, thresholds);
+        self.experience.current = seed;
         self.apply_veterancy_bonuses_impl(
             previous,
             level,
@@ -1514,12 +1480,10 @@ impl Object {
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
         frame: u32,
     ) {
-        let threshold = match level {
-            VeterancyLevel::Rookie => 0.0,
-            VeterancyLevel::Veteran => self.thing.template.veterancy_xp_thresholds[0],
-            VeterancyLevel::Elite => self.thing.template.veterancy_xp_thresholds[1],
-            VeterancyLevel::Heroic => self.thing.template.veterancy_xp_thresholds[2],
-        };
+        let threshold = generals_sim::object::veterancy::experience_required_for_level(
+            level,
+            self.thing.template.veterancy_xp_thresholds,
+        );
         let previous = self.experience.level;
         self.experience.level = level;
         self.experience.current = threshold.max(0.0);

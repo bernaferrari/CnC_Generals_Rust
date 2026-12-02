@@ -106,11 +106,11 @@ pub fn forwarded_sink_amount(experience_gain: f32, source_scalar: f32) -> f32 {
 
 /// Sink-vs-self destination decision. C++ forwards only while the sink object
 /// still exists; a dead sink falls through to the source's own accumulation.
-pub fn sink_forward_target(
-    recipient: u64,
-    sink: Option<u64>,
-    sink_exists: impl Fn(u64) -> bool,
-) -> Option<u64> {
+pub fn sink_forward_target<T: Copy + PartialEq>(
+    recipient: T,
+    sink: Option<T>,
+    sink_exists: impl Fn(T) -> bool,
+) -> Option<T> {
     sink.filter(|sink_id| *sink_id != recipient && sink_exists(*sink_id))
 }
 
