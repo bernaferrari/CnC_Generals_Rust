@@ -402,6 +402,7 @@ impl TerrainVisualImpl {
         let ground_overlays = self
             .road_meshes
             .iter()
+            .map(|mesh| &mesh.draw)
             .chain(self.bridge_meshes.iter())
             .chain(self.scorch_meshes.iter())
             .chain(self.prop_meshes.iter())

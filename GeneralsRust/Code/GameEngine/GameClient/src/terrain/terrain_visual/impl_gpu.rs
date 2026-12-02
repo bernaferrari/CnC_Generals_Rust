@@ -47,6 +47,7 @@ impl TerrainVisualImpl {
         // of binding stale textures (wgpu cross-device bind is invalid).
         self.skybox_textures = [None, None, None, None, None];
         self.road_named_bind_groups.clear();
+        self.overlay_gpu_meshes_dirty = true;
         self.projected_shadow_gpu = None;
         self.tree_decal_texture_requested = false;
         self.tank_track_draws = TankTrackDraws::default();
@@ -837,17 +838,17 @@ impl TerrainVisualImpl {
     }
 
     fn update_road_meshes(&mut self) -> TerrainResult<()> {
-        // Retry Roads.ini / Art/Terrain/Road lookup when overlays rebuild
-        // (map load) or the bind group was never created. Do not rebuild
-        // GPU road meshes unless overlay_gpu_meshes_dirty.
-        let retry_road_texture =
-            self.road_texture_bind_group.is_none() || self.overlay_gpu_meshes_dirty;
+        let light_changed = self.road_light_revision != self.dynamic_light_revision;
+        // Keep the existing asset retry occasions for fallback or late art.
+        let retry_road_texture = self.road_texture_bind_group.is_none()
+            || self.overlay_gpu_meshes_dirty
+            || light_changed;
         if retry_road_texture {
             if let Some(device) = self.device.clone() {
                 self.ensure_road_texture_bind_group(device.as_ref());
             }
         }
-        if !self.overlay_gpu_meshes_dirty {
+        if !self.overlay_gpu_meshes_dirty && !light_changed {
             return Ok(());
         }
 
@@ -859,8 +860,27 @@ impl TerrainVisualImpl {
             return Ok(());
         };
 
+        if !self.overlay_gpu_meshes_dirty {
+            for mesh in &mut self.road_meshes {
+                if mesh.lighting.relight(&self.dynamic_lights) {
+                    // Earlier encoded passes can still reference the previous
+                    // vertex buffer. Both passes continue to share the indices.
+                    mesh.draw.vertex_buffer = device.create_buffer_init(
+                        &wgpu::util::BufferInitDescriptor {
+                            label: Some("Road Mesh"),
+                            contents: cast_slice(&mesh.lighting.vertices),
+                            usage: wgpu::BufferUsages::VERTEX,
+                        },
+                    );
+                }
+            }
+            self.retry_pending_road_textures(&device);
+            self.road_light_revision = self.dynamic_light_revision;
+            return Ok(());
+        }
+
         self.road_system.validate_generated_geometry()?;
-        let mut road_batches = RoadMeshBatches::new(&device);
+        let mut road_batches = RoadMeshBatches::new(&device, &self.dynamic_lights);
         let mut bridge_meshes = Vec::new();
         let authored_roads = &self.road_presentation;
         let height_map = self.height_map.as_ref();
@@ -873,7 +893,6 @@ impl TerrainVisualImpl {
         let lighting = self.chunk_manager.static_lighting();
         let global_lights = &lighting.lights;
         let ambient_color = lighting.ambient;
-        let dynamic_lights = &self.dynamic_lights;
 
         self.road_system
             .for_each_visible_overlay_source(|road, segment| {
@@ -964,7 +983,6 @@ impl TerrainVisualImpl {
                                 height_map,
                                 global_lights,
                                 ambient_color,
-                                dynamic_lights,
                                 diffuse_mode,
                             );
                             road_batches.append(
@@ -1011,7 +1029,6 @@ impl TerrainVisualImpl {
                     height_map,
                     global_lights,
                     ambient_color,
-                    dynamic_lights,
                     diffuse_mode,
                 );
                 road_batches.append(
@@ -1023,9 +1040,14 @@ impl TerrainVisualImpl {
             });
 
         self.road_meshes = road_batches.finish();
+        self.road_light_revision = self.dynamic_light_revision;
         self.bridge_meshes = bridge_meshes;
         let mut road_texture_names = Vec::new();
-        for mesh in self.road_meshes.iter().chain(&self.bridge_meshes) {
+        for mesh in self
+            .road_meshes
+            .iter()
+            .map(|mesh| &mesh.draw)
+            .chain(&self.bridge_meshes) {
             if !mesh.texture_name.is_empty()
                 && !road_texture_names
                     .iter()
@@ -1034,9 +1056,8 @@ impl TerrainVisualImpl {
                 road_texture_names.push(mesh.texture_name.clone());
             }
         }
-        for name in road_texture_names {
-            self.ensure_named_road_texture(&device, &name);
-        }
+        self.pending_road_textures = road_texture_names;
+        self.retry_pending_road_textures(&device);
         self.update_scorch_meshes(&device);
         // The receiving visual already owns the authored road art.
         self.overlay_gpu_meshes_dirty = false;
@@ -1122,7 +1143,6 @@ impl TerrainVisualImpl {
         height_map: Option<&HeightMap>,
         global_lights: &[(Vec3, [f32; 3])],
         ambient_color: [f32; 3],
-        dynamic_lights: &[DisplayDynamicLight],
         diffuse_mode: RoadDiffuseMode,
     ) {
         let minimum_diffuse = match diffuse_mode {
@@ -1152,12 +1172,7 @@ impl TerrainVisualImpl {
             let r = (vertex.color[0] * 255.0).round() as u32;
             let g = (vertex.color[1] * 255.0).round() as u32;
             let b = (vertex.color[2] * 255.0).round() as u32;
-            let base = 0xFF00_0000 | (r << 16) | (g << 8) | b;
-            vertex.diffuse = super::w3d_overlay_mesh::do_road_dynamic_light(
-                [vertex.position[0], vertex.position[2], vertex.position[1]],
-                base,
-                dynamic_lights,
-            );
+            vertex.diffuse = 0xFF00_0000 | (r << 16) | (g << 8) | b;
             vertex.color = super::w3d_overlay_mesh::unpack_bgra_rgb(vertex.diffuse);
         }
     }
@@ -1348,7 +1363,11 @@ impl TerrainVisualImpl {
         {
             pass.set_bind_group(0, camera_bg, &[]);
             let mut current_pipeline: Option<&wgpu::RenderPipeline> = None;
-            for mesh in self.road_meshes.iter().chain(self.bridge_meshes.iter()) {
+            for mesh in self
+                .road_meshes
+                .iter()
+                .map(|mesh| &mesh.draw)
+                .chain(&self.bridge_meshes) {
                 let texture = self
                     .road_named_bind_groups
                     .get(&mesh.texture_name.to_ascii_lowercase());
@@ -1455,16 +1474,22 @@ impl TerrainVisualImpl {
         self.road_texture_is_fallback = used_fallback;
     }
 
-    fn ensure_named_road_texture(&mut self, device: &wgpu::Device, name: &str) {
+    fn retry_pending_road_textures(&mut self, device: &wgpu::Device) {
+        let mut pending = std::mem::take(&mut self.pending_road_textures);
+        pending.retain(|name| !self.ensure_named_road_texture(device, name));
+        self.pending_road_textures = pending;
+    }
+
+    fn ensure_named_road_texture(&mut self, device: &wgpu::Device, name: &str) -> bool {
         let key = name.to_ascii_lowercase();
         if self.road_named_bind_groups.contains_key(&key) {
-            return;
+            return true;
         }
         let (Some(layout), Some(sampler)) = (
             self.road_texture_bind_group_layout.as_ref(),
             self.road_sampler.as_ref(),
         ) else {
-            return;
+            return false;
         };
         let texture = Self::road_texture_path_candidates(name)
             .into_iter()
@@ -1478,7 +1503,7 @@ impl TerrainVisualImpl {
                 "Roads.ini texture '{}' missing; retaining road fallback",
                 name
             );
-            return;
+            return false;
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1503,6 +1528,7 @@ impl TerrainVisualImpl {
             },
         );
         info!("Roads.ini texture '{}' bound from {}", name, source_path);
+        true
     }
 
     fn wanted_snow_texture_name() -> String {
@@ -3598,11 +3624,83 @@ fn pack_water_rgba_int(color: (f32, f32, f32, f32)) -> u32 {
     (a << 24) | (r << 16) | (g << 8) | b
 }
 
+/// The immutable static diffuse and projected vertex bounds for a road batch.
+struct RoadVertexLighting {
+    vertices: Vec<RoadVertex>,
+    static_diffuse: Vec<u32>,
+    map_bounds: Option<(Vec2, Vec2)>,
+    has_pulse_colors: bool,
+}
+
+impl RoadVertexLighting {
+    fn new(vertices: Vec<RoadVertex>) -> Self {
+        let mut min = Vec2::splat(f32::INFINITY);
+        let mut max = Vec2::splat(f32::NEG_INFINITY);
+        let mut finite = true;
+        let static_diffuse = vertices
+            .iter()
+            .map(|vertex| {
+                let point = Vec2::new(vertex.position[0], vertex.position[2]);
+                finite &= point.is_finite();
+                min = min.min(point);
+                max = max.max(point);
+                vertex.diffuse
+            })
+            .collect();
+        Self {
+            map_bounds: (finite && !vertices.is_empty()).then_some((min, max)),
+            vertices,
+            static_diffuse,
+            has_pulse_colors: false,
+        }
+    }
+
+    fn relight(&mut self, lights: &[DisplayDynamicLight]) -> bool {
+        // Use the same inclusive XY footprint as do_road_dynamic_light.
+        // A batch with non-finite coordinates falls back to the vertex loop.
+        let pulse_intersects = lights.iter().any(|light| {
+            light.enabled
+                && light.far_attenuation
+                && self.map_bounds.is_none_or(|(min, max)| {
+                    let [x, y, _] = light.pos;
+                    let radius = light.far_atten_end;
+                    !(x - radius > max.x
+                        || x + radius < min.x
+                        || y - radius > max.y
+                        || y + radius < min.y)
+                })
+        });
+        if !pulse_intersects && !self.has_pulse_colors {
+            return false;
+        }
+
+        let mut changed = false;
+        let mut has_pulse_colors = false;
+        for (vertex, &base) in self.vertices.iter_mut().zip(&self.static_diffuse) {
+            let [x, z, y] = vertex.position;
+            let diffuse = if pulse_intersects {
+                super::w3d_overlay_mesh::do_road_dynamic_light([x, y, z], base, lights)
+            } else {
+                base
+            };
+            has_pulse_colors |= diffuse != base;
+            if diffuse != vertex.diffuse {
+                changed = true;
+                vertex.diffuse = diffuse;
+                vertex.color = super::w3d_overlay_mesh::unpack_bgra_rgb(diffuse);
+            }
+        }
+        self.has_pulse_colors = has_pulse_colors;
+        changed
+    }
+}
+
 /// Combine contiguous material runs without changing the triangle order of
 /// translucent road sections. The color and shroud passes replay these buffers.
 struct RoadMeshBatches<'a> {
     device: &'a wgpu::Device,
-    meshes: Vec<GpuRoadMesh>,
+    lights: &'a [DisplayDynamicLight],
+    meshes: Vec<GpuLitRoadMesh>,
     vertices: Vec<RoadVertex>,
     indices: Vec<u32>,
     texture_name: String,
@@ -3612,11 +3710,12 @@ struct RoadMeshBatches<'a> {
 }
 
 impl<'a> RoadMeshBatches<'a> {
-    fn new(device: &'a wgpu::Device) -> Self {
+    fn new(device: &'a wgpu::Device, lights: &'a [DisplayDynamicLight]) -> Self {
         let max_bytes = device.limits().max_buffer_size;
         let element_limit = |size: u64| (max_bytes / size).min(u64::from(u32::MAX)) as usize;
         Self {
             device,
+            lights,
             meshes: Vec::new(),
             vertices: Vec::new(),
             indices: Vec::new(),
@@ -3652,21 +3751,25 @@ impl<'a> RoadMeshBatches<'a> {
     }
 
     fn flush(&mut self) {
-        if let Some(mut mesh) = TerrainVisualImpl::upload_overlay_mesh(
+        if self.vertices.is_empty() || self.indices.is_empty() {
+            return;
+        }
+        let mut lighting = RoadVertexLighting::new(std::mem::take(&mut self.vertices));
+        lighting.relight(self.lights);
+        if let Some(mut draw) = TerrainVisualImpl::upload_overlay_mesh(
             self.device,
             "Road Mesh",
-            &self.vertices,
+            &lighting.vertices,
             &self.indices,
         ) {
-            mesh.texture_name = std::mem::take(&mut self.texture_name);
-            mesh.diffuse_mode = self.diffuse_mode;
-            self.meshes.push(mesh);
+            draw.texture_name = std::mem::take(&mut self.texture_name);
+            draw.diffuse_mode = self.diffuse_mode;
+            self.meshes.push(GpuLitRoadMesh { draw, lighting });
         }
-        self.vertices.clear();
         self.indices.clear();
     }
 
-    fn finish(mut self) -> Vec<GpuRoadMesh> {
+    fn finish(mut self) -> Vec<GpuLitRoadMesh> {
         self.flush();
         self.meshes
     }

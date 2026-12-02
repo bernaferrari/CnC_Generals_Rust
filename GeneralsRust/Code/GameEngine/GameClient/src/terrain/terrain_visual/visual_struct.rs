@@ -219,7 +219,9 @@ pub struct TerrainVisualImpl {
     water_track_index_buffer: Option<WaterTrackIndexBuffer>,
 
     /// Cached GPU meshes for visible road surfaces.
-    road_meshes: Vec<GpuRoadMesh>,
+    road_meshes: Vec<GpuLitRoadMesh>,
+    road_light_revision: u64,
+    pending_road_textures: Vec<String>,
     projected_shadow_gpu: Option<ProjectedShadowGpu>,
     tree_decal_texture_requested: bool,
     /// Cached GPU meshes for W3D sectional/fixed bridges.
@@ -236,8 +238,7 @@ pub struct TerrainVisualImpl {
     scorch_texture_is_fallback: bool,
     /// Last frame had `createLightPulse` scene lights (force one static restore).
     had_dynamic_lights: bool,
-    /// C++ `W3DRoadBuffer::loadRoads` uploads once; only rebuild GPU overlays
-    /// after map/load/device/scorch changes. Re-uploading every frame is 250ms+.
+    /// Road geometry or its static lighting needs a full overlay rebuild.
     overlay_gpu_meshes_dirty: bool,
 
     /// C++ `W3DTreeBuffer` owned by the shipped wgpu terrain visual.
@@ -450,6 +451,11 @@ struct GpuRoadMesh {
     /// Faction-bib split (C++ renderBibs W3DBibBuffer.cpp:404-412): highlight
     /// bibs draw with the TBRedBib.tga bind group after the normal TBBib set.
     bib_highlight: bool,
+}
+
+struct GpuLitRoadMesh {
+    draw: GpuRoadMesh,
+    lighting: RoadVertexLighting,
 }
 
 struct GpuTreeMesh {

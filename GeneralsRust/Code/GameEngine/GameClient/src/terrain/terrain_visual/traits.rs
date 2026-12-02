@@ -75,6 +75,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.terrain_props.clear();
         self.construction_removals.clear();
         self.road_meshes.clear();
+        self.pending_road_textures.clear();
         self.projected_shadow_gpu = None;
         self.tree_decal_texture_requested = false;
         self.bridge_meshes.clear();

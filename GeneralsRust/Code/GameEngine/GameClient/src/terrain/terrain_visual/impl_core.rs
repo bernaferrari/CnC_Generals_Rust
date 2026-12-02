@@ -207,6 +207,8 @@ impl TerrainVisualImpl {
             water_track_meshes: Vec::new(),
             water_track_index_buffer: None,
             road_meshes: Vec::new(),
+            road_light_revision: 0,
+            pending_road_textures: Vec::new(),
             projected_shadow_gpu: None,
             tree_decal_texture_requested: false,
             bridge_meshes: Vec::new(),

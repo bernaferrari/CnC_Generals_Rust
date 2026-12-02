@@ -5,6 +5,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn road_pulse_relight_matches_vertex_math_and_restores_static_diffuse() {
+        use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+        use crate::terrain::w3d_overlay_mesh::{do_road_dynamic_light, unpack_bgra_rgb};
+
+        let vertices: Vec<_> = (0..=255)
+            .map(|value| {
+                let packed = 0xff00_0000 | (value << 16) | ((255 - value) << 8) | value;
+                assert_eq!(do_road_dynamic_light([0.0; 3], packed, &[]), packed);
+                OverlayGpuVertex::from_cpp_xyzduv(value as f32, -1.0, 0.25, packed, 0.0, 1.0)
+            })
+            .collect();
+        let mut cached = RoadVertexLighting::new(vertices.clone());
+        let mut scene = DisplayLightScene::default();
+        assert!(scene.create_pulse(DisplayLightPulse {
+            pos: [9.0, -3.0, 0.5],
+            color: [0.3, 0.11, 0.27],
+            inner_radius: 12.0,
+            outer_radius: 31.0,
+            increase_frames: 0,
+            decay_frames: 0,
+        }));
+        let mut lights = scene.lights().to_vec();
+        let compare = |cached: &RoadVertexLighting, lights: &[DisplayDynamicLight]| {
+            for (actual, base) in cached.vertices.iter().zip(&vertices) {
+                let [x, z, y] = base.position;
+                let diffuse = do_road_dynamic_light([x, y, z], base.diffuse, lights);
+                assert_eq!(actual.diffuse, diffuse);
+                assert_eq!(actual.color, unpack_bgra_rgb(diffuse));
+            }
+        };
+
+        assert!(cached.relight(&lights));
+        compare(&cached, &lights);
+        assert!(!cached.relight(&lights));
+        lights[0].pos[0] = 10_000.0;
+        assert!(cached.relight(&lights));
+        compare(&cached, &lights);
+        assert_eq!(cached.vertices, vertices);
+        assert!(!cached.relight(&lights));
+    }
+
+    #[test]
     fn pack_blend_weights_keeps_shared_slots_and_tie_order() {
         let slot_map = HashMap::from([(10, 1), (20, 2), (30, 3), (40, 4), (50, 5)]);
         let source = [

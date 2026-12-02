@@ -1230,20 +1230,36 @@ fn consecutive_road_textures_batch_with_identical_lit_and_shrouded_pixels() {
         };
         visual.admit_dynamic_lights(&[]);
         let unlit = capture(&mut visual, 0);
+        let draw_buffers: Vec<_> = visual
+            .road_meshes
+            .iter()
+            .map(|mesh| (mesh.draw.vertex_buffer.clone(), mesh.draw.index_buffer.clone()))
+            .collect();
         visual.admit_dynamic_lights(scene.lights());
         let lit = capture(&mut visual, 1);
+        assert_eq!(visual.road_meshes.len(), draw_buffers.len());
+        assert!(visual.road_meshes.iter().zip(&draw_buffers)
+            .any(|(mesh, buffers)| mesh.draw.vertex_buffer != buffers.0));
+        for (mesh, buffers) in visual.road_meshes.iter().zip(&draw_buffers) {
+            assert_eq!(mesh.draw.index_buffer, buffers.1);
+        }
+
+        visual.admit_dynamic_lights(&[]);
+        let restored = capture(&mut visual, 2);
+        assert_eq!(unlit, restored);
+        visual.admit_dynamic_lights(scene.lights());
         visual.set_shroud_overlay_r8(64, 64, 1.0, [0.0; 2], &[132; 64 * 64]);
-        let shrouded = capture(&mut visual, 2);
+        let shrouded = capture(&mut visual, 3);
         let materials = visual
             .road_meshes
             .iter()
-            .map(|mesh| mesh.texture_name.clone())
+            .map(|mesh| mesh.draw.texture_name.clone())
             .collect::<Vec<_>>();
         assert!(visual.road_texture_bind_group.is_some());
         assert!(materials.iter().all(|name| visual
             .road_named_bind_groups
             .contains_key(&name.to_ascii_lowercase())));
-        let indices: u32 = visual.road_meshes.iter().map(|mesh| mesh.index_count).sum();
+        let indices: u32 = visual.road_meshes.iter().map(|mesh| mesh.draw.index_count).sum();
         ([unlit, lit, shrouded], materials, indices)
     };
     let (split_pixels, split_materials, split_indices) = render(true);
@@ -1276,6 +1292,22 @@ fn consecutive_road_textures_batch_with_identical_lit_and_shrouded_pixels() {
         batch_materials,
         [&primary, &other, &primary].map(|path| path.to_str().unwrap().to_owned())
     );
+
+    let late_texture = directory.path().join("Late.tga");
+    let name = late_texture.to_str().unwrap();
+    let mut definitions = TerrainRoadCollection::new();
+    definitions.new_road(AsciiString::from(segments[0].0)).texture = AsciiString::from(name);
+    visual.admit_road_presentation(definitions.presentation());
+    visual.update_road_meshes().unwrap();
+    assert_eq!(visual.pending_road_textures, [name]);
+
+    let index_buffer = visual.road_meshes[0].draw.index_buffer.clone();
+    std::fs::copy(&primary, &late_texture).unwrap();
+    visual.admit_dynamic_lights(&[]);
+    visual.update_road_meshes().unwrap();
+    assert!(visual.pending_road_textures.is_empty());
+    assert!(visual.road_named_bind_groups.contains_key(&name.to_ascii_lowercase()));
+    assert_eq!(visual.road_meshes[0].draw.index_buffer, index_buffer);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1901,7 +1933,10 @@ fn road_light_updates_reuse_scorch_buffers_until_their_inputs_change() {
         decay_frames: 0,
     }));
     visual.admit_dynamic_lights(scene.lights());
-    assert!(visual.overlay_gpu_meshes_dirty);
+    assert!(!visual.overlay_gpu_meshes_dirty);
+    visual.update_road_meshes().unwrap();
+    // A separate geometry rebuild also reuses the independent scorch meshes.
+    visual.overlay_gpu_meshes_dirty = true;
     visual.update_road_meshes().unwrap();
     assert_eq!(visual.scorch_meshes[0].vertex_buffer, vertex_buffer);
     assert_eq!(visual.scorch_meshes[0].index_buffer, index_buffer);

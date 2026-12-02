@@ -6,7 +6,6 @@ impl TerrainVisualImpl {
         if !super::chunk::same_terrain_lights(&self.dynamic_lights, lights) {
             self.dynamic_lights = Arc::from(lights);
             self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
-            self.overlay_gpu_meshes_dirty = true;
             if self.height_map.is_some() {
                 self.upload_extra_blend_overlay();
             }

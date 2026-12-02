@@ -87,6 +87,7 @@ impl TerrainVisualImpl {
         self.clear_shroud_overlay();
         self.height_map = Some(heightmap);
         self.scorches.scorches_in_buffer = 0;
+        self.overlay_gpu_meshes_dirty = true;
         self.ranked_source_tile_classes = None;
         self.reset_draw_area_state();
         self.upload_extra_blend_overlay();
@@ -146,6 +147,7 @@ impl TerrainVisualImpl {
 
         self.height_map = Some(heightmap);
         self.scorches.scorches_in_buffer = 0;
+        self.overlay_gpu_meshes_dirty = true;
         self.ranked_source_tile_classes = None;
         self.reset_draw_area_state();
         self.upload_extra_blend_overlay();
@@ -203,6 +205,7 @@ impl TerrainVisualImpl {
         if !self.seismic_simulations.is_empty() {
             self.invalidate_projected_unit_shadow_meshes();
             self.scorches.scorches_in_buffer = 0;
+            self.overlay_gpu_meshes_dirty = true;
         }
     }
 
