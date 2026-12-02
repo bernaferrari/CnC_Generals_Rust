@@ -1960,6 +1960,22 @@ mod tests {
                 &[93204]
             );
 
+            // C++ CaveContain::onDelete only forwards to OpenContain; its
+            // unregister hook is intentionally inert. Deleting world B's owner
+            // must neither retire its live entrance nor touch world A's
+            // already destroyed same-ID network.
+            ContainModuleInterface::on_delete(&mut cave_b).expect("b delete");
+            assert!(tracker_a.read().expect("a read").get_container_list().expect("a list").is_empty());
+            assert_eq!(
+                tracker_b.read().expect("b read").get_container_list().expect("b list"),
+                vec![93201],
+                "deletion does not unregister a cave entrance"
+            );
+            assert_eq!(
+                tracker_b.read().expect("b read").get_contained_item_ids(),
+                &[93204]
+            );
+
             // Explicit-borrow API addresses a specific system.
             let mut standalone = CaveSystem::new();
             let registered = cave_b.register_in(&mut standalone).expect("register in");
