@@ -52,7 +52,7 @@ fn archive(companion: Option<ParticleSystemManagerArchive>) -> Vec<u8> {
 }
 
 fn parsed(bytes: &[u8]) -> WorldSnapshot {
-    decode_versioned_archive(bytes).snapshot
+    *decode_versioned_archive(bytes).snapshot
 }
 
 fn assert_loaded(manager: &mut ParticleSystemManager, snapshot: &WorldSnapshot, expected: Vec3) {
