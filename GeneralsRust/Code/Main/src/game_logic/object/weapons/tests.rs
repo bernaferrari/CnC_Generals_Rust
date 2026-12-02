@@ -325,7 +325,14 @@ fn rof_bonus_change_restarts_in_progress_reload() {
         ..weapon(10.0)
     });
     attacker.weapon_bonus_veteran = true;
-    attacker.refresh_weapon_fire_status(1.5);
+    let mut veteran = generals_sim::weapon::WeaponBonus::new();
+    veteran.set_field(generals_sim::weapon::WeaponBonusField::RateOfFire, 1.2);
+    let mut bonus_set = generals_sim::weapon::WeaponBonusSet::new();
+    bonus_set.set_bonus(
+        generals_sim::weapon::WeaponBonusConditionType::Veteran,
+        veteran,
+    );
+    attacker.refresh_weapon_fire_status_with_solo_set(1.5, &bonus_set);
     let last = attacker.weapon.as_ref().unwrap().last_fire_time;
     assert!(
         (last - 1.5).abs() < 1e-4,
