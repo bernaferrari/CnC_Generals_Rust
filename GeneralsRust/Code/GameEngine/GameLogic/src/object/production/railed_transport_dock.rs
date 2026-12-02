@@ -808,6 +808,12 @@ impl Snapshotable for RailedTransportDockUpdateModule {
 }
 
 impl Module for RailedTransportDockUpdateModule {
+    fn get_railed_transport_dock_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::RailedTransportDockUpdateInterface> {
+        Some(self.behavior_mut())
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

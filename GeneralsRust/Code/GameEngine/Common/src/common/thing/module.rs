@@ -776,6 +776,13 @@ pub trait PowerPlantUpdateInterface: Send + Sync {
     }
 }
 
+/// Railed transport dock operations exposed by `RailedTransportDockUpdate`.
+pub trait RailedTransportDockUpdateInterface: Send + Sync {
+    fn is_loading_or_unloading(&self) -> bool;
+    fn unload_all(&mut self);
+    fn unload_single_object(&mut self, obj_id: ObjectID);
+}
+
 /// Overcharge control exposed by `OverchargeBehavior`.
 pub trait OverchargeBehaviorInterface: Send + Sync {
     fn toggle(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -1070,6 +1077,12 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
     }
 
     fn get_overcharge_behavior_interface(&mut self) -> Option<&mut dyn OverchargeBehaviorInterface> {
+        None
+    }
+
+    fn get_railed_transport_dock_update_interface(
+        &mut self,
+    ) -> Option<&mut dyn RailedTransportDockUpdateInterface> {
         None
     }
 

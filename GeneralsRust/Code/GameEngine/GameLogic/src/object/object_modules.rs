@@ -195,8 +195,8 @@ impl Object {
         let mut func = func;
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_dock_update_kind(module)
-                    .and_then(DockUpdateModuleKindMut::into_railed_transport_interface)
+                module
+                    .get_railed_transport_dock_update_interface()
                     .map(&mut func)
             });
 

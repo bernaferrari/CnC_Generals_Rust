@@ -46,12 +46,7 @@ pub trait SpawnBehaviorInterface: Send + Sync {
 /// Horde update interface (API used by group behavior and modules)
 pub use game_engine::common::thing::module::{HordeUpdateInterface, PowerPlantUpdateInterface};
 
-/// Railed transport dock update interface
-pub trait RailedTransportDockUpdateInterface: Send + Sync {
-    fn is_loading_or_unloading(&self) -> bool;
-    fn unload_all(&mut self);
-    fn unload_single_object(&mut self, obj_id: ObjectID);
-}
+pub use game_engine::common::thing::module::RailedTransportDockUpdateInterface;
 
 pub trait POWTruckAIUpdateInterface: Send + Sync {
     fn set_task(

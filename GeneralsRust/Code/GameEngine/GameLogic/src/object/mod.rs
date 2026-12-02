@@ -343,14 +343,7 @@ impl<'a> DockUpdateModuleKindMut<'a> {
         }
     }
 
-    fn into_railed_transport_interface(
-        self,
-    ) -> Option<&'a mut dyn RailedTransportDockUpdateInterface> {
-        match self {
-            Self::RailedTransportDock(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
+
 }
 
 fn module_dock_update_kind(module: &mut dyn Module) -> Option<DockUpdateModuleKindMut<'_>> {
@@ -387,6 +380,7 @@ fn module_dock_update_kind(module: &mut dyn Module) -> Option<DockUpdateModuleKi
             .downcast_mut::<crate::object::production::prison_dock::PrisonDockUpdateModule>()
             .map(|m| DockUpdateModuleKindMut::PrisonDock(m));
     }
+
     if module
         .as_any()
         .is::<crate::object::production::railed_transport_dock::RailedTransportDockUpdateModule>()
