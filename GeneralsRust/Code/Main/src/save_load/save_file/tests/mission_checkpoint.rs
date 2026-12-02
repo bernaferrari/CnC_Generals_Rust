@@ -26,10 +26,26 @@ fn load_campaigns() -> CampaignStore {
     CampaignStore::from_ini_text(&String::from_utf8(bytes).unwrap()).unwrap()
 }
 
-fn mount_nonfinal_score(definitions: &CampaignStore, rank_points: i32) -> GameClient {
+fn mount_nonfinal_score(definitions: &CampaignStore, rank_points: i32) -> (GameClient, GameLogic) {
     let mut client =
         GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
     client.mark_initialized_with_campaign_definitions(definitions);
+    let mut windows = crate::assets::archive::ArchiveFileSystem::new();
+    windows.set_local_search_roots(Vec::new());
+    let archive = crate::fixture_content::retail_zero_hour_big_archive("WindowZH.big");
+    futures::executor::block_on(windows.load_big_file(archive)).expect("mount retail WindowZH.big");
+    let windows = std::cell::RefCell::new(windows);
+    client.window_manager_owner().with_manager(|manager| {
+        manager.bind_layout_source(move |path| {
+            let bytes = windows
+                .borrow_mut()
+                .open_file_sync(path)
+                .map_err(|error| format!("read retail {path}: {error}"))?;
+            String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|error| format!("{path}: {error}"))
+        });
+    });
     client.configure_shell_map(ShellMapSettings {
         enabled: false,
         ..ShellMapSettings::default()
@@ -86,7 +102,7 @@ fn mount_nonfinal_score(definitions: &CampaignStore, rank_points: i32) -> GameCl
         })
         .expect("receiving Shell");
     client.take_menu_host_requests();
-    client
+    (client, outgoing)
 }
 
 fn init_isolated_score_services(root: &Path) {
@@ -98,10 +114,12 @@ fn init_isolated_score_services(root: &Path) {
     game_engine::System::SaveGame::init_game_state(root.join("legacy"));
 }
 
-fn post_draw(client: &mut GameClient) {
-    client
-        .update_post_draw_ui(Some(MenuWorldFacts::default()), None)
-        .unwrap();
+fn post_draw(client: &mut GameClient, world: &GameLogic) {
+    world.with_own_services(|| {
+        client
+            .update_post_draw_ui(Some(MenuWorldFacts::default()), None)
+            .unwrap();
+    });
 }
 
 fn hidden(client: &GameClient, name: &str) -> bool {
@@ -124,10 +142,10 @@ fn mounted_nonfinal_score_waits_on_receiving_checkpoint() {
     let root = tempfile::tempdir().unwrap();
     init_isolated_score_services(root.path());
     let campaigns = load_campaigns();
-    let mut client = mount_nonfinal_score(&campaigns, 13);
+    let (mut client, client_world) = mount_nonfinal_score(&campaigns, 13);
     // Shell owns a 33 ms update cadence.
     std::thread::sleep(Duration::from_millis(40));
-    post_draw(&mut client);
+    post_draw(&mut client, &client_world);
     assert_eq!(
         client.campaign_manager().get_current_map().as_deref(),
         Some(NEXT)
@@ -153,11 +171,11 @@ fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
     init_isolated_score_services(root.path());
     let campaigns = load_campaigns();
     let facts = MenuWorldFacts::default();
-    let mut source = mount_nonfinal_score(&campaigns, 13);
-    let mut peer = mount_nonfinal_score(&campaigns, 29);
+    let (mut source, source_world) = mount_nonfinal_score(&campaigns, 13);
+    let (mut peer, peer_world) = mount_nonfinal_score(&campaigns, 29);
     std::thread::sleep(Duration::from_millis(40));
-    post_draw(&mut source);
-    post_draw(&mut peer);
+    post_draw(&mut source, &source_world);
+    post_draw(&mut peer, &peer_world);
     let [MenuHostRequest::SaveCampaignCheckpoint(checkpoint)]: [MenuHostRequest; 1] = source
         .take_menu_host_requests()
         .try_into()
@@ -254,7 +272,7 @@ fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
     assert!(!hidden(&source, CONTINUE));
     assert!(!hidden(&source, SAVED));
     std::thread::sleep(Duration::from_millis(40));
-    post_draw(&mut source);
+    post_draw(&mut source, &source_world);
     assert!(
         !source.has_menu_host_requests(),
         "checkpoint requested twice"

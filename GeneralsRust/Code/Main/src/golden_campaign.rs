@@ -38,13 +38,11 @@ use std::sync::Arc;
 
 /// Preferred real campaign / challenge map identities (scripts + metadata).
 pub const CAMPAIGN_MAP_CANDIDATES: &[&str] = &[
-    "windows_game/extracted_big_files/MapsZH/Maps/MD_USA01/MD_USA01.map",
-    "windows_game/extracted_big_files/MapsZH/Maps/MD_GLA01/MD_GLA01.map",
-    "windows_game/extracted_big_files/MapsZH/Maps/MD_CHI01/MD_CHI01.map",
-    "windows_game/extracted_big_files/MapsZH/Maps/GC_ChemGeneral/GC_ChemGeneral.map",
-    "windows_game/extracted_big_files/MapsZH/Maps/GC_TankGeneral/GC_TankGeneral.map",
-    "MD_USA01",
-    "GC_ChemGeneral",
+    "Maps/MD_USA01/MD_USA01.map",
+    "Maps/MD_GLA01/MD_GLA01.map",
+    "Maps/MD_CHI01/MD_CHI01.map",
+    "Maps/GC_ChemGeneral/GC_ChemGeneral.map",
+    "Maps/GC_TankGeneral/GC_TankGeneral.map",
 ];
 
 /// Host-safe maps for full `load_map` when retail campaign assets are missing
