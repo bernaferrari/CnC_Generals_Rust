@@ -18,7 +18,7 @@ WEAPON_HEADER = ROOT / "GeneralsMD/Code/GameEngine/Include/GameLogic/Weapon.h"
 MODEL_DRAW_SOURCE = (
     ROOT / "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp"
 )
-RUST_SOURCE = ROOT / "GeneralsRust/Code/GameEngine/GameLogic/src/object_creation_list/nuggets.rs"
+RUST_SOURCE = ROOT / "GeneralsRust/Code/GameEngine/Sim/src/object_creation_list/mod.rs"
 
 CASES = [
     (0.0, 0.0, 10.0),
@@ -109,27 +109,23 @@ int main() {{
 def rust_source() -> str:
     source = RUST_SOURCE.read_text()
     vector = definition(source, r"pub fn calc_random_force_xyz\(")
-    force = definition(source, r"(?:pub\(super\) )?fn calc_random_force_with\(")
+    force = definition(source, r"fn calc_random_force_with\(")
     calls = "\n".join(
         f"    run([{angle}, {pitch}, {magnitude}]);"
         for angle, pitch, magnitude in CASES
     )
     return f"""
 use std::f32::consts::PI;
-type Real = f32;
-pub struct Coord3D(f32, f32, f32);
-impl Coord3D {{
+pub struct Vec3(f32, f32, f32);
+impl Vec3 {{
     fn new(x: f32, y: f32, z: f32) -> Self {{ Self(x, y, z) }}
 }}
 {vector}
-mod ocl {{
-    use super::*;
-    {force}
-}}
+{force}
 fn run(values: [f32; 3]) {{
     let bounds = [(0.0, 2.0 * PI), (-2.0, 2.0), (0.0, 200.0)];
     let mut draws = bounds.into_iter().zip(values);
-    let result = ocl::calc_random_force_with(|lo, hi| {{
+    let result = calc_random_force_with(|lo, hi| {{
         let (request, value) = draws.next().expect("extra force draw");
         assert_eq!((lo, hi), request);
         value

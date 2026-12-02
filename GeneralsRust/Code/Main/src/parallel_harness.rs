@@ -296,7 +296,14 @@ impl RetailWorldDefinitions {
         if let Some(install) = &self.install_root {
             use game_engine::common::system::{
                 big_file_system::BigArchiveBackend, local_file_system::LocalFileSystem,
-
+            };
+            file_system.ensure_backend(LocalFileSystem::new).add_search_path(install);
+            file_system.ensure_backend(BigArchiveBackend::new).add_search_path(install);
+        }
+        crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system, &application)
+            .map_err(|error| error.to_string())?;
+        drop(file_system);
+        Ok(GameLogic::in_application(&application))
     }
 
     pub(crate) fn load_for_verification() -> Result<Self, HarnessAssetError> {
