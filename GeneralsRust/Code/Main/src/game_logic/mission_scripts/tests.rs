@@ -842,6 +842,26 @@ mod tests {
         })
     }
 
+    /// The licensed retail WND payloads are not present in this source tree.
+    /// Bind the two authored layout names this action can load as minimal
+    /// virtual fixtures, preserving the real filename-to-window parsing path.
+    fn bind_win_lose_layout_fixtures(
+        owner: &game_client::gui::window_manager::WindowManagerOwner,
+    ) {
+        owner.with_manager(|manager| {
+            manager.bind_layout_source(|path| {
+                let name = match path {
+                    "Window/Menus/Victorious.wnd" => "Victorious.wnd:Victorious",
+                    "Window/Menus/Defeat.wnd" => "Defeat.wnd:Defeat",
+                    _ => return Ok(None),
+                };
+                Ok(Some(format!(
+                    "FILE_VERSION = 2;\nWINDOW\nNAME = \"{name}\";\nWINDOWTYPE = USER;\nEND\n"
+                )))
+            });
+        });
+    }
+
     #[test]
     fn host_create_win_lose_window_loads_victorious_and_defeat_layouts() {
         // C++ ScriptActions.cpp:204/228 TheWindowManager->winCreateFromScript
@@ -850,6 +870,7 @@ mod tests {
         let hooks = MissionScriptHooks::new();
         let handler = MissionScriptActionHandler::new(hooks.clone());
         let owner = game_client::gui::window_manager::WindowManagerOwner::new();
+        bind_win_lose_layout_fixtures(&owner);
         let mut ui = ScriptWindowUi {
             owner: owner.clone(),
         };
@@ -902,6 +923,8 @@ mod tests {
         let second_hooks = MissionScriptHooks::new();
         let first_owner = game_client::gui::window_manager::WindowManagerOwner::new();
         let second_owner = game_client::gui::window_manager::WindowManagerOwner::new();
+        bind_win_lose_layout_fixtures(&first_owner);
+        bind_win_lose_layout_fixtures(&second_owner);
         let mut first_ui = ScriptWindowUi {
             owner: first_owner.clone(),
         };
@@ -962,6 +985,7 @@ mod tests {
         initialize_script_engine().expect("script engine should initialize");
         let hooks = MissionScriptHooks::new();
         let owner = game_client::gui::window_manager::WindowManagerOwner::new();
+        bind_win_lose_layout_fixtures(&owner);
         let mut ui = ScriptWindowUi {
             owner: owner.clone(),
         };
