@@ -77,13 +77,22 @@ fn run() -> Result<(), String> {
         *start_gate = Some(Instant::now());
         drop(start_gate);
 
+        // Join every spawned worker before propagating an error. A second
+        // panic must not be rethrown by the scope's implicit join.
+        let samples: Vec<_> = handles
+            .into_iter()
+            .enumerate()
+            .map(|(index, handle)| {
+                handle
+                    .map_err(|error| format!("world {index}: {error}"))?
+                    .join()
+                    .map_err(|_| format!("world {index} panicked"))?
+                    .map_err(|error| format!("world {index}: {error}"))
+            })
+            .collect();
         let mut max_elapsed = Duration::ZERO;
-        for (index, handle) in handles.into_iter().enumerate() {
-            let (before, after, objects_before, objects_after, elapsed, crc) = handle
-                .map_err(|error| format!("world {index}: {error}"))?
-                .join()
-                .map_err(|_| format!("world {index} panicked"))?
-                .map_err(|error| format!("world {index}: {error}"))?;
+        for (index, sample) in samples.into_iter().enumerate() {
+            let (before, after, objects_before, objects_after, elapsed, crc) = sample?;
             max_elapsed = max_elapsed.max(elapsed);
             let secs = elapsed.as_secs_f64();
             let count = f64::from(ticks);
