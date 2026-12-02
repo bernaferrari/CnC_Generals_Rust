@@ -128,6 +128,23 @@ pub(super) fn draw_button_style_overlay(
         }
         Some((ClockMode::None, _, _)) | None => {}
     }
+
+    let style = button.style();
+    let border_color = gadget_color_to_win_color(style.border_color);
+    if style.draw_border && border_color != WIN_COLOR_UNDEFINED {
+        // W3DPushButton.cpp draws a one-pixel border outside the base cameo.
+        crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
+            manager.win_open_rect(
+                border_color,
+                1.0,
+                x - 1,
+                y - 1,
+                x + w + 1,
+                y + h + 1,
+                draw_context,
+            );
+        });
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,15 +252,20 @@ pub(super) fn draw_push_button_image_one(
     let end_x = start_x + rect.width as i32;
     let end_y = start_y + rect.height as i32;
     let status = window.get_status();
-    // C++ W3DPushButton.cpp:345-368 — overlay + !ENABLED + !NOT_READY + !ALWAYS_COLOR.
-    let mode = if status.contains(crate::gui::game_window::WindowStatus::USE_OVERLAY_STATES)
+    use crate::display::DrawImageMode;
+    // W3DPushButton.cpp:345-368: cooldown keeps the normal colors. Disabled
+    // buttons with ALWAYS_COLOR keep their colors at 144/255 brightness.
+    let (mode, tint) = if status.contains(WindowStatus::USE_OVERLAY_STATES)
         && !window.is_enabled()
-        && !status.contains(crate::gui::game_window::WindowStatus::NOT_READY)
-        && !status.contains(crate::gui::game_window::WindowStatus::ALWAYS_COLOR)
+        && !status.contains(WindowStatus::NOT_READY)
     {
-        crate::display::DrawImageMode::Grayscale
+        if status.contains(WindowStatus::ALWAYS_COLOR) {
+            (DrawImageMode::Alpha, 0xFF90_9090)
+        } else {
+            (DrawImageMode::Grayscale, WIN_COLOR_UNDEFINED)
+        }
     } else {
-        crate::display::DrawImageMode::Alpha
+        (DrawImageMode::Alpha, WIN_COLOR_UNDEFINED)
     };
     crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
         manager.win_draw_image_ex(
@@ -252,7 +274,7 @@ pub(super) fn draw_push_button_image_one(
             start_y,
             end_x,
             end_y,
-            WIN_COLOR_UNDEFINED,
+            tint,
             mode,
             draw_context,
         );

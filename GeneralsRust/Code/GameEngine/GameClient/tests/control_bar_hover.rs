@@ -2,12 +2,12 @@
 
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::gui::control_bar::{ControlBar, SelectedContextFacts};
-use game_client_rust::gui::gadgets::{Gadget, GadgetState};
+use game_client_rust::gui::gadgets::{Color, Gadget, GadgetState};
 use game_client_rust::gui::game_window::{WindowMessage, WindowState, WindowWidget};
 use game_client_rust::gui::window_draw_context::WindowDrawContext;
 use game_client_rust::gui::window_manager::WindowManager;
 use game_engine::common::{
-    ini::INILoadType,
+    ini::{INI, INILoadType},
     rts::science::{ScienceNameFacts, ScienceStore},
     system::{
         big_file_system::BigFileSystem, build_assistant::CanMakeType,
@@ -19,26 +19,39 @@ use gamelogic::system::engine_stores::{new_world_services, with_world_services};
 use std::{io::Read, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 #[test]
-#[ignore = "requires the installed Zero Hour WindowZH.big archive"]
+#[ignore = "requires the installed Zero Hour WindowZH.big and INIZH.big archives"]
 fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
     let root = PathBuf::from(std::env::var_os("GENERALS_ASSETS_DIR").expect("retail install"));
-    let window_archive = find_file_case_insensitive(&root, "WindowZH.big")
-        .or_else(|| find_file_case_insensitive(&root.join("Data"), "WindowZH.big"))
-        .expect("retail WindowZH.big");
+    let find_archive = |name| {
+        find_file_case_insensitive(&root, name)
+            .or_else(|| find_file_case_insensitive(&root.join("Data"), name))
+            .unwrap_or_else(|| panic!("missing retail {name}"))
+    };
     let mut archive = BigFileSystem::new();
-    archive.open_archive_file(window_archive).unwrap();
-    let mut layout = Vec::new();
     archive
-        .open_file("Window/ControlBar.wnd", 1)
-        .unwrap()
-        .read_to_end(&mut layout)
+        .open_archive_file(find_archive("WindowZH.big"))
+        .unwrap();
+    archive
+        .open_archive_file(find_archive("INIZH.big"))
         .unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("ControlBar.wnd");
-    std::fs::write(&path, layout).unwrap();
+    let mut extract = |entry: &str, filename| {
+        let mut data = Vec::new();
+        archive
+            .open_file(entry, 1)
+            .unwrap()
+            .read_to_end(&mut data)
+            .unwrap();
+        let path = directory.path().join(filename);
+        std::fs::write(&path, data).unwrap();
+        path
+    };
+    let path = extract("Window/ControlBar.wnd", "ControlBar.wnd");
+    let scheme = extract("Data/INI/ControlBarScheme.ini", "ControlBarScheme.ini");
 
     let world = new_world_services();
     with_world_services(&world, || {
+        INI::new().load(&scheme, INILoadType::Overwrite).unwrap();
         const BUILD_ICON: &str = "TestBuildHoverCameo";
         game_client_rust::display::image::get_mapped_image_collection()
             .write()
@@ -47,7 +60,7 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
             ));
         let mut actions = ReceivingActionDefinitions::default();
         let source = format!(
-            "CommandButton Command_TestBuildHover\n Command = DOZER_CONSTRUCT\n Object = TestPowerPlant\n ButtonImage = {BUILD_ICON}\nEnd\n\
+            "CommandButton Command_TestBuildHover\n Command = DOZER_CONSTRUCT\n Object = TestPowerPlant\n ButtonImage = {BUILD_ICON}\n ButtonBorderType = BUILD\nEnd\n\
              CommandSet TestDozerCommands\n 1 = Command_TestBuildHover\nEnd\n"
         );
         actions
@@ -59,14 +72,6 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
             .unwrap();
         let mut bar = ControlBar::new();
         bar.set_receiving_upgrade_definitions(&UpgradeCenter::new(), Some(Arc::new(actions)));
-        bar.apply_presentation_selected_context(SelectedContextFacts {
-            controllable: true,
-            ..Default::default()
-        });
-        bar.admit_presentation_selection(vec![1]);
-        bar.apply_presentation_can_make(&[("TestPowerPlant".into(), CanMakeType::Ok as u32)]);
-        bar.sync_command_set_from_presentation(Some("TestDozerCommands"));
-
         let mut client = GameClient::new().unwrap();
         client.with_window_event_effects(None, |effects| {
             effects.with_manager(|manager, effects| {
@@ -74,6 +79,17 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
                 manager
                     .load_window(path.to_str().unwrap(), effects)
                     .unwrap();
+                bar.set_control_bar_scheme_by_player_side("America", manager, effects);
+                bar.apply_presentation_selected_context(SelectedContextFacts {
+                    controllable: true,
+                    ..Default::default()
+                });
+                bar.admit_presentation_selection(vec![1]);
+                bar.apply_presentation_can_make(&[(
+                    "TestPowerPlant".into(),
+                    CanMakeType::Ok as u32,
+                )]);
+                bar.sync_command_set_from_presentation(Some("TestDozerCommands"));
                 bar.update_owned(Duration::from_millis(33), manager, effects)
                     .unwrap();
                 let command = manager
@@ -90,6 +106,17 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
                     BUILD_ICON,
                     "the production command bar must bind the base icon"
                 );
+                {
+                    let window = command.borrow();
+                    let Some(WindowWidget::PushButton(button)) = window.widget() else {
+                        panic!("stock command is a PushButton");
+                    };
+                    assert!(
+                        button.style().draw_border,
+                        "retail build border must be bound"
+                    );
+                    assert_eq!(button.style().border_color, Color::rgba(67, 108, 190, 255));
+                }
                 let mut ancestor = Some(Rc::clone(&command));
                 while let Some(window) = ancestor {
                     let mut window = window.borrow_mut();

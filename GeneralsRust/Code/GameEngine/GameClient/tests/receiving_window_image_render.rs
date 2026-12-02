@@ -1,12 +1,14 @@
 mod support;
-use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::display::image::{Image as MappedImage, ImageCollection};
 use game_client_rust::gui::{
-    game_window::{Image, WIN_COLOR_UNDEFINED},
+    gadgets::{Color, PushButton},
+    game_window::{Image, WIN_COLOR_UNDEFINED, WindowState, WindowStatus, WindowWidget},
     ui_renderer::UIRenderer,
+    w3d_gadget_draw::w3d_gadget_push_button_image_draw,
     window_draw_context::WindowDrawContext,
     window_manager::WindowManager,
 };
+use game_engine::common::common_services::CommonServicesScope;
 use std::sync::{Arc, mpsc};
 
 // The old renderer has no admission API; its control run still reads global art.
@@ -39,28 +41,6 @@ fn render_with_facts(
     batch: bool,
     facts: game_client_rust::display::display_fx::DisplayDrawFacts,
 ) -> Vec<u8> {
-    let extent = wgpu::Extent3d {
-        width: 64,
-        height: 64,
-        depth_or_array_layers: 1,
-    };
-    let target = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("receiving WND image"),
-        size: extent,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("receiving WND readback"),
-        size: 64 * 64 * 4,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    renderer.begin_frame();
     let mut manager = WindowManager::new();
     let mut messages = Vec::new();
     let mut effects = game_client_rust::gui::game_window::WindowEventEffects::new(&mut messages);
@@ -83,6 +63,39 @@ fn render_with_facts(
             }
         }
     });
+    render_windows(device, queue, renderer, images, &mut manager, facts)
+}
+
+fn render_windows(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut UIRenderer,
+    images: &mut ImageCollection,
+    manager: &mut WindowManager,
+    facts: game_client_rust::display::display_fx::DisplayDrawFacts,
+) -> Vec<u8> {
+    let extent = wgpu::Extent3d {
+        width: 64,
+        height: 64,
+        depth_or_array_layers: 1,
+    };
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("receiving WND image"),
+        size: extent,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("receiving WND readback"),
+        size: 64 * 64 * 4,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    renderer.begin_frame();
     {
         let mut context = WindowDrawContext::new(Some(renderer), facts);
         context.set_receiving_images(images);
@@ -133,6 +146,110 @@ fn render_with_facts(
     let pixels = slice.get_mapped_range().unwrap().to_vec();
     buffer.unmap();
     pixels
+}
+
+#[test]
+fn command_button_draws_pressed_overlay_disabled_tint_and_outer_border() {
+    let _common_services = CommonServicesScope::new();
+    let _world_services = support::WorldServicesScope::new();
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let device = Arc::new(device);
+    let queue = Arc::new(queue);
+    let mut renderer = UIRenderer::new(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+    )
+    .unwrap();
+    renderer.set_screen_size(64, 64);
+
+    const BASE: &str = "TestCommandBase";
+    let mut images = ImageCollection::new();
+    images.add_image(image(BASE, [255, 0, 0, 255]));
+    for (name, color) in [
+        ("Cameo_hilited", [0, 0, 255, 255]),
+        ("Cameo_push", [255, 255, 0, 255]),
+    ] {
+        game_client_rust::display::image::get_mapped_image_collection()
+            .write()
+            .add_image(image(name, color));
+        images.add_image(image(name, color));
+    }
+
+    let mut manager = WindowManager::new();
+    let mut messages = Vec::new();
+    let mut effects = game_client_rust::gui::game_window::WindowEventEffects::new(&mut messages);
+    let window = manager
+        .create_window(None, 16, 16, 32, 32, &mut effects)
+        .unwrap();
+    let mut button = PushButton::new(1, 0, 0, 32, 32);
+    button.set_border(true, Color::rgba(0, 255, 0, 255));
+    {
+        let mut window = window.borrow_mut();
+        window.set_widget(WindowWidget::PushButton(button));
+        window.set_status(WindowStatus::USE_OVERLAY_STATES | WindowStatus::IMAGE);
+        window
+            .set_enabled_image(
+                0,
+                Image {
+                    name: BASE.into(),
+                    width: 2,
+                    height: 2,
+                },
+            )
+            .unwrap();
+        window.set_draw_callback(w3d_gadget_push_button_image_draw);
+    }
+
+    let mut render_state = |status: WindowStatus, state| {
+        window
+            .borrow_mut()
+            .set_status_exact(status | WindowStatus::USE_OVERLAY_STATES | WindowStatus::IMAGE);
+        window.borrow_mut().instance_data_mut().state = state;
+        render_windows(
+            &device,
+            &queue,
+            &mut renderer,
+            &mut images,
+            &mut manager,
+            Default::default(),
+        )
+    };
+    let enabled = render_state(WindowStatus::ENABLED, WindowState::empty());
+    let hovered = render_state(WindowStatus::ENABLED, WindowState::HILITED);
+    let pressed = render_state(
+        WindowStatus::ENABLED,
+        WindowState::HILITED | WindowState::PUSHED,
+    );
+    let tinted = render_state(WindowStatus::ALWAYS_COLOR, WindowState::empty());
+    let cooldown = render_state(
+        WindowStatus::ALWAYS_COLOR | WindowStatus::NOT_READY,
+        WindowState::empty(),
+    );
+    let pixel = |buffer: &[u8], x: usize, y: usize| -> [u8; 4] {
+        let offset = 4 * (y * 64 + x);
+        buffer[offset..offset + 4].try_into().unwrap()
+    };
+    assert_eq!(
+        [
+            pixel(&enabled, 32, 32),
+            pixel(&enabled, 15, 32),
+            pixel(&hovered, 32, 32),
+            pixel(&pressed, 32, 32),
+            pixel(&tinted, 32, 32),
+            pixel(&cooldown, 32, 32),
+        ],
+        [
+            [255, 0, 0, 255],   // Base cameo
+            [0, 255, 0, 255],   // One pixel outside the cameo
+            [0, 0, 255, 255],   // Hover overlay
+            [255, 255, 0, 255], // Press overlay
+            [144, 0, 0, 255],   // Disabled color cameo
+            [255, 0, 0, 255],   // Cooldown retains original color
+        ]
+    );
 }
 
 #[test]
