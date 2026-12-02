@@ -110,20 +110,48 @@ fn archive_decoder_fits_a_constrained_native_stack() {
 }
 
 #[test]
-fn test_save_file_paths() {
+fn save_slot_path_uses_the_saved_games_directory_and_extension() {
     let manager = SaveFileManager::new();
-
     let save_path = manager.get_save_path("test_save");
-    assert!(save_path.to_string_lossy().contains("test_save"));
-    assert!(
-        save_path
-            .to_string_lossy()
-            .ends_with(&format!(".{}", SAVE_EXTENSION))
+    assert_eq!(
+        save_path.file_stem().and_then(std::ffi::OsStr::to_str),
+        Some("test_save")
     );
+    assert_eq!(
+        save_path.extension().and_then(std::ffi::OsStr::to_str),
+        Some(SAVE_EXTENSION)
+    );
+    assert_eq!(save_path.parent(), Some(manager.save_directory.as_path()));
+}
 
-    let temp_path = manager.get_temp_path("test_temp");
-    assert!(temp_path.to_string_lossy().contains("test_temp"));
-    assert!(temp_path.to_string_lossy().ends_with(".tmp"));
+#[test]
+fn save_list_sorts_new_and_legacy_envelopes_by_date() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = SaveFileManager::with_save_directory(directory.path());
+    let snapshot = WorldSnapshot::default();
+    let mut info = fixture_save_info();
+    info.pristine_map_name = Some("Maps/Example/Example.map".into());
+    let legacy_payload =
+        generals_save::decompress_payload(&encode_snapshot_archive(&snapshot, &info)).unwrap();
+    let compressed = zstd::bulk::compress(&legacy_payload, generals_save::ZSTD_LEVEL).unwrap();
+    let legacy = generals_save::frame_compressed(legacy_payload.len(), &compressed);
+    std::fs::write(manager.get_save_path("older"), legacy).unwrap();
+
+    info.save_date += std::time::Duration::from_secs(60);
+    let current = encode_snapshot_archive(&snapshot, &info);
+    std::fs::write(manager.get_save_path("newer"), current).unwrap();
+
+    let saves = manager.list_saves().unwrap();
+    assert_eq!(saves.len(), 2);
+    assert_eq!(saves[0].filename, "newer");
+    assert_eq!(saves[1].filename, "older");
+    for slot in saves {
+        assert_eq!(
+            slot.save_info.pristine_map_name.as_deref(),
+            info.pristine_map_name.as_deref()
+        );
+        assert_eq!(slot.save_info.description, info.description);
+    }
 }
 
 #[test]
