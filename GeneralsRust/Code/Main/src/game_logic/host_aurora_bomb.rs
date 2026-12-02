@@ -599,6 +599,15 @@ impl HostAuroraBombRegistry {
         current_frame: u32,
         objects: &[(ObjectId, Vec3, super::Team, bool)],
     ) -> Vec<HostAuroraBombImpactPlan> {
+        self.plan_due_impacts_with_objects(current_frame, || objects)
+    }
+
+    pub(crate) fn plan_due_impacts_with_objects<P: AsRef<[(ObjectId, Vec3, super::Team, bool)]>>(
+        &self,
+        current_frame: u32,
+        objects: impl FnOnce() -> P,
+    ) -> Vec<HostAuroraBombImpactPlan> {
+        let objects = std::cell::LazyCell::new(objects);
         let mut plans = Vec::new();
         for mission in self.missions.values() {
             if mission.phase != HostAuroraBombPhase::Queued || current_frame < mission.impact_frame
@@ -606,7 +615,7 @@ impl HostAuroraBombRegistry {
                 continue;
             }
             let mut hits = Vec::new();
-            for &(id, pos, _team, alive) in objects {
+            for &(id, pos, _team, alive) in objects.as_ref() {
                 let is_self = id == mission.source_object;
                 if !is_legal_aurora_bomb_target(alive, is_self) {
                     continue;

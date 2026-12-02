@@ -2346,6 +2346,44 @@ fn spectre_ai_wide_acquire_steers_position_to_shoot_at() {
 }
 
 #[test]
+fn next_strike_selects_delivery_before_reading_targets() {
+    let mut reg = HostSpecialPowerStrikeRegistry::new();
+    let later = reg.queue(HostSuperweaponKind::ArtilleryBarrage, ObjectId(1), Team::China, Vec3::ZERO, 0);
+    let earlier = reg.queue(HostSuperweaponKind::ArtilleryBarrage, ObjectId(2), Team::China, Vec3::ZERO, 1);
+    let origin = Vec3::ZERO;
+    let distant = Vec3::new(1_000.0, 0.0, 0.0);
+    let strike = reg.get_mut(later).unwrap();
+    strike.ocl_points = vec![origin, distant];
+    strike.ocl_shell_frames = vec![200, 199];
+    let strike = reg.get_mut(earlier).unwrap();
+    strike.ocl_points = vec![origin, distant];
+    strike.ocl_shell_frames = vec![198, 199];
+
+    assert!(reg.plan_next_due_impact::<[(ObjectId, Vec3, Team, bool); 0]>(197, || {
+        panic!("an idle strike must not observe the object roster")
+    }).is_none());
+
+    let roster = [(ObjectId(3), origin, Team::USA, true)];
+    let first = reg.plan_next_due_impact(200, || &roster).unwrap();
+    assert_eq!((first.strike_id, first.delivery_indices.as_slice()), (earlier, &[0][..]));
+    assert_eq!(first.hits[0].target_id, ObjectId(3));
+    assert!(!first.is_final_wave);
+    assert!(reg.commit_plan_deliveries(&first));
+
+    // A movement callback may move the target before the next delivery.
+    let moved = [(ObjectId(3), distant, Team::USA, true)];
+    let second = reg.plan_next_due_impact(200, || &moved).unwrap();
+    assert_eq!((second.strike_id, second.delivery_indices.as_slice()), (later, &[1][..]));
+    assert_eq!(second.hits[0].target_id, ObjectId(3));
+    assert!(!second.is_final_wave);
+    assert!(reg.commit_plan_deliveries(&second));
+
+    let last_earlier = reg.plan_next_due_impact(200, || &moved).unwrap();
+    assert_eq!((last_earlier.strike_id, last_earlier.delivery_indices.as_slice()), (earlier, &[1][..]));
+    assert!(last_earlier.is_final_wave);
+}
+
+#[test]
 fn independently_delayed_deliveries_are_not_a_formation_prefix() {
     for kind in [HostSuperweaponKind::ArtilleryBarrage, HostSuperweaponKind::ScudStorm, HostSuperweaponKind::CarpetBomb] {
         let mut reg = HostSpecialPowerStrikeRegistry::new();
@@ -2364,6 +2402,10 @@ fn independently_delayed_deliveries_are_not_a_formation_prefix() {
         let overdue = reg.plan_due_impacts(start + 2, &objects);
         assert_eq!(overdue.iter().map(|plan| plan.delivery_indices[0]).collect::<Vec<_>>(), [1, 2, 0]);
         assert!(!overdue[0].is_final_wave && !overdue[1].is_final_wave && overdue[2].is_final_wave);
+        let first_overdue = reg.plan_next_due_impact(start + 2, || &objects).unwrap();
+        assert_eq!(first_overdue.delivery_indices, [1]);
+        assert_eq!(first_overdue.hits[0].target_id, ObjectId(3));
+        assert!(!first_overdue.is_final_wave);
         let first = reg.plan_due_impacts(start, &objects);
         assert_eq!(first.len(), 2);
         assert_eq!(first[0].delivery_indices, [1]);

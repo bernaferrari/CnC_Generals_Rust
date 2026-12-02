@@ -19,12 +19,10 @@ impl GameLogic {
             ANTHRAX_BOMB_IMPACT_DAMAGE, ANTHRAX_BOMB_IMPACT_RADIUS,
         };
 
-        let tids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.anthrax_bomb_transport.is_some() && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let is_payload = |object: &crate::game_logic::Object| object.anthrax_bomb_payload;
+        let (tids, existing_payloads) =
+            self.collect_delivery_flight_objects(|object| object.anthrax_bomb_transport.is_some(), is_payload);
+        let has_transports = !tids.is_empty();
         let mut drops: Vec<(
             Team,
             Vec3,
@@ -102,12 +100,15 @@ impl GameLogic {
             }
         }
 
-        let bombs: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.anthrax_bomb_payload && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let bombs = if has_transports {
+            self.objects
+                .registered()
+                .filter(|(_, object)| is_payload(object) && object.is_alive())
+                .map(|(id, _)| *id)
+                .collect()
+        } else {
+            existing_payloads
+        };
         let mut destroy = Vec::new();
         for id in bombs {
             let (pos, producer, team) = {
@@ -371,12 +372,10 @@ impl GameLogic {
             CLUSTER_MINES_BOMB_OBJECT, cluster_mines_payload_drop_pos,
         };
 
-        let tids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.cluster_mines_transport.is_some() && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let is_payload = |object: &crate::game_logic::Object| object.cluster_mines_bomb;
+        let (tids, existing_payloads) =
+            self.collect_delivery_flight_objects(|object| object.cluster_mines_transport.is_some(), is_payload);
+        let has_transports = !tids.is_empty();
         let mut drops: Vec<(Team, Vec3, ObjectId, Vec3, Vec3)> = Vec::new();
         let mut leave = Vec::new();
         for id in tids {
@@ -450,12 +449,15 @@ impl GameLogic {
             }
         }
 
-        let bombs: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.cluster_mines_bomb && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let bombs = if has_transports {
+            self.objects
+                .registered()
+                .filter(|(_, object)| is_payload(object) && object.is_alive())
+                .map(|(id, _)| *id)
+                .collect()
+        } else {
+            existing_payloads
+        };
         let mut destroy = Vec::new();
         for id in bombs {
             let (pos, producer, team) = {
@@ -848,12 +850,10 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_emp_pulse::EMP_PULSE_BOMB_TEMPLATE;
 
-        let tids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.emp_pulse_transport.is_some() && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let is_payload = |object: &crate::game_logic::Object| object.emp_pulse_bomb;
+        let (tids, existing_payloads) =
+            self.collect_delivery_flight_objects(|object| object.emp_pulse_transport.is_some(), is_payload);
+        let has_transports = !tids.is_empty();
         let mut drops: Vec<(Team, Vec3, ObjectId, u32, u32)> = Vec::new();
         let mut leave = Vec::new();
         let world_min = self.world_min;
@@ -926,12 +926,15 @@ impl GameLogic {
             }
         }
 
-        let bombs: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.emp_pulse_bomb && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let bombs = if has_transports {
+            self.objects
+                .registered()
+                .filter(|(_, object)| is_payload(object) && object.is_alive())
+                .map(|(id, _)| *id)
+                .collect()
+        } else {
+            existing_payloads
+        };
         let mut destroy = Vec::new();
         for id in bombs {
             let (pos, producer, team) = {

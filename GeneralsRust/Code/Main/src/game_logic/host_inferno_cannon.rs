@@ -374,6 +374,15 @@ impl HostInfernoFireZoneRegistry {
         current_frame: u32,
         object_positions: &[(ObjectId, Vec3, super::Team, bool)],
     ) -> Vec<HostInfernoFireTickPlan> {
+        self.plan_due_ticks_with_objects(current_frame, || object_positions)
+    }
+
+    pub(crate) fn plan_due_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, super::Team, bool)]>>(
+        &self,
+        current_frame: u32,
+        object_positions: impl FnOnce() -> P,
+    ) -> Vec<HostInfernoFireTickPlan> {
+        let object_positions = std::cell::LazyCell::new(object_positions);
         let mut plans = Vec::new();
         for zone in &self.active {
             if !zone.is_due_tick(current_frame) {
@@ -381,7 +390,7 @@ impl HostInfernoFireZoneRegistry {
             }
             let mut hits = Vec::new();
             let r2 = zone.radius * zone.radius;
-            for &(id, pos, _team, alive) in object_positions {
+            for &(id, pos, _team, alive) in object_positions.as_ref() {
                 if !alive || id == zone.source_object {
                     continue;
                 }

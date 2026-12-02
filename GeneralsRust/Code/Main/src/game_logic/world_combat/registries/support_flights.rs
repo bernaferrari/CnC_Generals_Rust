@@ -96,12 +96,10 @@ impl GameLogic {
             LEAFLET_CONTAINER_OBJECT, LEAFLET_DELIVERY_DISTANCE,
         };
 
-        let tids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.leaflet_transport_target.is_some() && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let is_payload = |object: &crate::game_logic::Object| object.leaflet_container;
+        let (tids, existing_payloads) =
+            self.collect_delivery_flight_objects(|object| object.leaflet_transport_target.is_some(), is_payload);
+        let has_transports = !tids.is_empty();
         let mut drops: Vec<(ObjectId, Team, Vec3, ObjectId)> = Vec::new();
         let mut leave = Vec::new();
         for id in tids {
@@ -190,12 +188,15 @@ impl GameLogic {
         }
 
         // C++ LeafletDropBehavior::update first tick: create + attachToObject.
-        let containers: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.leaflet_container && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let containers = if has_transports {
+            self.objects
+                .registered()
+                .filter(|(_, object)| is_payload(object) && object.is_alive())
+                .map(|(id, _)| *id)
+                .collect()
+        } else {
+            existing_payloads
+        };
         for id in containers {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
@@ -334,12 +335,10 @@ impl GameLogic {
             PARADROP_DELIVERY_DISTANCE, PARADROP_PARACHUTE_CONTAINER,
         };
 
-        let tids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.paradrop_transport_target.is_some() && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let is_payload = |object: &crate::game_logic::Object| object.paradrop_parachute;
+        let (tids, existing_payloads) =
+            self.collect_delivery_flight_objects(|object| object.paradrop_transport_target.is_some(), is_payload);
+        let has_transports = !tids.is_empty();
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId)> = Vec::new();
         let mut leave = Vec::new();
         for id in tids {
@@ -431,12 +430,15 @@ impl GameLogic {
             }
         }
 
-        let chutes: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.paradrop_parachute && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let chutes = if has_transports {
+            self.objects
+                .registered()
+                .filter(|(_, object)| is_payload(object) && object.is_alive())
+                .map(|(id, _)| *id)
+                .collect()
+        } else {
+            existing_payloads
+        };
         let mut destroy = Vec::new();
         for id in chutes {
             let Some(o) = self.objects.get_mut(&id) else {
@@ -592,12 +594,10 @@ impl GameLogic {
         use crate::game_logic::combat::DamageType;
         use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
 
-        let tids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.daisy_cutter_transport.is_some() && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let is_payload = |object: &crate::game_logic::Object| object.daisy_cutter_bomb;
+        let (tids, existing_payloads) =
+            self.collect_delivery_flight_objects(|object| object.daisy_cutter_transport.is_some(), is_payload);
+        let has_transports = !tids.is_empty();
         let mut drops: Vec<(Team, Vec3, ObjectId, DaisyFlightPayloadTier)> = Vec::new();
         let mut leave = Vec::new();
         let world_min = self.world_min;
@@ -673,12 +673,15 @@ impl GameLogic {
             }
         }
 
-        let bombs: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.daisy_cutter_bomb && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let bombs = if has_transports {
+            self.objects
+                .registered()
+                .filter(|(_, object)| is_payload(object) && object.is_alive())
+                .map(|(id, _)| *id)
+                .collect()
+        } else {
+            existing_payloads
+        };
         let mut destroy = Vec::new();
         for id in bombs {
             let (pos, producer, team, is_moab) = {

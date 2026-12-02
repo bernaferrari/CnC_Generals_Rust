@@ -1,6 +1,23 @@
 //! Strike damage falloff, due-impact planning, and impact recording.
 use super::types::*;
 use super::*;
+
+type StrikeTarget = (ObjectId, Vec3, crate::game_logic::Team, bool);
+
+struct DueStrikeDelivery<'a> {
+    strike: &'a HostSpecialPowerStrike,
+    frame: u32,
+    index: Option<u32>,
+    position: Vec3,
+    is_final_wave: bool,
+}
+
+impl DueStrikeDelivery<'_> {
+    fn order(&self) -> (u32, u32, Option<u32>) {
+        (self.frame, self.strike.id, self.index)
+    }
+}
+
 impl HostSpecialPowerStrikeRegistry {
     /// Compute falloff damage for distance from epicenter.
     ///
@@ -67,17 +84,42 @@ impl HostSpecialPowerStrikeRegistry {
         }
     }
 
-    /// Build impact damage plans for all strikes whose impact frame has arrived.
-    /// Does not mutate object health — GameLogic applies hits.
-    ///
-    /// Each due shell or bomb has its own plan, ordered by delivery frame
-    /// and then formation index. Overdue deliveries are not merged.
+    /// Build all due impact plans in delivery order without changing the registry.
     pub fn plan_due_impacts(
         &self,
         current_frame: u32,
-        object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool)],
+        object_positions: &[StrikeTarget],
     ) -> Vec<HostStrikeImpactPlan> {
-        let mut plans = Vec::new();
+        let mut deliveries = Vec::new();
+        self.visit_due_strike_deliveries(current_frame, |delivery| deliveries.push(delivery));
+        deliveries.sort_by_key(DueStrikeDelivery::order);
+        deliveries
+            .into_iter()
+            .map(|delivery| Self::plan_strike_delivery(delivery, || object_positions))
+            .collect()
+    }
+
+    /// Pick the next delivery before reading targets. The world must replan
+    /// after each delivery because callbacks can move, spawn, or destroy objects.
+    pub(crate) fn plan_next_due_impact<P: AsRef<[StrikeTarget]>>(
+        &self,
+        current_frame: u32,
+        targets: impl FnOnce() -> P,
+    ) -> Option<HostStrikeImpactPlan> {
+        let mut next: Option<DueStrikeDelivery<'_>> = None;
+        self.visit_due_strike_deliveries(current_frame, |delivery| {
+            if next.as_ref().is_none_or(|pending| delivery.order() < pending.order()) {
+                next = Some(delivery);
+            }
+        });
+        next.map(|delivery| Self::plan_strike_delivery(delivery, targets))
+    }
+
+    fn visit_due_strike_deliveries<'a>(
+        &'a self,
+        current_frame: u32,
+        mut visit: impl FnMut(DueStrikeDelivery<'a>),
+    ) {
         for strike in self.strikes.values() {
             if strike.phase != HostStrikePhase::Queued
                 || (!strike.kind.is_multi_strike() && current_frame < strike.impact_frame)
@@ -144,65 +186,76 @@ impl HostSpecialPowerStrikeRegistry {
             };
             due.sort_by_key(|(frame, index, _)| (*frame, *index));
             for (ordinal, (delivery_frame, index, point)) in due.into_iter().enumerate() {
-                let is_final_wave = ordinal + 1 == remaining;
-                // Live payloads own their own weapon effects.
-                let mut hits = Vec::new();
-                if !(strike.kind.is_scud_multi_strike() && strike.live_scud_delivery)
-                    && !(strike.kind.is_line_multi_strike() && strike.live_carpet_delivery)
-                    && !(strike.kind == HostSuperweaponKind::AnthraxBomb
-                        && strike.live_anthrax_delivery)
-                {
-                    for &(id, pos, team, alive) in object_positions {
-                        if !alive || id == strike.source_object {
-                            continue;
-                        }
-                        if team == strike.source_team && !strike.kind.hits_allies() {
-                            continue;
-                        }
-                        let dmg = if strike.kind.is_multi_strike() {
-                            Self::damage_at_distance_with_tiers(
-                                strike.kind,
-                                horizontal_distance(pos, point),
-                                strike.scud_anthrax_tier,
-                                strike.a10_tier,
-                            )
-                        } else {
-                            let dist = horizontal_distance(pos, strike.target_position);
-                            let primary = Self::damage_at_distance_with_tiers(
-                                strike.kind,
-                                dist,
-                                strike.scud_anthrax_tier,
-                                strike.a10_tier,
-                            );
-                            // MOABFlameWeapon secondary residual.
-                            let flame = if strike.kind.spawns_moab_flame() && dist <= MOAB_FLAME_RADIUS {
-                                MOAB_FLAME_DAMAGE
-                            } else {
-                                0.0
-                            };
-                            primary + flame
-                        };
-                        if dmg > 0.0 {
-                            hits.push(HostStrikeDamageHit { target_id: id, damage: dmg });
-                        }
-                    }
-                }
-                plans.push((delivery_frame, HostStrikeImpactPlan {
-                    strike_id: strike.id,
-                    kind: strike.kind,
-                    target_position: point,
-                    source_object: strike.source_object,
-                    source_team: strike.source_team,
-                    hits,
-                    epicenters: vec![point],
-                    delivery_indices: index.into_iter().collect(),
-                    wave_shell_count: 1,
-                    is_final_wave,
-                }));
+                visit(DueStrikeDelivery {
+                    strike,
+                    frame: delivery_frame,
+                    index,
+                    position: point,
+                    is_final_wave: ordinal + 1 == remaining,
+                });
             }
         }
-        plans.sort_by_key(|(frame, plan)| (*frame, plan.strike_id, plan.delivery_indices.first().copied()));
-        plans.into_iter().map(|(_, plan)| plan).collect()
+    }
+
+    fn plan_strike_delivery<P: AsRef<[StrikeTarget]>>(
+        delivery: DueStrikeDelivery<'_>,
+        targets: impl FnOnce() -> P,
+    ) -> HostStrikeImpactPlan {
+        let DueStrikeDelivery { strike, index, position: point, is_final_wave, .. } = delivery;
+        let mut hits = Vec::new();
+        if !matches!(strike.kind, HostSuperweaponKind::NuclearMissile | HostSuperweaponKind::A10Strike)
+            && !(strike.kind.is_scud_multi_strike() && strike.live_scud_delivery)
+            && !(strike.kind.is_line_multi_strike() && strike.live_carpet_delivery)
+            && !(strike.kind == HostSuperweaponKind::AnthraxBomb
+                && strike.live_anthrax_delivery)
+        {
+            for &(id, pos, team, alive) in targets().as_ref() {
+                if !alive || id == strike.source_object {
+                    continue;
+                }
+                if team == strike.source_team && !strike.kind.hits_allies() {
+                    continue;
+                }
+                let dmg = if strike.kind.is_multi_strike() {
+                    Self::damage_at_distance_with_tiers(
+                        strike.kind,
+                        horizontal_distance(pos, point),
+                        strike.scud_anthrax_tier,
+                        strike.a10_tier,
+                    )
+                } else {
+                    let dist = horizontal_distance(pos, strike.target_position);
+                    let primary = Self::damage_at_distance_with_tiers(
+                        strike.kind,
+                        dist,
+                        strike.scud_anthrax_tier,
+                        strike.a10_tier,
+                    );
+                    // MOABFlameWeapon secondary residual.
+                    let flame = if strike.kind.spawns_moab_flame() && dist <= MOAB_FLAME_RADIUS {
+                        MOAB_FLAME_DAMAGE
+                    } else {
+                        0.0
+                    };
+                    primary + flame
+                };
+                if dmg > 0.0 {
+                    hits.push(HostStrikeDamageHit { target_id: id, damage: dmg });
+                }
+            }
+        }
+        HostStrikeImpactPlan {
+            strike_id: strike.id,
+            kind: strike.kind,
+            target_position: point,
+            source_object: strike.source_object,
+            source_team: strike.source_team,
+            hits,
+            epicenters: vec![point],
+            delivery_indices: index.into_iter().collect(),
+            wave_shell_count: 1,
+            is_final_wave,
+        }
     }
 
     /// Reserve exactly the deliveries in this plan before applying its effects.

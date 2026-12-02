@@ -646,15 +646,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self
-            .fire_walls
-            .plan_due_ticks(self.frame, &object_positions);
+        let plans = self.fire_walls.plan_due_ticks_with_objects(self.frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect::<Vec<_>>()
+        });
         let frame = self.frame;
 
         for plan in plans {
@@ -992,15 +989,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self
-            .inferno_fire_zones
-            .plan_due_ticks(self.frame, &object_positions);
+        let plans = self.inferno_fire_zones.plan_due_ticks_with_objects(self.frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect::<Vec<_>>()
+        });
         let frame = self.frame;
 
         for plan in plans {
@@ -1764,19 +1758,22 @@ impl GameLogic {
             AURORA_BOMB_LOCO_MIN_SPEED, AURORA_BOMB_LOCO_SPEED,
         };
         // Drop shells whose mission already completed residual detonation.
-        let stale: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if !o.aurora_bomb_projectile || !o.is_alive() {
-                    return None;
-                }
-                match o.aurora_bomb_mission_id {
-                    Some(mid) if !self.aurora_bombs.has_mission(mid) => Some(*id),
-                    _ => None,
-                }
-            })
-            .collect();
+        let mut stale = Vec::new();
+        let mut flying = Vec::new();
+        for (id, object) in self.objects.registered() {
+            if !object.aurora_bomb_projectile || !object.is_alive() {
+                continue;
+            }
+            if object
+                .aurora_bomb_mission_id
+                .is_some_and(|mission| !self.aurora_bombs.has_mission(mission))
+            {
+                stale.push(*id);
+            } else {
+                flying.push(*id);
+            }
+        }
+        let removed_stale = !stale.is_empty();
         for id in stale {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.aurora_bomb_projectile = false;
@@ -1792,17 +1789,16 @@ impl GameLogic {
         }
         let speed = AURORA_BOMB_LOCO_SPEED / 30.0;
         let min_speed = AURORA_BOMB_LOCO_MIN_SPEED / 30.0;
-        let flying: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if o.aurora_bomb_projectile && o.is_alive() {
-                    Some(*id)
-                } else {
-                    None
-                }
-            })
-            .collect();
+        if removed_stale {
+            // Shell destruction callbacks can change which projectiles fly.
+            flying.clear();
+            flying.extend(
+                self.objects
+                    .registered()
+                    .filter(|(_, object)| object.aurora_bomb_projectile && object.is_alive())
+                    .map(|(id, _)| *id),
+            );
+        }
         let mut arrived: Vec<ObjectId> = Vec::new();
         for id in flying {
             let (aim, pos) = {
@@ -2030,15 +2026,12 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         self.aurora_bombs.clear_frame_events();
 
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self
-            .aurora_bombs
-            .plan_due_impacts(self.frame, &object_positions);
+        let plans = self.aurora_bombs.plan_due_impacts_with_objects(self.frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect::<Vec<_>>()
+        });
 
         for plan in plans {
             // FuelAir: CreateObjectDie gas SpecialObject carries SlowDeath detonation.

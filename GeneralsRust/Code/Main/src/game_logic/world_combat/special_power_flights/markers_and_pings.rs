@@ -444,11 +444,16 @@ impl GameLogic {
         self.fire_walls.crawl_segments();
         // Wave 809: under coupled shadow, object crawl/expire owned by GW.
         {}
+        let mut has_segments = false;
         let crawlers: Vec<(ObjectId, f32, f32)> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.firewall_segment || !o.is_alive() {
+                if !o.firewall_segment {
+                    return None;
+                }
+                has_segments = true;
+                if !o.is_alive() {
                     return None;
                 }
                 let dir = o.firewall_segment_dir.unwrap_or([1.0, 0.0]);
@@ -459,6 +464,9 @@ impl GameLogic {
                 ))
             })
             .collect();
+        if !has_segments {
+            return Ok(());
+        }
         for (id, dx, dz) in crawlers {
             if let Some(o) = self.objects.get_mut(&id) {
                 let mut p = o.get_position();

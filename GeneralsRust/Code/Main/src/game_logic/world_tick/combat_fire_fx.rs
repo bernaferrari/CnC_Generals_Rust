@@ -78,11 +78,12 @@ impl GameLogic {
                 .and_then(|definitions| definitions.get(template_name))
                 .map(std::sync::Arc::as_ref);
             definition.map_or_else(Vec::new, |definition| {
+                let mut identity = None;
                 definition.particle_sys_bones_for_unowned_draws(condition_bits, |module_tag| {
                     object.is_some_and(|object| {
-                        particle_owner.accepts_installed_state_particles(
-                            &self.live_draw_playback_identity(object), module_tag,
-                        )
+                        let identity = identity
+                            .get_or_insert_with(|| self.live_draw_playback_identity(object));
+                        particle_owner.accepts_installed_state_particles(identity, module_tag)
                     })
                 })
             })

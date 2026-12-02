@@ -58,3 +58,29 @@ mod scud_native_lifecycle_tests;
 
 #[cfg(test)]
 mod default_autoheal_owner_tests;
+
+impl super::GameLogic {
+    /// Collect both roles in registration order. Callers must reread payloads
+    /// after transport updates, which can create or destroy them.
+    fn collect_delivery_flight_objects(
+        &self,
+        is_transport: impl Fn(&super::Object) -> bool,
+        is_payload: impl Fn(&super::Object) -> bool,
+    ) -> (Vec<super::ObjectId>, Vec<super::ObjectId>) {
+        let mut transports = Vec::new();
+        let mut payloads = Vec::new();
+        for (id, object) in self.objects.registered() {
+            let transport = is_transport(object);
+            let payload = is_payload(object);
+            if (transport || payload) && object.is_alive() {
+                if transport {
+                    transports.push(*id);
+                }
+                if payload {
+                    payloads.push(*id);
+                }
+            }
+        }
+        (transports, payloads)
+    }
+}

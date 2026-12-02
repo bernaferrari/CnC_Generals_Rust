@@ -192,6 +192,15 @@ impl HostSpecialPowerStrikeRegistry {
         current_frame: u32,
         object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool)],
     ) -> Vec<HostRadiationTickPlan> {
+        self.plan_due_radiation_ticks_with_objects(current_frame, || object_positions)
+    }
+
+    pub(crate) fn plan_due_radiation_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, crate::game_logic::Team, bool)]>>(
+        &self,
+        current_frame: u32,
+        object_positions: impl FnOnce() -> P,
+    ) -> Vec<HostRadiationTickPlan> {
+        let object_positions = std::cell::LazyCell::new(object_positions);
         let mut plans = Vec::new();
         for field in &self.radiation_fields {
             if !field.is_due_tick(current_frame) {
@@ -202,7 +211,7 @@ impl HostSpecialPowerStrikeRegistry {
             // original launcher that armed the residual field.
             let damage_source = field.object_id.unwrap_or(field.source_object);
             let mut hits = Vec::new();
-            for &(id, pos, _team, alive) in object_positions {
+            for &(id, pos, _team, alive) in object_positions.as_ref() {
                 if !alive || id == damage_source || id == field.source_object {
                     continue;
                 }
@@ -388,6 +397,15 @@ impl HostSpecialPowerStrikeRegistry {
         current_frame: u32,
         object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool, bool)],
     ) -> Vec<HostToxinTickPlan> {
+        self.plan_due_toxin_ticks_with_objects(current_frame, || object_positions)
+    }
+
+    pub(crate) fn plan_due_toxin_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, crate::game_logic::Team, bool, bool)]>>(
+        &self,
+        current_frame: u32,
+        object_positions: impl FnOnce() -> P,
+    ) -> Vec<HostToxinTickPlan> {
+        let object_positions = std::cell::LazyCell::new(object_positions);
         let mut plans = Vec::new();
         for field in &self.toxin_fields {
             if !field.is_due_tick(current_frame) {
@@ -395,7 +413,7 @@ impl HostSpecialPowerStrikeRegistry {
             }
             let death_type = toxin_field_death_type_for_template(&field.object_template);
             let mut hits = Vec::new();
-            for &(id, pos, _team, alive, airborne) in object_positions {
+            for &(id, pos, _team, alive, airborne) in object_positions.as_ref() {
                 if !alive || id == field.source_object || airborne {
                     continue;
                 }
@@ -1517,6 +1535,15 @@ impl HostSpecialPowerStrikeRegistry {
         current_frame: u32,
         object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool)],
     ) -> Vec<HostParticleBeamTickPlan> {
+        self.plan_due_beam_ticks_with_objects(current_frame, || object_positions)
+    }
+
+    pub(crate) fn plan_due_beam_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, crate::game_logic::Team, bool)]>>(
+        &self,
+        current_frame: u32,
+        object_positions: impl FnOnce() -> P,
+    ) -> Vec<HostParticleBeamTickPlan> {
+        let object_positions = std::cell::LazyCell::new(object_positions);
         let mut plans = Vec::new();
         for field in &self.beam_fields {
             if !field.is_due_tick(current_frame) {
@@ -1528,7 +1555,7 @@ impl HostSpecialPowerStrikeRegistry {
             let width_scalar = particle_width_scalar(field.spawn_frame, current_frame);
             let damage_radius = particle_beam_damage_radius(field.spawn_frame, current_frame);
             let mut hits = Vec::new();
-            for &(id, pos, _team, alive) in object_positions {
+            for &(id, pos, _team, alive) in object_positions.as_ref() {
                 if !alive || id == field.source_object {
                     continue;
                 }
@@ -1667,13 +1694,22 @@ impl HostSpecialPowerStrikeRegistry {
         current_frame: u32,
         object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool)],
     ) -> Vec<HostParticleRemnantTickPlan> {
+        self.plan_due_remnant_ticks_with_objects(current_frame, || object_positions)
+    }
+
+    pub(crate) fn plan_due_remnant_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, crate::game_logic::Team, bool)]>>(
+        &self,
+        current_frame: u32,
+        object_positions: impl FnOnce() -> P,
+    ) -> Vec<HostParticleRemnantTickPlan> {
+        let object_positions = std::cell::LazyCell::new(object_positions);
         let mut plans = Vec::new();
         for field in &self.remnant_fields {
             if !field.is_due_tick(current_frame) {
                 continue;
             }
             let mut hits = Vec::new();
-            for &(id, pos, _team, alive) in object_positions {
+            for &(id, pos, _team, alive) in object_positions.as_ref() {
                 if !alive || id == field.source_object {
                     continue;
                 }

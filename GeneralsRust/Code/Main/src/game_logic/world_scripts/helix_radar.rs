@@ -338,15 +338,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self
-            .nuclear_tanks
-            .plan_due_ticks(self.frame, &object_positions);
+        let plans = self.nuclear_tanks.plan_due_ticks_with_objects(self.frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect::<Vec<_>>()
+        });
         let frame = self.frame;
 
         for plan in plans {
@@ -2600,6 +2597,9 @@ impl GameLogic {
             .filter(|(_, o)| o.countermeasure_flare)
             .map(|(id, _)| *id)
             .collect();
+        if live.is_empty() {
+            return;
+        }
         for id in live {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.integrate_physics_accel();

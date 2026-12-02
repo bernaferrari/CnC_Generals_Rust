@@ -327,13 +327,22 @@ impl HostFireWallRegistry {
         current_frame: u32,
         object_positions: &[(ObjectId, Vec3, super::Team, bool)],
     ) -> Vec<HostFireWallTickPlan> {
+        self.plan_due_ticks_with_objects(current_frame, || object_positions)
+    }
+
+    pub(crate) fn plan_due_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, super::Team, bool)]>>(
+        &self,
+        current_frame: u32,
+        object_positions: impl FnOnce() -> P,
+    ) -> Vec<HostFireWallTickPlan> {
+        let object_positions = std::cell::LazyCell::new(object_positions);
         let mut plans = Vec::new();
         for wall in &self.active {
             if !wall.is_due_tick(current_frame) {
                 continue;
             }
             let mut hits = Vec::new();
-            for &(id, pos, _team, alive) in object_positions {
+            for &(id, pos, _team, alive) in object_positions.as_ref() {
                 if !alive || id == wall.source_object {
                     continue;
                 }
@@ -509,13 +518,21 @@ mod tests {
             (ObjectId(2), first, Team::GLA, true),
             (ObjectId(3), Vec3::new(0.0, 0.0, 500.0), Team::GLA, true),
         ];
-        let plans = reg.plan_due_ticks(0, &objects);
+        let mut reads = 0;
+        let plans = reg.plan_due_ticks_with_objects(0, || {
+            reads += 1;
+            &objects
+        });
+        assert_eq!(reads, 1);
         assert_eq!(plans.len(), 1);
         assert_eq!(plans[0].hits.len(), 1);
         assert_eq!(plans[0].hits[0].target_id, ObjectId(2));
         assert!((plans[0].hits[0].damage - FIREWALL_DAMAGE_PER_TICK).abs() < 0.01);
 
         reg.record_tick_complete(id, FIREWALL_DAMAGE_PER_TICK, 1, 0, 0);
+        assert!(reg.plan_due_ticks_with_objects::<[(ObjectId, Vec3, Team, bool); 0]>(1, || {
+            panic!("a firewall between pulses must not observe the object roster")
+        }).is_empty());
         assert_eq!(reg.damage_applications, 1);
         assert!(reg.total_damage_applied > 0.0);
         assert_eq!(

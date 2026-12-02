@@ -796,31 +796,28 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        #[cfg(feature = "game_client")]
-        let fx_operation_environment = self.observe_object_fx_environment();
-
         use crate::game_logic::special_power_strikes::{
             ANTHRAX_TOXIN_AUDIO, HostSuperweaponKind, NUKE_RADIATION_AUDIO, SPECTRE_ORBIT_AUDIO,
         };
 
         self.special_power_strikes.clear_frame_events();
+        #[cfg(feature = "game_client")]
+        let mut fx_operation_environment = None;
 
         loop {
             // Each delivery can destroy, create, or move objects through its
             // callbacks. Plan the next one against the resulting world.
-            let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-                .objects
-                .registered()
-                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-                .collect();
-            let Some(plan) = self
-                .special_power_strikes
-                .plan_due_impacts(self.frame, &object_positions)
-                .into_iter()
-                .next()
-            else {
+            let Some(plan) = self.special_power_strikes.plan_next_due_impact(self.frame, || {
+                self.objects
+                    .registered()
+                    .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                    .collect::<Vec<_>>()
+            }) else {
                 break;
             };
+            #[cfg(feature = "game_client")]
+            let environment = fx_operation_environment
+                .get_or_insert_with(|| self.observe_object_fx_environment());
             assert!(
                 self.special_power_strikes.commit_plan_deliveries(&plan),
                 "a freshly planned strike delivery must remain uncommitted"
@@ -831,8 +828,6 @@ impl GameLogic {
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
 
             for hit in &plan.hits {
-                #[cfg(feature = "game_client")]
-                let fx_operation_environment = self.observe_object_fx_environment();
                 if let Some(target) = self.objects.get_mut(&hit.target_id) {
                     if !target.is_alive() {
                         continue;
@@ -928,7 +923,7 @@ impl GameLogic {
                         player,
                         self.world_services.shroud(),
                         effects,
-                        &fx_operation_environment,
+                        environment,
                         self.world_services.terrain(),
                         &self.logic_random,
                         |view| {
@@ -1106,9 +1101,6 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        #[cfg(feature = "game_client")]
-        let fx_operation_environment = self.observe_object_fx_environment();
-
         use crate::game_logic::host_neutron_missile_slow_death::{
             MC_BIT_BURNED, neutron_blast_can_topple, plan_neutron_frame,
         };
@@ -1641,15 +1633,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self
-            .special_power_strikes
-            .plan_due_radiation_ticks(self.frame, &object_positions);
+        let plans = self.special_power_strikes.plan_due_radiation_ticks_with_objects(self.frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect::<Vec<_>>()
+        });
         let frame = self.frame;
 
         for plan in plans {
@@ -1702,23 +1691,20 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| {
-                (
-                    *id,
-                    obj.get_position(),
-                    obj.team,
-                    obj.is_alive(),
-                    obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target,
-                )
-            })
-            .collect();
-
-        let plans = self
-            .special_power_strikes
-            .plan_due_toxin_ticks(self.frame, &object_positions);
+        let plans = self.special_power_strikes.plan_due_toxin_ticks_with_objects(self.frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| {
+                    (
+                        *id,
+                        obj.get_position(),
+                        obj.team,
+                        obj.is_alive(),
+                        obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target,
+                    )
+                })
+                .collect::<Vec<_>>()
+        });
         let frame = self.frame;
 
         for plan in plans {
@@ -1778,6 +1764,11 @@ impl GameLogic {
     }
 
     fn apply_pending_special_power_overrides(&mut self) {
+        if self.special_power_strikes.beam_fields().is_empty()
+            && self.special_power_strikes.orbit_fields().is_empty()
+        {
+            return;
+        }
         let frame = self.frame;
         let pending: Vec<(ObjectId, Vec3, Option<ObjectId>)> = self
             .objects
@@ -2396,19 +2387,25 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        let frame = self.frame;
+        if self.special_power_strikes.beam_fields().is_empty() {
+            self.apply_pending_special_power_overrides();
+            // Queued Particle Cannon charge audio and SCUD pre-attack still run.
+            self.special_power_strikes.advance_particle_intensity_schedule(frame);
+            self.drain_puc_loop_audio();
+            return Ok(());
+        }
+
         #[cfg(feature = "game_client")]
         let fx_operation_environment = self.observe_object_fx_environment();
 
-        let frame = self.frame;
         self.apply_pending_special_power_overrides();
-        let aborting: std::collections::HashSet<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, obj)| obj.puc_live_beam_abort_disabled())
-            .map(|(id, _)| *id)
-            .collect();
-        self.special_power_strikes
-            .abort_beam_fields_on_owner_disable(frame, |id| aborting.contains(&id));
+        let objects = &self.objects;
+        self.special_power_strikes.abort_beam_fields_on_owner_disable(frame, |id| {
+            objects
+                .get_registered(&id)
+                .is_some_and(Object::puc_live_beam_abort_disabled)
+        });
         // Pre-fire intensity schedule + BeamLaunchFX + POSTFIRE/PACKING residual
         // (also advances ScudStorm PreAttack residual frame counter).
         {
@@ -2559,15 +2556,12 @@ impl GameLogic {
         }
 
         // Original range admission occurs after scorch/FX/reveal callbacks.
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self
-            .special_power_strikes
-            .plan_due_beam_ticks(frame, &object_positions);
+        let plans = self.special_power_strikes.plan_due_beam_ticks_with_objects(frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect::<Vec<_>>()
+        });
 
         for plan in plans {
             let mut total_damage = 0.0_f32;
@@ -2584,8 +2578,6 @@ impl GameLogic {
                 );
 
             for hit in &plan.hits {
-                #[cfg(feature = "game_client")]
-                let fx_operation_environment = self.observe_object_fx_environment();
                 if let Some(target) = self.objects.get_mut(&hit.target_id) {
                     if !target.is_alive() {
                         continue;
@@ -3386,15 +3378,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self
-            .special_power_strikes
-            .plan_due_remnant_ticks(self.frame, &object_positions);
+        let plans = self.special_power_strikes.plan_due_remnant_ticks_with_objects(self.frame, || {
+            self.objects
+                .registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect::<Vec<_>>()
+        });
         let frame = self.frame;
 
         for plan in plans {

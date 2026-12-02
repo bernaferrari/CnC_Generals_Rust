@@ -28,8 +28,6 @@ impl GameLogic {
             return Ok(());
         }
 
-        #[cfg(feature = "game_client")]
-        let fx_operation_environment = self.observe_object_fx_environment();
         let others: Vec<(ObjectId, glam::Vec3)> = self
             .objects
             .registered()
@@ -67,8 +65,6 @@ impl GameLogic {
                 }
             });
             let (grounded, phase, is_cruise, producer, launch_fx, ignition_fx) = {
-                #[cfg(feature = "game_client")]
-                let fx_operation_environment = self.observe_object_fx_environment();
                 let Some(o) = self.objects.get_mut(&id) else {
                     continue;
                 };
@@ -138,8 +134,6 @@ impl GameLogic {
                     .unwrap_or((Vec3::ZERO, Team::Neutral, producer));
                 let source = producer.unwrap_or(id);
                 // Kill delivery decals on missile + launcher.
-                #[cfg(feature = "game_client")]
-                let fx_operation_environment = self.observe_object_fx_environment();
                 if let Some(o) = self.objects.get_mut(&id) {
                     if let Some(rd) = o.radius_decal_update.as_mut() {
                         rd.kill_radius_decal();
@@ -147,8 +141,6 @@ impl GameLogic {
                     }
                 }
                 if let Some(lid) = producer {
-                    #[cfg(feature = "game_client")]
-                    let fx_operation_environment = self.observe_object_fx_environment();
                     if let Some(o) = self.objects.get_mut(&lid) {
                         if let Some(rd) = o.radius_decal_update.as_mut() {
                             rd.kill_radius_decal();
@@ -187,6 +179,7 @@ impl GameLogic {
                             (source, team, pos, self.frame, 0);
                         #[cfg(feature = "game_client")]
                         {
+                            let fx_operation_environment = self.observe_object_fx_environment();
                             let player = self.local_player_id();
                             let receiver = &mut self.special_power_strikes;
                             Self::with_object_fx_services(
@@ -223,8 +216,6 @@ impl GameLogic {
                         .with_priority(200),
                     );
                 }
-                #[cfg(feature = "game_client")]
-                let fx_operation_environment = self.observe_object_fx_environment();
                 if let Some(o) = self.objects.get_mut(&id) {
                     o.fire_create_object_die();
                 }
