@@ -4,16 +4,63 @@
 
 use crate::ai::the_ai;
 use crate::common::*;
-use crate::helpers::{TheTerrainLogic, TheThingFactory};
-use crate::system::shroud_manager::{ShroudState, get_shroud_manager};
-use game_engine::common::global_data;
+use crate::helpers::TheThingFactory;
+use crate::system::shroud_manager::ShroudState;
 use game_engine::common::system::GeometryType;
 use std::collections::HashSet;
+use std::sync::Arc;
 
-/// Wave 454: host-only path has no dual-world factory objects.
 #[inline]
-fn dual_world_registry_unavailable() -> bool {
-    crate::object::registry::OBJECT_REGISTRY.is_empty()
+fn placement_maximum_pathfind_extent(terrain: &crate::terrain::TerrainLogic) -> Region3D {
+    let extent = terrain.get_maximum_pathfind_extent();
+    if extent.hi.x > extent.lo.x && extent.hi.y > extent.lo.y {
+        return extent;
+    }
+    let border_extent = terrain.get_extent_including_border();
+    if border_extent.hi.x > border_extent.lo.x && border_extent.hi.y > border_extent.lo.y {
+        border_extent
+    } else {
+        placement_empty_terrain_fallback_extent()
+    }
+}
+
+#[inline]
+fn placement_empty_terrain_fallback_extent() -> Region3D {
+    Region3D::new(
+        Coord3D::new(0.0, 0.0, 0.0),
+        Coord3D::new(50000.0, 50000.0, 0.0),
+    )
+}
+
+#[inline]
+fn placement_highest_layer(
+    terrain: &crate::terrain::TerrainLogic,
+    position: &Coord3D,
+) -> PathfindLayerEnum {
+    PathfindLayerEnum::from_u32(terrain.get_highest_layer_for_destination(position) as u32)
+}
+
+/// Resolve the pathfinder owned by the same Core runtime as this world. Main
+/// service worlds deliberately do not synthesize one: their type has no
+/// `EngineStores`/`AI` owner, and using whichever pathfinder is process-active
+/// would cross worlds.
+fn exact_world_pathfinder(
+    world: &crate::system::engine_stores::WorldServices,
+) -> Option<Arc<std::sync::RwLock<crate::ai::Pathfinder>>> {
+    // Legacy GameLogic callers run while their owning logic mutex is held. If
+    // that same logic's Core services are the active publication, resolve the
+    // pathfinder from the Core owner directly; pointer equality is the proof
+    // that this is not a foreign process-active substitution.
+    if let Some(core) = crate::system::engine_stores::published_core_for_game_logic() {
+        if Arc::as_ptr(core.services()) == world as *const _ {
+            if let Some(pathfinder) = core.ai().read().ok().and_then(|ai| ai.pathfinder()) {
+                return Some(pathfinder);
+            }
+        }
+    }
+
+    let logic = world.object_registry().owning_logic()?;
+    logic.try_lock().ok()?.owned_pathfinder_handle()
 }
 
 /// Construction state for a building
@@ -116,8 +163,12 @@ impl FoundationValidator {
         }
     }
 
-    /// Validate a foundation placement
-    /// Matches C++ BuildAssistant::isLocationLegalToBuild lines 1651-1658
+    /// Validate a foundation placement through the currently published world.
+    ///
+    /// This is the compatibility entry retained for GameLogic callers that are
+    /// still driven through legacy active-world free functions. Production
+    /// GameClient placement uses [`Self::validate_placement_in_world`] so a
+    /// receiving world is explicit rather than whichever world is active.
     pub fn validate_placement(
         &self,
         position: &Coord3D,
@@ -125,28 +176,54 @@ impl FoundationValidator {
         angle: f32,
         player_id: ObjectID,
     ) -> Result<(), String> {
+        let world = crate::system::engine_stores::active_services();
+        self.validate_placement_in_world(&world, position, template_name, angle, player_id)
+    }
+
+    /// Validate a foundation placement against one receiving logic world.
+    ///
+    /// C++ `BuildAssistant::isLocationLegalToBuild` reads `TheTerrainLogic`,
+    /// `TheThingFactory`, `ThePartitionManager`, `ThePlayerList`, and the
+    /// partition shroud of its single game instance. Rust keeps those owners
+    /// on `WorldServices`; every lookup below uses the supplied world and never
+    /// falls back to a foreign active world. Clear-path lookup is exact when
+    /// the world belongs to a Core `EngineStores` (the owner that has `TheAI`).
+    /// Main `WorldServices` intentionally has no Core AI slot, so a missing
+    /// owner pathfinder is the same no-check result as the prior missing
+    /// process-active pathfinder, never a foreign-pathfinder substitution.
+    pub fn validate_placement_in_world(
+        &self,
+        world: &crate::system::engine_stores::WorldServices,
+        position: &Coord3D,
+        template_name: &str,
+        angle: f32,
+        player_id: ObjectID,
+    ) -> Result<(), String> {
         // Approximate BuildAssistant::isLocationLegalToBuild with available systems.
+        let terrain_guard = world.terrain().try_read().ok();
+        let terrain = terrain_guard.as_deref();
+        let pathfind_extent = terrain
+            .map(placement_maximum_pathfind_extent)
+            .unwrap_or_else(placement_empty_terrain_fallback_extent);
 
         // C++ rejects off-map builds before option-specific shroud, object, or
         // terrain checks. This stays unconditional even for relaxed callers.
-        if let Some(terrain) = TheTerrainLogic::get() {
-            let extent = terrain.get_maximum_pathfind_extent();
-            if position.x < extent.lo.x
-                || position.x > extent.hi.x
-                || position.y < extent.lo.y
-                || position.y > extent.hi.y
-            {
-                return Err("Location outside playable area".to_string());
-            }
+        if position.x < pathfind_extent.lo.x
+            || position.x > pathfind_extent.hi.x
+            || position.y < pathfind_extent.lo.y
+            || position.y > pathfind_extent.hi.y
+        {
+            return Err("Location outside playable area".to_string());
         }
+
+        let template = TheThingFactory::find_template_in(world.common(), template_name);
 
         // 1. Terrain Check
         if self.check_terrain {
-            if let Some(terrain) = TheTerrainLogic::get() {
-                let extent = terrain.get_maximum_pathfind_extent();
+            if let Some(terrain) = terrain {
+                let extent = placement_maximum_pathfind_extent(terrain);
 
-                if terrain.get_highest_layer_for_destination(position) != PathfindLayerEnum::Ground
-                {
+                if placement_highest_layer(terrain, position) != PathfindLayerEnum::Ground {
                     return Err("Location on bridge".to_string());
                 }
 
@@ -158,7 +235,7 @@ impl FoundationValidator {
                     return Err("Location on cliff".to_string());
                 }
 
-                if let Some(template) = TheThingFactory::find_template(template_name) {
+                if let Some(template) = template.as_ref() {
                     let geom = template.get_template_geometry_info();
                     let width = (geom.bounds().max.x - geom.bounds().min.x).abs();
                     let depth = (geom.bounds().max.y - geom.bounds().min.y).abs();
@@ -174,9 +251,8 @@ impl FoundationValidator {
                     };
 
                     let sample = |sample_x: f32, sample_y: f32, hi_z: &mut f32, lo_z: &mut f32| {
-                        if terrain.get_highest_layer_for_destination(&Coord3D::new(
-                            sample_x, sample_y, 0.0,
-                        )) != PathfindLayerEnum::Ground
+                        if placement_highest_layer(terrain, &Coord3D::new(sample_x, sample_y, 0.0))
+                            != PathfindLayerEnum::Ground
                         {
                             return Err("Location on bridge".to_string());
                         }
@@ -192,9 +268,12 @@ impl FoundationValidator {
                         Ok(())
                     };
 
-                    let allowed_variation = global_data::read_safe()
-                        .map(|data| data.allowed_height_variation_for_building)
-                        .unwrap_or(3.0);
+                    let allowed_variation = world
+                        .common()
+                        .system
+                        .runtime_global_data
+                        .read_arc()
+                        .allowed_height_variation_for_building;
 
                     let sample_resolution = MAP_XY_FACTOR;
                     for &resolution in &[sample_resolution * 3.0, sample_resolution] {
@@ -240,8 +319,8 @@ impl FoundationValidator {
             if player_id != INVALID_OBJECT_ID {
                 let player_index = player_id as u32;
                 if player_index < MAX_PLAYER_COUNT as u32 {
-                    let shroud = get_shroud_manager();
-                    let shroud_guard = shroud
+                    let shroud_guard = world
+                        .shroud()
                         .lock()
                         .map_err(|_| "Failed to lock shroud manager".to_string())?;
                     if shroud_guard.has_shroud_grid() {
@@ -256,10 +335,10 @@ impl FoundationValidator {
 
         // 2. Clear Path Check
         if self.check_clear_path {
-            if let Some(pathfinder) = crate::ai::active_pathfinder_handle() {
+            if let Some(pathfinder) = exact_world_pathfinder(world) {
                 if let Ok(pf) = pathfinder.read() {
-                    let layer = TheTerrainLogic::get()
-                        .map(|terrain| terrain.get_highest_layer_for_destination(position))
+                    let layer = terrain
+                        .map(|terrain| placement_highest_layer(terrain, position))
                         .unwrap_or(PathfindLayerEnum::Ground);
                     if !pf.is_cell_clear_at(position, layer) {
                         return Err("Build location not passable".to_string());
@@ -272,7 +351,7 @@ impl FoundationValidator {
         if self.check_object_overlap {
             // Check for objects near the build site
             let mut radius = 20.0;
-            if let Some(template) = TheThingFactory::find_template(template_name) {
+            if let Some(template) = template.as_ref() {
                 let geom = template.get_template_geometry_info();
                 let template_radius = geom.get_bounding_circle_radius();
                 if template_radius > 0.0 {
@@ -281,99 +360,93 @@ impl FoundationValidator {
             }
             let radius = radius.max(1.0);
 
-            if let Ok(partition) =
-                crate::object::collide::partition_manager::world_partition_manager().read()
-            {
+            if let Ok(partition) = world.logic_managers().partition.read() {
                 let collide_pos =
                     crate::object::collide::Coord3D::new(position.x, position.y, position.z);
                 let nearby = partition.find_objects_in_radius(&collide_pos, radius, &[]);
                 if !nearby.is_empty() {
-                    let builder_player = crate::system::game_logic::get_game_logic()
-                        .lock()
-                        .ok()
-                        .and_then(|logic| logic.get_player(player_id as u32));
+                    let builder_player = world.players().read().ok().and_then(|list| {
+                        list.iter().find_map(|player| {
+                            let matches = player
+                                .read()
+                                .map(|guard| guard.get_player_index() == player_id as Int)
+                                .unwrap_or(false);
+                            matches.then(|| Arc::clone(player))
+                        })
+                    });
 
-                    // Wave 454: empty dual-world → skip object-collision probes (terrain already checked).
-                    if !dual_world_registry_unavailable() {
-                        for object_id in nearby {
-                            enum BlockAct {
-                                Continue,
-                                Err(String),
+                    for object_id in nearby {
+                        enum BlockAct {
+                            Continue,
+                            Err(String),
+                        }
+                        let act = world.object_registry().with_object(object_id, |obj_guard| {
+                            if obj_guard.is_stealthed() {
+                                if self.ignore_stealthed {
+                                    return BlockAct::Continue;
+                                }
+                                if self.fail_stealthed_without_feedback {
+                                    return BlockAct::Err(
+                                        "Location blocked by stealth".to_string(),
+                                    );
+                                }
                             }
-                            let act = crate::object::OBJECT_REGISTRY.with_object(
-                                object_id,
-                                |obj_guard| {
-                                    if obj_guard.is_stealthed() {
-                                        if self.ignore_stealthed {
-                                            return BlockAct::Continue;
-                                        }
-                                        if self.fail_stealthed_without_feedback {
-                                            return BlockAct::Err(
-                                                "Location blocked by stealth".to_string(),
-                                            );
-                                        }
-                                    }
 
-                                    if obj_guard.is_kind_of(KindOf::Immobile) {
-                                        return BlockAct::Err(
-                                            "Location blocked by immobile object".to_string(),
-                                        );
-                                    }
-
-                                    let Some(obj_player_id) = obj_guard.get_controlling_player_id()
-                                    else {
-                                        return BlockAct::Continue;
-                                    };
-
-                                    if obj_player_id as ObjectID == player_id {
-                                        return BlockAct::Continue;
-                                    }
-
-                                    let Some(builder_player_arc) = builder_player.as_ref() else {
-                                        return BlockAct::Err(
-                                            "Location blocked by enemy object".to_string(),
-                                        );
-                                    };
-
-                                    let Ok(builder_guard) = builder_player_arc.read() else {
-                                        return BlockAct::Err(
-                                            "Location blocked by enemy object".to_string(),
-                                        );
-                                    };
-
-                                    let Some(other_player_arc) =
-                                        crate::player::player_list().read().ok().and_then(|list| {
-                                            obj_player_id
-                                                .try_into()
-                                                .ok()
-                                                .and_then(|index| list.get_player(index).cloned())
-                                        })
-                                    else {
-                                        return BlockAct::Err(
-                                            "Location blocked by enemy object".to_string(),
-                                        );
-                                    };
-                                    let Ok(other_guard) = other_player_arc.read() else {
-                                        return BlockAct::Err(
-                                            "Location blocked by enemy object".to_string(),
-                                        );
-                                    };
-
-                                    if builder_guard.is_enemy_with_player(&other_guard) {
-                                        BlockAct::Err(
-                                            "Location blocked by enemy object".to_string(),
-                                        )
-                                    } else if !self.overlap_enemy_only {
-                                        BlockAct::Err("Location blocked by object".to_string())
-                                    } else {
-                                        BlockAct::Continue
-                                    }
-                                },
-                            );
-                            match act {
-                                None | Some(BlockAct::Continue) => continue,
-                                Some(BlockAct::Err(msg)) => return Err(msg),
+                            if obj_guard.is_kind_of(KindOf::Immobile) {
+                                return BlockAct::Err(
+                                    "Location blocked by immobile object".to_string(),
+                                );
                             }
+
+                            let Some(obj_player_id) = obj_guard.get_controlling_player_id() else {
+                                return BlockAct::Continue;
+                            };
+
+                            if obj_player_id as ObjectID == player_id {
+                                return BlockAct::Continue;
+                            }
+
+                            let Some(builder_player_arc) = builder_player.as_ref() else {
+                                return BlockAct::Err(
+                                    "Location blocked by enemy object".to_string(),
+                                );
+                            };
+
+                            let Ok(builder_guard) = builder_player_arc.read() else {
+                                return BlockAct::Err(
+                                    "Location blocked by enemy object".to_string(),
+                                );
+                            };
+
+                            let Some(other_player_arc) =
+                                world.players().read().ok().and_then(|list| {
+                                    obj_player_id
+                                        .try_into()
+                                        .ok()
+                                        .and_then(|index| list.get_player(index).cloned())
+                                })
+                            else {
+                                return BlockAct::Err(
+                                    "Location blocked by enemy object".to_string(),
+                                );
+                            };
+                            let Ok(other_guard) = other_player_arc.read() else {
+                                return BlockAct::Err(
+                                    "Location blocked by enemy object".to_string(),
+                                );
+                            };
+
+                            if builder_guard.is_enemy_with_player(&other_guard) {
+                                BlockAct::Err("Location blocked by enemy object".to_string())
+                            } else if !self.overlap_enemy_only {
+                                BlockAct::Err("Location blocked by object".to_string())
+                            } else {
+                                BlockAct::Continue
+                            }
+                        });
+                        match act {
+                            None | Some(BlockAct::Continue) => continue,
+                            Some(BlockAct::Err(msg)) => return Err(msg),
                         }
                     }
                 }
@@ -641,7 +714,10 @@ impl ConstructionManager {
     /// Advance the single task owned by this dozer and return its building if
     /// it completed. A dozer can own at most one task.
     pub fn update_for_dozer(&mut self, dozer_id: ObjectID) -> Option<ObjectID> {
-        let index = self.active_tasks.iter().position(|task| task.dozer_id == dozer_id)?;
+        let index = self
+            .active_tasks
+            .iter()
+            .position(|task| task.dozer_id == dozer_id)?;
         if !self.active_tasks[index].update_construction_frame() {
             return None;
         }
@@ -753,13 +829,16 @@ impl Default for ConstructionManager {
 mod tests {
     use super::*;
     use game_engine::common::system::build_assistant::LocalLegalToBuildOptions;
+    use std::sync::RwLock;
 
     #[test]
     fn placement_rejects_off_map_even_without_terrain_option() {
         let validator = FoundationValidator::from_build_options(LocalLegalToBuildOptions::empty());
+        let world = crate::system::engine_stores::new_world_services();
 
         let err = validator
-            .validate_placement(
+            .validate_placement_in_world(
+                &world,
                 &Coord3D::new(-MAP_XY_FACTOR, MAP_XY_FACTOR, 0.0),
                 "TestStructure",
                 0.0,
@@ -768,6 +847,202 @@ mod tests {
             .expect_err("C++ rejects off-map builds before option-specific checks");
 
         assert_eq!(err, "Location outside playable area");
+    }
+
+    fn add_placement_player(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        index: crate::player::PlayerIndex,
+    ) {
+        let player = crate::player::Player::new_for_world(index, world);
+        world
+            .players()
+            .write()
+            .unwrap()
+            .add_player(Arc::new(RwLock::new(player)));
+    }
+
+    fn controlled_overlap_object(
+        id: ObjectID,
+        controller: u32,
+        position: Coord3D,
+    ) -> Arc<RwLock<crate::object::Object>> {
+        let mut object = crate::object::Object::new_test(id, 100.0);
+        object.set_position(&position).unwrap();
+        let team = Arc::new(RwLock::new(crate::team::Team::new(
+            format!("PlacementValidationTeam{id}").into(),
+            id.wrapping_add(1),
+        )));
+        team.write()
+            .unwrap()
+            .set_controlling_player_id(Some(controller));
+        object.set_team(Some(team)).unwrap();
+        Arc::new(RwLock::new(object))
+    }
+
+    fn admit_overlap_object(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        object: &Arc<RwLock<crate::object::Object>>,
+        position: Coord3D,
+    ) {
+        let id = object.read().unwrap().get_id();
+        let geometry =
+            crate::object::collide::collision_geometry::GeometryInfo::new_sphere(1.0, false);
+        world.object_registry().register_object(id, object);
+        world
+            .logic_managers()
+            .partition
+            .write()
+            .unwrap()
+            .register_object(
+                id,
+                crate::object::collide::Coord3D::new(position.x, position.y, position.z),
+                geometry,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn exact_world_pathfinder_uses_explicit_core_under_foreign_publication() {
+        let target = crate::system::engine_stores::new_for_world();
+        let foreign = crate::system::engine_stores::new_for_world();
+        let _target_logic = target.game_logic_mutex();
+
+        crate::system::engine_stores::with_active_stores(&foreign, || {
+            let resolved = exact_world_pathfinder(target.services())
+                .expect("the explicit target Core owns a pathfinder");
+            let expected = target
+                .ai()
+                .read()
+                .unwrap()
+                .pathfinder()
+                .expect("target AI pathfinder");
+            let foreign_pathfinder = foreign
+                .ai()
+                .read()
+                .unwrap()
+                .pathfinder()
+                .expect("foreign AI pathfinder");
+            assert!(Arc::ptr_eq(&resolved, &expected));
+            assert!(!Arc::ptr_eq(&resolved, &foreign_pathfinder));
+        });
+    }
+
+    #[test]
+    fn exact_world_pathfinder_resolves_active_core_while_logic_is_locked() {
+        let target = crate::system::engine_stores::new_for_world();
+        let logic = target.game_logic_mutex();
+        let _logic_guard = logic.lock().unwrap();
+
+        crate::system::engine_stores::with_active_stores(&target, || {
+            let resolved = exact_world_pathfinder(target.services())
+                .expect("active Core pathfinder remains exact while GameLogic is locked");
+            let expected = target
+                .ai()
+                .read()
+                .unwrap()
+                .pathfinder()
+                .expect("target AI pathfinder");
+            assert!(Arc::ptr_eq(&resolved, &expected));
+        });
+    }
+
+    #[test]
+    fn exact_world_overlap_relationships_use_owner_world_with_same_object_id() {
+        const OBJECT_ID: ObjectID = 0x00C4_0001;
+        let owner = crate::system::engine_stores::new_world_services();
+        let foreign = crate::system::engine_stores::new_world_services();
+        add_placement_player(&owner, 0);
+        add_placement_player(&owner, 1);
+        add_placement_player(&foreign, 0);
+        add_placement_player(&foreign, 1);
+        owner
+            .players()
+            .read()
+            .unwrap()
+            .get_player(0)
+            .unwrap()
+            .write()
+            .unwrap()
+            .set_player_relationship_by_index(1, crate::common::Relationship::Enemies);
+
+        let position = Coord3D::new(100.0, 100.0, 0.0);
+        admit_overlap_object(
+            &owner,
+            &controlled_overlap_object(OBJECT_ID, 1, position),
+            position,
+        );
+        admit_overlap_object(
+            &foreign,
+            &controlled_overlap_object(OBJECT_ID, 1, position),
+            position,
+        );
+
+        let validator = FoundationValidator {
+            check_terrain: false,
+            check_clear_path: false,
+            check_object_overlap: true,
+            overlap_enemy_only: true,
+            ignore_stealthed: false,
+            fail_stealthed_without_feedback: false,
+            check_shroud_revealed: false,
+        };
+        let owner_result = crate::system::engine_stores::with_world_services(&foreign, || {
+            validator.validate_placement_in_world(&owner, &position, "MissingTemplate", 0.0, 0)
+        });
+        assert_eq!(
+            owner_result.expect_err("owner world marks player 1 an enemy"),
+            "Location blocked by enemy object"
+        );
+        assert!(
+            validator
+                .validate_placement_in_world(&foreign, &position, "MissingTemplate", 0.0, 0)
+                .is_ok(),
+            "the same object ID in the foreign world has no enemy relationship"
+        );
+    }
+
+    #[test]
+    fn exact_world_shroud_uses_owner_grid_with_same_player_index() {
+        let owner = crate::system::engine_stores::new_world_services();
+        let foreign = crate::system::engine_stores::new_world_services();
+        let position = Coord3D::new(100.0, 100.0, 0.0);
+        for world in [&owner, &foreign] {
+            world
+                .shroud()
+                .lock()
+                .unwrap()
+                .init_shroud_grid(1000.0, 1000.0);
+        }
+        owner
+            .shroud()
+            .lock()
+            .unwrap()
+            .reveal_map_for_player_permanently(1)
+            .unwrap();
+
+        let validator = FoundationValidator {
+            check_terrain: false,
+            check_clear_path: false,
+            check_object_overlap: false,
+            overlap_enemy_only: false,
+            ignore_stealthed: false,
+            fail_stealthed_without_feedback: false,
+            check_shroud_revealed: true,
+        };
+        crate::system::engine_stores::with_world_services(&foreign, || {
+            assert!(
+                validator
+                    .validate_placement_in_world(&owner, &position, "MissingTemplate", 0.0, 1)
+                    .is_ok(),
+                "owner player 1 sees the position even while foreign is active"
+            );
+            assert_eq!(
+                validator
+                    .validate_placement_in_world(&foreign, &position, "MissingTemplate", 0.0, 1)
+                    .expect_err("foreign player 1 remains shrouded"),
+                "Location not visible"
+            );
+        });
     }
 
     #[test]

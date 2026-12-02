@@ -19,6 +19,15 @@ impl InGameUI {
             .map(|handle| handle.selection_port())
     }
 
+
+    fn bound_placement_port(&self) -> Option<gamelogic::helpers::ClientPlacementPort> {
+        self.logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .map(gamelogic::helpers::ClientVisualHandle::new)
+            .map(|handle| handle.placement_port())
+    }
+
     pub(crate) fn selection_port(
         ui: &crate::message_stream::ReceivingUi<'_>,
     ) -> Option<gamelogic::helpers::ClientSelectionPort> {
