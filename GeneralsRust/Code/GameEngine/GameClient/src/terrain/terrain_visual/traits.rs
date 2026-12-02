@@ -33,6 +33,8 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
         self.loaded_terrain_sources.clear();
         self.height_map = None;
+        self.rebuild_extra_blend_gpu_state();
+        self.upload_extra_blend_overlay();
         self.source_tile_classes.clear();
         self.ranked_source_tile_classes = None;
 

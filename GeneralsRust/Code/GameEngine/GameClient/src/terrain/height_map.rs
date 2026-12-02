@@ -1364,7 +1364,24 @@ impl HeightMap {
         } else {
             positions
         };
+        self.build_extra_blend_draw_mesh_for_positions(
+            positions,
+            draw_origin_x,
+            draw_origin_y,
+            draw_width,
+            draw_height,
+        )
+    }
 
+    /// Build from an already indexed selection. An empty slice means no tiles.
+    pub(super) fn build_extra_blend_draw_mesh_for_positions(
+        &self,
+        positions: &[u32],
+        draw_origin_x: i32,
+        draw_origin_y: i32,
+        draw_width: i32,
+        draw_height: i32,
+    ) -> ExtraBlendDrawMesh {
         let x_extent = self.width as i32;
         let y_extent = self.height as i32;
         let mut draw_edge_x = draw_origin_x + draw_width - 1;

@@ -86,6 +86,7 @@ impl TerrainVisualImpl {
             .load_heightmap(&heightmap, &self.config)?;
         self.clear_shroud_overlay();
         self.height_map = Some(heightmap);
+        self.rebuild_extra_blend_gpu_state();
         self.scorches.scorches_in_buffer = 0;
         self.overlay_gpu_meshes_dirty = true;
         self.ranked_source_tile_classes = None;
@@ -146,6 +147,7 @@ impl TerrainVisualImpl {
         self.clear_shroud_overlay();
 
         self.height_map = Some(heightmap);
+        self.rebuild_extra_blend_gpu_state();
         self.scorches.scorches_in_buffer = 0;
         self.overlay_gpu_meshes_dirty = true;
         self.ranked_source_tile_classes = None;

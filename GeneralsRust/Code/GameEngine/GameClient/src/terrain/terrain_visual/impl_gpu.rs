@@ -2602,13 +2602,14 @@ impl TerrainVisualImpl {
         Ok(())
     }
 
-    /// Rebuild C++ extra-blend tile positions from the loaded heightmap.
+    /// Rebuild C++ extra-blend tile positions when the authored grid changes.
     pub fn rebuild_extra_blend_gpu_state(&mut self) {
         self.extra_blend_tile_positions = self
             .height_map
             .as_ref()
             .map(|height_map| height_map.collect_extra_blend_tile_positions())
             .unwrap_or_default();
+        self.extra_blend_upload_key = None;
     }
 
     /// C++ extra-blend second pass: two triangles per packed tile, honoring
@@ -2617,17 +2618,31 @@ impl TerrainVisualImpl {
         let Some(height_map) = self.height_map.as_ref() else {
             return ExtraBlendDrawMesh::default();
         };
-        let mut mesh = height_map.build_extra_blend_draw_mesh_for_window(
-            &self.extra_blend_tile_positions,
+        // Positions are stored in C++ row order. Avoid visiting cells outside
+        // the vertical span when the camera moves the draw window.
+        let positions = self.extra_blend_tile_positions.as_slice();
+        let rows_are_packed = height_map.width <= u32::from(u16::MAX) + 1
+            && height_map.height <= u32::from(u16::MAX) + 1;
+        let positions = if rows_are_packed {
+            let first_row = self.draw_origin_y.max(0) as u32;
+            let end_row = (self.draw_origin_y + self.draw_height - 1)
+                .max(self.draw_origin_y)
+                .max(0) as u32;
+            let start = positions.partition_point(|&p| p >> 16 < first_row);
+            let end = positions.partition_point(|&p| p >> 16 < end_row);
+            &positions[start..end]
+        } else {
+            positions
+        };
+        let mut mesh = height_map.build_extra_blend_draw_mesh_for_positions(
+            positions,
             self.draw_origin_x,
             self.draw_origin_y,
             self.draw_width,
             self.draw_height,
         );
         for vertices in mesh.vertices.chunks_exact_mut(6) {
-            let origin = vertices.iter().fold([f32::INFINITY; 2], |p, v| {
-                [p[0].min(v.position[0]), p[1].min(v.position[2])]
-            });
+            let origin = extra_blend_tile_origin(vertices);
             let (x, y) = height_map_cell_at_world(
                 height_map, origin[0] + height_map.scale * 0.5,
                 origin[1] + height_map.scale * 0.5,
@@ -2678,62 +2693,68 @@ impl TerrainVisualImpl {
             &stable_ids,
             &slots,
         );
-        mesh.vertices
-            .iter()
-            .enumerate()
-            .map(|(vertex_index, vertex)| {
-                let position = Vec3::from_array(vertex.position);
-                let mut normal = Vec3::Y;
-                let mut uv = vertex.tex_coords;
-                let mut slot = 0;
-                if let Some(hm) = self.height_map.as_ref() {
-                    // The draw mesh expands each tile to six indexed vertices.
-                    let first = vertex_index / 6 * 6;
-                    let origin = mesh.vertices[first..first + 6].iter().fold(
-                        [f32::INFINITY; 2],
-                        |p, v| [p[0].min(v.position[0]), p[1].min(v.position[2])],
+        let mut gpu_vertices = Vec::with_capacity(mesh.vertices.len());
+        let height_map = self.height_map.as_ref();
+        for (tile_index, vertices) in mesh.vertices.chunks_exact(6).enumerate() {
+            let origin = extra_blend_tile_origin(vertices);
+            let (x, y) = height_map.map_or((0, 0), |hm| {
+                height_map_cell_at_world(
+                    hm, origin[0] + hm.scale * 0.5, origin[1] + hm.scale * 0.5,
+                )
+            });
+            let blend = height_map.and_then(|hm| {
+                let index = hm.get_extra_blend_tile_index(x, y);
+                (index > 0)
+                    .then_some(index as usize)
+                    .and_then(|index| hm.blended_tiles.get(index))
+            });
+            let slot = tile_slots.map_or_else(
+                || {
+                    blend
+                        .and_then(|blend| {
+                            bound_textures.texture_id((blend.blend_ndx >> 2).max(0) as u32)
+                        })
+                        .and_then(|id| slots.get(&id))
+                        .copied()
+                        .unwrap_or(0) as u16
+                },
+                |slots| slots[tile_index],
+            );
+            let mut corners = [None; 4];
+            for vertex in vertices {
+                let corner_x = u32::from(vertex.position[0] > origin[0]);
+                let corner_y = u32::from(vertex.position[2] > origin[1]);
+                let corner = (corner_x | (corner_y << 1)) as usize;
+                let (normal, uv, mut color) = *corners[corner].get_or_insert_with(|| {
+                    let normal = height_map.map_or(Vec3::Y, |hm| {
+                        hm.render_normal_at_sample(x as u32 + corner_x, y as u32 + corner_y)
+                    });
+                    let uv = height_map.zip(blend).map(|(hm, blend)| {
+                        let fx = ((vertex.position[0] - origin[0]) / hm.scale).clamp(0.0, 1.0);
+                        let fy = ((vertex.position[2] - origin[1]) / hm.scale).clamp(0.0, 1.0);
+                        class_uv_for_tile(
+                            hm, &self.source_tile_classes, x, y, blend.blend_ndx as i16, fx, fy,
+                        )
+                    });
+                    let color = Self::terrain_static_diffuse_from_normal(
+                        normal, &lighting.lights, lighting.ambient,
                     );
-                    let (x, y) = height_map_cell_at_world(
-                        hm, origin[0] + hm.scale * 0.5, origin[1] + hm.scale * 0.5,
-                    );
-                    let corner_x = u32::from(position.x > origin[0]);
-                    let corner_y = u32::from(position.z > origin[1]);
-                    normal = hm.render_normal_at_sample(x as u32 + corner_x, y as u32 + corner_y);
-                    let index = hm.get_extra_blend_tile_index(x, y);
-                    if index > 0 {
-                        if let Some(blend) = hm.blended_tiles.get(index as usize) {
-                            let tile = blend.blend_ndx as i16;
-                            let packed = ((blend.blend_ndx >> 2).max(0)) as u32;
-                            if let Some(id) = bound_textures.texture_id(packed) {
-                                slot = slots.get(&id).copied().unwrap_or(0) as u16;
-                            }
-                            let fx = ((vertex.position[0] - origin[0]) / hm.scale).clamp(0.0, 1.0);
-                            let fy = ((vertex.position[2] - origin[1]) / hm.scale).clamp(0.0, 1.0);
-                            uv = class_uv_for_tile(hm, &self.source_tile_classes, x, y, tile, fx, fy);
-                        }
-                    }
-                }
-                if let Some(slots) = tile_slots {
-                    slot = slots[vertex_index / 6];
-                }
-                let mut color = Self::terrain_static_diffuse_from_normal(
-                    normal,
-                    &lighting.lights,
-                    lighting.ambient,
-                );
+                    (normal.to_array(), uv, color)
+                });
                 color[3] = vertex.color[3];
-                TerrainVertex {
+                gpu_vertices.push(TerrainVertex {
                     position: vertex.position,
-                    normal: [normal.x, normal.y, normal.z],
-                    tex_coords: uv,
+                    normal,
+                    tex_coords: uv.unwrap_or(vertex.tex_coords),
                     blend_indices: [slot, 0, 0, 0],
                     blend_weights: [1.0, 0.0, 0.0, 0.0],
                     blend_tex_coords: vertex.tex_coords,
                     blend_texture_slot: u32::MAX,
                     color,
-                }
-            })
-            .collect()
+                });
+            }
+        }
+        gpu_vertices
     }
 
     fn extra_blend_key(&self) -> ExtraBlendUploadKey {
@@ -2748,14 +2769,11 @@ impl TerrainVisualImpl {
     /// C++ draws this geometry as a second 3-way blend pass.
     pub fn upload_extra_blend_overlay(&mut self) {
         self.extra_blend_upload_key = None;
-        self.rebuild_extra_blend_gpu_state();
         let mesh = self.build_extra_blend_draw_mesh();
-        self.extra_blend_gpu_upload = ExtraBlendGpuUpload {
-            tile_count: self.extra_blend_tile_positions.len(),
-            positions: self.extra_blend_tile_positions.clone(),
-            vertex_count: mesh.vertex_count(),
-            index_count: mesh.index_count(),
-        };
+        self.extra_blend_gpu_upload.tile_count = self.extra_blend_tile_positions.len();
+        self.extra_blend_gpu_upload.positions.clone_from(&self.extra_blend_tile_positions);
+        self.extra_blend_gpu_upload.vertex_count = mesh.vertex_count();
+        self.extra_blend_gpu_upload.index_count = mesh.index_count();
         self.extra_blend_draw_mesh = mesh;
         self.extra_blend_vertex_count = self.extra_blend_draw_mesh.vertex_count() as u32;
         self.extra_blend_index_count = self.extra_blend_draw_mesh.index_count() as u32;
@@ -2783,9 +2801,7 @@ impl TerrainVisualImpl {
             let mut start = 0;
             for (tile, vertices) in self.extra_blend_draw_mesh.vertices.chunks_exact(6).enumerate() {
                 let id = self.height_map.as_ref().and_then(|hm| {
-                    let origin = vertices.iter().fold([f32::INFINITY; 2], |p, vertex| {
-                        [p[0].min(vertex.position[0]), p[1].min(vertex.position[2])]
-                    });
+                    let origin = extra_blend_tile_origin(vertices);
                     let (x, y) = height_map_cell_at_world(
                         hm, origin[0] + hm.scale * 0.5, origin[1] + hm.scale * 0.5,
                     );
@@ -3042,6 +3058,17 @@ fn tree_breeze_from_script(
         randomness: info.randomness,
         breeze_period: i32::from(info.breeze_period.max(1)),
     }
+}
+
+fn extra_blend_tile_origin(
+    vertices: &[crate::terrain::height_map::ExtraBlendDrawVertex],
+) -> [f32; 2] {
+    vertices.iter().fold([f32::INFINITY; 2], |origin, vertex| {
+        [
+            origin[0].min(vertex.position[0]),
+            origin[1].min(vertex.position[2]),
+        ]
+    })
 }
 
 fn height_map_cell_at_world(hm: &HeightMap, world_x: f32, world_z: f32) -> (i32, i32) {

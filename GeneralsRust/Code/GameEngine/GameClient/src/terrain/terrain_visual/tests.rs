@@ -1218,6 +1218,36 @@ mod tests {
     }
 
     #[test]
+    fn extra_blend_window_uses_only_its_rows_and_reindexes_on_map_load() {
+        crate::test_support::ensure_ambient_host();
+        let mut map = HeightMap::new(5, 6, 255.0, 1.0);
+        let mut indices = vec![0; 30];
+        indices[1] = 2;
+        indices[11] = 2;
+        indices[21] = 2;
+        map.assign_extra_blend_tile_ndxes(indices);
+
+        let mut visual = TerrainVisualImpl::new();
+        visual.load_heightmap_from_data(map, None, None).unwrap();
+        visual.draw_origin_x = 0;
+        visual.draw_origin_y = 2;
+        visual.draw_width = 5;
+        visual.draw_height = 3;
+        let mesh = visual.build_extra_blend_draw_mesh();
+        assert_eq!(mesh.tile_count, 1);
+        assert!(mesh.vertices.iter().all(|v| (2.0..=3.0).contains(&v.position[2])));
+
+        visual.draw_origin_y = 1;
+        visual.draw_height = 2;
+        assert!(visual.build_extra_blend_draw_mesh().is_empty());
+
+        let replacement = HeightMap::new(5, 6, 255.0, 1.0);
+        visual.load_heightmap_from_data(replacement, None, None).unwrap();
+        assert!(visual.extra_blend_tile_positions().is_empty());
+        assert!(visual.build_extra_blend_draw_mesh().is_empty());
+    }
+
+    #[test]
     fn extra_blend_draw_increments_when_tiles_exist_and_stays_zero_when_none() {
         crate::test_support::ensure_ambient_host();
         let mut with_tiles = HeightMap::new(3, 3, 255.0, 1.0);
