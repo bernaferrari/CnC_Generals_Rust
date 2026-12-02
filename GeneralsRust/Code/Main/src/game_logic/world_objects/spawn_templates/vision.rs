@@ -619,9 +619,7 @@ mod boundary_relook_tests {
             .unwrap()
             .snapshot_state();
         // Boundary reset retires the previous receipts before reattaching objects.
-        world.sightings.look.clear();
-        world.sightings.reveal_all.clear();
-        world.sightings.cover.clear();
+        world.sightings = Default::default();
         world
             .world_services
             .shroud()

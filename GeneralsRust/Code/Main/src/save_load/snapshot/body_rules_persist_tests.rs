@@ -96,7 +96,7 @@ fn detached_legacy_bdrf_remains_readable_as_a_migration_aid() {
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut legacy_bdrf = Vec::new();
-    append(&mut legacy_bdrf, &source);
+    append_policy(&mut legacy_bdrf, source.body_damage_policy());
     snapshot.lifecycle_footers.body_rules = None;
     snapshot.lifecycle_tail.splice(0..0, legacy_bdrf);
 
@@ -115,7 +115,7 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
         .unwrap();
     let builder = SnapshotBuilder::new();
     let mut legacy_bdrf = Vec::new();
-    append(&mut legacy_bdrf, &source);
+    append_policy(&mut legacy_bdrf, source.body_damage_policy());
     let mut receiving = world(0.5, 0.2);
     let old = receiving
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
@@ -223,7 +223,7 @@ fn threshold_payload_magic_bits_do_not_become_frame_headers() {
     assert!(scalar.is_finite());
     let source = world(scalar, 0.4);
     let mut bytes = Vec::new();
-    append(&mut bytes, &source);
+    append_policy(&mut bytes, source.body_damage_policy());
     assert_eq!(
         prepare(&bytes, 31).unwrap(),
         Some(source.body_damage_policy())
