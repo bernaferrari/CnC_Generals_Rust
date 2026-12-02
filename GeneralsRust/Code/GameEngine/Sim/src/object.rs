@@ -13,6 +13,7 @@ pub mod group_movement;
 pub use geometry::{sphere_edge_distance_squared, GeometryInfo, GeometryShape, GeometryType};
 mod ids;
 pub mod lifetime;
+pub mod veterancy;
 pub mod locomotor;
 pub mod locomotor_motion;
 mod movement;
