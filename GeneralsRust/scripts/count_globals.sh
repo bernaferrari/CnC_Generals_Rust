@@ -772,6 +772,15 @@ for label, rel in roots_expanded:
                     # Ignore structs under #[cfg(test)] modules/attrs.
                     if m.start() in cfg_test_depths(body) or item_has_cfg_test_attr(body, m.start()):
                         continue
+                    # The name guard exists to catch wrappers that hide interior
+                    # mutability behind an opaque type. A plain-data struct (no
+                    # interior mutability in its body, transitively) can never
+                    # hide a process global — any mutable static using it is
+                    # already caught by the main counter — so the name alone is
+                    # not a violation. Tuple/unnamed bodies stay flagged.
+                    struct_body = struct_body_text(body, name)
+                    if struct_body is not None and not body_is_mutable(body, struct_body):
+                        continue
                     new_wrappers.append(f"{rel_dir}/{fn}:{name}")
 if new_wrappers:
     print(
