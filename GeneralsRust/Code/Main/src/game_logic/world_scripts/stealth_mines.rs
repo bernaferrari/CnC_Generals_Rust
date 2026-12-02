@@ -468,18 +468,27 @@ impl GameLogic {
             })
             .collect();
 
+        // C++ mine collision and trap proximity queries start from an active
+        // mine. Skip collecting actors when neither query can consume them.
+        let can_clear_any = mines.iter().any(|(_, _, _, _, _, _, building, kind)| {
+            !*building && can_clear_mine_kind(*kind)
+        });
+        let can_trigger_any = mines.iter().any(|(_, _, _, _, proximity, _, building, _)| {
+            *proximity && !*building
+        });
+
         // Mine clearers: only after player/AI issued MINE_CLEARING_DETAIL.
-        let clearers: Vec<(ObjectId, Team, Vec3, bool)> = self
-            .objects
-            .registered()
+        let clearers: Vec<(ObjectId, Team, Vec3, bool)> = can_clear_any
+            .then(|| self.objects.registered())
+            .into_iter()
+            .flatten()
             .filter_map(|(id, obj)| {
                 if !obj.is_alive() || obj.mine_data.is_some() {
                     return None;
                 }
-                if !is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.template_name) {
-                    return None;
-                }
-                if !mine_clear_allowed_for_order(obj.test_weapon_condition(8)) {
+                if !mine_clear_allowed_for_order(obj.test_weapon_condition(8))
+                    || !is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.template_name)
+                {
                     return None;
                 }
                 let busy = matches!(
@@ -498,9 +507,10 @@ impl GameLogic {
             .collect();
 
         // Potential victims: dozers skip only DISARM + IS_ATTACKING (C++ :181-191).
-        let victims: Vec<(ObjectId, Team, Vec3, f32)> = self
-            .objects
-            .registered()
+        let victims: Vec<(ObjectId, Team, Vec3, f32)> = can_trigger_any
+            .then(|| self.objects.registered())
+            .into_iter()
+            .flatten()
             .filter_map(|(id, obj)| {
                 if !obj.is_alive() || obj.mine_data.is_some() {
                     return None;
@@ -547,7 +557,7 @@ impl GameLogic {
                 continue;
             }
             // Pure residual acquire: nearest clearable enemy/neutral mine in scan range (XZ).
-            let mine_cands: Vec<_> = mines
+            let mine_cands = mines
                 .iter()
                 .filter(|(_, mine_team, _, _, _, _, under_construction, kind)| {
                     !*under_construction && can_clear_mine_kind(*kind) && *mine_team != *cteam
@@ -565,8 +575,7 @@ impl GameLogic {
                         is_air: false,
                         eject_invulnerable: false,
                     }
-                })
-                .collect();
+                });
             let best = generals_sim::target_acquisition::pick_nearest_target_xz(
                 Some(*cid),
                 (cpos.x, cpos.z),
