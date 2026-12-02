@@ -26,9 +26,8 @@ use crate::common::{
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, ExitDoorType as ModuleExitDoorType,
-    ProductionRallyBehavior,
-    ExitInterface as ModuleExitInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface,
-    UpdateSleepTime,
+    ExitInterface as ModuleExitInterface, ProductionRallyBehavior, UPDATE_SLEEP_NONE,
+    UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use crate::object::behavior::behavior_module::{
@@ -323,11 +322,24 @@ pub struct ParkingPlaceBehavior {
 }
 
 impl ParkingPlaceBehavior {
-    pub fn new_with_module_data(object: Arc<RwLock<GameObject>>, data: game_engine::common::thing::module::ModuleDataHandle) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        if !data.is::<ParkingPlaceBehaviorModuleData>() { return Err("Invalid module data".into()); }
+    pub fn new_with_module_data(
+        object: Arc<RwLock<GameObject>>,
+        data: game_engine::common::thing::module::ModuleDataHandle,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        if !data.is::<ParkingPlaceBehaviorModuleData>() {
+            return Err("Invalid module data".into());
+        }
         Ok(Self {
-            object_id: object.read().ok().map(|g| g.get_id()).unwrap_or(crate::common::INVALID_ID),
-            module_data: game_engine::common::thing::module::ModuleDataView::new(data, |data| data.as_any().downcast_ref::<ParkingPlaceBehaviorModuleData>().expect("ParkingPlaceBehavior module data type")),
+            object_id: object
+                .read()
+                .ok()
+                .map(|g| g.get_id())
+                .unwrap_or(crate::common::INVALID_ID),
+            module_data: game_engine::common::thing::module::ModuleDataView::new(data, |data| {
+                data.as_any()
+                    .downcast_ref::<ParkingPlaceBehaviorModuleData>()
+                    .expect("ParkingPlaceBehavior module data type")
+            }),
             got_info: false,
             next_call_frame_and_phase: crate::helpers::TheGameLogic::get_frame().saturating_add(1),
             spaces: Vec::new(),
@@ -339,9 +351,10 @@ impl ParkingPlaceBehavior {
         })
     }
 
-
     /// Get module data
-    fn get_module_data(&self) -> impl std::ops::Deref<Target = ParkingPlaceBehaviorModuleData> + '_ {
+    fn get_module_data(
+        &self,
+    ) -> impl std::ops::Deref<Target = ParkingPlaceBehaviorModuleData> + '_ {
         self.module_data.read()
     }
 
@@ -1028,6 +1041,13 @@ impl BehaviorModuleInterface for ParkingPlaceBehavior {
         Some(self)
     }
 
+    fn get_parking_place_owner_control_interface(
+        &mut self,
+    ) -> Option<&mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface>
+    {
+        Some(self)
+    }
+
     /// On die callback
     /// Matches C++ ParkingPlaceBehavior::onDie (line 643)
     fn on_die(
@@ -1273,7 +1293,218 @@ impl Snapshotable for ParkingPlaceBehaviorModule {
     }
 }
 
+impl crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface
+    for ParkingPlaceBehavior
+{
+    fn defect_all_parked_units(
+        &mut self,
+        new_team: Arc<RwLock<Team>>,
+        detection_time: UnsignedInt,
+    ) {
+        // Wave 310: empty dual-world → no-op.
+        if dual_world_registry_unavailable() {
+            return;
+        }
+
+        self.build_info();
+        self.purge_dead();
+
+        let parked_ids: Vec<ObjectID> = self
+            .spaces
+            .iter()
+            .filter_map(|space| {
+                if space.object_in_space == OBJECT_INVALID_ID {
+                    None
+                } else {
+                    Some(space.object_in_space)
+                }
+            })
+            .collect();
+
+        for object_id in parked_ids {
+            let owner_id = (if self.object_id == crate::common::INVALID_ID {
+                None
+            } else {
+                crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
+                    .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
+            })
+            .and_then(|owner| owner.read().ok().map(|g| g.get_id()));
+            let new_team_player_id = new_team
+                .read()
+                .ok()
+                .and_then(|team| team.get_controlling_player_id());
+            let Some(should_release) = crate::object::registry::OBJECT_REGISTRY
+                .with_object_mut(object_id, |guard| {
+                    if guard.is_effectively_dead() {
+                        return None;
+                    }
+
+                    let takeoff_or_landing = guard
+                        .get_ai()
+                        .and_then(|ai| {
+                            ai.lock()
+                                .ok()
+                                .map(|ai| ai.is_takeoff_or_landing_in_progress())
+                        })
+                        .unwrap_or(false);
+
+                    if guard.is_above_terrain() && !takeoff_or_landing {
+                        let obj_player_id = guard.get_controlling_player_id();
+                        if new_team_player_id != obj_player_id {
+                            if let Some(oid) = owner_id {
+                                if guard.get_producer_id() == oid {
+                                    guard.set_producer(None);
+                                }
+                            }
+                            return Some(true);
+                        }
+                        Some(false)
+                    } else {
+                        guard.defect(Some(new_team.clone()), detection_time);
+                        Some(false)
+                    }
+                })
+                .flatten()
+            else {
+                continue;
+            };
+            if should_release {
+                self.release_space(object_id);
+            }
+        }
+
+        self.purge_dead();
+    }
+}
+
+impl game_engine::common::thing::module::ParkingPlaceBehavior for ParkingPlaceBehavior {
+    fn should_reserve_door_when_queued(&self, produced_at_helipad: bool) -> bool {
+        !produced_at_helipad
+    }
+
+    fn has_available_space_for(&self, produced_at_helipad: bool) -> bool {
+        if !self.got_info {
+            return false;
+        }
+        if produced_at_helipad {
+            return true;
+        }
+        for space in &self.spaces {
+            let mut id = space.object_in_space;
+            if id != OBJECT_INVALID_ID {
+                let is_dead = TheGameLogic::find_object_by_id(id)
+                    .and_then(|obj| obj.read().ok().map(|g| g.is_effectively_dead()))
+                    .unwrap_or(true);
+                if is_dead {
+                    id = OBJECT_INVALID_ID;
+                }
+            }
+            if id == OBJECT_INVALID_ID && !space.reserved_for_exit {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn has_reserved_space(&self, id: ObjectID) -> bool {
+        ParkingPlaceBehaviorInterfaceTrait::has_reserved_space(self, id)
+    }
+
+    fn get_space_index(&self, id: ObjectID) -> Int {
+        ParkingPlaceBehaviorInterfaceTrait::get_space_index(self, id)
+    }
+
+    fn reserve_space(
+        &mut self,
+        id: ObjectID,
+        parking_offset: Real,
+        info: &mut game_engine::common::thing::module::ParkingPlaceInfo,
+    ) -> bool {
+        ParkingPlaceBehaviorInterfaceTrait::reserve_space(self, id, parking_offset, info)
+    }
+
+    fn release_space(&mut self, id: ObjectID) {
+        ParkingPlaceBehaviorInterfaceTrait::release_space(self, id)
+    }
+
+    fn reserve_runway(&mut self, id: ObjectID, for_landing: bool) -> bool {
+        ParkingPlaceBehaviorInterfaceTrait::reserve_runway(self, id, for_landing)
+    }
+
+    fn calc_pp_info(
+        &self,
+        id: ObjectID,
+        info: &mut game_engine::common::thing::module::ParkingPlaceInfo,
+    ) {
+        ParkingPlaceBehaviorInterfaceTrait::calc_pp_info(self, id, info)
+    }
+
+    fn release_runway(&mut self, id: ObjectID) {
+        ParkingPlaceBehaviorInterfaceTrait::release_runway(self, id)
+    }
+
+    fn get_runway_count(&self) -> Int {
+        ParkingPlaceBehaviorInterfaceTrait::get_runway_count(self)
+    }
+
+    fn get_runway_reservation(
+        &mut self,
+        runway: Int,
+        reservation_type: game_engine::common::thing::module::RunwayReservationType,
+    ) -> ObjectID {
+        ParkingPlaceBehaviorInterfaceTrait::get_runway_reservation(self, runway, reservation_type)
+    }
+
+    fn transfer_runway_reservation_to_next_in_line_for_takeoff(&mut self, id: ObjectID) {
+        ParkingPlaceBehaviorInterfaceTrait::transfer_runway_reservation_to_next_in_line_for_takeoff(
+            self, id,
+        )
+    }
+
+    fn get_approach_height(&self) -> Real {
+        ParkingPlaceBehaviorInterfaceTrait::get_approach_height(self)
+    }
+
+    fn get_landing_deck_height_offset(&self) -> Real {
+        ParkingPlaceBehaviorInterfaceTrait::get_landing_deck_height_offset(self)
+    }
+
+    fn set_healee(&mut self, healee: Option<ObjectID>, add: bool) {
+        ParkingPlaceBehaviorInterfaceTrait::set_healee(self, healee, add)
+    }
+
+    fn kill_all_parked_units(&mut self) {
+        ParkingPlaceBehaviorInterfaceTrait::kill_all_parked_units(self)
+    }
+
+    fn calc_best_parking_assignment(
+        &mut self,
+        id: ObjectID,
+        pos: &mut Coord3D,
+        old_index: Option<&mut Int>,
+        new_index: Option<&mut Int>,
+    ) -> bool {
+        ParkingPlaceBehaviorInterfaceTrait::calc_best_parking_assignment(
+            self, id, pos, old_index, new_index,
+        )
+    }
+
+    fn get_taxi_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
+        ParkingPlaceBehaviorInterfaceTrait::get_taxi_locations(self, id)
+    }
+
+    fn get_creation_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
+        ParkingPlaceBehaviorInterfaceTrait::get_creation_locations(self, id)
+    }
+}
+
 impl Module for ParkingPlaceBehaviorModule {
+    fn get_parking_place_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ParkingPlaceBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_production_rally_point_behavior(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
@@ -1527,7 +1758,8 @@ impl ModuleExitInterface for ParkingPlaceBehavior {
             let _ = guard.set_position(&ppinfo.hangar_internal);
             let _ = guard.set_orientation(ppinfo.hangar_internal_orient);
         }
-        let ai_store = the_ai(); if let Ok(ai_guard) = ai_store.read() {
+        let ai_store = the_ai();
+        if let Ok(ai_guard) = ai_store.read() {
             if let Some(pf_arc) = ai_guard.pathfinder() {
                 if let Ok(mut pf) = pf_arc.write() {
                     pf.add_object_to_map(object_id, &[ppinfo.hangar_internal], false);
@@ -1749,86 +1981,6 @@ impl ParkingPlaceBehaviorInterfaceTrait for ParkingPlaceBehavior {
         ParkingPlaceBehavior::kill_all_parked_units(self);
     }
 
-    fn defect_all_parked_units(
-        &mut self,
-        new_team: Arc<RwLock<Team>>,
-        detection_time: UnsignedInt,
-    ) {
-        // Wave 310: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        self.build_info();
-        self.purge_dead();
-
-        let parked_ids: Vec<ObjectID> = self
-            .spaces
-            .iter()
-            .filter_map(|space| {
-                if space.object_in_space == OBJECT_INVALID_ID {
-                    None
-                } else {
-                    Some(space.object_in_space)
-                }
-            })
-            .collect();
-
-        for object_id in parked_ids {
-            let owner_id = (if self.object_id == crate::common::INVALID_ID {
-                None
-            } else {
-                crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
-                    .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
-            })
-            .and_then(|owner| owner.read().ok().map(|g| g.get_id()));
-            let new_team_player_id = new_team
-                .read()
-                .ok()
-                .and_then(|team| team.get_controlling_player_id());
-            let Some(should_release) = crate::object::registry::OBJECT_REGISTRY
-                .with_object_mut(object_id, |guard| {
-                    if guard.is_effectively_dead() {
-                        return None;
-                    }
-
-                    let takeoff_or_landing = guard
-                        .get_ai()
-                        .and_then(|ai| {
-                            ai.lock()
-                                .ok()
-                                .map(|ai| ai.is_takeoff_or_landing_in_progress())
-                        })
-                        .unwrap_or(false);
-
-                    if guard.is_above_terrain() && !takeoff_or_landing {
-                        let obj_player_id = guard.get_controlling_player_id();
-                        if new_team_player_id != obj_player_id {
-                            if let Some(oid) = owner_id {
-                                if guard.get_producer_id() == oid {
-                                    guard.set_producer(None);
-                                }
-                            }
-                            return Some(true);
-                        }
-                        Some(false)
-                    } else {
-                        guard.defect(Some(new_team.clone()), detection_time);
-                        Some(false)
-                    }
-                })
-                .flatten()
-            else {
-                continue;
-            };
-            if should_release {
-                self.release_space(object_id);
-            }
-        }
-
-        self.purge_dead();
-    }
-
     fn calc_best_parking_assignment(
         &mut self,
         id: ObjectID,
@@ -1859,7 +2011,10 @@ impl ParkingPlaceBehaviorFactory {
         thing: Arc<RwLock<GameObject>>,
         module_data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> Result<Box<dyn BehaviorModuleInterface>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(Box::new(ParkingPlaceBehavior::new_with_module_data(thing, module_data)?))
+        Ok(Box::new(ParkingPlaceBehavior::new_with_module_data(
+            thing,
+            module_data,
+        )?))
     }
 }
 

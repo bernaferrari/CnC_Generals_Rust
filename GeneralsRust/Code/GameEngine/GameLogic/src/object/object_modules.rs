@@ -6,6 +6,7 @@
 
 use super::object_impl_imports::*;
 use super::*;
+use crate::object::behavior::behavior_module::PPInfo;
 
 #[cfg(test)]
 mod contain_installation_tests;
@@ -39,6 +40,109 @@ impl DockUpdateHandle {
     ) -> Option<R> {
         self.entry
             .with_module(|module| module.get_dock_update_interface().map(f))
+    }
+}
+
+/// Adapt the value/ObjectID Common parking seam into the legacy GameLogic
+/// parking query. The only template input consumed by the legacy interface is
+/// the authored ProducedAtHelipad bit; defection is intentionally separate
+/// GameLogic-owned control.
+struct CommonParkingPlaceAdapter<'a> {
+    behavior: &'a mut dyn game_engine::common::thing::module::ParkingPlaceBehavior,
+}
+
+impl crate::object::behavior::behavior_module::ParkingPlaceBehaviorInterface
+    for CommonParkingPlaceAdapter<'_>
+{
+    fn should_reserve_door_when_queued(&self, thing_template: &ObjectTemplate) -> Bool {
+        self.behavior
+            .should_reserve_door_when_queued(thing_template.is_kind_of(KindOf::ProducedAtHelipad))
+    }
+
+    fn has_available_space_for(&self, thing_template: &ObjectTemplate) -> Bool {
+        self.behavior
+            .has_available_space_for(thing_template.is_kind_of(KindOf::ProducedAtHelipad))
+    }
+
+    fn has_reserved_space(&self, id: ObjectID) -> Bool {
+        self.behavior.has_reserved_space(id)
+    }
+
+    fn get_space_index(&self, id: ObjectID) -> Int {
+        self.behavior.get_space_index(id)
+    }
+
+    fn reserve_space(&mut self, id: ObjectID, parking_offset: Real, info: &mut PPInfo) -> Bool {
+        self.behavior.reserve_space(id, parking_offset, info)
+    }
+
+    fn release_space(&mut self, id: ObjectID) {
+        self.behavior.release_space(id)
+    }
+
+    fn reserve_runway(&mut self, id: ObjectID, for_landing: Bool) -> Bool {
+        self.behavior.reserve_runway(id, for_landing)
+    }
+
+    fn calc_pp_info(&self, id: ObjectID, info: &mut PPInfo) {
+        self.behavior.calc_pp_info(id, info)
+    }
+
+    fn release_runway(&mut self, id: ObjectID) {
+        self.behavior.release_runway(id)
+    }
+
+    fn get_runway_count(&self) -> Int {
+        self.behavior.get_runway_count()
+    }
+
+    fn get_runway_reservation(
+        &mut self,
+        runway: Int,
+        reservation_type: crate::object::behavior::behavior_module::RunwayReservationType,
+    ) -> ObjectID {
+        self.behavior
+            .get_runway_reservation(runway, reservation_type)
+    }
+
+    fn transfer_runway_reservation_to_next_in_line_for_takeoff(&mut self, id: ObjectID) {
+        self.behavior
+            .transfer_runway_reservation_to_next_in_line_for_takeoff(id)
+    }
+
+    fn get_approach_height(&self) -> Real {
+        self.behavior.get_approach_height()
+    }
+
+    fn get_landing_deck_height_offset(&self) -> Real {
+        self.behavior.get_landing_deck_height_offset()
+    }
+
+    fn set_healee(&mut self, healee: Option<ObjectID>, add: Bool) {
+        self.behavior.set_healee(healee, add)
+    }
+
+    fn kill_all_parked_units(&mut self) {
+        self.behavior.kill_all_parked_units()
+    }
+
+    fn calc_best_parking_assignment(
+        &mut self,
+        id: ObjectID,
+        pos: &mut Coord3D,
+        old_index: Option<&mut Int>,
+        new_index: Option<&mut Int>,
+    ) -> Bool {
+        self.behavior
+            .calc_best_parking_assignment(id, pos, old_index, new_index)
+    }
+
+    fn get_taxi_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
+        self.behavior.get_taxi_locations(id)
+    }
+
+    fn get_creation_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
+        self.behavior.get_creation_locations(id)
     }
 }
 
@@ -175,9 +279,8 @@ impl Object {
     {
         let mut func = func;
         for entry in &self.modules {
-            let result = entry.with_module(|module| {
-                module.get_dock_update_interface().map(&mut func)
-            });
+            let result =
+                entry.with_module(|module| module.get_dock_update_interface().map(&mut func));
 
             if result.is_some() {
                 return result;
@@ -213,9 +316,8 @@ impl Object {
     {
         let mut func = func;
         for entry in &self.modules {
-            let result = entry.with_module(|module| {
-                module.get_horde_update_interface().map(&mut func)
-            });
+            let result =
+                entry.with_module(|module| module.get_horde_update_interface().map(&mut func));
 
             if result.is_some() {
                 return result;
@@ -232,9 +334,8 @@ impl Object {
     {
         let mut func = func;
         for entry in &self.modules {
-            let result = entry.with_module(|module| {
-                module.get_overcharge_behavior_interface().map(&mut func)
-            });
+            let result = entry
+                .with_module(|module| module.get_overcharge_behavior_interface().map(&mut func));
 
             if result.is_some() {
                 return result;
@@ -263,9 +364,8 @@ impl Object {
         let mut func = func;
         let mut found = None;
         for entry in &self.modules {
-            let result = entry.with_module(|module| {
-                module.get_power_plant_update_interface().map(&mut func)
-            });
+            let result = entry
+                .with_module(|module| module.get_power_plant_update_interface().map(&mut func));
             if result.is_some() {
                 found = result;
             }
@@ -365,10 +465,7 @@ impl Object {
             .iter()
             .find(|registration| registration.module_index == Some(index))
             .map(|registration| Arc::clone(&registration.module));
-        Some((
-            BehaviorModuleHandle::new(Arc::clone(entry)),
-            registration,
-        ))
+        Some((BehaviorModuleHandle::new(Arc::clone(entry)), registration))
     }
 
     /// Exact registration whose installed entry carries this module-data
@@ -379,12 +476,15 @@ impl Object {
         &self,
         data: &ModuleDataHandle,
     ) -> Option<UpdateModulePtr> {
-        let mut registrations = self.update_module_registrations.iter().filter(|registration| {
-            registration
-                .module_index
-                .and_then(|index| self.modules.get(index))
-                .is_some_and(|entry| ModuleDataHandle::ptr_eq(entry.data(), data))
-        });
+        let mut registrations = self
+            .update_module_registrations
+            .iter()
+            .filter(|registration| {
+                registration
+                    .module_index
+                    .and_then(|index| self.modules.get(index))
+                    .is_some_and(|entry| ModuleDataHandle::ptr_eq(entry.data(), data))
+            });
         let registration = registrations.next()?;
         if registrations.next().is_some() {
             return None;
@@ -639,8 +739,11 @@ impl Object {
                         crate::contain_module_overrides::contain_handle_for_module(module),
                     ) {
                         let result: Result<(), String> = (|| {
-                            let mut contain = contain.lock().map_err(|_| "cave contain poisoned".to_string())?;
-                            contain.on_owner_created_with_cave(system)
+                            let mut contain = contain
+                                .lock()
+                                .map_err(|_| "cave contain poisoned".to_string())?;
+                            contain
+                                .on_owner_created_with_cave(system)
                                 .ok_or_else(|| "cave creation callback absent".to_string())?
                                 .map_err(|error| error.to_string())
                         })();
@@ -847,11 +950,8 @@ impl Object {
 
     pub fn get_object_exit_interface(&self) -> Option<ExitInterfaceHandle> {
         for entry in &self.modules {
-            let has_exit = entry.with_module(|module| {
-                module_production_behavior_kind(module)
-                    .map(|kind| kind.is_exit_capable())
-                    .unwrap_or(false)
-            });
+            let has_exit =
+                entry.with_module(|module| module.get_production_exit_behavior().is_some());
             if has_exit {
                 return Some(ExitInterfaceHandle::module(Arc::clone(entry)));
             }
@@ -1419,15 +1519,61 @@ impl Object {
 
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_production_behavior_kind(module)
-                    .and_then(ProductionBehaviorModuleKindMut::into_parking_place_interface)
-                    .map(|parking| func(parking))
+                module.get_parking_place_behavior().map(|behavior| {
+                    let mut adapter = CommonParkingPlaceAdapter { behavior };
+                    func(&mut adapter)
+                })
             });
             if result.is_some() {
                 return result;
             }
         }
 
+        None
+    }
+
+    /// GameLogic-owned parked-unit defection control. This deliberately does
+    /// not cross the Common module seam because it mutates objects through a
+    /// concrete team owner. Template-installed module wrappers are narrowed at
+    /// this single control edge.
+    pub fn with_parking_place_owner_control<F, R>(&self, func: F) -> Option<R>
+    where
+        F: FnMut(
+            &mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface,
+        ) -> R,
+    {
+        let mut func = func;
+        for behavior in &self.behaviors {
+            let mut behavior = behavior.clone();
+            if let Ok(mut guard) = behavior.access() {
+                if let Some(control) = guard.get_parking_place_owner_control_interface() {
+                    return Some(func(control));
+                }
+            }
+        }
+
+        for entry in &self.modules {
+            let result = entry.with_module(|module| {
+                if let Some(module) = module
+                    .as_any_mut()
+                    .downcast_mut::<crate::object::behavior::parking_place_behavior::ParkingPlaceBehaviorModule>(
+                ) {
+                    let control: &mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface = module.behavior_mut();
+                    return Some(func(control));
+                }
+                if let Some(module) = module
+                    .as_any_mut()
+                    .downcast_mut::<crate::object::behavior::flight_deck_behavior::FlightDeckBehaviorModule>(
+                ) {
+                    let control: &mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface = module.behavior_mut();
+                    return Some(func(control));
+                }
+                None
+            });
+            if result.is_some() {
+                return result;
+            }
+        }
         None
     }
 

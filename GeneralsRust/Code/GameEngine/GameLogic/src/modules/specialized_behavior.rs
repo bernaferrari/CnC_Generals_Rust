@@ -217,19 +217,8 @@ pub trait ExitInterface {
 
 }
 
-/// Exit door type
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitDoorType {
-    None,
-    NoneAvailable,
-    Primary,
-    Secondary,
-    Emergency,
-    Door1,
-    Door2,
-    Door3,
-    Door4,
-}
+/// Exit door identity is shared with the Common module seam.
+pub use game_engine::common::thing::module::ExitDoorType;
 
 // Module constants - using enum variants
 pub const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;

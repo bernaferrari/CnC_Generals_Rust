@@ -159,15 +159,89 @@ struct ModuleExitSource {
     entry: Arc<ModuleEntry>,
 }
 
+/// Adapt the value/ObjectID production-exit seam back into the GameLogic-wide
+/// exit interface. The production exits exposed through this seam ignore the
+/// legacy borrowed spawner/spawn inputs, so discarding them here preserves the
+/// exact installed behavior while keeping Object out of Common.
+struct CommonProductionExitAdapter<'a> {
+    behavior: &'a mut dyn game_engine::common::thing::module::ProductionExitBehavior,
+}
+
+impl ExitInterface for CommonProductionExitAdapter<'_> {
+    fn can_exit(&self, object_id: ObjectID) -> bool {
+        self.behavior.can_exit(object_id)
+    }
+
+    fn exit(&mut self, object_id: ObjectID) -> bool {
+        self.behavior.exit(object_id)
+    }
+
+    fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
+        self.behavior.get_rally_point()
+    }
+
+    fn get_exit_position(&self, exit_position: &mut Coord3D) -> bool {
+        self.behavior.get_exit_position(exit_position)
+    }
+
+    fn get_natural_rally_point(&self, rally_point: &mut Coord3D, offset: bool) -> bool {
+        self.behavior.get_natural_rally_point(rally_point, offset)
+    }
+
+    fn reserve_door_for_exit(
+        &mut self,
+        _spawner: Option<&Object>,
+        _spawn: Option<&Object>,
+    ) -> crate::modules::ExitDoorType {
+        self.behavior.reserve_door_for_exit()
+    }
+
+    fn unreserve_door_for_exit(&mut self, door: crate::modules::ExitDoorType) {
+        self.behavior.unreserve_door_for_exit(door)
+    }
+
+    fn exit_object_via_door(
+        &mut self,
+        obj_id: ObjectID,
+        door: crate::modules::ExitDoorType,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.behavior.exit_object_via_door(obj_id, door)
+    }
+
+    fn exit_object_in_a_hurry(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.behavior.exit_object_in_a_hurry(obj_id)
+    }
+
+    fn exit_object_by_budding(
+        &mut self,
+        obj_id: ObjectID,
+        host_id: Option<ObjectID>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.behavior.exit_object_by_budding(obj_id, host_id)
+    }
+
+    fn use_spawn_rally_point(&self) -> bool {
+        self.behavior.use_spawn_rally_point()
+    }
+
+    fn is_exit_busy(&self) -> bool {
+        self.behavior.is_exit_busy()
+    }
+}
+
 impl ModuleExitSource {
     fn with_exit_behavior<F, R>(&self, func: F) -> Option<R>
     where
         F: FnOnce(&mut dyn ExitInterface) -> R,
     {
         self.entry.with_module(|module| {
-            module_production_behavior_kind(module)
-                .and_then(ProductionBehaviorModuleKindMut::into_exit_interface)
-                .map(func)
+            module.get_production_exit_behavior().map(|behavior| {
+                let mut adapter = CommonProductionExitAdapter { behavior };
+                func(&mut adapter)
+            })
         })
     }
 }

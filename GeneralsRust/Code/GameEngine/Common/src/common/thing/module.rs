@@ -14,7 +14,9 @@ use crate::common::{
     ascii_string::AsciiString,
     game_common::{AiCommandType, CommandSourceType},
     ini::ini_fx_list::{fx_list_obj_runtime, get_fx_list_store},
-    system::upgrade::{ObjectCreationUpgradeDefinition, UpgradeCenter, UpgradeTemplate, get_upgrade_center},
+    system::upgrade::{
+        ObjectCreationUpgradeDefinition, UpgradeCenter, UpgradeTemplate, get_upgrade_center,
+    },
     system::{Snapshotable, Xfer, build_assistant::ObjectID},
 };
 use std::{
@@ -199,14 +201,16 @@ impl ModuleDataHandle {
     }
 
     pub fn from_box(data: Box<dyn ModuleData>) -> Self {
-        Self(Arc::new(parking_lot::RwLock::new(ModuleDataState { data, dirty: false })))
+        Self(Arc::new(parking_lot::RwLock::new(ModuleDataState {
+            data,
+            dirty: false,
+        })))
     }
 
     pub fn read(&self) -> ModuleDataGuard<'_> {
-        ModuleDataGuard(parking_lot::RwLockReadGuard::map(
-            self.0.read(),
-            |state| state.data.as_ref(),
-        ))
+        ModuleDataGuard(parking_lot::RwLockReadGuard::map(self.0.read(), |state| {
+            state.data.as_ref()
+        }))
     }
 
     pub fn write(&self) -> parking_lot::MappedRwLockWriteGuard<'_, dyn ModuleData> {
@@ -230,9 +234,7 @@ impl ModuleDataHandle {
 /// Shared data borrow with downcasts forwarded to the definition rather than
 /// to the guard itself. This also avoids blanket `Any` implementations
 /// requiring the guard's borrow to be `'static`.
-pub struct ModuleDataGuard<'a>(
-    parking_lot::MappedRwLockReadGuard<'a, dyn ModuleData>,
-);
+pub struct ModuleDataGuard<'a>(parking_lot::MappedRwLockReadGuard<'a, dyn ModuleData>);
 
 impl<'a> ModuleDataGuard<'a> {
     pub fn as_any(&self) -> &dyn Any {
@@ -244,12 +246,11 @@ impl<'a> ModuleDataGuard<'a> {
     }
 
     /// Keep the data borrow alive while exposing a typed definition.
-    pub fn into_downcast<T: 'static>(
-        self,
-    ) -> Option<parking_lot::MappedRwLockReadGuard<'a, T>> {
+    pub fn into_downcast<T: 'static>(self) -> Option<parking_lot::MappedRwLockReadGuard<'a, T>> {
         parking_lot::MappedRwLockReadGuard::try_map(self.0, |data| {
             ModuleData::as_any(data).downcast_ref::<T>()
-        }).ok()
+        })
+        .ok()
     }
 
     /// Conditionally project a definition while retaining its shared guard.
@@ -286,7 +287,10 @@ pub struct ModuleDataRemap {
 impl ModuleDataRemap {
     /// A transaction tracks reverse mappings and changes to its private copies.
     pub fn transaction_fork() -> Self {
-        Self { entries: HashMap::new(), reverse: Some(HashMap::new()) }
+        Self {
+            entries: HashMap::new(),
+            reverse: Some(HashMap::new()),
+        }
     }
 
     pub fn remap(&mut self, source: &ModuleDataHandle) -> ModuleDataHandle {
@@ -304,7 +308,8 @@ impl ModuleDataRemap {
 
     /// Resolve a private transaction copy to its original identity.
     pub fn restore(&self, handle: &ModuleDataHandle) -> ModuleDataHandle {
-        self.reverse.as_ref()
+        self.reverse
+            .as_ref()
             .and_then(|reverse| reverse.get(&(Arc::as_ptr(&handle.0) as usize)))
             .cloned()
             .unwrap_or_else(|| handle.clone())
@@ -332,21 +337,24 @@ pub struct ModuleDataView<T: ?Sized + 'static> {
 
 impl<T: ?Sized + 'static> Clone for ModuleDataView<T> {
     fn clone(&self) -> Self {
-        Self { handle: self.handle.clone(), project: self.project }
+        Self {
+            handle: self.handle.clone(),
+            project: self.project,
+        }
     }
 }
 
 impl<T: ?Sized + 'static> std::fmt::Debug for ModuleDataView<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("ModuleDataView").field("handle", &self.handle).finish()
+        formatter
+            .debug_struct("ModuleDataView")
+            .field("handle", &self.handle)
+            .finish()
     }
 }
 
 impl<T: ?Sized + 'static> ModuleDataView<T> {
-    pub fn new(
-        handle: ModuleDataHandle,
-        project: for<'a> fn(&'a dyn ModuleData) -> &'a T,
-    ) -> Self {
+    pub fn new(handle: ModuleDataHandle, project: for<'a> fn(&'a dyn ModuleData) -> &'a T) -> Self {
         Self { handle, project }
     }
 
@@ -768,6 +776,186 @@ pub trait FlightDeckCommandBehavior: Send + Sync {
 /// needed for this operation.
 pub trait ProductionRallyPointBehavior: Send + Sync {
     fn set_production_rally_point(&mut self, pos: &generals_game_domain::primitives::Coord3D);
+}
+
+/// Exit door identity used by production exits and containment. This is a
+/// value type in C++ (`ExitDoorType`), so it can cross the Common module seam
+/// without exposing gameplay owners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitDoorType {
+    None,
+    NoneAvailable,
+    Primary,
+    Secondary,
+    Emergency,
+    Door1,
+    Door2,
+    Door3,
+    Door4,
+}
+
+/// Production-exit operations exposed by production exit behaviors. Object
+/// identity travels as stable object IDs. The installed production exits that
+/// expose this interface do not inspect the legacy borrowed spawner/spawn
+/// objects when reserving a door, so that operation is object-free here.
+pub trait ProductionExitBehavior: Send + Sync {
+    fn can_exit(&self, object_id: ObjectID) -> bool;
+    fn exit(&mut self, object_id: ObjectID) -> bool;
+
+    fn get_rally_point(
+        &self,
+    ) -> Result<
+        Option<generals_game_domain::primitives::Coord3D>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        Ok(None)
+    }
+
+    fn get_exit_position(
+        &self,
+        _exit_position: &mut generals_game_domain::primitives::Coord3D,
+    ) -> bool {
+        false
+    }
+
+    fn get_natural_rally_point(
+        &self,
+        _rally_point: &mut generals_game_domain::primitives::Coord3D,
+        _offset: bool,
+    ) -> bool {
+        false
+    }
+
+    fn reserve_door_for_exit(&mut self) -> ExitDoorType {
+        ExitDoorType::None
+    }
+
+    fn unreserve_door_for_exit(&mut self, _door: ExitDoorType) {}
+
+    fn exit_object_via_door(
+        &mut self,
+        _obj_id: ObjectID,
+        _door: ExitDoorType,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn exit_object_in_a_hurry(
+        &mut self,
+        _obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn exit_object_by_budding(
+        &mut self,
+        _obj_id: ObjectID,
+        _host_id: Option<ObjectID>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn use_spawn_rally_point(&self) -> bool {
+        false
+    }
+
+    fn is_exit_busy(&self) -> bool {
+        false
+    }
+}
+
+/// Runway reservation selector used by parking-place behaviors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunwayReservationType {
+    Takeoff,
+    Landing,
+}
+
+/// Parking/runway placement facts (`PPInfo` in C++). All fields are shared
+/// coordinate/scalar values, so callers can exchange them across the module
+/// seam without borrowing GameLogic objects.
+#[derive(Debug, Clone)]
+pub struct ParkingPlaceInfo {
+    pub parking_space: generals_game_domain::primitives::Coord3D,
+    pub parking_orientation: f32,
+    pub runway_prep: generals_game_domain::primitives::Coord3D,
+    pub runway_start: generals_game_domain::primitives::Coord3D,
+    pub runway_end: generals_game_domain::primitives::Coord3D,
+    pub runway_exit: generals_game_domain::primitives::Coord3D,
+    pub runway_landing_start: generals_game_domain::primitives::Coord3D,
+    pub runway_landing_end: generals_game_domain::primitives::Coord3D,
+    pub runway_approach: generals_game_domain::primitives::Coord3D,
+    pub hangar_internal: generals_game_domain::primitives::Coord3D,
+    pub runway_takeoff_dist: f32,
+    pub hangar_internal_orient: f32,
+}
+
+impl Default for ParkingPlaceInfo {
+    fn default() -> Self {
+        use generals_game_domain::primitives::CoordOrigin;
+        Self {
+            parking_space: generals_game_domain::primitives::Coord3D::origin(),
+            parking_orientation: 0.0,
+            runway_prep: generals_game_domain::primitives::Coord3D::origin(),
+            runway_start: generals_game_domain::primitives::Coord3D::origin(),
+            runway_end: generals_game_domain::primitives::Coord3D::origin(),
+            runway_exit: generals_game_domain::primitives::Coord3D::origin(),
+            runway_landing_start: generals_game_domain::primitives::Coord3D::origin(),
+            runway_landing_end: generals_game_domain::primitives::Coord3D::origin(),
+            runway_approach: generals_game_domain::primitives::Coord3D::origin(),
+            hangar_internal: generals_game_domain::primitives::Coord3D::origin(),
+            runway_takeoff_dist: 0.0,
+            hangar_internal_orient: 0.0,
+        }
+    }
+}
+
+/// Value/object-ID parking-place operations exposed by parking behaviors.
+/// `produced_at_helipad` is the exact template fact consumed by the legacy
+/// interface. Parked-unit defection is deliberately absent: that operation
+/// mutates gameplay objects through a concrete team owner and remains a
+/// GameLogic-owned control edge rather than an owner-smuggling Common type.
+pub trait ParkingPlaceBehavior: Send + Sync {
+    fn should_reserve_door_when_queued(&self, produced_at_helipad: bool) -> bool;
+    fn has_available_space_for(&self, produced_at_helipad: bool) -> bool;
+    fn has_reserved_space(&self, id: ObjectID) -> bool;
+    fn get_space_index(&self, id: ObjectID) -> i32;
+    fn reserve_space(
+        &mut self,
+        id: ObjectID,
+        parking_offset: f32,
+        info: &mut ParkingPlaceInfo,
+    ) -> bool;
+    fn release_space(&mut self, id: ObjectID);
+    fn reserve_runway(&mut self, id: ObjectID, for_landing: bool) -> bool;
+    fn calc_pp_info(&self, id: ObjectID, info: &mut ParkingPlaceInfo);
+    fn release_runway(&mut self, id: ObjectID);
+    fn get_runway_count(&self) -> i32;
+    fn get_runway_reservation(
+        &mut self,
+        runway: i32,
+        reservation_type: RunwayReservationType,
+    ) -> ObjectID;
+    fn transfer_runway_reservation_to_next_in_line_for_takeoff(&mut self, id: ObjectID);
+    fn get_approach_height(&self) -> f32;
+    fn get_landing_deck_height_offset(&self) -> f32;
+    fn set_healee(&mut self, healee: Option<ObjectID>, add: bool);
+    fn kill_all_parked_units(&mut self);
+    fn calc_best_parking_assignment(
+        &mut self,
+        id: ObjectID,
+        pos: &mut generals_game_domain::primitives::Coord3D,
+        old_index: Option<&mut i32>,
+        new_index: Option<&mut i32>,
+    ) -> bool;
+    fn get_taxi_locations(
+        &self,
+        id: ObjectID,
+    ) -> Option<&Vec<generals_game_domain::primitives::Coord3D>>;
+    fn get_creation_locations(
+        &self,
+        id: ObjectID,
+    ) -> Option<&Vec<generals_game_domain::primitives::Coord3D>>;
 }
 
 /// Horde membership state exposed by `HordeUpdate`.
@@ -1224,6 +1412,18 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
         None
     }
 
+    /// Typed accessor for production-exit control. Only production exit
+    /// implementations override this; object identity remains ObjectID-based.
+    fn get_production_exit_behavior(&mut self) -> Option<&mut dyn ProductionExitBehavior> {
+        None
+    }
+
+    /// Typed accessor for value/object-ID parking-place control. Owner-coupled
+    /// parked-unit defection is intentionally not part of this Common seam.
+    fn get_parking_place_behavior(&mut self) -> Option<&mut dyn ParkingPlaceBehavior> {
+        None
+    }
+
     fn get_flight_deck_command_behavior(&mut self) -> Option<&mut dyn FlightDeckCommandBehavior> {
         None
     }
@@ -1236,7 +1436,9 @@ pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
         None
     }
 
-    fn get_overcharge_behavior_interface(&mut self) -> Option<&mut dyn OverchargeBehaviorInterface> {
+    fn get_overcharge_behavior_interface(
+        &mut self,
+    ) -> Option<&mut dyn OverchargeBehaviorInterface> {
         None
     }
 
@@ -1904,7 +2106,10 @@ mod tests {
         let allocation = std::ptr::from_ref(&*data.read());
         let mut session = ModuleDataRemap::default();
         let session_data = session.remap(&data);
-        assert!(ModuleDataHandle::ptr_eq(&session_data, &session.remap(&alias)));
+        assert!(ModuleDataHandle::ptr_eq(
+            &session_data,
+            &session.remap(&alias)
+        ));
         assert!(!ModuleDataHandle::ptr_eq(&data, &session_data));
         session_data.write().set_module_tag_name_key(21);
         assert_eq!(data.read().get_module_tag_name_key(), 9);
@@ -1924,7 +2129,10 @@ mod tests {
         // An untouched definition must not be overwritten at commit.
         untouched.write().set_module_tag_name_key(6);
         assert!(ModuleDataHandle::ptr_eq(&accepted.restore(&staged), &alias));
-        assert!(ModuleDataHandle::ptr_eq(&accepted.restore(&staged_untouched), &untouched));
+        assert!(ModuleDataHandle::ptr_eq(
+            &accepted.restore(&staged_untouched),
+            &untouched
+        ));
         accepted.commit();
         assert_eq!(alias.read().get_module_tag_name_key(), 44);
         assert!(std::ptr::eq(allocation, &*data.read()));

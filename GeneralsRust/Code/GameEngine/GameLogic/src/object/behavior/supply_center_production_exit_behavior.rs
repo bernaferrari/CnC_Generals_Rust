@@ -7,9 +7,9 @@ use crate::common::*;
 use crate::helpers::{TheGameLogic, TheTerrainLogic};
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModule, BehaviorModuleInterface,
-    ProductionRallyBehavior,
     ExitDoorType as ModuleExitDoorType, ExitInterface as ModuleExitInterface,
-    SupplyTruckAIInterface, UPDATE_SLEEP_FOREVER, UpdateModuleInterface, UpdateSleepTime,
+    ProductionRallyBehavior, SupplyTruckAIInterface, UPDATE_SLEEP_FOREVER, UpdateModuleInterface,
+    UpdateSleepTime,
 };
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use crate::path::PATHFIND_CELL_SIZE_F;
@@ -65,12 +65,22 @@ pub struct SupplyCenterProductionExitBehavior {
 
 impl SupplyCenterProductionExitBehavior {
     pub fn new(data: SupplyCenterProductionExitModuleData, owner_id: ObjectID) -> Self {
-        Self::with_handle(game_engine::common::thing::module::ModuleDataHandle::new(data), owner_id)
+        Self::with_handle(
+            game_engine::common::thing::module::ModuleDataHandle::new(data),
+            owner_id,
+        )
     }
 
-    fn with_handle(data: game_engine::common::thing::module::ModuleDataHandle, owner_id: ObjectID) -> Self {
+    fn with_handle(
+        data: game_engine::common::thing::module::ModuleDataHandle,
+        owner_id: ObjectID,
+    ) -> Self {
         assert!(data.is::<SupplyCenterProductionExitModuleData>());
-        let data = game_engine::common::thing::module::ModuleDataView::new(data, |data| data.as_any().downcast_ref::<SupplyCenterProductionExitModuleData>().expect("SupplyCenterProductionExit module data"));
+        let data = game_engine::common::thing::module::ModuleDataView::new(data, |data| {
+            data.as_any()
+                .downcast_ref::<SupplyCenterProductionExitModuleData>()
+                .expect("SupplyCenterProductionExit module data")
+        });
         Self {
             data,
             owner_id,
@@ -87,7 +97,10 @@ impl SupplyCenterProductionExitBehavior {
         let module_object = thing.as_object().ok_or_else(|| {
             "SupplyCenterProductionExitUpdate requires an owning object".to_string()
         })?;
-        Ok(Self::with_handle(module_data, module_object.get_object_id()))
+        Ok(Self::with_handle(
+            module_data,
+            module_object.get_object_id(),
+        ))
     }
 
     pub fn set_rally_point(&mut self, pos: Coord3D) {
@@ -146,7 +159,8 @@ impl SupplyCenterProductionExitBehavior {
         let owner_stealthed = owner_guard.test_status(ObjectStatusTypes::Stealthed);
         drop(owner_guard);
 
-        let mut create_point = self.transform_point(&self.data.read().unit_create_point, &transform);
+        let mut create_point =
+            self.transform_point(&self.data.read().unit_create_point, &transform);
         if let Some(terrain) = TheTerrainLogic::get() {
             create_point.z = terrain.get_ground_height(create_point.x, create_point.y, None);
         }
@@ -202,11 +216,7 @@ impl SupplyCenterProductionExitBehavior {
                         // unit does not already have CAN_STEALTH capability.
                         if stealth_guard.is_temporary_grant() || !can_stealth {
                             let frame = TheGameLogic::get_frame();
-                            let _ = stealth_guard.receive_grant(
-                                true,
-                                stealth_frames,
-                                frame,
-                            );
+                            let _ = stealth_guard.receive_grant(true, stealth_frames, frame);
                         }
                     }
                 }
@@ -223,7 +233,9 @@ impl UpdateModuleInterface for SupplyCenterProductionExitBehavior {
     }
 }
 
-impl game_engine::common::thing::module::ProductionRallyPointBehavior for SupplyCenterProductionExitBehavior {
+impl game_engine::common::thing::module::ProductionRallyPointBehavior
+    for SupplyCenterProductionExitBehavior
+{
     fn set_production_rally_point(&mut self, pos: &Coord3D) {
         self.set_rally_point(*pos);
     }
@@ -292,6 +304,71 @@ impl ModuleExitInterface for SupplyCenterProductionExitBehavior {
     }
 }
 
+impl game_engine::common::thing::module::ProductionExitBehavior
+    for SupplyCenterProductionExitBehavior
+{
+    fn can_exit(&self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::can_exit(self, object_id)
+    }
+
+    fn exit(&mut self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::exit(self, object_id)
+    }
+
+    fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::get_rally_point(self)
+    }
+
+    fn get_exit_position(&self, exit_position: &mut Coord3D) -> bool {
+        ModuleExitInterface::get_exit_position(self, exit_position)
+    }
+
+    fn get_natural_rally_point(&self, rally_point: &mut Coord3D, offset: bool) -> bool {
+        ModuleExitInterface::get_natural_rally_point(self, rally_point, offset)
+    }
+
+    fn reserve_door_for_exit(&mut self) -> game_engine::common::thing::module::ExitDoorType {
+        // Every production implementation exposed through this seam ignores
+        // the legacy borrowed spawner/spawn inputs while reserving doors.
+        ModuleExitInterface::reserve_door_for_exit(self, None, None)
+    }
+
+    fn unreserve_door_for_exit(&mut self, door: game_engine::common::thing::module::ExitDoorType) {
+        ModuleExitInterface::unreserve_door_for_exit(self, door)
+    }
+
+    fn exit_object_via_door(
+        &mut self,
+        obj_id: ObjectID,
+        door: game_engine::common::thing::module::ExitDoorType,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_via_door(self, obj_id, door)
+    }
+
+    fn exit_object_in_a_hurry(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_in_a_hurry(self, obj_id)
+    }
+
+    fn exit_object_by_budding(
+        &mut self,
+        obj_id: ObjectID,
+        host_id: Option<ObjectID>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_by_budding(self, obj_id, host_id)
+    }
+
+    fn use_spawn_rally_point(&self) -> bool {
+        ModuleExitInterface::use_spawn_rally_point(self)
+    }
+
+    fn is_exit_busy(&self) -> bool {
+        ModuleExitInterface::is_exit_busy(self)
+    }
+}
+
 /// Glue that exposes SupplyCenterProductionExitBehavior through the common Module trait.
 pub struct SupplyCenterProductionExitBehaviorModule {
     behavior: SupplyCenterProductionExitBehavior,
@@ -336,6 +413,12 @@ impl Module for SupplyCenterProductionExitBehaviorModule {
     fn get_production_rally_point_behavior(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
+        Some(self.behavior_mut())
+    }
+
+    fn get_production_exit_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionExitBehavior> {
         Some(self.behavior_mut())
     }
 

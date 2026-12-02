@@ -71,8 +71,8 @@ pub use crate::common::types::ObjectStatusTypes;
 pub use crate::template::ObjectTemplate;
 pub use ghost_object::{GhostObject, GhostObjectManager, the_ghost_object_manager};
 pub use w3d_ghost_object::{
-    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, the_w3d_ghost_object_manager, W3DGhostObject,
-    W3DGhostObjectManager, W3DGhostSnapshotKey, W3DRenderObjectSnapshot,
+    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DGhostObject, W3DGhostObjectManager,
+    W3DGhostSnapshotKey, W3DRenderObjectSnapshot, the_w3d_ghost_object_manager,
 };
 
 use once_cell::sync::Lazy;
@@ -92,9 +92,9 @@ use game_engine::common::{
     name_key_generator::NameKeyGenerator,
     system::{Snapshotable as EngineSnapshotable, Xfer as EngineXfer},
     thing::module::{
-        self as engine_module, Drawable as ModuleDrawableTrait, Module, ModuleData, ModuleDataHandle, ModuleDataRead,
-        ModuleInterfaceType, ModuleType, Object as ModuleObjectTrait, Thing as ModuleThing,
-        TimeOfDay,
+        self as engine_module, Drawable as ModuleDrawableTrait, Module, ModuleData,
+        ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType,
+        Object as ModuleObjectTrait, Thing as ModuleThing, TimeOfDay,
     },
 };
 use log::warn;
@@ -191,99 +191,6 @@ struct ModuleSpecialAbilityUpdateProxy {
     entry: Arc<ModuleEntry>,
 }
 
-enum ProductionBehaviorModuleKindMut<'a> {
-    QueueExit(&'a mut QueueProductionExitBehaviorModule),
-    DefaultExit(
-        &'a mut crate::object::behavior::default_production_exit_behavior::DefaultProductionExitBehaviorModule,
-    ),
-    SpawnPointExit(
-        &'a mut crate::object::behavior::spawn_point_production_exit_behavior::SpawnPointProductionExitBehaviorModule,
-    ),
-    SupplyCenterExit(
-        &'a mut crate::object::behavior::supply_center_production_exit_behavior::SupplyCenterProductionExitBehaviorModule,
-    ),
-    ParkingPlace(
-        &'a mut crate::object::behavior::parking_place_behavior::ParkingPlaceBehaviorModule,
-    ),
-    FlightDeck(&'a mut FlightDeckBehaviorModule),
-}
-
-impl<'a> ProductionBehaviorModuleKindMut<'a> {
-    fn is_exit_capable(&self) -> bool {
-        matches!(
-            self,
-            Self::QueueExit(_)
-                | Self::DefaultExit(_)
-                | Self::SpawnPointExit(_)
-                | Self::SupplyCenterExit(_)
-                | Self::FlightDeck(_)
-        )
-    }
-
-    fn into_exit_interface(self) -> Option<&'a mut dyn ExitInterface> {
-        match self {
-            Self::QueueExit(module) => Some(module.behavior_mut()),
-            Self::DefaultExit(module) => Some(module.behavior_mut()),
-            Self::SpawnPointExit(module) => Some(module.behavior_mut()),
-            Self::SupplyCenterExit(module) => Some(module.behavior_mut()),
-            Self::FlightDeck(module) => Some(module.behavior_mut()),
-            Self::ParkingPlace(_) => None,
-        }
-    }
-
-    fn into_parking_place_interface(
-        self,
-    ) -> Option<&'a mut dyn crate::object::behavior::behavior_module::ParkingPlaceBehaviorInterface>
-    {
-        match self {
-            Self::ParkingPlace(module) => Some(module.behavior_mut()),
-            Self::FlightDeck(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
-
-}
-
-fn module_production_behavior_kind(
-    module: &mut dyn Module,
-) -> Option<ProductionBehaviorModuleKindMut<'_>> {
-    if module.as_any().is::<QueueProductionExitBehaviorModule>() {
-        return (module as &mut dyn Any)
-            .downcast_mut::<QueueProductionExitBehaviorModule>()
-            .map(|m| ProductionBehaviorModuleKindMut::QueueExit(m));
-    }
-    if module.as_any().is::<crate::object::behavior::default_production_exit_behavior::DefaultProductionExitBehaviorModule>() {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::default_production_exit_behavior::DefaultProductionExitBehaviorModule>()
-            .map(|m| ProductionBehaviorModuleKindMut::DefaultExit(m));
-    }
-    if module.as_any().is::<crate::object::behavior::spawn_point_production_exit_behavior::SpawnPointProductionExitBehaviorModule>() {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::spawn_point_production_exit_behavior::SpawnPointProductionExitBehaviorModule>()
-            .map(|m| ProductionBehaviorModuleKindMut::SpawnPointExit(m));
-    }
-    if module.as_any().is::<crate::object::behavior::supply_center_production_exit_behavior::SupplyCenterProductionExitBehaviorModule>() {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::supply_center_production_exit_behavior::SupplyCenterProductionExitBehaviorModule>()
-            .map(|m| ProductionBehaviorModuleKindMut::SupplyCenterExit(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::parking_place_behavior::ParkingPlaceBehaviorModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::parking_place_behavior::ParkingPlaceBehaviorModule>()
-            .map(|m| ProductionBehaviorModuleKindMut::ParkingPlace(m));
-    }
-    if module.as_any().is::<FlightDeckBehaviorModule>() {
-        return (module as &mut dyn Any)
-            .downcast_mut::<FlightDeckBehaviorModule>()
-            .map(|m| ProductionBehaviorModuleKindMut::FlightDeck(m));
-    }
-
-    None
-}
-
 enum BehaviorUtilityModuleKindMut<'a> {
     SpawnBehavior(&'a mut crate::object::behavior::spawn_behavior::SpawnBehaviorModule),
     SlavedUpdate(&'a mut crate::object::update::slaved_update::SlavedUpdateModule),
@@ -345,7 +252,8 @@ fn module_behavior_utility_kind(
         .is::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>()
     {
         return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>()
+            .downcast_mut::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>(
+            )
             .map(|m| BehaviorUtilityModuleKindMut::Overcharge(m));
     }
     if module
@@ -1851,11 +1759,11 @@ mod status_cmds;
 mod vision;
 
 pub use object_thing::ObjectArcExt;
+pub use object_thing::ObjectWorld;
 pub(crate) use object_thing::{
     ObjectThingHandle, make_drawable_module_thing_handle, supplied_module_birth_frame,
     supplied_module_owner, supplied_module_world,
 };
-pub use object_thing::ObjectWorld;
 pub use object_xfer::ObjectXferError;
 
 pub type ObjectId = ObjectID;

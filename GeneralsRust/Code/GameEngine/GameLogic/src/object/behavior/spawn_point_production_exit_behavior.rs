@@ -73,12 +73,22 @@ pub struct SpawnPointProductionExitBehavior {
 
 impl SpawnPointProductionExitBehavior {
     pub fn new(data: SpawnPointProductionExitModuleData, owner_id: ObjectID) -> Self {
-        Self::with_handle(game_engine::common::thing::module::ModuleDataHandle::new(data), owner_id)
+        Self::with_handle(
+            game_engine::common::thing::module::ModuleDataHandle::new(data),
+            owner_id,
+        )
     }
 
-    fn with_handle(data: game_engine::common::thing::module::ModuleDataHandle, owner_id: ObjectID) -> Self {
+    fn with_handle(
+        data: game_engine::common::thing::module::ModuleDataHandle,
+        owner_id: ObjectID,
+    ) -> Self {
         assert!(data.is::<SpawnPointProductionExitModuleData>());
-        let data = game_engine::common::thing::module::ModuleDataView::new(data, |data| data.as_any().downcast_ref::<SpawnPointProductionExitModuleData>().expect("SpawnPointProductionExit module data"));
+        let data = game_engine::common::thing::module::ModuleDataView::new(data, |data| {
+            data.as_any()
+                .downcast_ref::<SpawnPointProductionExitModuleData>()
+                .expect("SpawnPointProductionExit module data")
+        });
         Self {
             data,
             owner_id,
@@ -98,7 +108,10 @@ impl SpawnPointProductionExitBehavior {
         let module_object = thing.as_object().ok_or_else(|| {
             "SpawnPointProductionExitUpdate requires an owning object".to_string()
         })?;
-        Ok(Self::with_handle(module_data, module_object.get_object_id()))
+        Ok(Self::with_handle(
+            module_data,
+            module_object.get_object_id(),
+        ))
     }
 
     fn initialize_bone_positions(&mut self) {
@@ -220,7 +233,8 @@ impl SpawnPointProductionExitBehavior {
             guard.set_disabled(DisabledType::Held);
         }
 
-        let ai_store = the_ai(); if let Ok(ai_guard) = ai_store.read() {
+        let ai_store = the_ai();
+        if let Ok(ai_guard) = ai_store.read() {
             if let Some(pathfinder) = ai_guard.pathfinder() {
                 if let Ok(mut pf) = pathfinder.write() {
                     pf.add_object_to_map(
@@ -310,6 +324,71 @@ impl ModuleExitInterface for SpawnPointProductionExitBehavior {
     }
 }
 
+impl game_engine::common::thing::module::ProductionExitBehavior
+    for SpawnPointProductionExitBehavior
+{
+    fn can_exit(&self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::can_exit(self, object_id)
+    }
+
+    fn exit(&mut self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::exit(self, object_id)
+    }
+
+    fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::get_rally_point(self)
+    }
+
+    fn get_exit_position(&self, exit_position: &mut Coord3D) -> bool {
+        ModuleExitInterface::get_exit_position(self, exit_position)
+    }
+
+    fn get_natural_rally_point(&self, rally_point: &mut Coord3D, offset: bool) -> bool {
+        ModuleExitInterface::get_natural_rally_point(self, rally_point, offset)
+    }
+
+    fn reserve_door_for_exit(&mut self) -> game_engine::common::thing::module::ExitDoorType {
+        // Every production implementation exposed through this seam ignores
+        // the legacy borrowed spawner/spawn inputs while reserving doors.
+        ModuleExitInterface::reserve_door_for_exit(self, None, None)
+    }
+
+    fn unreserve_door_for_exit(&mut self, door: game_engine::common::thing::module::ExitDoorType) {
+        ModuleExitInterface::unreserve_door_for_exit(self, door)
+    }
+
+    fn exit_object_via_door(
+        &mut self,
+        obj_id: ObjectID,
+        door: game_engine::common::thing::module::ExitDoorType,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_via_door(self, obj_id, door)
+    }
+
+    fn exit_object_in_a_hurry(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_in_a_hurry(self, obj_id)
+    }
+
+    fn exit_object_by_budding(
+        &mut self,
+        obj_id: ObjectID,
+        host_id: Option<ObjectID>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_by_budding(self, obj_id, host_id)
+    }
+
+    fn use_spawn_rally_point(&self) -> bool {
+        ModuleExitInterface::use_spawn_rally_point(self)
+    }
+
+    fn is_exit_busy(&self) -> bool {
+        ModuleExitInterface::is_exit_busy(self)
+    }
+}
+
 /// Glue that exposes SpawnPointProductionExitBehavior through the common Module trait.
 pub struct SpawnPointProductionExitBehaviorModule {
     behavior: SpawnPointProductionExitBehavior,
@@ -351,6 +430,12 @@ impl Snapshotable for SpawnPointProductionExitBehaviorModule {
 }
 
 impl Module for SpawnPointProductionExitBehaviorModule {
+    fn get_production_exit_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionExitBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
     }

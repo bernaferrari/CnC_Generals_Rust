@@ -11,9 +11,8 @@ use crate::common::*;
 use crate::helpers::TheTerrainLogic;
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModule, BehaviorModuleInterface,
-    ProductionRallyBehavior,
-    ExitDoorType as ModuleExitDoorType, ExitInterface as ModuleExitInterface, UPDATE_SLEEP_FOREVER,
-    UpdateModuleInterface, UpdateSleepTime,
+    ExitDoorType as ModuleExitDoorType, ExitInterface as ModuleExitInterface,
+    ProductionRallyBehavior, UPDATE_SLEEP_FOREVER, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
@@ -69,7 +68,10 @@ pub struct DefaultProductionExitBehavior {
 }
 
 impl DefaultProductionExitBehavior {
-    pub fn new(data: game_engine::common::thing::module::ModuleDataHandle, owner_id: ObjectID) -> Self {
+    pub fn new(
+        data: game_engine::common::thing::module::ModuleDataHandle,
+        owner_id: ObjectID,
+    ) -> Self {
         Self {
             data,
             owner_id,
@@ -86,10 +88,7 @@ impl DefaultProductionExitBehavior {
         let module_object = thing
             .as_object()
             .ok_or_else(|| "DefaultProductionExitUpdate requires an owning object".to_string())?;
-        Ok(Self::new(
-            module_data,
-            module_object.get_object_id(),
-        ))
+        Ok(Self::new(module_data, module_object.get_object_id()))
     }
 
     pub fn set_rally_point(&mut self, pos: Coord3D) {
@@ -98,7 +97,11 @@ impl DefaultProductionExitBehavior {
     }
 
     pub fn use_spawn_rally_point(&self) -> bool {
-        self.data.read().downcast_ref::<DefaultProductionExitModuleData>().expect("Invalid module data").use_spawn_rally_point
+        self.data
+            .read()
+            .downcast_ref::<DefaultProductionExitModuleData>()
+            .expect("Invalid module data")
+            .use_spawn_rally_point
     }
 
     fn transform_point(&self, local: &Coord3D, transform: &Matrix3D) -> Coord3D {
@@ -106,7 +109,12 @@ impl DefaultProductionExitBehavior {
     }
 
     fn get_natural_rally_point(&self, transform: &Matrix3D, offset: bool) -> Coord3D {
-        let mut p = self.data.read().downcast_ref::<DefaultProductionExitModuleData>().expect("Invalid module data").natural_rally_point;
+        let mut p = self
+            .data
+            .read()
+            .downcast_ref::<DefaultProductionExitModuleData>()
+            .expect("Invalid module data")
+            .natural_rally_point;
         if offset {
             let mut offset_vec = p;
             let len = (offset_vec.x * offset_vec.x
@@ -152,7 +160,12 @@ impl DefaultProductionExitBehavior {
         let layer = owner_guard.get_layer();
         drop(owner_guard);
 
-        let create_local = self.data.read().downcast_ref::<DefaultProductionExitModuleData>().expect("Invalid module data").unit_create_point;
+        let create_local = self
+            .data
+            .read()
+            .downcast_ref::<DefaultProductionExitModuleData>()
+            .expect("Invalid module data")
+            .unit_create_point;
         let mut create_point = self.transform_point(&create_local, &transform);
         if let Some(terrain) = TheTerrainLogic::get() {
             create_point.z = terrain.get_layer_height(create_point.x, create_point.y, layer);
@@ -216,7 +229,9 @@ impl UpdateModuleInterface for DefaultProductionExitBehavior {
     }
 }
 
-impl game_engine::common::thing::module::ProductionRallyPointBehavior for DefaultProductionExitBehavior {
+impl game_engine::common::thing::module::ProductionRallyPointBehavior
+    for DefaultProductionExitBehavior
+{
     fn set_production_rally_point(&mut self, pos: &Coord3D) {
         self.set_rally_point(*pos);
     }
@@ -289,6 +304,69 @@ impl ModuleExitInterface for DefaultProductionExitBehavior {
     }
 }
 
+impl game_engine::common::thing::module::ProductionExitBehavior for DefaultProductionExitBehavior {
+    fn can_exit(&self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::can_exit(self, object_id)
+    }
+
+    fn exit(&mut self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::exit(self, object_id)
+    }
+
+    fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::get_rally_point(self)
+    }
+
+    fn get_exit_position(&self, exit_position: &mut Coord3D) -> bool {
+        ModuleExitInterface::get_exit_position(self, exit_position)
+    }
+
+    fn get_natural_rally_point(&self, rally_point: &mut Coord3D, offset: bool) -> bool {
+        ModuleExitInterface::get_natural_rally_point(self, rally_point, offset)
+    }
+
+    fn reserve_door_for_exit(&mut self) -> game_engine::common::thing::module::ExitDoorType {
+        // Every production implementation exposed through this seam ignores
+        // the legacy borrowed spawner/spawn inputs while reserving doors.
+        ModuleExitInterface::reserve_door_for_exit(self, None, None)
+    }
+
+    fn unreserve_door_for_exit(&mut self, door: game_engine::common::thing::module::ExitDoorType) {
+        ModuleExitInterface::unreserve_door_for_exit(self, door)
+    }
+
+    fn exit_object_via_door(
+        &mut self,
+        obj_id: ObjectID,
+        door: game_engine::common::thing::module::ExitDoorType,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_via_door(self, obj_id, door)
+    }
+
+    fn exit_object_in_a_hurry(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_in_a_hurry(self, obj_id)
+    }
+
+    fn exit_object_by_budding(
+        &mut self,
+        obj_id: ObjectID,
+        host_id: Option<ObjectID>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_by_budding(self, obj_id, host_id)
+    }
+
+    fn use_spawn_rally_point(&self) -> bool {
+        ModuleExitInterface::use_spawn_rally_point(self)
+    }
+
+    fn is_exit_busy(&self) -> bool {
+        ModuleExitInterface::is_exit_busy(self)
+    }
+}
+
 /// Glue that exposes DefaultProductionExitBehavior through the common Module trait.
 pub struct DefaultProductionExitBehaviorModule {
     behavior: DefaultProductionExitBehavior,
@@ -333,6 +411,12 @@ impl Module for DefaultProductionExitBehaviorModule {
     fn get_production_rally_point_behavior(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
+        Some(self.behavior_mut())
+    }
+
+    fn get_production_exit_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionExitBehavior> {
         Some(self.behavior_mut())
     }
 
@@ -425,7 +509,11 @@ const DEFAULT_PRODUCTION_EXIT_FIELDS: &[FieldParse<DefaultProductionExitModuleDa
 
 impl Snapshotable for DefaultProductionExitBehavior {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().downcast_ref::<DefaultProductionExitModuleData>().expect("Invalid module data").crc(xfer)
+        self.data
+            .read()
+            .downcast_ref::<DefaultProductionExitModuleData>()
+            .expect("Invalid module data")
+            .crc(xfer)
     }
 
     fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
@@ -444,7 +532,9 @@ impl Snapshotable for DefaultProductionExitBehavior {
 
     fn load_post_process(&mut self) -> Result<(), String> {
         let mut guard = self.data.write();
-        let data = (&mut *guard as &mut dyn Any).downcast_mut::<DefaultProductionExitModuleData>().expect("Invalid module data");
+        let data = (&mut *guard as &mut dyn Any)
+            .downcast_mut::<DefaultProductionExitModuleData>()
+            .expect("Invalid module data");
         data.load_post_process()
     }
 }
@@ -464,7 +554,10 @@ mod tests {
     fn natural_rally_offset_normalizes_full_3d_vector() {
         let mut data = DefaultProductionExitModuleData::default();
         data.natural_rally_point = Coord3D::new(3.0, 4.0, 12.0);
-        let exit = DefaultProductionExitBehavior::new(game_engine::common::thing::module::ModuleDataHandle::new(data), 1);
+        let exit = DefaultProductionExitBehavior::new(
+            game_engine::common::thing::module::ModuleDataHandle::new(data),
+            1,
+        );
 
         let point = exit.get_natural_rally_point(&Matrix3D::IDENTITY, true);
         let offset = 2.0 * PATHFIND_CELL_SIZE_F / 13.0;

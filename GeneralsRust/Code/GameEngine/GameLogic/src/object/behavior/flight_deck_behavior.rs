@@ -25,9 +25,9 @@ use crate::helpers::{
 };
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, DieModuleInterface,
-    ProductionRallyBehavior,
     ExitDoorType as ModuleExitDoorType, ExitInterface as ModuleExitInterface,
-    ProductionUpdateInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
+    ProductionRallyBehavior, ProductionUpdateInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface,
+    UpdateSleepTime,
 };
 use crate::object::behavior::behavior_module::{
     BehaviorModuleData, PPInfo as SharedPPInfo,
@@ -574,12 +574,19 @@ struct FlightDeckState {
 impl FlightDeckBehavior {
     /// Create a new flight deck behavior
     pub fn new(object_id: ObjectID, config: FlightDeckBehaviorModuleData) -> Self {
-        Self::new_with_module_data(object_id, game_engine::common::thing::module::ModuleDataHandle::new(config))
+        Self::new_with_module_data(
+            object_id,
+            game_engine::common::thing::module::ModuleDataHandle::new(config),
+        )
     }
 
-    pub fn new_with_module_data(object_id: ObjectID, handle: game_engine::common::thing::module::ModuleDataHandle) -> Self {
+    pub fn new_with_module_data(
+        object_id: ObjectID,
+        handle: game_engine::common::thing::module::ModuleDataHandle,
+    ) -> Self {
         let view = game_engine::common::thing::module::ModuleDataView::new(handle, |data| {
-            data.downcast_ref::<FlightDeckBehaviorModuleData>().expect("Invalid FlightDeckBehavior data")
+            data.downcast_ref::<FlightDeckBehaviorModuleData>()
+                .expect("Invalid FlightDeckBehavior data")
         });
         let config = view.read();
         let num_spaces = (config.num_rows * config.num_cols) as usize;
@@ -649,7 +656,10 @@ impl FlightDeckBehavior {
         let module_object = thing
             .as_object()
             .ok_or_else(|| "FlightDeckBehavior requires an owning object".to_string())?;
-        Ok(Self::new_with_module_data(module_object.get_object_id(), module_data))
+        Ok(Self::new_with_module_data(
+            module_object.get_object_id(),
+            module_data,
+        ))
     }
 
     /// Update the flight deck behavior (called each frame)
@@ -664,12 +674,7 @@ impl FlightDeckBehavior {
             Self::purge_dead(state);
 
             // Update healing
-            Self::update_healing(
-                state,
-                current_frame,
-                self.object_id,
-                config.heal_amount,
-            )?;
+            Self::update_healing(state, current_frame, self.object_id, config.heal_amount)?;
 
             // Update parking space assignments
             Self::update_parking_assignments(
@@ -1264,9 +1269,21 @@ impl FlightDeckBehavior {
     }
 
     fn update_launch_waves(&mut self, state: &mut FlightDeckState, now: UnsignedInt) {
-        let (num_cols, launch_ramp_frames, launch_wave_frames, catapult_fire_frames, lower_ramp_frames) = {
+        let (
+            num_cols,
+            launch_ramp_frames,
+            launch_wave_frames,
+            catapult_fire_frames,
+            lower_ramp_frames,
+        ) = {
             let config = self.config.read();
-            (config.num_cols.max(0) as usize, config.launch_ramp_frames, config.launch_wave_frames, config.catapult_fire_frames, config.lower_ramp_frames)
+            (
+                config.num_cols.max(0) as usize,
+                config.launch_ramp_frames,
+                config.launch_wave_frames,
+                config.catapult_fire_frames,
+                config.lower_ramp_frames,
+            )
         };
 
         let Some(owner_arc) = TheGameLogic::find_object_by_id(self.object_id) else {
@@ -1317,7 +1334,9 @@ impl FlightDeckBehavior {
 
             if state.catapult_system_frame[i] <= now {
                 let config = self.config.read();
-                if let Some(template) = config.runway_info.get(i)
+                if let Some(template) = config
+                    .runway_info
+                    .get(i)
                     .and_then(|info| info.catapult_particle_system.as_deref())
                 {
                     if let Some(manager) = TheParticleSystemManager::get() {
@@ -2129,9 +2148,8 @@ impl SharedParkingPlaceBehaviorInterface for FlightDeckBehavior {
                 info.runway_exit = runway.end;
                 info.runway_exit.x += (runway.end.x - runway.start.x) * approach_dist;
                 info.runway_exit.y += (runway.end.y - runway.start.y) * approach_dist;
-                info.runway_exit.z = runway.end.z
-                    + config.approach_height
-                    + config.landing_deck_height_offset;
+                info.runway_exit.z =
+                    runway.end.z + config.approach_height + config.landing_deck_height_offset;
 
                 info.runway_landing_start = runway.landing_start;
                 info.runway_landing_end = runway.landing_end;
@@ -2209,14 +2227,6 @@ impl SharedParkingPlaceBehaviorInterface for FlightDeckBehavior {
 
     fn kill_all_parked_units(&mut self) {
         let _ = FlightDeckBehavior::kill_all_parked_units(self);
-    }
-
-    fn defect_all_parked_units(
-        &mut self,
-        new_team: Arc<RwLock<SharedTeam>>,
-        detection_time: UnsignedInt,
-    ) {
-        let _ = FlightDeckBehavior::defect_all_parked_units(self, new_team, detection_time);
     }
 
     fn calc_best_parking_assignment(
@@ -2324,6 +2334,69 @@ impl ModuleExitInterface for FlightDeckBehavior {
     }
 }
 
+impl game_engine::common::thing::module::ProductionExitBehavior for FlightDeckBehavior {
+    fn can_exit(&self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::can_exit(self, object_id)
+    }
+
+    fn exit(&mut self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::exit(self, object_id)
+    }
+
+    fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::get_rally_point(self)
+    }
+
+    fn get_exit_position(&self, exit_position: &mut Coord3D) -> bool {
+        ModuleExitInterface::get_exit_position(self, exit_position)
+    }
+
+    fn get_natural_rally_point(&self, rally_point: &mut Coord3D, offset: bool) -> bool {
+        ModuleExitInterface::get_natural_rally_point(self, rally_point, offset)
+    }
+
+    fn reserve_door_for_exit(&mut self) -> game_engine::common::thing::module::ExitDoorType {
+        // Every production implementation exposed through this seam ignores
+        // the legacy borrowed spawner/spawn inputs while reserving doors.
+        ModuleExitInterface::reserve_door_for_exit(self, None, None)
+    }
+
+    fn unreserve_door_for_exit(&mut self, door: game_engine::common::thing::module::ExitDoorType) {
+        ModuleExitInterface::unreserve_door_for_exit(self, door)
+    }
+
+    fn exit_object_via_door(
+        &mut self,
+        obj_id: ObjectID,
+        door: game_engine::common::thing::module::ExitDoorType,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_via_door(self, obj_id, door)
+    }
+
+    fn exit_object_in_a_hurry(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_in_a_hurry(self, obj_id)
+    }
+
+    fn exit_object_by_budding(
+        &mut self,
+        obj_id: ObjectID,
+        host_id: Option<ObjectID>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_by_budding(self, obj_id, host_id)
+    }
+
+    fn use_spawn_rally_point(&self) -> bool {
+        ModuleExitInterface::use_spawn_rally_point(self)
+    }
+
+    fn is_exit_busy(&self) -> bool {
+        ModuleExitInterface::is_exit_busy(self)
+    }
+}
+
 impl DieModuleInterface for FlightDeckBehavior {
     fn on_die(
         &mut self,
@@ -2417,6 +2490,13 @@ impl BehaviorModuleInterface for FlightDeckBehavior {
     fn get_parking_place_behavior_interface(
         &mut self,
     ) -> Option<&mut dyn SharedParkingPlaceBehaviorInterface> {
+        Some(self)
+    }
+
+    fn get_parking_place_owner_control_interface(
+        &mut self,
+    ) -> Option<&mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface>
+    {
         Some(self)
     }
 
@@ -2713,7 +2793,144 @@ impl Snapshotable for FlightDeckBehaviorModule {
     }
 }
 
+impl crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface
+    for FlightDeckBehavior
+{
+    fn defect_all_parked_units(
+        &mut self,
+        new_team: Arc<RwLock<SharedTeam>>,
+        detection_time: UnsignedInt,
+    ) {
+        let _ = FlightDeckBehavior::defect_all_parked_units(self, new_team, detection_time);
+    }
+}
+
+impl game_engine::common::thing::module::ParkingPlaceBehavior for FlightDeckBehavior {
+    fn should_reserve_door_when_queued(&self, _produced_at_helipad: bool) -> bool {
+        true
+    }
+
+    fn has_available_space_for(&self, _produced_at_helipad: bool) -> bool {
+        let state = &self.state;
+        if !state.got_info {
+            return false;
+        }
+        for space in &state.parking_spaces {
+            let mut id = space.object_id;
+            if id != INVALID_OBJECT_ID {
+                let dead = TheGameLogic::find_object_by_id(id)
+                    .and_then(|arc| arc.read().ok().map(|guard| guard.is_effectively_dead()))
+                    .unwrap_or(true);
+                if dead {
+                    id = INVALID_OBJECT_ID;
+                }
+            }
+            if id == INVALID_OBJECT_ID {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn has_reserved_space(&self, id: ObjectID) -> bool {
+        SharedParkingPlaceBehaviorInterface::has_reserved_space(self, id)
+    }
+
+    fn get_space_index(&self, id: ObjectID) -> Int {
+        SharedParkingPlaceBehaviorInterface::get_space_index(self, id)
+    }
+
+    fn reserve_space(
+        &mut self,
+        id: ObjectID,
+        parking_offset: Real,
+        info: &mut game_engine::common::thing::module::ParkingPlaceInfo,
+    ) -> bool {
+        SharedParkingPlaceBehaviorInterface::reserve_space(self, id, parking_offset, info)
+    }
+
+    fn release_space(&mut self, id: ObjectID) {
+        SharedParkingPlaceBehaviorInterface::release_space(self, id)
+    }
+
+    fn reserve_runway(&mut self, id: ObjectID, for_landing: bool) -> bool {
+        SharedParkingPlaceBehaviorInterface::reserve_runway(self, id, for_landing)
+    }
+
+    fn calc_pp_info(
+        &self,
+        id: ObjectID,
+        info: &mut game_engine::common::thing::module::ParkingPlaceInfo,
+    ) {
+        SharedParkingPlaceBehaviorInterface::calc_pp_info(self, id, info)
+    }
+
+    fn release_runway(&mut self, id: ObjectID) {
+        SharedParkingPlaceBehaviorInterface::release_runway(self, id)
+    }
+
+    fn get_runway_count(&self) -> Int {
+        SharedParkingPlaceBehaviorInterface::get_runway_count(self)
+    }
+
+    fn get_runway_reservation(
+        &mut self,
+        runway: Int,
+        reservation_type: game_engine::common::thing::module::RunwayReservationType,
+    ) -> ObjectID {
+        SharedParkingPlaceBehaviorInterface::get_runway_reservation(self, runway, reservation_type)
+    }
+
+    fn transfer_runway_reservation_to_next_in_line_for_takeoff(&mut self, id: ObjectID) {
+        SharedParkingPlaceBehaviorInterface::transfer_runway_reservation_to_next_in_line_for_takeoff(
+            self, id,
+        )
+    }
+
+    fn get_approach_height(&self) -> Real {
+        SharedParkingPlaceBehaviorInterface::get_approach_height(self)
+    }
+
+    fn get_landing_deck_height_offset(&self) -> Real {
+        SharedParkingPlaceBehaviorInterface::get_landing_deck_height_offset(self)
+    }
+
+    fn set_healee(&mut self, healee: Option<ObjectID>, add: bool) {
+        SharedParkingPlaceBehaviorInterface::set_healee(self, healee, add)
+    }
+
+    fn kill_all_parked_units(&mut self) {
+        SharedParkingPlaceBehaviorInterface::kill_all_parked_units(self)
+    }
+
+    fn calc_best_parking_assignment(
+        &mut self,
+        id: ObjectID,
+        pos: &mut Coord3D,
+        old_index: Option<&mut Int>,
+        new_index: Option<&mut Int>,
+    ) -> bool {
+        SharedParkingPlaceBehaviorInterface::calc_best_parking_assignment(
+            self, id, pos, old_index, new_index,
+        )
+    }
+
+    fn get_taxi_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
+        SharedParkingPlaceBehaviorInterface::get_taxi_locations(self, id)
+    }
+
+    fn get_creation_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
+        SharedParkingPlaceBehaviorInterface::get_creation_locations(self, id)
+    }
+}
+
 impl Module for FlightDeckBehaviorModule {
+    fn get_parking_place_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ParkingPlaceBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_flight_deck_command_behavior(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::module::FlightDeckCommandBehavior> {
@@ -2726,6 +2943,12 @@ impl Module for FlightDeckBehaviorModule {
         Some(self.behavior_mut())
     }
 
+    fn get_production_exit_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionExitBehavior> {
+        Some(self.behavior_mut())
+    }
+
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
     }
@@ -2735,8 +2958,8 @@ impl Module for FlightDeckBehaviorModule {
     }
 
     fn get_module_data(&self) -> game_engine::common::thing::module::ModuleDataRead<'_> {
-            game_engine::common::thing::module::ModuleDataRead::shared(&self.module_data)
-        }
+        game_engine::common::thing::module::ModuleDataRead::shared(&self.module_data)
+    }
 
     /// C++ `UpdateModule : Module` interface query
     /// (`Module::DynamicInterfaceCast(ModuleInterfaceType::UPDATE)`): forwards

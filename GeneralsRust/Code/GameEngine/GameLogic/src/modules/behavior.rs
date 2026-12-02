@@ -180,6 +180,13 @@ pub trait BehaviorModuleInterface: Send + Sync + AsAny + Any + 'static {
     ) -> Option<&mut dyn ParkingPlaceBehaviorInterface> {
         None
     }
+
+    /// Owner-coupled parked-unit control remains a GameLogic behavior query.
+    fn get_parking_place_owner_control_interface(
+        &mut self,
+    ) -> Option<&mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface> {
+        None
+    }
     fn get_rebuild_hole_behavior_interface(
         &mut self,
     ) -> Option<&mut dyn RebuildHoleBehaviorInterface> {

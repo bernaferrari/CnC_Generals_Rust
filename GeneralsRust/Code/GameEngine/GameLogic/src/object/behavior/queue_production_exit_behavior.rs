@@ -22,8 +22,8 @@ use crate::common::*;
 use crate::helpers::{TheGameLogic, TheTerrainLogic};
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, ExitDoorType as ModuleExitDoorType,
-    ProductionRallyBehavior,
-    ExitInterface as ModuleExitInterface, UpdateModuleInterface, UpdateSleepTime,
+    ExitInterface as ModuleExitInterface, ProductionRallyBehavior, UpdateModuleInterface,
+    UpdateSleepTime,
 };
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use game_engine::common::ini::{FieldParse, INI, INIError};
@@ -122,12 +122,22 @@ impl QueueProductionExitBehavior {
     /// Create new queue production exit behavior
     /// Matches C++ QueueProductionExitUpdate constructor (lines 21-39)
     pub fn new(data: QueueProductionExitModuleData, owner_id: ObjectID) -> Self {
-        Self::with_handle(game_engine::common::thing::module::ModuleDataHandle::new(data), owner_id)
+        Self::with_handle(
+            game_engine::common::thing::module::ModuleDataHandle::new(data),
+            owner_id,
+        )
     }
 
-    fn with_handle(handle: game_engine::common::thing::module::ModuleDataHandle, owner_id: ObjectID) -> Self {
+    fn with_handle(
+        handle: game_engine::common::thing::module::ModuleDataHandle,
+        owner_id: ObjectID,
+    ) -> Self {
         assert!(handle.is::<QueueProductionExitModuleData>());
-        let data = game_engine::common::thing::module::ModuleDataView::new(handle, |data| data.as_any().downcast_ref::<QueueProductionExitModuleData>().expect("QueueProductionExit module data"));
+        let data = game_engine::common::thing::module::ModuleDataView::new(handle, |data| {
+            data.as_any()
+                .downcast_ref::<QueueProductionExitModuleData>()
+                .expect("QueueProductionExit module data")
+        });
         let initial_burst = data.read().initial_burst;
         Self {
             current_burst_count: initial_burst,
@@ -148,7 +158,10 @@ impl QueueProductionExitBehavior {
         let module_object = thing
             .as_object()
             .ok_or_else(|| "QueueProductionExitUpdate requires an owning object".to_string())?;
-        Ok(Self::with_handle(module_data, module_object.get_object_id()))
+        Ok(Self::with_handle(
+            module_data,
+            module_object.get_object_id(),
+        ))
     }
 
     /// Exit a unit via door
@@ -173,7 +186,8 @@ impl QueueProductionExitBehavior {
 
         // Calculate exit position
         // Matches C++ lines 56-82
-        let mut exit_pos = self.transform_point(&self.data.read().unit_create_point, building_transform);
+        let mut exit_pos =
+            self.transform_point(&self.data.read().unit_create_point, building_transform);
 
         let ground_z = terrain_height_fn(exit_pos.x, exit_pos.y);
         let creation_in_air = exit_pos.z != ground_z;
@@ -374,7 +388,9 @@ impl UpdateModuleInterface for QueueProductionExitBehavior {
     }
 }
 
-impl game_engine::common::thing::module::ProductionRallyPointBehavior for QueueProductionExitBehavior {
+impl game_engine::common::thing::module::ProductionRallyPointBehavior
+    for QueueProductionExitBehavior
+{
     fn set_production_rally_point(&mut self, pos: &Coord3D) {
         self.set_rally_point(*pos);
     }
@@ -670,6 +686,69 @@ impl Snapshotable for QueueProductionExitBehavior {
     }
 }
 
+impl game_engine::common::thing::module::ProductionExitBehavior for QueueProductionExitBehavior {
+    fn can_exit(&self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::can_exit(self, object_id)
+    }
+
+    fn exit(&mut self, object_id: ObjectID) -> bool {
+        ModuleExitInterface::exit(self, object_id)
+    }
+
+    fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::get_rally_point(self)
+    }
+
+    fn get_exit_position(&self, exit_position: &mut Coord3D) -> bool {
+        ModuleExitInterface::get_exit_position(self, exit_position)
+    }
+
+    fn get_natural_rally_point(&self, rally_point: &mut Coord3D, offset: bool) -> bool {
+        ModuleExitInterface::get_natural_rally_point(self, rally_point, offset)
+    }
+
+    fn reserve_door_for_exit(&mut self) -> game_engine::common::thing::module::ExitDoorType {
+        // Every production implementation exposed through this seam ignores
+        // the legacy borrowed spawner/spawn inputs while reserving doors.
+        ModuleExitInterface::reserve_door_for_exit(self, None, None)
+    }
+
+    fn unreserve_door_for_exit(&mut self, door: game_engine::common::thing::module::ExitDoorType) {
+        ModuleExitInterface::unreserve_door_for_exit(self, door)
+    }
+
+    fn exit_object_via_door(
+        &mut self,
+        obj_id: ObjectID,
+        door: game_engine::common::thing::module::ExitDoorType,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_via_door(self, obj_id, door)
+    }
+
+    fn exit_object_in_a_hurry(
+        &mut self,
+        obj_id: ObjectID,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_in_a_hurry(self, obj_id)
+    }
+
+    fn exit_object_by_budding(
+        &mut self,
+        obj_id: ObjectID,
+        host_id: Option<ObjectID>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        ModuleExitInterface::exit_object_by_budding(self, obj_id, host_id)
+    }
+
+    fn use_spawn_rally_point(&self) -> bool {
+        ModuleExitInterface::use_spawn_rally_point(self)
+    }
+
+    fn is_exit_busy(&self) -> bool {
+        ModuleExitInterface::is_exit_busy(self)
+    }
+}
+
 /// Glue that exposes QueueProductionExitBehavior through the common Module trait.
 pub struct QueueProductionExitBehaviorModule {
     behavior: QueueProductionExitBehavior,
@@ -714,6 +793,12 @@ impl Module for QueueProductionExitBehaviorModule {
     fn get_production_rally_point_behavior(
         &mut self,
     ) -> Option<&mut dyn game_engine::common::thing::module::ProductionRallyPointBehavior> {
+        Some(self.behavior_mut())
+    }
+
+    fn get_production_exit_behavior(
+        &mut self,
+    ) -> Option<&mut dyn game_engine::common::thing::module::ProductionExitBehavior> {
         Some(self.behavior_mut())
     }
 

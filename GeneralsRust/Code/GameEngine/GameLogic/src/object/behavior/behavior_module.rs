@@ -5,8 +5,7 @@
 //! Rust conversion: 2025
 
 use crate::common::{
-    Bool, Coord2D, Coord3D, CoordOrigin, Int, ObjectID, Real, UnsignedInt, Xfer,
-    XferVersion,
+    Bool, Coord2D, Coord3D, CoordOrigin, Int, ObjectID, Real, UnsignedInt, Xfer, XferVersion,
 };
 use crate::object::Object;
 use std::result::Result;
@@ -95,13 +94,16 @@ pub trait ParkingPlaceBehaviorInterface: Send + Sync {
     fn calc_pp_info(&self, id: ObjectID, info: &mut PPInfo);
     fn release_runway(&mut self, id: ObjectID);
     fn get_runway_count(&self) -> Int;
-    fn get_runway_reservation(&mut self, r: Int, reservation_type: RunwayReservationType) -> ObjectID;
+    fn get_runway_reservation(
+        &mut self,
+        r: Int,
+        reservation_type: RunwayReservationType,
+    ) -> ObjectID;
     fn transfer_runway_reservation_to_next_in_line_for_takeoff(&mut self, id: ObjectID);
     fn get_approach_height(&self) -> Real;
     fn get_landing_deck_height_offset(&self) -> Real;
     fn set_healee(&mut self, healee: Option<ObjectID>, add: Bool);
     fn kill_all_parked_units(&mut self);
-    fn defect_all_parked_units(&mut self, new_team: Arc<RwLock<Team>>, detection_time: UnsignedInt);
     fn calc_best_parking_assignment(
         &mut self,
         id: ObjectID,
@@ -111,6 +113,12 @@ pub trait ParkingPlaceBehaviorInterface: Send + Sync {
     ) -> Bool;
     fn get_taxi_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>>;
     fn get_creation_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>>;
+}
+
+/// Owner-coupled parked-unit control. This stays in GameLogic because the
+/// operation mutates borrowed objects through a concrete team owner.
+pub trait ParkingPlaceOwnerControlInterface: Send + Sync {
+    fn defect_all_parked_units(&mut self, new_team: Arc<RwLock<Team>>, detection_time: UnsignedInt);
 }
 
 pub trait RebuildHoleBehaviorInterface: Send + Sync {
@@ -168,12 +176,8 @@ pub trait LandMineInterface: Send + Sync {
     fn disarm(&mut self);
 }
 
-// Supporting types
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunwayReservationType {
-    Takeoff,
-    Landing,
-}
+// Supporting types shared with the Common module seam.
+pub use game_engine::common::thing::module::{ParkingPlaceInfo as PPInfo, RunwayReservationType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeTowerType {
@@ -190,41 +194,6 @@ pub enum ScaffoldTargetMotion {
     BuildAcross,
     TearDownAcross,
     Sink,
-}
-
-#[derive(Debug, Clone)]
-pub struct PPInfo {
-    pub parking_space: Coord3D,
-    pub parking_orientation: Real,
-    pub runway_prep: Coord3D,
-    pub runway_start: Coord3D,
-    pub runway_end: Coord3D,
-    pub runway_exit: Coord3D,
-    pub runway_landing_start: Coord3D,
-    pub runway_landing_end: Coord3D,
-    pub runway_approach: Coord3D,
-    pub hangar_internal: Coord3D,
-    pub runway_takeoff_dist: Real,
-    pub hangar_internal_orient: Real,
-}
-
-impl Default for PPInfo {
-    fn default() -> Self {
-        Self {
-            parking_space: Coord3D::origin(),
-            parking_orientation: 0.0,
-            runway_prep: Coord3D::origin(),
-            runway_start: Coord3D::origin(),
-            runway_end: Coord3D::origin(),
-            runway_exit: Coord3D::origin(),
-            runway_landing_start: Coord3D::origin(),
-            runway_landing_end: Coord3D::origin(),
-            runway_approach: Coord3D::origin(),
-            hangar_internal: Coord3D::origin(),
-            runway_takeoff_dist: 0.0,
-            hangar_internal_orient: 0.0,
-        }
-    }
 }
 
 /// BehaviorModuleData - Configuration data for behavior modules
@@ -282,7 +251,10 @@ pub struct BehaviorModule {
 }
 
 impl BehaviorModule {
-    pub fn new(thing: Arc<RwLock<Object>>, module_data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
+    pub fn new(
+        thing: Arc<RwLock<Object>>,
+        module_data: game_engine::common::thing::module::ModuleDataHandle,
+    ) -> Self {
         let object_id = thing
             .read()
             .ok()

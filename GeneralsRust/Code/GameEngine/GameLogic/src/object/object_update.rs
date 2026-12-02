@@ -320,11 +320,8 @@ impl Object {
         wake_frame: UnsignedInt,
     ) {
         if let Some(module) = self.find_update_registration_by_data(data) {
-            let _ = crate::helpers::TheGameLogic::register_update_module(
-                self.id,
-                module,
-                wake_frame,
-            );
+            let _ =
+                crate::helpers::TheGameLogic::register_update_module(self.id, module, wake_frame);
         }
     }
     /// C++ `AIUpdateInterface::wakeUpNow` wakes that AI module, including subclasses.
@@ -368,7 +365,10 @@ impl Object {
                     return None;
                 }
                 let entry = self.modules.get(registration.module_index?)?;
-                Some((BehaviorModuleHandle::new(Arc::clone(entry)), Arc::clone(&registration.module)))
+                Some((
+                    BehaviorModuleHandle::new(Arc::clone(entry)),
+                    Arc::clone(&registration.module),
+                ))
             })
     }
 
@@ -1035,7 +1035,7 @@ impl Object {
         }
 
         let detection_time = defection_type as UnsignedInt;
-        let _ = self.with_parking_place_behavior(|parking| {
+        let _ = self.with_parking_place_owner_control(|parking| {
             parking.defect_all_parked_units(target_team.clone(), detection_time);
         });
 
