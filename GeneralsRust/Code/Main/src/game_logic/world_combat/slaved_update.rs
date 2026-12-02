@@ -15,13 +15,18 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        let Some(state) = object.slaved_update.as_mut() else {
+        if let Some(state) = object.slaved_update.as_mut() {
+            state.master = None;
+            state.guard_offset = Vec3::ZERO;
+            object.set_status_unselectable(false);
+            self.set_owned_passenger_held(id, false, effects);
             return;
-        };
-        state.master = None;
-        state.guard_offset = Vec3::ZERO;
-        object.set_status_unselectable(false);
-        self.set_owned_passenger_held(id, false, effects);
+        }
+        if object.angry_mob_member {
+            object.angry_mob_nexus_id = None;
+            object.set_status_unselectable(false);
+            self.set_owned_passenger_held(id, false, effects);
+        }
     }
 
     /// C++ SpawnBehavior::onDamage (SpawnBehavior.cpp:776-798) visits the

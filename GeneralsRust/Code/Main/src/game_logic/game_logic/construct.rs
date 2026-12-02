@@ -362,6 +362,7 @@ impl GameLogic {
             aurora_bombs: crate::game_logic::host_aurora_bomb::HostAuroraBombRegistry::new(),
             aurora_fuel_air_gas_spawned: 0,
             angry_mobs: crate::game_logic::host_angry_mob::HostAngryMobRegistry::new(),
+            mob_member_slaved_updates: Default::default(),
             stealth_fighter_science:
                 crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry::new(),
             unit_training: crate::game_logic::host_unit_training::HostUnitTrainingRegistry::new(),
@@ -1242,6 +1243,7 @@ impl GameLogic {
         self.aurora_bombs.clear();
         self.aurora_fuel_air_gas_spawned = 0;
         self.angry_mobs.clear();
+        self.mob_member_slaved_updates.clear();
         self.stealth_fighter_science.clear();
         self.unit_training.clear();
         self.rocket_buggy_residual_fires = 0;

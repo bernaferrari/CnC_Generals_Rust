@@ -1085,6 +1085,7 @@ impl GameLogic {
             child.angry_mob_member = true;
             child.angry_mob_nexus_id = Some(parent_id);
         }
+        self.construct_mob_member_slaved_update_state(child_id);
         self.angry_mobs.record_member_spawned(1);
     }
     /// C++ SpawnBehavior::computeAggregateStates for an authored aggregate parent.
@@ -1247,105 +1248,8 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use std::f32::consts::PI;
-        let pairs: Vec<(ObjectId, ObjectId, u32)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if o.angry_mob_member {
-                    o.angry_mob_nexus_id.map(|n| (*id, n, id.0 % 8))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let mut destroy = Vec::new();
-        let mut moves = Vec::new();
-        for (mid, nid, slot) in pairs {
-            let Some(nexus) = self.objects.lookup(&nid) else {
-                destroy.push(mid);
-                continue;
-            };
-            let is_owned_birth = self.objects.lookup(&mid).is_some_and(|member| {
-                nexus.spawn_behavior_children().iter().any(|(id, birth)| {
-                    *id == mid && nexus.spawn_behavior_child_birth_matches(*id, birth, member)
-                })
-            });
-            if !nexus.is_alive() || nexus.status.destroyed || !is_owned_birth {
-                destroy.push(mid);
-                continue;
-            }
-            let origin = nexus.get_position();
-            let angle = (slot as f32) * (2.0 * PI / 8.0);
-            let radius = 8.0 + (slot % 3) as f32 * 2.0;
-            let dest = glam::Vec3::new(
-                origin.x + angle.cos() * radius,
-                origin.y,
-                origin.z + angle.sin() * radius,
-            );
-            // C++ MobMemberSlavedUpdate.cpp:198-201: WANDER when ahead of nexus,
-            // PANIC when lagging (masterPathDistToGoal > myPathDistToGoal).
-            let member_pos = self
-                .objects
-                .lookup(&mid)
-                .map(|o| o.get_position())
-                .unwrap_or(origin);
-            let nexus_goal = nexus
-                .movement
-                .target_position
-                .or(nexus.move_away_destination);
-            let member_to_goal = match nexus_goal {
-                Some(g) => (member_pos.x - g.x).hypot(member_pos.z - g.z),
-                None => (member_pos.x - origin.x).hypot(member_pos.z - origin.z),
-            };
-            let nexus_to_goal = match nexus_goal {
-                Some(g) => (origin.x - g.x).hypot(origin.z - g.z),
-                None => 0.0,
-            };
-            let ahead = member_to_goal + 0.01 < nexus_to_goal;
-            moves.push((mid, dest, ahead));
-        }
-        for (mid, pos, ahead) in moves {
-            use crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind;
-            if ahead {
-                self.apply_host_locomotor_set_at_cell(mid, HostLocomotorSetKind::Wander, false);
-            } else {
-                self.apply_host_locomotor_set_at_cell(mid, HostLocomotorSetKind::Panic, true);
-            }
-            if let Some(o) = self.objects.get_mut(&mid) {
-                // C++ MobMemberSlavedUpdate::aiMoveToPosition — pathfind catch-up,
-                // never snap-teleport (that overwrote player nexus orders).
-                let retarget = match o.movement.target_position {
-                    Some(cur) => {
-                        let dx = cur.x - pos.x;
-                        let dz = cur.z - pos.z;
-                        dx * dx + dz * dz > 100.0
-                    }
-                    None => true,
-                };
-                if retarget {
-                    o.set_destination_with_operation(
-                        pos,
-                        &mut self.movement_events.writer(self.frame),
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.frame,
-                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
-                    );
-                }
-            }
-        }
-        for mid in destroy {
-            if let Some(o) = self.objects.get_mut(&mid) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
-                {
-                    o.internal_change_health(-o.health.current);
-                }
-                o.status.destroyed = true;
-                o.status.effectively_dead = true;
-                o.angry_mob_member = false;
-            }
-            self.mark_object_for_destruction_with_effects(mid, None, effects);
+        if let Err(error) = self.update_mob_member_slaved_updates_with_effects(effects) {
+            log::error!("MobMemberSlavedUpdate failed: {error}");
         }
     }
 
@@ -2153,6 +2057,10 @@ mod spawn_behavior_parity {
     };
 
     fn make_nexus_logic() -> (GameLogic, ObjectId) {
+        make_nexus_logic_with_member_fields("")
+    }
+
+    fn make_nexus_logic_with_member_fields(member_fields: &str) -> (GameLogic, ObjectId) {
         // Literal retail fields: SpawnNumber10/InitialBurst5, Queue exit5000ms,
         // replacement30000ms at30 logic FPS. Do not derive the oracle solely
         // from the production constants used by the host registry.
@@ -2188,16 +2096,35 @@ mod spawn_behavior_parity {
         for name in ANGRY_MOB_MEMBER_TEMPLATES {
             if defined.insert(*name) {
                 source.push_str(&format!(
-                    "Object {name}\nKindOf = INFANTRY SELECTABLE IGNORED_IN_GUI\nBody = ActiveBody MemberBody\nMaxHealth = 50\nInitialHealth = 50\nEnd\nBehavior = AIUpdateInterface MemberAI\nEnd\nBehavior = MobMemberSlavedUpdate MemberSlave\nEnd\nEnd\n"
+                    "Object {name}\nKindOf = INFANTRY SELECTABLE IGNORED_IN_GUI CAN_ATTACK\nVisionRange = 120\nBody = ActiveBody MemberBody\nMaxHealth = 50\nInitialHealth = 50\nEnd\nLocomotor = SET_NORMAL BasicHumanLocomotor\nLocomotor = SET_WANDER BasicHumanLocomotor\nLocomotor = SET_PANIC BasicHumanLocomotor\nBehavior = AIUpdateInterface MemberAI\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY MobMemberTestGun\nEnd\nBehavior = MobMemberSlavedUpdate MemberSlave\n{member_fields}End\nEnd\n"
                 ));
             }
         }
+        source.push_str("Object AngryMobTestVictim\nKindOf = INFANTRY SELECTABLE\nBody = ActiveBody VictimBody\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\n");
         let content = crate::assets::ReceivingObjectContent::from_sources([(
             "owned-mob-spawn.ini".into(),
             source,
         )])
         .unwrap();
         let mut logic = GameLogic::new();
+        logic.set_ai_definition_base(game_engine::common::ini::AIData {
+            guard_outer_modifier_ai:
+                crate::game_logic::host_radar_stealth_vision_residual::VISION_GUARD_OUTER_MODIFIER_AI_RESIDUAL,
+            ..Default::default()
+        });
+        logic
+            .admit_locomotor_definitions(
+                crate::game_logic::locomotor_bootstrap::default_host_locomotor_store(),
+            )
+            .expect("owned locomotor baseline");
+        let mut member_gun = generals_sim::weapon::WeaponDefinition::new("MobMemberTestGun".into());
+        member_gun.primary_damage = 1.0;
+        member_gun.attack_range = 120.0;
+        member_gun.min_delay_between_shots = 30;
+        member_gun.max_delay_between_shots = 30;
+        logic
+            .admit_receiving_weapon_snapshot(vec![("MobMemberTestGun".into(), member_gun)])
+            .unwrap();
         logic.admit_receiving_module_content(content).unwrap();
         // The map-object filter deliberately omits the authored nexus. Resolve
         // its existing receiving definition lazily before this explicit birth.
@@ -2549,4 +2476,220 @@ mod spawn_behavior_parity {
             nid
         );
     }
+
+    fn spawn_initial_pair(member_fields: &str) -> (GameLogic, ObjectId, GameLogic, ObjectId, ObjectId) {
+        let (mut owner, nid) = make_nexus_logic_with_member_fields(member_fields);
+        let (mut peer, peer_nid) = make_nexus_logic_with_member_fields(member_fields);
+        assert_eq!(nid, peer_nid);
+        tick_spawn_modules(&mut owner, nid);
+        tick_spawn_modules(&mut peer, peer_nid);
+        let members = live_members(&owner, nid);
+        assert_eq!(members.len() as u32, ANGRY_MOB_INITIAL_MEMBERS);
+        assert_eq!(members, live_members(&peer, peer_nid));
+        (owner, nid, peer, peer_nid, members[0])
+    }
+
+    fn set_member_frames(logic: &mut GameLogic, id: ObjectId, frames: i32) {
+        let generation = logic.host_object(id).unwrap().visual_object_generation;
+        let epoch = logic.visual_world_epoch;
+        logic
+            .mob_member_slaved_updates
+            .get_valid_mut(id, generation, epoch)
+            .expect("constructed member module")
+            .frames_to_wait = frames;
+    }
+
+    fn force_member_scan(logic: &mut GameLogic, id: ObjectId) {
+        set_member_frames(logic, id, 15);
+    }
+
+    fn member_module(
+        logic: &GameLogic,
+        id: ObjectId,
+    ) -> &crate::game_logic::host_slave_drones::MobMemberSlavedUpdateRuntime {
+        let generation = logic.host_object(id).unwrap().visual_object_generation;
+        logic
+            .mob_member_slaved_updates
+            .get_valid(id, generation, logic.visual_world_epoch)
+            .expect("constructed member module")
+    }
+
+    fn set_test_ai_state(logic: &mut GameLogic, id: ObjectId, state: AIState) {
+        let frame = logic.frame;
+        logic.objects.get_mut(&id).unwrap().set_ai_state(
+            state,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+
+    fn clear_test_member_motion(logic: &mut GameLogic, id: ObjectId) {
+        set_test_ai_state(logic, id, AIState::Idle);
+        let object = logic.objects.get_mut(&id).unwrap();
+        object.set_status_moving(false);
+        object.set_locomotor_goal_none();
+        object.movement.clear_path();
+        object.target = None;
+    }
+
+    #[test]
+    fn mob_member_constructor_desync_and_16_frame_throttle_are_instance_local() {
+        let (mut owner, nid, mut peer, peer_nid, mid) = spawn_initial_pair("");
+        assert_eq!(nid, peer_nid);
+        let members = live_members(&owner, nid);
+        let initial: Vec<i32> = members
+            .iter()
+            .map(|id| member_module(&owner, *id).frames_to_wait)
+            .collect();
+        assert!(
+            initial.iter().collect::<std::collections::BTreeSet<_>>().len() > 1,
+            "constructor GameLogicRandomValue(0,20) desynchronizes members: {initial:?}"
+        );
+
+        use crate::game_logic::host_enum_table_residual as mc;
+        let firing_bits = (1u128 << mc::reloading_a_model_bit())
+            | (1u128 << mc::between_firing_shots_a_model_bit())
+            | (1u128 << mc::preattack_a_model_bit())
+            | (1u128 << mc::firing_a_model_bit())
+            | (1u128 << mc::using_weapon_a_model_bit());
+        owner.objects.get_mut(&mid).unwrap().model_condition_bits =
+            (1u128 << mc::weaponset_player_upgrade_model_bit()) | firing_bits;
+        set_member_frames(&mut owner, mid, 14);
+        set_member_frames(&mut peer, mid, 14);
+
+        owner.update_angry_mob_member_follow();
+        assert_eq!(member_module(&owner, mid).frames_to_wait, 15);
+        assert_eq!(
+            owner.host_object(mid).unwrap().model_condition_bits & firing_bits,
+            0,
+            "pre-throttle player-upgrade weapon maintenance runs on a non-scan frame"
+        );
+        owner.update_angry_mob_member_follow();
+        assert_eq!(member_module(&owner, mid).frames_to_wait, 0);
+        assert_eq!(member_module(&peer, mid).frames_to_wait, 14);
+    }
+
+    #[test]
+    fn mob_member_victim_memory_is_retained_then_evicted_only_by_master_idle() {
+        let (mut owner, nid, mut peer, peer_nid, mid) = spawn_initial_pair("");
+        assert_eq!(nid, peer_nid);
+        let victim = owner
+            .create_object("AngryMobTestVictim", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
+            .unwrap();
+        let peer_victim = peer
+            .create_object("AngryMobTestVictim", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
+            .unwrap();
+        assert_eq!(victim, peer_victim);
+        for world in [&mut owner, &mut peer] {
+            world.set_fixture_object_position(nid, glam::Vec3::ZERO);
+            world.set_fixture_object_position(mid, glam::Vec3::new(5.0, 0.0, 0.0));
+        }
+        set_test_ai_state(&mut owner, nid, AIState::Attacking);
+        owner.objects.get_mut(&nid).unwrap().target = Some(victim);
+        force_member_scan(&mut owner, mid);
+        owner.update_angry_mob_member_follow();
+        assert_eq!(member_module(&owner, mid).primary_victim, Some(victim));
+
+        owner.objects.get_mut(&nid).unwrap().target = None;
+        force_member_scan(&mut owner, mid);
+        owner.update_angry_mob_member_follow();
+        assert_eq!(
+            member_module(&owner, mid).primary_victim,
+            Some(victim),
+            "clearing the master's current victim does not evict member memory"
+        );
+        assert_eq!(owner.host_object(mid).unwrap().mob_member_self_tasking, false);
+
+        clear_test_member_motion(&mut owner, mid);
+        set_test_ai_state(&mut owner, nid, AIState::Idle);
+        force_member_scan(&mut owner, mid);
+        owner.update_angry_mob_member_follow();
+        assert_eq!(member_module(&owner, mid).primary_victim, None);
+        assert_eq!(member_module(&peer, mid).primary_victim, None);
+    }
+
+    #[test]
+    fn mob_member_self_tasking_scan_acquires_only_through_ratio_and_master_ai_gates() {
+        let fields = "  Squirrelliness = 1.0\n";
+        let (mut owner, nid, mut peer, peer_nid, mid) = spawn_initial_pair(fields);
+        assert_eq!(nid, peer_nid);
+        let victim = owner
+            .create_object("AngryMobTestVictim", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
+            .unwrap();
+        let peer_victim = peer
+            .create_object("AngryMobTestVictim", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
+            .unwrap();
+        assert_eq!(victim, peer_victim);
+        for world in [&mut owner, &mut peer] {
+            world.set_fixture_object_position(nid, glam::Vec3::ZERO);
+            world.set_fixture_object_position(mid, glam::Vec3::new(5.0, 0.0, 0.0));
+            set_test_ai_state(world, nid, AIState::Moving);
+            clear_test_member_motion(world, mid);
+            world.objects.get_mut(&mid).unwrap().last_command_source =
+                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
+            force_member_scan(world, mid);
+        }
+        owner.objects.get_mut(&nid).unwrap().last_command_source =
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+        peer.objects.get_mut(&peer_nid).unwrap().last_command_source =
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
+        owner.update_angry_mob_member_follow();
+        peer.update_angry_mob_member_follow();
+        assert!(
+            owner.host_object(mid).unwrap().mob_member_self_tasking,
+            "ratio + master-CMD_FROM_AI admission must permit autonomous acquisition"
+        );
+        assert_eq!(
+            owner.host_object(mid).unwrap().last_command_source,
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
+        );
+        assert!(
+            !peer.host_object(mid).unwrap().mob_member_self_tasking,
+            "a player/script master command forbids disobedience even at ratio 1.0"
+        );
+    }
+
+    #[test]
+    fn mob_member_catch_up_crisis_bail_uses_exact_scan_count_threshold() {
+        let fields = "  CatchUpCrisisBailTime = 2\n";
+        let (mut owner, nid, mut peer, peer_nid, mid) = spawn_initial_pair(fields);
+        assert_eq!(nid, peer_nid);
+        for world in [&mut owner, &mut peer] {
+            world.set_fixture_object_position(nid, glam::Vec3::ZERO);
+            world.set_fixture_object_position(mid, glam::Vec3::new(200.0, 0.0, 0.0));
+        }
+        for expected in [1_u32, 2, 3] {
+            force_member_scan(&mut owner, mid);
+            owner.update_angry_mob_member_follow();
+            if expected < 3 {
+                assert_eq!(member_module(&owner, mid).catch_up_crisis_timer, expected);
+                assert!(!owner.host_object(mid).unwrap().status.on_die_started);
+                clear_test_member_motion(&mut owner, mid);
+                owner.set_fixture_object_position(mid, glam::Vec3::new(200.0, 0.0, 0.0));
+            }
+        }
+        let member = owner.host_object(mid).unwrap();
+        assert!(member.status.on_die_started, "third scan exceeds bail time 2");
+        assert_eq!(member.status.death_type, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+        assert!(!peer.host_object(mid).unwrap().status.on_die_started);
+    }
+
+    #[test]
+    fn mob_member_missing_master_suicides_through_kill_not_direct_destroy() {
+        let (mut owner, nid, mut peer, peer_nid, mid) = spawn_initial_pair("");
+        assert_eq!(nid, peer_nid);
+        owner.destroy_object(nid).unwrap();
+        owner.process_destroy_list();
+        assert!(owner.host_object(nid).is_none());
+        assert!(peer.host_object(peer_nid).is_some());
+
+        owner.update_angry_mob_member_follow();
+        let member = owner.host_object(mid).expect("member death starts before physical removal");
+        assert!(member.status.on_die_started);
+        assert_eq!(member.status.death_type, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+        assert!(peer.host_object(mid).is_some_and(|object| {
+            object.is_alive() && !object.status.on_die_started
+        }));
+    }
+
 }

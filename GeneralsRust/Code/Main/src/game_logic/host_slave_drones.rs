@@ -1142,3 +1142,81 @@ impl SlavedUpdateState {
         self.guard_offset.is_finite() && self.frames_to_wait >= 0
     }
 }
+
+
+/// C++ `MobStates` (`MobMemberSlavedUpdate.h:58-65`). The current source
+/// update never writes most of these states, but the module serializes the
+/// slot and `doCatchUpLogic` writes `CatchingUp` when used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum MobMemberMobState {
+    #[default]
+    None,
+    Idle,
+    CatchupNow,
+    CatchingUp,
+    Attack,
+}
+
+/// Runtime fields of one receiving MobMemberSlavedUpdate module.
+///
+/// This state is intentionally owned by the GameLogic instance rather than by
+/// process-global module registries. `generation` and `epoch` make a stale
+/// same-numeric-ID entry inert after replacement or world reset.
+#[derive(Debug, Clone)]
+pub(crate) struct MobMemberSlavedUpdateRuntime {
+    pub(crate) generation: u64,
+    pub(crate) epoch: u64,
+    pub(crate) frames_to_wait: i32,
+    pub(crate) mob_state: MobMemberMobState,
+    pub(crate) personal_color: [u8; 3],
+    pub(crate) primary_victim: Option<super::ObjectId>,
+    pub(crate) squirrelliness_ratio: f32,
+    pub(crate) catch_up_crisis_timer: u32,
+}
+
+/// Per-world MobMemberSlavedUpdate module instances keyed by receiving object.
+#[derive(Debug, Default)]
+pub(crate) struct MobMemberSlavedUpdateRegistry {
+    states: std::collections::HashMap<super::ObjectId, MobMemberSlavedUpdateRuntime>,
+}
+
+impl MobMemberSlavedUpdateRegistry {
+    pub(crate) fn clear(&mut self) {
+        self.states.clear();
+    }
+
+    pub(crate) fn insert(&mut self, id: super::ObjectId, state: MobMemberSlavedUpdateRuntime) {
+        self.states.insert(id, state);
+    }
+
+    pub(crate) fn remove(&mut self, id: super::ObjectId) {
+        self.states.remove(&id);
+    }
+
+    pub(crate) fn get_valid(
+        &self,
+        id: super::ObjectId,
+        generation: u64,
+        epoch: u64,
+    ) -> Option<&MobMemberSlavedUpdateRuntime> {
+        self.states.get(&id).filter(|state| {
+            state.generation == generation && state.epoch == epoch
+        })
+    }
+
+    pub(crate) fn get_valid_mut(
+        &mut self,
+        id: super::ObjectId,
+        generation: u64,
+        epoch: u64,
+    ) -> Option<&mut MobMemberSlavedUpdateRuntime> {
+        self.states.get_mut(&id).filter(|state| {
+            state.generation == generation && state.epoch == epoch
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.states.len()
+    }
+}
