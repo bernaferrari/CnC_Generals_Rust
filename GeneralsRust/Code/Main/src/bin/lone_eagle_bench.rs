@@ -273,6 +273,12 @@ fn run_mode(
     let mut boot_to_ingame: Option<f32> = None;
 
     while started.elapsed() < timeout && finished.is_none() {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!(
+                "{launch}: game exited ({status}) before completing the benchmark. See {}",
+                tmp.join("child_stderr.txt").display()
+            ));
+        }
         if let Some(snap) = parse_status(&status_path) {
             peak_radar = peak_radar.max(snap.radar_pixels);
             peak_chunks = peak_chunks.max(snap.render_terrain_chunks);
@@ -457,8 +463,18 @@ fn run_mode(
 
     if !completed || logic_delta < n_ticks || completion_delta < u64::from(n_frames) {
         let required = if windowed { "surface_presents" } else { "host_frames" };
+        let measured_rates = if windowed && measure_elapsed > 0.0 {
+            format!(
+                ", measured {measure_elapsed:.2}s, GPU frames/s={:.2}, surface presents/s={:.2}, logic ticks/s={:.2}",
+                frame_delta as f64 / measure_elapsed,
+                completion_delta as f64 / measure_elapsed,
+                f64::from(logic_delta) / measure_elapsed,
+            )
+        } else {
+            String::new()
+        };
         return Err(format!(
-            "{launch}: benchmark incomplete (state={}, ticks={logic_delta}/{n_ticks}, total_frames={frame_delta}, {required}={completion_delta}/{n_frames}, cmd={})",
+            "{launch}: benchmark incomplete (state={}, ticks={logic_delta}/{n_ticks}, total_frames={frame_delta}, {required}={completion_delta}/{n_frames}{measured_rates}, cmd={})",
             final_snap.state, final_snap.last_gameplay_cmd
         ));
     }
