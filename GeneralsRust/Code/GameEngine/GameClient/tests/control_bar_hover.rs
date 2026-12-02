@@ -288,6 +288,22 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                     )
                     .unwrap();
                 bar.set_receiving_upgrade_definitions(&upgrades, Some(Arc::new(actions)));
+                use game_engine::common::ini::ini_mapped_image::{
+                    Image, ImageCollection, OwnedMappedImages,
+                };
+                let mut source_images = ImageCollection::new();
+                let mut source_image = Image::new();
+                source_image.set_name(ART.into());
+                source_images.add_image(source_image);
+                bar.set_receiving_cameo_images(&OwnedMappedImages::from_collection(&source_images));
+                bar.sync_upgrade_cameos_from_presentation(
+                    &[UPGRADE.into()],
+                    &[UPGRADE.into()],
+                    None,
+                    false,
+                    0.0,
+                    0.0,
+                );
                 bar.apply_presentation_selected_context(SelectedContextFacts {
                     controllable: true,
                     ..Default::default()
@@ -325,7 +341,14 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                 let second = manager
                     .find_window_by_name("ControlBar.wnd:ButtonQueue02")
                     .unwrap();
+                let upgrade = manager
+                    .find_window_by_name("ControlBar.wnd:UnitUpgrade1")
+                    .unwrap();
                 assert!(!parent.borrow().is_hidden());
+                assert!(
+                    upgrade.borrow().is_hidden(),
+                    "selection upgrade art must not cover a production slot"
+                );
                 let clock = || {
                     let window = first.borrow();
                     let Some(WindowWidget::PushButton(button)) = window.widget() else {
@@ -415,6 +438,19 @@ fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
                 bar.update_owned(Duration::from_millis(33), manager, effects)
                     .unwrap();
                 assert!(parent.borrow().is_hidden());
+                assert!(
+                    !upgrade.borrow().is_hidden(),
+                    "empty queue restores the selection upgrade strip"
+                );
+                assert_eq!(
+                    upgrade
+                        .borrow()
+                        .get_enabled_draw_data(0)
+                        .and_then(|data| data.image)
+                        .map(|image| image.name)
+                        .as_deref(),
+                    Some(ART),
+                );
                 assert!(!first.borrow().is_enabled());
                 assert!(
                     !first

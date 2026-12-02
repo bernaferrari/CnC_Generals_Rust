@@ -6,17 +6,26 @@ impl ControlBar {
         &self,
         manager: &mut crate::gui::window_manager::WindowManager,
     ) {
+        // ControlBarCommand.cpp:745-750 clears the portrait and its upgrades
+        // while the production queue owns the right-hand panel.
+        let queue_visible = manager
+            .find_window_by_name("ControlBar.wnd:ProductionQueueWindow")
+            .is_some_and(|window| !window.borrow().is_hidden());
         for index in 0..MAX_RIGHT_HUD_UPGRADE_CAMEOS {
             let name = format!("ControlBar.wnd:UnitUpgrade{}", index + 1);
             let Some(window) = manager.find_window_by_name(&name) else {
                 continue;
             };
-            let cameo = self.portrait_state.upgrade_cameos.get(index);
-            let visible = cameo.is_some_and(|cameo| cameo.is_visible);
+            let cameo = self
+                .portrait_state
+                .upgrade_cameos
+                .get(index)
+                .filter(|cameo| !queue_visible && cameo.is_visible);
+            let visible = cameo.is_some();
             if window.borrow().is_hidden() == visible {
                 let _ = window.borrow_mut().hide(!visible, manager);
             }
-            let Some(cameo) = cameo.filter(|cameo| cameo.is_visible) else {
+            let Some(cameo) = cameo else {
                 continue;
             };
             let image = self.receiving_cameo_images.as_ref().and_then(|images| {

@@ -83,20 +83,8 @@ pub(super) fn draw_button_style_overlay(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let (x, y, w, h) = authored_window_bounds_i32(window);
-    if let Some(ref overlay) = button.style().overlay_image {
-        crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-            if let Some(image) = manager.win_find_image(overlay) {
-                manager.win_draw_image(
-                    &image,
-                    x,
-                    y,
-                    x + w,
-                    y + h,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-            }
-        });
+    if let Some(overlay) = button.style().overlay_image.as_deref() {
+        draw_overlay_image(window, overlay, draw_context);
     }
 
     match button.consume_clock_request() {

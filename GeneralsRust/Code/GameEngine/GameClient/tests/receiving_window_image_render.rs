@@ -149,7 +149,7 @@ fn render_windows(
 }
 
 #[test]
-fn command_button_draws_pressed_overlay_disabled_tint_and_outer_border() {
+fn command_button_draws_retail_states_without_covering_the_cameo() {
     let _common_services = CommonServicesScope::new();
     let _world_services = support::WorldServicesScope::new();
     let instance = wgpu::Instance::default();
@@ -177,6 +177,18 @@ fn command_button_draws_pressed_overlay_disabled_tint_and_outer_border() {
             .add_image(image(name, color));
         images.add_image(image(name, color));
     }
+
+    const MISSING_BADGE: &str = "TestCameoBadgeWithoutPixels";
+    const TRANSLUCENT_BADGE: &str = "TestCameoTranslucentBadge";
+    game_client_rust::display::image::get_mapped_image_collection()
+        .write()
+        .add_image(MappedImage::with_name(MISSING_BADGE));
+    images.add_image(MappedImage::with_name(MISSING_BADGE));
+    let badge = image(TRANSLUCENT_BADGE, [0, 0, 255, 128]);
+    game_client_rust::display::image::get_mapped_image_collection()
+        .write()
+        .add_image(image(TRANSLUCENT_BADGE, [0, 0, 255, 128]));
+    images.add_image(badge);
 
     let mut manager = WindowManager::new();
     let mut messages = Vec::new();
@@ -228,6 +240,17 @@ fn command_button_draws_pressed_overlay_disabled_tint_and_outer_border() {
         WindowStatus::ALWAYS_COLOR | WindowStatus::NOT_READY,
         WindowState::empty(),
     );
+    let set_badge = |name| {
+        let mut window = window.borrow_mut();
+        let Some(WindowWidget::PushButton(button)) = window.widget_mut() else {
+            panic!("expected a push button");
+        };
+        button.set_overlay_image(Some(name));
+    };
+    set_badge(MISSING_BADGE);
+    let unresolved_badge = render_state(WindowStatus::ENABLED, WindowState::empty());
+    set_badge(TRANSLUCENT_BADGE);
+    let valid_badge = render_state(WindowStatus::ENABLED, WindowState::empty());
     let pixel = |buffer: &[u8], x: usize, y: usize| -> [u8; 4] {
         let offset = 4 * (y * 64 + x);
         buffer[offset..offset + 4].try_into().unwrap()
@@ -240,6 +263,8 @@ fn command_button_draws_pressed_overlay_disabled_tint_and_outer_border() {
             pixel(&pressed, 32, 32),
             pixel(&tinted, 32, 32),
             pixel(&cooldown, 32, 32),
+            pixel(&unresolved_badge, 32, 32),
+            pixel(&valid_badge, 32, 32),
         ],
         [
             [255, 0, 0, 255],   // Base cameo
@@ -248,6 +273,8 @@ fn command_button_draws_pressed_overlay_disabled_tint_and_outer_border() {
             [255, 255, 0, 255], // Press overlay
             [144, 0, 0, 255],   // Disabled color cameo
             [255, 0, 0, 255],   // Cooldown retains original color
+            [255, 0, 0, 255],   // Missing badge leaves the base visible
+            [127, 0, 128, 255], // A translucent badge blends into the base
         ]
     );
 }
