@@ -8,6 +8,8 @@ pub fn with_receiving_ui<R>(f: impl FnOnce(&mut ReceivingUi<'_>) -> R) -> R {
     #[cfg(test)]
     ensure_ambient_host();
     let mut state = InGameUISubsystem::default();
+    #[cfg(test)]
+    state.bind_logic_world(&gamelogic::system::engine_stores::active_services());
     let mut ui = ReceivingUi::new(&mut state, 0, 0);
     f(&mut ui)
 }
@@ -21,6 +23,8 @@ pub fn with_receiving_ui_at<R>(
     #[cfg(test)]
     ensure_ambient_host();
     let mut state = InGameUISubsystem::default();
+    #[cfg(test)]
+    state.bind_logic_world(&gamelogic::system::engine_stores::active_services());
     let mut ui = ReceivingUi::new(&mut state, logic_frame, client_frame);
     f(&mut ui)
 }

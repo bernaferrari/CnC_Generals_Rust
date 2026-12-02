@@ -46,29 +46,32 @@ pub(super) fn pick_context_target_for_click(
     }
 }
 
-pub(super) fn is_locally_controlled_mine_target(object_id: ObjectID) -> bool {
-    // Wave 973/1048: host empty dual-world → presentation catalog residual.
-    if dual_world_registry_unavailable() {
-        // Wave 1074: mine dual fail-closed on FOW/stealth non-local residuals.
-        return translator_catalog_entry(object_id)
-            .map(|e| {
-                dual_target_status_ok(&e)
-                    && translator_entry_is_local(&e)
-                    && !(e.shroud_status >= 2)
-                    && !e.effectively_stealthed
-                    && translator_catalog_has_kind(object_id, "Mine")
-            })
+pub(super) fn is_locally_controlled_mine_target(
+    object_id: ObjectID,
+    local_player: i32,
+    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+) -> bool {
+    if let Some(port) = exact_selection_port {
+        return port
+            .selection_object_facts(local_player)
+            .into_iter()
+            .find(|fact| fact.object_id == object_id)
+            .map(|fact| fact.mine && fact.locally_controlled)
             .unwrap_or(false);
     }
-    OBJECT_REGISTRY
-        .get_object(object_id)
-        .and_then(|obj| {
-            obj.read()
-                .ok()
-                .map(|guard| guard.is_kind_of(KindOf::Mine) && guard.is_locally_controlled())
+    // Ownerless presentation harness residual; never consult a foreign active
+    // object registry when no receiving world is bound.
+    translator_catalog_entry(object_id)
+        .map(|e| {
+            dual_target_status_ok(&e)
+                && translator_entry_is_local(&e)
+                && !(e.shroud_status >= 2)
+                && !e.effectively_stealthed
+                && translator_catalog_has_kind(object_id, "Mine")
         })
         .unwrap_or(false)
 }
+
 
 pub(super) fn is_pending_gui_non_context_command(pending: &PendingCommand) -> bool {
     if (pending.options & CMD_CONTEXTMODE_COMMAND) != 0 {

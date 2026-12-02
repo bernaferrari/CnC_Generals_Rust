@@ -102,7 +102,10 @@ impl GUICommandTranslator {
         } else {
             None
         };
-        let selection_ids = current_local_selection(local_player);
+        let selection_ids = current_local_selection(
+            local_player,
+            crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+        );
         let target = pick_context_target_for_click(
             &click_region,
             local_player_u32,

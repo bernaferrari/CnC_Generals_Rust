@@ -33,6 +33,24 @@ fn noop_window_query(
     false
 }
 
+fn active_selection_port_for_test() -> gamelogic::helpers::ClientSelectionPort {
+    gamelogic::helpers::ClientVisualHandle::new(
+        gamelogic::system::engine_stores::active_services(),
+    )
+    .selection_port()
+}
+
+fn exact_actions_for_test<'a>(
+    local_player: Option<u32>,
+    selection: &'a HashSet<ObjectID>,
+) -> SelectionActionEvaluator<'a> {
+    SelectionActionEvaluator::new(
+        local_player,
+        selection,
+        Some(active_selection_port_for_test()),
+    )
+}
+
 #[derive(Debug)]
 struct TestThingTemplate {
     name: AsciiString,
@@ -175,6 +193,110 @@ fn give_test_damage_weapon(object: &Arc<RwLock<gamelogic::object::Object>>, rang
     guard.reload_all_ammo(true).unwrap();
 }
 
+fn exact_context_test_object(
+    id: ObjectID,
+    name: &str,
+    kinds: Vec<KindOf>,
+    controller: u32,
+    position: Coord3D,
+) -> Arc<RwLock<gamelogic::object::Object>> {
+    let template: Arc<dyn ThingTemplate> = Arc::new(TestThingTemplate::new(name, kinds));
+    let object = Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
+        template,
+        id,
+        LogicObjectStatusMaskType::none(),
+        None,
+    )));
+    let team_name = format!("ExactContextTeam{id}");
+    let team = Arc::new(RwLock::new(Team::new(
+        AsciiString::from(team_name.as_str()),
+        id.wrapping_add(1),
+    )));
+    team.write().unwrap().set_controlling_player_id(Some(controller));
+    let mut guard = object.write().unwrap();
+    guard.set_team(Some(team)).unwrap();
+    guard
+        .set_position(&LogicCoord3D::new(position.x, position.y, position.z))
+        .expect("exact context object position");
+    guard.set_selectable(true);
+    drop(guard);
+    object
+}
+
+fn admit_exact_context_object(
+    world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+    object: &Arc<RwLock<gamelogic::object::Object>>,
+) {
+    gamelogic::system::engine_stores::with_world_services(world, || {
+        TheGameLogic::register_object(Arc::clone(object)).unwrap();
+    });
+}
+
+#[test]
+fn context_action_pickup_uses_receiving_world_with_same_id_foreign_active() {
+    crate::test_support::ensure_ambient_host();
+    let _guard = test_state_lock();
+    const SOURCE_ID: ObjectID = 78_500;
+    const TARGET_ID: ObjectID = 78_501;
+    let owner_pos = Coord3D::new(31.0, 32.0, 3.0);
+    let foreign_pos = Coord3D::new(131.0, 132.0, 13.0);
+    let owner = gamelogic::system::engine_stores::new_world_services();
+    let foreign = gamelogic::system::engine_stores::new_world_services();
+
+    for (world, pos, suffix) in [(&owner, owner_pos, "Owner"), (&foreign, foreign_pos, "Foreign")] {
+        admit_exact_context_object(
+            world,
+            &exact_context_test_object(
+                SOURCE_ID,
+                &format!("ExactSource{suffix}"),
+                vec![KindOf::Selectable, KindOf::Infantry],
+                0,
+                Coord3D::new(10.0, 10.0, 0.0),
+            ),
+        );
+        admit_exact_context_object(
+            world,
+            &exact_context_test_object(
+                TARGET_ID,
+                &format!("ExactCrate{suffix}"),
+                vec![KindOf::Crate],
+                0,
+                pos,
+            ),
+        );
+    }
+
+    let evaluate_for_world = |
+        world: &Arc<gamelogic::system::engine_stores::WorldServices>,
+        active: &Arc<gamelogic::system::engine_stores::WorldServices>,
+    | {
+        let mut translator = CommandTranslator::new();
+        translator.current_selection.insert(SOURCE_ID);
+        let mut client = crate::core::subsystems::InGameUISubsystem::default();
+        client.bind_logic_world(world);
+        client.set_local_player_id(0);
+        gamelogic::system::engine_stores::with_world_services(active, || {
+            let mut ui = crate::message_stream::ReceivingUi::new(&mut client, 0, 0);
+            translator.evaluate_context_action(
+                0,
+                Some(0),
+                TARGET_ID,
+                Coord3D::new(0.0, 0.0, 0.0),
+                &mut ui,
+            )
+        })
+    };
+
+    assert_eq!(
+        evaluate_for_world(&owner, &foreign),
+        Some(GameMessageType::DoMoveTo(owner_pos))
+    );
+    assert_eq!(
+        evaluate_for_world(&foreign, &owner),
+        Some(GameMessageType::DoMoveTo(foreign_pos))
+    );
+}
+
 #[test]
 fn test_command_translator() {
     crate::test_support::ensure_ambient_host();
@@ -289,6 +411,7 @@ fn command_object_pick_distance_matches_point_radius_and_region_bounds() {
 fn command_context_attack_accepts_after_moving_like_cpp() {
     crate::test_support::ensure_ambient_host();
     let _guard = test_state_lock();
+    let exact_port = active_selection_port_for_test();
     let team = setup_local_player_team();
     // C++ WeaponSet attack legality: NewTarget FROM_PLAYER requires ENEMIES
     // (or SCRIPT_TARGETABLE non-ally). Same-team fixtures always NotPossible.
@@ -324,10 +447,10 @@ fn command_context_attack_accepts_after_moving_like_cpp() {
     let selection = HashSet::from([78_010]);
 
     assert_eq!(
-        selection_attack_result(Some(0), &selection, 78_012),
+        selection_attack_result(Some(0), &selection, 78_012, Some(&exact_port)),
         CanAttackResult::PossibleAfterMoving
     );
-    assert!(selection_can_attack_target(Some(0), &selection, 78_012));
+    assert!(selection_can_attack_target(Some(0), &selection, 78_012, Some(&exact_port)));
 
     OBJECT_REGISTRY.unregister_object(78_010);
     OBJECT_REGISTRY.unregister_object(78_012);
@@ -337,6 +460,7 @@ fn command_context_attack_accepts_after_moving_like_cpp() {
 fn command_context_attack_rejects_not_possible_like_cpp() {
     crate::test_support::ensure_ambient_host();
     let _guard = test_state_lock();
+    let exact_port = active_selection_port_for_test();
     let local_team = setup_local_player_team();
     let other_team = Arc::new(RwLock::new(Team::new(AsciiString::from("teamOther"), 2)));
     other_team
@@ -358,13 +482,13 @@ fn command_context_attack_rejects_not_possible_like_cpp() {
     let selection = HashSet::from([78_020]);
 
     assert_eq!(
-        selection_attack_result(Some(0), &selection, 78_021),
+        selection_attack_result(Some(0), &selection, 78_021, Some(&exact_port)),
         CanAttackResult::NotPossible
     );
-    assert!(!selection_can_attack_target(Some(0), &selection, 78_021));
+    assert!(!selection_can_attack_target(Some(0), &selection, 78_021, Some(&exact_port)));
 
     give_test_damage_weapon(&unarmed, 25.0);
-    assert!(!selection_can_attack_target(Some(1), &selection, 78_021));
+    assert!(!selection_can_attack_target(Some(1), &selection, 78_021, Some(&exact_port)));
 
     drop(target);
     drop(unarmed);
@@ -399,8 +523,8 @@ fn command_context_enter_accepts_local_infantry_into_unmanned_vehicle_like_cpp()
 
     let selection = HashSet::from([78_030]);
 
-    assert!(selection_can_enter_target(Some(0), &selection, 78_031));
-    assert!(!selection_can_enter_target(Some(1), &selection, 78_031));
+    assert!(exact_actions_for_test(Some(0), &selection).can_enter_target(78_031));
+    assert!(!exact_actions_for_test(Some(1), &selection).can_enter_target(78_031));
 
     drop(vehicle);
     drop(infantry);
@@ -422,8 +546,8 @@ fn command_context_repair_rejects_unrepairable_targets_like_cpp() {
 
     let selection = HashSet::from([78_040]);
 
-    assert!(!selection_can_repair_target(Some(0), &selection, 78_041));
-    assert!(!selection_can_repair_target(Some(1), &selection, 78_041));
+    assert!(!exact_actions_for_test(Some(0), &selection).can_repair_target(78_041));
+    assert!(!exact_actions_for_test(Some(1), &selection).can_repair_target(78_041));
 
     drop(target);
     drop(dozer);
@@ -462,16 +586,8 @@ fn command_context_resume_construction_accepts_local_dozer_like_cpp() {
 
     let selection = HashSet::from([78_050]);
 
-    assert!(selection_can_resume_construction_target(
-        Some(0),
-        &selection,
-        78_051
-    ));
-    assert!(!selection_can_resume_construction_target(
-        Some(1),
-        &selection,
-        78_051
-    ));
+    assert!(exact_actions_for_test(Some(0), &selection).can_resume_construction_target(78_051));
+    assert!(!exact_actions_for_test(Some(1), &selection).can_resume_construction_target(78_051));
 
     drop(target);
     drop(dozer);
@@ -493,11 +609,11 @@ fn command_context_pickup_crate_returns_target_position_for_local_mobile_selecti
     set_test_object_position(&crate_obj, 11.0, 22.0, 3.0);
 
     let selection = HashSet::from([78_060]);
-    let dest = selection_can_pickup_crate_target(Some(0), &selection, 78_061)
+    let dest = exact_actions_for_test(Some(0), &selection).pickup_crate_target(78_061)
         .expect("local mobile infantry should move to ordinary crate");
 
     assert_eq!(dest, Coord3D::new(11.0, 22.0, 3.0));
-    assert!(selection_can_pickup_crate_target(Some(1), &selection, 78_061).is_none());
+    assert!(exact_actions_for_test(Some(1), &selection).pickup_crate_target(78_061).is_none());
 
     drop(crate_obj);
     drop(unit);
@@ -519,7 +635,7 @@ fn command_context_salvage_rejects_non_salvage_crates_like_cpp() {
 
     let selection = HashSet::from([78_070]);
 
-    assert!(selection_can_salvage_target(Some(0), &selection, 78_071).is_none());
+    assert!(exact_actions_for_test(Some(0), &selection).salvage_target(78_071).is_none());
 
     drop(ordinary_crate);
     drop(salvager);
@@ -1307,23 +1423,15 @@ fn test_double_click_guard_command_gated_by_mouse_mode() {
 }
 
 #[test]
-fn force_attack_object_uses_new_target_forced_like_cpp() {
+fn force_attack_object_without_receiving_world_fails_closed() {
     crate::test_support::ensure_ambient_host();
-    // C++ CommandXlat.cpp:163-178 canObjectForceAttack uses ATTACK_NEW_TARGET_FORCED.
-    let src = include_str!("attack.rs");
-    let start = src
-        .find("fn force_attack_object_result_for_attacker")
-        .expect("force_attack_object_result_for_attacker");
-    let body = &src[start..start + 1600];
-    assert!(
-        body.contains("AbleToAttackType::NewTargetForced"),
-        "object force-attack must use NewTargetForced"
-    );
-    assert!(
-        body.contains("KindOf::SpawnsAreTheWeapons"),
-        "object force-attack must re-test spawn slaves / riders"
+    let selection = HashSet::from([78_900]);
+    assert_eq!(
+        selection_force_attack_object_result_in_world(Some(0), &selection, 78_901, None),
+        CanAttackResult::NotPossible
     );
 }
+
 
 #[test]
 fn evaluate_context_action_checks_hijack_before_enter_and_attack() {
@@ -1334,15 +1442,15 @@ fn evaluate_context_action_checks_hijack_before_enter_and_attack() {
         .find("fn evaluate_context_action")
         .expect("evaluate_context_action");
     let body = &src[start..start + 8000];
-    let hijack = body.find("selection_can_hijack_target").expect("hijack");
+    let hijack = body.find("can_hijack_target").expect("hijack");
     let carbomb = body
-        .find("selection_can_convert_to_carbomb_target")
+        .find("can_convert_to_carbomb_target")
         .expect("carbomb");
     let sabotage = body
-        .find("selection_can_sabotage_target")
+        .find("can_sabotage_target")
         .expect("sabotage");
-    let enter = body.find("selection_can_enter_target").expect("enter");
-    let attack = body.find("selection_attack_result").expect("attack");
+    let enter = body.find("can_enter_target").expect("enter");
+    let attack = body.find("attack_result").expect("attack");
     assert!(
         hijack < carbomb && carbomb < sabotage && sabotage < enter && enter < attack,
         "evaluateContextCommand order must be hijack, carbomb, sabotage, enter, attack"

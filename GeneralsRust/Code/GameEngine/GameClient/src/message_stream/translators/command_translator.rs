@@ -375,11 +375,13 @@ impl CommandTranslator {
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) -> GameMessageType {
         let shroud_visibility = ui.shroud_visibility();
+        let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
         if !selection_has_quick_path_to(
             &self.current_selection,
             &world,
             ui.local_player_id(),
             shroud_visibility.as_ref(),
+            exact_selection_port.as_ref(),
         ) {
             return GameMessageType::DoInvalidHint;
         }
@@ -758,7 +760,11 @@ impl CommandTranslator {
         let pending_command_active = ui.get_pending_command().is_some();
         let target = self
             .pick_context_target(region, local_player_u32, window_query, ui)
-            .filter(|object_id| !is_locally_controlled_mine_target(*object_id));
+            .filter(|object_id| !is_locally_controlled_mine_target(
+                *object_id,
+                local_player,
+                crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+            ));
 
         // In C++, right-click in alternate mouse mode still evaluates context/pending
         // commands; non-alternate right-click cancels pending targeting.
@@ -817,7 +823,11 @@ impl CommandTranslator {
                 SPECIAL_POWER_INVALID,
                 generals_game_domain::primitives::INVALID_ID,
             ))
-        } else if selection_can_set_rally_point(&self.current_selection) {
+        } else if selection_can_set_rally_point(
+                local_player_u32,
+                &self.current_selection,
+                crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+            ) {
             None
         } else {
             Some(self.resolve_move_command(world.clone(), ui))
@@ -826,7 +836,11 @@ impl CommandTranslator {
         if command.is_none()
             && target.is_none()
             && !force_attack_active
-            && selection_can_set_rally_point(&self.current_selection)
+            && selection_can_set_rally_point(
+                local_player_u32,
+                &self.current_selection,
+                crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+            )
         {
             let mut messages = Vec::new();
             let mut ids: Vec<ObjectID> = self.current_selection.iter().copied().collect();
@@ -945,7 +959,11 @@ impl CommandTranslator {
             )];
         }
 
-        if selection_can_set_rally_point(&self.current_selection) {
+        if selection_can_set_rally_point(
+                local_player_u32,
+                &self.current_selection,
+                crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+            ) {
             return vec![GameMessageType::SetRallyPointHint(pos.clone())];
         }
 
@@ -979,7 +997,11 @@ impl CommandTranslator {
 
         // C++ evaluateContextCommand treats locally controlled mines as position
         // interactions instead of object-target interactions.
-        if is_locally_controlled_mine_target(target_id) {
+        if is_locally_controlled_mine_target(
+            target_id,
+            local_player,
+            crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+        ) {
             return self.handle_mouseover_location_hint(&world, ui);
         }
 

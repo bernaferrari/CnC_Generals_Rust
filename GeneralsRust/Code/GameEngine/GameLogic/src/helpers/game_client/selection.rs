@@ -1645,6 +1645,91 @@ impl ClientSelectionPort {
         })
     }
 
+    /// C++ quick-path mouseover feasibility for the caller-supplied selection,
+    /// evaluated against this world's objects and terrain
+    /// (`CommandXlat.cpp` move-hint path; `InGameUI` rally/move feasibility).
+    /// The receiving shroud snapshot remains a plain client observation; object
+    /// AI, locomotor, and cliff resolution never leave this world.
+    pub fn selection_has_quick_path_to(
+        &self,
+        selection: &HashSet<ObjectID>,
+        position: &Coord3D,
+        local_player: Int,
+        shroud_visibility: Option<&generals_sim::shroud::ShroudVisibility>,
+    ) -> bool {
+        if local_player >= 0 {
+            if let Some(shroud) = shroud_visibility {
+                if shroud
+                    .cell_state(local_player as u32, position)
+                    .map(|state| state != generals_sim::shroud::ShroudState::Visible)
+                    .unwrap_or(false)
+                {
+                    return true;
+                }
+            }
+        }
+
+        let registry = self.stores.object_registry();
+        let Ok(terrain_guard) = self.stores.terrain().read() else {
+            return false;
+        };
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                continue;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                continue;
+            };
+            let Some(ai) = selected_guard.get_ai() else {
+                continue;
+            };
+            let Ok(ai_guard) = ai.lock() else {
+                continue;
+            };
+            if ai_guard.is_quick_path_available(position) {
+                return true;
+            }
+            if ai_guard.has_locomotor_for_surface(generals_sim::pathfinding::SURFACE_CLIFF)
+                && terrain_guard.is_cliff_cell(position.x, position.y)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// C++ `ACTIONTYPE_SET_RALLY_POINT` validation (`InGameUI.cpp:4373-4380`):
+    /// every selected object must be locally controlled, live, and have
+    /// KINDOF_AUTO_RALLYPOINT in exactly this world.
+    pub fn selection_can_set_rally_point(
+        &self,
+        local_player: Option<u32>,
+        selection: &HashSet<ObjectID>,
+    ) -> bool {
+        if selection.is_empty() {
+            return false;
+        }
+        let registry = self.stores.object_registry();
+        for selected_id in selection {
+            let Some(selected_arc) = registry.get_object(*selected_id) else {
+                return false;
+            };
+            let Ok(selected_guard) = selected_arc.read() else {
+                return false;
+            };
+            if local_player.map(|player| selected_guard.get_controlling_player_id() == Some(player))
+                != Some(true)
+                || selected_guard.is_effectively_dead()
+            {
+                return false;
+            }
+            if !selected_guard.is_kind_of(KindOf::AutoRallypoint) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// First supplied object controlled by `player_id` in exactly this world.
     /// The input order is the caller's compatibility order; only the chosen ID
     /// crosses the client boundary.
