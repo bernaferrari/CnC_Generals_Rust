@@ -125,3 +125,21 @@ fn same_name_actual_factory_uses_last_authored_ai_policy_and_keeps_peer() {
         crate::game_logic::AIState::Idle
     );
 }
+
+#[test]
+fn presentation_reuses_exact_admission_and_rejects_a_same_name_peer() {
+    let local = admitted(
+        "SharedVisual",
+        "Behavior = MoneyCrateCollide LocalMoney\nMoneyProvided = 25\nEnd\n",
+    );
+    let peer = admitted("SharedVisual", "Behavior = WorkerAIUpdate PeerWorker\nEnd\n");
+    let frame = ReceivingClientTemplate::for_presentation(local.definition.clone(), Some(&local));
+    assert!(Arc::ptr_eq(
+        local.crate_collides().unwrap(),
+        frame.crate_collides().unwrap(),
+    ));
+    let replaced = ReceivingClientTemplate::for_presentation(peer.definition.clone(), Some(&local));
+    assert_eq!(replaced, peer);
+    assert_eq!(replaced.receiving_ai_module_name(), Some("WorkerAIUpdate"));
+    assert!(replaced.crate_collides().is_none());
+}

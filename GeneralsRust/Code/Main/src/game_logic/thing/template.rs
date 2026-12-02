@@ -585,6 +585,17 @@ impl ReceivingClientTemplate {
         self.definition.per_unit_sound_event(slot)
     }
 
+    /// Reuse the module facts derived at admission only for that exact definition.
+    pub(crate) fn for_presentation(
+        plan: Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>,
+        installed: Option<&Self>,
+    ) -> Self {
+        match installed {
+            Some(template) if Arc::ptr_eq(&template.definition, &plan) => template.clone(),
+            _ => Self::new(plan),
+        }
+    }
+
     pub(crate) fn new(
         template: std::sync::Arc<
             game_engine::common::thing::thing_template::AdmittedReceivingTemplate,
