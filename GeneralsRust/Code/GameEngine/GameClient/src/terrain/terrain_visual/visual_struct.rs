@@ -215,6 +215,7 @@ pub struct TerrainVisualImpl {
 
     /// Global C++-style water plane rendered for the active map.
     water_plane: Option<GpuWaterPlane>,
+    water_plane_inputs: Option<SeaPlaneInputs>,
     /// Uploaded C++ `WaterTracksRenderSystem::flush` geometry.
     water_track_meshes: Vec<GpuWaterPlane>,
     water_track_index_buffer: Option<WaterTrackIndexBuffer>,
@@ -288,6 +289,7 @@ pub struct TerrainVisualImpl {
 
     /// Current terrain draw dimensions in map samples.
     draw_width: i32,
+    draw_area_minimum: Option<DrawAreaMinimum>,
     draw_height: i32,
 
     /// Current terrain draw origin in map samples.
@@ -345,63 +347,7 @@ pub struct TerrainVisualImpl {
 // instance-owned; `Sync` is intentionally not claimed. Native keeps auto traits.
 unsafe impl Send for TerrainVisualImpl {}
 
-/// Bounds of the uploaded positions in the light scene's Z-up basis.
-struct ChunkLightBounds {
-    min: [f32; 3],
-    max: [f32; 3],
-}
-
-impl ChunkLightBounds {
-    fn new(vertices: &[TerrainVertex]) -> Option<Self> {
-        let mut min = [f32::INFINITY; 3];
-        let mut max = [f32::NEG_INFINITY; 3];
-        for vertex in vertices {
-            let [x, height, y] = vertex.position;
-            for (axis, coordinate) in [x, y, height].into_iter().enumerate() {
-                if !coordinate.is_finite() {
-                    return None;
-                }
-                min[axis] = min[axis].min(coordinate);
-                max[axis] = max[axis].max(coordinate);
-            }
-        }
-        (!vertices.is_empty()).then_some(Self { min, max })
-    }
-
-    fn can_be_lit_by(&self, light: &DisplayDynamicLight) -> bool {
-        if !light.enabled || !light.far_attenuation || light.far_atten_start < 0.1 {
-            return false;
-        }
-        if !light.far_atten_end.is_finite() || !light.pos.iter().all(|value| value.is_finite()) {
-            return true;
-        }
-        let [dx, dy, dz] = std::array::from_fn(|axis| {
-            let center = light.pos[axis];
-            center.clamp(self.min[axis], self.max[axis]) - center
-        });
-        // Match do_the_dynamic_light's distance and far-radius cutoff.
-        (dx * dx + dy * dy + dz * dz).sqrt() < light.far_atten_end
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ChunkLightMode {
-    Static,
-    Quantized,
-    PossiblyLit,
-}
-
 impl ChunkLightMode {
-    fn for_scene(bounds: Option<&ChunkLightBounds>, lights: &[DisplayDynamicLight]) -> Self {
-        if lights.is_empty() {
-            Self::Static
-        } else if bounds.is_some_and(|bounds| !lights.iter().any(|light| bounds.can_be_lit_by(light))) {
-            Self::Quantized
-        } else {
-            Self::PossiblyLit
-        }
-    }
-
     fn bake(
         self,
         vertex: &TerrainVertex,
@@ -425,6 +371,11 @@ impl ChunkLightMode {
             ),
         }
     }
+}
+
+struct DrawAreaMinimum {
+    bounds: [i32; 4],
+    height: f32,
 }
 
 struct GpuChunkMesh {
@@ -498,6 +449,12 @@ struct ChunkTextureBinding {
     slot_map: HashMap<TextureId, usize>,
     texture_ids: [TextureId; MAX_TEXTURES_PER_CHUNK],
     diffuse_views: Vec<Arc<wgpu::TextureView>>,
+}
+
+#[derive(PartialEq, Eq)]
+struct SeaPlaneInputs {
+    bounds: [u32; 5],
+    diffuse: u32,
 }
 
 struct GpuWaterPlane {

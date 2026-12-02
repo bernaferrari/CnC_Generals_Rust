@@ -30,6 +30,66 @@ fn rgba_f32_to_bgra_u32(color: [f32; 4]) -> u32 {
     b | (g << 8) | (r << 16) | (a << 24)
 }
 
+/// Bounds of the mesh positions in the light scene's Z-up basis.
+#[derive(Debug, Clone)]
+pub(super) struct ChunkLightBounds {
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+impl ChunkLightBounds {
+    pub(super) fn new(vertices: &[TerrainVertex]) -> Option<Self> {
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for vertex in vertices {
+            let [x, height, y] = vertex.position;
+            for (axis, coordinate) in [x, y, height].into_iter().enumerate() {
+                if !coordinate.is_finite() {
+                    return None;
+                }
+                min[axis] = min[axis].min(coordinate);
+                max[axis] = max[axis].max(coordinate);
+            }
+        }
+        (!vertices.is_empty()).then_some(Self { min, max })
+    }
+
+    fn can_be_lit_by(&self, light: &DisplayDynamicLight) -> bool {
+        if !light.enabled || !light.far_attenuation || light.far_atten_start < 0.1 {
+            return false;
+        }
+        if !light.far_atten_end.is_finite() || !light.pos.iter().all(|value| value.is_finite()) {
+            return true;
+        }
+        let [dx, dy, dz] = std::array::from_fn(|axis| {
+            let center = light.pos[axis];
+            center.clamp(self.min[axis], self.max[axis]) - center
+        });
+        // Match do_the_dynamic_light's distance and far-radius cutoff.
+        (dx * dx + dy * dy + dz * dz).sqrt() < light.far_atten_end
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ChunkLightMode {
+    Static,
+    Quantized,
+    PossiblyLit,
+}
+
+impl ChunkLightMode {
+    pub(super) fn for_scene(bounds: Option<&ChunkLightBounds>, lights: &[DisplayDynamicLight]) -> Self {
+        if lights.is_empty() {
+            Self::Static
+        } else if bounds.is_some_and(|bounds| !lights.iter().any(|light| bounds.can_be_lit_by(light))) {
+            Self::Quantized
+        } else {
+            Self::PossiblyLit
+        }
+    }
+
+}
+
 fn falloff_weight(distance: f32, radius: f32, falloff: f32) -> f32 {
     if radius <= 0.0 {
         return 0.0;
@@ -145,6 +205,9 @@ pub struct TerrainChunk {
 
     /// Last manager light revision baked into this geometry.
     baked_light_revision: Option<u64>,
+    light_bounds: Option<ChunkLightBounds>,
+    light_mode: Option<ChunkLightMode>,
+    view_dirty: bool,
 
     /// Index data for triangle rendering
     pub indices: Vec<u32>,
@@ -232,9 +295,17 @@ pub struct ChunkManager {
 
     /// View frustum for culling
     view_frustum: ViewFrustum,
+    last_chunk_view: Option<ChunkViewInputs>,
 
     /// Performance statistics
     stats: ChunkManagerStats,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ChunkViewInputs {
+    camera: [u32; 3],
+    view: [u32; 16],
+    projection: [u32; 16],
 }
 
 /// View frustum for chunk culling
@@ -284,6 +355,9 @@ impl TerrainChunk {
             base_colors: Vec::new(),
             dynamic_lit: false,
             baked_light_revision: None,
+            light_bounds: None,
+            light_mode: None,
+            view_dirty: true,
             indices: Vec::new(),
             texture_weights: Vec::new(),
             dirty: true,
@@ -424,7 +498,7 @@ impl TerrainChunk {
         self.update_bounds();
 
         // C++ HeightMap::doTheDynamicLight bakes pulse lights into VB diffuse.
-        self.apply_dynamic_lights_with_lights(lights);
+        self.apply_dynamic_lights(lights);
 
         // Update statistics
         self.stats.vertex_count = self.vertices.len() as u32;
@@ -439,11 +513,19 @@ impl TerrainChunk {
     /// Starts from sun-lit `base_colors` (`getStaticDiffuse` / `vbMirror`) then adds pulses.
     /// Map coords are C++ Z-up: `(x, y, z) = (wgpu.x, wgpu.z, wgpu.y)`.
     pub fn apply_dynamic_lights(&mut self, lights: &[DisplayDynamicLight]) {
-        self.apply_dynamic_lights_with_lights(lights);
+        // Standalone callers can edit the public vertex data.
+        self.light_bounds = None;
+        self.light_mode = None;
+        self.baked_light_revision = None;
+        self.apply_managed_lights(lights, lights.iter().any(|light| light.enabled));
     }
 
-    fn apply_dynamic_lights_with_lights(&mut self, lights: &[DisplayDynamicLight]) {
-        self.baked_light_revision = None;
+    fn apply_managed_lights(&mut self, lights: &[DisplayDynamicLight], lights_active: bool) {
+        let mode = ChunkLightMode::for_scene(self.light_bounds.as_ref(), lights);
+        self.dynamic_lit = lights_active;
+        if self.light_mode == Some(mode) && mode != ChunkLightMode::PossiblyLit {
+            return;
+        }
         for (i, vertex) in self.vertices.iter_mut().enumerate() {
             let base = self
                 .base_colors
@@ -451,16 +533,20 @@ impl TerrainChunk {
                 .copied()
                 .unwrap_or([1.0, 1.0, 1.0, 1.0]);
             let base_packed = rgba_f32_to_bgra_u32(base);
-            let xyz = [vertex.position[0], vertex.position[2], vertex.position[1]];
-            let normal = [vertex.normal[0], vertex.normal[2], vertex.normal[1]];
-            let packed = if lights.is_empty() {
-                base_packed
-            } else {
-                do_the_dynamic_light(xyz, normal, base_packed, lights)
+            let packed = match mode {
+                ChunkLightMode::Static => base_packed,
+                ChunkLightMode::Quantized => {
+                    do_the_dynamic_light([0.0; 3], [0.0; 3], base_packed, &[])
+                }
+                ChunkLightMode::PossiblyLit => {
+                    let [x, height, z] = vertex.position;
+                    let [nx, ny, nz] = vertex.normal;
+                    do_the_dynamic_light([x, z, height], [nx, nz, ny], base_packed, lights)
+                }
             };
             vertex.color = bgra_u32_to_rgba_f32(packed);
         }
-        self.dynamic_lit = lights.iter().any(|light| light.enabled);
+        self.light_mode = Some(mode);
     }
 
     /// C++ HeightMap fragment: texture sample * vb.diffuse (already lit).
@@ -585,6 +671,8 @@ impl TerrainChunk {
             max_y = max_y.max(position.y);
         }
 
+        self.view_dirty |= (self.bounds.min.y.to_bits(), self.bounds.max.y.to_bits())
+            != (min_y.to_bits(), max_y.to_bits());
         self.bounds.min.y = min_y;
         self.bounds.max.y = max_y;
     }
@@ -894,6 +982,7 @@ impl TerrainChunk {
     }
 
     fn recompute_vertical_bounds(&mut self) {
+        self.view_dirty = true;
         let mut min_height = f32::INFINITY;
         let mut max_height = f32::NEG_INFINITY;
 
@@ -966,6 +1055,7 @@ impl ChunkManager {
                 view_matrix: Mat4::IDENTITY,
                 projection_matrix: Mat4::IDENTITY,
             },
+            last_chunk_view: None,
             stats: ChunkManagerStats::default(),
         }
     }
@@ -973,6 +1063,7 @@ impl ChunkManager {
     /// Update the terrain configuration used by the manager.
     pub fn set_config(&mut self, config: TerrainConfig) {
         self.config = config;
+        self.last_chunk_view = None;
     }
 
     /// Access the current configuration.
@@ -1000,6 +1091,7 @@ impl ChunkManager {
         self.stats = ChunkManagerStats::default();
         self.camera_position = Vec3::new(0.0, 0.0, 0.0);
         self.view_frustum = ViewFrustum::default();
+        self.last_chunk_view = None;
         Ok(())
     }
 
@@ -1443,6 +1535,7 @@ impl ChunkManager {
     }
 
     fn populate_chunk_from_heightmap(chunk: &mut TerrainChunk, heightmap: &HeightMap) {
+        chunk.view_dirty = true;
         let half_size = chunk.size * 0.5;
         let border = heightmap.border_size as f32;
         let map_min = -border * heightmap.scale;
@@ -1600,6 +1693,9 @@ impl ChunkManager {
                 && (chunk.bounds.min.z..=chunk.bounds.max.z).contains(&position.z)
         })?;
         chunk.baked_light_revision = None;
+        chunk.light_bounds = None;
+        chunk.light_mode = None;
+        chunk.view_dirty = true;
         Some(chunk)
     }
 
@@ -1617,7 +1713,15 @@ impl ChunkManager {
 
         let camera_position = self.camera_position;
         let view = self.view_frustum.view_matrix;
-        let view_proj = self.view_frustum.projection_matrix * view;
+        let projection = self.view_frustum.projection_matrix;
+        let inputs = ChunkViewInputs {
+            camera: camera_position.to_array().map(f32::to_bits),
+            view: view.to_cols_array().map(f32::to_bits),
+            projection: projection.to_cols_array().map(f32::to_bits),
+        };
+        let view_changed = self.last_chunk_view.as_ref() != Some(&inputs);
+        self.last_chunk_view = Some(inputs);
+        let mut view_proj = None;
         let mut fallback_camera = None;
         // Fade counters and targets are consumed by the light scene. A bake
         // only observes the ordered lights' current values (HeightMap.cpp).
@@ -1632,48 +1736,58 @@ impl ChunkManager {
         self.stats.visible_chunks = 0;
         self.stats.rendered_chunks = 0;
 
-        // Update LOD and visibility for all chunks
         for chunk in self.chunks.values_mut() {
-            // Update LOD based on distance
-            let old_lod = chunk.lod_level;
-            chunk.update_lod(&camera_position, &self.config);
-
-            if old_lod != chunk.lod_level {
-                self.stats.lod_transitions += 1;
+            if view_changed || chunk.view_dirty {
+                let old_lod = chunk.lod_level;
+                chunk.update_lod(&camera_position, &self.config);
+                if old_lod != chunk.lod_level {
+                    self.stats.lod_transitions += 1;
+                }
+                let view_proj = *view_proj.get_or_insert_with(|| projection * view);
+                chunk.visible = chunk.is_visible_in(view_proj, || {
+                    *fallback_camera.get_or_insert_with(|| view.inverse().transform_point3(Vec3::ZERO))
+                });
+                chunk.view_dirty = false;
             }
-
-            // Check visibility
-            chunk.visible = chunk.is_visible_in(view_proj, || {
-                *fallback_camera.get_or_insert_with(|| view.inverse().transform_point3(Vec3::ZERO))
-            });
             if chunk.visible {
                 self.stats.visible_chunks += 1;
             }
 
-            // Frustum can miss the look-at window. Still build dirty chunks
-            // under the camera so Alpine is not a 3x3 cobble wall.
-            let near_camera = {
+            let lighting_stale = chunk.baked_light_revision != light_revision
+                && !chunk.vertices.is_empty()
+                && (lights_active || chunk.dynamic_lit);
+            if !chunk.dirty && !lighting_stale {
+                continue;
+            }
+            // Frustum rejection still admits dirty or relit chunks near the look-at.
+            if !chunk.visible {
                 let cx = (chunk.bounds.min.x + chunk.bounds.max.x) * 0.5;
                 let cz = (chunk.bounds.min.z + chunk.bounds.max.z) * 0.5;
                 let dx = cx - camera_position.x;
                 let dz = cz - camera_position.z;
-                dx * dx + dz * dz <= 512.0 * 512.0
-            };
-            if chunk.dirty && (chunk.visible || near_camera) {
+                let near_camera = dx * dx + dz * dz <= 512.0 * 512.0;
+                if !near_camera {
+                    continue;
+                }
+            }
+            if chunk.dirty {
                 if let Err(e) =
                     chunk.generate_cell_geometry_with_lights(scene_lights, &self.static_lighting)
                 {
                     log::warn!("Failed to generate geometry for chunk {}: {}", chunk.id, e);
                 } else {
+                    // Only manager-built geometry can retain bounds. Public
+                    // mutable chunk access may change vertices directly.
+                    chunk.light_bounds = ChunkLightBounds::new(&chunk.vertices);
+                    chunk.light_mode = Some(ChunkLightMode::for_scene(
+                        chunk.light_bounds.as_ref(),
+                        scene_lights,
+                    ));
                     chunk.baked_light_revision = light_revision;
                     self.stats.geometry_updates += 1;
                 }
-            } else if (chunk.visible || near_camera)
-                && chunk.baked_light_revision != light_revision
-                && !chunk.vertices.is_empty()
-                && (lights_active || chunk.dynamic_lit)
-            {
-                chunk.apply_dynamic_lights_with_lights(scene_lights);
+            } else {
+                chunk.apply_managed_lights(scene_lights, lights_active);
                 chunk.baked_light_revision = light_revision;
             }
         }
@@ -2111,6 +2225,79 @@ mod tests {
         manager.chunks.get_mut(&1).unwrap().vertices[0].color = sentinel;
         manager.update().unwrap();
         assert_eq!(manager.get_chunk(1).unwrap().vertices[0].color, sentinel);
+    }
+
+    #[test]
+    fn cached_chunk_view_refreshes_after_camera_and_config_changes() {
+        let mut manager = ChunkManager::new();
+        let min = Vec3::new(4_000.0, 0.0, 4_000.0);
+        let max = min + Vec3::new(32.0, 0.0, 32.0);
+        manager.create_chunks_for_region(min, max, 32.0).unwrap();
+        let center = min + Vec3::new(16.0, 0.0, 16.0);
+        manager.get_chunk_at_position_mut(&center).unwrap().heights = vec![vec![0.0; 2]; 2];
+
+        manager.update().unwrap();
+        assert!(!manager.get_chunk(1).unwrap().visible);
+        manager.update().unwrap();
+        assert!(!manager.get_chunk(1).unwrap().visible);
+
+        manager.set_view_frustum(ViewFrustum {
+            view_matrix: Mat4::from_translation(-center),
+            ..ViewFrustum::default()
+        });
+        manager.set_camera(center + Vec3::new(3.0, 0.0, 0.0));
+        manager.update().unwrap();
+        let chunk = manager.get_chunk(1).unwrap();
+        assert!(chunk.visible);
+        assert_eq!(chunk.camera_distance, 3.0);
+        assert_eq!(chunk.lod_level, 0);
+
+        let mut config = manager.config().clone();
+        config.lod_near_distance = 0.0;
+        config.lod_medium_distance = 0.0;
+        config.lod_far_distance = 1.0;
+        manager.set_config(config);
+        manager.update().unwrap();
+        let chunk = manager.get_chunk(1).unwrap();
+        assert_eq!(chunk.lod_level, 4);
+    }
+
+    #[test]
+    fn managed_distant_pulses_keep_exact_cpu_colors_through_restore() {
+        use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+
+        let mut manager = ChunkManager::new();
+        manager.load_heightmap(&HeightMap::new(8, 8, 255.0, 10.0), &TerrainConfig::default()).unwrap();
+        let mut scene = DisplayLightScene::default();
+        assert!(scene.create_pulse(DisplayLightPulse {
+            pos: [15.0, 15.0, 20.0],
+            color: [0.4, 0.0, 0.0],
+            inner_radius: 10.0,
+            outer_radius: 40.0,
+            increase_frames: 0,
+            decay_frames: 0,
+        }));
+        let near = scene.lights().to_vec();
+        let mut far = near.clone();
+        far[0].pos[0] = 5_000.0;
+        let mut farther = far.clone();
+        farther[0].pos[1] = 5_000.0;
+        for (lights, mode) in [
+            (near.as_slice(), ChunkLightMode::PossiblyLit),
+            (far.as_slice(), ChunkLightMode::Quantized),
+            (farther.as_slice(), ChunkLightMode::Quantized),
+            (near.as_slice(), ChunkLightMode::PossiblyLit),
+            (&[][..], ChunkLightMode::Static),
+        ] {
+            manager.update_with_dynamic_lights(lights).unwrap();
+            let chunk = manager.get_chunk(1).unwrap();
+            assert_eq!(chunk.light_mode, Some(mode));
+            let mut unculled = chunk.clone();
+            unculled.apply_dynamic_lights(lights);
+            for (cached, fresh) in chunk.vertices.iter().zip(unculled.vertices) {
+                assert_eq!(cached.color.map(f32::to_bits), fresh.color.map(f32::to_bits));
+            }
+        }
     }
 
     #[test]

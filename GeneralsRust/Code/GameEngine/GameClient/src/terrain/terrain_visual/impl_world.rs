@@ -191,6 +191,7 @@ impl TerrainVisualImpl {
 
             // Apply seismic effects to terrain
             if let Some(heightmap) = self.height_map.as_mut() {
+                self.draw_area_minimum = None;
                 let chunk_manager = &mut self.chunk_manager;
                 Self::apply_seismic_effect(chunk_manager, &simulation, heightmap);
             }
@@ -226,15 +227,15 @@ impl TerrainVisualImpl {
 
         let effect_magnitude = magnitude / simulation.life as f32;
 
-        // Apply dome-style seismic effect
-        for y in 0..heightmap.height as i32 {
-            for x in 0..heightmap.width as i32 {
-                let world_x = x as f32 * heightmap.scale;
-                let world_z = y as f32 * heightmap.scale;
-
-                let dx = world_x - center_x;
-                let dz = world_z - center_z;
-                let distance = (dx * dx + dz * dz).sqrt();
+        // A sample rejected on either axis cannot enter the dome.
+        let columns = seismic_sample_range(heightmap.width as i32, heightmap.scale, center_x, radius);
+        let rows = seismic_sample_range(heightmap.height as i32, heightmap.scale, center_z, radius);
+        for y in rows {
+            let dz = y as f32 * heightmap.scale - center_z;
+            let dz_squared = dz * dz;
+            for x in columns.clone() {
+                let dx = x as f32 * heightmap.scale - center_x;
+                let distance = (dx * dx + dz_squared).sqrt();
 
                 if distance < radius {
                     let distance_factor = (1.0 - distance / radius).max(0.0);
@@ -1662,6 +1663,36 @@ fn horizon_sky_color(t: f32) -> [f32; 3] {
 /// C++ `MapObject.h` `MAP_XY_FACTOR` (10) is the cell size.
 /// `WorldHeightMap::m_borderSize` is map-authored (`K_HEIGHT_MAP_VERSION_3+`);
 /// Preserve the decoded border, including authored zero and pre-v3 zero.
+/// Find the samples whose one-axis distance can pass the original cutoff.
+fn seismic_sample_range(samples: i32, scale: f32, center: f32, radius: f32) -> std::ops::Range<i32> {
+    let full = 0..samples;
+    if samples <= 0 || !scale.is_finite() || scale <= 0.0
+        || !center.is_finite() || !radius.is_finite() || radius <= 0.0
+    {
+        return full;
+    }
+    let boundary = |on_left: bool| {
+        let (mut start, mut end) = (0, samples);
+        while start < end {
+            let mid = start + (end - start) / 2;
+            let delta = mid as f32 * scale - center;
+            let outside = (delta * delta).sqrt() >= radius;
+            let before = if on_left {
+                delta < 0.0 && outside
+            } else {
+                delta <= 0.0 || !outside
+            };
+            if before {
+                start = mid + 1;
+            } else {
+                end = mid;
+            }
+        }
+        start
+    };
+    boundary(true)..boundary(false)
+}
+
 fn apply_cpp_visual_heightmap_scale(heightmap: &mut HeightMap) {
     heightmap.scale = game_engine::map_object::MAP_XY_FACTOR;
 }

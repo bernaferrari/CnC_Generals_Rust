@@ -13,6 +13,7 @@ impl TerrainVisualImpl {
             .is_none_or(|current| !Arc::ptr_eq(current, &device));
         if device_changed {
             self.tree_buffer.force_vertex_rebuild();
+            self.water_plane_inputs = None;
         }
         if device_changed && self.device.is_some() {
             self.water_sampler = None;
@@ -2533,7 +2534,7 @@ impl TerrainVisualImpl {
         // [-extent/2, +extent/2] — Alpine camera x=1362 must sit over the plane.
         // Tile 15×15 patches across GlobalData extents (do not stretch one sheet).
         let additive = self.water_presentation.additive_blending;
-        let standing_tex = self.water_presentation.standing_water_texture.clone();
+        let standing_tex = &self.water_presentation.standing_water_texture;
         self.water_additive_blend = additive;
 
         // C++ type-2 sea vertices use the ini TransparentDiffuseColor directly
@@ -2544,7 +2545,25 @@ impl TerrainVisualImpl {
                 .transparent_diffuse_color,
         );
 
-        let (mut patch_vertices, list_indices) = bake_water_tiles_world(
+        let inputs = SeaPlaneInputs {
+            bounds: [min_x, min_z, max_x, max_z, water_y].map(f32::to_bits),
+            diffuse: packed,
+        };
+        let owned_device = self
+            .device
+            .as_deref()
+            .is_some_and(|owner| std::ptr::eq(owner, device));
+        if owned_device
+            && self.water_plane_inputs.as_ref() == Some(&inputs)
+            && let Some(mesh) = &mut self.water_plane
+        {
+            if &mesh.texture_name != standing_tex {
+                mesh.texture_name.clone_from(standing_tex);
+            }
+            return Ok(());
+        }
+
+        let (patch_vertices, list_indices) = bake_water_tiles_world(
             min_x,
             min_z,
             max_x,
@@ -2574,10 +2593,11 @@ impl TerrainVisualImpl {
             vertex_byte_range: None,
             index_buffer,
             index_count: list_indices.len() as u32,
-            texture_name: standing_tex,
+            texture_name: standing_tex.clone(),
             jba: false,
             river: false,
         });
+        self.water_plane_inputs = owned_device.then_some(inputs);
 
         Ok(())
     }

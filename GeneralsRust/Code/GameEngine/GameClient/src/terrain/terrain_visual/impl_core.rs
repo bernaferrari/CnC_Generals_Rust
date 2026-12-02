@@ -205,6 +205,7 @@ impl TerrainVisualImpl {
             chunk_meshes: HashMap::new(),
             texture_rules: Vec::new(),
             water_plane: None,
+            water_plane_inputs: None,
             water_track_meshes: Vec::new(),
             water_track_index_buffer: None,
             road_meshes: Vec::new(),
@@ -260,6 +261,7 @@ impl TerrainVisualImpl {
             last_water_frame: None,
             oversize_amount: 0,
             draw_width: NORMAL_DRAW_WIDTH,
+            draw_area_minimum: None,
             draw_height: NORMAL_DRAW_HEIGHT,
             draw_origin_x: 0,
             draw_origin_y: 0,
@@ -338,6 +340,7 @@ impl TerrainVisualImpl {
     }
 
     fn reset_draw_area_state(&mut self) {
+        self.draw_area_minimum = None;
         self.invalidate_projected_unit_shadow_meshes();
         self.tree_buffer.do_full_update();
         self.oversize_amount = 0;
@@ -373,32 +376,49 @@ impl TerrainVisualImpl {
         self.clamp_draw_area_to_map();
     }
 
-    fn recenter_draw_area_for_view(&mut self, view: Mat4, projection: Mat4) {
-        let ground_y = self.height_map.as_ref().map(|height_map| {
-            let x_end = (self.draw_origin_x + self.draw_width).min(height_map.width as i32);
-            let z_end = (self.draw_origin_y + self.draw_height).min(height_map.height as i32);
-            let mut min_height = f32::INFINITY;
-            for z in self.draw_origin_y.max(0)..z_end {
-                for x in self.draw_origin_x.max(0)..x_end {
-                    min_height =
-                        min_height.min(height_map.world_height_at_index(x as u32, z as u32));
+    fn draw_area_ground_height(&mut self) -> Option<f32> {
+        let map = self.height_map.as_ref()?;
+        let bounds = [
+            self.draw_origin_x.max(0),
+            self.draw_origin_y.max(0),
+            (self.draw_origin_x + self.draw_width).min(map.width as i32),
+            (self.draw_origin_y + self.draw_height).min(map.height as i32),
+        ];
+        if let Some(cached) = &self.draw_area_minimum
+            && cached.bounds == bounds
+        {
+            return Some(cached.height);
+        }
+
+        let [x_start, z_start, x_end, z_end] = bounds;
+        let mut minimum = f32::INFINITY;
+        if x_start < x_end {
+            for z in z_start..z_end {
+                let row = z as usize * map.width as usize;
+                let start = row + x_start as usize;
+                let end = row + x_end as usize;
+                if let Some(samples) = map.heights.get(start..end) {
+                    for &height in samples {
+                        minimum = minimum.min(map.min_height + height * map.height_range);
+                    }
+                } else {
+                    // The indexed reader supplies zero for missing samples.
+                    for x in x_start..x_end {
+                        minimum = minimum.min(map.world_height_at_index(x as u32, z as u32));
+                    }
                 }
             }
-            if min_height.is_finite() {
-                min_height
-            } else {
-                height_map.min_height
-            }
-        });
-        let center = ground_y
+        }
+        let height = if minimum.is_finite() { minimum } else { map.min_height };
+        self.draw_area_minimum = Some(DrawAreaMinimum { bounds, height });
+        Some(height)
+    }
+
+    fn recenter_draw_area_for_view(&mut self, view: Mat4, projection: Mat4, eye: Vec3) {
+        let center = self.draw_area_ground_height()
             .and_then(|height| frustum_ground_footprint_center(view, projection, height))
-            .unwrap_or_else(|| {
-                // Camera modes aimed above the horizon have no four-corner
-                // ground footprint. Keep the previous eye-centered fallback
-                // so their terrain window still follows the moving camera.
-                let eye = view.inverse().transform_point3(Vec3::ZERO);
-                Vec2::new(eye.x, eye.z)
-            });
+            // An above-horizon camera has no four-corner ground footprint.
+            .unwrap_or_else(|| Vec2::new(eye.x, eye.z));
         self.recenter_draw_area_on_world_position(center.x, center.y);
     }
 
@@ -665,6 +685,7 @@ impl TerrainVisualImpl {
 
     /// C++ `HeightMapRenderObjClass::staticLightingChanged`.
     pub fn static_lighting_changed(&mut self) {
+        self.draw_area_minimum = None;
         self.invalidate_projected_unit_shadow_meshes();
         // BaseHeightMap invalidates GPU scorch geometry, retaining logical marks.
         self.scorches.scorches_in_buffer = 0;

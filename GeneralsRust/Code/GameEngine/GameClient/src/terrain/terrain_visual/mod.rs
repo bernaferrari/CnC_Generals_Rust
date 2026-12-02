@@ -20,7 +20,7 @@ use wgpu::{
 use crate::display::image::GameImageError;
 use crate::system::SubsystemInterface;
 // use crate::display::{RenderDevice, WgpuRenderer}; // These don't exist yet
-use super::chunk::{ChunkId, ChunkManager, ViewFrustum};
+use super::chunk::{ChunkId, ChunkLightBounds, ChunkLightMode, ChunkManager, ViewFrustum};
 use super::roads::{
     RoadCondition, RoadMinimapSample, RoadSyntheticIntersectionKind, RoadType, StoneType,
 };

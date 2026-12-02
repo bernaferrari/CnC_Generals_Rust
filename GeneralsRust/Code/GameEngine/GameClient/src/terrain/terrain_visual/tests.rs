@@ -702,6 +702,95 @@ mod tests {
         assert!(!visual.overlay.water_grid_dirty);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn type_two_sea_plane_reuses_gpu_buffers_until_geometry_changes() {
+        let device = Arc::new(terrain_test_gpu_device());
+        let mut visual = TerrainVisualImpl::new();
+        visual.device = Some(Arc::clone(&device));
+        visual.config.water_enabled = true;
+        visual.water_rules.water_type = 2;
+        visual.water_rules.extent = [100.0, 120.0];
+        visual.ensure_water_plane(&device).unwrap();
+        let mesh = visual.water_plane.as_ref().unwrap();
+        let vertex = mesh.vertex_buffer.clone();
+        let index = mesh.index_buffer.clone();
+
+        visual.water_presentation.standing_water_texture = "new-water".into();
+        visual.water_presentation.additive_blending = true;
+        visual.ensure_water_plane(&device).unwrap();
+        let mesh = visual.water_plane.as_ref().unwrap();
+        assert_eq!(mesh.vertex_buffer, vertex);
+        assert_eq!(mesh.index_buffer, index);
+        assert_eq!(mesh.texture_name, "new-water");
+        assert!(visual.water_additive_blend);
+
+        visual.water_rules.position[2] += 17.0;
+        visual.ensure_water_plane(&device).unwrap();
+        let mesh = visual.water_plane.as_ref().unwrap();
+        assert_ne!(mesh.vertex_buffer, vertex);
+        assert_ne!(mesh.index_buffer, index);
+
+        let other_device = terrain_test_gpu_device();
+        visual.ensure_water_plane(&other_device).unwrap();
+        assert!(visual.water_plane_inputs.is_none());
+        visual.ensure_water_plane(&device).unwrap();
+        assert!(visual.water_plane_inputs.is_some());
+
+        visual.water_rules.water_type = 0;
+        visual.ensure_water_plane(&device).unwrap();
+        assert!(visual.water_plane.is_none());
+    }
+
+    #[test]
+    fn draw_area_ground_tracks_window_and_native_height_edits() {
+        crate::test_support::ensure_ambient_host();
+        let mut visual = TerrainVisualImpl::new();
+        let mut heightmap = HeightMap::new(6, 4, 255.0, 10.0);
+        heightmap.heights.fill(1.0);
+        heightmap.set_raw_height(4, 2, 96);
+        visual.load_heightmap_from_data(heightmap, None, None).unwrap();
+        visual.draw_width = 3;
+        visual.draw_height = 4;
+        assert_eq!(visual.draw_area_ground_height(), Some(255.0));
+        assert_eq!(visual.draw_area_ground_height(), Some(255.0));
+
+        visual.draw_origin_x = 3;
+        assert_eq!(visual.draw_area_ground_height(), Some(96.0));
+        visual.apply_accepted_height(5, 2, 17);
+        assert_eq!(visual.draw_area_ground_height(), Some(17.0));
+        visual.apply_logic_height_map_bytes(&[83; 24]);
+        assert_eq!(visual.draw_area_ground_height(), Some(83.0));
+    }
+
+    #[test]
+    fn bounded_seismic_dome_matches_the_full_grid() {
+        let data = HeightMap::new(61, 47, 10.0, 3.4);
+        for (x, z, radius) in [(-0.2, 4.0, 18.0), (81.3, 46.7, 31.5), (204.0, 156.4, 11.0)] {
+            let mut node = SeismicSimulationNode::new(Vec3::new(x, 0.0, z), radius + 1.0, 0.6);
+            node.life = 2;
+            let mut expected = data.clone();
+            for y in 0..data.height {
+                for x in 0..data.width {
+                    let dx = x as f32 * data.scale - node.center.x;
+                    let dz = y as f32 * data.scale - node.center.z;
+                    let distance = (dx * dx + dz * dz).sqrt();
+                    if distance < node.radius {
+                        let factor = (1.0 - distance / node.radius).max(0.0);
+                        let offset = (node.magnitude / node.life as f32) * factor
+                            * (PI * distance / node.radius / 2.0).cos();
+                        expected.heights[(y * data.width + x) as usize] =
+                            offset.clamp(0.0, data.max_height);
+                    }
+                }
+            }
+            let mut map = data.clone();
+            TerrainVisualImpl::apply_seismic_effect(&mut ChunkManager::new(), &node, &mut map);
+            assert!(map.heights.iter().zip(&expected.heights)
+                .all(|(actual, expected)| actual.to_bits() == expected.to_bits()));
+        }
+    }
+
     #[test]
     fn terrain_draw_window_tracks_visible_ground_instead_of_camera_eye() {
         crate::test_support::ensure_ambient_host();
@@ -724,7 +813,7 @@ mod tests {
         visual.config.world_size = (3_500.0, 3_500.0);
         visual.height_map = Some(HeightMap::new(350, 350, 255.0, 10.0));
         visual.reset_draw_area_state();
-        visual.recenter_draw_area_for_view(view, projection);
+        visual.recenter_draw_area_for_view(view, projection, view.inverse().transform_point3(Vec3::ZERO));
         let eye_centered_origin = (eye.z / 10.0 - visual.draw_height as f32 / 2.0) as i32;
         assert!(
             visual.draw_origin_y > eye_centered_origin + 20,
@@ -732,7 +821,7 @@ mod tests {
         );
 
         let horizon_view = Mat4::look_at_rh(eye, eye + Vec3::Z, Vec3::Y);
-        visual.recenter_draw_area_for_view(horizon_view, projection);
+        visual.recenter_draw_area_for_view(horizon_view, projection, horizon_view.inverse().transform_point3(Vec3::ZERO));
         assert_eq!(visual.draw_origin_y, eye_centered_origin);
     }
 
