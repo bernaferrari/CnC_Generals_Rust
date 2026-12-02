@@ -519,7 +519,7 @@ client_random: &mut self.client_random,
     }
 
     fn draw_drawable_icon_overlays(&mut self, counts: &mut LiveInGameHudDrawCounts) {
-        use crate::drawable::drawable::{format_under_construction_desc, health_bar_colors};
+        use crate::drawable::drawable::health_bar_colors;
         use crate::gui::ui_renderer::UIRect;
         use glam::Vec2;
 
@@ -531,11 +531,13 @@ client_random: &mut self.client_random,
             .filter_map(|(&id, drawable)| {
                 drawable
                     .downcast_ref::<crate::drawable::drawable::BasicDrawable>()
+                    .filter(|basic| !basic.icon_ui_hidden_by_shroud())
                     .map(|basic| (id, basic.overlay_data.clone()))
             })
             .filter(|(_, overlay)| {
                 overlay.visible
                     && (overlay.health_region.is_some()
+                        || overlay.construct_center.is_some()
                         || overlay.caption.as_ref().is_some_and(|c| !c.is_empty()))
             })
             .collect();
@@ -545,6 +547,7 @@ client_random: &mut self.client_random,
         if let Some(renderer) = self.ui_renderer.as_mut() {
             for (_, overlay) in &overlays {
                 let Some(region) = overlay.health_region else {
+                    draw_cpp_construct_percent(renderer, overlay);
                     draw_cpp_drawable_caption(renderer, overlay);
                     continue;
                 };
@@ -577,28 +580,7 @@ client_random: &mut self.client_random,
                     );
                 }
 
-                if overlay.is_under_construction {
-                    let text = match overlay.construct_text.as_deref() {
-                        Some(text) => std::borrow::Cow::Borrowed(text),
-                        None => std::borrow::Cow::Owned(format_under_construction_desc(
-                            overlay.construction_percent,
-                        )),
-                    };
-                    let char_w = 6.0;
-                    let text_x = bar_x + bar_w * 0.5 - text.chars().count() as f32 * char_w * 0.5;
-                    let _ = renderer.draw_text_simple(
-                        &text,
-                        Vec2::new(text_x + 1.0, bar_y - 11.0),
-                        10.0,
-                        [0.0, 0.0, 0.0, 1.0],
-                    );
-                    let _ = renderer.draw_text_simple(
-                        &text,
-                        Vec2::new(text_x, bar_y - 12.0),
-                        10.0,
-                        [1.0, 1.0, 1.0, 1.0],
-                    );
-                }
+                draw_cpp_construct_percent(renderer, overlay);
 
                 if overlay.veterancy_level > 0 {
                     if let Some(name) =
@@ -803,11 +785,13 @@ client_random: &mut self.client_random,
                     None
                 };
                 let disabled = match (disabled, content) {
-                    (Some(icon), DisabledIconContent::Receiving(_)) => {
-                        self.receiving_ui_images.as_mut().map(|images| (icon, Some(images)))
+                    (Some(icon), DisabledIconContent::Receiving(Some(template))) => {
+                        self.receiving_ui_images.as_mut().map(|images| {
+                            (icon, Some((template.as_ref(), images)))
+                        })
                     }
                     (Some(icon), DisabledIconContent::Compatibility) => Some((icon, None)),
-                    (None, _) => None,
+                    _ => None,
                 };
                 draw_overlay_anim2d_icons(renderer, overlay, disabled, &mut self.client_random);
             }
@@ -890,13 +874,46 @@ client_random: &mut self.client_random,
     }
 }
 
+fn draw_cpp_construct_percent(
+    renderer: &mut crate::gui::ui_renderer::UIRenderer,
+    overlay: &crate::drawable::drawable::DrawableOverlayData,
+) {
+    use crate::gui::ui_renderer::{TextAlignment, TextLayout, UIRect, VerticalAlignment};
+
+    let Some((center, text)) = overlay.construct_center.zip(overlay.construct_text.as_deref()) else {
+        return;
+    };
+    let font_size = crate::gui::font::font_pixel_size(10) as f32;
+    let width = renderer.screen_size().0 as f32;
+    let x = center.x as f32 - width * 0.5;
+    let y = center.y as f32;
+    let mut layout = TextLayout {
+        text: text.to_owned(),
+        font_size,
+        color: [0.0, 0.0, 0.0, 1.0],
+        bounds: UIRect::new(x + 1.0, y + 1.0, width, (font_size * 1.2).ceil()),
+        alignment: TextAlignment::Center,
+        vertical_alignment: VerticalAlignment::Top,
+        word_wrap: false,
+        single_line: true,
+    };
+    let _ = renderer.draw_text(&layout, 0.0);
+    layout.bounds.x = x;
+    layout.bounds.y = y;
+    layout.color = [1.0, 1.0, 1.0, 1.0];
+    let _ = renderer.draw_text(&layout, 0.0);
+}
+
 /// C++ `Anim2D::draw` for drawable HUD icons (`Drawable.cpp` heal/bomb/disabled/enthusiastic/emoticon).
 fn draw_overlay_anim2d_icons(
     renderer: &mut crate::gui::ui_renderer::UIRenderer,
     overlay: &crate::drawable::drawable::DrawableOverlayData,
     disabled: Option<(
-        &dyn crate::drawable::drawable::Icon,
-        Option<&mut crate::display::image::ImageCollection>,
+        &crate::drawable::drawable::Anim2DIcon,
+        Option<(
+            &parking_lot::RwLock<game_engine::common::ini::ini_animation::Anim2DTemplate>,
+            &mut crate::display::image::ImageCollection,
+        )>,
     )>,
     client_random: &mut game_engine::common::random_value::RandomState,
 ) {
@@ -958,16 +975,8 @@ fn draw_overlay_anim2d_icons(
             try_icon(renderer, "BombRemote", x, y, size, [1.0, 0.45, 0.1, 0.95]);
         }
     }
-    if let Some((icon, images)) = disabled {
-        let size = bar_w * 0.3;
-        let x = lo.x as f32;
-        let y = (hi.y as f32 - (size + bar_h)).trunc();
-        let size = size.max(1.0).trunc();
-        if let Some(images) = images {
-            icon.render_with_receiving_images(UIRect::new(x, y, size, size), images, renderer);
-        } else {
-            icon.render(Vector3::new(x, y, 0.0), Vector3::new(size, size, 0.0), renderer);
-        }
+    if let Some((icon, receiving)) = disabled {
+        icon.draw_above_health_bar(lo.x, lo.y, receiving, renderer);
     }
     if overlay.show_enthusiastic {
         let name = if overlay.show_subliminal {

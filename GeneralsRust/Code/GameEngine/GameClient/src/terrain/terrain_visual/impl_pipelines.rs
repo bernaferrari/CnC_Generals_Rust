@@ -521,7 +521,7 @@ impl TerrainVisualImpl {
             "vs_main",
             RoadVertex::desc(),
             "fs_texture_diffuse",
-            true,
+            false,
         ));
         self.tank_track_pipeline = Some(ground_overlay_pipeline(
             "Tank Track Pipeline",

@@ -1006,7 +1006,11 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn render_named_road_pixel(texel: [u8; 4], ambient: f32) -> ([u8; 4], [u8; 4]) {
+fn render_named_road_pixel(
+    texel: [u8; 4],
+    ambient: f32,
+    projected_shadow: bool,
+) -> ([u8; 4], [u8; 4]) {
     use game_engine::common::ini::ini_road::TerrainRoadCollection;
 
     crate::test_support::ensure_ambient_host();
@@ -1068,6 +1072,29 @@ fn render_named_road_pixel(texel: [u8; 4], ambient: f32) -> ([u8; 4], [u8; 4]) {
         "the receiving road definition must bind its own authored palette"
     );
 
+    if projected_shadow {
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(32, 32, image::Rgba([128, 128, 128, 255]))
+            .write_to(&mut encoded, image::ImageFormat::Tga)
+            .unwrap();
+        let caster = ProjectedUnitShadow {
+            object_id: 73,
+            module_index: None,
+            transform: Mat4::from_translation(Vec3::new(32.0, 0.0, 2.0)),
+            size: Vec2::new(12.0, 12.0),
+            offset: Vec2::ZERO,
+            layer_height: None,
+            texture_name: "RoadShadowWitness".into(),
+        };
+        assert_eq!(
+            visual.admit_projected_unit_shadows(vec![caster], |path| {
+                (path == "Art/Textures/roadshadowwitness.tga").then(|| encoded.get_ref().clone())
+            }),
+            HashSet::from([73]),
+        );
+        assert!(visual.update_projected_unit_shadow_meshes() > 0);
+    }
+
     // X=[30,34], Z=[0,4]. Column 16 crosses the road at row 4, with row 0
     // outside its coverage.
     let transform = Mat4::from_cols_array_2d(&[
@@ -1101,7 +1128,7 @@ fn assert_road_pixel(road: [u8; 4], expected: [u8; 3]) {
 fn authored_road_keeps_dark_palette_rgb_and_coverage_alpha() {
     // A visible texel from retail TRGravelRoadS.dds. W3DShaderManager.cpp
     // :2377-2391 alpha-blends its unmodified RGB at full diffuse.
-    let (road, terrain) = render_named_road_pixel([16, 8, 8, 253], 1.0);
+    let (road, terrain) = render_named_road_pixel([16, 8, 8, 253], 1.0, false);
     assert_eq!(terrain, [255; 4]);
     assert_road_pixel(road, [10, 10, 18]);
 }
@@ -1110,10 +1137,19 @@ fn authored_road_keeps_dark_palette_rgb_and_coverage_alpha() {
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn authored_road_uses_diffuse_below_the_old_lighting_floor() {
-    let (road, terrain) = render_named_road_pixel([180, 140, 100, 255], 0.2);
+    let (road, terrain) = render_named_road_pixel([180, 140, 100, 255], 0.2, false);
     assert_road_pixel(road, [20, 28, 36]);
     // The adjacent terrain is still shaded by the separate terrain pass.
     assert_eq!(terrain, [89, 89, 89, 255]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn transparent_authored_road_does_not_cut_a_hole_in_the_projected_shadow() {
+    let (road, ground) = render_named_road_pixel([0, 0, 0, 0], 1.0, true);
+    assert_eq!(ground, [128, 128, 128, 255]);
+    assert_eq!(road, ground);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

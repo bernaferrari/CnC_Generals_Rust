@@ -530,6 +530,29 @@ impl GameClient {
         applied
     }
 
+    /// Admit the construction-label geometry for the current drawable association.
+    pub fn admit_drawable_construction_center(
+        &mut self,
+        binding_key: PresentationDirectDrawableBindingKey,
+        center_height: f32,
+    ) {
+        let Some(state) = self
+            .presentation_direct_drawable_state(binding_key.host_epoch, binding_key.object_id)
+        else {
+            return;
+        };
+        if state.binding_key == binding_key {
+            if let Some(drawable) = self
+                .drawables
+                .drawable_map
+                .get_mut(&binding_key.drawable_id)
+                .and_then(|drawable| drawable.downcast_mut::<BasicDrawable>())
+            {
+                drawable.set_presentation_construction_center_height(center_height);
+            }
+        }
+    }
+
     /// Evaluate one frozen direct candidate at the C++ W3D scene boundary.
     ///
     /// Main invokes this only after its immutable presentation candidate has

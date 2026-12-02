@@ -415,9 +415,9 @@ impl TerrainVisualImpl {
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         }
 
-        // Rust road geometry writes depth, unlike the C++ shared
-        // terrain shroud replay. Replaying those exact buffers at equal depth
-        // applies fog to their visible pixels without darkening them twice.
+        // W3DShaderManager's road shader leaves the terrain depth intact, so
+        // the terrain replay already shrouds authored roads. Ground overlays
+        // using the compatibility pipeline still need their own replay.
         pass.set_pipeline(road_pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, shroud, &[]);
@@ -425,6 +425,10 @@ impl TerrainVisualImpl {
             .road_meshes
             .iter()
             .map(|mesh| &mesh.draw)
+            .filter(|mesh| {
+                mesh.diffuse_mode != RoadDiffuseMode::AuthoredRoad
+                    || !self.road_named_bind_groups.contains_key(mesh.texture_key.as_ref())
+            })
             .chain(self.bridge_meshes.iter())
             .chain(self.scorch_meshes.iter())
             .chain(self.prop_meshes.iter())

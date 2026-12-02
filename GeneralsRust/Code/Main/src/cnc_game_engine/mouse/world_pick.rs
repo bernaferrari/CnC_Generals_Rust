@@ -77,37 +77,38 @@ impl CnCGameEngine {
         if self.camera_transform_needs_rebuild() {
             self.apply_camera_orbit_transform();
         }
-        let (view_w, view_h) = self.tactical_viewport_size();
-        if self.mouse_position.1 > view_h {
-            return;
-        }
-        let (world_min, world_max) = self.presentation_world_bounds();
-        let picked = {
-            let world_env = self
-                .render_pipeline
-                .presentation_frame()
-                .or(self.last_presentation_frame.as_deref())
-                .map(|frame| &frame.world_env);
-            unproject_mouse_ray(
-                self.game_logic.session_view.camera.view_matrix,
-                self.game_logic.session_view.camera.projection_matrix,
-                self.mouse_position,
-                view_w,
-                view_h,
-            )
-            .and_then(|(near, far)| {
-                let ground = raycast_frozen_terrain(near, far, world_min, world_max, world_env)
-                    .or_else(|| {
-                        raycast_ground_plane_clamped(near, far, world_min, world_max, world_env)
-                    });
-                let deck = world_env
-                    .and_then(|env| raycast_frozen_bridge(near, far, &env.bridge_segments));
-                higher_bridge_or_terrain(ground, deck)
-            })
-        };
-        if let Some(position) = picked {
+        if let Some(position) = self.mouse_world_position_at_screen(self.mouse_position) {
             self.mouse_world_position = position;
         }
+    }
+
+    /// Project a client point through the current camera without moving the
+    /// cursor. Original `W3DView::screenToTerrain` prefers a higher bridge deck.
+    pub(in crate::cnc_game_engine) fn mouse_world_position_at_screen(
+        &self,
+        screen: (f32, f32),
+    ) -> Option<Vec3> {
+        let (view_w, view_h) = self.tactical_viewport_size();
+        if screen.1 > view_h {
+            return None;
+        }
+        let (world_min, world_max) = self.presentation_world_bounds();
+        let world_env = self
+            .render_pipeline
+            .presentation_frame()
+            .or(self.last_presentation_frame.as_deref())
+            .map(|frame| &frame.world_env);
+        let (near, far) = unproject_mouse_ray(
+            self.game_logic.session_view.camera.view_matrix,
+            self.game_logic.session_view.camera.projection_matrix,
+            screen,
+            view_w,
+            view_h,
+        )?;
+        let ground = raycast_frozen_terrain(near, far, world_min, world_max, world_env)
+            .or_else(|| raycast_ground_plane_clamped(near, far, world_min, world_max, world_env));
+        let deck = world_env.and_then(|env| raycast_frozen_bridge(near, far, &env.bridge_segments));
+        higher_bridge_or_terrain(ground, deck)
     }
 
     /// Presentation-only world pick. Returns `None` when no snapshot is installed

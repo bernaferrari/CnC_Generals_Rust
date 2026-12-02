@@ -636,6 +636,10 @@ pub(crate) enum LeftMouseReleaseBehavior {
     /// A target/action was already consumed on the press edge, so its release
     /// must not clear the selection or issue a second command.
     Suppress,
+    /// Mouse motion has started a selection marquee for this held gesture.
+    SelectionDragHint,
+    /// A marquee is active, with classic contextual click handling still deferred.
+    ContextCommandDragHint,
 }
 
 /// ControlBar unit ability that needs a target click residual.
@@ -1049,6 +1053,7 @@ pub struct CnCGameEngine {
     /// AuthorityOnly physical world-input path.  GameClient keeps its own
     /// legacy consumers; live Options updates cross the typed host bridge.
     pub(crate) use_alternate_mouse: bool,
+    /// A world left-button press is held, including below drag tolerance.
     pub(crate) is_dragging: bool,
     pub(crate) selection_start: Option<Vec3>,
     /// Screen-space drag origin for selection box overlay residual.

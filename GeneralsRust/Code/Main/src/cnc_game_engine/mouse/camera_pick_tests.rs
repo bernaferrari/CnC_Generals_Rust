@@ -481,30 +481,50 @@ fn drag_tolerance_and_empty_click_match_cpp_selection_xlat() {
 }
 
 #[test]
-fn host_is_selecting_requires_drag_tolerance_not_lmb_held() {
-    // C++ SelectionXlat.cpp:399-408 — isSelecting after DragTolerance, not LMB down.
-    assert!(!host_is_selecting_now(
-        false,
-        false,
-        Some((0.0, 0.0)),
-        (3.0, 0.0)
-    ));
-    assert!(!host_is_selecting_now(
-        true,
-        false,
-        Some((0.0, 0.0)),
-        (5.0, 0.0)
-    ));
-    assert!(host_is_selecting_now(
-        true,
-        false,
-        Some((0.0, 0.0)),
-        (5.1, 0.0)
-    ));
-    assert!(
-        !host_is_selecting_now(true, true, Some((0.0, 0.0)), (20.0, 0.0)),
-        "placement rotate must not count as isSelecting"
+fn area_selection_latches_after_crossing_drag_tolerance() {
+    use LeftMouseReleaseBehavior::{
+        ContextCommand, ContextCommandDragHint, Selection, SelectionDragHint, Suppress,
+    };
+
+    let anchor = (100.5, 100.5);
+    for (initial, hint) in [
+        (Selection, SelectionDragHint),
+        (ContextCommand, ContextCommandDragHint),
+    ] {
+        assert_eq!(
+            track_area_selection_motion(initial, anchor, (105.9, 104.0)),
+            initial
+        );
+        let active = track_area_selection_motion(initial, anchor, (106.0, 104.0));
+        assert_eq!(active, hint);
+        assert_eq!(
+            track_area_selection_motion(active, anchor, (103.0, 104.0)),
+            hint
+        );
+        assert_eq!(track_area_selection_motion(active, anchor, anchor), hint);
+    }
+    assert_eq!(
+        track_area_selection_motion(Suppress, anchor, (120.0, 120.0)),
+        Suppress
     );
+}
+
+#[test]
+fn left_drag_release_region_uses_cpp_integer_pixels_and_strict_tolerance() {
+    let diagonal = ((104.7, 100.9), (100.8, 104.5));
+    let boundary = ((105.9, 100.9), (100.8, 104.5));
+    for (down, up) in [diagonal, (diagonal.1, diagonal.0)] {
+        assert_eq!(
+            left_release_region(down, up),
+            (Vec2::new(100.0, 100.0), Vec2::new(100.0, 100.0))
+        );
+    }
+    for (down, up) in [boundary, (boundary.1, boundary.0)] {
+        assert_eq!(
+            left_release_region(down, up),
+            (Vec2::new(100.0, 100.0), Vec2::new(105.0, 104.0))
+        );
+    }
 }
 
 #[test]

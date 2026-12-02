@@ -234,55 +234,35 @@ impl BasicDrawable {
         }
     }
 
-    fn draw_construct_percent(&mut self, _health_region: &IRegion2D) {
-        // Wave 970: host empty dual-world → presentation construction residual.
-        // C++ Drawable::drawConstructPercent (Drawable.cpp:3672-3732) bails when
-        // there is no object, not OBJECT_STATUS_UNDER_CONSTRUCTION, or
-        // OBJECT_STATUS_SOLD. The isEffectivelyDead check is commented out.
-        if dual_world_registry_unavailable() {
-            // Wave 1115: dual construct residual fail-closed on sold /
-            // not-under-construction (C++ OBJECT_STATUS_SOLD), not on dead health.
-            if self.presentation_sold || !self.presentation_under_construction {
-                self.overlay_data.is_under_construction = false;
-                self.overlay_data.construction_percent = 0.0;
-                self.overlay_data.construct_text = None;
-                return;
-            }
-            self.overlay_data.is_under_construction = true;
-            self.overlay_data.construction_percent = self.presentation_construction_percent;
-            self.overlay_data.construct_text = Some(format_under_construction_desc(
+    fn draw_construct_percent(&mut self) {
+        let facts = if dual_world_registry_unavailable() {
+            (self.presentation_under_construction && !self.presentation_sold).then_some((
                 self.presentation_construction_percent,
-            ));
-            self.overlay_data.visible = true;
-            return;
-        }
-
-        if let Some(obj_id) = self.object_id {
-            let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-                self.overlay_data.is_under_construction = false;
-                self.overlay_data.construction_percent = 0.0;
-                self.overlay_data.construct_text = None;
-                return;
-            };
-            let Ok(obj_guard) = obj_arc.read() else {
-                return;
-            };
-            if obj_guard.test_status(generals_sim::object::ObjectStatusTypes::Sold)
-                || !obj_guard.is_under_construction()
-            {
-                self.overlay_data.is_under_construction = false;
-                self.overlay_data.construction_percent = 0.0;
-                self.overlay_data.construct_text = None;
-            } else {
-                self.overlay_data.is_under_construction = true;
-                self.overlay_data.construction_percent =
-                    (obj_guard.get_construction_percent() as f32) / 100.0;
-                self.overlay_data.construct_text = Some(format_under_construction_desc(
-                    self.overlay_data.construction_percent,
-                ));
-                self.overlay_data.visible = true;
-            }
-        }
+                self.presentation_construction_center_height,
+            ))
+        } else {
+            self.object_id.and_then(|id| OBJECT_REGISTRY.get_object(id)).and_then(|object| {
+                let object = object.read().ok()?;
+                (object.is_under_construction()
+                    && !object.test_status(generals_sim::object::ObjectStatusTypes::Sold))
+                .then(|| (
+                    object.get_construction_percent() as f32 / 100.0,
+                    object.get_geometry_info().get_z_delta_to_center_position(),
+                ))
+            })
+        };
+        self.overlay_data.is_under_construction = facts.is_some();
+        self.overlay_data.construction_percent = facts.map_or(0.0, |(percent, _)| percent);
+        self.overlay_data.construct_center = facts.and_then(|(_, height)| {
+            // Drawable.cpp:3718-3729 projects geometry center, independently
+            // of whether the health-box projection produced a screen region.
+            let center = Point3::new(self.position.x, self.position.y, self.position.z + height);
+            let screen = with_tactical_view_ref(|view| view.world_to_screen(&center))?;
+            (screen.x >= 1).then_some(ICoord2D::new(screen.x, screen.y))
+        });
+        self.overlay_data.construct_text = self.overlay_data.construct_center.map(|_| {
+            format_under_construction_desc(self.overlay_data.construction_percent)
+        });
     }
 
     pub fn draw_caption(&mut self, _health_region: &IRegion2D) {
@@ -332,7 +312,7 @@ impl BasicDrawable {
 
     fn icon_ui_allowed(&self, draw_icon_ui: bool) -> bool {
         // C++ Drawable::drawIconUI (`Drawable.cpp:2740`).
-        if !draw_icon_ui {
+        if !draw_icon_ui || self.icon_ui_hidden_by_shroud() {
             return false;
         }
         let fade = get_script_engine()
@@ -452,13 +432,14 @@ impl BasicDrawable {
         self.overlay_data.group_numeral = None;
         self.overlay_data.formation_letter = None;
         self.overlay_data.construct_text = None;
+        self.overlay_data.construct_center = None;
         self.overlay_data.is_under_construction = false;
     }
 
     fn mark_overlay_visible_if_any_chrome(&mut self) {
         let o = &self.overlay_data;
         if o.health_bar_visible
-            || o.is_under_construction
+            || o.construct_center.is_some()
             || o.show_ammo
             || o.show_contained
             || o.show_healing
@@ -886,7 +867,6 @@ impl BasicDrawable {
         if region.is_none() && self.presentation_health_box.is_some() {
             self.overlay_data.health_region = None;
             self.clear_icon_ui_overlay();
-            return;
         }
 
         if dual_world_registry_unavailable()
@@ -900,8 +880,8 @@ impl BasicDrawable {
             self.draw_health_bar(health_region);
             self.draw_emoticon(health_region);
             self.draw_caption(health_region);
-            self.draw_construct_percent(health_region);
         }
+        self.draw_construct_percent();
 
         let is_dead = if group.is_none() || dual_world_registry_unavailable() {
             self.presentation_health_pct <= 0.0

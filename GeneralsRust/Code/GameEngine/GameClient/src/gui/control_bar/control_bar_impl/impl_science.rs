@@ -1919,14 +1919,16 @@ impl ControlBar {
             receiving_manager,
         );
 
-        for i in 0..self.special_power_shortcut_count {
-            self.special_power_shortcuts
-                .push(SpecialPowerShortcutState {
-                    command_name: String::new(),
-                    availability: CommandAvailability::Hidden,
-                    multiplier_count: 1,
-                    is_hidden: true,
-                });
+        self.special_power_shortcuts
+            .resize_with(self.special_power_shortcut_count, || SpecialPowerShortcutState {
+                command_name: String::new(),
+                availability: CommandAvailability::Hidden,
+                multiplier_count: 1,
+                is_hidden: true,
+            });
+        // C++ names and hides every authored slot, including slots beyond the
+        // faction's command count. China has eleven frames and uses ten.
+        for i in 0..MAX_SPECIAL_POWER_SHORTCUTS {
             let button_name = self.leftover_shortcut_button_name(i);
             if let Some(win) = leftover_find_window(&button_name, receiving_manager) {
                 let mut win = win.borrow_mut();

@@ -21,6 +21,37 @@ fn visible(client: &mut GameClient, id: DrawableId) -> bool {
         .overlay_data
         .visible
 }
+
+#[test]
+fn icon_dispatch_rejects_fogged_objects_during_scene_clear_grace() {
+    use generals_sim::object::ObjectShroudStatus;
+
+    crate::test_support::ensure_ambient_host();
+    let mut client = GameClient::new().unwrap();
+    let id = actor(&mut client);
+    client.admit_draw_icon_ui(true);
+    let drawable = client
+        .find_drawable_by_id_mut(id)
+        .unwrap()
+        .as_any_mut()
+        .downcast_mut::<BasicDrawable>()
+        .unwrap();
+    let _ = drawable.evaluate_frozen_direct_scene_candidate(10, ObjectShroudStatus::Clear, false);
+    let _ = drawable.apply_frozen_direct_shroud_status(10, ObjectShroudStatus::Fogged, false);
+    assert!(!drawable.fully_obscured_by_shroud());
+    client.draw_drawable_icon_ui();
+    assert!(!visible(&mut client, id), "the rendering grace period cannot reveal HUD facts");
+
+    let drawable = client
+        .find_drawable_by_id_mut(id)
+        .unwrap()
+        .as_any_mut()
+        .downcast_mut::<BasicDrawable>()
+        .unwrap();
+    let _ = drawable.apply_frozen_direct_shroud_status(11, ObjectShroudStatus::PartialClear, false);
+    client.draw_drawable_icon_ui();
+    assert!(visible(&mut client, id));
+}
 #[test]
 fn actual_client_icon_dispatch_uses_only_its_admitted_policy() {
     crate::test_support::ensure_ambient_host();

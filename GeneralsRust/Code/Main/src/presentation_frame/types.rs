@@ -980,6 +980,8 @@ pub struct PresentationDirectHostDrawable {
     /// `drawable_shroud` contains the raw C++ shroud ordinal and
     /// effectively-dead fact for the direct drawable path.
     pub object: RenderableObject,
+    /// GeometryInfo::getZDeltaToCenterPosition for the construction label.
+    pub(crate) construction_center_height: f32,
     /// Stable C++ visual identity.  A completed disguise selects
     /// `disguise_as_template`; otherwise this is the immutable ThingTemplate
     /// name, never the mutable Object `template_name` bookkeeping field.

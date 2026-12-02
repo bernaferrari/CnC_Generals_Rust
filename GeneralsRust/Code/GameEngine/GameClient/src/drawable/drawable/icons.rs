@@ -389,7 +389,7 @@ impl BasicDrawable {
         collection: &Arc<Mutex<Anim2DCollection>>,
         content: DisabledIconContent<'_>,
         client_random: &mut game_engine::common::random_value::RandomState,
-    ) -> Option<&dyn Icon> {
+    ) -> Option<&Anim2DIcon> {
         use std::collections::hash_map::Entry;
         let icons = self.get_icon_info_mut();
         let stored = match icons.icons.entry(IconType::Disabled) {
@@ -413,7 +413,7 @@ impl BasicDrawable {
                 entry.insert(Arc::new(icon))
             }
         };
-        Some(&**stored)
+        stored.as_any().downcast_ref::<Anim2DIcon>()
     }
 
     pub(crate) fn register_restored_disabled_icon(&self, collection: &Arc<Mutex<Anim2DCollection>>) {
@@ -491,6 +491,40 @@ impl Anim2DIcon {
 
     pub fn template_name(&self) -> &str {
         &self.template_name
+    }
+
+    pub(crate) fn draw_above_health_bar(
+        &self,
+        left: i32,
+        top: i32,
+        receiving: Option<(
+            &RwLock<Anim2DTemplate>,
+            &mut crate::display::image::ImageCollection,
+        )>,
+        renderer: &mut crate::gui::UIRenderer,
+    ) {
+        use crate::gui::ui_renderer::UIRect;
+
+        // Drawable.cpp:3642-3658 draws the current image at authored size.
+        // SCALE_ICONS_WITH_ZOOM_ML is disabled in the retail build.
+        let mut anim = self.anim.lock();
+        if let Some((template, images)) = receiving {
+            let dimensions = template
+                .read()
+                .get_frame_name(anim.get_current_frame())
+                .and_then(|name| images.find_image_by_name(name))
+                .map(|image| (image.get_image_width(), image.get_image_height()));
+            if let Some((width, height)) = dimensions {
+                anim.draw_sized_with_receiving_images(
+                    UIRect::new(left as f32, (top - height) as f32, width as f32, height as f32),
+                    images,
+                    renderer,
+                );
+            }
+        } else {
+            let height = anim.get_current_frame_height() as i32;
+            anim.draw(left, top - height, renderer);
+        }
     }
 }
 

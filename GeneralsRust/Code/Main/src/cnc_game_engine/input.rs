@@ -574,7 +574,7 @@ impl CnCGameEngine {
         if matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.update_mouse_world_position();
             self.update_anchored_placement_from_cursor();
-            self.sync_host_selecting_flag();
+            self.update_area_selection_from_cursor();
             self.sync_context_mouse_cursor();
         }
         Ok(())
@@ -915,6 +915,9 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.inject_game_client_mouse_move(x, y);
         self.ui_manager.handle_mouse_move(x as i32, y as i32);
+        if matches!(self.current_state, GameState::InGame | GameState::Paused) {
+            self.update_area_selection_from_cursor();
+        }
     }
 
     /// Press/release a mouse button through the shared WM path as **injected**
@@ -2201,11 +2204,14 @@ impl CnCGameEngine {
         if !skip_world_scene && matches!(self.current_state, GameState::InGame | GameState::Paused)
         {
             let (display_w, display_h) = super::types::logical_window_extent(&self.window);
-            let drag_rect = if self.is_dragging {
+            let drag_rect = if self.host_is_selecting() {
                 self.selection_start_screen.map(|start| {
                     crate::graphics::selection_renderer::DragSelectRect {
-                        start: glam::Vec2::new(start.0, start.1),
-                        end: glam::Vec2::new(self.mouse_position.0, self.mouse_position.1),
+                        start: glam::Vec2::new(start.0.trunc(), start.1.trunc()),
+                        end: glam::Vec2::new(
+                            self.mouse_position.0.trunc(),
+                            self.mouse_position.1.trunc(),
+                        ),
                         window_width: display_w as f32,
                         window_height: display_h as f32,
                     }
@@ -2247,7 +2253,7 @@ impl CnCGameEngine {
                 &mut self.render_pipeline,
                 &self.game_logic.session_view.camera.view_matrix,
                 &self.game_logic.session_view.camera.projection_matrix,
-                drag_rect.filter(|r| r.is_valid()),
+                drag_rect,
                 rmb_scroll_anchor,
                 self.last_presentation_frame.as_deref(),
                 &projected_shadow_ids,

@@ -19,13 +19,6 @@ use wgpu::util::DeviceExt;
 const DRAG_RECT_COLOR: [f32; 4] = [0.2, 1.0, 0.2, 0.6];
 const DRAG_RECT_LINE_WIDTH_PX: f32 = 2.0;
 
-fn drag_select_tolerance_px() -> f32 {
-    game_engine::common::ini::get_mouse_settings()
-        .map(|s| s.drag_tolerance)
-        .filter(|&v| v > 0)
-        .unwrap_or(5) as f32
-}
-
 /// C++ `InGameUI::postDraw()` draws the active RMB camera anchor as two black
 /// drop rectangles followed by two opaque green center rectangles.
 const RMB_SCROLL_ANCHOR_DROP_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -48,12 +41,13 @@ pub struct DragSelectRect {
 }
 
 impl DragSelectRect {
-    pub fn is_valid(&self) -> bool {
-        // C++ SelectionXlat.cpp:399-407 — per-axis delta > Mouse DragTolerance (default 5).
-        let tol = drag_select_tolerance_px();
-        let dx = (self.end.x - self.start.x).abs();
-        let dy = (self.end.y - self.start.y).abs();
-        dx > tol || dy > tol
+    fn is_valid(&self) -> bool {
+        self.start.is_finite()
+            && self.end.is_finite()
+            && self.window_width.is_finite()
+            && self.window_width > 0.0
+            && self.window_height.is_finite()
+            && self.window_height > 0.0
     }
 }
 
@@ -1938,24 +1932,15 @@ mod selection_shader_residual_tests {
     }
 
     #[test]
-    fn drag_marquee_waits_for_mouse_drag_tolerance() {
-        // C++ SelectionXlat.cpp:399-407 — per-axis > DragTolerance (default 5).
+    fn active_drag_marquee_draws_after_the_cursor_returns_inside_tolerance() {
+        // SelectionXlat keeps sending hints after an active drag shrinks.
         let tiny = DragSelectRect {
             start: Vec2::new(100.0, 50.0),
             end: Vec2::new(104.0, 50.0),
             window_width: 400.0,
             window_height: 200.0,
         };
-        assert!(!tiny.is_valid());
-        assert!(drag_rect_screen_vertices(&tiny).is_empty());
-        let ok = DragSelectRect {
-            start: Vec2::new(100.0, 50.0),
-            end: Vec2::new(106.0, 50.0),
-            window_width: 400.0,
-            window_height: 200.0,
-        };
-        assert!(ok.is_valid());
-        assert!(!drag_rect_screen_vertices(&ok).is_empty());
+        assert_eq!(drag_rect_screen_vertices(&tiny).len(), 4 * 6 * 6);
     }
 
     #[test]

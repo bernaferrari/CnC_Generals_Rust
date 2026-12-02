@@ -542,6 +542,12 @@ impl CnCGameEngine {
                     .game_client
                     .presentation_direct_drawable_state(host_epoch, object.id.0)?
                     .binding_key;
+                if object.under_construction {
+                    self.game_client.admit_drawable_construction_center(
+                        binding_key,
+                        direct.construction_center_height,
+                    );
+                }
                 Some((
                     object.id.0,
                     binding_key,

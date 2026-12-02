@@ -10,7 +10,10 @@ use game_client_rust::{
         },
     },
     game_text::GameText,
-    gui::UIRenderer,
+    gui::{
+        UIRenderer,
+        ui_renderer::{TextAlignment, TextLayout, UIRect, VerticalAlignment},
+    },
 };
 use game_engine::common::{
     ascii_string::AsciiString,
@@ -135,6 +138,10 @@ fn stock_disabled_atlas() -> image::RgbaImage {
 fn mount_stock_disabled_icon() {
     let atlas = stock_disabled_atlas();
     let mut frame = Image::from_rgba_data(atlas.as_raw(), 512, 512, "SCPLightning001").unwrap();
+    let mut size = *frame.get_image_size();
+    size.x = 32;
+    size.y = 32;
+    frame.set_image_size(size);
     frame.set_uv(Region2D::from_coords(
         205.0 / 512.0,
         169.0 / 512.0,
@@ -191,6 +198,8 @@ fn installed_construction_label_renders_without_missing_disabled_icon() {
         ));
         structure.overlay_data.is_under_construction = true;
         structure.overlay_data.construction_percent = 0.42;
+        structure.overlay_data.construct_text = Some("Building: 42%".to_owned());
+        structure.overlay_data.construct_center = Some(ICoord2D::new(118, 85));
         structure.overlay_data.show_disabled = true;
         let structure = client.register_drawable(Box::new(structure)).unwrap();
         let draw = |client: &mut GameClient| {
@@ -212,24 +221,27 @@ fn installed_construction_label_renders_without_missing_disabled_icon() {
         assert_eq!(under_construction_disabled.0, 2);
         assert!(under_construction_disabled == under_construction_enabled);
 
+        let drawable = client.find_drawable_by_id_mut(structure).unwrap();
+        let overlay = &mut drawable.downcast_mut::<BasicDrawable>().unwrap().overlay_data;
+        let region = overlay.health_region.take();
+        assert_eq!(draw(&mut client), under_construction_enabled);
+        let drawable = client.find_drawable_by_id_mut(structure).unwrap();
+        drawable.downcast_mut::<BasicDrawable>().unwrap().overlay_data.health_region = region;
+
         let reference = client.ui_renderer_mut().unwrap();
         reference.begin_overlay_frame();
-        reference
-            .draw_text_simple(
-                "Building: 42%",
-                Vec2::new(54.0, 37.0),
-                10.0,
-                [0., 0., 0., 1.],
-            )
-            .unwrap();
-        reference
-            .draw_text_simple(
-                "Building: 42%",
-                Vec2::new(53.0, 36.0),
-                10.0,
-                [1., 1., 1., 1.],
-            )
-            .unwrap();
+        for (offset, rgb) in [(1.0, 0.0), (0.0, 1.0)] {
+            reference.draw_text(&TextLayout {
+                text: "Building: 42%".to_owned(),
+                font_size: 13.0,
+                color: [rgb, rgb, rgb, 1.0],
+                bounds: UIRect::new(118.0 - WIDTH as f32 * 0.5 + offset, 85.0 + offset, WIDTH as f32, 16.0),
+                alignment: TextAlignment::Center,
+                vertical_alignment: VerticalAlignment::Top,
+                word_wrap: false,
+                single_line: true,
+            }, 0.0).unwrap();
+        }
         let reference_pixels = render_pixels(reference, &device, &queue);
         assert!(under_construction_disabled.1 == reference_pixels);
         let lit = reference_pixels
@@ -244,6 +256,7 @@ fn installed_construction_label_renders_without_missing_disabled_icon() {
             .unwrap()
             .overlay_data;
         overlay.is_under_construction = false;
+        let construction = overlay.construct_center.take();
         overlay.show_disabled = true;
         let finished_disabled = draw(&mut client);
         assert_eq!(finished_disabled.0, 0);
@@ -268,11 +281,17 @@ fn installed_construction_label_renders_without_missing_disabled_icon() {
         );
 
         let drawable = client.find_drawable_by_id_mut(structure).unwrap();
+        let overlay = &mut drawable.downcast_mut::<BasicDrawable>().unwrap().overlay_data;
+        overlay.health_region.as_mut().unwrap().hi.x = 188;
+        assert_eq!(draw(&mut client), authored_disabled, "health-bar width does not resize the bolt");
+
+        let drawable = client.find_drawable_by_id_mut(structure).unwrap();
         let overlay = &mut drawable
             .downcast_mut::<BasicDrawable>()
             .unwrap()
             .overlay_data;
         overlay.is_under_construction = true;
+        overlay.construct_center = construction;
         let text_with_authored_icon = draw(&mut client);
         assert_eq!(
             text_with_authored_icon.0, 3,
@@ -315,6 +334,10 @@ fn mount_stock_disabled_animation() {
         ensure_mapped_image_collection().write().add_image(metadata);
 
         let mut frame = Image::from_rgba_data(atlas.as_raw(), 512, 512, name).unwrap();
+        let mut size = *frame.get_image_size();
+        size.x = (right - left) as i32;
+        size.y = (bottom - top) as i32;
+        frame.set_image_size(size);
         frame.set_uv(Region2D::from_coords(
             left / 512.,
             top / 512.,

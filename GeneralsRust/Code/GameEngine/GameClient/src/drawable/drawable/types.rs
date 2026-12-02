@@ -258,7 +258,7 @@ pub struct DrawableOverlayData {
     pub health_region: Option<IRegion2D>,
     /// Health bar fill ratio (0.0 = dead, 1.0 = full).
     pub health_ratio: f32,
-    /// Whether to show construction progress instead of health.
+    /// Whether the object is under construction.
     pub is_under_construction: bool,
     /// Construction progress 0.0–1.0 (matches C++ Object::getConstructionPercent / 100).
     pub construction_percent: f32,
@@ -279,6 +279,8 @@ pub struct DrawableOverlayData {
     pub health_outline: [f32; 4],
     /// `CONTROLBAR:UnderConstructionDesc` formatted with construction percent.
     pub construct_text: Option<String>,
+    /// Screen position of the drawable's geometry center for the progress label.
+    pub construct_center: Option<ICoord2D>,
     /// Hotkey-squad numeral for `drawUIText` / live HUD submit.
     pub group_numeral: Option<String>,
     /// Formation `F` letter for `drawUIText`.
@@ -557,3 +559,10 @@ impl From<glam::Mat4> for Matrix4 {
         Self::from_glam(matrix)
     }
 }
+/// Camera committed by the receiving W3DView for drawable post-draw icons.
+pub(crate) struct DrawableIconCamera {
+    pub projection: game_engine::common::message_stream::TranslatorPickCamera,
+    pub zoom: f32,
+    pub fx_pitch: f32,
+}
+

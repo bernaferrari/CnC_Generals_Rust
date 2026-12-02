@@ -4,7 +4,8 @@ use game_client_rust::core::game_client::GameClient;
 use game_client_rust::display::view::View;
 use game_client_rust::gui::callbacks::control_bar_callbacks::StandaloneControlBarViewport;
 use game_client_rust::gui::control_bar::{
-    CommandButtonMappedBorderType, ControlBar, SelectedContextFacts, SelectedUnitPortrait,
+    CommandButtonMappedBorderType, ControlBar, ReceivingShortcutSnapshot, SelectedContextFacts,
+    SelectedUnitPortrait,
 };
 use game_client_rust::gui::gadgets::{ClockMode, Color, Gadget, GadgetState};
 use game_client_rust::gui::game_window::{
@@ -24,7 +25,7 @@ use game_engine::common::{
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
 use std::{io::Read, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
-fn retail_control_bar_files() -> (tempfile::TempDir, PathBuf, PathBuf) {
+fn retail_window_and_scheme(layout: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
     let root = PathBuf::from(std::env::var_os("GENERALS_ASSETS_DIR").expect("retail install"));
     let find_archive = |name| {
         find_file_case_insensitive(&root, name)
@@ -50,7 +51,7 @@ fn retail_control_bar_files() -> (tempfile::TempDir, PathBuf, PathBuf) {
         std::fs::write(&path, data).unwrap();
         path
     };
-    let path = extract("Window/ControlBar.wnd", "ControlBar.wnd");
+    let path = extract(&format!("Window/{layout}"), layout);
     let scheme = extract("Data/INI/ControlBarScheme.ini", "ControlBarScheme.ini");
     (directory, path, scheme)
 }
@@ -58,7 +59,7 @@ fn retail_control_bar_files() -> (tempfile::TempDir, PathBuf, PathBuf) {
 #[test]
 #[ignore = "requires the installed Zero Hour WindowZH.big and INIZH.big archives"]
 fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
-    let (_directory, path, scheme) = retail_control_bar_files();
+    let (_directory, path, scheme) = retail_window_and_scheme("ControlBar.wnd");
     let world = new_world_services();
     with_world_services(&world, || {
         INI::new().load(&scheme, INILoadType::Overwrite).unwrap();
@@ -233,8 +234,51 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
 
 #[test]
 #[ignore = "requires the installed Zero Hour WindowZH.big and INIZH.big archives"]
+fn unused_china_shortcut_slots_stay_hidden_at_both_resolutions() {
+    const LAYOUT: &str = "GenPowersShortcutBarChina.wnd";
+    let (_directory, path, _) = retail_window_and_scheme(LAYOUT);
+    let world = new_world_services();
+    with_world_services(&world, || {
+        for (width, height) in [(640, 480), (1280, 960)] {
+            let mut client = GameClient::new().unwrap();
+            let mut bar = ControlBar::new();
+            client.with_window_event_effects(None, |effects| {
+                effects.with_manager(|manager, effects| {
+                    manager.set_screen_size(width, height);
+                    manager
+                        .load_window(path.to_str().unwrap(), effects)
+                        .unwrap();
+                    bar.apply_receiving_shortcuts(
+                        ReceivingShortcutSnapshot {
+                            layout: LAYOUT.into(),
+                            button_count: 10,
+                            player_active: true,
+                            ..Default::default()
+                        },
+                        manager,
+                        effects,
+                    );
+                    let tray = manager
+                        .find_window_by_name(&format!("{LAYOUT}:GenPowersShortcutBarParent"))
+                        .unwrap();
+                    manager.hide_window(&tray, false).unwrap();
+                    for slot in 1..=11 {
+                        for role in ["ButtonParent", "ButtonCommand"] {
+                            let name = format!("{LAYOUT}:{role}{slot}");
+                            let window = manager.find_window_by_name(&name).unwrap();
+                            assert!(window.borrow().is_hidden(), "{name} at {width}×{height}");
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires the installed Zero Hour WindowZH.big and INIZH.big archives"]
 fn production_queue_binds_frame_cameos_and_uses_retail_progress_clock() {
-    let (_directory, path, scheme) = retail_control_bar_files();
+    let (_directory, path, scheme) = retail_window_and_scheme("ControlBar.wnd");
     let world = new_world_services();
     with_world_services(&world, || {
         INI::new().load(&scheme, INILoadType::Overwrite).unwrap();

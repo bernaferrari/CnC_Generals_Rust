@@ -72,12 +72,27 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_is_selecting(&self) -> bool {
-        host_is_selecting_now(
-            self.is_dragging,
-            self.pending_structure_placement.is_some(),
-            self.selection_start_screen,
-            self.mouse_position,
-        )
+        self.is_dragging
+            && self.pending_structure_placement.is_none()
+            && matches!(
+                self.left_click_release_behavior,
+                LeftMouseReleaseBehavior::SelectionDragHint
+                    | LeftMouseReleaseBehavior::ContextCommandDragHint
+            )
+    }
+
+    pub(in crate::cnc_game_engine) fn update_area_selection_from_cursor(&mut self) {
+        if self.is_dragging
+            && self.pending_structure_placement.is_none()
+            && let Some(anchor) = self.selection_start_screen
+        {
+            self.left_click_release_behavior = track_area_selection_motion(
+                self.left_click_release_behavior,
+                anchor,
+                self.mouse_position,
+            );
+        }
+        self.sync_host_selecting_flag();
     }
 
     pub(in crate::cnc_game_engine) fn sync_host_selecting_flag(&mut self) {
@@ -189,9 +204,6 @@ impl CnCGameEngine {
         self.selection_start_screen = Some(self.mouse_position);
         self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
         let mouse_pos = self.mouse_world_position;
-        // C++ `SelectionXlat.cpp:469` / `:431`: a pick miss is no drawable.
-        // Ground click never invents the first locally-owned selectable.
-        let clicked_object = self.find_object_at_cursor(false);
 
         // C++ GameClient.cpp:276-280 attach order (lower number first):
         // PlaceEventTranslator 30, GUICommandTranslator 40, SelectionTranslator
@@ -243,7 +255,8 @@ impl CnCGameEngine {
                 self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
                 return;
             }
-            self.commit_pending_map_command(mouse_pos, clicked_object);
+            let target = self.find_object_at_cursor(false);
+            self.commit_pending_map_command(mouse_pos, target);
             self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
             return;
         }
@@ -270,7 +283,6 @@ impl CnCGameEngine {
         self.last_click_time = Some(now);
         self.last_click_position = Some(self.mouse_position);
 
-        let shift_down = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
         let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
         let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
@@ -297,28 +309,17 @@ impl CnCGameEngine {
         if !self.use_alternate_mouse && ctrl_down && had_selection {
             // Classic layout: CommandXlat consumes Ctrl+LMB as force attack.
             // Alternate layout leaves force attack on its RMB context route.
-            self.issue_force_attack_from_left_click(mouse_pos, clicked_object);
+            let target = self.find_object_at_cursor(false);
+            self.issue_force_attack_from_left_click(mouse_pos, target);
             self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
             return;
         }
 
-        let target_is_locally_selectable = clicked_object
-            .is_some_and(|object_id| self.is_locally_selectable_click_target(object_id));
-        if !self.use_alternate_mouse
-            && classic_left_context_action_allowed(
-                had_selection,
-                shift_down,
-                target_is_locally_selectable,
-            )
-        {
+        if !self.use_alternate_mouse && had_selection {
             // In C++'s classic layout, LMB first gives CommandXlat an
             // opportunity to issue a context command.  Defer until release so
-            // a box drag remains SelectionXlat-owned. Shift is only a
-            // selection override for a locally selectable target: C++
-            // SelectionInfo still lets Shift+LMB issue a context action on
-            // terrain, enemy, allied, civilian, or crate targets. If the
-            // context probe yields no command, `handle_left_release` falls
-            // through to ordinary selection of the clicked drawable.
+            // a box drag remains SelectionXlat-owned and SelectionInfo tests
+            // the released region for a locally selectable Shift target.
             self.left_click_release_behavior = LeftMouseReleaseBehavior::ContextCommand;
             return;
         }
@@ -735,10 +736,15 @@ impl CnCGameEngine {
         }
         self.is_dragging = false;
         self.sync_host_selecting_flag();
-        let release_behavior = std::mem::replace(
-            &mut self.left_click_release_behavior,
-            LeftMouseReleaseBehavior::Selection,
-        );
+        // SelectionXlat.cpp:918 emits AREA_SELECTION to end the hint.
+        // MetaEvent.cpp:563-610 independently derives the release click/region.
+        let release_behavior = match std::mem::take(&mut self.left_click_release_behavior) {
+            LeftMouseReleaseBehavior::SelectionDragHint => LeftMouseReleaseBehavior::Selection,
+            LeftMouseReleaseBehavior::ContextCommandDragHint => {
+                LeftMouseReleaseBehavior::ContextCommand
+            }
+            release => release,
+        };
         let selection_start_screen = self.selection_start_screen.take();
 
         let Some(start) = self.selection_start.take() else {
@@ -746,16 +752,6 @@ impl CnCGameEngine {
         };
 
         let end = self.mouse_world_position;
-        let selection_end_screen = glam::Vec2::new(self.mouse_position.0, self.mouse_position.1);
-        let (drag_dx, drag_dy) = selection_start_screen
-            .map(|start_screen| {
-                (
-                    selection_end_screen.x - start_screen.0,
-                    selection_end_screen.y - start_screen.1,
-                )
-            })
-            .unwrap_or((0.0, 0.0));
-        let drag_distance_screen = (drag_dx * drag_dx + drag_dy * drag_dy).sqrt();
 
         // A map-target, structure placement, force attack, or double-click
         // selection already consumed the press edge.  C++'s higher-priority
@@ -765,43 +761,17 @@ impl CnCGameEngine {
             return;
         }
 
-        if release_behavior == LeftMouseReleaseBehavior::ContextCommand
-            && is_point_click_drag(drag_dx, drag_dy)
-        {
-            let had_selection = !self.ui_selected_ids(self.current_player_id).is_empty();
-            let issued = self.handle_left_context_click(origin, physical_lmb_gesture);
-            self.interactive_playability.note_gameplay_order(
-                matches!(origin, MouseInputOrigin::Physical) && !self.runtime_host_headless,
-                had_selection && issued,
-            );
-
-            if !issued {
-                // Classic C++ `SelectionInfo::contextCommandForNewSelection`
-                // returns false for a drawable with no actionable context
-                // command.  That exact fallthrough is what lets LMB replace
-                // selection instead of moving selected units into a friendly
-                // object under the cursor.
-                if let Some(object_id) = self.find_object_at_cursor(false) {
-                    let shift_down = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-                    self.select_left_click_target(object_id, shift_down);
-                }
-            }
-            return;
-        }
-
-        // C++ starts an area selection from a pixel delta and dispatches an
-        // IRegion2D on release.  Terrain-ray distance changes with camera
-        // pitch and must not decide whether a mouse drag was a click.
-        if is_point_click_drag(drag_dx, drag_dy) {
-            if let Some(template) = self.pending_structure_placement.clone() {
-                if Self::is_wall_structure_template(&template) {
-                    self.place_structure_from_ui(&template, end);
-                    return;
-                }
-            }
-        }
-
         if let Some(template) = self.pending_structure_placement.clone() {
+            let (start_x, start_y) = selection_start_screen.unwrap_or(self.mouse_position);
+            let (drag_dx, drag_dy) = (
+                self.mouse_position.0 - start_x,
+                self.mouse_position.1 - start_y,
+            );
+            if Self::is_wall_structure_template(&template) && is_point_click_drag(drag_dx, drag_dy)
+            {
+                self.place_structure_from_ui(&template, end);
+                return;
+            }
             // C++ PlaceEventTranslator.cpp:155-160 / InGameUI handleBuildPlacements:
             // confirm re-projects the screen anchor, not the LMB-down world point.
             let start_world = selection_start_screen
@@ -827,7 +797,7 @@ impl CnCGameEngine {
                 );
             }
             if Self::is_wall_structure_template(&template)
-                && drag_distance_screen > DRAG_TOLERANCE_PX
+                && (drag_dx * drag_dx + drag_dy * drag_dy).sqrt() > DRAG_TOLERANCE_PX
             {
                 self.place_wall_line_from_ui(&template, start_world, end_world);
             } else {
@@ -840,20 +810,58 @@ impl CnCGameEngine {
         let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
         let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
-        // Movement within DragTolerance is a POINT CLICK, not a box.
-        // C++ SelectionXlat.cpp:575-587 commits on MSG_MOUSE_LEFT_CLICK
-        // at the *up* pixel. Do not box_select / host_set_selection([])
-        // (hq-r5dmm). Do not force-select CanSelectDrawable rejects
-        // (hq-587py).
-        if is_point_click_drag(drag_dx, drag_dy) {
-            if let Some(object_id) = self.find_object_at_cursor(false) {
+        let (region_lo, region_hi) = left_release_region(
+            selection_start_screen.unwrap_or(self.mouse_position),
+            self.mouse_position,
+        );
+        if region_lo == region_hi {
+            // C++'s SelectionXlat and CommandXlat both pick the same point
+            // from MetaEvent's region, independent of the live cursor.
+            let point = (region_lo.x, region_lo.y);
+            let context_click = release_behavior == LeftMouseReleaseBehavior::ContextCommand;
+            let target = self.host_pick_object_at_screen(point, context_click);
+            if context_click {
+                let had_selection = !self.ui_selected_ids(self.current_player_id).is_empty();
+                let target_is_locally_selectable = target
+                    .is_some_and(|object_id| self.is_locally_selectable_click_target(object_id));
+                if classic_left_context_action_allowed(
+                    had_selection,
+                    shift_down,
+                    target_is_locally_selectable,
+                ) {
+                    let world = if point == self.mouse_position {
+                        Some(self.mouse_world_position)
+                    } else {
+                        self.mouse_world_position_at_screen(point)
+                    };
+                    let issued = world.is_some_and(|world| {
+                        self.handle_context_click(
+                            origin,
+                            physical_lmb_gesture,
+                            point,
+                            world,
+                            target,
+                        )
+                    });
+                    self.interactive_playability.note_gameplay_order(
+                        matches!(origin, MouseInputOrigin::Physical) && !self.runtime_host_headless,
+                        issued,
+                    );
+                    if issued {
+                        return;
+                    }
+                }
+            }
+            if let Some(object_id) = target {
                 self.select_left_click_target(object_id, shift_down);
-            } else if alternate_mouse_blank_click_deselects(
-                self.use_alternate_mouse,
-                shift_down,
-                ctrl_down,
-                alt_down,
-            ) {
+            } else if !context_click
+                && alternate_mouse_blank_click_deselects(
+                    self.use_alternate_mouse,
+                    shift_down,
+                    ctrl_down,
+                    alt_down,
+                )
+            {
                 // C++ `SelectionXlat.cpp:930-943` — issuing GUI click is
                 // protected by armed command; the *next* blank LMB is
                 // protected by the one-click prevent flag.
@@ -864,7 +872,7 @@ impl CnCGameEngine {
             return;
         }
 
-        // Box path (drag > Mouse DragTolerance).
+        // Keep the bounds of a non-point region, including exactly DragTolerance.
         let (garrison_target, boxed, add_to_group, current) = {
             let Some(frame) = self.last_presentation_frame.as_ref() else {
                 return;
@@ -882,53 +890,29 @@ impl CnCGameEngine {
             let player_team = frame.local_team();
             let (vw, vh) = self.tactical_viewport_size();
             let viewport = glam::Vec2::new(vw, vh);
-            let start_screen = selection_start_screen
-                .map(|start_screen| glam::Vec2::new(start_screen.0, start_screen.1));
-            let garrison_target = if infantry_garrison_context_takes_region(
+            let garrison_candidates = frame.garrisonable_building_ids_in_screen_rect(
+                self.game_logic.session_view.camera.view_matrix,
+                self.game_logic.session_view.camera.projection_matrix,
+                region_lo,
+                region_hi,
+                viewport,
+            );
+            let garrison_target = infantry_garrison_context_takes_region(
                 self.use_alternate_mouse,
                 has_enemy || has_civilian || has_ally,
                 has_local_infantry,
-                start_screen
-                    .map(|start_screen| {
-                        frame
-                            .garrisonable_building_ids_in_screen_rect(
-                                self.game_logic.session_view.camera.view_matrix,
-                                self.game_logic.session_view.camera.projection_matrix,
-                                start_screen,
-                                selection_end_screen,
-                                viewport,
-                            )
-                            .len()
-                    })
-                    .unwrap_or(0),
-            ) {
-                start_screen.and_then(|start_screen| {
-                    frame
-                        .garrisonable_building_ids_in_screen_rect(
-                            self.game_logic.session_view.camera.view_matrix,
-                            self.game_logic.session_view.camera.projection_matrix,
-                            start_screen,
-                            selection_end_screen,
-                            viewport,
-                        )
-                        .into_iter()
-                        .next()
-                })
-            } else {
-                None
-            };
-            let boxed: Vec<ObjectId> = start_screen
-                .map(|start_screen| {
-                    frame.box_select_unit_ids_in_screen_rect(
-                        player_team,
-                        self.game_logic.session_view.camera.view_matrix,
-                        self.game_logic.session_view.camera.projection_matrix,
-                        start_screen,
-                        selection_end_screen,
-                        viewport,
-                    )
-                })
-                .unwrap_or_default()
+                garrison_candidates.len(),
+            )
+            .then(|| garrison_candidates[0]);
+            let boxed: Vec<ObjectId> = frame
+                .box_select_unit_ids_in_screen_rect(
+                    player_team,
+                    self.game_logic.session_view.camera.view_matrix,
+                    self.game_logic.session_view.camera.projection_matrix,
+                    region_lo,
+                    region_hi,
+                    viewport,
+                )
                 .into_iter()
                 .filter(|&id| !self.host_object_id_blocked_by_opaque_hud(id))
                 .collect();
@@ -987,18 +971,14 @@ impl CnCGameEngine {
         if self.host_note_right_double_click() && self.host_try_double_click_guard_command(true) {
             return true;
         }
-        self.handle_context_click(origin, physical_rmb_gesture)
-    }
-
-    /// Issue a context-sensitive command through the classic-layout LMB
-    /// route.  C++ `CommandXlat` treats this as the same logical context
-    /// command as Alternate Mouse's RMB path.
-    pub(in crate::cnc_game_engine) fn handle_left_context_click(
-        &mut self,
-        origin: MouseInputOrigin,
-        physical_lmb_gesture: bool,
-    ) -> bool {
-        self.handle_context_click(origin, physical_lmb_gesture)
+        let target = self.find_object_at_cursor(true);
+        self.handle_context_click(
+            origin,
+            physical_rmb_gesture,
+            self.mouse_position,
+            self.mouse_world_position,
+            target,
+        )
     }
 
     /// Issue one logical C++ `evaluateContextCommand` action.  Physical gather
@@ -1009,9 +989,10 @@ impl CnCGameEngine {
         &mut self,
         origin: MouseInputOrigin,
         physical_context_gesture: bool,
+        screen: (f32, f32),
+        mouse_pos: Vec3,
+        target: Option<ObjectId>,
     ) -> bool {
-        let mouse_pos = self.mouse_world_position;
-
         let selected = self.ui_selected_ids(self.current_player_id);
         if selected.is_empty() {
             return false;
@@ -1019,8 +1000,7 @@ impl CnCGameEngine {
 
         // C++ context-sensitive click residual via CommandSystem:
         // attack / gather / repair / enter / get-repaired / get-healed / move / attack-move.
-        let target_object =
-            self.peel_locally_controlled_mine_target(self.find_object_at_cursor(true));
+        let target_object = self.peel_locally_controlled_mine_target(target);
         let ctrl = self.meta_force_attack_held
             || self.keys_pressed.iter().any(|k| {
                 matches!(
@@ -1054,7 +1034,7 @@ impl CnCGameEngine {
             selected_presentation: self.presentation_selected_unit_hints(&selected),
             presentation_box_select_units: Vec::new(),
             presentation_select_similar_units: Vec::new(),
-            screen_position: glam::Vec2::new(self.mouse_position.0, self.mouse_position.1),
+            screen_position: glam::Vec2::new(screen.0, screen.1),
             viewport_size: None,
             world_min: None,
             world_max: None,

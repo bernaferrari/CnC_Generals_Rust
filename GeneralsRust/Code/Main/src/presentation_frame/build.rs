@@ -1215,6 +1215,7 @@ impl PresentationFrame {
             };
             direct_host_drawables.push(PresentationDirectHostDrawable {
                 object: renderable.clone(),
+                construction_center_height: obj.geometry_info().center_height(),
                 receiving_client_template,
                 authored_client_template_required: obj
                     .get_template()

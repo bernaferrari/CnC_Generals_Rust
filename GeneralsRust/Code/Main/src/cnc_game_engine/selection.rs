@@ -409,20 +409,29 @@ impl CnCGameEngine {
 
     /// C++ `W3DView::pickDrawable` + point `iterateDrawablesInRegion`.
     pub(super) fn host_pick_object_at_cursor(&self, command_context: bool) -> Option<ObjectId> {
-        self.host_pick_object_at_cursor_ex(command_context, false)
+        self.host_pick_object_at_screen(self.mouse_position, command_context)
+    }
+
+    pub(super) fn host_pick_object_at_screen(
+        &self,
+        screen: (f32, f32),
+        command_context: bool,
+    ) -> Option<ObjectId> {
+        self.host_pick_object_at_screen_ex(screen, command_context, false)
     }
 
     /// C++ `SelectionXlat.cpp:429` mouseover hardcodes `getPickTypesForContext(true)`.
     pub(super) fn host_pick_hover_object_at_cursor(&self) -> Option<ObjectId> {
-        self.host_pick_object_at_cursor_ex(true, true)
+        self.host_pick_object_at_screen_ex(self.mouse_position, true, true)
     }
 
-    fn host_pick_object_at_cursor_ex(
+    fn host_pick_object_at_screen_ex(
         &self,
+        screen: (f32, f32),
         command_context: bool,
         hover_force_attackable: bool,
     ) -> Option<ObjectId> {
-        if self.host_cursor_blocked_by_opaque_window() {
+        if self.host_pixel_blocked_by_opaque_window(screen) {
             return None;
         }
         let has_selected_units = !self.ui_selected_ids(self.current_player_id).is_empty();
@@ -441,7 +450,7 @@ impl CnCGameEngine {
         let (ray_start, ray_end) = super::mouse::unproject_mouse_ray(
             self.game_logic.session_view.camera.view_matrix,
             self.game_logic.session_view.camera.projection_matrix,
-            self.mouse_position,
+            screen,
             view_w,
             view_h,
         )?;
@@ -511,11 +520,11 @@ impl CnCGameEngine {
             .unwrap_or(id)
     }
 
-    fn host_cursor_blocked_by_opaque_window(&self) -> bool {
+    fn host_pixel_blocked_by_opaque_window(&self, screen: (f32, f32)) -> bool {
         #[cfg(feature = "game_client")]
         {
-            let x = self.mouse_position.0 as i32;
-            let y = self.mouse_position.1 as i32;
+            let x = screen.0 as i32;
+            let y = screen.1 as i32;
             self.game_client
                 .window_manager_owner()
                 .with_manager_ref(|manager| {

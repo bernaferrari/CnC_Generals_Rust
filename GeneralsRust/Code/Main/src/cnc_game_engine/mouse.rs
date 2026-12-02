@@ -642,21 +642,40 @@ fn placement_screen_drag_exceeds_threshold(dx: f32, dy: f32) -> bool {
     (dx * dx + dy * dy).sqrt() >= PLACEMENT_DRAG_THRESHOLD_DIST
 }
 
-/// C++ `InGameUI::isSelecting()` — set only after box-select exceeds DragTolerance.
-/// LMB-held and placement-rotate are not selecting (`LookAtXlat.cpp:174-175`).
-fn host_is_selecting_now(
-    is_dragging: bool,
-    placement_active: bool,
-    start_screen: Option<(f32, f32)>,
-    mouse: (f32, f32),
-) -> bool {
-    if !is_dragging || placement_active {
-        return false;
+/// C++ `MetaEvent.cpp:601-608`: the release region is built from two integer
+/// client pixels. A click below tolerance collapses to its upper-left corner.
+fn left_release_region(down: (f32, f32), up: (f32, f32)) -> (Vec2, Vec2) {
+    let down = Vec2::new(down.0, down.1).trunc();
+    let up = Vec2::new(up.0, up.1).trunc();
+    let lo = down.min(up);
+    let mut hi = down.max(up);
+    let delta = hi - lo;
+    let tolerance = host_mouse_drag_tolerance_px();
+    if delta.x < tolerance && delta.y < tolerance {
+        hi = lo;
     }
-    let Some(start) = start_screen else {
-        return false;
-    };
-    !is_point_click_drag(mouse.0 - start.0, mouse.1 - start.1)
+    (lo, hi)
+}
+
+/// C++ `SelectionXlat.cpp:399-418` latches area selection on a raw cursor
+/// update and keeps it active until release, even when the cursor returns.
+fn track_area_selection_motion(
+    release: LeftMouseReleaseBehavior,
+    anchor: (f32, f32),
+    cursor: (f32, f32),
+) -> LeftMouseReleaseBehavior {
+    let dx = cursor.0.trunc() - anchor.0.trunc();
+    let dy = cursor.1.trunc() - anchor.1.trunc();
+    if is_point_click_drag(dx, dy) {
+        return release;
+    }
+    match release {
+        LeftMouseReleaseBehavior::Selection => LeftMouseReleaseBehavior::SelectionDragHint,
+        LeftMouseReleaseBehavior::ContextCommand => {
+            LeftMouseReleaseBehavior::ContextCommandDragHint
+        }
+        _ => release,
+    }
 }
 
 /// C++ `SelectionXlat.cpp:930-937`: alternate-mouse blank LMB-up deselects.

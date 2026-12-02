@@ -684,6 +684,19 @@ impl BasicDrawable {
         self.drawable_fully_obscured_by_shroud
     }
 
+    pub(crate) fn icon_ui_hidden_by_shroud(&self) -> bool {
+        // W3DView.cpp:968-980 uses raw Object shroud for post-draw icons,
+        // independently of the grace period used to submit 3D geometry.
+        self.presentation_icon_shroud_status.map_or(
+            self.drawable_fully_obscured_by_shroud,
+            |status| (status as u8) > (ObjectShroudStatus::PartialClear as u8),
+        )
+    }
+
+    pub(crate) fn set_presentation_construction_center_height(&mut self, height: f32) {
+        self.presentation_construction_center_height = height;
+    }
+
     /// Current volatile C++ `Drawable::m_shroudClearFrame` value.
     ///
     /// This is read-only here: the W3D direct-scene path will become the sole
@@ -706,6 +719,7 @@ impl BasicDrawable {
         raw_status: ObjectShroudStatus,
         effectively_dead: bool,
     ) -> ClientShroudVisibility {
+        self.presentation_icon_shroud_status = Some(raw_status);
         let visibility = self.shroud_clear_state.evaluate_client_visibility(
             logic_frame,
             raw_status,
@@ -745,6 +759,7 @@ impl BasicDrawable {
     /// both fields for the live Drawable in that case.
     pub(super) fn reset_volatile_shroud_state(&mut self) {
         self.shroud_clear_state.reset();
+        self.presentation_icon_shroud_status = None;
         self.set_fully_obscured_by_shroud(false);
     }
 

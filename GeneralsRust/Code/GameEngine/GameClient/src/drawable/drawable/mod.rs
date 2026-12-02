@@ -217,6 +217,8 @@ pub struct BasicDrawable {
     presentation_garrisoned_ids: Vec<u32>,
     /// Frozen C++ health-box width and height lift. None is an offline drawable.
     presentation_health_box: Option<(f32, f32)>,
+    presentation_construction_center_height: f32,
+    presentation_icon_shroud_status: Option<generals_sim::object::ObjectShroudStatus>,
 
     /// Animation loop duration in frames setAnimationLoopDuration)
     animation_loop_duration: u32,
@@ -377,6 +379,8 @@ impl BasicDrawable {
             presentation_healing_icon_type: 0,
             presentation_garrisoned_ids: Vec::new(),
             presentation_health_box: None,
+            presentation_construction_center_height: 0.0,
+            presentation_icon_shroud_status: None,
 
             animation_loop_duration: 0,
             animation_completion_time: 0,
