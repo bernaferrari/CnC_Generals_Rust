@@ -6,10 +6,9 @@ use generals_main::game_logic::{
 };
 use generals_main::save_load::{
     ExperienceEventSnapshot, GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo,
-    SaveLoadError, SnapshotBuilder, VeterancyBonuses, Xfer, XferData, XferLoad, XferSave,
+    SaveLoadError, SnapshotBuilder, VeterancyBonuses,
 };
 use glam::Vec3;
-use std::io::Cursor;
 use std::time::{Duration, UNIX_EPOCH};
 use tempfile::TempDir;
 
@@ -252,27 +251,21 @@ fn missing_or_invalid_experience_is_not_a_recovery_sentinel() {
         serde_json::from_value::<generals_main::save_load::ObjectSnapshot>(object_json).is_err()
     );
 
-    let mut bytes = Vec::new();
-    {
-        let mut writer = XferSave::new(Cursor::new(&mut bytes));
-        writer.xfer_f32(&mut 10.0).unwrap();
-        writer.xfer_u32(&mut 99).unwrap();
-    }
-    let mut xp = Experience::default();
-    assert!(matches!(
-        xp.xfer(&mut XferLoad::new(Cursor::new(&bytes))),
-        Err(SaveLoadError::Corrupted(_))
-    ));
+    let config = bincode::config::legacy();
+    let bytes = bincode::serde::encode_to_vec(
+        Experience { current: 10.0, level: VeterancyLevel::Veteran },
+        config,
+    ).unwrap();
+    let mut invalid = bytes.clone();
+    invalid[4..].copy_from_slice(&99u32.to_le_bytes());
+    assert!(bincode::serde::decode_from_slice::<Experience, _>(&invalid, config).is_err());
     for length in 0..bytes.len() {
         assert!(
-            Experience::default()
-                .xfer(&mut XferLoad::new(Cursor::new(&bytes[..length])))
-                .is_err()
+            bincode::serde::decode_from_slice::<Experience, _>(&bytes[..length], config).is_err()
         );
     }
 
-    // Rust schemas 23/24 are readable. Unsupported schema 22 records never
-    // enter restore, so they cannot justify inventing XP from bonus values.
+    // An unsupported world schema must fail before restore touches its actors.
     snapshot.version = 22;
     let mut restored = world([10.0, 100.0, 1000.0]);
     assert!(matches!(
