@@ -162,6 +162,11 @@ impl ArchiveFileSystem {
         self.big_system.open_archive_file(Path::new(filename))
     }
 
+    /// Mount a BIG image owned by this archive system.
+    pub fn mount_archive_bytes(&mut self, name: &str, bytes: std::sync::Arc<[u8]>) -> io::Result<()> {
+        self.big_system.mount_archive_bytes(name, bytes)
+    }
+
     /// Close a specific archive file by name.
     pub fn close_archive_file(&mut self, filename: &str) {
         self.big_system.close_archive_file(filename);

@@ -106,11 +106,43 @@ pub struct BigFileEntry {
     pub compression_type: CompressionType,
 }
 
+enum BigFileReader {
+    Disk(File),
+    Memory(Cursor<Arc<[u8]>>),
+}
+
+impl BigFileReader {
+    fn try_clone(&self) -> io::Result<Self> {
+        match self {
+            Self::Disk(file) => file.try_clone().map(Self::Disk),
+            Self::Memory(cursor) => Ok(Self::Memory(cursor.clone())),
+        }
+    }
+}
+
+impl Read for BigFileReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Disk(file) => file.read(buffer),
+            Self::Memory(cursor) => cursor.read(buffer),
+        }
+    }
+}
+
+impl Seek for BigFileReader {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        match self {
+            Self::Disk(file) => file.seek(position),
+            Self::Memory(cursor) => cursor.seek(position),
+        }
+    }
+}
+
 /// BIG file implementation
 pub struct BigFile {
     name: AsciiString,
     path: AsciiString,
-    file: Option<File>,
+    file: Option<BigFileReader>,
     header: Option<BigFileHeader>,
     entries: Vec<BigFileEntry>,
     root_directory: DetailedArchivedDirectoryInfo,
@@ -183,10 +215,14 @@ impl BigFile {
         self.build_directory_tree();
     }
 
-    /// Clone the underlying file handle for streaming access.
+    /// Clone the underlying disk handle. Memory archives have no OS handle.
     pub fn clone_underlying_file(&self) -> io::Result<File> {
         match &self.file {
-            Some(file) => file.try_clone(),
+            Some(BigFileReader::Disk(file)) => file.try_clone(),
+            Some(BigFileReader::Memory(_)) => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "BIG file is backed by memory",
+            )),
             None => Err(io::Error::new(
                 io::ErrorKind::NotConnected,
                 "BIG file not open",
@@ -194,45 +230,55 @@ impl BigFile {
         }
     }
 
-    /// Open and parse a BIG file
-    pub fn open<P: AsRef<Path>>(&mut self, filename: P) -> Result<(), io::Error> {
-        let path_buf = filename.as_ref().to_path_buf();
-        self.path = AsciiString::from(path_buf.to_string_lossy().as_ref());
-        self.name = AsciiString::from(
-            path_buf
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .as_ref(),
+    fn clone_reader(&self) -> io::Result<BigFileReader> {
+        self.file
+            .as_ref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "BIG file not open"))?
+            .try_clone()
+    }
+
+    /// Open and parse a BIG file.
+    pub fn open<P: AsRef<Path>>(&mut self, filename: P) -> io::Result<()> {
+        let path = filename.as_ref();
+        let file = OpenOptions::new().read(true).open(path)?;
+        self.open_reader(path, BigFileReader::Disk(file))
+    }
+
+    fn open_reader(&mut self, path: &Path, mut file: BigFileReader) -> io::Result<()> {
+        let mut parsed = Self::new();
+        parsed.search_priority = self.search_priority;
+        parsed.path = AsciiString::from(path.to_string_lossy().as_ref());
+        parsed.name = AsciiString::from(
+            path.file_name().unwrap_or_default().to_string_lossy().as_ref(),
         );
 
-        // Open file for reading
-        let mut file = OpenOptions::new().read(true).open(&path_buf)?;
-
-        // Parse BIG file header
-        let header = self.parse_header(&mut file)?;
-        self.header = Some(header.clone());
-
-        // Parse directory entries
-        self.parse_entries(&mut file, &header)?;
-
-        // Build directory tree
-        self.build_directory_tree();
-
-        // Store file handle
-        self.file = Some(file);
-
+        let header = parsed.parse_header(&mut file)?;
+        parsed.parse_entries(&mut file, &header)?;
+        if let BigFileReader::Memory(cursor) = &file {
+            let length = cursor.get_ref().len() as u64;
+            if parsed.entries.iter().any(|entry| {
+                u64::from(entry.offset) + u64::from(entry.size) > length
+            }) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "BIG entry exceeds archive length",
+                ));
+            }
+        }
+        parsed.header = Some(header);
+        parsed.build_directory_tree();
+        parsed.file = Some(file);
         debug!(
             "BigFile::open - opened BIG file {} with {} files",
-            self.name.as_str(),
-            self.entries.len()
+            parsed.name.as_str(),
+            parsed.entries.len(),
         );
-
+        *self = parsed;
         Ok(())
     }
 
     /// Parse BIG file header
-    fn parse_header(&mut self, file: &mut File) -> Result<BigFileHeader, io::Error> {
+    fn parse_header(&mut self, file: &mut BigFileReader) -> Result<BigFileHeader, io::Error> {
         // Read magic bytes
         let mut magic = [0u8; 4];
         file.read_exact(&mut magic)?;
@@ -274,7 +320,7 @@ impl BigFile {
     }
 
     /// Parse file entries from BIG file directory
-    fn parse_entries(&mut self, file: &mut File, header: &BigFileHeader) -> Result<(), io::Error> {
+    fn parse_entries(&mut self, file: &mut BigFileReader, header: &BigFileHeader) -> Result<(), io::Error> {
         // Seek to directory start (after header)
         file.seek(SeekFrom::Start(0x10))?;
         // The directory is read field by field (and filenames byte by byte):
@@ -473,7 +519,7 @@ impl BigFile {
 enum BigArchiveSource {
     Memory(Cursor<Vec<u8>>),
     Stream {
-        file: File,
+        file: BigFileReader,
         offset: u64,
         size: u64,
         position: u64,
@@ -495,7 +541,7 @@ impl BigArchiveFile {
         })
     }
 
-    fn from_stream(name: &str, file: File, offset: u64, size: u64) -> io::Result<Self> {
+    fn from_stream(name: &str, file: BigFileReader, offset: u64, size: u64) -> io::Result<Self> {
         let mut base = BaseFile::new();
         base.open_base(name, FileAccess::READ)?;
         Ok(Self {
@@ -893,7 +939,7 @@ impl ArchiveFileTrait for BigFile {
             let archive_file = BigArchiveFile::from_data(filename, data)?;
             Ok(Box::new(archive_file))
         } else {
-            let mut file_handle = self.clone_underlying_file()?;
+            let mut file_handle = self.clone_reader()?;
             file_handle.seek(SeekFrom::Start(entry.offset as u64))?;
             let archive_file = BigArchiveFile::from_stream(
                 filename,
@@ -959,7 +1005,7 @@ struct PreparedEntry {
     _normalized_path: AsciiString,
     _original_path: AsciiString,
     data: Option<Vec<u8>>,
-    stream: Option<File>,
+    stream: Option<BigFileReader>,
 }
 
 /// BIG File System for managing multiple BIG files
@@ -1180,15 +1226,23 @@ impl BigFileSystem {
         if !overwrite && existing.is_some() {
             return Ok(None);
         }
-        let name = AsciiString::from(path.to_string_lossy().as_ref());
-
         let mut big_file = BigFile::new();
         big_file.open(path)?;
+        Ok(Some(self.insert_archive(path, archive_key, existing, big_file, overwrite)))
+    }
 
+    fn insert_archive(
+        &mut self,
+        path: &Path,
+        archive_key: String,
+        existing: Option<usize>,
+        big_file: BigFile,
+        overwrite: bool,
+    ) -> usize {
         self.load_counter = self.load_counter.wrapping_add(1);
 
         let entry = ArchiveEntry {
-            name,
+            name: AsciiString::from(path.to_string_lossy().as_ref()),
             path: path.to_path_buf(),
             big_file,
             override_existing: overwrite,
@@ -1206,7 +1260,7 @@ impl BigFileSystem {
         };
 
         info!("BigFileSystem loaded archive {}", path.display());
-        Ok(Some(index))
+        index
     }
 
     fn update_file_index(&mut self, first_new: usize, replaced: bool) {
@@ -1307,7 +1361,7 @@ impl BigFileSystem {
                 stream: None,
             }))
         } else if streaming {
-            let file = archive.big_file.clone_underlying_file()?;
+            let file = archive.big_file.clone_reader()?;
             Ok(Some(PreparedEntry {
                 entry,
                 _normalized_path: locator.normalized_path,
@@ -1333,6 +1387,20 @@ impl BigFileSystem {
         if let Some(index) = self.register_archive(filename.as_ref(), true)? {
             self.update_file_index(first_new, index < first_new);
         }
+        Ok(())
+    }
+
+    /// Mount an owned, read-only BIG image through the same archive index as
+    /// disk files. A failed replacement leaves existing assets reachable.
+    pub fn mount_archive_bytes(&mut self, name: &str, bytes: Arc<[u8]>) -> io::Result<()> {
+        let path = Path::new(name);
+        let archive_key = normalize_archive_path_key(path);
+        let existing = self.archive_lookup.get(&archive_key).copied();
+        let mut big_file = BigFile::new();
+        big_file.open_reader(path, BigFileReader::Memory(Cursor::new(bytes)))?;
+        let first_new = self.archives.len();
+        let index = self.insert_archive(path, archive_key, existing, big_file, true);
+        self.update_file_index(first_new, index < first_new);
         Ok(())
     }
 
@@ -1728,6 +1796,38 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;
+
+    #[test]
+    fn memory_big_mount_supports_streams_and_rejects_invalid_replacement() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("retail.big");
+        create_test_big_file(path.to_str().unwrap()).unwrap();
+        let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+
+        let mut disk = BigFileSystem::new();
+        disk.open_archive_file(&path).unwrap();
+        let mut expected = Vec::new();
+        disk.open_file("test.txt", 1).unwrap().read_to_end(&mut expected).unwrap();
+
+        let mut owner = BigFileSystem::new();
+        let peer = BigFileSystem::new();
+        owner.mount_archive_bytes("retail.big", bytes.clone()).unwrap();
+        assert!(!peer.does_file_exist("test.txt"));
+        let mut streaming = owner.open_file("TEST.TXT", 0x101).unwrap();
+
+        assert!(
+            owner.mount_archive_bytes("RETAIL.BIG", bytes[..bytes.len() - 1].into()).is_err()
+        );
+        assert_eq!(owner.loaded_archive_count(), 1);
+        let mut actual = Vec::new();
+        owner.open_file("test.txt", 1).unwrap().read_to_end(&mut actual).unwrap();
+        assert_eq!(actual, expected);
+
+        owner.close_all_archive_files();
+        actual.clear();
+        streaming.read_to_end(&mut actual).unwrap();
+        assert_eq!(actual, expected);
+    }
 
     fn create_test_big_file(path: &str) -> Result<(), io::Error> {
         let mut file = fs::File::create(path)?;
