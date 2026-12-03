@@ -341,30 +341,25 @@ impl GameLogic {
                     } else {
                     let wname = attacker.weapon_name_for_slot(slot);
                     let limits = attacker.selected_native_weapon_rule(slot).map(|rule| crate::game_logic::weapon_bootstrap::HostTargetPitchLimits {
-                        min_pitch: crate::game_logic::weapon_bootstrap::normalize_pitch_radians(rule.min_target_pitch),
-                        max_pitch: crate::game_logic::weapon_bootstrap::normalize_pitch_radians(rule.max_target_pitch),
+                        min_pitch: rule.min_target_pitch,
+                        max_pitch: rule.max_target_pitch,
                     }).unwrap_or_else(|| wname.map(crate::game_logic::weapon_bootstrap::host_target_pitch_limits_for_weapon_name).unwrap_or_default());
-                    let src_half = {
-                        let b = &attacker.thing().geometry.bounds_max.y
-                            - attacker.thing().geometry.bounds_min.y;
-                        (b * 0.5).max(0.0)
-                    };
+                    let src_center = (*attacker.geometry_info()).center_height();
                     let (tgt_above, tgt_below) = self
                         .objects
                         .get(&target_id)
                         .map(|t| {
-                            let h = (t.thing().geometry.bounds_max.y
-                                - t.thing().geometry.bounds_min.y)
-                                .max(0.0);
-                            // Position is typically feet; above ≈ full height, below ≈ 0.
-                            (h, 0.0_f32)
+                            (
+                                (*t.geometry_info()).max_height_above_position(),
+                                (*t.geometry_info()).max_height_below_position(),
+                            )
                         })
                         .unwrap_or((0.0, 0.0));
                     crate::game_logic::weapon_bootstrap::is_pitch_within_limits_geom(
                         attacker.get_position(),
                         target_position,
                         &limits,
-                        src_half,
+                        src_center,
                         tgt_above,
                         tgt_below,
                     )
@@ -587,11 +582,13 @@ impl GameLogic {
                     .get(&target_id)
                     .map(|o| (*o.geometry_info()).bounding_circle_radius())
                     .unwrap_or(0.0);
-                let dx = src.x - target_position.x;
-                let dz = src.z - target_position.z;
-                let center = (dx * dx + dz * dz).sqrt();
-                let dist = (center - src_r - tgt_r).max(0.0);
-                crate::game_logic::weapon_bootstrap::is_inside_minimum_attack_range(dist, min_r)
+                let dist = generals_sim::weapon::boundary_distance_2d(
+                    (src.x, src.z),
+                    src_r,
+                    (target_position.x, target_position.z),
+                    tgt_r,
+                );
+                generals_sim::weapon::minimum_range_backup_required(dist, min_r)
             };
             let air = self.objects.get(&attacker_id).is_some_and(|attacker| {
                 attacker.is_above_terrain()
@@ -599,7 +596,7 @@ impl GameLogic {
                         != 0
             });
             if air {
-                if too_close && min_r > crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE {
+                if too_close {
                     let _ = self.try_min_range_backup_between(
                         attacker_id,
                         target_position,
@@ -638,10 +635,7 @@ impl GameLogic {
                         }
                     }
                 }
-            } else if too_close
-                && can_chase
-                && min_r > crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE
-            {
+            } else if too_close && can_chase {
                 let _ = self.try_min_range_backup_between(
                     attacker_id,
                     target_position,
@@ -670,10 +664,12 @@ impl GameLogic {
                     .get(&target_id)
                     .map(|o| (*o.geometry_info()).bounding_circle_radius())
                     .unwrap_or(0.0);
-                let dx = src.x - target_position.x;
-                let dz = src.z - target_position.z;
-                let center = (dx * dx + dz * dz).sqrt();
-                (center - src_r - tgt_r).max(0.0)
+                generals_sim::weapon::boundary_distance_2d(
+                    (src.x, src.z),
+                    src_r,
+                    (target_position.x, target_position.z),
+                    tgt_r,
+                )
             };
             let combat_chase_ok = can_chase && chase_dist > max_r;
             if combat_chase_ok {

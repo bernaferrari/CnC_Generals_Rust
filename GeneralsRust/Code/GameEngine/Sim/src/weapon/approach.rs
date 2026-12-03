@@ -140,6 +140,15 @@ pub fn boundary_vector_2d(
     diff * shrink_factor
 }
 
+/// Exact C++ minimum-range backup admission gate (Weapon.cpp:2003-2005).
+///
+/// There is no host floating-point tolerance here: C++ compares the boundary
+/// vector length directly against the already rationalized minimum range, and
+/// only enters the branch when that minimum exceeds one pathfind cell.
+pub fn minimum_range_backup_required(boundary_distance: f32, minimum_attack_range: f32) -> bool {
+    minimum_attack_range > PATHFIND_CELL_SIZE_F && boundary_distance < minimum_attack_range
+}
+
 /// C++ backup direction after the boundary vector is deliberately recomputed
 /// from object centers (Weapon.cpp:2009-2040). A zero center vector remains
 /// zero exactly like `Coord3D::normalize` in BaseType.h:320-330.
@@ -243,9 +252,7 @@ pub fn evaluate_weapon_approach(facts: WeaponApproachFacts) -> WeaponApproachEva
     };
     let boundary_distance = outward_vector.length();
 
-    if facts.minimum_attack_range > PATHFIND_CELL_SIZE_F
-        && boundary_distance < facts.minimum_attack_range
-    {
+    if minimum_range_backup_required(boundary_distance, facts.minimum_attack_range) {
         return WeaponApproachEvaluation {
             branch: WeaponApproachBranch::MinimumRangeBackup,
             position: minimum_range_backup_position(

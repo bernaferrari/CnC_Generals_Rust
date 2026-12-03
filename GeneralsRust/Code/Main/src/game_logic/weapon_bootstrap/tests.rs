@@ -1465,22 +1465,6 @@ fn contact_weapon_range_and_approach_residual() {
 }
 
 #[test]
-fn minimum_attack_range_backup_residual() {
-    assert!(is_inside_minimum_attack_range(30.0, 50.0));
-    assert!(!is_inside_minimum_attack_range(50.0, 50.0));
-    assert!(!is_inside_minimum_attack_range(80.0, 50.0));
-    let src = glam::Vec3::new(10.0, 0.0, 0.0);
-    let tgt = glam::Vec3::new(0.0, 0.0, 0.0);
-    let back = compute_min_range_backup_pos(src, tgt, 50.0);
-    let d = ((back.x - tgt.x).powi(2) + (back.z - tgt.z).powi(2)).sqrt();
-    assert!(
-        (d - effective_minimum_attack_range(50.0)).abs() < 0.5,
-        "backup dist={d}"
-    );
-    assert!(back.x > src.x - 1e-3, "backs away along outward radial");
-}
-
-#[test]
 fn scatter_miss_gate_residual() {
     assert!(!scatter_misses_intended_target(0.0, 1, 5.0));
     // Large scatter + tiny hit radius → miss for most seeds.

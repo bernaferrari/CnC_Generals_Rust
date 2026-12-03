@@ -1151,17 +1151,9 @@ impl GameLogic {
         dest
     }
 
-    pub(crate) fn try_min_range_backup(
-        &mut self,
-        attacker_id: ObjectId,
-        target_pos: glam::Vec3,
-        min_range: f32,
-    ) -> bool {
-        self.try_min_range_backup_between(attacker_id, target_pos, min_range, 0.0, None)
-    }
-
-    /// C++ `Weapon.cpp:2043`: stand at `(getAttackRange + getMinimumAttackRange) / 2`
-    /// when `max_range > min_range`. Otherwise keep the 110% residual.
+    /// C++ `Weapon::computeApproachTarget` minimum-range backup admission and
+    /// destination selection. Even when max <= min, C++ still uses the
+    /// midpoint; there is no degenerate backup fallback in Weapon.cpp.
     pub(crate) fn try_min_range_backup_between(
         &mut self,
         attacker_id: ObjectId,
@@ -1170,7 +1162,6 @@ impl GameLogic {
         max_range: f32,
         target_id: Option<ObjectId>,
     ) -> bool {
-        use crate::game_logic::weapon_bootstrap::is_inside_minimum_attack_range;
         let Some(attacker) = self.objects.lookup(&attacker_id) else {
             return false;
         };
@@ -1181,70 +1172,44 @@ impl GameLogic {
         let orientation = attacker.get_orientation();
         let above = attacker.is_above_terrain();
         let src_r = (*attacker.geometry_info()).bounding_circle_radius();
-        let mut dx = src.x - target_pos.x;
-        let mut dz = src.z - target_pos.z;
-        let center = (dx * dx + dz * dz).sqrt();
         let tgt_r = target_id
             .and_then(|id| self.objects.lookup(&id))
             .map(|o| (*o.geometry_info()).bounding_circle_radius())
             .unwrap_or(0.0);
         // C++ getVectorTo FROM_BOUNDINGSPHERE_2D.
-        let dist = (center - src_r - tgt_r).max(0.0);
-        if !is_inside_minimum_attack_range(dist, min_range) {
+        let dist = generals_sim::weapon::boundary_distance_2d(
+            (src.x, src.z),
+            src_r,
+            (target_pos.x, target_pos.z),
+            tgt_r,
+        );
+        if !generals_sim::weapon::minimum_range_backup_required(dist, min_range) {
             return false;
         }
-        // C++ Weapon.cpp:2020-2032. Above terrain, do not U-turn if the
-        // through-target heading is within 90 degrees of facing.
-        if above {
-            let angle = (-dz).atan2(-dx);
-            let mut rel = orientation - angle;
-            let tau = std::f32::consts::TAU;
-            if rel > tau {
-                rel -= tau;
-            }
-            if rel < -tau {
-                rel += tau;
-            }
-            if rel.abs() < std::f32::consts::FRAC_PI_2 {
-                dx = -dx;
-                dz = -dz;
-            }
-        }
-        let dest = if max_range > min_range {
-            let target = if target_id.is_some() {
-                generals_sim::weapon::WeaponApproachTarget::Object {
-                    position: crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
-                        target_pos,
-                    ),
-                    bounding_radius: tgt_r,
-                }
-            } else {
-                generals_sim::weapon::WeaponApproachTarget::Position(
-                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(target_pos),
-                )
-            };
-            crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
-                generals_sim::weapon::minimum_range_backup_position(
-                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(src),
-                    src_r,
-                    orientation,
-                    above,
-                    target,
-                    max_range,
-                    min_range,
-                    0.0,
+        let target = if target_id.is_some() {
+            generals_sim::weapon::WeaponApproachTarget::Object {
+                position: crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                    target_pos,
                 ),
-            )
-        } else {
-            let stand =
-                crate::game_logic::weapon_bootstrap::effective_minimum_attack_range(min_range);
-            if stand <= 0.0 || center < 1e-3 {
-                glam::Vec3::new(target_pos.x + stand, src.y, target_pos.z)
-            } else {
-                let scale = stand / center;
-                glam::Vec3::new(target_pos.x + dx * scale, src.y, target_pos.z + dz * scale)
+                bounding_radius: tgt_r,
             }
+        } else {
+            generals_sim::weapon::WeaponApproachTarget::Position(
+                crate::game_logic::weapon_bootstrap::main_weapon_approach_point(target_pos),
+            )
         };
+        let dest = crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
+            generals_sim::weapon::minimum_range_backup_position(
+                crate::game_logic::weapon_bootstrap::main_weapon_approach_point(src),
+                src_r,
+                orientation,
+                above,
+                target,
+                max_range,
+                min_range,
+                0.0,
+            ),
+        );
         let dest = self.clip_weapon_backup_to_terrain_extent(dest);
         // Direct backup residual (fail-closed vs full reverse-pathfind matrix).
         if let Some(a) = self.objects.get_mut(&attacker_id) {

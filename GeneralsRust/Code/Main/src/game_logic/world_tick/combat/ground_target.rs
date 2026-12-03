@@ -354,11 +354,8 @@ impl GameLogic {
                 let wname = attacker
                     .selected_weapon_slot()
                     .and_then(|s| attacker.weapon_name_for_slot(s).map(|n| n.to_owned()));
-                let backup = if min_range > crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE
-                    && dist + 1e-4 < min_range
-                {
-                    // The host's attack-ground admission gate remains explicit
-                    // host residue; the backup direction/standoff itself is the
+                let backup = if generals_sim::weapon::minimum_range_backup_required(dist, min_range) {
+                    // Backup admission, direction, and standoff are the exact
                     // C++ computeApproachTarget arithmetic owned by sim.
                     Some(
                         crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
@@ -432,11 +429,8 @@ impl GameLogic {
                 let wname = attacker
                     .selected_weapon_slot()
                     .and_then(|s| attacker.weapon_name_for_slot(s).map(|n| n.to_owned()));
-                let backup = if min_range > crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE
-                    && dist + 1e-4 < min_range
-                {
-                    // The host's attack-ground admission gate remains explicit
-                    // host residue; the backup direction/standoff itself is the
+                let backup = if generals_sim::weapon::minimum_range_backup_required(dist, min_range) {
+                    // Backup admission, direction, and standoff are the exact
                     // C++ computeApproachTarget arithmetic owned by sim.
                     Some(
                         crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(

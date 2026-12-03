@@ -10,6 +10,7 @@ mod eligibility;
 mod estimate;
 mod firing;
 mod ini;
+mod pitch;
 mod range;
 mod selection;
 mod set_flags;
@@ -22,7 +23,7 @@ pub use approach::{
     APPROACH_CLOSE_ENOUGH_FUDGE, ATTACK_RANGE_APPROACH_FUDGE, WeaponApproachBranch,
     WeaponApproachEvaluation, WeaponApproachFacts, WeaponApproachPoint, WeaponApproachTarget,
     boundary_vector_2d, evaluate_weapon_approach, minimum_range_backup_direction,
-    minimum_range_backup_position,
+    minimum_range_backup_position, minimum_range_backup_required,
 };
 pub use bonus::{
     WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
@@ -52,10 +53,14 @@ pub use ini::{
     parse_weapon_definitions_ini_into,
 };
 use range::RANGE_UNDERSIZE;
+pub use pitch::{
+    TARGET_PITCH_ACCEPTABLE_DZ, WeaponPitchPoint, WeaponTargetPitchFacts, calc_target_pitches,
+    target_pitch_is_limited, target_pitch_ranges_intersect, within_target_pitch,
+};
 pub use range::{
     attack_range_with_multiplier, boundary_distance_2d, boundary_distance_squared_2d,
     bridge_abutment_distance_2d, goal_destination_attack_range, goal_destination_minimum_range,
-    within_attack_range_exact, within_attack_range_with_tolerances,
+    within_attack_range_exact,
     within_goal_destination_attack_range_squared,
 };
 pub use selection::{

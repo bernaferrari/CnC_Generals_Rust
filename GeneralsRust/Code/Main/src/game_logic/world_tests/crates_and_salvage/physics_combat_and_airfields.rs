@@ -1822,9 +1822,6 @@ fn ground_force_fire_applies_base_scatter_radius_peel() {
 
 #[test]
 fn minimum_attack_range_too_close_backs_away() {
-    use crate::game_logic::weapon_bootstrap::{
-        effective_minimum_attack_range, is_inside_minimum_attack_range,
-    };
     use crate::fixture_content::{FixtureObject, FixtureWeapon};
     let mut logic = GameLogic::new();
     enemy_players(&mut logic);
@@ -1870,16 +1867,24 @@ fn minimum_attack_range_too_close_backs_away() {
         .map(|t| t.health.current)
         .unwrap_or(0.0);
     // Too close: should back up, not damage.
-    assert!(logic.try_min_range_backup(arty, glam::Vec3::ZERO, 50.0,));
+    assert!(logic.try_min_range_backup_between(arty, glam::Vec3::ZERO, 47.5, 297.5, None));
     let dest = logic
         .objects
         .get(&arty)
         .and_then(|o| o.movement.target_position)
         .expect("backup sets move target");
     let dist = (dest.x * dest.x + dest.z * dest.z).sqrt();
+    let source_radius = logic
+        .objects
+        .get(&arty)
+        .map(|o| (*o.geometry_info()).bounding_circle_radius())
+        .unwrap_or(0.0);
+    // C++ Weapon.cpp:2043 applies the midpoint unconditionally; no 110%
+    // degenerate fallback exists.
+    let expected = (297.5 + 47.5) * 0.5 + source_radius;
     assert!(
-        dist + 0.5 >= effective_minimum_attack_range(50.0) - 1.0,
-        "backup dest dist={dist} dest={dest:?}"
+        (dist - expected).abs() < 0.5,
+        "backup dest dist={dist} expected={expected} dest={dest:?}"
     );
     // Combat path should not deal damage while still inside min (if still close).
     // Place again inside and run combat.
@@ -1947,7 +1952,9 @@ fn minimum_attack_range_too_close_backs_away() {
         h2 < h0 - 1.0,
         "outside min range must allow fire h0={h0} h2={h2}"
     );
-    assert!(!is_inside_minimum_attack_range(80.0, 50.0));
+    assert!(generals_sim::weapon::minimum_range_backup_required(40.0, 47.5));
+    assert!(!generals_sim::weapon::minimum_range_backup_required(47.5, 47.5));
+    assert!(!generals_sim::weapon::minimum_range_backup_required(80.0, 47.5));
 }
 
 #[test]

@@ -106,6 +106,14 @@ impl GeometryShape {
         }
     }
 
+    /// C++ `GeometryInfo::getMaxHeightBelowPosition` (Sphere→major; Box/Cylinder→0).
+    pub fn max_height_below_position(&self) -> f32 {
+        match self.geom_type {
+            GeometryType::Sphere => self.major_radius,
+            GeometryType::Cylinder | GeometryType::Box => 0.0,
+        }
+    }
+
     /// Stamp host pose `GeometryInfo` (Y-up bounds) from C++ geom extents.
     pub fn to_host_geometry(&self) -> GeometryInfo {
         let (bounds_min, bounds_max, radius) = match self.geom_type {

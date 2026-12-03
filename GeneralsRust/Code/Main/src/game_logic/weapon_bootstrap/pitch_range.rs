@@ -19,17 +19,7 @@ impl Default for HostTargetPitchLimits {
 impl HostTargetPitchLimits {
     /// True when the peel is the full-sphere default (no pitch limit).
     pub fn is_unlimited(&self) -> bool {
-        self.min_pitch <= -std::f32::consts::PI + 1e-3
-            && self.max_pitch >= std::f32::consts::PI - 1e-3
-    }
-}
-
-/// Normalize pitch peel: store may hold degrees (e.g. 15/45/80) or radians.
-pub fn normalize_pitch_radians(raw: f32) -> f32 {
-    if raw.abs() > std::f32::consts::PI + 0.01 {
-        raw.to_radians()
-    } else {
-        raw
+        !generals_sim::weapon::target_pitch_is_limited(self.min_pitch, self.max_pitch)
     }
 }
 
@@ -126,56 +116,6 @@ pub(super) fn seed_attack_range_for_contact(name: &str) -> f32 {
 ///
 /// Contact weapons approach the target position itself. Non-contact weapons
 /// stand off at `attackRange * 0.9` along the source→target line.
-/// C++ PATHFIND undersize fudge used with MinimumAttackRange residual.
-pub const MIN_ATTACK_RANGE_CELL_FUDGE: f32 = PATHFIND_CELL_SIZE * 0.25;
-
-/// Effective minimum attack range residual (template min + optional cell fudge).
-pub fn effective_minimum_attack_range(min_range: f32) -> f32 {
-    if min_range <= 0.0 {
-        return 0.0;
-    }
-    // Slice-45 adjudication: this 110% standoff is not C++
-    // Weapon::computeApproachTarget behavior (Weapon.cpp:2042-2055 uses the
-    // midpoint of getAttackRange and getMinimumAttackRange plus bounding
-    // radii). It remains active host residue for now, is deliberately not
-    // harvested into generals-sim, and its removal is a future behavior-removal
-    // decision rather than a parity extraction.
-    min_range * 1.10
-}
-
-/// When inside MinimumAttackRange, compute a backup point outside the dead zone.
-///
-/// Places the unit on the line from target through source at `desired` distance
-/// from the target (2D XZ). Y kept from source.
-pub fn compute_min_range_backup_pos(
-    source_pos: glam::Vec3,
-    target_pos: glam::Vec3,
-    min_range: f32,
-) -> glam::Vec3 {
-    let desired = effective_minimum_attack_range(min_range);
-    if desired <= 0.0 {
-        return source_pos;
-    }
-    let dx = source_pos.x - target_pos.x;
-    let dz = source_pos.z - target_pos.z;
-    let dist = (dx * dx + dz * dz).sqrt();
-    if dist < 1e-3 {
-        // Stacked on target: step along +X residual.
-        return glam::Vec3::new(target_pos.x + desired, source_pos.y, target_pos.z);
-    }
-    let scale = desired / dist;
-    glam::Vec3::new(
-        target_pos.x + dx * scale,
-        source_pos.y,
-        target_pos.z + dz * scale,
-    )
-}
-
-/// True when horizontal distance is inside the MinimumAttackRange dead zone.
-pub fn is_inside_minimum_attack_range(distance: f32, min_range: f32) -> bool {
-    min_range > 0.0 && distance + 1e-4 < min_range
-}
-
 pub fn compute_approach_target_pos(
     source_pos: glam::Vec3,
     target_pos: glam::Vec3,
@@ -261,8 +201,9 @@ pub fn host_target_pitch_limits_for_weapon_name(name: &str) -> HostTargetPitchLi
     let from_store = read_legacy_weapon_definition(name, |rule| {
         rule
             .map(|wt| HostTargetPitchLimits {
-                min_pitch: normalize_pitch_radians(wt.min_target_pitch),
-                max_pitch: normalize_pitch_radians(wt.max_target_pitch),
+                // INI parsing already applies C++ parseAngleReal; these are radians.
+                min_pitch: wt.min_target_pitch,
+                max_pitch: wt.max_target_pitch,
             })
     })
     .ok()
@@ -332,49 +273,23 @@ pub fn is_pitch_within_limits_geom(
     source_pos: glam::Vec3,
     target_pos: glam::Vec3,
     limits: &HostTargetPitchLimits,
-    source_half_height: f32,
+    source_center_height: f32,
     target_height_above: f32,
     target_height_below: f32,
 ) -> bool {
-    if limits.is_unlimited() {
-        return true;
-    }
-
-    // C++ Weapon::isWithinAttackPitch ACCCEPTABLE_DZ residual (up-axis).
-    // Host uses Y-up; C++ used Z-up.
-    pub(super) const ACCEPTABLE_DZ: f32 = 10.0;
-    let dy = target_pos.y - source_pos.y;
-    if dy.abs() < ACCEPTABLE_DZ {
-        return true;
-    }
-
-    let dx = target_pos.x - source_pos.x;
-    let dz = target_pos.z - source_pos.z;
-    let horiz = (dx * dx + dz * dz).sqrt();
-    let src_center_y = source_pos.y + source_half_height.max(0.0);
-
-    // GeometryInfo::calcPitches residual: pitches to top-center and bottom-center.
-    let max_dz = (target_pos.y + target_height_above.max(0.0)) - src_center_y;
-    let min_dz = (target_pos.y - target_height_below.max(0.0)) - src_center_y;
-
-    let (mut min_pitch, mut max_pitch) = if horiz < 1e-3 {
-        let s = if dy >= 0.0 {
-            std::f32::consts::FRAC_PI_2
-        } else {
-            -std::f32::consts::FRAC_PI_2
-        };
-        (s, s)
-    } else {
-        (min_dz.atan2(horiz), max_dz.atan2(horiz))
+    let point = |pos: glam::Vec3| {
+        generals_sim::weapon::WeaponPitchPoint::new(pos.x, pos.z, pos.y)
     };
-    if min_pitch > max_pitch {
-        std::mem::swap(&mut min_pitch, &mut max_pitch);
-    }
-
-    let wmin = limits.min_pitch;
-    let wmax = limits.max_pitch;
-    // Intersection between geometry pitch span and weapon loft window.
-    (min_pitch >= wmin && min_pitch <= wmax)
-        || (max_pitch >= wmin && max_pitch <= wmax)
-        || (min_pitch <= wmin && max_pitch >= wmax)
+    generals_sim::weapon::within_target_pitch(generals_sim::weapon::WeaponTargetPitchFacts {
+        source_position: point(source_pos),
+        source_center_height,
+        target_position: point(target_pos),
+        target_height_above,
+        target_height_below,
+        minimum_pitch: limits.min_pitch,
+        maximum_pitch: limits.max_pitch,
+        // Contact is admitted by callers before this scalar helper, matching
+        // the concrete Weapon slot being evaluated.
+        contact_weapon: false,
+    })
 }

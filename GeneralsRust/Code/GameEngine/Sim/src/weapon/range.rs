@@ -64,48 +64,26 @@ pub fn boundary_distance_squared_2d(
 
 /// Exact min/max range admission after callers have rationalized both ranges.
 ///
-/// The minimum-range gate is evaluated even when `leech_range` is active: the
-/// host-facing Leech Range residual waives only maximum range. This function
-/// has no tolerance because it represents the C++ comparison policy.
+/// C++ compares squared partition distances against squared ranges with no
+/// admission tolerance (Weapon.cpp:2135-2207; PartitionManager.cpp:769-810).
+/// Main supplies the linear form of the same boundary distance; squaring it
+/// here restores the original compare instead of inventing an epsilon. The
+/// decision order remains minimum rejection, then Leech Range maximum waiver,
+/// then maximum admission.
 pub fn within_attack_range_exact(
     distance: f32,
     minimum_range: f32,
     attack_range: f32,
     leech_range: bool,
 ) -> bool {
-    within_attack_range_with_tolerances(
-        distance,
-        minimum_range,
-        attack_range,
-        leech_range,
-        0.0,
-        0.0,
-    )
-}
-
-/// Min/max admission with explicit host floating-distance tolerances.
-///
-/// Main's legacy runtime compares linear boundary distances rather than the
-/// partition manager's squared distances and uses small tolerances to avoid
-/// rejecting mathematically exact boundary hits after a square root. Those
-/// tolerances are supplied explicitly by that host; they are not hidden C++
-/// behavior. The decision order remains the C++ order: minimum rejection,
-/// then Leech Range maximum waiver, then maximum admission.
-pub fn within_attack_range_with_tolerances(
-    distance: f32,
-    minimum_range: f32,
-    attack_range: f32,
-    leech_range: bool,
-    minimum_epsilon: f32,
-    maximum_epsilon: f32,
-) -> bool {
-    if minimum_range > 0.0 && distance + minimum_epsilon < minimum_range {
+    let distance_squared = distance * distance;
+    if minimum_range > 0.0 && distance_squared < minimum_range * minimum_range {
         return false;
     }
     if leech_range {
         return true;
     }
-    distance <= attack_range + maximum_epsilon
+    distance_squared <= attack_range * attack_range
 }
 
 /// C++ bridge range choice: measure abutment one first and only measure/use
@@ -202,15 +180,10 @@ mod tests {
     }
 
     #[test]
-    fn explicit_tolerances_are_applied_only_where_supplied() {
-        assert!(within_attack_range_with_tolerances(
-            100.0005, 0.0, 100.0, false, 0.0, 0.001
-        ));
+    fn exact_admission_has_no_boundary_tolerance() {
         assert!(!within_attack_range_exact(100.0005, 0.0, 100.0, false));
-        assert!(within_attack_range_with_tolerances(
-            9.99995, 10.0, 100.0, false, 0.0001, 0.0
-        ));
         assert!(!within_attack_range_exact(9.99995, 10.0, 100.0, false));
+        assert!(within_attack_range_exact(100.0, 10.0, 100.0, false));
     }
 
     #[test]

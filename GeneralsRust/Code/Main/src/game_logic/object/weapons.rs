@@ -1505,15 +1505,15 @@ impl Object {
         rule: &generals_sim::weapon::WeaponDefinition,
         victim: &Object,
     ) -> bool {
-        use crate::game_logic::weapon_bootstrap::{HostTargetPitchLimits, normalize_pitch_radians};
+        use crate::game_logic::weapon_bootstrap::HostTargetPitchLimits;
 
         // Weapon.cpp:2757: contact weapons do not apply pitch limits.
         rule.is_contact_weapon()
             || self.is_within_target_pitch_limits(
                 victim,
                 HostTargetPitchLimits {
-                    min_pitch: normalize_pitch_radians(rule.min_target_pitch),
-                    max_pitch: normalize_pitch_radians(rule.max_target_pitch),
+                    min_pitch: rule.min_target_pitch,
+                    max_pitch: rule.max_target_pitch,
                 },
             )
     }
@@ -1525,11 +1525,11 @@ impl Object {
     ) -> bool {
         let src = self.get_position();
         let tgt = victim.get_position();
-        let src_half = (*self.geometry_info()).height.max(0.0) * 0.5;
+        let src_center = (*self.geometry_info()).center_height();
         let tgt_above = (*victim.geometry_info()).max_height_above_position();
-        let tgt_below = (*victim.geometry_info()).height.max(0.0) * 0.5;
+        let tgt_below = (*victim.geometry_info()).max_height_below_position();
         crate::game_logic::weapon_bootstrap::is_pitch_within_limits_geom(
-            src, tgt, &limits, src_half, tgt_above, tgt_below,
+            src, tgt, &limits, src_center, tgt_above, tgt_below,
         )
     }
 

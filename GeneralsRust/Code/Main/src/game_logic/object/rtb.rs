@@ -568,13 +568,11 @@ impl Object {
             weapon.range,
             range_multiplier,
         );
-        generals_sim::weapon::within_attack_range_with_tolerances(
+        generals_sim::weapon::within_attack_range_exact(
             dist,
             min_r,
             max_r,
             self.leech_range_active_for_slot(slot),
-            1e-4,
-            1e-3,
         )
     }
 
@@ -781,7 +779,7 @@ impl Object {
             max_range,
         );
         let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
-        if min_r > 0.0 && dist + 1e-4 < min_r {
+        if dist < min_r {
             return false;
         }
         dist <= max_range
@@ -833,9 +831,9 @@ impl Object {
         };
         let src = self.get_position();
         let tgt = victim.get_position();
-        let src_half = (*self.geometry_info()).height.max(0.0) * 0.5;
+        let src_center = (*self.geometry_info()).center_height();
         let tgt_above = (*victim.geometry_info()).max_height_above_position();
-        let tgt_below = (*victim.geometry_info()).height.max(0.0) * 0.5;
+        let tgt_below = (*victim.geometry_info()).max_height_below_position();
         let mut any_limited = false;
         for &slot in slots {
             if self.weapon_slot(slot).is_none() {
@@ -858,7 +856,7 @@ impl Object {
             if self.is_slot_contact_weapon(slot) {
                 return true;
             }
-            if is_pitch_within_limits_geom(src, tgt, &limits, src_half, tgt_above, tgt_below) {
+            if is_pitch_within_limits_geom(src, tgt, &limits, src_center, tgt_above, tgt_below) {
                 return true;
             }
         }
