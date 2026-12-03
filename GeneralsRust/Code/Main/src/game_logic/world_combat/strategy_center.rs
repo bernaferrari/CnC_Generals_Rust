@@ -37,384 +37,6 @@ impl GameLogic {
                 })
     }
 
-    /// Residual StrategyCenterGun discharge, called only from its turret FIRE.
-    /// The existing residual damage/scatter/effects authority stays here; AIM
-    /// and target selection belong to the ordinary turret state update.
-    pub(in super::super) fn try_strategy_center_bombardment_turret_fire(
-        &mut self,
-        center_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<AttackFireResult> {
-        self.try_strategy_center_bombardment_turret_fire_with_effects(
-            center_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(in super::super) fn try_strategy_center_bombardment_turret_fire_with_effects(
-        &mut self,
-        center_id: ObjectId,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<AttackFireResult> {
-        use crate::game_logic::host_strategy_center::{
-            STRATEGY_CENTER_GUN_FIRE_AUDIO, STRATEGY_CENTER_GUN_PRIMARY_RADIUS,
-            is_legal_strategy_center_gun_target, strategy_center_gun_damage_at,
-            strategy_center_gun_in_range,
-        };
-        use crate::game_logic::object::TurretSubState;
-
-        if !self.strategy_center_bombardment_turret_active(center_id) {
-            return Ok(AttackFireResult::Failure);
-        }
-        let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
-        let Some(attacker) = self.objects.get(&center_id) else {
-            return Ok(AttackFireResult::Failure);
-        };
-        // FIRE must consume exactly the goal whose AIM succeeded. Never select
-        // a new nearest enemy here or use this PRIMARY residual for another slot.
-        let Some(target_id) = attacker.turret_ai.turret_target_id else {
-            return Ok(AttackFireResult::Failure);
-        };
-        if !attacker.turret_ai.turret_mood_target
-            || attacker.target != Some(target_id)
-            || attacker.turret_ai.turret_substate != TurretSubState::Fire
-            || attacker.selected_weapon_slot() != Some(0)
-            || !attacker.is_weapon_slot_on_turret(0)
-        {
-            return Ok(AttackFireResult::Failure);
-        }
-        let Some(weapon) = attacker.weapon.as_ref() else {
-            return Ok(AttackFireResult::Failure);
-        };
-        // AIStates.cpp:5189-5197: PRE_ATTACK waits in FIRE; other not-ready
-        // states fail back to AIM. Read the existing live weapon state only.
-        if attacker.pre_attack_target == Some(target_id)
-            && attacker.pre_attack_ready_at > current_time + 1e-6
-        {
-            return Ok(AttackFireResult::Continue);
-        }
-        if attacker.selected_native_weapon_rule(0).is_some() {
-            let origin = attacker.get_position();
-            let fired = self.fire_owned_passive_weapon_with_effects(
-                center_id,
-                target_id,
-                0,
-                origin,
-                presentation_effects,
-            )?;
-            if fired {
-                // Authored-rule discharges still carry StrategyCenterGun's
-                // ScatterRadius/VsInfantry: record the same residual
-                // bookkeeping the synthetic route computes so scatter
-                // honesty is observable on either fire path.
-                let intended_is_infantry = self
-                    .objects
-                    .get(&target_id)
-                    .map(|o| o.is_kind_of(KindOf::Infantry))
-                    .unwrap_or(false);
-                let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                    center_id.0,
-                    target_id.0,
-                    self.frame,
-                );
-                let (victim_pos, hit_r) = self
-                    .objects
-                    .get(&target_id)
-                    .map(|o| {
-                        (
-                            o.get_position(),
-                            if o.selection_radius > 0.0 {
-                                o.selection_radius
-                            } else {
-                                crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
-                            },
-                        )
-                    })
-                    .unwrap_or((
-                        origin,
-                        crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS,
-                    ));
-                let (scattered_impact, scattered) =
-                    crate::game_logic::host_strategy_center::strategy_center_gun_scatter_aim(
-                        victim_pos,
-                        intended_is_infantry,
-                        seed,
-                    );
-                if scattered {
-                    self.strategy_center_gun_scatter_applied =
-                        self.strategy_center_gun_scatter_applied.saturating_add(1);
-                }
-                if crate::game_logic::host_strategy_center::strategy_center_gun_scatter_misses(
-                    seed,
-                    hit_r,
-                    intended_is_infantry,
-                ) {
-                    let dx = scattered_impact.x - victim_pos.x;
-                    let dz = scattered_impact.z - victim_pos.z;
-                    if (dx * dx + dz * dz).sqrt() > STRATEGY_CENTER_GUN_PRIMARY_RADIUS {
-                        self.strategy_center_gun_scatter_misses =
-                            self.strategy_center_gun_scatter_misses.saturating_add(1);
-                    }
-                }
-                self.notify_turret_fired(center_id);
-                self.battle_plans.record_turret_fire(0);
-            }
-            return Ok(if fired {
-                AttackFireResult::Success
-            } else {
-                AttackFireResult::Failure
-            });
-        }
-        if !Object::weapon_ready(weapon, current_time) {
-            return Ok(AttackFireResult::Failure);
-        }
-        let team = attacker.team;
-        let fire_pos = attacker.get_position();
-        let Some(victim) = self.objects.get(&target_id) else {
-            return Ok(AttackFireResult::Failure);
-        };
-        let combat_kind = generals_sim::target_acquisition::combat_target_kind(
-            victim.is_kind_of(KindOf::Attackable),
-            victim.is_kind_of(KindOf::Structure),
-            victim.is_kind_of(KindOf::Infantry),
-            victim.is_kind_of(KindOf::Vehicle),
-            victim.is_kind_of(KindOf::Aircraft),
-        );
-        let is_air = victim.is_kind_of(KindOf::Aircraft) || victim.status.airborne_target;
-        let distance = fire_pos.distance(victim.get_position());
-        if !is_legal_strategy_center_gun_target(
-            victim.is_alive(),
-            victim.team == team,
-            victim.team == Team::Neutral,
-            victim.status.under_construction,
-            combat_kind,
-            is_air,
-        ) || (victim.is_effectively_stealthed() && victim.team != team)
-            || (victim.is_eject_invulnerable() && victim.team != team)
-            || !strategy_center_gun_in_range(distance)
-            || distance < weapon.min_range
-            || distance > weapon.range
-            || !attacker.is_within_attack_range_for_slot_with_solo_set(
-                0,
-                victim,
-                &self.solo_weapon_bonus_set,
-            )
-        {
-            return Ok(AttackFireResult::Failure);
-        }
-
-        let impact = self
-            .objects
-            .get(&target_id)
-            .map(|t| t.get_position())
-            .unwrap_or(fire_pos);
-        use crate::game_logic::host_strategy_center::{
-            strategy_center_gun_scatter_aim, strategy_center_gun_scatter_misses,
-        };
-        let intended_is_infantry = self
-            .objects
-            .get(&target_id)
-            .map(|o| o.is_kind_of(KindOf::Infantry))
-            .unwrap_or(false);
-        let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-            center_id.0,
-            target_id.0,
-            self.frame,
-        );
-        let hit_r = self
-            .objects
-            .get(&target_id)
-            .map(|o| {
-                if o.selection_radius > 0.0 {
-                    o.selection_radius
-                } else {
-                    crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
-                }
-            })
-            .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
-        let (impact, scattered) =
-            strategy_center_gun_scatter_aim(impact, intended_is_infantry, seed);
-        if scattered {
-            self.strategy_center_gun_scatter_applied =
-                self.strategy_center_gun_scatter_applied.saturating_add(1);
-        }
-        let mut intended_scatter_miss = false;
-        if strategy_center_gun_scatter_misses(seed, hit_r, intended_is_infantry) {
-            let intended_pos = self.objects.get(&target_id).map(|o| o.get_position());
-            if let Some(pos) = intended_pos {
-                let dx = impact.x - pos.x;
-                let dz = impact.z - pos.z;
-                let dist = (dx * dx + dz * dz).sqrt();
-                if dist > STRATEGY_CENTER_GUN_PRIMARY_RADIUS {
-                    self.strategy_center_gun_scatter_misses =
-                        self.strategy_center_gun_scatter_misses.saturating_add(1);
-                    intended_scatter_miss = true;
-                }
-            }
-        }
-
-        // Splash residual: intended + PrimaryDamageRadius ring (no force-hit after scatter miss).
-        let impact_xz = (impact.x, impact.z);
-        let candidates: Vec<(ObjectId, f32, bool)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if *id == center_id {
-                    return None;
-                }
-                let combat_kind = obj.is_kind_of(KindOf::Attackable)
-                    || obj.is_kind_of(KindOf::Structure)
-                    || obj.is_kind_of(KindOf::Infantry)
-                    || obj.is_kind_of(KindOf::Vehicle)
-                    || obj.is_kind_of(KindOf::Aircraft);
-                let is_air = obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target;
-                if !is_legal_strategy_center_gun_target(
-                    obj.is_alive(),
-                    obj.team == team,
-                    obj.team == Team::Neutral,
-                    obj.status.under_construction,
-                    combat_kind,
-                    is_air,
-                ) {
-                    return None;
-                }
-                let pos = obj.get_position();
-                let dist = {
-                    let dx = impact_xz.0 - pos.x;
-                    let dz = impact_xz.1 - pos.z;
-                    (dx * dx + dz * dz).sqrt()
-                };
-                let is_intended = *id == target_id;
-                if is_intended && intended_scatter_miss {
-                    if dist > STRATEGY_CENTER_GUN_PRIMARY_RADIUS {
-                        return None;
-                    }
-                    return Some((*id, dist, false));
-                }
-                if is_intended || dist <= STRATEGY_CENTER_GUN_PRIMARY_RADIUS {
-                    Some((*id, dist, is_intended))
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        let mut hits = 0u32;
-        let mut destroy_ids: Vec<(ObjectId, Option<Team>)> = Vec::new();
-        let weapon_snap = self.objects.get(&center_id).and_then(|a| a.weapon.clone());
-        for (id, dist, is_intended) in candidates {
-            let dmg = strategy_center_gun_damage_at(if is_intended { 0.0 } else { dist });
-            if dmg <= 0.0 {
-                continue;
-            }
-            if self
-                .objects
-                .get(&id)
-                .map(|o| o.is_eject_invulnerable())
-                .unwrap_or(false)
-            {
-                // InvulnerableTime residual blocks damage.
-                self.usa_pilot.record_invulnerable_block();
-                continue;
-            }
-            let (destroyed, _) = self.residual_auto_fire_apply_damage_with_effects(
-                center_id,
-                id,
-                dmg,
-                fire_pos,
-                weapon_snap.as_ref(),
-                0,
-                presentation_effects,
-            )?;
-            hits = hits.saturating_add(1);
-            if destroyed {
-                destroy_ids.push((id, Some(team)));
-            }
-        }
-
-        if let Some(attacker) = self.objects.get_mut(&center_id) {
-            let _ = attacker.capture_pending_weapon_visual_dispatch(
-                0,
-                self.frame,
-                Some(target_id),
-                None,
-            );
-            if let Some(w) = attacker.weapon.as_mut() {
-                // Clip/ammo residual parity with fire_at path (not last_fire-only stamp).
-                crate::game_logic::Object::consume_ammo_on_fire(w, current_time);
-            }
-            // AI attack authority: residual fire-intent for GameWorld last-writer.
-            {}
-            // Mood ownership residual: keep mood flag only when fire engages the
-            // same mood-acquired target; otherwise fire owns acquisition (clear flag).
-            if attacker.turret_ai.turret_mood_target && attacker.target != Some(target_id) {
-                attacker.turret_ai.turret_mood_target = false;
-            } else if !attacker.turret_ai.turret_mood_target {
-                // Non-mood fire residual: ensure flag stays clear.
-                attacker.turret_ai.turret_mood_target = false;
-            }
-            attacker.note_attack_target_with_operation(
-                target_id,
-                &mut self.attack_events,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
-                &mut presentation_effects
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
-            );
-            let entered_attack = !matches!(
-                attacker.ai_state(),
-                AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
-            );
-            if entered_attack {
-                attacker.set_ai_state(
-                    AIState::Attacking,
-                    self.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-            }
-            {}
-            // Turret already aligned by tick_turret_aim (no snap).
-            attacker.turret_ai.turret_idle_scanning = false;
-            attacker.turret_ai.turret_holding = false;
-            attacker.turret_ai.turret_hold_until_frame = 0;
-            attacker.turret_ai.turret_idle_recentering = false;
-            attacker.turret_ai.turret_idle_scan_next_frame = self.frame.saturating_add(
-                crate::game_logic::host_strategy_center::BATTLE_PLAN_TURRET_RECENTER_FRAMES,
-            );
-        }
-        self.notify_turret_fired(center_id);
-        // One turret discharge may splash several victims. Normalize its
-        // concrete PRIMARY cursor once here, never inside the per-victim
-        // residual damage helper.
-        let _ =
-            self.record_accepted_weapon_discharge_with_effects(center_id, 0, presentation_effects);
-
-        for (id, killer) in destroy_ids {
-            self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
-        }
-
-        self.battle_plans.record_turret_fire(hits);
-
-        let muzzle_pos = self
-            .objects
-            .get(&center_id)
-            .map(|a| a.get_position())
-            .unwrap_or(fire_pos);
-        let _ = self.combat_particles.spawn_weapon_fire_fx(
-            muzzle_pos,
-            Some(impact),
-            self.frame,
-            center_id,
-            Some(target_id),
-        );
-        self.queue_audio_event(
-            AudioEventRequest::new(STRATEGY_CENTER_GUN_FIRE_AUDIO)
-                .with_object(center_id)
-                .with_position(muzzle_pos)
-                .with_priority(165),
-        );
-        Ok(AttackFireResult::Success)
-    }
-
     /// Residual base-defense auto-fire: Patriot / Gattling / FSBaseDefense
     /// structures acquire nearest enemy in weapon range and deal damage without
     /// a manual AttackObject order.
@@ -698,6 +320,23 @@ impl GameLogic {
             }
             return Ok(());
         }
+        // Retail projectile-ownership boundary: projectile Patriot batteries and
+        // SPAWNS_ARE_THE_WEAPONS hives never use the synchronous compatibility
+        // warhead below. Patriot WeaponSet rows create PatriotMissile flights
+        // (Weapon.ini:1939-1964, 1967-1992; FactionBuilding.ini:28828-28838);
+        // SupW rows create PatriotMissileEMP plus the detonation OCL
+        // (Weapon.ini:7317-7341); and retail GLAStingerSite authors no hull
+        // WeaponSet because its SpawnBehavior children own StingerMissileWeapon
+        // (FactionBuilding.ini:16147-16173, GLAInfantry.ini:1054-1060). If
+        // those authored rows were not admitted, fail closed rather than
+        // reproducing projectile flight, impact, or EMPUpdate with host damage.
+        if self.objects.get(&defense_id).is_some_and(
+            crate::game_logic::host_base_defense::authors_projectile_patriot_weapon_set,
+        ) || is_stinger
+            || crate::game_logic::host_base_defense::is_supw_patriot_template(&template_name)
+        {
+            return Ok(());
+        }
         let damage = {
             let Some(attacker) = self.objects.get(&defense_id) else {
                 return Ok(());
@@ -743,10 +382,8 @@ impl GameLogic {
                 .map(|o| o.is_kind_of(KindOf::Infantry))
                 .unwrap_or(false);
             if target_is_infantry {
-                let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                    defense_id.0,
-                    target_id.0,
-                    self.frame,
+                let seed = crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(
+                    &self.logic_random,
                 );
                 let hit_r = self
                     .objects
@@ -760,23 +397,19 @@ impl GameLogic {
                     })
                     .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
                 if is_patriot {
-                    self.patriot_scatter_applied =
-                        self.patriot_scatter_applied.saturating_add(1);
+                    self.patriot_scatter_applied = self.patriot_scatter_applied.saturating_add(1);
                     if crate::game_logic::host_base_defense::patriot_scatter_misses_infantry(
                         true, seed, hit_r,
                     ) {
-                        self.patriot_scatter_misses =
-                            self.patriot_scatter_misses.saturating_add(1);
+                        self.patriot_scatter_misses = self.patriot_scatter_misses.saturating_add(1);
                         skip_damage = true;
                     }
                 } else if is_stinger {
-                    self.stinger_scatter_applied =
-                        self.stinger_scatter_applied.saturating_add(1);
+                    self.stinger_scatter_applied = self.stinger_scatter_applied.saturating_add(1);
                     if crate::game_logic::host_base_defense::stinger_scatter_misses_infantry(
                         true, seed, hit_r,
                     ) {
-                        self.stinger_scatter_misses =
-                            self.stinger_scatter_misses.saturating_add(1);
+                        self.stinger_scatter_misses = self.stinger_scatter_misses.saturating_add(1);
                         skip_damage = true;
                     }
                 }
@@ -948,16 +581,6 @@ impl GameLogic {
                 self.patriot_residual_ground_fires =
                     self.patriot_residual_ground_fires.saturating_add(1);
             }
-            // Superweapon General EMP Patriot: EMPPatriotEffectSpheroid + EMPSparks.
-            if crate::game_logic::host_base_defense::is_supw_patriot_template(&template_name) {
-                self.apply_supw_patriot_emp_residual_at_with_effects(
-                    impact_pos.unwrap_or(fire_pos),
-                    defense_id,
-                    team,
-                    Some(target_id),
-                    presentation_effects,
-                );
-            }
         }
         if is_tunnel {
             // TunnelNetworkGun residual honesty (base-defense auto-fire path).
@@ -1012,11 +635,11 @@ impl GameLogic {
             .map(|weapon| weapon.get_request_assist_range())
             .unwrap_or_else(|| {
                 self.with_own_services(|| {
-                patriot_request_assist_range_for_template(
-                    &requester_template,
-                    slot == crate::game_logic::host_base_defense::PATRIOT_AIR_WEAPON_SLOT,
-                    requester_slot_weapon.as_deref(),
-                )
+                    patriot_request_assist_range_for_template(
+                        &requester_template,
+                        slot == crate::game_logic::host_base_defense::PATRIOT_AIR_WEAPON_SLOT,
+                        requester_slot_weapon.as_deref(),
+                    )
                 })
             });
         // C++ Weapon.cpp:2477-2478 tests floating-point nonzero, not `> 0`:
@@ -1279,234 +902,6 @@ impl GameLogic {
         }
 
         self.pending_patriot_assists = keep;
-    }
-
-    /// SupW Patriot EMP residual: DISABLED_EMP for legal victims in EffectRadius 10.
-    ///
-    /// Retail EMPPatriotEffectSpheroid EMPUpdate residual (DisabledDuration 10000 ms).
-    /// Spawns EMPPatriotEffectSpheroid at impact and EMPSparks on disabled victims.
-    /// DoesNotAffectMyOwnBuildings skips the firing player's structures
-    /// (C++ getControllingPlayer), not the whole team.
-    /// Patch 1.01: intended airborne victim → onlyEffectAirborne (skip ground).
-    pub(in super::super) fn apply_supw_patriot_emp_residual_at(
-        &mut self,
-        impact: glam::Vec3,
-        source_id: ObjectId,
-        source_team: Team,
-        intended_target: Option<ObjectId>,
-    ) {
-        self.apply_supw_patriot_emp_residual_at_with_effects(
-            impact,
-            source_id,
-            source_team,
-            intended_target,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(in super::super) fn apply_supw_patriot_emp_residual_at_with_effects(
-        &mut self,
-        impact: glam::Vec3,
-        source_id: ObjectId,
-        source_team: Team,
-        intended_target: Option<ObjectId>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        use crate::game_logic::host_base_defense::{
-            SUPW_PATRIOT_EMP_AUDIO, SUPW_PATRIOT_EMP_DURATION_FRAMES, SUPW_PATRIOT_EMP_RADIUS,
-            is_emp_own_building, is_legal_supw_patriot_emp_target, supw_emp_scatter_aim,
-            supw_emp_scatter_misses_infantry, supw_patriot_emp_until_frame,
-        };
-        use crate::game_logic::host_emp_pulse::is_emp_hardened_name;
-
-        // C++ SupW_EMPBlast ScatterRadiusVsInfantry residual on EMP center.
-        let mut impact = impact;
-        let intended_is_infantry = intended_target
-            .and_then(|id| self.objects.get(&id))
-            .map(|o| o.is_kind_of(KindOf::Infantry))
-            .unwrap_or(false);
-        if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source_id.0,
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
-            let hit_r = intended_target
-                .and_then(|id| self.objects.get(&id))
-                .map(|o| {
-                    if o.selection_radius > 0.0 {
-                        o.selection_radius
-                    } else {
-                        crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
-                    }
-                })
-                .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
-            let (new_impact, scattered) = supw_emp_scatter_aim(impact, true, seed);
-            if scattered {
-                self.supw_emp_scatter_applied = self.supw_emp_scatter_applied.saturating_add(1);
-                impact = new_impact;
-            }
-            if supw_emp_scatter_misses_infantry(true, seed, hit_r) {
-                if let Some(pos) = intended_target
-                    .and_then(|id| self.objects.get(&id))
-                    .map(|o| o.get_position())
-                {
-                    let dx = impact.x - pos.x;
-                    let dz = impact.z - pos.z;
-                    let dist = (dx * dx + dz * dz).sqrt();
-                    // Outside EMP radius: intended infantry not force-disabled by miss.
-                    if dist > SUPW_PATRIOT_EMP_RADIUS {
-                        self.supw_emp_scatter_misses =
-                            self.supw_emp_scatter_misses.saturating_add(1);
-                    }
-                }
-            }
-        }
-
-        // C++ ProjectileDetonationOCL CreateObject EMPPatriotEffectSpheroid at impact.
-        if let Some(spheroid) =
-            self.spawn_emp_patriot_spheroid_with_effects(impact, source_id, presentation_effects)
-            && self
-                .objects
-                .get(&spheroid)
-                .is_some_and(Object::has_native_emp_update)
-        {
-            return;
-        }
-
-        let source_owner = self.objects.get(&source_id).and_then(|o| o.owner_player_id);
-        let until = supw_patriot_emp_until_frame(self.frame);
-        let radius = SUPW_PATRIOT_EMP_RADIUS;
-        use crate::game_logic::host_emp_pulse::{
-            emp_intended_victim_near_miss_disables, emp_skip_ground_when_airborne_only,
-            in_emp_pulse_radius_from_bounding_sphere_3d, leftover_emp_bounding_sphere_radius,
-            should_emp_kill_airborne, should_emp_skip_hardened_airborne,
-        };
-        // C++ EMPUpdate.cpp:164-175 / 198-201 — producer AI victim airborne.
-        let only_effect_airborne = intended_target
-            .and_then(|id| self.objects.get(&id))
-            .is_some_and(|o| o.status.airborne_target);
-        let victims: Vec<(ObjectId, bool, bool)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if *id == source_id || !obj.is_alive() {
-                    return None;
-                }
-                let pos = obj.get_position();
-                let sphere = leftover_emp_bounding_sphere_radius(
-                    obj.thing().geometry.radius,
-                    obj.thing().geometry.bounds_min,
-                    obj.thing().geometry.bounds_max,
-                    obj.selection_radius,
-                );
-                if !in_emp_pulse_radius_from_bounding_sphere_3d(impact, pos, sphere, radius) {
-                    return None;
-                }
-                let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
-                let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
-                let is_airborne = obj.status.airborne_target;
-                if emp_skip_ground_when_airborne_only(only_effect_airborne, is_airborne) {
-                    return None;
-                }
-                let emp_hardened = is_emp_hardened_name(&obj.template_name);
-                let is_structure = obj.is_kind_of(KindOf::Structure);
-                let is_own_structure =
-                    is_emp_own_building(is_structure, source_owner, obj.owner_player_id);
-                // C++ isFactionStructure = any KINDOFMASK_FS bit, not current team.
-                // Captured derricks/tech stay non-FS and must not freeze.
-                let is_faction_structure = is_structure && obj.is_faction_structure();
-                if should_emp_kill_airborne(is_aircraft, is_airborne, emp_hardened) {
-                    return Some((*id, true, false));
-                }
-                // C++ EMPUpdate.cpp:240-241 — EMP_HARDENED airborne continue.
-                if should_emp_skip_hardened_airborne(is_aircraft, is_airborne, emp_hardened) {
-                    return None;
-                }
-                if !is_legal_supw_patriot_emp_target(
-                    is_vehicle,
-                    is_aircraft,
-                    is_faction_structure,
-                    is_own_structure,
-                    true,
-                    obj.status.under_construction,
-                    emp_hardened,
-                ) {
-                    return None;
-                }
-                Some((*id, false, true))
-            })
-            .collect();
-        let mut any = false;
-        let mut intended_victim_processed = false;
-        let mut destroy_ids: Vec<ObjectId> = Vec::new();
-        let mut spark_ids: Vec<ObjectId> = Vec::new();
-        for (vid, kill, disable) in victims {
-            if kill {
-                destroy_ids.push(vid);
-                any = true;
-                continue;
-            }
-            if disable {
-                if self.apply_owned_emp_disabled(vid, until) {
-                    any = true;
-                    spark_ids.push(vid);
-                    if intended_target == Some(vid) {
-                        intended_victim_processed = true;
-                    }
-                }
-            }
-        }
-        // C++ EMPUpdate.cpp:321-339 leftover near-miss: intended aircraft
-        // outside EffectRadius still DISABLED_EMP when dist_sqr <= radius*2
-        // or <= 40*40. No sparks on this path.
-        if let Some(victim_id) = intended_target {
-            if !intended_victim_processed {
-                let apply = self.objects.get(&victim_id).is_some_and(|v| {
-                    let pos = v.get_position();
-                    let dx = pos.x - impact.x;
-                    let dy = pos.y - impact.y;
-                    let dz = pos.z - impact.z;
-                    emp_intended_victim_near_miss_disables(
-                        false,
-                        v.is_kind_of(KindOf::Aircraft),
-                        is_emp_hardened_name(&v.template_name),
-                        dx * dx + dy * dy + dz * dz,
-                        radius,
-                    )
-                });
-                if apply {
-                    if self.apply_owned_emp_disabled(victim_id, until) {
-                        any = true;
-                    }
-                }
-            }
-        }
-        for id in destroy_ids {
-            self.mark_object_for_destruction_with_effects(
-                id,
-                Some(source_team),
-                presentation_effects,
-            );
-        }
-        // C++ doDisableAttack EMPSparks on disabled victims (not airborne kills).
-        for vid in spark_ids {
-            self.spawn_emp_sparks_on_victim(
-                vid,
-                SUPW_PATRIOT_EMP_DURATION_FRAMES,
-                presentation_effects,
-            );
-        }
-        if any {
-            self.supw_patriot_emp_residual_grants =
-                self.supw_patriot_emp_residual_grants.saturating_add(1);
-            self.queue_audio_event(
-                AudioEventRequest::new(SUPW_PATRIOT_EMP_AUDIO)
-                    .with_object(source_id)
-                    .with_position(impact)
-                    .with_priority(165),
-            );
-        }
     }
 
     /// Residual honesty counter: base-defense auto-fire residual shots.
@@ -1838,7 +1233,7 @@ impl GameLogic {
                 if object.status.effectively_dead {
                     return None;
                 }
-            let modules = authored_modules(object);
+                let modules = authored_modules(object);
                 if modules.is_empty() {
                     None
                 } else {

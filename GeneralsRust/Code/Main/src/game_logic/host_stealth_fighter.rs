@@ -214,7 +214,11 @@ pub fn stealth_fighter_damage_with_player_upgrade(base: f32) -> f32 {
 }
 
 /// Apply StealthJetMissileWeapon ScatterRadiusVsInfantry residual to aim.
-pub fn stealth_jet_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn stealth_jet_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(STEALTH_JET_MISSILE_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -230,7 +234,7 @@ pub fn stealth_jet_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -
 /// Whether StealthJetMissileWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn stealth_jet_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -277,7 +281,6 @@ impl HostStealthFighterRegistry {
     pub fn record_production_denied(&mut self) {
         self.production_denied_count = self.production_denied_count.saturating_add(1);
     }
-
 }
 
 #[cfg(test)]
@@ -296,7 +299,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= STEALTH_FIGHTER_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| stealth_jet_scatter_misses_infantry(true, 67, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            stealth_jet_scatter_misses_infantry(true, 67, r)
+        });
         assert!(!stealth_jet_scatter_misses_infantry(true, 67, 100.0));
         assert!(!stealth_jet_scatter_misses_infantry(false, 67, 0.5));
     }

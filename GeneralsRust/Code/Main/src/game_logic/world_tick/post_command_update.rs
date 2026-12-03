@@ -319,9 +319,6 @@ impl GameLogic {
         // membership gated on UpdateRate; infantry UPDATE_SLEEP(UpdateRate).
         self.update_horde_modules();
 
-        // Authored primary shots use normal combat; the missile jammer is independent.
-        self.update_ecm_missile_jam();
-
         // Host America Microwave Tank residual: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
         {
@@ -341,10 +338,6 @@ impl GameLogic {
         }
         {
             self.update_weapon_laser_beam_objects_with_effects(ui);
-        }
-        // Gate (latched counter): see the technical_rpg gate above.
-        if self.technical_cannon_shells_spawned > 0 {
-            self.update_technical_cannon_shell_projectiles_with_effects(ui)?;
         }
         // Gate: no queued cleanup order -> take_orders/restore_orders are
         // provable no-ops and the per-order hazard scan never runs.

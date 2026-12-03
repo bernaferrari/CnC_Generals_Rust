@@ -2,13 +2,10 @@ use super::*;
 
 /// C++ Weapon.ini ScatterRadius residual (base).
 pub fn host_scatter_radius_for_weapon_name(name: &str) -> f32 {
-
-    let from_store = read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|wt| wt.scatter_radius.max(0.0))
-    })
-    .ok()
-    .flatten();
+    let from_store =
+        read_legacy_weapon_definition(name, |rule| rule.map(|wt| wt.scatter_radius.max(0.0)))
+            .ok()
+            .flatten();
     if let Some(v) = from_store {
         if v > 0.0 {
             return v;
@@ -19,7 +16,6 @@ pub fn host_scatter_radius_for_weapon_name(name: &str) -> f32 {
 
 /// C++ Weapon.ini ScatterRadiusVsInfantry residual (added for infantry targets).
 pub fn host_scatter_radius_vs_infantry_for_weapon_name(name: &str) -> f32 {
-
     let from_store = read_legacy_weapon_definition(name, |rule| {
         rule.map(|wt| {
             // field may be infantry_inaccuracy_dist on template
@@ -48,30 +44,24 @@ pub fn host_effective_scatter_radius(name: &str, target_is_infantry: bool) -> f3
 
 /// Authored `ScatterTarget` XY pairs from the live WeaponStore.
 pub fn host_scatter_targets_for_weapon_name(name: &str) -> Vec<(f32, f32)> {
-
     read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|wt| {
-                wt.scatter_targets
-                    .iter()
-                    .map(|coord| (coord.x, coord.y))
-                    .collect()
-            })
-            .unwrap_or_default()
+        rule.map(|wt| {
+            wt.scatter_targets
+                .iter()
+                .map(|coord| (coord.x, coord.y))
+                .collect()
+        })
+        .unwrap_or_default()
     })
     .unwrap_or_default()
 }
 
 /// C++ `WeaponTemplate::m_scatterTargetScalar`.
 pub fn host_scatter_target_scalar_for_weapon_name(name: &str) -> f32 {
-
-    read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|wt| wt.scatter_target_scalar)
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(0.0)
+    read_legacy_weapon_definition(name, |rule| rule.map(|wt| wt.scatter_target_scalar))
+        .ok()
+        .flatten()
+        .unwrap_or(0.0)
 }
 
 pub(crate) fn seed_scatter_radius_for(name: &str) -> f32 {
@@ -104,8 +94,10 @@ pub(crate) fn seed_scatter_radius_vs_infantry_for(name: &str) -> f32 {
     if n.contains("strategycenter") || n.contains("strategy_center") {
         return 15.0;
     }
-    // SupW EMPPatriotEffectSpheroid residual ScatterRadiusVsInfantry **10**.
-    if n.contains("empblast") || n.contains("emppatriot") {
+    // SupW_EMPBlast residual ScatterRadiusVsInfantry **10**. There is no
+    // retail Weapon.ini weapon named EMPPatriotEffectSpheroid; the spheroid is
+    // the projectile detonation OCL, not a weapon template.
+    if n.contains("empblast") {
         return 10.0;
     }
     // Neutron shell residual ScatterRadiusVsInfantry **10** (before NukeCannon primary 30).
@@ -125,6 +117,23 @@ pub(crate) fn seed_scatter_radius_vs_infantry_for(name: &str) -> f32 {
     // Inferno Cannon residual ScatterRadiusVsInfantry **30**.
     if n.contains("infernocannon") || n.contains("inferno_cannon") || n.contains("infernotank") {
         return 30.0;
+    }
+    // Comanche anti-tank missiles use ScatterRadiusVsInfantry **20**.
+    if n.contains("comancheantitankmissileweapon") {
+        return 20.0;
+    }
+    // Superweapon Patriot primary/air weapons use **5**; the assist weapon
+    // remains covered by the common 10 below.
+    if n == "supw_patriotmissileweapon" || n == "supw_patriotmissileweaponair" {
+        return 5.0;
+    }
+    // MiG napalm/nuke missile rows have no ScatterRadiusVsInfantry field.
+    if n.contains("napalmmissileweapon") || n == "nuke_migmissileweapon" {
+        return 0.0;
+    }
+    // Laser-general Patriot air is a laser row with no scatter field.
+    if n == "lazr_patriotmissileweaponair" {
+        return 0.0;
     }
     // Tomahawk residual ScatterRadiusVsInfantry **20** (not the common 10).
     if n.contains("tomahawk") {
@@ -162,13 +171,70 @@ pub(crate) fn seed_scatter_radius_vs_infantry_for(name: &str) -> f32 {
 /// Default geometry hit radius residual when object selection radius is unset.
 pub const DEFAULT_SCATTER_HIT_RADIUS: f32 = 5.0;
 
+/// One shot's live scatter draws.
+///
+/// `radius_fraction` is the raw `[0,1)` fraction consumed by C++
+/// `GameLogicRandomValueReal(0, scatterRadius)` before range scaling. Because
+/// `SessionRandom::next_real` is strictly linear, multiplying that fraction by
+/// the radius at the use point is bit-identical to drawing directly in the
+/// radius range, while allowing weapon-specific legacy rows to resolve their
+/// effective radius after the two-stream consumption order is fixed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScatterShotDraw {
+    pub radius_fraction: f32,
+    pub angle_radians: f32,
+}
+
+/// Draw the two independent values consumed by Weapon.cpp:979-981 from the
+/// live logic stream, in retail order: radius first, then angle.
+pub fn scatter_shot_draw_logic(
+    random: &game_engine::common::random_value::SessionRandom,
+) -> ScatterShotDraw {
+    let radius_fraction = random.next_real(0.0, 1.0);
+    let angle_radians = random.next_real(0.0, std::f32::consts::TAU);
+    ScatterShotDraw {
+        radius_fraction,
+        angle_radians,
+    }
+}
+
+/// Input accepted by the pure scatter geometry helpers. `u32` is the legacy
+/// index-seeded test oracle; [`ScatterShotDraw`] is the live-stream draw.
+pub trait ScatterDrawInput: Copy {
+    fn radius_fraction(self) -> f32;
+    fn angle_radians(self) -> f32;
+}
+
+impl ScatterDrawInput for u32 {
+    fn radius_fraction(self) -> f32 {
+        crate::game_logic::host_rng_residual::pure_logic_random_real(self, 0, 0.0, 1.0)
+    }
+    fn angle_radians(self) -> f32 {
+        crate::game_logic::host_rng_residual::pure_logic_random_real(
+            self,
+            1,
+            0.0,
+            std::f32::consts::TAU,
+        )
+    }
+}
+
+impl ScatterDrawInput for ScatterShotDraw {
+    fn radius_fraction(self) -> f32 {
+        self.radius_fraction
+    }
+    fn angle_radians(self) -> f32 {
+        self.angle_radians
+    }
+}
+
 /// C++ ScatterRadius residual for instant-hit weapons (no projectile flight).
 ///
 /// Aim is offset by `scatter_aim_offset`; if the 2D offset exceeds the target's
 /// hit radius the intended target is missed (damage skipped / applied at ground).
 pub fn scatter_misses_intended_target(
     scatter_radius: f32,
-    seed: u32,
+    seed: impl ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     if scatter_radius <= 0.0 {
@@ -193,34 +259,27 @@ pub(crate) fn assert_scatter_miss_is_monotone_in_hit_radius(misses: impl Fn(f32)
             "a larger hit radius cannot start missing: {results:?}"
         );
     }
-    assert!(!results[results.len() - 1], "a 100-wide hit radius never misses");
+    assert!(
+        !results[results.len() - 1],
+        "a 100-wide hit radius never misses"
+    );
 }
 
-/// Deterministic scatter seed residual from shooter/target/frame.
-///
-/// Frame must be included: a pairing-only seed repeats the same miss cone
-/// every shot (C++ `GameLogicRandomValueReal` is independent per fire).
-pub fn scatter_seed_for_shot(shooter: u32, target: u32, frame: u32) -> u32 {
-    shooter
-        .wrapping_mul(0x9E37_79B9)
-        .wrapping_add(target.wrapping_mul(0x85EB_CA6B))
-        .wrapping_add(frame.wrapping_mul(0xC2B2_AE35))
-}
 /// 2D scatter aim offset residual (Y cleared — ground-plane miss).
-pub fn scatter_impact_offset(seed: u32, scatter_radius: f32) -> glam::Vec3 {
+pub fn scatter_impact_offset(seed: impl ScatterDrawInput, scatter_radius: f32) -> glam::Vec3 {
     let mut o = scatter_aim_offset(seed, scatter_radius);
     o.y = 0.0;
     o
 }
 
-/// Pure ADC offset. Prefer `scatter_aim_offset_logic` on the live fire path.
-pub fn scatter_aim_offset(seed: u32, scatter_radius: f32) -> glam::Vec3 {
-    use crate::game_logic::host_rng_residual::pure_logic_random_real;
+/// Pure ADC/test input or live-stream draw offset. Prefer
+/// `scatter_shot_draw_logic` / `scatter_aim_offset_logic` on live fire paths.
+pub fn scatter_aim_offset(seed: impl ScatterDrawInput, scatter_radius: f32) -> glam::Vec3 {
     if scatter_radius <= 0.0 {
         return glam::Vec3::ZERO;
     }
-    let r = pure_logic_random_real(seed, 0, 0.0, scatter_radius);
-    let ang = pure_logic_random_real(seed, 1, 0.0, std::f32::consts::TAU);
+    let r = seed.radius_fraction() * scatter_radius;
+    let ang = seed.angle_radians();
     // Gameplay XZ plane residual (Y up).
     glam::Vec3::new(r * ang.cos(), 0.0, r * ang.sin())
 }

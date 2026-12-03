@@ -846,6 +846,100 @@ fn inferno_fire_field_object_spawns_on_zone() {
 }
 
 #[test]
+fn midflight_dumb_shell_detonates_without_retail_flight_path_after_load() {
+    // DumbProjectileBehavior::xfer (DumbProjectileBehavior.cpp:709-764)
+    // persists the launcher/victim, segment count, speed, start/end, weapon,
+    // and lifespan only. It does not xfer m_flightPath or
+    // m_currentFlightPathStep; both reconstruct empty/zero. The next retail
+    // update therefore takes the exhausted-path detonation branch instead of
+    // continuing the pre-save Bezier from its middle.
+    let (mut logic, source, enemy) =
+        crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for(
+            "FireBaseHowitzerGun",
+            "GenericTankShell",
+            "TomahawkMissileLocomotor",
+        );
+    logic
+        .objects
+        .get_mut(&source)
+        .unwrap()
+        .set_max_shots_to_fire(1);
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, enemy, 10.0),
+        crate::game_logic::AttackFireResult::Success
+    );
+    logic.drain_pending_projectiles_into_combat();
+    let shell = logic.combat_system.projectiles_snapshot()[0].id;
+
+    for _ in 0..5 {
+        let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
+    }
+    let shell_is_active = |logic: &crate::game_logic::GameLogic| {
+        logic
+            .objects
+            .get(&shell)
+            .is_some_and(|object| object.is_alive() && !object.status.destroyed)
+    };
+    let shell_is_retired = |logic: &crate::game_logic::GameLogic| {
+        logic
+            .objects
+            .get(&shell)
+            .is_none_or(|object| !object.is_alive() || object.status.destroyed)
+    };
+    assert!(shell_is_active(&logic));
+    let midflight = logic.objects[&shell].get_position();
+    assert!(
+        midflight.distance(logic.objects[&enemy].get_position()) > 80.0,
+        "save must happen far enough from the target that an early airburst cannot splash it: {midflight:?}"
+    );
+    let target_health_before = logic.objects[&enemy].health.current;
+    let saved = crate::save_load::snapshot::SnapshotBuilder::new()
+        .create_world_snapshot(&logic)
+        .expect("midflight shell snapshot");
+
+    let (mut restored, _, _) =
+        crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for(
+            "FireBaseHowitzerGun",
+            "GenericTankShell",
+            "TomahawkMissileLocomotor",
+        );
+    crate::save_load::snapshot::SnapshotBuilder::new()
+        .restore_from_snapshot(&saved, &mut restored)
+        .expect("restore midflight shell");
+    assert!(shell_is_active(&restored));
+    assert_eq!(restored.objects[&shell].get_position(), midflight);
+
+    let _ = restored.update_with_dt(LOGIC_FRAME_TIMESTEP);
+    assert!(
+        shell_is_retired(&restored),
+        "retail load reconstructs no Bezier point vector, so the first update exhausts it"
+    );
+    assert_eq!(
+        restored.objects[&enemy].health.current, target_health_before,
+        "the early midflight airburst is outside the target's blast range"
+    );
+
+    // Observable control: without the save/load boundary the same shell is
+    // still flying on that frame and eventually reaches the target blast.
+    let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
+    assert!(
+        shell_is_active(&logic),
+        "uninterrupted shell must not exhaust on the same frame"
+    );
+    for _ in 0..180 {
+        if shell_is_retired(&logic) {
+            break;
+        }
+        let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
+    }
+    assert!(shell_is_retired(&logic));
+    assert!(
+        logic.objects[&enemy].health.current < target_health_before,
+        "uninterrupted shell reaches its endpoint blast"
+    );
+}
+
+#[test]
 fn fire_base_shell_scale_speed_lob_and_blast() {
     use crate::game_logic::host_fire_base::{
         FIRE_BASE_DAMAGE, FIRE_BASE_MIN_RANGE, FIRE_BASE_MIN_WEAPON_SPEED,
@@ -918,112 +1012,6 @@ fn fire_base_shell_scale_speed_lob_and_blast() {
         "authored shell blast should damage (before={hp_before} after={hp_after} dmg={FIRE_BASE_DAMAGE})"
     );
 }
-
-#[test]
-fn technical_cannon_shell_projectile_flies_and_impacts() {
-    use crate::game_logic::host_technical::{
-        TECH_CANNON_DAMAGE, TECH_CANNON_SHELL_PROJECTILE, TechnicalWeaponTier,
-        technical_cannon_shell_flight_frames,
-    };
-    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
-
-    ensure_host_weapon_store();
-    let mut logic = GameLogic::new();
-
-    let mut tech_tpl = ThingTemplate::new("GLAVehicleTechnical");
-    tech_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(180.0)
-        .set_primary_weapon_name(crate::game_logic::host_technical::TECHNICAL_CANNON);
-    logic
-        .templates
-        .insert("GLAVehicleTechnical".to_string(), tech_tpl);
-
-    let mut victim_tpl = ThingTemplate::new("TestInfantry");
-    victim_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(200.0);
-    logic
-        .templates
-        .insert("TestInfantry".to_string(), victim_tpl);
-
-    let tech = logic
-        .create_object("GLAVehicleTechnical", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
-        .expect("technical");
-    {
-        logic.apply_technical_weapon_tier(tech, TechnicalWeaponTier::One);
-    }
-    let enemy = logic
-        .create_object("TestInfantry", Team::USA, Vec3::new(120.0, 0.0, 0.0))
-        .expect("enemy");
-    let splash = logic
-        .create_object("TestInfantry", Team::USA, Vec3::new(125.0, 0.0, 0.0))
-        .expect("splash");
-    let hp_before = logic
-        .host_object(enemy)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
-    let splash_before = logic
-        .host_object(splash)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
-
-    let from = Vec3::new(0.0, 5.0, 0.0);
-    let aim = Vec3::new(120.0, 0.0, 0.0);
-    let mid = logic
-        .spawn_technical_cannon_shell_projectile(tech, from, aim, Some(enemy))
-        .expect("spawn shell");
-    assert!(logic.technical_cannon_shells_spawned > 0);
-    assert_eq!(
-        logic.host_object(mid).map(|o| o.template_name.as_str()),
-        Some(TECH_CANNON_SHELL_PROJECTILE)
-    );
-
-    let max_steps = technical_cannon_shell_flight_frames(from, aim)
-        .saturating_add(5)
-        .max(10);
-    for _ in 0..max_steps {
-        logic.frame = logic.frame.saturating_add(1);
-        logic.update_technical_cannon_shell_projectiles().unwrap();
-        if !logic
-            .objects
-            .registered_values()
-            .any(|o| o.technical_cannon_shell_projectile && o.is_alive())
-        {
-            break;
-        }
-    }
-    logic.process_destroy_list();
-
-    let hp_after = logic
-        .host_object(enemy)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
-    let splash_after = logic
-        .host_object(splash)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
-    assert!(
-        hp_after < hp_before - 0.5,
-        "cannon shell impact should damage enemy {hp_before} -> {hp_after} (base {TECH_CANNON_DAMAGE})"
-    );
-    assert!(
-        splash_after < splash_before - 0.5,
-        "cannon shell r25 should splash nearby infantry"
-    );
-    assert!(
-        !logic
-            .objects
-            .registered_values()
-            .any(|o| o.technical_cannon_shell_projectile && o.is_alive()),
-        "shell should detonate"
-    );
-}
-
 /// hq-2qedt.285: Combat Chinook PDL carrier keyed on authored
 /// `PointDefenseLaserUpdate` module, not the `AirF_AmericaVehicleChinook` name.
 fn combat_chinook_pdl_world(author_pdl: bool) -> GameLogic {

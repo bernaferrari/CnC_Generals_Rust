@@ -350,10 +350,10 @@ impl BuildingData {
     /// calculated by `ThingTemplate::calcCostToBuild` /
     /// `ThingTemplate::calcTimeToBuild`.
     ///
-    /// `ProductionEntry` stores the charged cost and its owning player's
-    /// duration.  Keeping those values on the queue item makes a later cancel
-    /// refund the exact amount paid and prevents another player's General
-    /// modifier from changing an in-flight entry.
+    /// The queue item stores the charged cost and its owning player's
+    /// duration.  The cost remains authoritative for upgrades and as a
+    /// legacy-save fallback; C++ unit cancellation requotes the template cost
+    /// for the controlling player at cancellation time.
     pub fn add_to_queue_with_quantity_and_terms(
         &mut self,
         template_name: String,

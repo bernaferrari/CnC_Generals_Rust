@@ -359,7 +359,11 @@ pub fn is_legal_raptor_target(
 }
 
 /// Apply RaptorJetMissileWeapon ScatterRadiusVsInfantry residual to aim point.
-pub fn raptor_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn raptor_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(RAPTOR_JET_MISSILE_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -375,7 +379,7 @@ pub fn raptor_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Ve
 /// Whether RaptorJetMissileWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn raptor_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -454,7 +458,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d <= RAPTOR_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| raptor_scatter_misses_infantry(true, 61, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            raptor_scatter_misses_infantry(true, 61, r)
+        });
         assert!(!raptor_scatter_misses_infantry(true, 61, 100.0));
         assert!(!raptor_scatter_misses_infantry(false, 61, 0.5));
     }

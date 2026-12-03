@@ -91,3 +91,48 @@ fn authored_detector_constructor_staggers_first_scan() {
         assert!(!stealth_detector_scan_due(rate, next, 0));
     }
 }
+
+#[test]
+fn authored_can_detect_while_contained_controls_transport_scanning() {
+    fn run(can_detect: bool) -> bool {
+        let mut world = GameLogic::new();
+        let detector_module = format!(
+            "Behavior = StealthDetectorUpdate DetectorTag\nDetectionRate = 500\nDetectionRange = 200\nCanDetectWhileContained = {}\nEnd\n",
+            if can_detect { "Yes" } else { "No" }
+        );
+        world
+            .admit_receiving_module_content(
+                crate::assets::ReceivingObjectContent::from_sources([(
+                    "receiving-contained-detector.ini".into(),
+                    format!(
+                        "Object CarryVehicle\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\nObject ContainedDetector\nKindOf = INFANTRY SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\n{detector_module}End\nObject HiddenInfantry\nKindOf = INFANTRY SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = StealthUpdate StealthTag\nStealthDelay = 0\nInnateStealth = Yes\nEnd\nEnd"
+                    ),
+                )])
+                .unwrap(),
+            )
+            .unwrap();
+        let carrier = world
+            .create_object("CarryVehicle", Team::USA, glam::Vec3::ZERO)
+            .unwrap();
+        let detector = world
+            .create_object("ContainedDetector", Team::USA, glam::Vec3::ZERO)
+            .unwrap();
+        let target = world
+            .create_object("HiddenInfantry", Team::GLA, glam::Vec3::new(20.0, 0.0, 0.0))
+            .unwrap();
+        world.host_object_mut(detector).unwrap().contained_by = Some(carrier);
+        world.host_object_mut(detector).unwrap().next_detection_scan_frame = 0;
+        world.host_object_mut(target).unwrap().set_status_stealthed(true);
+        // C++ markAsDetected only arms m_detectionExpiresFrame; the DETECTED
+        // status bit is applied by the object's own StealthUpdate on its next
+        // pass (StealthUpdate.cpp:783-811), so the second scan frame is the
+        // observable visibility state.
+        world.update_stealth_and_detection().unwrap();
+        assert!(!world.host_object(target).unwrap().status.detected);
+        world.update_stealth_and_detection().unwrap();
+        world.host_object(target).unwrap().status.detected
+    }
+
+    assert!(run(true), "CanDetectWhileContained = Yes must scan from a transport");
+    assert!(!run(false), "CanDetectWhileContained = No must sleep in a transport");
+}

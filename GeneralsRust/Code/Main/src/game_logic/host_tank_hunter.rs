@@ -327,7 +327,11 @@ pub fn tank_hunter_has_nationalism(applied_upgrades: &std::collections::HashSet<
 }
 
 /// Apply Tank Hunter missile ScatterRadiusVsInfantry residual to aim.
-pub fn tank_hunter_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn tank_hunter_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(TANK_HUNTER_MISSILE_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -343,7 +347,7 @@ pub fn tank_hunter_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -
 /// Whether ChinaInfantryTankHunterMissileLauncher residual misses intended infantry.
 pub fn tank_hunter_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -368,7 +372,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= TANK_HUNTER_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| tank_hunter_scatter_misses_infantry(true, 19, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            tank_hunter_scatter_misses_infantry(true, 19, r)
+        });
         assert!(!tank_hunter_scatter_misses_infantry(true, 19, 100.0));
         assert!(!tank_hunter_scatter_misses_infantry(false, 19, 0.5));
     }

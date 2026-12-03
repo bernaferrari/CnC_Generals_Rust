@@ -806,7 +806,7 @@ pub fn strategy_center_gun_damage_at(distance_from_impact: f32) -> f32 {
 pub fn strategy_center_gun_scatter_aim(
     aim: glam::Vec3,
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
 ) -> (glam::Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(STRATEGY_CENTER_GUN_WEAPON, target_is_infantry);
@@ -826,7 +826,7 @@ pub fn strategy_center_gun_scatter_aim(
 
 /// Whether StrategyCenterGun residual misses intended via scatter (all targets).
 pub fn strategy_center_gun_scatter_misses(
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
     target_is_infantry: bool,
 ) -> bool {
@@ -1834,7 +1834,6 @@ impl HostBattlePlanRegistry {
             self.selections.drain(0..drain);
         }
     }
-
 }
 
 #[cfg(test)]

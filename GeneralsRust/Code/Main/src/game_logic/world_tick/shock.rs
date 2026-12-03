@@ -89,11 +89,13 @@ impl GameLogic {
             let mut out = Vec::new();
             for (id, o) in self.objects.registered() {
                 // The projectile phase advances the actor's owned flight.
-                if self.combat_system.get_projectiles().get(id)
+                if self
+                    .combat_system
+                    .get_projectiles()
+                    .get(id)
                     .is_some_and(|shot| {
-                        shot.projectile_actor_birth.is_some_and(|birth| {
-                            self.spawn_identity_matches(*id, birth.0, birth.1)
-                        })
+                        shot.projectile_actor_birth
+                            .is_some_and(|birth| self.spawn_identity_matches(*id, birth.0, birth.1))
                     })
                 {
                     continue;
@@ -434,7 +436,12 @@ impl GameLogic {
         skip_id: Option<ObjectId>,
     ) -> u32 {
         self.apply_shock_wave_at_impact_with_cone(
-            impact, source_pos, search_radius, weapon_name, skip_id, None,
+            impact,
+            source_pos,
+            search_radius,
+            weapon_name,
+            skip_id,
+            None,
         )
     }
 
@@ -533,7 +540,6 @@ impl GameLogic {
         n
     }
 
-
     /// Execute residual radius splash victims with `dealDamageInternal`'s
     /// sim-owned victim admission, hit construction, cone, and shock force.
     /// Hosts retain partition enumeration, object lookup, Body/death execution,
@@ -615,7 +621,9 @@ impl GameLogic {
             return Ok(0);
         };
         let death_type = native_rule
-            .map(|rule| crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type))
+            .map(|rule| {
+                crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type)
+            })
             .unwrap_or_else(|| {
                 crate::game_logic::armor::resolve_host_death_type(weapon_name, damage_type)
             });
@@ -633,12 +641,9 @@ impl GameLogic {
         } else {
             std::collections::HashSet::new()
         };
-        let ordered_ids = self.partition_manager.ids_in_radius_iterator_order(
-            impact.x,
-            impact.z,
-            max_r,
-            |_| true,
-        );
+        let ordered_ids =
+            self.partition_manager
+                .ids_in_radius_iterator_order(impact.x, impact.z, max_r, |_| true);
         let candidates: Vec<(ObjectId, f32)> = ordered_ids
             .into_iter()
             .filter_map(|raw| {
@@ -658,14 +663,16 @@ impl GameLogic {
                 if filter_enclosing_hidden
                     && obj.contained_by.is_some_and(|container| {
                         self.objects.get_registered(&id).is_some()
-                            && self.objects.lookup(&container).is_some_and(|container| {
-                                container.is_enclosing_container_for(obj)
-                            })
+                            && self
+                                .objects
+                                .lookup(&container)
+                                .is_some_and(|container| container.is_enclosing_container_for(obj))
                     })
                 {
                     return None;
                 }
-                let distance_squared = crate::game_logic::combat::splash_distance_squared(impact, obj);
+                let distance_squared =
+                    crate::game_logic::combat::splash_distance_squared(impact, obj);
                 (distance_squared < max_r * max_r).then_some((id, distance_squared))
             })
             .collect();
@@ -746,24 +753,25 @@ impl GameLogic {
                 // self/producer, similar/airborne gates, relationship-mask order,
                 // and the lazy fact order. The excluded direct victim never enters
                 // this residual splash executor, so no candidate is primary here.
-                let admission = generals_sim::combat::damage_admission::evaluate_radius_victim_admission(
-                    affects,
-                    source_present,
-                    attacker_id,
-                    id,
-                    false,
-                    attacker_producer,
-                    || {
-                        crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
+                let admission =
+                    generals_sim::combat::damage_admission::evaluate_radius_victim_admission(
+                        affects,
+                        source_present,
+                        attacker_id,
+                        id,
+                        false,
+                        attacker_producer,
+                        || {
+                            crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
                             &self.templates,
                             &shooter_template,
                             &obj.template_name,
                         )
-                    },
-                    source_to_victim,
-                    || obj.is_significantly_above_terrain(),
-                    victim_to_source,
-                );
+                        },
+                        source_to_victim,
+                        || obj.is_significantly_above_terrain(),
+                        victim_to_source,
+                    );
                 let kills_self = match admission {
                     RadiusVictimAdmission::Admit => false,
                     RadiusVictimAdmission::KillSelf => true,
@@ -922,7 +930,7 @@ impl GameLogic {
             .as_ref()
             .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle);
         use crate::game_logic::weapon_bootstrap::{
-            host_radius_damage_affects_for_weapon_name, WEAPON_AFFECTS_DEFAULT,
+            WEAPON_AFFECTS_DEFAULT, host_radius_damage_affects_for_weapon_name,
         };
         let affects = native_rule
             .as_ref()
@@ -1003,9 +1011,9 @@ impl GameLogic {
             .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle);
 
         use crate::game_logic::weapon_bootstrap::{
-            host_primary_damage_radius_for_weapon_name, host_radius_damage_affects_for_weapon_name,
-            host_secondary_damage_for_weapon_name, host_secondary_damage_radius_for_weapon_name,
-            WEAPON_AFFECTS_DEFAULT,
+            WEAPON_AFFECTS_DEFAULT, host_primary_damage_radius_for_weapon_name,
+            host_radius_damage_affects_for_weapon_name, host_secondary_damage_for_weapon_name,
+            host_secondary_damage_radius_for_weapon_name,
         };
         // C++ dealDamageInternal: authored primary/secondary radii, no 1.5x ring.
         let (damage_mult, radius_mult) =
@@ -1072,49 +1080,6 @@ impl GameLogic {
             effects,
         )
     }
-
-    pub(crate) fn instant_scatter_misses_shot(
-        &self,
-        attacker_id: ObjectId,
-        target_id: ObjectId,
-        slot: u8,
-    ) -> bool {
-        use crate::game_logic::weapon_bootstrap::{
-            host_effective_scatter_radius, scatter_misses_intended_target, scatter_seed_for_shot,
-            DEFAULT_SCATTER_HIT_RADIUS,
-        };
-        let (wname, tgt_inf, hit_r) = {
-            let attacker = match self.objects.lookup(&attacker_id) {
-                Some(a) => a,
-                None => return false,
-            };
-            let target = match self.objects.lookup(&target_id) {
-                Some(t) => t,
-                None => return false,
-            };
-            let wname = attacker.weapon_name_for_slot(slot);
-            let hit_r = if target.selection_radius > 0.0 {
-                target.selection_radius
-            } else {
-                DEFAULT_SCATTER_HIT_RADIUS
-            };
-            (
-                wname.map(|s| s.to_string()),
-                target.is_kind_of(KindOf::Infantry),
-                hit_r,
-            )
-        };
-        let Some(name) = wname else {
-            return false;
-        };
-        let scatter = host_effective_scatter_radius(&name, tgt_inf);
-        if scatter <= 0.0 {
-            return false;
-        }
-        let seed = scatter_seed_for_shot(attacker_id.0, target_id.0, self.frame);
-        scatter_misses_intended_target(scatter, seed, hit_r)
-    }
-
     /// Host-owned terrain clipping for the C++ backup branch. Main's ground
     /// plane is XZ; the sim arithmetic deliberately leaves this host effect out.
     pub(crate) fn clip_weapon_backup_to_terrain_extent(&self, mut dest: glam::Vec3) -> glam::Vec3 {

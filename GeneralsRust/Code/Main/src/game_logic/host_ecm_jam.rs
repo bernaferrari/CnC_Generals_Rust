@@ -32,51 +32,16 @@ pub const ECM_LOGIC_FPS: f32 = 30.0;
 /// Vehicle-disabler beam uses [`ECM_VEHICLE_DISABLER_ATTACK_RANGE`] (200).
 pub const HOST_ECM_JAM_RADIUS: f32 = 150.0;
 
-/// Retail ECMTankMissileJammer PrimaryDamage residual.
-pub const ECM_MISSILE_JAMMER_PRIMARY_DAMAGE: f32 = 100.0;
-/// Retail ECMTankMissileJammer AttackRange residual.
-pub const ECM_MISSILE_JAMMER_ATTACK_RANGE: f32 = 15.0;
-/// Retail ECMTankMissileJammer MinimumAttackRange residual.
-pub const ECM_MISSILE_JAMMER_MIN_ATTACK_RANGE: f32 = 10.0;
-/// Retail ECMTankMissileJammer DelayBetweenShots residual (msec).
-pub const ECM_MISSILE_JAMMER_DELAY_MS: u32 = 650;
 /// DelayBetweenShots 650ms → 20 frames @ 30 FPS (round).
 pub const ECM_MISSILE_JAMMER_DELAY_FRAMES: u32 = 20;
-/// Retail weapon template name.
-pub const ECM_MISSILE_JAMMER_WEAPON: &str = "ECMTankMissileJammer";
-/// Retail FireFX residual.
-pub const ECM_MISSILE_JAMMER_FIRE_FX: &str = "FX_ECMTankMissileJammerPulse";
 /// C++ MissileAIUpdate.cpp:56 `DistanceScatterWhenJammed` default.
 pub const ECM_MISSILE_JAM_SCATTER_RADIUS: f32 = 75.0;
-/// Max missiles one jammer pulse can jam residual.
-pub const ECM_MISSILE_JAM_MAX_PER_PULSE: u32 = 4;
-
-/// Retail DamageType residual marker.
-pub const ECM_MISSILE_JAMMER_DAMAGE_TYPE: &str = "SUBDUAL_MISSILE";
-
 /// Retail ECMTankVehicleDisabler AttackRange residual.
 pub const ECM_VEHICLE_DISABLER_ATTACK_RANGE: f32 = 200.0;
 /// Retail ECMTankVehicleDisabler PrimaryDamage residual.
 pub const ECM_VEHICLE_DISABLER_PRIMARY_DAMAGE: f32 = 24.0;
-/// Retail ECMTankVehicleDisabler DelayBetweenShots residual (msec).
-pub const ECM_VEHICLE_DISABLER_DELAY_MS: u32 = 100;
-/// DelayBetweenShots 100ms → 3 frames @ 30 FPS.
-pub const ECM_VEHICLE_DISABLER_DELAY_FRAMES: u32 = 3;
-/// Retail weapon template name.
-pub const ECM_VEHICLE_DISABLER_WEAPON: &str = "ECMTankVehicleDisabler";
-/// Retail DamageType residual marker.
-pub const ECM_VEHICLE_DISABLER_DAMAGE_TYPE: &str = "SUBDUAL_VEHICLE";
-/// Retail laser stream residual.
-pub const ECM_DISABLE_STREAM_LASER: &str = "ECMDisableStream";
-/// Retail laser bone residual.
-pub const ECM_DISABLE_STREAM_BONE: &str = "WEAPONA01";
 /// Retail FireSound residual.
 pub const ECM_VEHICLE_DISABLER_FIRE_SOUND: &str = "FrequencyJammerWeaponLoop";
-/// Retail FireSoundLoopTime residual (msec).
-pub const ECM_VEHICLE_DISABLER_FIRE_SOUND_LOOP_MS: u32 = 120;
-
-/// Retail FireWeaponUpdate ExclusiveWeaponDelay residual (msec).
-pub const ECM_EXCLUSIVE_WEAPON_DELAY_MS: u32 = 1_000;
 /// ExclusiveWeaponDelay 1000ms → 30 frames @ 30 FPS.
 pub const ECM_EXCLUSIVE_WEAPON_DELAY_FRAMES: u32 = 30;
 
@@ -88,21 +53,10 @@ pub fn ecm_exclusive_weapon_delay_blocks(current_frame: u32, last_shot_fired_fra
     current_frame < last_shot_fired_frame.wrapping_add(ECM_EXCLUSIVE_WEAPON_DELAY_FRAMES)
 }
 
-/// Retail ChinaTankECM ActiveBody SubdualDamageCap residual.
-pub const ECM_SUBDUAL_DAMAGE_CAP: f32 = 600.0;
-/// Retail SubdualDamageHealRate residual (msec).
-pub const ECM_SUBDUAL_HEAL_RATE_MS: u32 = 500;
 /// SubdualDamageHealRate 500ms → 15 frames @ 30 FPS.
 pub const ECM_SUBDUAL_HEAL_RATE_FRAMES: u32 = 15;
 /// Retail SubdualDamageHealAmount residual.
 pub const ECM_SUBDUAL_HEAL_AMOUNT: f32 = 50.0;
-
-/// Retail ChinaTankECM VisionRange residual.
-pub const ECM_TANK_VISION_RANGE: f32 = 150.0;
-/// Retail ChinaTankECM MaxHealth residual.
-pub const ECM_TANK_MAX_HEALTH: f32 = 300.0;
-/// Retail ChinaTankECM BuildCost residual.
-pub const ECM_TANK_BUILD_COST: u32 = 800;
 
 /// Retail primary vehicle list residual markers (China + general variants).
 pub const ECM_TANK_VEHICLE_MARKERS: &[&str] = &[
@@ -128,8 +82,18 @@ pub fn ecm_ms_to_frames(ms: u32) -> u32 {
 /// `targetPosition.x += GameLogicRandomValue(-scatter, scatter)` then the same
 /// for `.y` (host Z). Two integer logic draws, X first. `draw` is the world's
 /// logic stream `GameLogicRandomValue(lo, hi)`.
-pub fn ecm_missile_scatter_offset_with(mut draw: impl FnMut(i32, i32) -> i32) -> (f32, f32) {
-    let scatter = ECM_MISSILE_JAM_SCATTER_RADIUS as i32;
+pub fn ecm_missile_scatter_offset_with(draw: impl FnMut(i32, i32) -> i32) -> (f32, f32) {
+    ecm_missile_scatter_offset_with_radius(ECM_MISSILE_JAM_SCATTER_RADIUS, draw)
+}
+
+/// Same two ordered logic-random draws with the missile's authored scatter
+/// radius. C++ `GameLogicRandomValue(-scatter, scatter)` converts the real
+/// bounds to integer draws on this path.
+pub fn ecm_missile_scatter_offset_with_radius(
+    scatter_radius: f32,
+    mut draw: impl FnMut(i32, i32) -> i32,
+) -> (f32, f32) {
+    let scatter = scatter_radius as i32;
     let x = draw(-scatter, scatter);
     let z = draw(-scatter, scatter);
     (x as f32, z as f32)
@@ -180,7 +144,9 @@ pub fn is_ecm_jammer(template_name: &str) -> bool {
     // allocation otherwise.
     let name_bytes = template_name.as_bytes();
     let has = |needle: &[u8]| {
-        name_bytes.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+        name_bytes
+            .windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle))
     };
     if !has(b"ecm".as_slice()) && !has(b"jammer".as_slice()) {
         return false;

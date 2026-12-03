@@ -1100,14 +1100,21 @@ impl GameLogic {
             );
             self.ocl_fire_weapon_attack_reg.record_decal();
         }
-        // C++ ScudStorm ClipSize-9 ScudStormMissile ballistic spawns (scatter table).
+        // Retail ScudStorm ownership is the pad weapon attack created by
+        // AttackNugget (ObjectCreationList.cpp:180-187), not a parallel spawn
+        // registry. The compatibility scheduler is strictly test-quarantined;
+        // production fail-closed behavior must not synthesize missiles when
+        // authored object/weapon content is absent.
+        #[cfg(test)]
         if plan.ocl_name.contains("ScudStorm") {
             self.spawn_scud_storm_missile_flight(source_id, target);
         }
         true
     }
 
-    /// Schedule ClipSize-staggered ScudStormMissile ballistic spawns (scatter table).
+    /// Test-only compatibility scheduler for the non-retail parallel registry.
+    /// Retail schedules ScudStorm shots through the pad weapon clip instead.
+    #[cfg(test)]
     pub fn spawn_scud_storm_missile_flight(&mut self, source_id: ObjectId, target: Vec3) -> u32 {
         use crate::game_logic::special_power_strikes::scud_storm_points;
 

@@ -190,129 +190,54 @@ impl GameLogic {
     }
 
 
-    /// C++ ECMTankMissileJammer: SUBDUAL_MISSILE never subtracts HP
-    /// (ActiveBody.cpp:471-487). `onSubdualChange` (:1280-1286) calls
-    /// `MissileAIUpdate::projectileNowJammed` (MissileAIUpdate.cpp:777-809):
-    /// MODELCONDITION_JAMMED, scatter `DistanceScatterWhenJammed` (default 75),
-    /// clear tracking. `DumbProjectileBehavior::projectileNowJammed` is empty.
-    pub fn update_ecm_missile_jam(&mut self) {
-        use crate::game_logic::host_ecm_jam::{
-            ECM_MISSILE_JAM_MAX_PER_PULSE, HOST_ECM_JAM_RADIUS, ecm_exclusive_weapon_delay_blocks,
-            ecm_missile_scatter_offset_with, in_ecm_jam_radius_2d, is_dumb_projectile_shell_name,
-            is_ecm_jam_projectile_flags, is_ecm_jammer,
+    /// ActiveBody.cpp:1280-1286 reaches ProjectileUpdateInterface on the
+    /// subdued edge. MissileAIUpdate.cpp:777-809 chooses the tracked victim's
+    /// live position when present (otherwise the existing machine goal),
+    /// consumes exactly two logic-random scatter draws in X then ground-Y
+    /// order, clears the object lock, and preserves the missile flight phase.
+    /// The combat projectile owns that machine state; Object only owns the
+    /// arithmetic edge that led here.
+    pub(crate) fn jam_combat_projectile_after_subdual_edge(&mut self, missile_id: ObjectId) {
+        let Some((base, scatter)) = (|| {
+            let projectile = self.combat_system.get_projectiles().get(&missile_id)?;
+            if !matches!(
+                projectile.flight,
+                Some(generals_sim::combat::projectile_flight::ProjectileFlight::Missile(_))
+            ) || projectile.missile_is_jammed()
+            {
+                // MissileAIUpdate.cpp:777-780 returns before the model condition,
+                // target mutation, or either RNG draw once m_isJammed is set.
+                return None;
+            }
+            Some((
+                projectile
+                    .target_id
+                    .and_then(|target| self.objects.get(&target).map(|object| object.get_position()))
+                    .unwrap_or(projectile.target_position),
+                self.projectile_definitions
+                    .missile_distance_scatter_when_jammed(&projectile.projectile_object_name),
+            ))
+        })() else {
+            return;
         };
 
-        let frame = self.frame;
-        let jammers: Vec<(ObjectId, Team, f32, f32)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !obj.is_alive()
-                    || !obj.get_template()
-                        .legacy_traits_for_name(&obj.template_name)
-                        .map_or_else(|| is_ecm_jammer(&obj.template_name), |traits| traits.ecm_jammer)
-                {
-                    return None;
-                }
-                // Authored FireWeaponUpdate owns its cadence, damage and exclusive
-                // delay. Never run the legacy residual alongside that module.
-                if obj.native_lifecycle.as_ref().is_some_and(|runtime| {
-                    runtime.definitions.iter().any(|definition| matches!(
-                        &definition.kind,
-                        crate::game_logic::native_lifecycle_definition::NativeLifecycleKind::FireWeapon(_)
-                    ))
-                }) {
-                    return None;
-                }
-                if obj.status.under_construction || obj.construction_percent + 0.001 < 1.0 {
-                    return None;
-                }
-                if obj.status.disabled_unmanned
-                    || obj.status.disabled_hacked
-                    || obj.status.disabled_emp
-                {
-                    return None;
-                }
-                let last_shot = (0..3)
-                    .filter_map(|slot| obj.weapon_slot(slot).map(|weapon| weapon.last_fire_frame))
-                    .max()
-                    .unwrap_or(0);
-                if ecm_exclusive_weapon_delay_blocks(frame, last_shot) {
-                    return None;
-                }
-                let pos = obj.get_position();
-                Some((*id, obj.team, pos.x, pos.z))
-            })
-            .collect();
-        if jammers.is_empty() {
-            return;
-        }
-
-        let missiles: Vec<(ObjectId, Team, f32, f32)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !obj.is_alive() {
-                    return None;
-                }
-                let proj = obj.is_kind_of(KindOf::Projectile);
-                if !is_ecm_jam_projectile_flags(proj, &obj.template_name, false) {
-                    return None;
-                }
-                // C++ DumbProjectileBehavior::projectileNowJammed is empty.
-                let dumb_shell = is_dumb_projectile_shell_name(&obj.template_name)
-                    || obj.technical_cannon_shell_projectile;
-                if !proj || dumb_shell {
-                    return None;
-                }
-                let pos = obj.get_position();
-                Some((*id, obj.team, pos.x, pos.z))
-            })
-            .collect();
-
-        let mut jammed_ids: Vec<(ObjectId, ObjectId, f32, f32)> = Vec::new();
-        for (jammer_id, jammer_team, jx, jz) in &jammers {
-            let mut count = 0u32;
-            for (mid, mteam, mx, mz) in &missiles {
-                if count >= ECM_MISSILE_JAM_MAX_PER_PULSE {
-                    break;
-                }
-                if *mteam == *jammer_team {
-                    continue;
-                }
-                if !in_ecm_jam_radius_2d((*jx, *jz), (*mx, *mz), HOST_ECM_JAM_RADIUS) {
-                    continue;
-                }
-                // Avoid double-queue same missile.
-                if jammed_ids.iter().any(|(id, _, _, _)| *id == *mid) {
-                    continue;
-                }
-                jammed_ids.push((*mid, *jammer_id, *mx, *mz));
-                count = count.saturating_add(1);
-            }
-        }
-
-        for (mid, _jammer_id, mx, mz) in jammed_ids {
-            let random = &self.logic_random;
-            let (sx, sz) =
-                ecm_missile_scatter_offset_with(|lo, hi| random.next_int(lo, hi));
-            let scattered_x = mx + sx;
-            let scattered_z = mz + sz;
-            let scattered_y = self
-                .terrain_height_at(glam::Vec3::new(scattered_x, 0.0, scattered_z))
-                .unwrap_or(0.0);
-            let scattered_target = glam::Vec3::new(scattered_x, scattered_y, scattered_z);
-            let new_aim = [scattered_x, scattered_y, scattered_z];
-            if let Some(projectile) = self.combat_system.projectile_mut(mid) {
-                projectile.jam_missile(scattered_target);
-            }
-            if let Some(o) = self.objects.get_mut(&mid) {
-                // C++ projectileNowJammed: scatter + lose lock. No Unresistable HP.
-                // Deflect aim residual (C++ projectile loses lock and scatters).
-                if o.technical_cannon_shell_aim.is_some() {
-                    o.technical_cannon_shell_aim = Some(new_aim);
-                    o.technical_cannon_shell_intended = None;
-                }
+        let random = &self.logic_random;
+        let (sx, sz) = crate::game_logic::host_ecm_jam::ecm_missile_scatter_offset_with_radius(
+            scatter,
+            |lo, hi| random.next_int(lo, hi),
+        );
+        let scattered_x = base.x + sx;
+        let scattered_z = base.z + sz;
+        let scattered_y = self
+            .terrain_height_at(glam::Vec3::new(scattered_x, 0.0, scattered_z))
+            .unwrap_or(0.0);
+        let scattered_target = glam::Vec3::new(scattered_x, scattered_y, scattered_z);
+        if let Some(projectile) = self.combat_system.projectile_mut(missile_id)
+            && projectile.jam_missile(scattered_target)
+        {
+            if let Some(object) = self.objects.get_mut(&missile_id) {
+                object.model_condition_bits |=
+                    1u128 << crate::game_logic::host_enum_table_residual::jammed_model_bit();
             }
             self.ecm_missiles_jammed = self.ecm_missiles_jammed.saturating_add(1);
         }
@@ -2512,51 +2437,5 @@ mod tests {
         );
     }
 
-    /// C++ DumbProjectileBehavior::projectileNowJammed is empty.
-    #[test]
-    fn ecm_does_not_jam_dumb_tank_shells() {
-        let mut logic = GameLogic::new();
-        let mut ecm_tpl = ThingTemplate::new("ChinaTankECM");
-        ecm_tpl.add_kind_of(KindOf::Vehicle).set_health(300.0);
-        logic.templates.insert("ChinaTankECM".to_string(), ecm_tpl);
-        let mut tech_tpl = ThingTemplate::new("GLAVehicleTechnical");
-        tech_tpl.add_kind_of(KindOf::Vehicle).set_health(180.0);
-        logic
-            .templates
-            .insert("GLAVehicleTechnical".to_string(), tech_tpl);
-
-        let _ecm = logic
-            .create_object("ChinaTankECM", Team::China, Vec3::new(0.0, 0.0, 0.0))
-            .unwrap();
-        let tech = logic
-            .create_object("GLAVehicleTechnical", Team::GLA, Vec3::new(50.0, 0.0, 0.0))
-            .unwrap();
-        {
-            logic.apply_technical_weapon_tier(
-                tech,
-                crate::game_logic::host_technical::TechnicalWeaponTier::One,
-            );
-        }
-        let shell = logic
-            .spawn_technical_cannon_shell_projectile(
-                tech,
-                Vec3::new(10.0, 5.0, 0.0),
-                Vec3::new(200.0, 0.0, 0.0),
-                None,
-            )
-            .expect("shell");
-        logic.set_fixture_object_position(shell, Vec3::new(10.0, 5.0, 0.0));
-        let aim_before = logic
-            .objects
-            .get(&shell)
-            .and_then(|o| o.technical_cannon_shell_aim)
-            .expect("aim");
-        logic.frame = 30;
-        logic.update_ecm_missile_jam();
-        let o = logic.objects.get(&shell).expect("shell");
-        let aim_after = o.technical_cannon_shell_aim.expect("aim after");
-        assert_eq!(aim_before, aim_after);
-        assert_eq!(logic.ecm_missiles_jammed, 0);
-    }
 
 }

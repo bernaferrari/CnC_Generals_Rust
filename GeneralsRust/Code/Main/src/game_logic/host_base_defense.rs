@@ -16,9 +16,9 @@
 //!     + EMPPatriotEffectSpheroid residual (DISABLED_EMP **10000** ms / r**10**)
 //!   - `GattlingBuildingGun` (dmg 10, range 225) + SECONDARY `GattlingBuildingGunAir`
 //!     (dmg 5, range 400, AA only)
-//!   - Stinger residual (SPAWNS_ARE_THE_WEAPONS abstraction): structure fires
-//!     `StingerMissileWeapon` (dmg 20, range 225) + SECONDARY `StingerMissileWeaponAir`
-//!     (dmg 30, range 400, AA) as the site's 3 slave soldiers would.
+//!   - Stinger ownership boundary: retail GLAStingerSite authors no hull WeaponSet.
+//!     Its SpawnBehavior soldiers own `StingerMissileWeapon` (dmg 20, range 225)
+//!     and `StingerMissileWeaponAir` (dmg 30, range 400, AA); the hull fails closed.
 //!   - GLA Tunnel Network residual: PRIMARY `TunnelNetworkGun` (dmg **15** /
 //!     range **175** / Delay **250**ms → 8 frames). Ground residual only.
 //! - China Gattling Cannon continuous-fire ramp residual (`FiringTracker`):
@@ -87,7 +87,7 @@
 //!
 //! Fail-closed honesty:
 //! - Patriot ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Stinger ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
+//! - Stinger ScatterRadiusVsInfantry **10** runs through authored weapon scatter, not hull fire
 //! - Not full WeaponSet PRIMARY/SECONDARY/TERTIARY chooser beyond air/ground residual
 //!   (assist SECONDARY is residual-separate; host dual-slot still maps AA to residual
 //!   secondary for auto-acquire)
@@ -400,7 +400,11 @@ pub fn punch_through_laser_end(
 }
 
 /// Apply PatriotMissileWeapon ScatterRadiusVsInfantry residual to aim.
-pub fn patriot_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn patriot_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(PATRIOT_PRIMARY_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -416,7 +420,7 @@ pub fn patriot_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (V
 /// Whether Patriot ground residual fire misses intended infantry via ScatterRadiusVsInfantry.
 pub fn patriot_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -427,7 +431,11 @@ pub fn patriot_scatter_misses_infantry(
 }
 
 /// Apply StingerMissileWeapon ScatterRadiusVsInfantry residual to aim.
-pub fn stinger_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn stinger_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(STINGER_PRIMARY_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -443,7 +451,7 @@ pub fn stinger_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (V
 /// Whether Stinger ground residual fire misses intended infantry via ScatterRadiusVsInfantry.
 pub fn stinger_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -1280,7 +1288,7 @@ pub fn is_legal_supw_patriot_emp_target(
 pub fn supw_emp_scatter_aim(
     aim: glam::Vec3,
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
 ) -> (glam::Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(SUPW_EMP_BLAST_WEAPON, target_is_infantry);
@@ -1297,7 +1305,7 @@ pub fn supw_emp_scatter_aim(
 /// Whether SupW EMP residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn supw_emp_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -1994,6 +2002,17 @@ pub fn authors_patriot_weapon_set(object: &crate::game_logic::Object) -> bool {
     object
         .authored_weapon_name_for_slot(0)
         .is_some_and(is_patriot_primary_weapon_name)
+}
+
+/// Whether the object authors the projectile Patriot family. Laser Patriot is
+/// deliberately excluded: its retail rows author `LaserName` and no
+/// `ProjectileObject` (Weapon.ini:6388-6411, 6414-6436), so synchronous laser
+/// delivery is not a missing-projectile compatibility path.
+pub fn authors_projectile_patriot_weapon_set(object: &crate::game_logic::Object) -> bool {
+    object.authored_weapon_name_for_slot(0).is_some_and(|name| {
+        name.eq_ignore_ascii_case(PATRIOT_PRIMARY_WEAPON)
+            || name.eq_ignore_ascii_case(SUPW_PATRIOT_PRIMARY_WEAPON)
+    })
 }
 
 #[cfg(test)]

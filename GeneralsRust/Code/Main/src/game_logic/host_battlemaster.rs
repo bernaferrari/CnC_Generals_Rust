@@ -955,7 +955,11 @@ pub fn leftover_horde_flag_visibility(
 }
 
 /// Apply BattleMasterTankGun ScatterRadiusVsInfantry residual to aim.
-pub fn battlemaster_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn battlemaster_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(BATTLE_MASTER_TANK_GUN, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -971,7 +975,7 @@ pub fn battlemaster_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) 
 /// Whether BattleMasterTankGun residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn battlemaster_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -996,7 +1000,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= BATTLE_MASTER_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| battlemaster_scatter_misses_infantry(true, 37, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            battlemaster_scatter_misses_infantry(true, 37, r)
+        });
         assert!(!battlemaster_scatter_misses_infantry(true, 37, 100.0));
         assert!(!battlemaster_scatter_misses_infantry(false, 37, 0.5));
     }
@@ -1169,9 +1175,8 @@ mod tests {
             .into_iter()
             .map(|x| LeftoverHordeScanUnit::xz(x, 0.0, true))
             .collect();
-        let without = evaluate_leftover_horde_blob_scan(&no_slack, |_| (5, 20.0), |_, _, dist| {
-            dist <= 75.0
-        });
+        let without =
+            evaluate_leftover_horde_blob_scan(&no_slack, |_| (5, 20.0), |_, _, dist| dist <= 75.0);
         assert!(!without[0].true_member);
         assert!((leftover_from_bounding_sphere_3d(&line[0], &line[4]) - 54.0).abs() < 0.01);
     }

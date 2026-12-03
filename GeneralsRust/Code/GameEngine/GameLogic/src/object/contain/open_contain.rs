@@ -1402,20 +1402,38 @@ impl OpenContain {
     }
 
     /// Kill all contained objects.
-    /// Matches C++ OpenContain::killAllContained.
+    ///
+    /// C++ OpenContain::killAllContained (OpenContain.cpp:411-438) erases the
+    /// roster entry first, then runs only the two containment callbacks and
+    /// kills the rider. It deliberately does not use removeFromContain: the
+    /// rider is not re-registered in the world, is not teleported back to the
+    /// container center, and stealth riders are not exposed merely because the
+    /// container was cleared by a kill-all attack.
     pub fn kill_all_contained(&mut self) -> GameResult<()> {
         while let Some(&obj_id) = self.contained_object_ids.first() {
             let obj = self.objects().get_object(obj_id);
-            if let Err(err) = self.remove_from_contain(obj_id, true) {
+            let stealth_garrison = match self.remove_from_contain_list(obj_id) {
+                Some(flag) => flag,
+                None => {
+                    self.unlink_contained_id(obj_id);
+                    false
+                }
+            };
+            let _ = stealth_garrison;
+
+            if let Err(err) = self.on_removing(obj_id) {
                 log::warn!(
-                    "OpenContain::kill_all_contained failed for {}: {}",
+                    "OpenContain::kill_all_contained onRemoving failed for {}: {}",
                     obj_id,
                     err
                 );
-                if self.contained_object_ids.first() == Some(&obj_id) {
-                    self.contained_object_ids.remove(0);
-                }
-                continue;
+            }
+            if let Err(err) = self.note_removed_from(obj_id) {
+                log::warn!(
+                    "OpenContain::kill_all_contained onRemovedFrom failed for {}: {}",
+                    obj_id,
+                    err
+                );
             }
             if let Some(obj) = obj {
                 if let Ok(mut guard) = obj.try_write() {
@@ -3399,6 +3417,40 @@ mod tests {
 
         OBJECT_REGISTRY.unregister_object(92001);
         OBJECT_REGISTRY.unregister_object(92002);
+    }
+
+    #[test]
+    fn kill_all_contained_unlinks_without_world_readd_or_center_teleport_like_cpp() {
+        let _lock = crate::test_sync::lock();
+        let owner_id = 92911;
+        let rider_id = 92912;
+        let owner = test_object("KillAllContainOwner", owner_id);
+        let rider = test_infantry("KillAllContainRider", rider_id);
+        owner.write().expect("owner write").set_position(&Coord3D::new(10.0, 0.0, 0.0)).expect("owner pos");
+        rider.write().expect("rider write").set_position(&Coord3D::new(33.0, 4.0, 0.0)).expect("rider pos");
+        let mut contain = crate::object::contain::bound_to_test_world(OpenContain::new(
+            Arc::downgrade(&owner),
+            ModuleDataHandle::new(crate::contain_module_overrides::ContainModuleDataAdapter::new(
+                OpenContainModuleData::default(),
+            )),
+        ).expect("contain"));
+        contain.add_to_contain(rider_id).expect("admit rider");
+        rider.write().expect("rider write").set_position(&Coord3D::new(33.0, 4.0, 0.0)).expect("firepoint pos");
+
+        contain.kill_all_contained().expect("kill all contained");
+
+        assert_eq!(contain.get_contain_count(), 0);
+        let rider = rider.read().expect("rider read");
+        assert_eq!(rider.get_contained_by(), None);
+        assert!(rider.is_effectively_dead(), "rider receives the kill callback");
+        assert_eq!(
+            *rider.get_position(),
+            Coord3D::new(33.0, 4.0, 0.0),
+            "C++ killAllContained never routes through removeFromContain's world re-add/center teleport"
+        );
+        drop(rider);
+        OBJECT_REGISTRY.unregister_object(owner_id);
+        OBJECT_REGISTRY.unregister_object(rider_id);
     }
 
     #[test]

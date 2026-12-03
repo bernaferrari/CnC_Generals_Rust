@@ -1978,17 +1978,38 @@ impl HostDeliverPayloadRegistry {
             if current_frame < due {
                 continue;
             }
-            let mut spawn_position = Self::drop_position_for_item(
-                mission.target_position,
-                mission.payload_count,
-                next_index,
-                mission.kind.payload_spacing(),
-                mission.kind.drop_offset(),
-            );
-            // AmericaCrateParachute residual: elevate to cargo-plane PreferredHeight
-            // + DropOffset Y (fail-closed vs full CreateAtEdge aircraft altitude).
-            if mission.kind.spawns_payload_objects() {
-                spawn_position.y = cargo_crate_drop_height(mission.kind.drop_offset().y);
+            let drop_offset = mission.kind.drop_offset();
+            let mut spawn_position = if let Some(flight) = self.cargo_flights.get(&mission.id) {
+                // C++ DeliveringState drops each contained item from its current
+                // transport-carried position, then adds DropOffset. Because the
+                // aircraft keeps flying during DropDelay, successive items trace
+                // the flight path; they are not a precomputed line centered on
+                // the click. ObjectCreationList.cpp:415-490 loads the payload
+                // into the transport; DeliverPayloadAIUpdate.cpp:704-724 exits
+                // one item and uses `item->getPosition() + variance + offset`.
+                Vec3::new(
+                    flight.current_pos.x + drop_offset.x,
+                    flight.current_pos.y + drop_offset.y,
+                    flight.current_pos.z + drop_offset.z,
+                )
+            } else {
+                // Snapshot-legacy rows may predate cargo-flight persistence.
+                // Keep the former target-centered fallback only for those rows.
+                let fallback = Self::drop_position_for_item(
+                    mission.target_position,
+                    mission.payload_count,
+                    next_index,
+                    mission.kind.payload_spacing(),
+                    drop_offset,
+                );
+                Vec3::new(
+                    fallback.x,
+                    cargo_crate_drop_height(drop_offset.y),
+                    fallback.z,
+                )
+            };
+            if !spawn_position.y.is_finite() {
+                spawn_position.y = cargo_crate_drop_height(drop_offset.y);
             }
             plans.push(HostDeliverPayloadItemPlan {
                 mission_id: mission.id,
@@ -2128,6 +2149,22 @@ impl HostDeliverPayloadRegistry {
                 self.cash_credited_total = self.cash_credited_total.saturating_add(delta);
             }
         }
+    }
+
+    /// Cancel one pending mission. Completed missions are historical records
+    /// and must not be rewritten when their transport later dies or exits.
+    pub fn cancel_mission(&mut self, mission_id: u32) -> bool {
+        let Some(mission) = self.missions.get_mut(&mission_id) else {
+            return false;
+        };
+        if !matches!(
+            mission.phase,
+            HostDeliverPayloadPhase::Queued | HostDeliverPayloadPhase::Dropping
+        ) {
+            return false;
+        }
+        mission.phase = HostDeliverPayloadPhase::Cancelled;
+        true
     }
 
     /// Cancel pending missions owned by a destroyed source object.

@@ -431,6 +431,10 @@ impl GameLogic {
         killer_team_override: Option<Team>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<OwnedDamageResult>> {
+        let was_unsubdued_projectile = damage_type.is_subdual()
+            && self.objects.get(&victim_id).is_some_and(|victim| {
+                victim.is_kind_of(crate::game_logic::KindOf::Projectile) && !victim.is_subdued()
+            });
         let result = self.apply_owned_damage_with_killer_team_and_after_fx_with_effects(
             victim_id,
             damage,
@@ -443,6 +447,14 @@ impl GameLogic {
             |_, _| {},
             effects,
         )?;
+        if was_unsubdued_projectile
+            && self
+                .objects
+                .get(&victim_id)
+                .is_some_and(|victim| victim.is_subdued())
+        {
+            self.jam_combat_projectile_after_subdual_edge(victim_id);
+        }
         // C++ ActiveBody::attemptDamage DAMAGE_KILL_GARRISONED kills
         // floor(amount) occupants synchronously inside the damage call
         // (ActiveBody.cpp:421-460); the body only records the count.

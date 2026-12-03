@@ -2586,6 +2586,73 @@ fn fire_spread_skips_destroyed_and_aflame_neighbours_and_isolates_peer_world() {
     }
 }
 
+/// C++ ActiveBody.cpp:585-596 calls every damage module only when current
+/// health actually decreases. ImmortalBody.cpp:31-37 then clips lethal damage
+/// at its one-HP floor: DamageInfo.out.m_actualDamageDealt can still be
+/// positive, but no health was lost, so FlammableUpdate::onDamage must not
+/// accumulate ignition. The observable witness floors the immortal first,
+/// then hits it with enough flame to cross the authored threshold.
+#[test]
+fn flame_damage_clipped_by_immortal_floor_does_not_accumulate_ignition() {
+    use crate::game_logic::{DamageHitContext, ScriptPresentationEffects};
+    use crate::game_logic::host_usa_pilot::HostDeathType;
+
+    let mut logic = GameLogic::new();
+    logic
+        .admit_object_ini_sources([(
+            "immortal-flammable.ini".into(),
+            "Object ImmortalFlammableWitness\n KindOf = STRUCTURE SELECTABLE\n Body = ImmortalBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = FlammableUpdate BurnTag\n FlameDamageLimit = 10\n FlameDamageExpiration = 2000\n BurnedDelay = 2500\n AflameDuration = 3500\n AflameDamageDelay = 500\n AflameDamageAmount = 5\n End\nEnd\n".into(),
+        )])
+        .unwrap();
+    let id = logic
+        .create_object("ImmortalFlammableWitness", Team::Neutral, Vec3::ZERO)
+        .expect("immortal flammable witness");
+    assert!(logic.host_object(id).unwrap().uses_immortal_body());
+    assert!(logic.host_object(id).unwrap().has_fire_spread());
+
+    logic.set_current_frame(10);
+    logic
+        .apply_owned_damage_with_effects(
+            id,
+            999.0,
+            None,
+            DamageType::Explosive,
+            HostDeathType::Normal,
+            None,
+            &DamageHitContext::default(),
+            &mut ScriptPresentationEffects::default(),
+        )
+        .expect("explosive damage admission")
+        .expect("explosive damage applied");
+    assert_eq!(
+        logic.host_object(id).unwrap().health.current,
+        1.0,
+        "ImmortalBody clips the explosive hit at its one-HP floor"
+    );
+
+    logic.set_current_frame(11);
+    logic
+        .apply_owned_damage_with_effects(
+            id,
+            20.0,
+            None,
+            DamageType::Flame,
+            HostDeathType::Burned,
+            None,
+            &DamageHitContext::default(),
+            &mut ScriptPresentationEffects::default(),
+        )
+        .expect("flame damage admission")
+        .expect("flame damage applied");
+
+    let object = logic.host_object(id).unwrap();
+    assert_eq!(object.health.current, 1.0, "the floor still clips the flame hit");
+    assert!(
+        !object.has_object_status_bit("AFLAME"),
+        "a hit that removes no health must not cross FlameDamageLimit"
+    );
+}
+
 #[test]
 fn flammable_buildings_ignite_and_play_burning_loop() {
     use crate::game_logic::combat::DamageType;

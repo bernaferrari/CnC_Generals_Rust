@@ -68,7 +68,7 @@ pub fn host_estimate_victim_from_object(
     use crate::game_logic::KindOf;
     HostEstimateVictim {
         kind_structure: v.is_kind_of(KindOf::Structure),
-        kind_shrubbery: v.template_name.to_ascii_lowercase().contains("shrub"),
+        kind_shrubbery: v.is_kind_of(KindOf::Shrubbery),
         // C++ Weapon.cpp:601-608 reads exactly the authored KINDOF_MINE /
         // KINDOF_BOOBY_TRAP / KINDOF_DEMOTRAP bits, not template-name
         // substrings.

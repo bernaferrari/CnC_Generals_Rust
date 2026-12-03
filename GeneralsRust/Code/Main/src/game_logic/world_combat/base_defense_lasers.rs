@@ -427,7 +427,14 @@ impl GameLogic {
         self.projectile_streams
             .snapshot()
             .into_iter()
-            .map(|(key, s)| (key.shooter, s.stream_name.clone(), s.points.clone(), s.target_id))
+            .map(|(key, s)| {
+                (
+                    key.shooter,
+                    s.stream_name.clone(),
+                    s.points.clone(),
+                    s.target_id,
+                )
+            })
             .collect()
     }
 
@@ -591,175 +598,4 @@ impl GameLogic {
             .saturating_add(1);
         true
     }
-
-    pub fn apply_rocket_buggy_residual_at(
-        &mut self,
-        impact: Vec3,
-        source: Option<ObjectId>,
-        intended_target: Option<ObjectId>,
-    ) -> generals_sim::GameLogicResult<(u32, bool)> {
-        self.apply_rocket_buggy_residual_at_with_effects(
-            impact,
-            source,
-            intended_target,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn apply_rocket_buggy_residual_at_with_effects(
-        &mut self,
-        impact: Vec3,
-        source: Option<ObjectId>,
-        intended_target: Option<ObjectId>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<(u32, bool)> {
-        use crate::game_logic::host_rocket_buggy::{
-            BUGGY_DAMAGE_TYPE, BUGGY_DEATH_TYPE, BUGGY_FIRE_AUDIO, BUGGY_SECONDARY_RADIUS,
-            is_legal_rocket_buggy_splash_target, rocket_buggy_damage_at, rocket_buggy_scatter_aim,
-            rocket_buggy_scatter_misses_infantry,
-        };
-
-        // C++ BuggyRocketWeapon ScatterRadiusVsInfantry residual on instant apply (**20**).
-        let mut impact = impact;
-        let intended_is_infantry = intended_target
-            .and_then(|id| self.objects.get(&id))
-            .map(|o| o.is_kind_of(KindOf::Infantry))
-            .unwrap_or(false);
-        let mut intended_scatter_miss = false;
-        let mut scatter_misses = 0u32;
-        if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
-            let hit_r = intended_target
-                .and_then(|id| self.objects.get(&id))
-                .map(|o| {
-                    if o.selection_radius > 0.0 {
-                        o.selection_radius
-                    } else {
-                        crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
-                    }
-                })
-                .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
-            let (new_impact, scattered) = rocket_buggy_scatter_aim(impact, true, seed);
-            if scattered {
-                self.rocket_buggy_scatter_applied =
-                    self.rocket_buggy_scatter_applied.saturating_add(1);
-                impact = new_impact;
-            }
-            if rocket_buggy_scatter_misses_infantry(true, seed, hit_r) {
-                let intended_pos = intended_target
-                    .and_then(|id| self.objects.get(&id))
-                    .map(|o| o.get_position());
-                if let Some(pos) = intended_pos {
-                    let dx = impact.x - pos.x;
-                    let dz = impact.z - pos.z;
-                    let dist = (dx * dx + dz * dz).sqrt();
-                    if dist > BUGGY_SECONDARY_RADIUS {
-                        self.rocket_buggy_residual_scatter_misses =
-                            self.rocket_buggy_residual_scatter_misses.saturating_add(1);
-                        scatter_misses = 1;
-                        intended_scatter_miss = true;
-                    }
-                }
-            }
-        }
-
-        let impact_xz = (impact.x, impact.z);
-        let mut hits = 0u32;
-        let mut any_destroyed = false;
-        let mut destroy_ids: Vec<(ObjectId, Option<Team>)> = Vec::new();
-        let source_team = source.and_then(|id| self.objects.get(&id).map(|o| o.team));
-
-        let candidates: Vec<(ObjectId, f32, bool)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if source == Some(*id) {
-                    return None;
-                }
-                let combat_kind = obj.is_kind_of(KindOf::Attackable)
-                    || obj.is_kind_of(KindOf::Structure)
-                    || obj.is_kind_of(KindOf::Infantry)
-                    || obj.is_kind_of(KindOf::Vehicle)
-                    || obj.is_kind_of(KindOf::Aircraft);
-                if !is_legal_rocket_buggy_splash_target(
-                    obj.is_alive(),
-                    false,
-                    obj.status.under_construction,
-                    combat_kind,
-                ) {
-                    return None;
-                }
-                let pos = obj.get_position();
-                let dist = {
-                    let dx = impact_xz.0 - pos.x;
-                    let dz = impact_xz.1 - pos.z;
-                    (dx * dx + dz * dz).sqrt()
-                };
-                let is_intended = intended_target == Some(*id);
-                // Scatter miss residual: intended infantry outside secondary is not force-hit.
-                if is_intended && intended_scatter_miss {
-                    return None;
-                }
-                // Primary radius 0: splash candidates within secondary; intended only if in ring.
-                if dist <= BUGGY_SECONDARY_RADIUS {
-                    Some((*id, dist, is_intended))
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        for (id, dist, is_intended) in candidates {
-            let scatter = is_intended && intended_scatter_miss;
-            let dmg = rocket_buggy_damage_at(is_intended, dist, scatter);
-            if dmg <= 0.0 {
-                continue;
-            }
-            if let Some(obj) = self.objects.get_mut(&id) {
-                let receiving_damage_target_id = obj.id;
-                let destroyed = self.apply_residual_damage_owned_with_effects(
-                    receiving_damage_target_id,
-                    dmg,
-                    source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        BUGGY_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        BUGGY_DEATH_TYPE,
-                    ),
-                    None,
-                    presentation_effects,
-                )?;
-                hits = hits.saturating_add(1);
-                if destroyed {
-                    any_destroyed = true;
-                    destroy_ids.push((id, source_team));
-                }
-            }
-        }
-
-        for (id, killer) in destroy_ids {
-            self.mark_object_for_destruction_with_effects(id, killer, presentation_effects);
-        }
-
-        self.rocket_buggy_residual_fires = self.rocket_buggy_residual_fires.saturating_add(1);
-        self.rocket_buggy_residual_units_hit =
-            self.rocket_buggy_residual_units_hit.saturating_add(hits);
-        let _ = scatter_misses; // counted at scatter peel above
-
-        self.queue_audio_event(
-            AudioEventRequest::new(BUGGY_FIRE_AUDIO)
-                .with_position(impact)
-                .with_priority(150),
-        );
-        // C++ Weapon.cpp FireFX is fire-time only (shared dispatch owns the muzzle);
-        // impact never spawns a second muzzle at the shooter.
-
-        Ok((hits, any_destroyed))
-    }
-
 }

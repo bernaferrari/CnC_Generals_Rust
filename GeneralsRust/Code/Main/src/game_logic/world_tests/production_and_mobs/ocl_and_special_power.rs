@@ -767,9 +767,27 @@ fn spawn_point_exit_uses_pristine_bones_and_refuses_full_slots() {
         let mut world = GameLogic::new();
         let mut weapon = generals_sim::weapon::WeaponDefinition::new("StingerMissileWeapon".into());
         weapon.primary_damage = 20.0;
+        weapon.primary_damage_radius = 5.0;
         weapon.attack_range = 225.0;
-        weapon.projectile_name = "NONE".into();
-        world.admit_receiving_weapon_snapshot(vec![("StingerMissileWeapon".into(), weapon)]).unwrap();
+        weapon.weapon_speed = 750.0;
+        weapon.projectile_name = "StingerMissile".into();
+        let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
+        locomotors.apply_source(
+            "Locomotor StingerMissileLocomotor
+ Surfaces = AIR
+ Speed = 400
+ MinSpeed = 120
+ Acceleration = 900
+ Braking = 0
+ TurnRate = 625
+ MaxThrustAngle = 60
+ AllowAirborneMotiveForce = Yes
+ Appearance = THRUST
+ CloseEnoughDist3D = No
+End
+",
+        ).unwrap();
+        world.admit_locomotor_definitions(locomotors).unwrap();
         world.admit_object_ini_sources([(
             "spawn-bones.ini".into(),
             "Object GLAStingerSite
@@ -808,6 +826,28 @@ Object GLAInfantryStingerSoldier
   AutoAcquireEnemiesWhenIdle = Yes Stealthed ATTACK_BUILDINGS
  End
 End
+Object StingerMissile
+ KindOf = PROJECTILE SMALL_MISSILE
+ Body = ActiveBody MissileBody
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = PhysicsBehavior MissilePhysics
+  Mass = 1
+ End
+ Behavior = MissileAIUpdate MissileAI
+  TryToFollowTarget = Yes
+  FuelLifetime = 5000
+  InitialVelocity = 200
+  IgnitionDelay = 0
+  DistanceToTravelBeforeTurning = 5
+  DistanceToTargetForLock = 100
+ End
+ Locomotor = SET_NORMAL StingerMissileLocomotor
+ Geometry = Sphere
+ GeometryIsSmall = Yes
+ GeometryMajorRadius = 2.0
+End
 Object SpawnEnemy
  KindOf = VEHICLE SELECTABLE
  Body = ActiveBody EnemyBody
@@ -831,6 +871,11 @@ Object SpawnStructure
 End
 ".into(),
         )]).unwrap();
+        world.admit_receiving_weapon_snapshot(vec![("StingerMissileWeapon".into(), weapon)]).unwrap();
+        assert!(
+            world.projectile_definitions.get("StingerMissile").is_some_and(|profile| profile.locomotor.is_some()),
+            "the authored missile must bind its retail locomotor before soldiers fire"
+        );
         world.set_ai_definition_base(game_engine::common::ini::AIData {
             guard_inner_modifier_ai: 1.1,
             guard_outer_modifier_ai: 1.333,
@@ -1044,7 +1089,8 @@ End
     assert!(loaded.host_object(loaded_enemy).unwrap().health.current < loaded_hp,
         "restored physical children must autonomously acquire and damage an enemy");
     // The site itself cannot fire: only the physical held children can
-    // acquire this authored enemy and discharge the authored hitscan weapon.
+    // acquire this authored enemy and discharge StingerMissileWeapon into
+    // the authored StingerMissile flight body.
     logic.host_object_mut(site_id).unwrap().status.disabled_emp = true;
     let blocked = soldiers[0].0;
     logic.host_object_mut(blocked).unwrap().status.disabled_emp = true;
@@ -1058,18 +1104,28 @@ End
     let peer_hp = peer.host_object(peer_enemy).unwrap().health.current;
     let initial_hp = logic.host_object(enemy).unwrap().health.current;
     let mut saw_target = false;
+    let mut saw_owned_missile = false;
     for _ in 0..240 {
         logic.update_with_dt(1.0 / 30.0);
         saw_target |= soldiers.iter().skip(1).any(|(id, _, _)|
             logic.host_object(*id).is_some_and(|child| child.target == Some(enemy)));
+        saw_owned_missile |= logic.combat_system.projectiles_snapshot().iter().any(|shot| {
+            soldiers.iter().any(|(child_id, _, _)| *child_id == shot.shooter_id)
+                && shot.target_id == Some(enemy)
+                && shot.projectile_object_name == "StingerMissile"
+                && shot.missile_motion.is_some()
+                && (shot.damage - 20.0).abs() < 0.01
+        });
         assert!(logic.host_object(blocked).unwrap().target.is_none());
         if logic.host_object(enemy).unwrap().health.current < initial_hp {
             break;
         }
     }
     assert!(saw_target, "an authored held child must autonomously acquire the enemy");
+    assert!(saw_owned_missile,
+        "a spawned soldier, not the site hull, must own the StingerMissile flight");
     assert!(logic.host_object(enemy).unwrap().health.current < initial_hp,
-        "an authored held child must inflict real weapon damage");
+        "the owned missile impact must inflict real weapon damage");
     assert_eq!(peer.host_object(peer_enemy).unwrap().health.current, peer_hp);
     for victim_template in ["SpawnWorker", "SpawnStructure"] {
         let mut world = authored_world();

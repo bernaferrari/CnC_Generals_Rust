@@ -1177,6 +1177,13 @@ impl SnapshotBuilder {
         game_logic
             .combat_system
             .restore_live_projectile_arena(projectile_continuation.arena);
+        // Decode retains the positional continuation unchanged, but the retail
+        // DumbProjectileBehavior module reconstructs only its xfered scalar
+        // flight state. Its generated Bezier vector/step and launcher bonus
+        // capture do not cross the object-module save boundary.
+        game_logic
+            .combat_system
+            .apply_dumb_projectile_xfer_load_state();
         // Runtime birth tokens belong to this receiving world, not the saved world.
         game_logic.rebind_projectile_actor_births();
 

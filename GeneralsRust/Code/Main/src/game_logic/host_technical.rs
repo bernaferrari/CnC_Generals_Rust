@@ -203,7 +203,9 @@ impl TechnicalWeaponTier {
 /// Whether an authored WeaponSet weapon name is a Technical salvage-tier gun
 /// (Weapon::fireWeapon keys behavior on the WeaponTemplate, not the chassis).
 pub fn is_technical_weapon_name(weapon_name: &str) -> bool {
-    weapon_name == TECHNICAL_MACHINE_GUN || weapon_name == TECHNICAL_CANNON || weapon_name == TECHNICAL_RPG
+    weapon_name == TECHNICAL_MACHINE_GUN
+        || weapon_name == TECHNICAL_CANNON
+        || weapon_name == TECHNICAL_RPG
 }
 
 /// Whether template is a residual Technical vehicle.
@@ -400,7 +402,7 @@ pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool
 pub fn technical_cannon_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
 ) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(TECHNICAL_CANNON, target_is_infantry);
@@ -417,7 +419,7 @@ pub fn technical_cannon_scatter_aim(
 /// Whether TechnicalCannonWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn technical_cannon_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -442,7 +444,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= TECH_CANNON_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| technical_cannon_scatter_misses_infantry(true, 17, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            technical_cannon_scatter_misses_infantry(true, 17, r)
+        });
         assert!(!technical_cannon_scatter_misses_infantry(true, 17, 100.0));
         assert!(!technical_cannon_scatter_misses_infantry(false, 17, 0.5));
     }

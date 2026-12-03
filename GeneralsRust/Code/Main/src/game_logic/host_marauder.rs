@@ -320,7 +320,11 @@ pub fn should_apply_marauder_residual(is_marauder: bool) -> bool {
 }
 
 /// Apply MarauderTankGun ScatterRadiusVsInfantry residual to aim.
-pub fn marauder_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn marauder_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(MARAUDER_TANK_GUN, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -336,7 +340,7 @@ pub fn marauder_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (
 /// Whether MarauderTankGun residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn marauder_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -361,7 +365,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= MARAUDER_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| marauder_scatter_misses_infantry(true, 27, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            marauder_scatter_misses_infantry(true, 27, r)
+        });
         assert!(!marauder_scatter_misses_infantry(true, 27, 100.0));
         assert!(!marauder_scatter_misses_infantry(false, 27, 0.5));
     }
