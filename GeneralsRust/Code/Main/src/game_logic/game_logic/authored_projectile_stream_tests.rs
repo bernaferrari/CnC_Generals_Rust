@@ -681,6 +681,18 @@ fn uranium_impact(world: &mut GameLogic, target: ObjectId) -> f32 {
     panic!("shell {shell_id:?} must actually arrive");
 }
 
+fn assert_loaded_uranium_shell_bursts_before_target(world: &mut GameLogic, target: ObjectId) {
+    let shots = world.combat_system.projectiles_snapshot();
+    assert_eq!(shots.len(), 1);
+    let shell = &shots[0];
+    assert!(shell.position.distance(world.objects[&target].get_position()) > 10.0);
+    let target_health = world.objects[&target].health.current;
+    // Retail xfers the path endpoints but leaves the generated point vector empty.
+    let _ = world.update_with_dt(1.0 / 30.0);
+    assert!(!world.combat_system.get_projectiles().contains_key(&shell.id));
+    assert_eq!(world.objects[&target].health.current, target_health);
+}
+
 #[test]
 fn uranium_carrier_repeat_fire_uses_two_distinct_shells() {
     let (mut world, source, target) = uranium_projectile_world();
@@ -773,7 +785,7 @@ fn uranium_shell_upgrade_is_owner_scoped_at_launch_in_flight_and_after_load() {
     let (mut loaded, _, _) = uranium_projectile_world();
     builder.restore_from_snapshot(&saved, &mut loaded).unwrap();
     assert_eq!(uranium_impact(&mut flying, target), 100.0);
-    assert_eq!(uranium_impact(&mut loaded, target), 100.0);
+    assert_loaded_uranium_shell_bursts_before_target(&mut loaded, target);
 
     let (mut before_load, source, target) = uranium_projectile_world();
     uranium_launch(&mut before_load, source, target);
@@ -783,7 +795,7 @@ fn uranium_shell_upgrade_is_owner_scoped_at_launch_in_flight_and_after_load() {
     let (mut loaded_before_upgrade, _, _) = uranium_projectile_world();
     builder.restore_from_snapshot(&saved, &mut loaded_before_upgrade).unwrap();
     loaded_before_upgrade.add_completed_player_upgrade(0, UPGRADE);
-    assert_eq!(uranium_impact(&mut loaded_before_upgrade, target), 100.0);
+    assert_loaded_uranium_shell_bursts_before_target(&mut loaded_before_upgrade, target);
 }
 
 #[test]
@@ -835,7 +847,7 @@ fn pending_shell_bonus_after_load_waits_for_receiving_materialization_phase() {
         1u64 << WeaponBonusConditionType::PlayerUpgrade as u8,
     );
     assert!(!source_world.combat_system.get_projectiles()[&id].projectile_upgrades_initialized);
-    assert_eq!(uranium_impact(&mut receiving, target), 100.0);
+    assert_loaded_uranium_shell_bursts_before_target(&mut receiving, target);
 }
 
 fn authored_neutron_shell_world(calls_kill: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
@@ -954,13 +966,23 @@ fn authored_shell_calls_neutron_die_once_after_impact_damage() {
 }
 
 #[test]
-fn authored_neutron_shell_keeps_its_receiving_body_through_encoded_save() {
+fn authored_neutron_shell_restores_its_body_and_bursts_at_the_saved_pose() {
     let (mut world, source, target, nearby) = authored_neutron_shell_world(true);
     let shell = launch_authored_neutron_shell(&mut world, source, target);
     let _ = world.update_with_dt(1.0 / 30.0);
     let live = world.combat_system.projectiles_snapshot();
     assert_eq!(live.len(), 1);
-    assert_eq!(world.objects[&shell].get_position(), live[0].position);
+    let impact_pos = live[0].position;
+    assert_eq!(world.objects[&shell].get_position(), impact_pos);
+    // Within the neutron pulse at the saved pose, outside the direct blast
+    // and the uninterrupted shell's detonation at the target.
+    let early_witness = world
+        .create_object_for_player(
+            "AuthoredNeutronTestVehicle",
+            2,
+            Vec3::new(impact_pos.x, 0.0, impact_pos.z + 9.0),
+        )
+        .unwrap();
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
@@ -971,20 +993,26 @@ fn authored_neutron_shell_keeps_its_receiving_body_through_encoded_save() {
     assert_eq!(restored.objects[&shell].get_position(), live[0].position);
     restored.validate_projectile_actor_births().unwrap();
 
+    let _ = restored.update_with_dt(1.0 / 30.0);
+    assert_eq!(restored.combat_system.projectile_count(), 0);
+    assert_eq!(restored.objects[&target].health.current, 100.0);
+    assert!(!restored.objects[&target].is_unmanned());
+    assert!(!restored.objects[&nearby].is_unmanned());
+    assert_eq!(restored.objects[&early_witness].health.current, 100.0);
+    assert!(restored.objects[&early_witness].is_unmanned());
+
+    let _ = world.update_with_dt(1.0 / 30.0);
+    assert_eq!(world.combat_system.projectile_count(), 1);
+    assert!(!world.objects[&early_witness].is_unmanned());
     for _ in 0..300 {
         let _ = world.update_with_dt(1.0 / 30.0);
-        let _ = restored.update_with_dt(1.0 / 30.0);
-        let a = world.combat_system.get_projectiles().get(&shell);
-        let b = restored.combat_system.get_projectiles().get(&shell);
-        assert_eq!(a.map(|shot| shot.position), b.map(|shot| shot.position));
-        if a.is_none() {
+        if world.combat_system.projectile_count() == 0 {
             break;
         }
     }
-    for finished in [&world, &restored] {
-        assert_eq!(finished.combat_system.projectile_count(), 0);
-        assert_eq!(finished.objects[&target].health.current, 90.0);
-        assert!(finished.objects[&target].is_unmanned());
-        assert!(finished.objects[&nearby].is_unmanned());
-    }
+    assert_eq!(world.combat_system.projectile_count(), 0);
+    assert_eq!(world.objects[&target].health.current, 90.0);
+    assert!(world.objects[&target].is_unmanned());
+    assert!(world.objects[&nearby].is_unmanned());
+    assert!(!world.objects[&early_witness].is_unmanned());
 }
