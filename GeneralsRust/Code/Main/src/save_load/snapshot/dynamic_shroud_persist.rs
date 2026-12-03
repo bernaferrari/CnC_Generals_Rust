@@ -96,6 +96,7 @@ pub(super) fn validate_typed_payload(
             )
         }),
         "radar",
+        0,
     )?;
     validate_scans(
         payload.satellites.active.iter().map(|s| {
@@ -109,6 +110,7 @@ pub(super) fn validate_typed_payload(
             )
         }),
         "spy-satellite",
+        0,
     )?;
     validate_scans(
         payload.drones.activations.iter().map(|s| {
@@ -122,18 +124,20 @@ pub(super) fn validate_typed_payload(
             )
         }),
         "spy-drone",
+        1,
     )
 }
 
 fn validate_scans(
     scans: impl Iterator<Item = (u32, [u32; 3], u32, u32, Option<ObjectId>, Option<ObjectId>)>,
     family: &str,
+    first_id: u32,
 ) -> SaveLoadResult<()> {
     let mut ids = HashSet::new();
     for (id, location, radius, last_radius, caster, spawned) in scans {
         let radius = f32::from_bits(radius);
         let last_radius = f32::from_bits(last_radius);
-        if id == 0
+        if id < first_id
             || !ids.insert(id)
             || !Vec3::from_array(location.map(f32::from_bits)).is_finite()
             || !radius.is_finite()
@@ -248,7 +252,38 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_zero_or_nonfinite_scans_are_rejected() {
+    fn first_live_radar_and_satellite_survive_the_typed_world_snapshot() {
+        use crate::game_logic::{Player, Team};
+        let mut source = GameLogic::new();
+        source.add_player(Player::new(0, Team::USA, "ScanOwner", true));
+        let location = Vec3::new(40.0, 0.0, 64.0);
+        source.activate_radar_scan(0, Team::USA, location, None);
+        source.activate_spy_satellite(0, Team::USA, location, None);
+        assert_eq!(source.radar_scans.active_scans()[0].id, 0);
+        assert_eq!(source.spy_satellites.active_scans()[0].id, 0);
+
+        let builder = super::super::SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let loaded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+        let mut receiving = GameLogic::new();
+        builder
+            .restore_from_snapshot(&loaded, &mut receiving)
+            .unwrap();
+        assert_eq!(
+            receiving.radar_scans.snapshot(),
+            source.radar_scans.snapshot()
+        );
+        assert_eq!(
+            receiving.spy_satellites.snapshot(),
+            source.spy_satellites.snapshot()
+        );
+        assert_eq!(receiving.radar_scans.alloc_id(), 1);
+        assert_eq!(receiving.spy_satellites.alloc_id(), 1);
+    }
+
+    #[test]
+    fn duplicate_invalid_drone_id_or_nonfinite_scans_are_rejected() {
         let mut payload = sample_payload();
         payload.radar.active.push(payload.radar.active[0].clone());
         assert!(validate_typed_payload(&payload).is_err());
@@ -256,7 +291,7 @@ mod tests {
         bad.radar.active[0].location_bits[0] = f32::NAN.to_bits();
         assert!(validate_typed_payload(&bad).is_err());
         bad = sample_payload();
-        bad.radar.active[0].id = 0;
+        bad.drones.activations[0].id = 0;
         assert!(validate_typed_payload(&bad).is_err());
     }
 
