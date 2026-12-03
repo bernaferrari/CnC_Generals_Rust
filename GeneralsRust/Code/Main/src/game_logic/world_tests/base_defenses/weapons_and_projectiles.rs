@@ -649,7 +649,6 @@ fn scud_launcher_residual_area_and_toxin() {
 
 #[test]
 fn tomahawk_missile_projectile_lobs_and_impacts() {
-    use crate::game_logic::host_fire_base::FIRE_BASE_PROJECTILE;
     use crate::game_logic::host_tomahawk::{
         TOMAHAWK_FUEL_LIFETIME_FRAMES, TOMAHAWK_MISSILE_PROJECTILE,
     };
@@ -667,15 +666,6 @@ fn tomahawk_missile_projectile_lobs_and_impacts() {
         .add_kind_of(KindOf::Attackable)
         .set_health(5000.0);
     logic.templates.insert("TestTank".into(), tank);
-    let mut shell = ThingTemplate::new(FIRE_BASE_PROJECTILE);
-    shell
-        .add_kind_of(KindOf::Projectile)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(100.0);
-    logic.templates.insert(FIRE_BASE_PROJECTILE.into(), shell);
-    logic.projectile_definitions =
-        crate::game_logic::projectile_definitions::fixture_projectile_definitions();
-
     let src = logic
         .create_object(
             "AmericaVehicleTomahawk",
