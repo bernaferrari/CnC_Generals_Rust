@@ -277,6 +277,29 @@ pub struct HostHackerIncomeRegistry {
 }
 
 impl HostHackerIncomeRegistry {
+    pub(crate) fn from_save_record(record: &crate::save_load::snapshot::HackerIncomeRegistrySnapshot) -> Self {
+        Self {
+            deposits: record.deposits,
+            cash_total: record.cash_total,
+            internet_center_deposits: record.internet_center_deposits,
+            field_starts: record.field_starts,
+            internet_center_auto_starts: record.internet_center_auto_starts,
+            floating_texts: record.floating_texts.iter().map(Into::into).collect(),
+            floating_texts_total: record.floating_texts_total,
+            floating_texts_suppressed: record.floating_texts_suppressed,
+            ic_scatter_applications: record.ic_scatter_applications,
+            active_hackers: record.active_hackers.iter().copied().collect(),
+            next_deposit_frame: record.next_deposit_frame.iter().copied().collect(),
+            pack_phase: record.pack_phase.iter().copied().collect(),
+            pack_until_frame: record.pack_until_frame.iter().copied().collect(),
+            pending_command: record
+                .pending_command
+                .iter()
+                .map(|(id, command)| (*id, (*command).into()))
+                .collect(),
+        }
+    }
+
     pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::HackerIncomeRegistrySnapshot {
         crate::save_load::snapshot::HackerIncomeRegistrySnapshot {
             deposits: self.deposits,

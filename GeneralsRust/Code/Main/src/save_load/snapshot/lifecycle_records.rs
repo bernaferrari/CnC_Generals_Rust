@@ -961,15 +961,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::ChinookAis(_) => {
                 return Err(corrupted(*b"CHNK", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::HackerIncome(record) => {
-                let payload = super::hacker_income_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::HackerIncome(_) => {
+                return Err(corrupted(*b"HKIN", "hacker-income records require typed snapshots"));
             }
             LifecycleRecordPayload::CombatContinuation(_) | LifecycleRecordPayload::CombatProjectiles(_) => {
                 return Err(corrupted(*b"CPRJ", "projectile continuation has no legacy writer"));

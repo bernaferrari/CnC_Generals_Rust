@@ -8,14 +8,10 @@
 //! `HostHackerIncomeRegistry` was live-only — `GameLogic::reset` cleared it
 //! and snapshot never rebound, so a field-hacking Hacker stopped (or
 //! restarted unpack) and the cash interval reset (field 60f / IC 54f).
-//!
-//! Append a tagged HKIN v2 suffix after the historical lifecycle payload.
-//! The outer Rust capability 32 gates the changed idle continuation schema;
-//! active v1 suffixes are rejected rather than inferred or converted.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_hacker_income::{
-    HackerInternetPhase, HostHackerIncomeRegistry, PendingHackerCommand,
+    HackerInternetPhase, HostHackerFloatingText, HostHackerIncomeRegistry, PendingHackerCommand,
 };
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -51,58 +47,33 @@ pub(super) fn capture_record(
         registry: payload.registry.into_save_record(),
     };
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::hacker_income(HKIN_VERSION, typed)))
-}
-
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let payload = capture(game_logic);
-    if payload.is_empty() {
-        return;
-    }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(HKIN_MAGIC);
-    append_u32(bytes, HKIN_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    Ok(Some(super::LifecycleRecordSnapshot::hacker_income(
+        HKIN_VERSION,
+        typed,
+    )))
 }
 
 pub(super) fn apply(
     records: &LifecycleRecords<'_>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    // A missing suffix means no continuation. For present data, validate the
-    // complete envelope before replacing the receiving registry.
+    // Validate the complete record before replacing the receiving registry.
     let Some(record) = records.get(HKIN_MAGIC) else {
         game_logic.hacker_income.clear();
         return Ok(());
     };
-    let payload: HackerIncomePersistPayload = match record.typed_payload() {
-        Some(LifecycleRecordPayload::HackerIncome(row)) => {
-            if record.version() != HKIN_VERSION {
-                return Err(corrupted("invalid typed hacker-income version"));
-            }
-            let encoded = encode_typed_payload(row)?;
-            let (payload, used): (HackerIncomePersistPayload, usize) =
-                bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            if used != encoded.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            payload
-        }
-        Some(_) => return Err(corrupted("invalid typed hacker-income representation")),
-        None => record.decode(HKIN_VERSION)?,
+    if record.version() != HKIN_VERSION {
+        return Err(corrupted("invalid typed hacker-income version"));
+    }
+    let Some(LifecycleRecordPayload::HackerIncome(row)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed hacker-income representation"));
     };
-    game_logic.hacker_income = payload.registry;
+    validate_typed_payload(row)?;
+    game_logic.hacker_income = HostHackerIncomeRegistry::from_save_record(&row.registry);
     Ok(())
 }
 
-/// Schema-97 typed hacker-income continuation. HashMap/HashSet iteration and
-/// positional bincode framing are not wire state; the row vectors retain the
-/// original legacy row order so detached migration re-encodes exactly.
+/// Typed hacker-income timers, pending commands, and floating text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct HackerIncomeRecordSnapshot {
     pub registry: HackerIncomeRegistrySnapshot,
@@ -144,48 +115,6 @@ pub enum PendingHackerCommandSnapshot {
     Attack(ObjectId),
     Stop,
     AiIdle,
-}
-
-#[derive(Serialize, Deserialize)]
-struct LegacyHackerIncomePersistPayload {
-    registry: LegacyHostHackerIncomeRegistry,
-}
-
-#[derive(Serialize, Deserialize, Default)]
-struct LegacyHostHackerIncomeRegistry {
-    deposits: u32,
-    cash_total: u32,
-    internet_center_deposits: u32,
-    field_starts: u32,
-    internet_center_auto_starts: u32,
-    floating_texts: Vec<LegacyHackerFloatingText>,
-    floating_texts_total: u32,
-    floating_texts_suppressed: u32,
-    ic_scatter_applications: u32,
-    active_hackers: Vec<ObjectId>,
-    next_deposit_frame: Vec<(ObjectId, u32)>,
-    pack_phase: Vec<(ObjectId, HackerInternetPhase)>,
-    pack_until_frame: Vec<(ObjectId, u32)>,
-    pending_command: Vec<(ObjectId, PendingHackerCommand)>,
-}
-
-type LegacyHackerFloatingText = crate::game_logic::host_hacker_income::HostHackerFloatingText;
-
-pub(crate) fn encode_typed_payload(row: &HackerIncomeRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(row)?;
-    let legacy = typed_to_legacy(row);
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<HackerIncomeRecordSnapshot> {
-    let (legacy, used): (LegacyHackerIncomePersistPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-    if used != bytes.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let row = legacy_to_typed(legacy);
-    validate_typed_payload(&row)?;
-    Ok(row)
 }
 
 pub(crate) fn validate_typed_payload(row: &HackerIncomeRecordSnapshot) -> SaveLoadResult<()> {
@@ -244,69 +173,13 @@ fn validate_unique_keys(label: &str, ids: impl Iterator<Item = ObjectId>) -> Sav
     Ok(())
 }
 
-fn legacy_to_typed(legacy: LegacyHackerIncomePersistPayload) -> HackerIncomeRecordSnapshot {
-    let registry = legacy.registry;
-    HackerIncomeRecordSnapshot {
-        registry: HackerIncomeRegistrySnapshot {
-            deposits: registry.deposits,
-            cash_total: registry.cash_total,
-            internet_center_deposits: registry.internet_center_deposits,
-            field_starts: registry.field_starts,
-            internet_center_auto_starts: registry.internet_center_auto_starts,
-            floating_texts: registry
-                .floating_texts
-                .into_iter()
-                .map(text_to_typed)
-                .collect(),
-            floating_texts_total: registry.floating_texts_total,
-            floating_texts_suppressed: registry.floating_texts_suppressed,
-            ic_scatter_applications: registry.ic_scatter_applications,
-            active_hackers: registry.active_hackers,
-            next_deposit_frame: registry.next_deposit_frame,
-            pack_phase: registry.pack_phase,
-            pack_until_frame: registry.pack_until_frame,
-            pending_command: registry
-                .pending_command
-                .into_iter()
-                .map(|(id, command)| (id, command_to_typed(command)))
-                .collect(),
-        },
-    }
-}
-
-fn typed_to_legacy(row: &HackerIncomeRecordSnapshot) -> LegacyHackerIncomePersistPayload {
-    let registry = &row.registry;
-    LegacyHackerIncomePersistPayload {
-        registry: LegacyHostHackerIncomeRegistry {
-            deposits: registry.deposits,
-            cash_total: registry.cash_total,
-            internet_center_deposits: registry.internet_center_deposits,
-            field_starts: registry.field_starts,
-            internet_center_auto_starts: registry.internet_center_auto_starts,
-            floating_texts: registry.floating_texts.iter().map(text_to_legacy).collect(),
-            floating_texts_total: registry.floating_texts_total,
-            floating_texts_suppressed: registry.floating_texts_suppressed,
-            ic_scatter_applications: registry.ic_scatter_applications,
-            active_hackers: registry.active_hackers.clone(),
-            next_deposit_frame: registry.next_deposit_frame.clone(),
-            pack_phase: registry.pack_phase.clone(),
-            pack_until_frame: registry.pack_until_frame.clone(),
-            pending_command: registry
-                .pending_command
-                .iter()
-                .map(|(id, command)| (*id, command_to_legacy(*command)))
-                .collect(),
-        },
-    }
-}
-
-impl From<LegacyHackerFloatingText> for HackerFloatingTextSnapshot {
-    fn from(row: LegacyHackerFloatingText) -> Self {
+impl From<HostHackerFloatingText> for HackerFloatingTextSnapshot {
+    fn from(row: HostHackerFloatingText) -> Self {
         text_to_typed(row)
     }
 }
 
-fn text_to_typed(row: LegacyHackerFloatingText) -> HackerFloatingTextSnapshot {
+fn text_to_typed(row: HostHackerFloatingText) -> HackerFloatingTextSnapshot {
     HackerFloatingTextSnapshot {
         text: row.text,
         text_key: row.text_key,
@@ -323,20 +196,22 @@ fn text_to_typed(row: LegacyHackerFloatingText) -> HackerFloatingTextSnapshot {
     }
 }
 
-fn text_to_legacy(row: &HackerFloatingTextSnapshot) -> LegacyHackerFloatingText {
-    LegacyHackerFloatingText {
-        text: row.text.clone(),
-        text_key: row.text_key.clone(),
-        position: glam::Vec3::new(
-            f32::from_bits(row.position_bits[0]),
-            f32::from_bits(row.position_bits[1]),
-            f32::from_bits(row.position_bits[2]),
-        ),
-        color_rgba: row.color_rgba,
-        amount: row.amount,
-        spawn_frame: row.spawn_frame,
-        hacker_id: row.hacker_id,
-        in_internet_center: row.in_internet_center,
+impl From<&HackerFloatingTextSnapshot> for HostHackerFloatingText {
+    fn from(row: &HackerFloatingTextSnapshot) -> Self {
+        Self {
+            text: row.text.clone(),
+            text_key: row.text_key.clone(),
+            position: glam::Vec3::new(
+                f32::from_bits(row.position_bits[0]),
+                f32::from_bits(row.position_bits[1]),
+                f32::from_bits(row.position_bits[2]),
+            ),
+            color_rgba: row.color_rgba,
+            amount: row.amount,
+            spawn_frame: row.spawn_frame,
+            hacker_id: row.hacker_id,
+            in_internet_center: row.in_internet_center,
+        }
     }
 }
 
@@ -359,18 +234,20 @@ fn command_to_typed(command: PendingHackerCommand) -> PendingHackerCommandSnapsh
     }
 }
 
-fn command_to_legacy(command: PendingHackerCommandSnapshot) -> PendingHackerCommand {
-    match command {
-        PendingHackerCommandSnapshot::MoveTo(bits) => {
-            PendingHackerCommand::MoveTo(glam::Vec3::new(
-                f32::from_bits(bits[0]),
-                f32::from_bits(bits[1]),
-                f32::from_bits(bits[2]),
-            ))
+impl From<PendingHackerCommandSnapshot> for PendingHackerCommand {
+    fn from(command: PendingHackerCommandSnapshot) -> Self {
+        match command {
+            PendingHackerCommandSnapshot::MoveTo(bits) => {
+                PendingHackerCommand::MoveTo(glam::Vec3::new(
+                    f32::from_bits(bits[0]),
+                    f32::from_bits(bits[1]),
+                    f32::from_bits(bits[2]),
+                ))
+            }
+            PendingHackerCommandSnapshot::Attack(id) => PendingHackerCommand::Attack(id),
+            PendingHackerCommandSnapshot::Stop => PendingHackerCommand::Stop,
+            PendingHackerCommandSnapshot::AiIdle => PendingHackerCommand::AiIdle,
         }
-        PendingHackerCommandSnapshot::Attack(id) => PendingHackerCommand::Attack(id),
-        PendingHackerCommandSnapshot::Stop => PendingHackerCommand::Stop,
-        PendingHackerCommandSnapshot::AiIdle => PendingHackerCommand::AiIdle,
     }
 }
 
@@ -382,10 +259,6 @@ fn capture(game_logic: &GameLogic) -> HackerIncomePersistPayload {
     HackerIncomePersistPayload {
         registry: game_logic.hacker_income.clone(),
     }
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]
@@ -471,10 +344,10 @@ mod tests {
     }
 
     #[test]
-    fn absent_suffix_clears_stale_hacker_income() {
+    fn absent_record_clears_stale_hacker_income() {
         let mut logic = GameLogic::new();
         logic.hacker_income.start_hacking(ObjectId(3), 0, 10, 60);
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert!(!logic.hacker_income.is_hacking(ObjectId(3)));
         assert!(logic.hacker_income.pack_phase(ObjectId(3)).is_none());
     }
@@ -496,8 +369,8 @@ mod derived_ai_idle_native_tests {
                 .hacker_income
                 .request_pack(id, 10, 30, PendingHackerCommand::AiIdle)
         );
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.hacker_income = capture_record(&source).unwrap();
         let mut restored = GameLogic::new();
         restored.hacker_income.start_hacking(id, 0, 0, 100);
         assert!(restored.hacker_income.finish_unpack_if_due(id, 0));
@@ -506,18 +379,21 @@ mod derived_ai_idle_native_tests {
                 .hacker_income
                 .request_pack(id, 1, 30, PendingHackerCommand::Stop)
         );
-        apply(&LifecycleRecords::parse(&bytes).unwrap(), &mut restored).unwrap();
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        apply(&records, &mut restored).unwrap();
         assert_eq!(
             restored.hacker_income.peek_pending_command(id),
             Some(PendingHackerCommand::AiIdle)
         );
         assert_eq!(restored.hacker_income.peek_pack_until(id), Some(40));
-        bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
-        assert!(
-            LifecycleRecords::parse(&bytes)
-                .and_then(|records| apply(&records, &mut restored))
-                .is_err()
-        );
+        snapshot
+            .lifecycle_records
+            .hacker_income
+            .as_mut()
+            .unwrap()
+            .version = 1;
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        assert!(apply(&records, &mut restored).is_err());
         assert_eq!(
             restored.hacker_income.peek_pending_command(id),
             Some(PendingHackerCommand::AiIdle)
@@ -569,15 +445,12 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn legacy_payload_round_trips_exact_ieee_bits_row_order_and_rejects_trailing_bytes() {
+    fn typed_registry_preserves_timers_commands_and_float_bits() {
         let typed = sample();
-        let legacy = encode_typed_payload(&typed).unwrap();
-        let decoded = decode_legacy_payload(&legacy).unwrap();
-        assert_eq!(decoded, typed);
-        assert_eq!(encode_typed_payload(&decoded).unwrap(), legacy);
-        let mut trailing = legacy.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        assert_eq!(
+            HostHackerIncomeRegistry::from_save_record(&typed.registry).into_save_record(),
+            typed.registry
+        );
     }
 
     #[test]
