@@ -630,7 +630,9 @@ fn fire_spread_timer_extinguishes_particles_synchronously_for_owner_only() {
     let mut stale = Vec::new();
     for world in [&mut owner, &mut peer] {
         let mut fire = crate::game_logic::host_fire_spread::HostFireSpreadData::tree_default();
-        assert!(fire.try_to_ignite(0));
+        assert!(fire.would_ignite());
+        fire.start_fire_spreading_with_draw(0, |minimum, _| minimum);
+        fire.finish_ignition(0);
         fire.aflame_end_frame = 1;
         fire.burned_end_frame = 0;
         fire.burning_sound_name.clear();

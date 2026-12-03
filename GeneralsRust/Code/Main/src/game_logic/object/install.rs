@@ -595,7 +595,7 @@ impl Object {
     pub fn install_fire_spread_if_needed(&mut self) {
         if self.fire_spread.is_none() {
             self.fire_spread =
-                crate::game_logic::host_fire_spread::HostFireSpreadData::from_authored(
+                crate::game_logic::host_fire_spread::fire_spread_from_authored(
                     self.get_template(),
                 );
         }

@@ -44,6 +44,7 @@ mod special_power_targeting;
 mod special_power_type;
 pub mod gps_scrambler;
 pub mod inferno_fire;
+pub mod fire_spread;
 pub mod firewall;
 pub mod helix_napalm;
 pub mod money_crate;

@@ -123,7 +123,10 @@ impl Object {
             BodyStateFx::FlammableIgnition { frame } => {
                 if let Some(fire) = object.fire_spread.as_mut() {
                     fire.burning_sound_active = false;
-                    fire.start_fire_spreading(frame);
+                    fire.start_fire_spreading_with_draw(
+                        frame,
+                        gamelogic::helpers::get_game_logic_random_value,
+                    );
                 }
             }
             BodyStateFx::NativeVisualState(_)
