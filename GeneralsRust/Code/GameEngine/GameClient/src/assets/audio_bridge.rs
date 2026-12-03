@@ -370,7 +370,7 @@ mod tests {
             })
             .unwrap(),
         );
-        let permit = manager.loading_semaphore.acquire().await.unwrap();
+        let permit = manager.loading_semaphore.acquire().await;
         let bridge = AssetAudioPlaybackHook::new(Arc::clone(&manager));
         let mut event = AudioEventRts::with_event_name(sound.to_str().unwrap());
         event.set_playing_handle(21);

@@ -23,7 +23,8 @@ use std::sync::{
 use glam::Vec3;
 use std::time::{Duration, Instant};
 use thiserror::Error;
-use tokio::sync::{Notify, RwLock as AsyncRwLock, Semaphore, watch};
+use async_lock::{RwLock as AsyncRwLock, Semaphore};
+use event_listener::Event;
 use super::worker::{AssetWorkers, WorkerHandle, delay, wait_until_notified_or_elapsed};
 
 use crossbeam::channel::{Receiver, Sender, unbounded};
@@ -290,11 +291,9 @@ pub struct StreamingManager {
     active_workers: Arc<AtomicU64>,
     max_workers: usize,
 
-    // THREAD: latest-value handoff — the caller thread publishes a context,
-    // the maintenance task samples the newest snapshot each tick (watch is
-    // the lock-free equivalent of the old `RwLock<ViewerContext>`).
-    viewer_tx: watch::Sender<ViewerContext>,
-    viewer_rx: watch::Receiver<ViewerContext>,
+    // The caller publishes the latest context and maintenance takes a
+    // snapshot before awaiting any work.
+    viewer: Arc<RwLock<ViewerContext>>,
 
     // THREAD: parallel load workers read-modify-write the counters and the
     // running average concurrently; `get_stats` snapshots from the owner
@@ -307,7 +306,7 @@ pub struct StreamingManager {
     workers: AssetWorkers,
     worker_handles: Mutex<Vec<WorkerHandle>>,
     shutdown_signal: Arc<AtomicBool>,
-    worker_wakeup: Arc<Notify>,
+    worker_wakeup: Arc<Event>,
 
     // THREAD: registered once during asset-manager init from the caller
     // thread, cloned out per request by the load workers / maintenance task.
@@ -354,7 +353,6 @@ impl StreamingManager {
         let (normal_priority_tx, normal_priority_rx) = unbounded();
         let (background_tx, background_rx) = unbounded();
         let (usage_tx, usage_rx) = unbounded();
-        let (viewer_tx, viewer_rx) = watch::channel(ViewerContext::default());
 
         Ok(Self {
             config: config.clone(),
@@ -370,8 +368,7 @@ impl StreamingManager {
             worker_semaphore: Arc::new(Semaphore::new(max_workers)),
             active_workers: Arc::new(AtomicU64::new(0)),
             max_workers,
-            viewer_tx,
-            viewer_rx,
+            viewer: Arc::new(RwLock::new(ViewerContext::default())),
             stats: Arc::new(RwLock::new(StreamingStats {
                 memory_budget_mb: config.cache_size_mb as f32,
                 ..Default::default()
@@ -379,7 +376,7 @@ impl StreamingManager {
             workers: AssetWorkers::default(),
             worker_handles: Mutex::new(Vec::new()),
             shutdown_signal: Arc::new(AtomicBool::new(false)),
-            worker_wakeup: Arc::new(Notify::new()),
+            worker_wakeup: Arc::new(Event::new()),
             load_handler: Arc::new(RwLock::new(None)),
             evict_handler: Arc::new(RwLock::new(None)),
             usage_tx,
@@ -465,8 +462,8 @@ impl StreamingManager {
 
                 // Acquire work permit
                 let _permit = match semaphore.try_acquire() {
-                    Ok(permit) => permit,
-                    Err(_) => {
+                    Some(permit) => permit,
+                    None => {
                         // No permits available, wait a bit
                         delay(Duration::from_millis(10)).await;
                         continue;
@@ -512,8 +509,14 @@ impl StreamingManager {
 
                     active_workers.fetch_sub(1, Ordering::Relaxed);
                 } else {
-                    wait_until_notified_or_elapsed(&worker_wakeup, Duration::from_millis(100))
-                        .await;
+                    let notified = worker_wakeup.listen();
+                    if !shutdown_signal.load(Ordering::Relaxed)
+                        && high_rx.is_empty()
+                        && normal_rx.is_empty()
+                        && background_rx.is_empty()
+                    {
+                        wait_until_notified_or_elapsed(notified, Duration::from_millis(100)).await;
+                    }
                 }
             }
 
@@ -524,7 +527,7 @@ impl StreamingManager {
     /// Spawn maintenance task for background operations
     async fn spawn_maintenance_task(&self) -> Result<WorkerHandle, StreamingError> {
         let streaming_assets = self.streaming_assets.clone();
-        let viewer_rx = self.viewer_rx.clone();
+        let viewer = self.viewer.clone();
         let normal_tx = self.normal_priority_tx.clone();
         let background_tx = self.background_tx.clone();
         let usage_rx = self.usage_rx.clone();
@@ -578,7 +581,7 @@ impl StreamingManager {
                 }
 
                 // Update LOD levels based on the newest viewer snapshot
-                let context = viewer_rx.borrow().clone();
+                let context = viewer.read().unwrap_or_else(|error| error.into_inner()).clone();
                 Self::update_lod_levels(
                     &streaming_assets,
                     &context,
@@ -763,7 +766,7 @@ impl StreamingManager {
         }
 
         // Notify workers
-        self.worker_wakeup.notify_one();
+        self.worker_wakeup.notify(1);
         Ok(())
     }
 
@@ -790,7 +793,7 @@ impl StreamingManager {
 
     /// Update viewer context for LOD calculations
     pub fn update_viewer_context(&self, context: ViewerContext) {
-        let _ = self.viewer_tx.send(context);
+        *self.viewer.write().unwrap_or_else(|error| error.into_inner()) = context;
     }
 
     /// Record asset access for pattern analysis
@@ -1116,7 +1119,7 @@ impl StreamingManager {
 
         // Signal shutdown
         self.shutdown_signal.store(true, Ordering::Relaxed);
-        self.worker_wakeup.notify_waiters();
+        self.worker_wakeup.notify(usize::MAX);
 
         // Wait for all workers to finish
         let handles = {
@@ -1140,7 +1143,7 @@ impl StreamingManager {
 impl Drop for StreamingManager {
     fn drop(&mut self) {
         self.shutdown_signal.store(true, Ordering::Relaxed);
-        self.worker_wakeup.notify_waiters();
+        self.worker_wakeup.notify(usize::MAX);
     }
 }
 

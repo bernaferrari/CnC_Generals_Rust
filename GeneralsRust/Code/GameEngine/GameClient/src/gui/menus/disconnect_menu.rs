@@ -700,11 +700,15 @@ impl DisconnectMenu {
             return;
         };
         let message = text.to_string();
-        tokio::spawn(async move {
+        let operation = async move {
             if let Err(err) = network.send_disconnect_chat_message(message, 0).await {
                 log::warn!("Failed to send disconnect chat message: {}", err);
             }
-        });
+        };
+        #[cfg(feature = "network")]
+        tokio::spawn(operation);
+        #[cfg(not(feature = "network"))]
+        pollster::block_on(operation);
     }
 
     fn submit_chat(&mut self) {
@@ -745,11 +749,15 @@ impl DisconnectMenu {
             log::warn!("quit_game ignored; network not initialized");
             return;
         };
-        tokio::spawn(async move {
+        let operation = async move {
             if let Err(err) = network.quit_game().await {
                 log::warn!("Failed to quit game: {}", err);
             }
-        });
+        };
+        #[cfg(feature = "network")]
+        tokio::spawn(operation);
+        #[cfg(not(feature = "network"))]
+        pollster::block_on(operation);
     }
 
     pub fn remove_player_from_slot(
@@ -775,11 +783,15 @@ impl DisconnectMenu {
             log::warn!("vote_for_player ignored; network not initialized");
             return;
         };
-        tokio::spawn(async move {
+        let operation = async move {
             if let Err(err) = network.vote_for_player_disconnect(slot).await {
                 log::warn!("Failed to vote for player {} disconnect: {}", slot, err);
             }
-        });
+        };
+        #[cfg(feature = "network")]
+        tokio::spawn(operation);
+        #[cfg(not(feature = "network"))]
+        pollster::block_on(operation);
     }
 
     pub fn update_votes(&mut self, slot: usize, votes: i32) {

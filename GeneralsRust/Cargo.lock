@@ -3455,6 +3455,7 @@ version = "0.1.0"
 dependencies = [
  "approx",
  "async-io",
+ "async-lock",
  "async-trait",
  "bincode_legacy",
  "bitflags 2.13.2",
@@ -3467,6 +3468,7 @@ dependencies = [
  "crossbeam",
  "dashmap",
  "env_logger",
+ "event-listener 5.4.2",
  "flate2",
  "fontdb 0.24.0",
  "fontdue",
@@ -3511,6 +3513,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "ultraviolet",
+ "url",
  "walkdir",
  "wasm-bindgen-futures",
  "wgpu",

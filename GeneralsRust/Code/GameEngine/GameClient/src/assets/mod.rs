@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 use thiserror::Error;
-use tokio::sync::Semaphore;
+use async_lock::Semaphore;
 
 use crate::audio::*;
 use crate::display::texture_system::{TextureHandle, TextureManager};
@@ -279,7 +279,7 @@ pub struct AssetManager {
     big_archives: Arc<RwLock<Vec<Arc<BigArchive>>>>,
 
     // Loading system
-    loading_semaphore: Arc<Semaphore>,
+    loading_semaphore: Semaphore,
 
     // Specialized loaders
     w3d_loader: Arc<W3DLoader>,
@@ -504,7 +504,7 @@ impl AssetManager {
             config: config.clone(),
             cache: RwLock::new(AssetCache::default()),
             big_archives: Arc::new(RwLock::new(Vec::new())),
-            loading_semaphore: Arc::new(Semaphore::new(config.max_concurrent_loads)),
+            loading_semaphore: Semaphore::new(config.max_concurrent_loads),
             w3d_loader,
             audio_loader: OnceCell::new(),
             texture_manager: None,
@@ -858,15 +858,7 @@ impl AssetManager {
         let path = path.to_path_buf();
         let load_start = Instant::now();
 
-        // Acquire loading semaphore
-        let permit =
-            self.loading_semaphore
-                .acquire()
-                .await
-                .map_err(|error| AssetError::LoadingFailed {
-                    path: path.display().to_string(),
-                    error: error.to_string(),
-                })?;
+        let permit = self.loading_semaphore.acquire().await;
 
         // Determine asset type
         let asset_type =

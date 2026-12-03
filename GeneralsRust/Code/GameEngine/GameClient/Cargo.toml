@@ -17,6 +17,8 @@ autoexamples = false
 workspace = true
 
 [dependencies]
+async-lock = "3.4"
+event-listener = "5.4"
 futures.workspace = true
 generals_particles = { path = "../Particles" }
 generals_ui = { path = "../UI" }
@@ -50,7 +52,8 @@ bitflags = {workspace = true}
 once_cell = {workspace = true}
 parking_lot = { workspace = true }
 rand = { workspace = true }
-reqwest = { workspace = true }
+reqwest = { workspace = true, optional = true }
+url.workspace = true
 
 # Serialization
 serde = { workspace = true }
@@ -139,7 +142,7 @@ mockall = {workspace = true}
 # while requiring an explicit `online_ui`, `network`, or `multiplayer` opt-in.
 default = ["platform-native"]
 video = []  # Video features temporarily disabled
-network = ["dep:game_network_crate"]
+network = ["dep:game_network_crate", "dep:reqwest", "dep:tokio"]
 multiplayer = ["network"]
 online_ui = ["network"]
 debug_graphics = []
@@ -220,11 +223,17 @@ path = "benches/rendering.rs"
 async-io = "2.6"
 futures = { workspace = true, features = ["thread-pool"] }
 rodio = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, optional = true }
 spirv-reflect = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
 gloo-timers = { version = "0.3", features = ["futures"] }
 rodio = { workspace = true, features = ["wasm-bindgen"] }
+tokio = { version = "1.53.1", optional = true, default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 tokio = { version = "1.53.1", default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }

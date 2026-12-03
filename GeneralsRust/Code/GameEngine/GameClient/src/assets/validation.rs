@@ -11,7 +11,7 @@
 //! - Automatic repair and recovery
 
 use crc32fast::Hasher as CrcHasher;
-use reqwest::Url;
+use url::Url;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -884,29 +884,39 @@ impl AssetValidator {
 
         let target = config.fallback_path.to_string_lossy();
         if let Ok(url) = Url::parse(&target) {
-            let response =
-                reqwest::get(url.clone())
+            #[cfg(not(feature = "network"))]
+            {
+                Err(ValidationError::RepairFailed {
+                    path: url.to_string(),
+                    error: "remote fallback requires the network feature".to_owned(),
+                })
+            }
+            #[cfg(feature = "network")]
+            {
+                let response =
+                    reqwest::get(url.clone())
+                        .await
+                        .map_err(|error| ValidationError::RepairFailed {
+                            path: url.to_string(),
+                            error: error.to_string(),
+                        })?;
+
+                if !response.status().is_success() {
+                    return Err(ValidationError::RepairFailed {
+                        path: url.to_string(),
+                        error: format!("HTTP {}", response.status()),
+                    });
+                }
+
+                let bytes = response
+                    .bytes()
                     .await
                     .map_err(|error| ValidationError::RepairFailed {
                         path: url.to_string(),
                         error: error.to_string(),
                     })?;
-
-            if !response.status().is_success() {
-                return Err(ValidationError::RepairFailed {
-                    path: url.to_string(),
-                    error: format!("HTTP {}", response.status()),
-                });
+                Ok(bytes.to_vec())
             }
-
-            let bytes = response
-                .bytes()
-                .await
-                .map_err(|error| ValidationError::RepairFailed {
-                    path: url.to_string(),
-                    error: error.to_string(),
-                })?;
-            Ok(bytes.to_vec())
         } else {
             std::fs::read(&config.fallback_path).map_err(|error| ValidationError::RepairFailed {
                 path: config.fallback_path.to_string_lossy().to_string(),

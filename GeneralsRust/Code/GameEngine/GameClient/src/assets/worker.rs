@@ -4,9 +4,9 @@ use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
+use event_listener::EventListener;
 use futures::future::{FutureExt, RemoteHandle, select};
 use futures::pin_mut;
-use tokio::sync::Notify;
 
 pub(super) type WorkerHandle = RemoteHandle<std::thread::Result<()>>;
 
@@ -22,6 +22,13 @@ impl AssetWorkers {
         &self,
         task: impl Future<Output = ()> + Send + 'static,
     ) -> std::io::Result<WorkerHandle> {
+        #[cfg(feature = "network")]
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            // Remote fallback downloads use the networking runtime.
+            let (task, handle) = AssertUnwindSafe(task).catch_unwind().remote_handle();
+            runtime.spawn(task);
+            return Ok(handle);
+        }
         let pool = self.pool.get_or_try_init(|| {
             futures::executor::ThreadPoolBuilder::new()
                 .name_prefix("generals-assets-")
@@ -51,8 +58,7 @@ pub(super) async fn delay(duration: Duration) {
     gloo_timers::future::TimeoutFuture::new(duration.as_millis() as u32).await;
 }
 
-pub(super) async fn wait_until_notified_or_elapsed(notify: &Notify, duration: Duration) {
-    let notified = notify.notified();
+pub(super) async fn wait_until_notified_or_elapsed(notified: EventListener, duration: Duration) {
     let elapsed = delay(duration);
     pin_mut!(notified, elapsed);
     let _ = select(notified, elapsed).await;

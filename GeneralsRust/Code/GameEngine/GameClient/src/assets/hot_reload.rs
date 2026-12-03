@@ -46,7 +46,8 @@ use std::sync::{
 use std::time::{Duration, Instant, SystemTime};
 use thiserror::Error;
 
-use tokio::sync::{Notify, mpsc};
+use event_listener::Event as WorkerNotification;
+use std::sync::mpsc;
 use super::worker::{AssetWorkers, WorkerHandle, delay, wait_until_notified_or_elapsed};
 
 use super::{AssetError, AssetHandle, AssetType};
@@ -298,7 +299,7 @@ struct SharedState {
     /// Shutdown coordination: main thread sets the flag / notifies; worker and
     /// profiler tasks observe.
     shutdown_signal: AtomicBool,
-    shutdown_notify: Notify,
+    shutdown_notify: WorkerNotification,
 
     /// Main thread writes (`register_dependency`), worker task reads (cascade
     /// reloads), main thread reads (`generate_debug_visualization`).
@@ -337,7 +338,7 @@ struct HotReloadRuntime {
     profiler_handle: Option<WorkerHandle>,
     /// Receiving end of the watcher-event channel, parked here until `start`
     /// hands it to the worker task (the worker then owns it exclusively).
-    events_rx: Option<mpsc::UnboundedReceiver<AssetChangeEvent>>,
+    events_rx: Option<mpsc::Receiver<AssetChangeEvent>>,
 }
 
 /// Complete Hot Reload Management System
@@ -348,7 +349,7 @@ pub struct HotReloadManager {
     /// Watcher-thread -> worker-task event channel. The manager keeps the
     /// sending end (cloned into the watcher callback on the main thread);
     /// the receiving end is parked in `runtime` until the worker takes it.
-    events_tx: mpsc::UnboundedSender<AssetChangeEvent>,
+    events_tx: mpsc::Sender<AssetChangeEvent>,
 
     /// Registration tables + counters shared with the worker/profiler tasks.
     shared: Arc<SharedState>,
@@ -370,13 +371,13 @@ impl HotReloadManager {
 
         // Watcher thread --[AssetChangeEvent]--> worker task. The sender stays
         // on the manager; the receiver is handed to the worker task in `start`.
-        let (events_tx, events_rx) = mpsc::unbounded_channel();
+        let (events_tx, events_rx) = mpsc::channel();
 
         Ok(Self {
             events_tx,
             shared: Arc::new(SharedState {
                 shutdown_signal: AtomicBool::new(false),
-                shutdown_notify: Notify::new(),
+                shutdown_notify: WorkerNotification::new(),
                 dependencies: RwLock::new(HashMap::new()),
                 paths: RwLock::new(PathMaps::default()),
                 reload_attempts: RwLock::new(HashMap::new()),
@@ -431,7 +432,7 @@ impl HotReloadManager {
             .unwrap_or_else(|| {
                 // Only reachable if `start` is called twice; a disconnected
                 // channel just idles the extra worker.
-                let (_, rx) = mpsc::unbounded_channel();
+                let (_, rx) = mpsc::channel();
                 rx
             });
 
@@ -512,7 +513,7 @@ impl HotReloadManager {
     fn handle_file_event(
         event: Event,
         debounce_map: &mut HashMap<PathBuf, Instant>,
-        events_tx: &mpsc::UnboundedSender<AssetChangeEvent>,
+        events_tx: &mpsc::Sender<AssetChangeEvent>,
         config: &HotReloadConfig,
     ) {
         let change_type = match event.kind {
@@ -593,7 +594,7 @@ impl HotReloadManager {
     /// no lock.
     fn spawn_worker_task(
         &self,
-        mut events_rx: mpsc::UnboundedReceiver<AssetChangeEvent>,
+        events_rx: mpsc::Receiver<AssetChangeEvent>,
     ) -> std::io::Result<WorkerHandle> {
         let shared = Arc::clone(&self.shared);
         let config = self.config.clone();
@@ -615,8 +616,8 @@ impl HotReloadManager {
                 for _ in 0..10 {
                     match events_rx.try_recv() {
                         Ok(change) => changes.push(change),
-                        Err(mpsc::error::TryRecvError::Empty) => break,
-                        Err(mpsc::error::TryRecvError::Disconnected) => break,
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => break,
                     }
                 }
 
@@ -638,8 +639,10 @@ impl HotReloadManager {
                 }
 
                 // Wait for more work or timeout
-                wait_until_notified_or_elapsed(&shared.shutdown_notify, Duration::from_millis(100))
-                    .await;
+                let notified = shared.shutdown_notify.listen();
+                if !shared.shutdown_signal.load(Ordering::Relaxed) {
+                    wait_until_notified_or_elapsed(notified, Duration::from_millis(100)).await;
+                }
             }
 
             log::debug!("Hot reload worker stopped");
@@ -1137,7 +1140,7 @@ impl HotReloadManager {
 
         // Signal shutdown
         self.shared.shutdown_signal.store(true, Ordering::Relaxed);
-        self.shared.shutdown_notify.notify_waiters();
+        self.shared.shutdown_notify.notify(usize::MAX);
 
         // Tear down the main-thread lifecycle slot: dropping the watcher stops
         // new events at the source, then we wait for the tasks to drain out.
@@ -1185,7 +1188,7 @@ use super::glob_match;
 impl Drop for HotReloadManager {
     fn drop(&mut self) {
         self.shared.shutdown_signal.store(true, Ordering::Relaxed);
-        self.shared.shutdown_notify.notify_waiters();
+        self.shared.shutdown_notify.notify(usize::MAX);
     }
 }
 
@@ -1321,7 +1324,7 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         // The watcher-thread -> worker-task handoff is a channel; verify the
         // debounce + send logic in isolation with a local receiver.
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel();
         let mut debounce_map: HashMap<PathBuf, Instant> = HashMap::new();
         let config = HotReloadConfig {
             debounce_duration_ms: 10_000,
