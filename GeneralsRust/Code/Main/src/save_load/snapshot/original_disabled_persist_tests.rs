@@ -1,9 +1,5 @@
 use super::*;
 
-fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
-    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
-    decode(&records)
-}
 use crate::game_logic::{Team, ThingTemplate};
 
 fn owner() -> (GameLogic, ObjectId) {
@@ -102,13 +98,13 @@ fn encoded_flags_and_deadlines_restore_without_positional_layout_changes() {
     }
 }
 #[test]
-fn malformed_frame_and_owner_roster_reject_before_receiver_mutation() {
+fn invalid_disabled_owner_rosters_reject() {
     let (world, id) = owner();
     let snapshot = super::super::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
     assert!(validate(Some(&[]), &[], &snapshot.objects).is_err());
-    let record = Record {
+    let record = OriginalDisabledObjectSnapshot {
         object_id: id.0,
         awestruck: true,
         brainwashed: false,
@@ -122,7 +118,7 @@ fn malformed_frame_and_owner_roster_reject_before_receiver_mutation() {
     let mut unknown = record.clone();
     unknown.object_id += 1;
     assert!(validate(Some(&[unknown]), &[], &snapshot.objects).is_err());
-    let deadline = |object_id| HeldDeadline { object_id, deadline: 50 };
+    let deadline = |object_id| OriginalDisabledHeldDeadlineSnapshot { object_id, deadline: 50 };
     assert!(
         validate(
             Some(std::slice::from_ref(&record)),
@@ -133,16 +129,7 @@ fn malformed_frame_and_owner_roster_reject_before_receiver_mutation() {
     assert!(
         validate(Some(&[record]), &[deadline(id.0 + 1)], &snapshot.objects).is_err()
     );
-    let mut bytes = TAG.to_vec();
-    bytes.extend_from_slice(&capture_record(&world).unwrap().legacy_body().unwrap());
-    for length in TAG.len()..bytes.len() {
-        assert!(decode_bytes(&bytes[..length]).is_err());
-    }
-    let mut bad = bytes.clone();
-    bad[4..8].copy_from_slice(&(VERSION + 1).to_le_bytes());
-    assert!(decode_bytes(&bad).is_err());
-    bytes.extend_from_within(..);
-    assert!(decode_bytes(&bytes).is_err());
+
 }
 
 #[test]
@@ -224,15 +211,11 @@ fn malformed_complete_roster_leaves_direct_receiver_unchanged() {
     let (source, _) = owner();
     let builder = super::super::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let payload = bincode_legacy::serialize(&Vec::<Record>::new()).unwrap();
-    *snapshot
-        .lifecycle_records
-        .original_disabled
-        .as_mut()
-        .unwrap() = crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(
-        VERSION_WITH_SCRIPT_STATUS,
-        payload,
-    );
+    let record = snapshot.lifecycle_records.original_disabled.as_mut().unwrap();
+    let LifecycleRecordPayload::OriginalDisabled(typed) = &mut record.payload else {
+        panic!("the saved disabled roster must be typed");
+    };
+    typed.records.clear();
     let (mut receiver, id) = owner();
     receiver.frame = 99;
     receiver

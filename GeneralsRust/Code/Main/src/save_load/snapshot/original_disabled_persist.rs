@@ -1,73 +1,23 @@
 //! Original disabled-mask state absent from the positional host status.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 use super::ObjectSnapshot;
 use crate::game_logic::object::ScriptDisable;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-const TAG: &[u8; 4] = b"ODIS";
 const VERSION_WITH_SCRIPT_STATUS: u32 = 2;
 const VERSION_WITH_HELD_DEADLINES: u32 = 3;
 const VERSION_WITH_UNDERPOWERED_DEADLINE: u32 = 4;
 pub(crate) const VERSION: u32 = 5;
-#[derive(Clone, Serialize, Deserialize)]
-pub(super) struct Record {
-    object_id: u32,
-    awestruck: bool,
-    brainwashed: bool,
-    awestruck_until: u32,
-    brainwashed_until: u32,
-    script_status_disabled: Option<bool>,
-}
-#[derive(Serialize, Deserialize)]
-struct RecordV1 {
-    object_id: u32,
-    awestruck: bool,
-    brainwashed: bool,
-    awestruck_until: u32,
-    brainwashed_until: u32,
-}
-#[derive(Serialize, Deserialize)]
-pub(super) struct HeldDeadline {
-    object_id: u32,
-    deadline: u32,
+#[derive(Default)]
+pub(super) struct DisabledContinuation<'a> {
+    pub records: Option<&'a [OriginalDisabledObjectSnapshot]>,
+    pub held_deadlines: &'a [OriginalDisabledHeldDeadlineSnapshot],
+    pub inactive_underpowered: &'a [u32],
+    pub script_disables: &'a [OriginalDisabledScriptDisableSnapshot],
 }
 
-#[derive(Serialize, Deserialize)]
-struct RecordPayload {
-    records: Vec<Record>,
-    held_deadlines: Vec<HeldDeadline>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct RecordPayloadWithUnderpoweredDeadline {
-    disabled: RecordPayload,
-    inactive_underpowered: Vec<u32>,
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct ScriptDisableRecord {
-    object_id: u32,
-    script_underpowered: bool,
-    inactive_disabled_deadline: bool,
-    inactive_unpowered_deadline: bool,
-}
-
-#[derive(Serialize, Deserialize)]
-struct RecordPayloadWithScriptDisables {
-    records: Vec<Record>,
-    held_deadlines: Vec<HeldDeadline>,
-    inactive_underpowered: Vec<u32>,
-    script_disables: Vec<ScriptDisableRecord>,
-}
-
-pub(super) struct Decoded {
-    pub records: Option<Vec<Record>>,
-    pub held_deadlines: Vec<HeldDeadline>,
-    pub inactive_underpowered: Vec<u32>,
-    pub script_disables: Vec<ScriptDisableRecord>,
-}
 pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
     use game_engine::common::game_common::{FOREVER, NEVER};
 
@@ -136,8 +86,8 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
     Ok(super::LifecycleRecordSnapshot::original_disabled(version, snapshot))
 }
 
-/// Schema-94 typed ODIS continuation. The outer record version remains part of
-/// the typed snapshot so historical v1-v5 wire shapes re-encode exactly.
+/// Schema-94 typed disabled-state continuation. The record version determines
+/// which optional fields the receiving world may restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OriginalDisabledSnapshot {
     pub records: Vec<OriginalDisabledObjectSnapshot>,
@@ -168,81 +118,6 @@ pub struct OriginalDisabledScriptDisableSnapshot {
     pub script_underpowered: bool,
     pub inactive_disabled_deadline: bool,
     pub inactive_unpowered_deadline: bool,
-}
-
-pub(crate) fn encode_typed_payload(
-    version: u32,
-    typed: &OriginalDisabledSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, typed)?;
-    let records = typed.records.iter().map(record_from_typed).collect::<Vec<_>>();
-    let held = typed.held_deadlines.iter().map(held_from_typed).collect::<Vec<_>>();
-    let scripts = typed.script_disables.iter().map(script_from_typed).collect::<Vec<_>>();
-    match version {
-        1 => bincode_legacy::serialize(
-            &typed
-                .records
-                .iter()
-                .map(|row| RecordV1 {
-                    object_id: row.object_id,
-                    awestruck: row.awestruck,
-                    brainwashed: row.brainwashed,
-                    awestruck_until: row.awestruck_until,
-                    brainwashed_until: row.brainwashed_until,
-                })
-                .collect::<Vec<_>>(),
-        )
-        .map_err(corrupted),
-        VERSION_WITH_SCRIPT_STATUS => bincode_legacy::serialize(&records).map_err(corrupted),
-        VERSION_WITH_HELD_DEADLINES => bincode_legacy::serialize(&RecordPayload {
-            records,
-            held_deadlines: held,
-        })
-        .map_err(corrupted),
-        VERSION_WITH_UNDERPOWERED_DEADLINE => {
-            bincode_legacy::serialize(&RecordPayloadWithUnderpoweredDeadline {
-                disabled: RecordPayload {
-                    records,
-                    held_deadlines: held,
-                },
-                inactive_underpowered: typed.inactive_underpowered.clone(),
-            })
-            .map_err(corrupted)
-        }
-        VERSION => bincode_legacy::serialize(&RecordPayloadWithScriptDisables {
-            records,
-            held_deadlines: held,
-            inactive_underpowered: typed.inactive_underpowered.clone(),
-            script_disables: scripts,
-        })
-        .map_err(corrupted),
-        _ => Err(corrupted("unknown version")),
-    }
-}
-
-pub(crate) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<OriginalDisabledSnapshot> {
-    let mut frame = Vec::with_capacity(bytes.len() + 12);
-    frame.extend_from_slice(TAG);
-    frame.extend_from_slice(&version.to_le_bytes());
-    frame.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-    frame.extend_from_slice(bytes);
-    let decoded = decode(&LifecycleRecords::parse(&frame)?)?;
-    let typed = OriginalDisabledSnapshot {
-        records: decoded
-            .records
-            .unwrap_or_default()
-            .iter()
-            .map(record_to_typed)
-            .collect(),
-        held_deadlines: decoded.held_deadlines.iter().map(held_to_typed).collect(),
-        inactive_underpowered: decoded.inactive_underpowered,
-        script_disables: decoded.script_disables.iter().map(script_to_typed).collect(),
-    };
-    validate_typed_payload(version, &typed)?;
-    Ok(typed)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -298,168 +173,27 @@ pub(crate) fn validate_typed_payload(
     Ok(())
 }
 
-pub(super) fn typed_to_decoded(typed: &OriginalDisabledSnapshot) -> Decoded {
-    Decoded {
-        records: Some(typed.records.iter().map(record_from_typed).collect()),
-        held_deadlines: typed.held_deadlines.iter().map(held_from_typed).collect(),
-        inactive_underpowered: typed.inactive_underpowered.clone(),
-        script_disables: typed.script_disables.iter().map(script_from_typed).collect(),
-    }
-}
-
-fn record_to_typed(row: &Record) -> OriginalDisabledObjectSnapshot {
-    OriginalDisabledObjectSnapshot {
-        object_id: row.object_id,
-        awestruck: row.awestruck,
-        brainwashed: row.brainwashed,
-        awestruck_until: row.awestruck_until,
-        brainwashed_until: row.brainwashed_until,
-        script_status_disabled: row.script_status_disabled,
-    }
-}
-fn record_from_typed(row: &OriginalDisabledObjectSnapshot) -> Record {
-    Record {
-        object_id: row.object_id,
-        awestruck: row.awestruck,
-        brainwashed: row.brainwashed,
-        awestruck_until: row.awestruck_until,
-        brainwashed_until: row.brainwashed_until,
-        script_status_disabled: row.script_status_disabled,
-    }
-}
-fn held_to_typed(row: &HeldDeadline) -> OriginalDisabledHeldDeadlineSnapshot {
-    OriginalDisabledHeldDeadlineSnapshot {
-        object_id: row.object_id,
-        deadline: row.deadline,
-    }
-}
-fn held_from_typed(row: &OriginalDisabledHeldDeadlineSnapshot) -> HeldDeadline {
-    HeldDeadline {
-        object_id: row.object_id,
-        deadline: row.deadline,
-    }
-}
-fn script_to_typed(row: &ScriptDisableRecord) -> OriginalDisabledScriptDisableSnapshot {
-    OriginalDisabledScriptDisableSnapshot {
-        object_id: row.object_id,
-        script_underpowered: row.script_underpowered,
-        inactive_disabled_deadline: row.inactive_disabled_deadline,
-        inactive_unpowered_deadline: row.inactive_unpowered_deadline,
-    }
-}
-fn script_from_typed(row: &OriginalDisabledScriptDisableSnapshot) -> ScriptDisableRecord {
-    ScriptDisableRecord {
-        object_id: row.object_id,
-        script_underpowered: row.script_underpowered,
-        inactive_disabled_deadline: row.inactive_disabled_deadline,
-        inactive_unpowered_deadline: row.inactive_unpowered_deadline,
-    }
-}
-
-/// The tagged-record index owns framing. Never scan arbitrary payload bytes.
-pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records_index.get(TAG) else {
-        return Ok(Decoded {
-            records: None,
-            held_deadlines: Vec::new(),
-            inactive_underpowered: Vec::new(),
-            script_disables: Vec::new(),
-        });
+pub(super) fn prepare(
+    record: Option<&LifecycleRecordSnapshot>,
+) -> SaveLoadResult<DisabledContinuation<'_>> {
+    let Some(record) = record else {
+        return Ok(DisabledContinuation::default());
     };
-    let version = record.version();
-    if !matches!(
-        version,
-        1 | VERSION_WITH_SCRIPT_STATUS | VERSION_WITH_HELD_DEADLINES
-            | VERSION_WITH_UNDERPOWERED_DEADLINE | VERSION
-    ) {
-        return Err(corrupted("unknown version"));
-    }
-    if let Some(typed_payload) = record.typed_payload() {
-        let LifecycleRecordPayload::OriginalDisabled(typed) = typed_payload else {
-            return Err(corrupted("invalid typed original-disabled representation"));
-        };
-        validate_typed_payload(version, typed)?;
-        return Ok(typed_to_decoded(typed));
-    }
-    let payload = record.payload();
-    let payload_length = payload.len();
-    let (records, held_deadlines, inactive_underpowered, script_disables, consumed) = match version {
-        1 => {
-            let (old, consumed): (Vec<RecordV1>, usize) =
-                bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            let records = old
-                .into_iter()
-                .map(|entry| Record {
-                    object_id: entry.object_id,
-                    awestruck: entry.awestruck,
-                    brainwashed: entry.brainwashed,
-                    awestruck_until: entry.awestruck_until,
-                    brainwashed_until: entry.brainwashed_until,
-                    script_status_disabled: None,
-                })
-                .collect();
-            (records, Vec::new(), Vec::new(), Vec::new(), consumed)
-        }
-        VERSION_WITH_SCRIPT_STATUS => {
-            let (records, consumed) =
-                bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            (records, Vec::new(), Vec::new(), Vec::new(), consumed)
-        }
-        VERSION_WITH_HELD_DEADLINES => {
-            let (decoded, consumed): (RecordPayload, usize) =
-                bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            (decoded.records, decoded.held_deadlines, Vec::new(), Vec::new(), consumed)
-        }
-        VERSION_WITH_UNDERPOWERED_DEADLINE => {
-            let (decoded, consumed): (RecordPayloadWithUnderpoweredDeadline, usize) =
-                bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            (
-                decoded.disabled.records,
-                decoded.disabled.held_deadlines,
-                decoded.inactive_underpowered,
-                Vec::new(),
-                consumed,
-            )
-        }
-        VERSION => {
-            let (decoded, consumed): (RecordPayloadWithScriptDisables, usize) =
-                bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            (
-                decoded.records,
-                decoded.held_deadlines,
-                decoded.inactive_underpowered,
-                decoded.script_disables,
-                consumed,
-            )
-        }
-        _ => unreachable!("disabled continuation version checked above"),
+    let LifecycleRecordPayload::OriginalDisabled(typed) = &record.payload else {
+        return Err(corrupted("invalid typed original-disabled representation"));
     };
-    if version >= VERSION_WITH_SCRIPT_STATUS
-        && records
-            .iter()
-            .any(|record: &Record| record.script_status_disabled.is_none())
-    {
-        return Err(corrupted("missing script status"));
-    }
-    if consumed != payload_length {
-        return Err(corrupted("trailing or duplicate records"));
-    }
-    Ok(Decoded {
-        records: Some(records),
-        held_deadlines,
-        inactive_underpowered,
-        script_disables,
+    validate_typed_payload(record.version, typed)?;
+    Ok(DisabledContinuation {
+        records: Some(&typed.records),
+        held_deadlines: &typed.held_deadlines,
+        inactive_underpowered: &typed.inactive_underpowered,
+        script_disables: &typed.script_disables,
     })
 }
 
 pub(super) fn validate(
-    records: Option<&[Record]>,
-    held_deadlines: &[HeldDeadline],
+    records: Option<&[OriginalDisabledObjectSnapshot]>,
+    held_deadlines: &[OriginalDisabledHeldDeadlineSnapshot],
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let Some(records) = records else {
@@ -489,7 +223,7 @@ pub(super) fn validate(
 }
 
 /// Apply after OXOB has restored the active bit and its implied deadline.
-pub(super) fn apply_held_deadlines(held_deadlines: &[HeldDeadline], world: &mut GameLogic) {
+pub(super) fn apply_held_deadlines(held_deadlines: &[OriginalDisabledHeldDeadlineSnapshot], world: &mut GameLogic) {
     for entry in held_deadlines {
         if let Some(object) = world.objects.get_mut(&ObjectId(entry.object_id)) {
             object.status.disabled_held_until_frame = entry.deadline;
@@ -524,7 +258,7 @@ pub(super) fn apply_inactive_underpowered_deadlines(ids: &[u32], world: &mut Gam
 }
 
 pub(super) fn validate_script_disables(
-    records: &[ScriptDisableRecord],
+    records: &[OriginalDisabledScriptDisableSnapshot],
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<()> {
     let mut seen = HashSet::new();
@@ -542,7 +276,7 @@ pub(super) fn validate_script_disables(
     Ok(())
 }
 
-pub(super) fn apply_script_disables(records: &[ScriptDisableRecord], world: &mut GameLogic) {
+pub(super) fn apply_script_disables(records: &[OriginalDisabledScriptDisableSnapshot], world: &mut GameLogic) {
     use game_engine::common::game_common::FOREVER;
 
     for record in records {
@@ -559,7 +293,7 @@ pub(super) fn apply_script_disables(records: &[ScriptDisableRecord], world: &mut
 }
 /// Reconstruct the saved script bit before each Object is admitted, so its
 /// restore callbacks cannot observe the old combined-mask approximation.
-pub(super) fn script_status_flags(records: Option<&[Record]>) -> HashMap<ObjectId, bool> {
+pub(super) fn script_status_flags(records: Option<&[OriginalDisabledObjectSnapshot]>) -> HashMap<ObjectId, bool> {
     records
         .into_iter()
         .flatten()
@@ -570,7 +304,7 @@ pub(super) fn script_status_flags(records: Option<&[Record]>) -> HashMap<ObjectI
         })
         .collect()
 }
-pub(super) fn apply(records: Option<&[Record]>, world: &mut GameLogic) {
+pub(super) fn apply(records: Option<&[OriginalDisabledObjectSnapshot]>, world: &mut GameLogic) {
     // Pre-native saves explicitly restore both unsupported bits clear.
     for object in world.objects.registered_values_mut() {
         object.status.disabled_awestruck = false;
@@ -628,75 +362,23 @@ mod typed_record_tests {
     }
 
     #[test]
-    fn typed_payload_reencodes_exact_v5_legacy_shape() {
+    fn duplicate_owner_and_version_shape_errors_reject() {
         let typed = typed();
-        let encoded = encode_typed_payload(VERSION, &typed).unwrap();
-        assert_eq!(decode_legacy_payload(VERSION, &encoded).unwrap(), typed);
-        assert_eq!(encode_typed_payload(VERSION, &typed).unwrap(), encoded);
-    }
-
-    #[test]
-    fn trailing_duplicate_and_version_shape_errors_reject() {
-        let typed = typed();
-        let mut encoded = encode_typed_payload(VERSION, &typed).unwrap();
-        encoded.push(0);
-        assert!(decode_legacy_payload(VERSION, &encoded).is_err());
         let mut duplicate = typed.clone();
         duplicate.records.push(duplicate.records[0].clone());
         assert!(validate_typed_payload(VERSION, &duplicate).is_err());
-        assert!(encode_typed_payload(VERSION_WITH_SCRIPT_STATUS, &typed).is_err());
-    }
-
-
-    #[test]
-    fn legacy_v3_and_v4_reencode_their_exact_shapes() {
-        let full = typed();
-        for version in [VERSION_WITH_HELD_DEADLINES, VERSION_WITH_UNDERPOWERED_DEADLINE] {
-            let shaped = OriginalDisabledSnapshot {
-                records: full.records.clone(),
-                held_deadlines: full.held_deadlines.clone(),
-                inactive_underpowered: if version >= VERSION_WITH_UNDERPOWERED_DEADLINE {
-                    full.inactive_underpowered.clone()
-                } else {
-                    Vec::new()
-                },
-                script_disables: Vec::new(),
-            };
-            let encoded = encode_typed_payload(version, &shaped).unwrap();
-            assert_eq!(decode_legacy_payload(version, &encoded).unwrap(), shaped);
-            assert_eq!(encode_typed_payload(version, &shaped).unwrap(), encoded);
-        }
+        assert!(validate_typed_payload(VERSION_WITH_SCRIPT_STATUS, &typed).is_err());
     }
 
     #[test]
-    fn promoted_v2_round_trips_through_legacy_body() {
-        let typed = OriginalDisabledSnapshot {
-            records: vec![typed().records[0].clone()],
-            held_deadlines: Vec::new(),
-            inactive_underpowered: Vec::new(),
-            script_disables: Vec::new(),
-        };
-        let encoded = encode_typed_payload(VERSION_WITH_SCRIPT_STATUS, &typed).unwrap();
-        assert_eq!(
-            decode_legacy_payload(VERSION_WITH_SCRIPT_STATUS, &encoded).unwrap(),
-            typed
-        );
-    }
-
-    #[test]
-    fn legacy_v1_lifts_without_script_status_once() {
-        let rows = vec![RecordV1 {
-            object_id: 4,
-            awestruck: true,
-            brainwashed: true,
-            awestruck_until: 10,
-            brainwashed_until: 20,
-        }];
-        let bytes = bincode_legacy::serialize(&rows).unwrap();
-        let typed = decode_legacy_payload(1, &bytes).unwrap();
-        assert_eq!(typed.records.len(), 1);
-        assert_eq!(typed.records[0].script_status_disabled, None);
-        assert_eq!(encode_typed_payload(1, &typed).unwrap(), bytes);
-        assert!(encode_typed_payload(VERSION, &typed).is_err());
+    fn version_one_preserves_the_receiving_script_status() {
+        let mut typed = typed();
+        typed.records[0].script_status_disabled = None;
+        typed.held_deadlines.clear();
+        typed.inactive_underpowered.clear();
+        typed.script_disables.clear();
+        let record = LifecycleRecordSnapshot::original_disabled(1, typed);
+        let disabled = prepare(Some(&record)).unwrap();
+        assert!(script_status_flags(disabled.records).is_empty());
     }
 }

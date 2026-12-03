@@ -646,18 +646,20 @@ impl SnapshotBuilder {
             &snapshot.lifecycle,
             native_lifecycle.predates_emp,
         )?;
-        let original_disabled = super::super::original_disabled_persist::decode(&records)?;
+        let original_disabled = super::super::original_disabled_persist::prepare(
+            snapshot.lifecycle_records.original_disabled.as_ref(),
+        )?;
         super::super::original_disabled_persist::validate(
-            original_disabled.records.as_deref(),
-            &original_disabled.held_deadlines,
+            original_disabled.records,
+            original_disabled.held_deadlines,
             &snapshot.objects,
         )?;
         super::super::original_disabled_persist::validate_inactive_underpowered_deadlines(
-            &original_disabled.inactive_underpowered,
+            original_disabled.inactive_underpowered,
             &snapshot.objects,
         )?;
         super::super::original_disabled_persist::validate_script_disables(
-            &original_disabled.script_disables,
+            original_disabled.script_disables,
             &snapshot.objects,
         )?;
         let repair_dock = super::super::repair_dock_persist::decode(&records)?;
@@ -921,7 +923,7 @@ impl SnapshotBuilder {
             object_order.saved_order.as_deref(),
             &super::super::geometry_shape_persist::shapes(geometry_shapes.records.as_deref()),
             &super::super::original_disabled_persist::script_status_flags(
-                original_disabled.records.as_deref(),
+                original_disabled.records,
             ),
             &current_layers,
             &object_status_bits,
@@ -943,7 +945,7 @@ impl SnapshotBuilder {
             game_logic,
         );
         super::super::original_disabled_persist::apply(
-            original_disabled.records.as_deref(),
+            original_disabled.records,
             game_logic,
         );
         super::super::repair_dock_persist::apply(repair_dock.records.as_deref(), game_logic);
@@ -1096,15 +1098,15 @@ impl SnapshotBuilder {
         let transport_projection =
             super::super::object_xfer_persist::apply(object_continuations, game_logic)?;
         super::super::original_disabled_persist::apply_held_deadlines(
-            &original_disabled.held_deadlines,
+            original_disabled.held_deadlines,
             game_logic,
         );
         super::super::original_disabled_persist::apply_inactive_underpowered_deadlines(
-            &original_disabled.inactive_underpowered,
+            original_disabled.inactive_underpowered,
             game_logic,
         );
         super::super::original_disabled_persist::apply_script_disables(
-            &original_disabled.script_disables,
+            original_disabled.script_disables,
             game_logic,
         );
         super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
