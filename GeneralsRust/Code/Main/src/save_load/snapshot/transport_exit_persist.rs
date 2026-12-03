@@ -30,17 +30,6 @@ pub struct TransportExitRecordSnapshot {
     pub frame_exit_not_busy: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct TransportExitPersistPayload {
-    objects: Vec<TransportExitPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct TransportExitPersist {
-    object_id: u32,
-    frame_exit_not_busy: u32,
-}
-
 pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let records = capture(game_logic);
     if records.is_empty() {
@@ -65,16 +54,15 @@ pub(super) fn apply(
     };
     if record.version() != TXEB_VERSION {
         return Err(SaveLoadError::Corrupted(format!(
-            "unknown TXEB suffix version {}",
+            "unknown TXEB record version {}",
             record.version()
         )));
     }
     let rows = match record.typed_payload() {
         Some(LifecycleRecordPayload::TransportExits(rows)) => rows.clone(),
-        Some(_) => {
+        _ => {
             return Err(corrupted("invalid typed transport-exit representation"));
         }
-        None => decode_legacy_payload(record.payload())?,
     };
     apply_payload(game_logic, rows);
     Ok(())
@@ -101,43 +89,6 @@ fn capture(game_logic: &GameLogic) -> Vec<TransportExitRecordSnapshot> {
         });
     }
     objects
-}
-
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    records: &[TransportExitRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = TransportExitPersistPayload {
-        objects: records
-            .iter()
-            .map(|record| TransportExitPersist {
-                object_id: record.object_id.0,
-                frame_exit_not_busy: record.frame_exit_not_busy,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode the exact legacy bincode payload. Trailing bytes are corruption
-/// because they cannot be part of the one counted row vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<TransportExitRecordSnapshot>> {
-    let (decoded, used): (TransportExitPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .objects
-        .into_iter()
-        .map(|record| TransportExitRecordSnapshot {
-            object_id: ObjectId(record.object_id),
-            frame_exit_not_busy: record.frame_exit_not_busy,
-        })
-        .collect())
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -247,13 +198,13 @@ mod tests {
             let object = logic.host_object_mut(transport).expect("transport obj");
             object.frame_exit_not_busy = 44;
         }
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         let object = logic.host_object(transport).expect("transport");
         assert_eq!(object.frame_exit_not_busy, 0);
     }
 
     #[test]
-    fn typed_transport_exit_payload_round_trips_exact_legacy_bits() {
+    fn typed_transport_exit_payload_round_trips_exactly() {
         let rows = vec![
             TransportExitRecordSnapshot {
                 object_id: ObjectId(0x1020_3040),
@@ -264,34 +215,9 @@ mod tests {
                 frame_exit_not_busy: 44,
             },
         ];
-        let mut expected = 2u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&0x1020_3040u32.to_le_bytes());
-        expected.extend_from_slice(&88u32.to_le_bytes());
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.extend_from_slice(&44u32.to_le_bytes());
-
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-
-        let snapshot =
-            crate::save_load::snapshot::LifecycleRecordSnapshot::transport_exits(TXEB_VERSION, rows);
-        let mut legacy_body = TXEB_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_transport_exit_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[TransportExitRecordSnapshot {
-            object_id: ObjectId(1),
-            frame_exit_not_busy: 9,
-        }])
-        .unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let encoded = bincode_legacy::serialize(&rows).unwrap();
+        let restored: Vec<TransportExitRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        assert_eq!(restored, rows);
     }
 
     #[test]

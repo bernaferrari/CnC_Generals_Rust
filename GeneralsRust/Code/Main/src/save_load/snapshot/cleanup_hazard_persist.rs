@@ -4,8 +4,7 @@
 //! writes UpdateModule base plus `m_bestTargetID`, `m_inRange`,
 //! `m_nextScanFrames`, `m_nextShotAvailableInFrames`, `m_pos`, `m_moveRange`.
 //! Live stores the order on `GameLogic.cleanup_areas` as `HostCleanupAreaOrder`.
-//! Schema 72 stores the CLHA lifecycle record as typed semantic rows while
-//! retaining exact legacy bincode re-encoding for migration/direct-Xfer edges.
+//! Schema 72 records these orders as typed rows.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_cleanup_area::HostCleanupAreaOrder;
@@ -42,11 +41,6 @@ impl CleanupHazardRecordSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct CleanupHazardPersistPayload {
-    orders: Vec<HostCleanupAreaOrder>,
-}
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
@@ -72,16 +66,15 @@ pub(super) fn apply(
     };
     if record.version() != CLHA_VERSION {
         return Err(SaveLoadError::Corrupted(format!(
-            "unknown CLHA suffix version {}",
+            "unknown CLHA record version {}",
             record.version()
         )));
     }
     let orders = match record.typed_payload() {
         Some(LifecycleRecordPayload::CleanupHazards(rows)) => rows.clone(),
-        Some(_) => {
+        _ => {
             return Err(corrupted("invalid typed cleanup-hazard representation"));
         }
-        None => decode_legacy_payload(record.payload())?,
     };
     game_logic.cleanup_areas.restore_orders(
         orders
@@ -115,53 +108,6 @@ fn capture(game_logic: &GameLogic) -> Vec<CleanupHazardRecordSnapshot> {
             next_shot_frame: order.next_shot_frame,
         })
         .collect()
-}
-
-/// Re-encode typed orders in the exact legacy bincode body used by the
-/// positional migration boundary and direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    orders: &[CleanupHazardRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = CleanupHazardPersistPayload {
-        orders: orders
-            .iter()
-            .map(|order| HostCleanupAreaOrder {
-                caster_id: order.caster_id,
-                player_id: order.player_id,
-                location: order.location(),
-                move_range: order.move_range(),
-                next_shot_frame: order.next_shot_frame,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the one counted
-/// order vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<CleanupHazardRecordSnapshot>> {
-    let (decoded, used): (CleanupHazardPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .orders
-        .into_iter()
-        .map(|order| CleanupHazardRecordSnapshot {
-            caster_id: order.caster_id,
-            player_id: order.player_id,
-            location_bits: [
-                order.location.x.to_bits(),
-                order.location.y.to_bits(),
-                order.location.z.to_bits(),
-            ],
-            move_range_bits: order.move_range.to_bits(),
-            next_shot_frame: order.next_shot_frame,
-        })
-        .collect())
 }
 
 pub(super) fn validate_typed_payload(orders: &[CleanupHazardRecordSnapshot]) -> SaveLoadResult<()> {
@@ -244,12 +190,12 @@ mod tests {
     fn absent_suffix_clears_stale_cleanup_orders() {
         let mut logic = GameLogic::new();
         logic.cleanup_areas.set_cleanup_area_parameters(order());
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert!(logic.cleanup_areas.orders().is_empty());
     }
 
     #[test]
-    fn typed_cleanup_hazard_payload_round_trips_exact_legacy_bits() {
+    fn typed_cleanup_hazard_payload_round_trips_exactly() {
         let rows = vec![CleanupHazardRecordSnapshot {
             caster_id: ObjectId(7),
             player_id: 1,
@@ -261,40 +207,9 @@ mod tests {
             move_range_bits: 300.0f32.to_bits(),
             next_shot_frame: 88,
         }];
-        let mut expected = 1u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.extend_from_slice(&1u32.to_le_bytes());
-        expected.extend_from_slice(&120.0f32.to_bits().to_le_bytes());
-        expected.extend_from_slice(&0x8000_0000u32.to_le_bytes());
-        expected.extend_from_slice(&40.0f32.to_bits().to_le_bytes());
-        expected.extend_from_slice(&300.0f32.to_bits().to_le_bytes());
-        expected.extend_from_slice(&88u32.to_le_bytes());
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::cleanup_hazards(
-            CLHA_VERSION,
-            rows,
-        );
-        let mut legacy_body = CLHA_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_cleanup_hazard_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[CleanupHazardRecordSnapshot {
-            caster_id: ObjectId(1),
-            player_id: 0,
-            location_bits: [0, 0, 0],
-            move_range_bits: 50.0f32.to_bits(),
-            next_shot_frame: 4,
-        }])
-        .unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let encoded = bincode_legacy::serialize(&rows).unwrap();
+        let restored: Vec<CleanupHazardRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        assert_eq!(restored, rows);
     }
 
     #[test]

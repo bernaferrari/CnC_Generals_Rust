@@ -849,15 +849,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::TransportExits(records) => {
-                let payload = super::transport_exit_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::TransportExits(_) => {
+                return Err(corrupted(*b"TXEB", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::WeaponLeeches(records) => {
                 let payload = super::weapon_leech_persist::encode_typed_payload_version(
@@ -872,45 +865,17 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::WarehouseCrippling(records) => {
-                let payload = super::warehouse_crippling_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::WarehouseCrippling(_) => {
+                return Err(corrupted(*b"WHCR", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::CleanupHazards(records) => {
-                let payload = super::cleanup_hazard_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::CleanupHazards(_) => {
+                return Err(corrupted(*b"CLHA", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::PowerPlantRods(records) => {
-                let payload = super::power_plant_rods_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::PowerPlantRods(_) => {
+                return Err(corrupted(*b"PPRD", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::RebuildHoles(records) => {
-                let payload = super::rebuild_hole_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::RebuildHoles(_) => {
+                return Err(corrupted(*b"RHBH", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::ProductionDoors(records) => {
                 let payload =
@@ -943,15 +908,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::StealthGrants(records) => {
-                let payload = super::stealth_grant_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::StealthGrants(_) => {
+                return Err(corrupted(*b"STLG", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::InfernoFires(record) => {
                 let payload = super::inferno_fire_persist::encode_typed_payload(record)?;
@@ -2671,7 +2629,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"CBPD"
             | b"PDRP"
             | b"DZRP"
-            | b"RHBH"
             | b"SABL"
             | b"DCKQ"
             | b"MSRT"
@@ -2682,24 +2639,19 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"JTAI"
             | b"CHNK"
             | b"HKIN"
-            | b"WHCR"
             | b"FSGM"
             | b"MCRT"
             | b"GPSG"
             | b"DSCR"
             | b"AMOB"
-            | b"PPRD"
-            | b"CLHA"
             | b"PDLS"
             | b"PJST"
-            | b"TXEB"
             | b"BRBH"
             | b"OXOB"
             | b"INFR"
             | b"FWAL"
             | b"NMSD"
             | b"TRAI"
-            | b"STLG"
             | b"WLCH"
             | b"SCKP"
             | b"GFPT"

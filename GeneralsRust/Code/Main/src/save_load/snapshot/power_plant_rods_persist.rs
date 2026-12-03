@@ -33,18 +33,6 @@ pub struct PowerPlantRodsRecordSnapshot {
     pub done_frame: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct PowerPlantRodsPersistPayload {
-    plants: Vec<PowerPlantRodsPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PowerPlantRodsPersist {
-    object_id: u32,
-    rods_extended: bool,
-    done_frame: u32,
-}
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
@@ -68,16 +56,15 @@ pub(super) fn prepare(
     };
     if record.version() != PPRD_VERSION {
         return Err(SaveLoadError::Corrupted(format!(
-            "unknown PPRD suffix version {}",
+            "unknown PPRD record version {}",
             record.version()
         )));
     }
     let plants = match record.typed_payload() {
         Some(LifecycleRecordPayload::PowerPlantRods(rows)) => rows.clone(),
-        Some(_) => {
+        _ => {
             return Err(corrupted("invalid typed power-plant-rods representation"));
         }
-        None => decode_legacy_payload(record.payload())?,
     };
     let mut seen = HashSet::with_capacity(plants.len());
     if plants.iter().any(|plant| {
@@ -105,45 +92,6 @@ fn capture(game_logic: &GameLogic) -> Vec<PowerPlantRodsRecordSnapshot> {
     }
     plants.sort_unstable_by_key(|entry| entry.object_id.0);
     plants
-}
-
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    plants: &[PowerPlantRodsRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = PowerPlantRodsPersistPayload {
-        plants: plants
-            .iter()
-            .map(|plant| PowerPlantRodsPersist {
-                object_id: plant.object_id.0,
-                rods_extended: plant.rods_extended,
-                done_frame: plant.done_frame,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the one counted
-/// plant vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<PowerPlantRodsRecordSnapshot>> {
-    let (decoded, used): (PowerPlantRodsPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .plants
-        .into_iter()
-        .map(|plant| PowerPlantRodsRecordSnapshot {
-            object_id: ObjectId(plant.object_id),
-            rods_extended: plant.rods_extended,
-            done_frame: plant.done_frame,
-        })
-        .collect())
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -353,40 +301,15 @@ mod tests {
     }
 
     #[test]
-    fn typed_power_plant_rods_payload_round_trips_exact_legacy_bits() {
+    fn typed_power_plant_rods_payload_round_trips_exactly() {
         let rows = vec![PowerPlantRodsRecordSnapshot {
             object_id: ObjectId(7),
             rods_extended: true,
             done_frame: 120,
         }];
-        let mut expected = 1u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.push(1);
-        expected.extend_from_slice(&120u32.to_le_bytes());
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::power_plant_rods(
-            PPRD_VERSION,
-            rows,
-        );
-        let mut legacy_body = PPRD_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_power_plant_rods_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[PowerPlantRodsRecordSnapshot {
-            object_id: ObjectId(1),
-            rods_extended: false,
-            done_frame: 4,
-        }])
-        .unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let encoded = bincode_legacy::serialize(&rows).unwrap();
+        let restored: Vec<PowerPlantRodsRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        assert_eq!(restored, rows);
     }
 
     #[test]

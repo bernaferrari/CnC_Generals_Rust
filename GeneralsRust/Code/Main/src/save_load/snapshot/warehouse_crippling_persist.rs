@@ -9,8 +9,6 @@
 //! — a mid-suppression save re-armed the full SelfHealSupression window after
 //! load because the first observation below max looked like a fresh hit.
 //!
-//! Append a tagged suffix after the historical v9 contain/producer payload so
-//! older decoders ignore the extra bytes. No WorldSnapshot version bump.
 //! Restore always clears this world's map first so a load cannot leak its
 //! previous heal cadence into the restored state.
 
@@ -39,19 +37,6 @@ impl WarehouseCripplingRecordSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct WarehouseCripplingPersistPayload {
-    states: Vec<WarehouseCripplingPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct WarehouseCripplingPersist {
-    object_id: u32,
-    last_health: f32,
-    healing_suppressed_until_frame: u32,
-    next_healing_frame: u32,
-}
-
 pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let states = capture(game_logic);
     if states.is_empty() {
@@ -75,18 +60,17 @@ pub(super) fn apply(
     };
     if record.version() != WHCR_VERSION {
         return Err(SaveLoadError::Corrupted(format!(
-            "unknown WHCR suffix version {}",
+            "unknown WHCR record version {}",
             record.version()
         )));
     }
     let states = match record.typed_payload() {
         Some(LifecycleRecordPayload::WarehouseCrippling(rows)) => rows.clone(),
-        Some(_) => {
+        _ => {
             return Err(corrupted(
                 "invalid typed warehouse-crippling representation",
             ));
         }
-        None => decode_legacy_payload(record.payload())?,
     };
     apply_payload(game_logic, states);
     Ok(())
@@ -103,47 +87,6 @@ fn capture(game_logic: &GameLogic) -> Vec<WarehouseCripplingRecordSnapshot> {
             next_healing_frame: state.next_healing_frame,
         })
         .collect()
-}
-
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    states: &[WarehouseCripplingRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = WarehouseCripplingPersistPayload {
-        states: states
-            .iter()
-            .map(|state| WarehouseCripplingPersist {
-                object_id: state.object_id.0,
-                last_health: state.last_health(),
-                healing_suppressed_until_frame: state.healing_suppressed_until_frame,
-                next_healing_frame: state.next_healing_frame,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode the exact legacy bincode payload. Trailing bytes are corruption
-/// because they cannot be part of the one counted state vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<WarehouseCripplingRecordSnapshot>> {
-    let (decoded, used): (WarehouseCripplingPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .states
-        .into_iter()
-        .map(|state| WarehouseCripplingRecordSnapshot {
-            object_id: ObjectId(state.object_id),
-            last_health_bits: state.last_health.to_bits(),
-            healing_suppressed_until_frame: state.healing_suppressed_until_frame,
-            next_healing_frame: state.next_healing_frame,
-        })
-        .collect())
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -285,12 +228,12 @@ mod tests {
                 next_healing_frame: 90,
             },
         )]);
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert!(logic.snapshot_warehouse_crippling_states().is_empty());
     }
 
     #[test]
-    fn typed_warehouse_crippling_payload_round_trips_exact_legacy_bits() {
+    fn typed_warehouse_crippling_payload_round_trips_exactly() {
         let rows = vec![
             WarehouseCripplingRecordSnapshot {
                 object_id: ObjectId(0x1020_3040),
@@ -305,42 +248,9 @@ mod tests {
                 next_healing_frame: 44,
             },
         ];
-        let mut expected = 2u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&0x1020_3040u32.to_le_bytes());
-        expected.extend_from_slice(&0x4348_0000u32.to_le_bytes());
-        expected.extend_from_slice(&100u32.to_le_bytes());
-        expected.extend_from_slice(&130u32.to_le_bytes());
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.extend_from_slice(&0x8000_0000u32.to_le_bytes());
-        expected.extend_from_slice(&0u32.to_le_bytes());
-        expected.extend_from_slice(&44u32.to_le_bytes());
-
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::warehouse_crippling(
-            WHCR_VERSION,
-            rows,
-        );
-        let mut legacy_body = WHCR_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_warehouse_crippling_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[WarehouseCripplingRecordSnapshot {
-            object_id: ObjectId(1),
-            last_health_bits: 200.0f32.to_bits(),
-            healing_suppressed_until_frame: 9,
-            next_healing_frame: 10,
-        }])
-        .unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let encoded = bincode_legacy::serialize(&rows).unwrap();
+        let restored: Vec<WarehouseCripplingRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        assert_eq!(restored, rows);
     }
 
     #[test]

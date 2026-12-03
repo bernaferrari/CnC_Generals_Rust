@@ -16,22 +16,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const STLG_MAGIC: &[u8; 4] = b"STLG";
 const STLG_VERSION: u32 = 3;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(super) struct StealthGrantPersistPayload {
-    objects: Vec<StealthGrantPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct StealthGrantPersist {
-    object_id: u32,
-    can_stealth: bool,
-    enabled: bool,
-    awake: bool,
-    frames_granted: u32,
-    pulse_phase_rate: f32,
-    pulse_phase: f32,
-}
-
 /// Schema-75 typed stealth-grant row. Positional bincode framing is not
 /// typed state; pulse phase values retain exact IEEE bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,18 +60,17 @@ pub(super) fn prepare(
     };
     if record.version() != STLG_VERSION {
         return Err(SaveLoadError::Corrupted(format!(
-            "unknown STLG suffix version {}",
+            "unknown STLG record version {}",
             record.version()
         )));
     }
     let rows = match record.typed_payload() {
         Some(LifecycleRecordPayload::StealthGrants(rows)) => rows.clone(),
-        Some(_) => {
+        _ => {
             return Err(SaveLoadError::Corrupted(
                 "invalid typed stealth-grant representation".into(),
             ));
         }
-        None => decode_legacy_payload(record.payload())?,
     };
     validate_typed_payload(&rows)?;
     let mut seen = HashSet::with_capacity(objects.len());
@@ -119,53 +102,6 @@ fn capture(game_logic: &GameLogic) -> Vec<StealthGrantRecordSnapshot> {
     }
     objects.sort_unstable_by_key(|entry| entry.object_id);
     objects
-}
-
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    objects: &[StealthGrantRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = StealthGrantPersistPayload {
-        objects: objects
-            .iter()
-            .map(|entry| StealthGrantPersist {
-                object_id: entry.object_id.0,
-                can_stealth: entry.can_stealth,
-                enabled: entry.enabled,
-                awake: entry.awake,
-                frames_granted: entry.frames_granted,
-                pulse_phase_rate: entry.pulse_phase_rate(),
-                pulse_phase: entry.pulse_phase(),
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the one counted
-/// object vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<StealthGrantRecordSnapshot>> {
-    let (decoded, used): (StealthGrantPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .objects
-        .into_iter()
-        .map(|entry| StealthGrantRecordSnapshot {
-            object_id: ObjectId(entry.object_id),
-            can_stealth: entry.can_stealth,
-            enabled: entry.enabled,
-            awake: entry.awake,
-            frames_granted: entry.frames_granted,
-            pulse_phase_rate_bits: entry.pulse_phase_rate.to_bits(),
-            pulse_phase_bits: entry.pulse_phase.to_bits(),
-        })
-        .collect())
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -411,39 +347,11 @@ mod tests {
     }
 
     #[test]
-    fn typed_stealth_grant_payload_round_trips_exact_legacy_bits() {
+    fn typed_stealth_grant_payload_round_trips_exactly() {
         let rows = vec![sample_row(ObjectId(7))];
-        let legacy = StealthGrantPersistPayload {
-            objects: vec![StealthGrantPersist {
-                object_id: 7,
-                can_stealth: true,
-                enabled: true,
-                awake: true,
-                frames_granted: 42,
-                pulse_phase_rate: 0.2,
-                pulse_phase: 1.25,
-            }],
-        };
-        let expected = bincode_legacy::serialize(&legacy).unwrap();
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::stealth_grants(
-            STLG_VERSION,
-            rows,
-        );
-        let mut legacy_body = STLG_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_stealth_grant_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[sample_row(ObjectId(1))]).unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let encoded = bincode_legacy::serialize(&rows).unwrap();
+        let restored: Vec<StealthGrantRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        assert_eq!(restored, rows);
     }
 
     #[test]
