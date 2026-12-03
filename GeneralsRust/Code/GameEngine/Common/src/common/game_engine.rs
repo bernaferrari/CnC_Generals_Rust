@@ -1806,7 +1806,7 @@ mod tests {
         });
 
         let mut engine = GameEngine::new();
-        let result = tokio_test::block_on(engine.init_game_client());
+        let result = futures::executor::block_on(engine.init_game_client());
         assert!(
             result.is_ok(),
             "registered client init failed: {:?}",
@@ -1841,7 +1841,7 @@ mod tests {
         });
 
         let mut engine = GameEngine::new();
-        let result = tokio_test::block_on(engine.init_game_client());
+        let result = futures::executor::block_on(engine.init_game_client());
 
         assert!(matches!(
             result,
@@ -1877,7 +1877,7 @@ mod tests {
         });
 
         let mut engine = GameEngine::new();
-        let result = tokio_test::block_on(engine.init_game_client());
+        let result = futures::executor::block_on(engine.init_game_client());
 
         assert_eq!(init_calls.load(Ordering::Relaxed), 1);
         assert!(matches!(

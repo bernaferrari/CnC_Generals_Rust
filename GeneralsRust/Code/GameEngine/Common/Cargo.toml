@@ -87,7 +87,7 @@ count_script_usage = []
 # Test-only: per-thread owned CommonServices for tests that never publish a world.
 test-ambient-services = []
 default = []
-async = ["tokio", "async-trait", "futures"]
+async = ["async-trait", "futures"]
 audio = ["cpal", "symphonia", "realfft"]
 browser-audio = ["audio", "dep:rodio", "dep:rodio_compat", "rodio/wasm-bindgen"]
 compression = ["lz4", "zstd"]
@@ -120,17 +120,15 @@ tempfile = {workspace = true}
 # Self dev-dep enables the per-thread owned CommonServices fallback for this
 # crate's own unit tests only (same trick gamelogic uses for its dev-deps).
 game_engine = { path = ".", features = ["test-ambient-services"] }
-tokio-test = {workspace = true}
+futures = {workspace = true}
 criterion = {workspace = true, features = ["html_reports"]}
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tokio = { workspace = true, optional = true }
 rodio_compat = { workspace = true }
 rodio = { workspace = true, features = ["symphonia", "wav"] }
 symphonia = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-tokio = { version = "1.53.1", default-features = false, features = ["rt", "sync", "time", "macros", "io-util"], optional = true }
 getrandom_03 = { package = "getrandom", version = "0.3.4", features = ["wasm_js"] }
 getrandom_04 = { package = "getrandom", version = "0.4.2", features = ["wasm_js"] }
 

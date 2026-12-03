@@ -13,8 +13,6 @@ use super::audio_paths::{AudioPathSettings, current_audio_path_settings};
 #[path = "audio_event_selection.rs"]
 mod selection;
 use crate::common::system::file_system::get_file_system;
-#[cfg(feature = "async")]
-use async_trait::async_trait;
 pub(crate) use selection::AmbientAudioSelection;
 pub use selection::{AudioEventSelection, AudioSelectionStreams};
 use serde::{Deserialize, Serialize};
@@ -23,8 +21,6 @@ use std::sync::{
     Arc, RwLock, Weak,
     atomic::{AtomicI32, AtomicU32, Ordering},
 };
-#[cfg(feature = "async")]
-use tokio::sync::mpsc;
 
 // Common imports - these would come from other modules
 pub type AsciiString = String;
@@ -442,56 +438,6 @@ pub struct AudioEventRts {
     pub portion_to_play_next: PortionToPlay,
     /// C++ `PlayingAudio::m_requestStop` — leave the sample running for Decay.
     pub request_stop: bool,
-    // New async-related fields
-    #[cfg(feature = "async")]
-    pub playback_future: Option<tokio::task::JoinHandle<Result<(), AudioError>>>,
-    #[cfg(feature = "async")]
-    pub completion_sender: Option<mpsc::UnboundedSender<AudioEventComplete>>,
-}
-
-/// Audio error types for async operations
-#[derive(Debug, Clone, thiserror::Error)]
-pub enum AudioError {
-    #[error("Audio file not found: {filename}")]
-    FileNotFound { filename: String },
-    #[error("Audio format not supported: {format}")]
-    UnsupportedFormat { format: String },
-    #[error("Audio playback failed: {reason}")]
-    PlaybackFailed { reason: String },
-    #[error("Audio device error: {device_error}")]
-    DeviceError { device_error: String },
-    #[error("Audio stream error: {stream_error}")]
-    StreamError { stream_error: String },
-    #[error("Audio initialization failed")]
-    InitializationFailed,
-    #[error("Audio event cancelled")]
-    Cancelled,
-    #[error("Audio timeout")]
-    Timeout,
-}
-
-/// Audio event completion notification
-#[derive(Debug, Clone)]
-pub struct AudioEventComplete {
-    pub handle: AudioHandle,
-    pub event_name: String,
-    pub success: bool,
-    pub error: Option<AudioError>,
-}
-
-/// Async audio event trait
-#[cfg(feature = "async")]
-#[async_trait]
-pub trait AsyncAudioEvent {
-    async fn play(&mut self) -> Result<(), AudioError>;
-    async fn stop(&mut self) -> Result<(), AudioError>;
-    async fn pause(&mut self) -> Result<(), AudioError>;
-    async fn resume(&mut self) -> Result<(), AudioError>;
-    async fn set_volume(&mut self, volume: Real) -> Result<(), AudioError>;
-    async fn set_position(&mut self, position: &Coord3D) -> Result<(), AudioError>;
-    async fn is_playing(&self) -> bool;
-    async fn get_duration(&self) -> Option<f64>;
-    async fn get_current_time(&self) -> Option<f64>;
 }
 
 impl Default for AudioEventRts {
@@ -539,10 +485,6 @@ impl Clone for AudioEventRts {
             portion_to_play_next: self.portion_to_play_next,
             request_stop: self.request_stop,
             // Don't clone async handles - they should be recreated
-            #[cfg(feature = "async")]
-            playback_future: None,
-            #[cfg(feature = "async")]
-            completion_sender: None,
         }
     }
 }
@@ -614,10 +556,6 @@ impl AudioEventRts {
             portion_to_play_next: PortionToPlay::Attack,
             request_stop: false,
             // Initialize async fields
-            #[cfg(feature = "async")]
-            playback_future: None,
-            #[cfg(feature = "async")]
-            completion_sender: None,
         }
     }
 
@@ -957,161 +895,6 @@ impl AudioEventRts {
         self.owner_type
     }
 
-    /// Async audio playback methods
-    #[cfg(feature = "async")]
-    pub async fn start_async_playback(&mut self) -> Result<(), AudioError> {
-        if self.playback_future.is_some() {
-            return Err(AudioError::PlaybackFailed {
-                reason: "Already playing".to_string(),
-            });
-        }
-
-        if self.playing_handle == 0 {
-            self.playing_handle = crate::common::common_services::common_services()
-                .async_playback_handle_pool
-                .fetch_add(1, Ordering::Relaxed);
-        }
-        let event = self.clone();
-
-        let (completion_tx, _completion_rx) = mpsc::unbounded_channel();
-        self.completion_sender = Some(completion_tx.clone());
-
-        let handle = tokio::spawn(async move {
-            // This would integrate with the actual audio backend (rodio, cpal, etc.)
-            Self::async_audio_playback(event, completion_tx).await
-        });
-
-        self.playback_future = Some(handle);
-        Ok(())
-    }
-
-    #[cfg(feature = "async")]
-    pub async fn stop_async_playback(&mut self) -> Result<(), AudioError> {
-        if let Some(handle) = self.playback_future.take() {
-            handle.abort();
-            // Send completion notification
-            if let Some(sender) = &self.completion_sender {
-                let _ = sender.send(AudioEventComplete {
-                    handle: self.playing_handle,
-                    event_name: self.event_name.clone(),
-                    success: false,
-                    error: Some(AudioError::Cancelled),
-                });
-            }
-            self.completion_sender = None;
-            Ok(())
-        } else {
-            Err(AudioError::PlaybackFailed {
-                reason: "No active playback to stop".to_string(),
-            })
-        }
-    }
-
-    #[cfg(feature = "async")]
-    pub fn is_async_playing(&self) -> bool {
-        self.playback_future
-            .as_ref()
-            .map(|handle| !handle.is_finished())
-            .unwrap_or(false)
-    }
-
-    #[cfg(feature = "async")]
-    async fn async_audio_playback(
-        mut event: AudioEventRts,
-        completion_sender: mpsc::UnboundedSender<AudioEventComplete>,
-    ) -> Result<(), AudioError> {
-        let event_name = event.event_name.clone();
-        let handle = event.playing_handle;
-
-        if event.filename_to_load.is_empty() {
-            // Detached playback task: no audio owner stream is lent here.
-            event.generate_filename(&mut RandomState::default());
-        }
-        if event.filename_to_load.is_empty() {
-            if let Some(resolved) = event.resolve_filename() {
-                event.filename_to_load = resolved;
-            }
-        }
-        event.generate_play_info(&mut RandomState::default());
-
-        if let Some(play_result) =
-            super::game_audio::with_sound_playback_hook(|hook| hook.play(&event))
-        {
-            if let Err(reason) = play_result {
-                let error = AudioError::PlaybackFailed { reason };
-                let _ = completion_sender.send(AudioEventComplete {
-                    handle,
-                    event_name,
-                    success: false,
-                    error: Some(error.clone()),
-                });
-                return Err(error);
-            }
-
-            let poll_interval = std::time::Duration::from_millis(33);
-            loop {
-                if completion_sender.is_closed() {
-                    let _ = super::game_audio::with_sound_playback_hook(|hook| hook.stop(handle));
-                    return Err(AudioError::Cancelled);
-                }
-
-                let still_playing =
-                    super::game_audio::with_sound_playback_hook(|hook| hook.is_playing(handle))
-                        .unwrap_or(false);
-                if !still_playing {
-                    break;
-                }
-
-                tokio::time::sleep(poll_interval).await;
-            }
-
-            let _ = completion_sender.send(AudioEventComplete {
-                handle,
-                event_name,
-                success: true,
-                error: None,
-            });
-            return Ok(());
-        }
-
-        let filename = event.filename_to_load.clone();
-
-        if filename.is_empty() {
-            let error = AudioError::FileNotFound {
-                filename: filename.clone(),
-            };
-            let _ = completion_sender.send(AudioEventComplete {
-                handle,
-                event_name,
-                success: false,
-                error: Some(error.clone()),
-            });
-            return Err(error);
-        }
-
-        let duration = std::time::Duration::from_millis(250);
-        let simulated_loops = event.loop_count.max(1);
-
-        for _ in 0..simulated_loops {
-            // Check if cancelled
-            if completion_sender.is_closed() {
-                return Err(AudioError::Cancelled);
-            }
-
-            tokio::time::sleep(duration).await;
-        }
-
-        // Send completion notification
-        let _ = completion_sender.send(AudioEventComplete {
-            handle,
-            event_name,
-            success: true,
-            error: None,
-        });
-
-        Ok(())
-    }
-
     /// Check if the audio event should interrupt other audio
     pub fn should_interrupt(&self) -> bool {
         if let Some(event_info) = &self.event_info {
@@ -1185,16 +968,6 @@ impl AudioEventRts {
         self.player_index = -1;
         self.portion_to_play_next = PortionToPlay::Attack;
         self.request_stop = false;
-
-        // Reset async components
-        #[cfg(feature = "async")]
-        if let Some(handle) = self.playback_future.take() {
-            handle.abort();
-        }
-        #[cfg(feature = "async")]
-        {
-            self.completion_sender = None;
-        }
     }
 
     pub fn get_pitch_shift(&self) -> Real {
@@ -1707,7 +1480,6 @@ mod owned_selection_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio_test;
 
     #[test]
     fn test_audio_event_creation() {
@@ -1994,37 +1766,6 @@ mod tests {
         new_event.set_drawable_id_override(456);
         assert_eq!(new_event.owner_type, OwnerType::Drawable);
         assert_eq!(new_event.get_drawable_id(), 456);
-    }
-
-    #[cfg(feature = "async")]
-    #[tokio::test]
-    async fn test_async_playback() {
-        let mut event = AudioEventRts::with_event_name("test_async");
-        event.filename_to_load = "test.wav".to_string();
-
-        let result = event.start_async_playback().await;
-        assert!(result.is_ok());
-        assert!(event.is_async_playing());
-
-        // Allow some time for simulated playback
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-
-        let stop_result = event.stop_async_playback().await;
-        assert!(stop_result.is_ok());
-        assert!(!event.is_async_playing());
-    }
-
-    #[cfg(feature = "async")]
-    #[tokio::test]
-    async fn test_async_playback_file_not_found() {
-        let mut event = AudioEventRts::with_event_name("test_error");
-        // Leave filename empty to trigger error
-
-        let result = event.start_async_playback().await;
-        assert!(result.is_ok()); // Starting is ok, but playback will fail
-
-        // Give it time to fail
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 
     #[test]

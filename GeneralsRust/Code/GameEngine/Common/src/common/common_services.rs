@@ -267,8 +267,6 @@ pub struct CommonServices {
     pub command_list_append: Mutex<Option<Box<CommandListAppendFn>>>,
     /// AudioEventRTS localization language (was process AUDIO_EVENT_LOCALIZATION_LANGUAGE).
     pub audio_event_localization_language: Mutex<String>,
-    /// Async playback handle allocator (was process ASYNC_PLAYBACK_HANDLE_POOL).
-    pub async_playback_handle_pool: AtomicU32,
     /// Damage FX definition store (was process DAMAGE_FX_STORE).
     pub damage_fx_store: Mutex<DamageFXStore>,
     /// Resource manager (was process RESOURCE_MANAGER).
@@ -309,7 +307,6 @@ impl Default for CommonServices {
             energy_owner_callbacks: Mutex::new(None),
             command_list_append: Mutex::new(None),
             audio_event_localization_language: Mutex::new(String::from("English")),
-            async_playback_handle_pool: AtomicU32::new(10_000_000),
             damage_fx_store: Mutex::new(DamageFXStore::new()),
             resource_manager: Arc::new(Mutex::new(ResourceManager::new())),
             online_chat_colors: Arc::new(ParkingRwLock::new(OnlineChatColors::new())),
@@ -629,10 +626,8 @@ mod independence_tests {
 
         let t1 = thread::spawn(move || {
             with_common_services(&a2, || {
-                // Mark a via async handle pool (already instance-owned) AND damage_fx init.
-                common_services()
-                    .async_playback_handle_pool
-                    .store(42, Ordering::SeqCst);
+                // Give each scoped owner a different audio-event locale.
+                *common_services().audio_event_localization_language.lock() = "fr".into();
                 *common_services().ini.damage_fx.write() =
                     crate::common::ini::ini_damage_fx::DamageFXStore::new();
                 common_services()
@@ -642,31 +637,25 @@ mod independence_tests {
                     .init();
                 bar1.wait();
                 assert_eq!(
-                    common_services()
-                        .async_playback_handle_pool
-                        .load(Ordering::SeqCst),
-                    42
+                    common_services().audio_event_localization_language.lock().as_str(),
+                    "fr"
                 );
             });
         });
         let t2 = thread::spawn(move || {
             with_common_services(&b2, || {
-                common_services()
-                    .async_playback_handle_pool
-                    .store(99, Ordering::SeqCst);
+                *common_services().audio_event_localization_language.lock() = "de".into();
                 bar2.wait();
                 assert_eq!(
-                    common_services()
-                        .async_playback_handle_pool
-                        .load(Ordering::SeqCst),
-                    99
+                    common_services().audio_event_localization_language.lock().as_str(),
+                    "de"
                 );
             });
         });
         t1.join().unwrap();
         t2.join().unwrap();
-        assert_eq!(a.async_playback_handle_pool.load(Ordering::SeqCst), 42);
-        assert_eq!(b.async_playback_handle_pool.load(Ordering::SeqCst), 99);
+        assert_eq!(a.audio_event_localization_language.lock().as_str(), "fr");
+        assert_eq!(b.audio_event_localization_language.lock().as_str(), "de");
         assert!(!Arc::ptr_eq(&a.ini.weapon, &b.ini.weapon));
         assert!(!Arc::ptr_eq(&a.ini.damage_fx, &b.ini.damage_fx));
         assert!(!Arc::ptr_eq(&a.credits_manager, &b.credits_manager));
