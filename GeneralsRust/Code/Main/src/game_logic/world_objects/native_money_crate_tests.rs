@@ -295,3 +295,175 @@ fn mounted_stock_money_crate_deposits_authored_supply_lines_at_partition_contact
         },
     );
 }
+
+#[test]
+fn deliver_payload_transport_death_preserves_exited_items_but_stops_remainder() {
+    use crate::game_logic::host_deliver_payload::{
+        HostDeliverPayloadKind, HostDeliverPayloadPhase, SUPPLY_DROP_PAYLOAD_TEMPLATE,
+    };
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    for (name, health) in [
+        ("AmericaJetCargoPlane", 1000.0),
+        (SUPPLY_DROP_PAYLOAD_TEMPLATE, 100.0),
+        ("TestSupplyDropZone", 1000.0),
+    ] {
+        if !logic.templates.contains_key(name) {
+            let mut template = ThingTemplate::new(name);
+            template
+                .add_kind_of(KindOf::Vehicle)
+                .add_kind_of(KindOf::Selectable)
+                .set_health(health);
+            logic.templates.insert(name.to_string(), template);
+        }
+    }
+
+    let target = Vec3::new(250.0, 0.0, 250.0);
+    let source = logic
+        .create_object("TestSupplyDropZone", Team::USA, Vec3::new(20.0, 0.0, 20.0))
+        .expect("source");
+    let transport = logic
+        .create_object("AmericaJetCargoPlane", Team::USA, Vec3::new(0.0, 100.0, 250.0))
+        .expect("transport");
+    let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
+    let mission_id = logic.host_deliver_payloads.queue_for_owner(
+        kind,
+        source,
+        Team::USA,
+        None,
+        target,
+        0,
+        SUPPLY_DROP_PAYLOAD_TEMPLATE,
+    );
+    logic
+        .host_deliver_payloads
+        .get_mut(mission_id)
+        .expect("mission")
+        .transport_object_id = Some(transport);
+
+    let first_frame = kind.item_drop_frame(0, 0);
+    logic.frame = first_frame;
+    logic.update_deliver_payloads();
+    let crate_count_after_first = logic
+        .host_objects()
+        .registered_values()
+        .filter(|object| object.template_name == SUPPLY_DROP_PAYLOAD_TEMPLATE)
+        .count();
+    assert_eq!(
+        crate_count_after_first, 1,
+        "first DropDelay tick must exit exactly one observable crate"
+    );
+    let first_crate = logic
+        .host_deliver_payloads
+        .get(mission_id)
+        .expect("mission")
+        .spawned_payload_ids[0];
+
+    logic
+        .destroy_object(transport)
+        .expect("destroy delivery transport");
+    let second_frame = kind.item_drop_frame(0, 1);
+    logic.frame = second_frame;
+    logic.update_deliver_payloads();
+
+    let crate_count_after_death = logic
+        .host_objects()
+        .registered_values()
+        .filter(|object| object.template_name == SUPPLY_DROP_PAYLOAD_TEMPLATE)
+        .count();
+    assert_eq!(
+        crate_count_after_death, 1,
+        "undropped payload must die with the transport instead of exiting later"
+    );
+    assert!(
+        logic
+            .host_object(first_crate)
+            .is_some_and(|object| object.is_alive()),
+        "the crate that exited before the shootdown must remain in the world"
+    );
+    assert_eq!(
+        logic
+            .host_deliver_payloads
+            .get(mission_id)
+            .expect("mission")
+            .phase,
+        HostDeliverPayloadPhase::Cancelled
+    );
+}
+
+#[test]
+fn deliver_payload_crates_exit_at_moving_transport_position() {
+    use crate::game_logic::host_deliver_payload::{
+        HostDeliverPayloadKind, SUPPLY_DROP_DROP_OFFSET_Y, SUPPLY_DROP_PAYLOAD_TEMPLATE,
+    };
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    for name in ["AmericaJetCargoPlane", SUPPLY_DROP_PAYLOAD_TEMPLATE, "TestSupplyDropZone"] {
+        if !logic.templates.contains_key(name) {
+            let mut template = ThingTemplate::new(name);
+            template
+                .add_kind_of(KindOf::Vehicle)
+                .add_kind_of(KindOf::Selectable)
+                .set_health(100.0);
+            logic.templates.insert(name.to_string(), template);
+        }
+    }
+
+    let target = Vec3::new(250.0, 0.0, 250.0);
+    let source = logic
+        .create_object("TestSupplyDropZone", Team::USA, Vec3::new(20.0, 0.0, 20.0))
+        .expect("source");
+    let transport = logic
+        .create_object("AmericaJetCargoPlane", Team::USA, Vec3::new(0.0, 100.0, 250.0))
+        .expect("transport");
+    let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
+    let mission_id = logic.host_deliver_payloads.queue_for_owner(
+        kind,
+        source,
+        Team::USA,
+        None,
+        target,
+        0,
+        SUPPLY_DROP_PAYLOAD_TEMPLATE,
+    );
+    logic
+        .host_deliver_payloads
+        .get_mut(mission_id)
+        .expect("mission")
+        .transport_object_id = Some(transport);
+
+    let mut drop_positions = Vec::new();
+    for item in 0..2 {
+        logic.frame = kind.item_drop_frame(0, item);
+        logic.update_deliver_payloads();
+        let flight_pos = logic
+            .host_deliver_payloads
+            .cargo_flight(mission_id)
+            .expect("flight")
+            .current_pos;
+        let mission = logic
+            .host_deliver_payloads
+            .get(mission_id)
+            .expect("mission");
+        let crate_id = mission.spawned_payload_ids[item as usize];
+        let crate_pos = logic
+            .host_object(crate_id)
+            .expect("spawned crate")
+            .get_position();
+        assert!(
+            (crate_pos.x - flight_pos.x).abs() < 0.01
+                && (crate_pos.z - flight_pos.z).abs() < 0.01
+                && (crate_pos.y - (flight_pos.y + SUPPLY_DROP_DROP_OFFSET_Y)).abs() < 0.01,
+            "item {item} must exit at the moving transport plus DropOffset: crate={crate_pos:?} flight={flight_pos:?}"
+        );
+        drop_positions.push(crate_pos);
+    }
+    assert!(
+        (drop_positions[1].x - drop_positions[0].x).abs()
+            + (drop_positions[1].z - drop_positions[0].z).abs()
+            > 1.0,
+        "DropDelay items must trace the moving flight path, got {drop_positions:?}"
+    );
+}

@@ -41,6 +41,37 @@ impl GameLogic {
         use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
         self.host_deliver_payloads.clear_frame_events();
+        // C++ death interaction: the payload is inside (or visibly racked on)
+        // the delivery aircraft until its individual drop tick. If that aircraft
+        // dies before or mid-delivery, undropped payload dies with it; already
+        // exited objects remain live world objects. Completed missions are only
+        // history here, so later loss of the egressing transport cannot revoke
+        // an already-delivered payload. DeliverPayloadAIUpdate.cpp:671-814 and
+        // CleanUpState destruction semantics.
+        let dead_transport_missions: Vec<u32> = self
+            .host_deliver_payloads
+            .missions_snapshot()
+            .into_iter()
+            .filter(|mission| {
+                matches!(
+                    mission.phase,
+                    crate::game_logic::host_deliver_payload::HostDeliverPayloadPhase::Queued
+                        | crate::game_logic::host_deliver_payload::HostDeliverPayloadPhase::Dropping
+                )
+            })
+            .filter_map(|mission| {
+                let transport_id = mission.transport_object_id?;
+                let transport_dead = self
+                    .objects
+                    .get(&transport_id)
+                    .map(|object| !object.is_alive() || object.status.destroyed)
+                    .unwrap_or(true);
+                transport_dead.then_some(mission.id)
+            })
+            .collect();
+        for mission_id in dead_transport_missions {
+            self.host_deliver_payloads.cancel_mission(mission_id);
+        }
         // CreateAtEdge cargo-plane flight residual presentation (approach band /
         // door open). Fail-closed: not full aircraft Object / locomotor.
         self.host_deliver_payloads.tick_cargo_flights();
