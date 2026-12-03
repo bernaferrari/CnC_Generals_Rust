@@ -25,7 +25,11 @@ fn fixture() -> (GameLogic, u32, CombatParticleAttachment) {
         local_z_rotation: 0.75,
         bone_name: None,
     };
-    world.combat_particles_mut().get_mut(id).unwrap().attachment = Some(attachment.clone());
+    let registry = world.combat_particles_mut();
+    let mut saved = registry.systems_snapshot();
+    saved.iter_mut().find(|entry| entry.id == id).unwrap().attachment =
+        Some(attachment.clone());
+    registry.restore_from_snapshot(registry.next_id(), saved).unwrap();
     (world, id, attachment)
 }
 

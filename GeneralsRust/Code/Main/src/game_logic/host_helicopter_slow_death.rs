@@ -278,7 +278,7 @@ impl HostHelicopterSlowDeathData {
         }
     }
 
-    /// C++ createParticleSystem + attachToObject. Uses public spawn + template stamp.
+    /// C++ createParticleSystem + attachToObject.
     pub fn spawn_attach_particle(
         &mut self,
         registry: &mut crate::game_logic::combat_particles::CombatParticleRegistry,
@@ -292,16 +292,14 @@ impl HostHelicopterSlowDeathData {
             position.y + self.attach_particle_loc[1],
             position.z + self.attach_particle_loc[2],
         );
-        let id = registry.spawn(
+        let id = registry.spawn_with_template(
             crate::game_logic::combat_particles::CombatParticleKind::DeathSmoke,
+            name,
             loc,
             frame,
             Some(owner),
             None,
         );
-        if let Some(entry) = registry.get_mut(id) {
-            entry.template_name = name;
-        }
         self.attach_system_id = Some(id);
         Some(id)
     }
@@ -314,15 +312,14 @@ impl HostHelicopterSlowDeathData {
         let Some(id) = self.attach_system_id else {
             return;
         };
-        if let Some(entry) = registry.get_mut(id) {
-            if entry.active {
-                entry.position = glam::Vec3::new(
-                    position.x + self.attach_particle_loc[0],
-                    position.y + self.attach_particle_loc[1],
-                    position.z + self.attach_particle_loc[2],
-                );
-            }
-        }
+        registry.update_active_position(
+            id,
+            glam::Vec3::new(
+                position.x + self.attach_particle_loc[0],
+                position.y + self.attach_particle_loc[1],
+                position.z + self.attach_particle_loc[2],
+            ),
+        );
     }
 
     pub fn is_active(&self) -> bool {

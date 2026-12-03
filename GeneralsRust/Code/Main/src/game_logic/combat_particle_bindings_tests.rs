@@ -789,7 +789,7 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
         2
     );
     let second_id = valid.get(2).unwrap().client_system_id.unwrap();
-    valid.systems.get_mut(&2).unwrap().template_name = "OtherEffect".into();
+    valid.get_mut(2).unwrap().template_name = "OtherEffect".into();
     let before = valid.systems_snapshot();
     assert!(
         valid
@@ -800,7 +800,7 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
     assert_eq!(valid.client_bindings.entries.len(), 2);
     assert_eq!(valid.client_bindings.get(&1).unwrap().id, id);
     assert_eq!(valid.client_bindings.get(&2).unwrap().id, second_id);
-    valid.systems.get_mut(&2).unwrap().template_name = "MissingEffect".into();
+    valid.get_mut(2).unwrap().template_name = "MissingEffect".into();
     let before = valid.systems_snapshot();
     assert!(
         valid
@@ -809,7 +809,7 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
     );
     assert_eq!(valid.systems_snapshot(), before);
     assert_eq!(valid.client_bindings.entries.len(), 2);
-    valid.systems.get_mut(&2).unwrap().template_name = "LoadedEffect".into();
+    valid.get_mut(2).unwrap().template_name = "LoadedEffect".into();
     assert_eq!(receiving.active_system_count(), 2);
     valid.deactivate_with_client_manager(1, &mut receiving);
     assert!(receiving.find_particle_system(id).unwrap().is_destroyed());

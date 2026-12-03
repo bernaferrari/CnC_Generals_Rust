@@ -88,7 +88,8 @@ impl Clone for CombatParticleRegistry {
     fn clone(&self) -> Self {
         Self {
             next_id: self.next_id,
-            systems: self.systems.clone(),
+            active_systems: self.active_systems.clone(),
+            retired_systems: self.retired_systems.clone(),
             // A query/ordinary clone has historical observations, no authority
             // to retire the original registry's live resources.
             client_bindings: ClientParticleBindings::default(),
@@ -309,7 +310,7 @@ impl CombatParticleRegistry {
         position: Vec3,
         particle_owner: &mut dyn ParticleBindingAccess,
     ) {
-        if let Some(entry) = self.systems.get_mut(&id) {
+        if let Some(entry) = self.get_mut(id) {
             entry.position = position;
         }
         #[cfg(feature = "game_client")]
@@ -372,10 +373,9 @@ impl CombatParticleRegistry {
         }) {
             return;
         }
-        let Some(entry) = self.systems.get_mut(&id).filter(|entry| entry.active) else {
+        let Some(entry) = self.retire_system(id) else {
             return;
         };
-        entry.active = false;
         entry.client_system_id = None;
         if let Some(binding) = self.client_bindings.remove(&id) {
             if binding.owner == manager.runtime_owner() {
@@ -391,13 +391,14 @@ impl CombatParticleRegistry {
         if !self.can_clear_with_client_manager(manager) {
             return;
         }
-        let ids: Vec<_> = self.systems.keys().copied().collect();
+        let ids: Vec<_> = self.active_systems.keys().copied().collect();
         for id in ids {
             self.deactivate_with_client_manager(id, manager);
         }
         // Inactive entries cannot retain a live ownership receipt.
         self.client_bindings.clear();
-        self.systems.clear();
+        self.active_systems.clear();
+        self.retired_systems.clear();
         self.destroyed_this_frame.clear();
         self.spawned_this_frame.clear();
         self.muzzle_flash_until.clear();
@@ -426,7 +427,7 @@ impl CombatParticleRegistry {
             return Err("particle registry still belongs to another live manager".into());
         }
         let mut seen = HashSet::new();
-        for entry in self.systems.values().filter(|entry| entry.active) {
+        for entry in self.active_systems.values() {
             if let Some(id) = entry.client_system_id {
                 if !seen.insert(id) {
                     return Err("duplicate client particle ID in paired host snapshot".into());
@@ -455,7 +456,8 @@ impl CombatParticleRegistry {
         }
         self.client_bindings.clear();
         let mut adopted = 0;
-        for entry in self.systems.values_mut().filter(|entry| entry.active) {
+        let mut retired = Vec::new();
+        for entry in self.active_systems.values_mut() {
             let Some(id) = entry.client_system_id else {
                 continue;
             };
@@ -471,9 +473,12 @@ impl CombatParticleRegistry {
             } else {
                 // The actual C++ companion omits destroyed/non-saveable
                 // systems. A historical host row must not replay them.
-                entry.active = false;
                 entry.client_system_id = None;
+                retired.push(entry.id);
             }
+        }
+        for id in retired {
+            self.retire_system(id);
         }
         Ok(adopted)
     }
@@ -495,7 +500,7 @@ impl CombatParticleRegistry {
         }) else {
             return false;
         };
-        let Some(entry) = self.systems.get_mut(&host_id) else {
+        let Some(entry) = self.get_mut(host_id) else {
             return false;
         };
         if !entry
@@ -506,7 +511,7 @@ impl CombatParticleRegistry {
             return false;
         }
         entry.attachment = None;
-        entry.active = false;
+        self.retire_system(host_id);
         // Retain the namespace receipt while Client particles drain; clear/reset
         // still owns that real resource and cannot acquire a peer's numeric ID.
         true
@@ -519,13 +524,13 @@ impl CombatParticleRegistry {
         id: u32,
         particle_owner: &mut dyn ParticleBindingAccess,
     ) {
-        let Some(entry) = self.systems.get(&id) else {
+        let Some(entry) = self.active_systems.get(&id) else {
             return;
         };
         if let Some(id_on_client) =
             spawn_client_binding(entry, &mut self.client_bindings, particle_owner)
         {
-            self.systems
+            self.active_systems
                 .get_mut(&id)
                 .expect("source entry")
                 .client_system_id = Some(id_on_client);

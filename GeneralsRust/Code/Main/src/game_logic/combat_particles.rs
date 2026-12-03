@@ -66,7 +66,9 @@ pub struct CombatParticleSystemEntry {
 #[derive(Debug)]
 pub struct CombatParticleRegistry {
     next_id: u32,
-    systems: HashMap<u32, CombatParticleSystemEntry>,
+    active_systems: HashMap<u32, CombatParticleSystemEntry>,
+    /// Historical observations remain addressable and serializable.
+    retired_systems: HashMap<u32, CombatParticleSystemEntry>,
     /// Actual manager namespace receipts keyed by canonical host particle ID.
     ///
     /// This is deliberately not part of a snapshot. A saved client id is only a
@@ -114,7 +116,8 @@ impl CombatParticleRegistry {
     pub fn new() -> Self {
         Self {
             next_id: 1,
-            systems: HashMap::new(),
+            active_systems: HashMap::new(),
+            retired_systems: HashMap::new(),
             client_bindings: ClientParticleBindings::default(),
             destroyed_this_frame: Vec::new(),
             spawned_this_frame: Vec::new(),
@@ -166,7 +169,8 @@ impl CombatParticleRegistry {
             return Err("particle registry requires its actual live receiving manager".into());
         }
         self.client_bindings.clear();
-        self.systems.clear();
+        self.active_systems.clear();
+        self.retired_systems.clear();
         self.destroyed_this_frame.clear();
         self.spawned_this_frame.clear();
         self.muzzle_flash_until.clear();
@@ -193,36 +197,72 @@ impl CombatParticleRegistry {
         let mut max_id = 0_u32;
         for entry in systems {
             max_id = max_id.max(entry.id);
-            self.systems.insert(entry.id, entry);
+            self.insert_system(entry);
         }
         self.next_id = next_id.max(max_id.saturating_add(1)).max(1);
         Ok(())
     }
 
+    fn insert_system(&mut self, entry: CombatParticleSystemEntry) {
+        let id = entry.id;
+        if entry.active {
+            self.retired_systems.remove(&id);
+            self.active_systems.insert(id, entry);
+        } else {
+            self.active_systems.remove(&id);
+            self.retired_systems.insert(id, entry);
+        }
+    }
+
+    fn retire_system(&mut self, id: u32) -> Option<&mut CombatParticleSystemEntry> {
+        let mut entry = self.active_systems.remove(&id)?;
+        entry.active = false;
+        Some(self.retired_systems.entry(id).insert_entry(entry).into_mut())
+    }
+
     pub fn active_count(&self) -> usize {
-        self.systems.values().filter(|s| s.active).count()
+        self.active_systems.len()
     }
 
     pub fn system_count(&self) -> usize {
-        self.systems.len()
+        self.active_systems.len() + self.retired_systems.len()
     }
 
     pub fn get(&self, id: u32) -> Option<&CombatParticleSystemEntry> {
-        self.systems.get(&id)
+        self.active_systems
+            .get(&id)
+            .or_else(|| self.retired_systems.get(&id))
     }
 
-    pub fn get_mut(&mut self, id: u32) -> Option<&mut CombatParticleSystemEntry> {
-        self.systems.get_mut(&id)
+    fn get_mut(&mut self, id: u32) -> Option<&mut CombatParticleSystemEntry> {
+        self.active_systems
+            .get_mut(&id)
+            .or_else(|| self.retired_systems.get_mut(&id))
+    }
+
+    pub(crate) fn set_unbound_smoke_metadata(&mut self, id: u32, name: &str, offset: Vec3) {
+        if let Some(entry) = self.active_systems.get_mut(&id) {
+            entry.template_name = name.to_owned();
+            entry.attach_offset = offset;
+        }
+    }
+
+    pub(super) fn update_active_position(&mut self, id: u32, position: Vec3) {
+        if let Some(entry) = self.active_systems.get_mut(&id) {
+            entry.position = position;
+        }
     }
 
     pub fn active_systems(&self) -> impl Iterator<Item = &CombatParticleSystemEntry> {
-        self.systems.values().filter(|s| s.active)
+        self.active_systems.values()
     }
 
     pub(crate) fn systems_in_id_order(
         &self,
     ) -> impl ExactSizeIterator<Item = &CombatParticleSystemEntry> {
-        let mut systems: Vec<_> = self.systems.values().collect();
+        let mut systems = Vec::with_capacity(self.system_count());
+        systems.extend(self.active_systems.values());
+        systems.extend(self.retired_systems.values());
         systems.sort_by_key(|system| system.id);
         systems.into_iter()
     }
@@ -232,9 +272,9 @@ impl CombatParticleRegistry {
     }
 
     pub fn systems_of_kind(&self, kind: CombatParticleKind) -> Vec<&CombatParticleSystemEntry> {
-        self.systems
+        self.active_systems
             .values()
-            .filter(|s| s.active && s.kind == kind)
+            .filter(|s| s.kind == kind)
             .collect()
     }
 
@@ -269,7 +309,7 @@ impl CombatParticleRegistry {
     /// fire/smoke) are owned by object updates and never expire here.
     pub fn sweep_expired_systems(&mut self, frame: u32) {
         let expired: Vec<u32> = self
-            .systems
+            .active_systems
             .values()
             .filter(|entry| {
                 if self.client_bindings.get(&entry.id).is_some()
@@ -280,7 +320,7 @@ impl CombatParticleRegistry {
                 let Some(lifetime) = entry.kind.sweep_system_lifetime() else {
                     return false;
                 };
-                entry.active && frame.saturating_sub(entry.spawned_frame) >= lifetime
+                frame.saturating_sub(entry.spawned_frame) >= lifetime
             })
             .map(|entry| entry.id)
             .collect();
@@ -328,7 +368,7 @@ impl CombatParticleRegistry {
     /// Spawn with an exact particle-system template rather than the generic
     /// kind preset. `ProjectileExhaust` needs this because Weapon.ini names a
     /// ParticleSystem template directly; it is not an FXList entry.
-    fn spawn_with_template(
+    pub(super) fn spawn_with_template(
         &mut self,
         kind: CombatParticleKind,
         template_name: String,
@@ -341,7 +381,7 @@ impl CombatParticleRegistry {
         self.current_frame = self.current_frame.max(frame);
         self.next_id = self.next_id.saturating_add(1).max(1);
 
-        let mut entry = CombatParticleSystemEntry {
+        let entry = CombatParticleSystemEntry {
             id,
             kind,
             template_name,
@@ -356,7 +396,7 @@ impl CombatParticleRegistry {
             attach_offset: Vec3::ZERO,
             attachment: None,
         };
-        self.systems.insert(id, entry);
+        self.insert_system(entry);
         self.spawned_this_frame.push(id);
         id
     }
@@ -693,7 +733,7 @@ impl CombatParticleRegistry {
                 target,
             );
             if !fire_ocl_name.is_empty() {
-                if let Some(e) = self.systems.get_mut(&muzzle_id) {
+                if let Some(e) = self.active_systems.get_mut(&muzzle_id) {
                     e.ocl_list_name = fire_ocl_name.to_string();
                 }
             }
@@ -715,7 +755,7 @@ impl CombatParticleRegistry {
                 target,
             );
             if !fire_ocl_name.is_empty() {
-                if let Some(e) = self.systems.get_mut(&muzzle_id) {
+                if let Some(e) = self.active_systems.get_mut(&muzzle_id) {
                     e.ocl_list_name = fire_ocl_name.to_string();
                 }
             }
@@ -731,7 +771,7 @@ impl CombatParticleRegistry {
                     Some(shooter),
                     target,
                 );
-                if let Some(e) = self.systems.get_mut(&impact_id) {
+                if let Some(e) = self.active_systems.get_mut(&impact_id) {
                     if !detonation_ocl_name.is_empty() {
                         e.ocl_list_name = detonation_ocl_name.to_string();
                     }
@@ -779,7 +819,7 @@ impl CombatParticleRegistry {
             attach_offset: Vec3::ZERO,
             attachment: None,
         };
-        self.systems.insert(id, entry);
+        self.insert_system(entry);
         self.spawned_this_frame.push(id);
         id
     }
@@ -870,11 +910,10 @@ impl CombatParticleRegistry {
         }
 
         let stale_ids: Vec<u32> = self
-            .systems
+            .active_systems
             .values()
             .filter(|entry| {
-                entry.active
-                    && entry.kind == CombatParticleKind::ProjectileExhaust
+                entry.kind == CombatParticleKind::ProjectileExhaust
                     && entry
                         .target_object
                         .is_some_and(|projectile_id| !live_projectiles.contains(&projectile_id))
@@ -896,11 +935,10 @@ impl CombatParticleRegistry {
         particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
     ) -> u32 {
         let mut matching: Vec<(u32, u32)> = self
-            .systems
+            .active_systems
             .values()
             .filter(|entry| {
-                entry.active
-                    && entry.kind == CombatParticleKind::ProjectileExhaust
+                entry.kind == CombatParticleKind::ProjectileExhaust
                     && entry.target_object == Some(projectile_id)
             })
             .map(|entry| (entry.spawned_frame, entry.id))
@@ -924,7 +962,7 @@ impl CombatParticleRegistry {
         };
 
         let template_matches = self
-            .systems
+            .active_systems
             .get(&existing_id)
             .is_some_and(|entry| entry.template_name == exhaust_name);
         if !template_matches {
@@ -941,7 +979,7 @@ impl CombatParticleRegistry {
 
         self.update_client_position(existing_id, position, particle_owner);
 
-        if let Some(entry) = self.systems.get_mut(&existing_id) {
+        if let Some(entry) = self.active_systems.get_mut(&existing_id) {
             entry.position = position;
             entry.source_object = Some(shooter);
             // `ProjectileExhaust` is a ParticleSystem name, not an FXList name.
@@ -977,11 +1015,10 @@ impl CombatParticleRegistry {
         particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
     ) {
         let ids: Vec<u32> = self
-            .systems
+            .active_systems
             .values()
             .filter(|entry| {
-                entry.active
-                    && entry.kind == CombatParticleKind::ProjectileExhaust
+                entry.kind == CombatParticleKind::ProjectileExhaust
                     && entry.target_object == Some(projectile_id)
             })
             .map(|entry| entry.id)
@@ -1123,8 +1160,8 @@ impl CombatParticleRegistry {
     /// One registry pass serves a whole live-state sync.
     pub(crate) fn active_bone_systems_by_owner(&self) -> HashMap<ObjectId, Vec<u32>> {
         let mut by_owner: HashMap<ObjectId, Vec<u32>> = HashMap::new();
-        for entry in self.systems.values() {
-            if entry.active && entry.kind == CombatParticleKind::ParticleSysBone {
+        for entry in self.active_systems.values() {
+            if entry.kind == CombatParticleKind::ParticleSysBone {
                 if let Some(owner) = entry.source_object {
                     by_owner.entry(owner).or_default().push(entry.id);
                 }
@@ -1161,7 +1198,7 @@ impl CombatParticleRegistry {
         for (bone, system, existing) in &mut wanted {
             let mut legacy_slot = None;
             let slot = owned.iter().enumerate().find_map(|(slot, id)| {
-                let entry = self.systems.get(id).filter(|entry| entry.active)?;
+                let entry = self.active_systems.get(id)?;
                 if entry.template_name != *system {
                     return None;
                 }
@@ -1235,7 +1272,7 @@ impl CombatParticleRegistry {
                     particle_owner,
                 )
             });
-            if let Some(entry) = self.systems.get_mut(&id) {
+            if let Some(entry) = self.active_systems.get_mut(&id) {
                 entry.attach_offset = local;
                 entry.position = world;
                 if let Some(attachment) = entry.attachment.as_mut() {
@@ -1336,15 +1373,13 @@ impl CombatParticleRegistry {
         random: &mut game_engine::common::random_value::RandomState,
     ) {
         let stale: Vec<u32> = self
-            .systems
+            .active_systems
             .values()
             .filter(|entry| {
-                entry.active
-                    && matches!(
-                        entry.kind,
-                        CombatParticleKind::BodyFire | CombatParticleKind::BodySmoke
-                    )
-                    && entry.source_object == Some(owner)
+                matches!(
+                    entry.kind,
+                    CombatParticleKind::BodyFire | CombatParticleKind::BodySmoke
+                ) && entry.source_object == Some(owner)
             })
             .map(|entry| entry.id)
             .collect();
@@ -1373,34 +1408,30 @@ impl CombatParticleRegistry {
     }
 
     pub fn has_body_particles(&self, owner: ObjectId) -> bool {
-        self.systems.values().any(|entry| {
-            entry.active
-                && matches!(
-                    entry.kind,
-                    CombatParticleKind::BodyFire | CombatParticleKind::BodySmoke
-                )
-                && entry.source_object == Some(owner)
+        self.active_systems.values().any(|entry| {
+            matches!(
+                entry.kind,
+                CombatParticleKind::BodyFire | CombatParticleKind::BodySmoke
+            ) && entry.source_object == Some(owner)
         })
     }
 
     pub fn follow_attached_body_particles(&mut self, owner: ObjectId, position: Vec3, yaw: f32) {
         let ids: Vec<u32> = self
-            .systems
+            .active_systems
             .values()
             .filter(|entry| {
-                entry.active
-                    && matches!(
-                        entry.kind,
-                        CombatParticleKind::BodyFire
-                            | CombatParticleKind::BodySmoke
-                            | CombatParticleKind::DisableFx
-                    )
-                    && entry.source_object == Some(owner)
+                matches!(
+                    entry.kind,
+                    CombatParticleKind::BodyFire
+                        | CombatParticleKind::BodySmoke
+                        | CombatParticleKind::DisableFx
+                ) && entry.source_object == Some(owner)
             })
             .map(|entry| entry.id)
             .collect();
         for id in ids {
-            if let Some(entry) = self.systems.get_mut(&id) {
+            if let Some(entry) = self.active_systems.get_mut(&id) {
                 // C++ `ParticleSystem::update`: parentXfrm * local. Do not write
                 // world into leftover `setPosition` (that field is local).
                 entry.position = rotate_yaw_host(position, yaw, entry.attach_offset);
@@ -1415,17 +1446,16 @@ impl CombatParticleRegistry {
         &mut self,
         objects: &super::HostObjectStore,
     ) {
-        for entry in self.systems.values_mut() {
+        for entry in self.active_systems.values_mut() {
             let crash_smoke =
                 entry.kind == CombatParticleKind::DeathSmoke && entry.attachment.is_some();
-            if !entry.active
-                || !(crash_smoke
-                    || matches!(
-                        entry.kind,
-                        CombatParticleKind::BodyFire
-                            | CombatParticleKind::BodySmoke
-                            | CombatParticleKind::DisableFx
-                    ))
+            if !(crash_smoke
+                || matches!(
+                    entry.kind,
+                    CombatParticleKind::BodyFire
+                        | CombatParticleKind::BodySmoke
+                        | CombatParticleKind::DisableFx
+                ))
             {
                 continue;
             }
@@ -1456,24 +1486,20 @@ impl CombatParticleRegistry {
         particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
     ) {
         let ids: Vec<_> = self
-            .systems
+            .active_systems
             .values()
-            .filter(|entry| {
-                entry.active
-                    && match entry.kind {
-                        CombatParticleKind::ParticleSysBone
-                        | CombatParticleKind::BodyFire
-                        | CombatParticleKind::BodySmoke
-                        | CombatParticleKind::DisableFx => entry.source_object == Some(owner),
-                        CombatParticleKind::DeathSmoke => entry.attachment
-                            .as_ref().is_some_and(|attachment| attachment.owner == owner),
-                        CombatParticleKind::ProjectileExhaust => {
-                            entry.target_object == Some(owner)
-                                || (entry.target_object.is_none()
-                                    && entry.source_object == Some(owner))
-                        }
-                        _ => false,
-                    }
+            .filter(|entry| match entry.kind {
+                CombatParticleKind::ParticleSysBone
+                | CombatParticleKind::BodyFire
+                | CombatParticleKind::BodySmoke
+                | CombatParticleKind::DisableFx => entry.source_object == Some(owner),
+                CombatParticleKind::DeathSmoke => entry.attachment
+                    .as_ref().is_some_and(|attachment| attachment.owner == owner),
+                CombatParticleKind::ProjectileExhaust => {
+                    entry.target_object == Some(owner)
+                        || (entry.target_object.is_none() && entry.source_object == Some(owner))
+                }
+                _ => false,
             })
             .map(|entry| entry.id)
             .collect();
@@ -1502,10 +1528,9 @@ impl CombatParticleRegistry {
                 return false;
             }
         }
-        let Some(entry) = self.systems.get_mut(&id).filter(|entry| entry.active) else {
+        let Some(entry) = self.retire_system(id) else {
             return true;
         };
-        entry.active = false;
         entry.client_system_id = None;
         self.client_bindings.remove(&id);
         true
@@ -1757,7 +1782,7 @@ fn spawn_attached_system<P: crate::game_logic::combat_particles::ParticleBinding
     };
     entry.client_system_id =
         spawn_client_binding(&entry, &mut registry.client_bindings, particle_owner);
-    registry.systems.insert(id, entry);
+    registry.insert_system(entry);
     registry.spawned_this_frame.push(id);
     id
 }
@@ -2045,7 +2070,7 @@ mod tests {
     }
 
     #[test]
-    fn restore_from_snapshot_preserves_active_systems() {
+    fn restore_from_snapshot_preserves_active_and_retired_systems_in_id_order() {
         let mut reg = CombatParticleRegistry::new();
         let id = reg.spawn(
             CombatParticleKind::WeaponMuzzleFlash,
@@ -2055,6 +2080,7 @@ mod tests {
             None,
         );
         let later = reg.spawn(CombatParticleKind::DeathExplosion, Vec3::ONE, 13, None, None);
+        reg.deactivate(later, &mut ());
         let snap = reg.systems_snapshot();
         let next = reg.next_id();
 
@@ -2062,7 +2088,10 @@ mod tests {
         loaded
             .restore_from_snapshot(next, snap.iter().rev().cloned())
             .unwrap();
-        assert_eq!(loaded.active_count(), 2);
+        assert_eq!(loaded.active_count(), 1);
+        assert_eq!(loaded.system_count(), 2);
+        assert_eq!(loaded.active_systems().map(|entry| entry.id).collect::<Vec<_>>(), [id]);
+        assert!(!loaded.get(later).unwrap().active);
         assert_eq!(loaded.systems_snapshot(), snap);
         let entries: Vec<_> = loaded.systems_in_id_order().collect();
         assert_eq!([entries[0].id, entries[1].id], [id, later]);
@@ -2153,7 +2182,7 @@ mod tests {
             "FX_Detonate",
         );
         assert_eq!(ids.len(), 2);
-        let impact = reg.systems.get(&ids[1]).expect("impact");
+        let impact = reg.get(ids[1]).expect("impact");
         assert_eq!(impact.fx_list_name, "FX_Detonate");
         assert_eq!(impact.template_name, "FX_Detonate");
     }
@@ -2200,9 +2229,9 @@ mod tests {
             0.0,
         );
         assert_eq!(ids.len(), 2);
-        let muzzle = reg.systems.get(&ids[0]).expect("muzzle");
+        let muzzle = reg.get(ids[0]).expect("muzzle");
         assert_eq!(muzzle.ocl_list_name, "OCL_FireFieldSmall");
-        let impact = reg.systems.get(&ids[1]).expect("impact");
+        let impact = reg.get(ids[1]).expect("impact");
         assert_eq!(impact.fx_list_name, "FX_Detonate");
         assert_eq!(impact.ocl_list_name, "OCL_PoisonFieldMedium");
     }
@@ -2264,7 +2293,7 @@ mod tests {
         // authored DetonationFX list — never a generic BulletImpact preset.
         assert_eq!(ids.len(), 1, "only the muzzle entry may spawn");
         assert!(!reg
-            .systems
+            .active_systems
             .values()
             .any(|entry| entry.kind == CombatParticleKind::WeaponImpact),);
     }

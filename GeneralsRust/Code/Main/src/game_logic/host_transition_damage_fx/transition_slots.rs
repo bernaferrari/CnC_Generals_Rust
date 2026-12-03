@@ -608,10 +608,8 @@ impl crate::game_logic::GameLogic {
                         Some(owner),
                         None,
                     );
-                    if let Some(entry) = self.combat_particles.get_mut(id) {
-                        entry.template_name = definition.name.clone();
-                        entry.attach_offset = local;
-                    }
+                    self.combat_particles
+                        .set_unbound_smoke_metadata(id, &definition.name, local);
                     id
                 });
             ids.push(id);
