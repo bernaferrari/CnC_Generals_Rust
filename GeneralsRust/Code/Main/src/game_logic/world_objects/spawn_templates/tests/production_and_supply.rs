@@ -548,6 +548,8 @@ Object BurtonChargeUnpackProbe
   Locomotor = SET_NORMAL ColonelBurtonGroundLocomotor
   Behavior = SpecialAbilityUpdate ModuleTag_Timed
     SpecialPowerTemplate = SpecialAbilityColonelBurtonTimedCharges
+    SpecialObject = TimedC4Charge
+    MaxSpecialObjects = 10
     UnpackTime = 200
     PackUnpackVariationFactor = 0
     FleeRangeAfterCompletion = 100
