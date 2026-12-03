@@ -1718,22 +1718,8 @@ impl LifecycleRecordSnapshots {
     /// bytes (including the AIQF-embedded AITQ record) are untouched.
     #[cfg(test)]
     pub(super) fn from_legacy_bytes(bytes: &[u8]) -> SaveLoadResult<(Self, usize)> {
-        Self::from_legacy_bytes_at_frame(bytes, 0)
-    }
-
-    /// Convert legacy bytes with the receiving frame needed only by Rust-native
-    /// PDLS v1/v2 absolute-frame migration. All other families ignore it.
-    #[cfg(test)]
-    pub(super) fn from_legacy_bytes_at_frame(
-        bytes: &[u8],
-        point_defense_receiving_frame: u32,
-    ) -> SaveLoadResult<(Self, usize)> {
         let records = LifecycleRecords::parse(bytes)?;
-        let end = records.records_end();
-        Ok((
-            Self::from_index(&records, point_defense_receiving_frame)?,
-            end,
-        ))
+        Ok((Self::from_index(&records, 0)?, records.records_end()))
     }
 
     pub(super) fn from_captured_prefix(bytes: &[u8], frame: u32) -> SaveLoadResult<Self> {

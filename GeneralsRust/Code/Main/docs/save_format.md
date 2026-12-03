@@ -232,11 +232,10 @@ record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
 break. `validate_direct_world_snapshot_version` accepts exactly world schema 118.
 Archive readers reject archive versions older than 7 before decoding the
-world body. The save writer requires the temporary `lifecycle_tail` to be
-empty before encoding. The reader validates typed state directly. Tagged
-capture helpers and detached fixtures still use `lifecycle_tail` to pass
-`CPRJ`-prefixed records and `AIQF`, `A10F`, `BDRF`, and `GOTS` frames to
-their typed owners.
+world body. The save writer requires `lifecycle_tail` to be empty before
+encoding, and restore rejects detached positional input. Capture still uses
+a temporary tagged prefix for record families whose producers emit bytes.
+Low-level framing tests exercise those codecs separately from world restore.
 
 ### Footer payloads
 

@@ -160,156 +160,6 @@ impl LifecycleFooterSnapshots {
         }
         Ok(())
     }
-
-    /// Validate typed state plus any legacy byte representation without
-    /// mutating the caller's snapshot. A legacy frame may remain as a
-    /// migration input, but never beside its typed counterpart.
-    #[cfg(test)]
-    pub(super) fn validate_migration(
-        lifecycle_tail: &[u8],
-        typed: &Self,
-    ) -> SaveLoadResult<()> {
-        if lifecycle_tail.is_empty() {
-            return typed.validate();
-        }
-        let mut tail = lifecycle_tail.to_vec();
-        let mut migrated = typed.clone();
-        Self::migrate_typed_from_legacy_tail(&mut tail, &mut migrated)?;
-        migrated.validate()
-    }
-
-    /// Lift every currently typed legacy footer once out of a byte tail,
-    /// preserving the relative order of all remaining positional capsules.
-    #[cfg(test)]
-    pub(super) fn migrate_typed_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        if lifecycle_tail.is_empty() {
-            return Ok(());
-        }
-        Self::migrate_ai_player_queue_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_a10_flight_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_body_rules_from_legacy_tail(lifecycle_tail, typed)?;
-        Self::migrate_garrison_team_identity_from_legacy_tail(lifecycle_tail, typed)?;
-        Ok(())
-    }
-
-    /// Lift the legacy AIQF frame once out of a byte tail. Any later footer
-    /// bytes remain positional for their own migration slices.
-    #[cfg(test)]
-    pub(super) fn migrate_ai_player_queue_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(b"AIQF") else {
-            return Ok(());
-        };
-        if typed.ai_player_queue.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed AI queue footer".to_string(),
-            ));
-        }
-        let payload = frame.payload;
-        if payload.len() < 12 || !payload.starts_with(b"AITQ") {
-            return Err(SaveLoadError::Corrupted("invalid AI queue frame".into()));
-        }
-        let length = u32::from_le_bytes(payload[8..12].try_into().unwrap()) as usize;
-        if length.checked_add(12) != Some(payload.len()) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid AI queue frame length".into(),
-            ));
-        }
-        typed.ai_player_queue = Some(AiPlayerQueueFooterSnapshot {
-            frame_version: frame.version,
-            aitq: super::ai_player_queue_persist::decode_legacy_payload(
-                u32::from_le_bytes(payload[4..8].try_into().unwrap()),
-                &payload[12..],
-            )?,
-        });
-        validate_ai_player_queue(typed.ai_player_queue.as_ref().expect("just stored"))?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
-
-    /// Lift the legacy A10F frame once out of a byte tail. Any later footer
-    /// bytes remain positional for their own migration slices.
-    #[cfg(test)]
-    pub(super) fn migrate_a10_flight_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(b"A10F") else {
-            return Ok(());
-        };
-        if typed.a10_flight.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed A10 flight footer".to_string(),
-            ));
-        }
-        typed.a10_flight = Some(A10FlightFooterSnapshot {
-            frame_version: frame.version,
-            payload: super::a10_flight_persist::decode_legacy_payload(frame.payload)?,
-        });
-        validate_a10_flight(typed.a10_flight.as_ref().expect("just stored"))?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
-
-    /// Lift the legacy BDRF frame once out of a byte tail. Any later footer
-    /// bytes remain positional for their own migration slices.
-    #[cfg(test)]
-    pub(super) fn migrate_body_rules_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(b"BDRF") else {
-            return Ok(());
-        };
-        if typed.body_rules.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed Body rules footer".to_string(),
-            ));
-        }
-        typed.body_rules = Some(BodyRulesFooterSnapshot {
-            frame_version: frame.version,
-            payload: super::body_rules_persist::decode_legacy_payload(frame.payload)?,
-        });
-        validate_body_rules(typed.body_rules.as_ref().expect("just stored"))?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
-
-    /// Lift the legacy GOTS frame once out of a byte tail. Any later footer
-    /// bytes remain positional for their own migration slices.
-    #[cfg(test)]
-    pub(super) fn migrate_garrison_team_identity_from_legacy_tail(
-        lifecycle_tail: &mut Vec<u8>,
-        typed: &mut Self,
-    ) -> SaveLoadResult<()> {
-        let footers = super::lifecycle_records::LifecycleFooters::parse(lifecycle_tail)?;
-        let Some(frame) = footers.get(b"GOTS") else {
-            return Ok(());
-        };
-        if typed.garrison_team_identity.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed Garrison Team identity footer".to_string(),
-            ));
-        }
-        typed.garrison_team_identity = Some(GarrisonTeamIdentityFooterSnapshot {
-            frame_version: frame.version,
-            payload: super::garrison_team_identity_persist::decode_legacy_payload(frame.payload)?,
-        });
-        validate_garrison_team_identity(
-            typed.garrison_team_identity.as_ref().expect("just stored"),
-        )?;
-        lifecycle_tail.drain(frame.start..frame.end);
-        Ok(())
-    }
-
 }
 
 pub(super) fn validate_ai_player_queue(
@@ -345,139 +195,27 @@ pub(super) fn validate_garrison_team_identity(
 mod tests {
     use super::*;
 
-    fn legacy_aiqf_bytes() -> Vec<u8> {
-        let logic = crate::game_logic::GameLogic::new();
-        let mut bytes = Vec::new();
-        super::super::ai_player_queue_persist::append_to_lifecycle_tail(&mut bytes, &logic);
-        bytes
-    }
-
-    fn legacy_a10f_bytes() -> Vec<u8> {
-        let logic = crate::game_logic::GameLogic::new();
-        let mut bytes = Vec::new();
-        super::super::a10_flight_persist::append_to_lifecycle_tail(&mut bytes, &logic).unwrap();
-        bytes
-    }
-
-    fn legacy_bdrf_bytes() -> Vec<u8> {
-        let mut bytes = Vec::new();
-        super::super::body_rules_persist::append_policy(
-            &mut bytes,
-            crate::game_logic::body_damage_rules::BodyDamagePolicy::Receiving(
-                crate::game_logic::body_damage_rules::BodyDamageRules::from_thresholds(0.8, 0.4)
-                    .unwrap(),
-            ),
-        );
-        bytes
-    }
-
-    fn legacy_gots_bytes() -> Vec<u8> {
-        let rows = vec![super::super::ObjectGarrisonOriginalTeamSnapshot {
-            object_id: crate::game_logic::ObjectId(7),
-            team_instance_id: 17,
-            team_instance_name: "GarrisonTeam7".to_string(),
-        }];
-        let payload = bincode_legacy::serialize(&rows).unwrap();
-        let payload_len = payload.len() as u32;
-        let mut bytes = payload;
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.extend_from_slice(&payload_len.to_le_bytes());
-        bytes.extend_from_slice(b"GOTS");
-        bytes
-    }
-
-    #[test]
-    fn legacy_aiqf_migrates_to_typed_body_and_drains_exact_frame() {
-        let mut bytes = legacy_aiqf_bytes();
-        let original = bytes.clone();
-        let original_len = bytes.len();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
-        assert!(bytes.is_empty());
-        let ai = typed.ai_player_queue.expect("typed AI queue footer");
-        assert_eq!(ai.frame_version, 1);
-        let encoded = super::super::ai_player_queue_persist::encode_legacy_payload(&ai.aitq).unwrap();
-        assert_eq!(encoded.len() + 24, original_len);
-        assert_eq!(encoded.as_slice(), &original[12..12 + encoded.len()]);
-        assert!(!encoded.is_empty());
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_aiqf_is_rejected() {
-        let mut bytes = legacy_aiqf_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
-        let mut legacy_again = legacy_aiqf_bytes();
-        let error = LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(
-            &mut legacy_again,
-            &mut typed,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("duplicate legacy and typed AI queue"));
-    }
-
     #[test]
     fn malformed_typed_aitq_body_is_rejected_before_restore() {
-        let mut bytes = legacy_aiqf_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_ai_player_queue_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
+        let logic = crate::game_logic::GameLogic::new();
+        let mut typed = LifecycleFooterSnapshots {
+            ai_player_queue: Some(
+                super::super::ai_player_queue_persist::capture_footer(&logic).unwrap(),
+            ),
+            ..Default::default()
+        };
         typed.ai_player_queue.as_mut().unwrap().aitq =
             super::super::ai_player_queue_persist::invalid_initialized_owner_payload_for_tests();
-        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
-    }
-
-    #[test]
-    fn legacy_a10f_migrates_to_typed_payload_and_preserves_later_footer_bytes() {
-        let a10_len;
-        let mut bytes = legacy_a10f_bytes();
-        a10_len = bytes.len();
-        let legacy_payload = bytes[..a10_len - 12].to_vec();
-        super::super::body_rules_persist::append_policy(
-            &mut bytes,
-            crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
-        );
-        let later = bytes[a10_len..].to_vec();
-        let original_len = bytes.len();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_a10_flight_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
-        assert_eq!(bytes, later);
-        let a10 = typed.a10_flight.as_ref().expect("typed A10 flight footer");
-        assert_eq!(a10.frame_version, 2);
-        assert!(a10.payload.registry.deliveries.is_empty());
-        let reencoded = super::super::a10_flight_persist::encode_legacy_payload(&a10.payload)
-            .unwrap();
-        assert_eq!(reencoded, legacy_payload);
-        assert_eq!(reencoded.len() + 12 + later.len(), original_len);
-        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_a10f_is_rejected() {
-        let mut bytes = legacy_a10f_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_a10_flight_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
-        let mut legacy_again = legacy_a10f_bytes();
-        let error = LifecycleFooterSnapshots::migrate_a10_flight_from_legacy_tail(
-            &mut legacy_again,
-            &mut typed,
-        )
-        .unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("duplicate legacy and typed A10 flight"));
+        assert!(typed.validate().is_err());
     }
 
     #[test]
     fn malformed_typed_a10_payload_is_rejected_before_restore() {
-        let mut bytes = legacy_a10f_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_a10_flight_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
+        let logic = crate::game_logic::GameLogic::new();
+        let mut typed = LifecycleFooterSnapshots {
+            a10_flight: Some(super::super::a10_flight_persist::capture_footer(&logic).unwrap()),
+            ..Default::default()
+        };
         typed
             .a10_flight
             .as_mut()
@@ -485,127 +223,44 @@ mod tests {
             .payload
             .lighting
             .version = u32::MAX;
-        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
-    }
-
-    #[test]
-    fn legacy_bdrf_migrates_to_typed_payload_and_preserves_later_footer_bytes() {
-        let mut bytes = legacy_bdrf_bytes();
-        let bdrf_len = bytes.len();
-        let logic = crate::game_logic::GameLogic::new();
-        super::super::garrison_team_identity_persist::append_to_lifecycle_tail(&mut bytes, &logic)
-            .unwrap();
-        let later = bytes[bdrf_len..].to_vec();
-        let original_len = bytes.len();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
-        assert_eq!(bytes, later);
-        let body_rules = typed.body_rules.as_ref().expect("typed Body rules footer");
-        assert_eq!(body_rules.frame_version, 1);
-        assert_eq!(
-            body_rules.payload,
-            BodyRulesPayloadSnapshot::Receiving {
-                damaged_bits: 0.8f32.to_bits(),
-                really_damaged_bits: 0.4f32.to_bits(),
-            }
-        );
-        assert_eq!(bdrf_len + later.len(), original_len);
-        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_bdrf_is_rejected() {
-        let mut bytes = legacy_bdrf_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
-        let mut legacy_again = legacy_bdrf_bytes();
-        let error = LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(
-            &mut legacy_again,
-            &mut typed,
-        )
-        .unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("duplicate legacy and typed Body rules"));
+        assert!(typed.validate().is_err());
     }
 
     #[test]
     fn malformed_typed_bdrf_payload_is_rejected_before_restore() {
-        let mut bytes = legacy_bdrf_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_body_rules_from_legacy_tail(&mut bytes, &mut typed)
-            .unwrap();
+        let mut typed = LifecycleFooterSnapshots {
+            body_rules: Some(BodyRulesFooterSnapshot {
+                frame_version: 1,
+                payload: BodyRulesPayloadSnapshot::StandaloneRetail,
+            }),
+            ..Default::default()
+        };
         typed.body_rules.as_mut().unwrap().payload = BodyRulesPayloadSnapshot::Receiving {
             damaged_bits: f32::NAN.to_bits(),
             really_damaged_bits: 0,
         };
-        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
-    }
-
-    #[test]
-    fn legacy_gots_migrates_to_typed_payload_and_preserves_later_footer_bytes() {
-        let mut bytes = legacy_gots_bytes();
-        let gots_len = bytes.len();
-        let logic = crate::game_logic::GameLogic::new();
-        super::super::construction_completion_persist::append_to_lifecycle_tail(&mut bytes, &logic);
-        let later = bytes[gots_len..].to_vec();
-        let original_len = bytes.len();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
-            &mut bytes, &mut typed,
-        )
-        .unwrap();
-        assert_eq!(bytes, later);
-        let garrison = typed
-            .garrison_team_identity
-            .as_ref()
-            .expect("typed Garrison Team identity footer");
-        assert_eq!(garrison.frame_version, 1);
-        assert_eq!(garrison.payload.len(), 1);
-        assert_eq!(garrison.payload[0].object_id, crate::game_logic::ObjectId(7));
-        let reencoded = bincode_legacy::serialize(&garrison.payload).unwrap();
-        let payload_len = reencoded.len();
-        assert_eq!(reencoded.as_slice(), &legacy_gots_bytes()[..payload_len]);
-        assert!(payload_len + 12 + later.len() == original_len);
-        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_ok());
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_gots_is_rejected() {
-        let mut bytes = legacy_gots_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
-            &mut bytes, &mut typed,
-        )
-        .unwrap();
-        let mut legacy_again = legacy_gots_bytes();
-        let error = LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
-            &mut legacy_again,
-            &mut typed,
-        )
-        .unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("duplicate legacy and typed Garrison Team identity"));
+        assert!(typed.validate().is_err());
     }
 
     #[test]
     fn malformed_typed_gots_payload_is_rejected_before_restore() {
-        let mut bytes = legacy_gots_bytes();
-        let mut typed = LifecycleFooterSnapshots::default();
-        LifecycleFooterSnapshots::migrate_garrison_team_identity_from_legacy_tail(
-            &mut bytes, &mut typed,
-        )
-        .unwrap();
+        let mut typed = LifecycleFooterSnapshots {
+            garrison_team_identity: Some(GarrisonTeamIdentityFooterSnapshot {
+                frame_version: 1,
+                payload: vec![super::super::ObjectGarrisonOriginalTeamSnapshot {
+                    object_id: crate::game_logic::ObjectId(7),
+                    team_instance_id: 17,
+                    team_instance_name: "GarrisonTeam7".into(),
+                }],
+            }),
+            ..Default::default()
+        };
         typed
             .garrison_team_identity
             .as_mut()
             .unwrap()
             .payload[0]
             .team_instance_id = 0;
-        assert!(LifecycleFooterSnapshots::validate_migration(&bytes, &typed).is_err());
+        assert!(typed.validate().is_err());
     }
-
 }

@@ -169,14 +169,6 @@ fn decode_rows(payload: &[u8]) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamS
     Ok(rows)
 }
 
-/// Lift one legacy bincode row capsule into schema-115 semantic rows. Exact
-/// consumption rejects trailing bytes before the detached frame is drained.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
-    decode_rows(payload)
-}
-
 /// Validate the versioned typed representation before restore. This is the
 /// same owner row validation as the positional peel, without depending on
 /// byte positions that typed serde state intentionally does not have.

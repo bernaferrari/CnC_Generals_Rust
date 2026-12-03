@@ -51,45 +51,20 @@ pub(crate) fn decode_bincode_world_snapshot(payload: &[u8]) -> SaveLoadResult<Wo
 mod tests {
     use super::*;
 
-    fn decode_legacy_fixture(snapshot: &mut WorldSnapshot) -> SaveLoadResult<()> {
-        // Detached capture tools can supply positional records. CPRJ marks the
-        // full ordered record prefix. Other tags belong to individual sidecars.
-        if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
-            if snapshot.lifecycle_records != Default::default() {
-                return Err(SaveLoadError::Serialization(
-                    "duplicate legacy and typed lifecycle records".to_string(),
-                ));
-            }
-            let (records, prefix_len) =
-                super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes_at_frame(
-                    &snapshot.lifecycle_tail,
-                    snapshot.frame_number as u32,
-                )?;
-            snapshot.lifecycle_tail.drain(..prefix_len);
-            snapshot.lifecycle_records = records;
-        }
-        super::lifecycle_footers::LifecycleFooterSnapshots::migrate_typed_from_legacy_tail(
-            &mut snapshot.lifecycle_tail,
-            &mut snapshot.lifecycle_footers,
-        )?;
-        validate_decoded_world_snapshot(snapshot)
+    fn round_trip(snapshot: &WorldSnapshot) -> WorldSnapshot {
+        let bytes = bincode_legacy::serialize(snapshot).unwrap();
+        let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
+        assert!(decoded.lifecycle_tail.is_empty());
+        decoded
     }
 
-
     #[test]
-    fn detached_legacy_prefix_lifts_once_and_drains_exactly() {
-        let mut snapshot = WorldSnapshot::default();
+    fn typed_prefix_round_trips() {
+        let snapshot = WorldSnapshot::default();
         let typed = snapshot.lifecycle_records.clone();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = typed.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
 
         assert_eq!(snapshot.lifecycle_records, typed);
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
     #[test]
@@ -97,8 +72,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let mut receiving = crate::game_logic::GameLogic::new();
         let mut snapshot = builder.create_world_snapshot(&receiving).unwrap();
-        let detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        assert!(detached.starts_with(b"CPRJ"));
+        let detached = b"CPRJ".to_vec();
         snapshot.lifecycle_tail = detached.clone();
 
         let error = builder
@@ -115,8 +89,8 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_body_kind_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+    fn typed_body_kind_record_round_trips() {
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
             .unwrap();
         let typed = snapshot
@@ -124,48 +98,18 @@ mod tests {
             .body_kinds
             .clone()
             .expect("default typed BDKD record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
 
         assert_eq!(
             snapshot.lifecycle_records.body_kinds.as_ref(),
             Some(&typed),
-            "legacy BDKD bytes must lift into schema-69 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_body_kind_record_is_rejected_before_migration() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .body_kinds
-            .clone()
-            .expect("default typed BDKD record");
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
     #[test]
-    fn detached_legacy_object_order_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+    fn typed_object_order_record_round_trips() {
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
             .unwrap();
         let typed = snapshot
@@ -173,48 +117,18 @@ mod tests {
             .object_order
             .clone()
             .expect("typed OLST record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
 
         assert_eq!(
             snapshot.lifecycle_records.object_order.as_ref(),
             Some(&typed),
-            "legacy OLST bytes must lift into schema-69 typed object IDs"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_object_order_record_is_rejected_before_migration() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .object_order
-            .clone()
-            .expect("typed OLST record");
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve object IDs"
         );
     }
 
     #[test]
-    fn detached_legacy_object_layer_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+    fn typed_object_layer_record_round_trips() {
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
             .unwrap();
         let typed = snapshot
@@ -222,43 +136,18 @@ mod tests {
             .object_layers
             .clone()
             .expect("typed OLYR record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
 
         assert_eq!(
             snapshot.lifecycle_records.object_layers.as_ref(),
             Some(&typed),
-            "legacy OLYR bytes must lift into schema-70 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_object_layer_record_is_rejected_before_migration() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
     #[test]
-    fn detached_legacy_geometry_shape_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+    fn typed_geometry_shape_record_round_trips() {
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
             .unwrap();
         let typed = snapshot
@@ -266,40 +155,17 @@ mod tests {
             .geometry_shapes
             .clone()
             .expect("typed GMSH record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.geometry_shapes.as_ref(),
             Some(&typed),
-            "legacy GMSH bytes must lift into schema-70 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_geometry_shape_record_is_rejected_before_migration() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
     #[test]
-    fn detached_legacy_repair_dock_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+    fn typed_repair_dock_record_round_trips() {
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
             .unwrap();
         let typed = snapshot
@@ -307,39 +173,16 @@ mod tests {
             .repair_dock
             .clone()
             .expect("typed RDCK record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.repair_dock.as_ref(),
             Some(&typed),
-            "legacy RDCK bytes must lift into schema-70 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_repair_dock_record_is_rejected_before_migration() {
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
     #[test]
-    fn detached_legacy_transport_exit_record_lifts_once_and_drains_exactly() {
+    fn typed_transport_exit_record_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source.templates.insert(
             "TransportExit".into(),
@@ -353,7 +196,7 @@ mod tests {
             )
             .unwrap();
         source.host_object_mut(id).unwrap().frame_exit_not_busy = 88;
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed = snapshot
@@ -361,52 +204,16 @@ mod tests {
             .transport_exit
             .clone()
             .expect("typed TXEB record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.transport_exit.as_ref(),
             Some(&typed),
-            "legacy TXEB bytes must lift into schema-71 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_transport_exit_record_is_rejected_before_migration() {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
-            "TransportExit".into(),
-            crate::game_logic::ThingTemplate::new("TransportExit"),
-        );
-        let id = source
-            .create_object(
-                "TransportExit",
-                crate::game_logic::Team::USA,
-                glam::Vec3::ZERO,
-            )
-            .unwrap();
-        source.host_object_mut(id).unwrap().frame_exit_not_busy = 88;
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
     #[test]
-    fn detached_legacy_weapon_leech_record_lifts_once_and_drains_exactly() {
+    fn typed_weapon_leech_record_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source.templates.insert(
             "WeaponLeech".into(),
@@ -423,7 +230,7 @@ mod tests {
             .host_object_mut(id)
             .unwrap()
             .leech_range_active_primary = true;
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed = snapshot
@@ -431,55 +238,16 @@ mod tests {
             .weapon_leech
             .clone()
             .expect("typed WLCH record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.weapon_leech.as_ref(),
             Some(&typed),
-            "legacy WLCH bytes must lift into schema-71 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_weapon_leech_record_is_rejected_before_migration() {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
-            "WeaponLeech".into(),
-            crate::game_logic::ThingTemplate::new("WeaponLeech"),
-        );
-        let id = source
-            .create_object(
-                "WeaponLeech",
-                crate::game_logic::Team::USA,
-                glam::Vec3::ZERO,
-            )
-            .unwrap();
-        source
-            .host_object_mut(id)
-            .unwrap()
-            .leech_range_active_primary = true;
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
     #[test]
-    fn detached_legacy_warehouse_crippling_record_lifts_once_and_drains_exactly() {
+    fn typed_warehouse_crippling_record_round_trips() {
         let warehouse = crate::game_logic::ObjectId(7);
         let mut source = crate::game_logic::GameLogic::new();
         source.restore_warehouse_crippling_states(vec![(
@@ -490,7 +258,7 @@ mod tests {
                 next_healing_frame: 130,
             },
         )]);
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed = snapshot
@@ -498,49 +266,16 @@ mod tests {
             .warehouse_crippling
             .clone()
             .expect("typed WHCR record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.warehouse_crippling.as_ref(),
             Some(&typed),
-            "legacy WHCR bytes must lift into schema-72 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_warehouse_crippling_record_is_rejected_before_migration() {
-        let warehouse = crate::game_logic::ObjectId(7);
-        let mut source = crate::game_logic::GameLogic::new();
-        source.restore_warehouse_crippling_states(vec![(
-            warehouse,
-            crate::game_logic::host_supply_gather::WarehouseCripplingState {
-                last_health: 200.0,
-                healing_suppressed_until_frame: 100,
-                next_healing_frame: 130,
-            },
-        )]);
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
     #[test]
-    fn detached_legacy_cleanup_hazard_record_lifts_once_and_drains_exactly() {
+    fn typed_cleanup_hazard_record_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source.cleanup_areas.set_cleanup_area_parameters(
             crate::game_logic::host_cleanup_area::HostCleanupAreaOrder {
@@ -551,46 +286,14 @@ mod tests {
                 next_shot_frame: 88,
             },
         );
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed = snapshot.lifecycle_records.cleanup_hazard.clone().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.cleanup_hazard.as_ref(),
             Some(&typed)
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_cleanup_hazard_record_is_rejected_before_migration() {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.cleanup_areas.set_cleanup_area_parameters(
-            crate::game_logic::host_cleanup_area::HostCleanupAreaOrder {
-                caster_id: crate::game_logic::ObjectId(7),
-                player_id: 1,
-                location: glam::Vec3::new(120.0, 0.0, 40.0),
-                move_range: 300.0,
-                next_shot_frame: 88,
-            },
-        );
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records")
         );
     }
 
@@ -616,39 +319,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_power_plant_rods_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_power_plant_rods_snapshot();
+    fn typed_power_plant_rods_record_round_trips() {
+        let snapshot = typed_power_plant_rods_snapshot();
         let typed = snapshot
             .lifecycle_records
             .power_plant_rods
             .clone()
             .expect("typed PPRD record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.power_plant_rods.as_ref(),
             Some(&typed),
-            "legacy PPRD bytes must lift into schema-73 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_power_plant_rods_record_is_rejected_before_migration() {
-        let mut snapshot = typed_power_plant_rods_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -676,39 +358,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_rebuild_hole_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_rebuild_hole_snapshot();
+    fn typed_rebuild_hole_record_round_trips() {
+        let snapshot = typed_rebuild_hole_snapshot();
         let typed = snapshot
             .lifecycle_records
             .rebuild_holes
             .clone()
             .expect("typed RHBH record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.rebuild_holes.as_ref(),
             Some(&typed),
-            "legacy RHBH bytes must lift into schema-73 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_rebuild_hole_record_is_rejected_before_migration() {
-        let mut snapshot = typed_rebuild_hole_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -736,39 +397,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_production_door_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_production_door_snapshot();
+    fn typed_production_door_record_round_trips() {
+        let snapshot = typed_production_door_snapshot();
         let typed = snapshot
             .lifecycle_records
             .production_doors
             .clone()
             .expect("typed PDRP record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.production_doors.as_ref(),
             Some(&typed),
-            "legacy PDRP bytes must lift into schema-74 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_production_door_record_is_rejected_before_migration() {
-        let mut snapshot = typed_production_door_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -794,39 +434,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_stealth_detector_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_stealth_detector_snapshot();
+    fn typed_stealth_detector_record_round_trips() {
+        let snapshot = typed_stealth_detector_snapshot();
         let typed = snapshot
             .lifecycle_records
             .stealth_detector
             .clone()
             .expect("typed SDEN record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.stealth_detector.as_ref(),
             Some(&typed),
-            "legacy SDEN bytes must lift into schema-74 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_stealth_detector_record_is_rejected_before_migration() {
-        let mut snapshot = typed_stealth_detector_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -854,39 +473,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_turret_aim_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_turret_aim_snapshot();
+    fn typed_turret_aim_record_round_trips() {
+        let snapshot = typed_turret_aim_snapshot();
         let typed = snapshot
             .lifecycle_records
             .turret_aim
             .clone()
             .expect("typed TRAI record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.turret_aim.as_ref(),
             Some(&typed),
-            "legacy TRAI bytes must lift into schema-75 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_turret_aim_record_is_rejected_before_migration() {
-        let mut snapshot = typed_turret_aim_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -913,39 +511,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_stealth_grant_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_stealth_grant_snapshot();
+    fn typed_stealth_grant_record_round_trips() {
+        let snapshot = typed_stealth_grant_snapshot();
         let typed = snapshot
             .lifecycle_records
             .stealth_grant
             .clone()
             .expect("typed STLG record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.stealth_grant.as_ref(),
             Some(&typed),
-            "legacy STLG bytes must lift into schema-75 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_stealth_grant_record_is_rejected_before_migration() {
-        let mut snapshot = typed_stealth_grant_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -966,39 +543,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_helix_napalm_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_helix_napalm_snapshot();
+    fn typed_helix_napalm_record_round_trips() {
+        let snapshot = typed_helix_napalm_snapshot();
         let typed = snapshot
             .lifecycle_records
             .helix_napalm
             .clone()
             .expect("typed FSGM record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.helix_napalm.as_ref(),
             Some(&typed),
-            "legacy FSGM bytes must lift into schema-80 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_helix_napalm_record_is_rejected_before_migration() {
-        let mut snapshot = typed_helix_napalm_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -1018,39 +574,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_firewall_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_firewall_snapshot();
+    fn typed_firewall_record_round_trips() {
+        let snapshot = typed_firewall_snapshot();
         let typed = snapshot
             .lifecycle_records
             .firewall
             .clone()
             .expect("typed FWAL record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.firewall.as_ref(),
             Some(&typed),
-            "legacy FWAL bytes must lift into schema-79 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_firewall_record_is_rejected_before_migration() {
-        let mut snapshot = typed_firewall_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -1072,39 +607,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_angry_mob_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_angry_mob_snapshot();
+    fn typed_angry_mob_record_round_trips() {
+        let snapshot = typed_angry_mob_snapshot();
         let typed = snapshot
             .lifecycle_records
             .angry_mob
             .clone()
             .expect("typed AMOB record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.angry_mob.as_ref(),
             Some(&typed),
-            "legacy AMOB bytes must lift into schema-78 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_angry_mob_record_is_rejected_before_migration() {
-        let mut snapshot = typed_angry_mob_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -1123,39 +637,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_inferno_fire_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_inferno_fire_snapshot();
+    fn typed_inferno_fire_record_round_trips() {
+        let snapshot = typed_inferno_fire_snapshot();
         let typed = snapshot
             .lifecycle_records
             .inferno_fire
             .clone()
             .expect("typed INFR record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.inferno_fire.as_ref(),
             Some(&typed),
-            "legacy INFR bytes must lift into schema-76 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_inferno_fire_record_is_rejected_before_migration() {
-        let mut snapshot = typed_inferno_fire_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -1182,55 +675,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_gps_scrambler_record_lifts_once_and_drains_exactly() {
-        let mut snapshot = typed_gps_scrambler_snapshot();
+    fn typed_gps_scrambler_record_round_trips() {
+        let snapshot = typed_gps_scrambler_snapshot();
         let typed = snapshot
             .lifecycle_records
             .gps_scrambler
             .clone()
             .expect("typed GPSG record");
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&footer_tail);
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = detached;
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.gps_scrambler.as_ref(),
             Some(&typed),
-            "legacy GPSG bytes must lift into schema-77 typed rows"
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_gps_scrambler_record_is_rejected_before_migration() {
-        let mut snapshot = typed_gps_scrambler_snapshot();
-        snapshot
-            .lifecycle_tail
-            .splice(..0, snapshot.lifecycle_records.to_legacy_bytes().unwrap());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn duplicate_legacy_and_typed_prefix_records_are_rejected() {
-        let mut snapshot = WorldSnapshot::default();
-        let mut detached = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        detached.extend_from_slice(&snapshot.lifecycle_tail.clone());
-        snapshot.lifecycle_tail = detached;
-
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
+            "typed save must preserve rows"
         );
     }
 
@@ -1252,32 +708,13 @@ mod tests {
     }
 
     #[test]
-    fn schema81_detached_cbpd_lifts_and_drains_exactly() {
-        let mut snapshot = carpet_bomb_snapshot();
+    fn schema81_typed_cbpd_round_trips() {
+        let snapshot = carpet_bomb_snapshot();
         let typed_before = snapshot.lifecycle_records.carpet_bomb.clone().unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.carpet_bomb.as_ref().unwrap(),
             &typed_before
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn schema81_duplicate_typed_and_legacy_cbpd_is_rejected() {
-        let mut snapshot = carpet_bomb_snapshot();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
         );
     }
 
@@ -1298,18 +735,14 @@ mod tests {
     }
 
     #[test]
-    fn schema82_detached_nmsd_lifts_and_drains_exactly() {
-        let mut snapshot = neutron_slow_death_snapshot();
+    fn schema82_typed_nmsd_round_trips() {
+        let snapshot = neutron_slow_death_snapshot();
         let typed_before = snapshot
             .lifecycle_records
             .neutron_slow_death
             .clone()
             .unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot
                 .lifecycle_records
@@ -1317,21 +750,6 @@ mod tests {
                 .as_ref()
                 .unwrap(),
             &typed_before
-        );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-    }
-
-    #[test]
-    fn schema82_duplicate_typed_and_legacy_nmsd_is_rejected() {
-        let mut snapshot = neutron_slow_death_snapshot();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
         );
     }
 
@@ -1362,59 +780,35 @@ mod tests {
     }
 
     #[test]
-    fn schema83_detached_subd_lifts_and_drains_exactly() {
-        let mut snapshot = subdual_snapshot();
+    fn schema83_typed_subd_round_trips() {
+        let snapshot = subdual_snapshot();
         let typed_before = snapshot.lifecycle_records.subdual.clone().unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.subdual.as_ref().unwrap(),
             &typed_before
         );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
     #[test]
-    fn schema83_duplicate_typed_and_legacy_subd_is_rejected() {
-        let mut snapshot = subdual_snapshot();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn schema84_detached_oclt_lifts_and_drains_exactly() {
+    fn schema84_typed_oclt_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source
             .supply_drop_zones
             .set_next_drop(crate::game_logic::ObjectId(7), 3630);
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed_before = snapshot.lifecycle_records.supply_drops.clone().unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.supply_drops.as_ref().unwrap(),
             &typed_before
         );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
     #[test]
-    fn schema85_detached_pgnm_lifts_and_drains_exactly() {
+    fn schema85_typed_pgnm_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source.add_player(crate::game_logic::Player::new(
             0,
@@ -1423,7 +817,7 @@ mod tests {
             true,
         ));
         source.get_player_mut(0).unwrap().general_name = "将軍".into();
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed_before = snapshot
@@ -1431,11 +825,7 @@ mod tests {
             .player_general_names
             .clone()
             .unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot
                 .lifecycle_records
@@ -1444,11 +834,10 @@ mod tests {
                 .unwrap(),
             &typed_before
         );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
     #[test]
-    fn schema86_detached_pdls_lifts_and_drains_exactly() {
+    fn schema86_typed_pdls_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source.templates.insert(
             "PointDefenseOwner".into(),
@@ -1474,24 +863,19 @@ mod tests {
                 next_scan: 4,
                 next_shot: 17,
             }];
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed_before = snapshot.lifecycle_records.point_defense.clone().unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.point_defense.as_ref().unwrap(),
             &typed_before
         );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
     #[test]
-    fn schema87_detached_mcrt_lifts_and_drains_exactly() {
+    fn schema87_typed_mcrt_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source
             .host_money_crates
@@ -1500,24 +884,19 @@ mod tests {
             .host_money_crates
             .register_salvage_crate(crate::game_logic::ObjectId(43), 50);
         source.host_money_crates.pickups = 2;
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed_before = snapshot.lifecycle_records.money_crates.clone().unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.money_crates.as_ref().unwrap(),
             &typed_before
         );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
     #[test]
-    fn schema88_detached_dscr_lifts_and_drains_exactly() {
+    fn schema88_typed_dscr_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source
             .radar_scans
@@ -1535,120 +914,18 @@ mod tests {
                 stealth_detector_applied: true,
                 last_applied_radius: 150.0,
             });
-        let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
+        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
         let typed_before = snapshot.lifecycle_records.dynamic_shroud.clone().unwrap();
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
+        let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.dynamic_shroud.as_ref().unwrap(),
             &typed_before
         );
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
     }
 
-    #[test]
-    fn schema86_detached_pdls_v2_uses_snapshot_frame_for_absolute_migration() {
-        #[derive(serde::Serialize)]
-        struct LegacyEntry {
-            object_id: u32,
-            next_ready_frame: u32,
-        }
-        #[derive(serde::Serialize)]
-        struct LegacyV2 {
-            ready: Vec<LegacyEntry>,
-            ready_1: Vec<LegacyEntry>,
-        }
-        let payload = bincode_legacy::serialize(&LegacyV2 {
-            ready: vec![LegacyEntry {
-                object_id: 7,
-                next_ready_frame: 130,
-            }],
-            ready_1: vec![LegacyEntry {
-                object_id: 7,
-                next_ready_frame: 90,
-            }],
-        })
-        .unwrap();
-        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        let mut bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        bytes.extend_from_slice(b"PDLS");
-        bytes.extend_from_slice(&2u32.to_le_bytes());
-        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&payload);
-        snapshot.frame_number = 100;
-        snapshot.lifecycle_tail = bytes;
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
-        let typed = snapshot.lifecycle_records.point_defense.as_ref().unwrap();
-        assert_eq!(typed.version, 3);
-        let crate::save_load::snapshot::LifecycleRecordPayload::PointDefenseRows(rows) =
-            &typed.payload
-        else {
-            panic!("PDLS must lift to typed rows");
-        };
-        assert_eq!(rows[0].states[0].next_shot, 30);
-        assert_eq!(rows[0].states[1].next_shot, 0);
-        assert!(snapshot.lifecycle_tail.is_empty());
-    }
-
-    fn assert_duplicate_typed_and_legacy_rejected(
-        seed: impl FnOnce(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
-    ) {
-        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        seed(&mut snapshot.lifecycle_records);
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        let error = decode_legacy_fixture(&mut snapshot).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("duplicate legacy and typed lifecycle records"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn schema86_duplicate_typed_and_legacy_pdls_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.point_defense = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::point_defense_rows(
-                    3,
-                    Vec::new(),
-                ),
-            );
-        });
-    }
-
-    #[test]
-    fn schema87_duplicate_typed_and_legacy_mcrt_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.money_crates = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::money_crates(
-                    2,
-                    Default::default(),
-                ),
-            );
-        });
-    }
-
-    #[test]
-    fn schema88_duplicate_typed_and_legacy_dscr_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.dynamic_shroud = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::dynamic_shroud(
-                    1,
-                    Default::default(),
-                ),
-            );
-        });
-    }
-
-    fn detached_records_after_migration(
+    fn round_trip_records(
         seed: impl FnOnce(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
     ) -> crate::save_load::snapshot::LifecycleRecordSnapshots {
         let source = crate::game_logic::GameLogic::new();
@@ -1656,13 +933,7 @@ mod tests {
             .create_world_snapshot(&source)
             .unwrap();
         seed(&mut snapshot.lifecycle_records);
-        let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-        let footer_tail = snapshot.lifecycle_tail.clone();
-        snapshot.lifecycle_tail.splice(..0, bytes.iter().copied());
-        snapshot.lifecycle_records = Default::default();
-        decode_legacy_fixture(&mut snapshot).unwrap();
-        assert_eq!(snapshot.lifecycle_tail, footer_tail);
-        snapshot.lifecycle_records
+        round_trip(&snapshot).lifecycle_records
     }
 
     fn schema89_bppl_sample()
@@ -1685,9 +956,9 @@ mod tests {
     }
 
     #[test]
-    fn schema89_detached_bppl_lifts_and_drains_exactly() {
+    fn schema89_typed_bppl_round_trips() {
         let sample = schema89_bppl_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.battle_plans = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(
                     1,
@@ -1702,18 +973,6 @@ mod tests {
             panic!("BPPL must lift to typed state");
         };
         assert_eq!(payload, &sample);
-    }
-
-    #[test]
-    fn schema89_duplicate_typed_and_legacy_bppl_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.battle_plans = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(
-                    1,
-                    schema89_bppl_sample(),
-                ),
-            );
-        });
     }
 
     fn schema90_dckq_sample()
@@ -1744,9 +1003,9 @@ mod tests {
     }
 
     #[test]
-    fn schema90_detached_dckq_lifts_and_drains_exactly() {
+    fn schema90_typed_dckq_round_trips() {
         let sample = schema90_dckq_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.dock_queues = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(1, sample.clone()),
             );
@@ -1758,18 +1017,6 @@ mod tests {
             panic!("DCKQ must lift to typed state");
         };
         assert_eq!(payload, &sample);
-    }
-
-    #[test]
-    fn schema90_duplicate_typed_and_legacy_dckq_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.dock_queues = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(
-                    1,
-                    schema90_dckq_sample(),
-                ),
-            );
-        });
     }
 
     fn schema91_gfpt_sample()
@@ -1789,9 +1036,9 @@ mod tests {
     }
 
     #[test]
-    fn schema91_detached_gfpt_lifts_and_drains_exactly() {
+    fn schema91_typed_gfpt_round_trips() {
         let sample = schema91_gfpt_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.garrison_firepoint = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(
                     1,
@@ -1806,18 +1053,6 @@ mod tests {
             panic!("GFPT must lift to typed rows");
         };
         assert_eq!(payload, &sample);
-    }
-
-    #[test]
-    fn schema91_duplicate_typed_and_legacy_gfpt_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.garrison_firepoint = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(
-                    1,
-                    schema91_gfpt_sample(),
-                ),
-            );
-        });
     }
 
     fn schema95_jtai_sample() -> crate::save_load::snapshot::jet_ai_persist::JetAiRecordSnapshot {
@@ -1837,9 +1072,9 @@ mod tests {
     }
 
     #[test]
-    fn schema95_detached_jtai_lifts_and_drains_exactly() {
+    fn schema95_typed_jtai_round_trips() {
         let sample = schema95_jtai_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.jet_ai = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::jet_ais(4, sample.clone()),
             );
@@ -1851,18 +1086,6 @@ mod tests {
         };
         assert_eq!(payload, &sample);
         assert_eq!(typed.version, 4);
-    }
-
-    #[test]
-    fn schema95_duplicate_typed_and_legacy_jtai_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.jet_ai = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::jet_ais(
-                    4,
-                    schema95_jtai_sample(),
-                ),
-            );
-        });
     }
 
     fn schema96_chnk_sample()
@@ -1883,9 +1106,9 @@ mod tests {
     }
 
     #[test]
-    fn schema96_detached_chnk_lifts_and_drains_exactly() {
+    fn schema96_typed_chnk_round_trips() {
         let sample = schema96_chnk_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.chinook_ai = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::chinook_ais(3, sample.clone()),
             );
@@ -1898,18 +1121,6 @@ mod tests {
         };
         assert_eq!(payload, &sample);
         assert_eq!(typed.version, 3);
-    }
-
-    #[test]
-    fn schema96_duplicate_typed_and_legacy_chnk_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.chinook_ai = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::chinook_ais(
-                    3,
-                    schema96_chnk_sample(),
-                ),
-            );
-        });
     }
 
     fn schema97_hkin_sample()
@@ -1930,9 +1141,9 @@ mod tests {
     }
 
     #[test]
-    fn schema97_detached_hkin_lifts_and_drains_exactly() {
+    fn schema97_typed_hkin_round_trips() {
         let sample = schema97_hkin_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.hacker_income = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::hacker_income(
                     2,
@@ -1948,18 +1159,6 @@ mod tests {
         };
         assert_eq!(payload, &sample);
         assert_eq!(typed.version, 2);
-    }
-
-    #[test]
-    fn schema97_duplicate_typed_and_legacy_hkin_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.hacker_income = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::hacker_income(
-                    2,
-                    schema97_hkin_sample(),
-                ),
-            );
-        });
     }
 
     fn schema98_cprj_sample()
@@ -1978,9 +1177,9 @@ mod tests {
     }
 
     #[test]
-    fn schema98_detached_cprj_lifts_and_drains_exactly() {
+    fn schema98_typed_cprj_round_trips() {
         let sample = schema98_cprj_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.combat_projectile = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::combat_projectiles(
                     10,
@@ -1998,18 +1197,6 @@ mod tests {
         assert_eq!(typed.version, 10);
     }
 
-    #[test]
-    fn schema98_duplicate_typed_and_legacy_cprj_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.combat_projectile = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::combat_projectiles(
-                    10,
-                    schema98_cprj_sample(),
-                ),
-            );
-        });
-    }
-
     fn schema99_pcoi_sample()
     -> crate::save_load::snapshot::partition_continuation_persist::PartitionContinuationRecordSnapshot {
         crate::save_load::snapshot::partition_continuation_persist::PartitionContinuationRecordSnapshot {
@@ -2023,9 +1210,9 @@ mod tests {
     }
 
     #[test]
-    fn schema99_detached_pcoi_lifts_and_drains_exactly() {
+    fn schema99_typed_pcoi_round_trips() {
         let sample = schema99_pcoi_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.partition_continuation = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::partition_continuation(
                     3,
@@ -2041,18 +1228,6 @@ mod tests {
         };
         assert_eq!(payload, &sample);
         assert_eq!(typed.version, 3);
-    }
-
-    #[test]
-    fn schema99_duplicate_typed_and_legacy_pcoi_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.partition_continuation = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::partition_continuation(
-                    3,
-                    schema99_pcoi_sample(),
-                ),
-            );
-        });
     }
 
     fn schema100_nlfc_sample()
@@ -2090,9 +1265,9 @@ mod tests {
     }
 
     #[test]
-    fn schema100_detached_nlfc_lifts_and_drains_exactly() {
+    fn schema100_typed_nlfc_round_trips() {
         let sample = schema100_nlfc_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.native_lifecycle = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::native_lifecycle(
                     3,
@@ -2108,18 +1283,6 @@ mod tests {
         };
         assert_eq!(payload, &sample);
         assert_eq!(typed.version, 3);
-    }
-
-    #[test]
-    fn schema100_duplicate_typed_and_legacy_nlfc_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.native_lifecycle = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::native_lifecycle(
-                    3,
-                    schema100_nlfc_sample(),
-                ),
-            );
-        });
     }
 
     fn schema101_ndie_sample()
@@ -2159,9 +1322,9 @@ mod tests {
     }
 
     #[test]
-    fn schema101_detached_ndie_lifts_and_drains_exactly() {
+    fn schema101_typed_ndie_round_trips() {
         let sample = schema101_ndie_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.native_die = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
                     5,
@@ -2180,9 +1343,9 @@ mod tests {
     }
 
     #[test]
-    fn schema102_detached_spcd_lifts_and_drains_exactly() {
+    fn schema102_typed_spcd_round_trips() {
         let sample = schema102_spcd_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.special_power_cooldowns = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::special_power_cooldowns(
                     4,
@@ -2201,9 +1364,9 @@ mod tests {
     }
 
     #[test]
-    fn schema103_detached_hsqd_lifts_and_drains_exactly() {
+    fn schema103_typed_hsqd_round_trips() {
         let sample = schema103_hsqd_sample();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.hotkey_squads = Some(
                 crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
                     1,
@@ -2222,38 +1385,6 @@ mod tests {
     }
 
     #[test]
-    fn schema101_103_duplicate_typed_and_legacy_records_are_rejected() {
-        for seed in [
-            (|records: &mut crate::save_load::snapshot::LifecycleRecordSnapshots| {
-                records.native_die = Some(
-                    crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
-                        5,
-                        schema101_ndie_sample(),
-                    ),
-                );
-            }) as fn(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
-            (|records: &mut crate::save_load::snapshot::LifecycleRecordSnapshots| {
-                records.special_power_cooldowns = Some(
-                    crate::save_load::snapshot::LifecycleRecordSnapshot::special_power_cooldowns(
-                        4,
-                        schema102_spcd_sample(),
-                    ),
-                );
-            }) as fn(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
-            (|records: &mut crate::save_load::snapshot::LifecycleRecordSnapshots| {
-                records.hotkey_squads = Some(
-                    crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
-                        1,
-                        schema103_hsqd_sample(),
-                    ),
-                );
-            }) as fn(&mut crate::save_load::snapshot::LifecycleRecordSnapshots),
-        ] {
-            assert_duplicate_typed_and_legacy_rejected(seed);
-        }
-    }
-
-    #[test]
     fn schema101_103_wrong_semantic_payload_on_record_is_rejected() {
         let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
         snapshot.lifecycle_records.native_die = Some(
@@ -2267,7 +1398,7 @@ mod tests {
     }
 
     #[test]
-    fn schema104_106_detached_btry_wsfl_sabl_lift_and_drain_exactly() {
+    fn schema104_106_typed_btry_wsfl_sabl_round_trips() {
         use crate::save_load::snapshot::{
             ability_hijack_persist::AbilityHijackRecordSnapshot,
             booby_trap_persist::{BoobyTrapPlanterFrameSnapshot, BoobyTrapPlantSnapshot, BoobyTrapRecordSnapshot},
@@ -2294,7 +1425,7 @@ mod tests {
             rider_change_locomotor_set: None, rider_change_locomotor_name: None, combat_cycle_rider: 0,
         }] };
         let sabl = AbilityHijackRecordSnapshot::default();
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.booby_traps = Some(LifecycleRecordSnapshot::booby_traps(2, btry.clone()));
             records.weapon_sets = Some(LifecycleRecordSnapshot::weapon_sets(4, wsfl.clone()));
             records.ability_hijack = Some(LifecycleRecordSnapshot::ability_hijacks(2, sabl.clone()));
@@ -2314,21 +1445,7 @@ mod tests {
     }
 
     #[test]
-    fn schema104_106_duplicate_typed_and_legacy_records_are_rejected() {
-        use crate::save_load::snapshot::LifecycleRecordSnapshot;
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.booby_traps = Some(LifecycleRecordSnapshot::booby_traps(2, Default::default()));
-        });
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.weapon_sets = Some(LifecycleRecordSnapshot::weapon_sets(4, Default::default()));
-        });
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.ability_hijack = Some(LifecycleRecordSnapshot::ability_hijacks(2, Default::default()));
-        });
-    }
-
-    #[test]
-    fn schema107_detached_dpls_lifts_and_drains_exactly() {
+    fn schema107_typed_dpls_round_trips() {
         use crate::game_logic::host_paradrop::{HostParadropKind, HostParadropPhase};
         use crate::game_logic::{ObjectId, Team};
         use crate::save_load::snapshot::deliver_payload_persist::{
@@ -2358,7 +1475,7 @@ mod tests {
             paradrop_transports_spawned: 1,
             ..Default::default()
         };
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.deliver_payloads = Some(LifecycleRecordSnapshot::deliver_payloads(
                 1,
                 sample.clone(),
@@ -2373,20 +1490,7 @@ mod tests {
     }
 
     #[test]
-    fn schema107_duplicate_typed_and_legacy_dpls_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.deliver_payloads = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::deliver_payloads(
-                    1,
-                    Default::default(),
-                ),
-            );
-        });
-    }
-
-
-    #[test]
-    fn schema108_109_detached_msrt_sckp_lift_and_drain_exactly() {
+    fn schema108_109_typed_msrt_sckp_round_trips() {
         use crate::game_logic::host_checkpoint_update::CheckpointDoorAnim;
         use crate::game_logic::{ObjectId, Player, Team};
         use crate::save_load::snapshot::module_runtime_persist::{
@@ -2421,7 +1525,7 @@ mod tests {
                 ..Default::default()
             }],
         };
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.module_runtimes = Some(LifecycleRecordSnapshot::module_runtimes(1, msrt.clone()));
             records.score_keeper = Some(LifecycleRecordSnapshot::score_keepers(1, sckp.clone()));
         });
@@ -2438,27 +1542,6 @@ mod tests {
     }
 
     #[test]
-    fn schema108_109_duplicate_typed_and_legacy_records_are_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.module_runtimes = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::module_runtimes(
-                    1,
-                    Default::default(),
-                ),
-            );
-        });
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.score_keeper = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::score_keepers(
-                    1,
-                    Default::default(),
-                ),
-            );
-        });
-    }
-
-
-    #[test]
     fn schema108_109_wrong_semantic_payload_on_record_is_rejected() {
         let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
         snapshot.lifecycle_records.module_runtimes = Some(
@@ -2471,9 +1554,8 @@ mod tests {
         assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
     }
 
-
     #[test]
-    fn schema110_detached_brbh_lifts_and_drains_exactly() {
+    fn schema110_typed_brbh_round_trips() {
         use crate::game_logic::ObjectId;
         use crate::save_load::snapshot::bridge_behavior_persist::{
             BridgeBehaviorRecordSnapshot, BridgeRegistrySnapshot, BridgeSpanEntrySnapshot,
@@ -2511,7 +1593,7 @@ mod tests {
             },
             map_bridges: Vec::new(),
         };
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.bridge_behavior = Some(LifecycleRecordSnapshot::bridge_behavior(2, brbh.clone()));
         });
         let typed = records.bridge_behavior.as_ref().unwrap();
@@ -2522,20 +1604,7 @@ mod tests {
     }
 
     #[test]
-    fn schema110_duplicate_typed_and_legacy_brbh_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.bridge_behavior = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::bridge_behavior(
-                    2,
-                    Default::default(),
-                ),
-            );
-        });
-    }
-
-
-    #[test]
-    fn schema111_detached_tmai_lifts_and_drains_exactly_preserving_record_version() {
+    fn schema111_typed_tmai_round_trips_preserving_record_version() {
         use crate::save_load::snapshot::ai_team_persist::{
             AiTeamPayloadV11Snapshot, AiTeamRecordSnapshot, F32Bits, MovementRuntimeSnapshot,
         };
@@ -2555,7 +1624,7 @@ mod tests {
             }],
             ..Default::default()
         });
-        let records = detached_records_after_migration(|records| {
+        let records = round_trip_records(|records| {
             records.ai_teams = Some(LifecycleRecordSnapshot::ai_teams(11, tmai.clone()));
         });
         let typed = records.ai_teams.as_ref().unwrap();
@@ -2565,21 +1634,6 @@ mod tests {
         };
         assert_eq!(payload, &tmai);
     }
-
-    #[test]
-    fn schema111_duplicate_typed_and_legacy_tmai_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.ai_teams = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::ai_teams(
-                    11,
-                    crate::save_load::snapshot::ai_team_persist::AiTeamRecordSnapshot::V11(
-                        Default::default(),
-                    ),
-                ),
-            );
-        });
-    }
-
 
     fn schema112_oxfr_sample(
         version: u32,
@@ -2597,7 +1651,7 @@ mod tests {
     }
 
     #[test]
-    fn schema112_detached_oxfr_lifts_and_drains_exactly_preserving_record_versions() {
+    fn schema112_typed_oxfr_round_trips_preserving_record_versions() {
         use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 
         for version in [4, 5, 6, 7, 8, 9, 13] {
@@ -2607,7 +1661,7 @@ mod tests {
                     version, &sample,
                 )
                 .unwrap();
-            let records = detached_records_after_migration(|records| {
+            let records = round_trip_records(|records| {
                 records.object_module_xfer = Some(
                     LifecycleRecordSnapshot::object_module_xfer(version, sample.clone()),
                 );
@@ -2627,19 +1681,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn schema112_duplicate_typed_and_legacy_oxfr_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.object_module_xfer = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::object_module_xfer(
-                    9,
-                    schema112_oxfr_sample(9),
-                ),
-            );
-        });
-    }
-
-
     fn schema113_oxob_sample(
         version: u32,
     ) -> crate::save_load::snapshot::ObjectXferRecordSnapshot {
@@ -2652,7 +1693,7 @@ mod tests {
     }
 
     #[test]
-    fn schema113_detached_oxob_lifts_and_drains_exactly_preserving_record_versions() {
+    fn schema113_typed_oxob_round_trips_preserving_record_versions() {
         use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 
         for version in [27, 28] {
@@ -2662,7 +1703,7 @@ mod tests {
                     version, &sample,
                 )
                 .unwrap();
-            let records = detached_records_after_migration(|records| {
+            let records = round_trip_records(|records| {
                 records.object_xfer = Some(
                     LifecycleRecordSnapshot::object_xfer(version, sample.clone()),
                 );
@@ -2681,18 +1722,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn schema113_duplicate_typed_and_legacy_oxob_is_rejected() {
-        assert_duplicate_typed_and_legacy_rejected(|records| {
-            records.object_xfer = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::object_xfer(
-                    28,
-                    schema113_oxob_sample(28),
-                ),
-            );
-        });
-    }
-
-
 }

@@ -111,16 +111,6 @@ pub(super) fn decode_typed_policy(
     })
 }
 
-/// Lift one legacy nine-byte capsule body into semantic typed state. Valid
-/// legacy provenance zero always carries the standalone retail thresholds, so
-/// those redundant bytes are normalized away without losing accepted state.
-pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<BodyRulesPayloadSnapshot> {
-    let Some(policy) = decode_policy(payload)? else {
-        return Err(corrupt("invalid Body rules payload"));
-    };
-    Ok(typed_policy(policy))
-}
-
 fn typed_policy(policy: BodyDamagePolicy) -> BodyRulesPayloadSnapshot {
     match policy {
         BodyDamagePolicy::StandaloneRetail => BodyRulesPayloadSnapshot::StandaloneRetail,
