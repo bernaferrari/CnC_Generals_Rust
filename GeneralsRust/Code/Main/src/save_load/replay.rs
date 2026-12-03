@@ -297,7 +297,7 @@ impl ReplayManager {
         push_host_recording_lobby(recipient, map_name, players);
 
         // Generate unique filename
-        let timestamp = SystemTime::now()
+        let timestamp = save_wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
@@ -345,7 +345,7 @@ impl ReplayManager {
         self.record_event(ReplayEventType::GameEnd, &[])?;
 
         // Update header with final information
-        self.recording_header.end_time = SystemTime::now()
+        self.recording_header.end_time = save_wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();

@@ -514,7 +514,7 @@ impl CampaignManager {
                 MissionStatus::Completed
             },
             difficulty,
-            completion_time: SystemTime::now(),
+            completion_time: save_wall_time(),
             play_duration: completion_data.play_duration,
             score: completion_data.score,
             completed_primary: completion_data.completed_primary,
@@ -866,7 +866,7 @@ impl CampaignManager {
 
             if earned {
                 let mut earned_honor = honor.clone();
-                earned_honor.earned_date = Some(SystemTime::now());
+                earned_honor.earned_date = Some(save_wall_time());
 
                 progress.total_honor_points += earned_honor.honor_points;
                 progress
@@ -1095,7 +1095,7 @@ impl CampaignProgress {
             version: SAVE_FILE_VERSION,
             player_name: "Unknown".to_string(),
             total_play_time: std::time::Duration::default(),
-            last_played: SystemTime::now(),
+            last_played: save_wall_time(),
             completed_missions: HashMap::new(),
             current_campaign: None,
             current_mission: None,

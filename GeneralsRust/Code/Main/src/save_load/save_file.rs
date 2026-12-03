@@ -391,7 +391,7 @@ impl SaveFileManager {
             save_directory: save_dir,
             auto_save_interval: std::time::Duration::from_secs(300), // 5 minutes
             max_save_files: MAX_SAVE_SLOTS,
-            last_auto_save: SystemTime::now(),
+            last_auto_save: save_wall_time(),
             rejected_logical_worlds: Vec::new(),
         }
     }
@@ -424,7 +424,7 @@ impl SaveFileManager {
             pristine_map_name: None,
             campaign_side,
             mission_number,
-            save_date: SystemTime::now(),
+            save_date: save_wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_owned(),
             play_time: std::time::Duration::ZERO,
             difficulty: campaign_difficulty(state),
@@ -878,7 +878,7 @@ impl SaveFileManager {
                 .unwrap_or_else(|| "Unknown".to_string()),
             campaign_side: None,
             mission_number: None,
-            save_date: SystemTime::now(),
+            save_date: save_wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_string(),
             play_time: std::time::Duration::from_secs(0), // Would track actual play time
             difficulty: GameDifficulty::Medium,
@@ -890,7 +890,7 @@ impl SaveFileManager {
 
     /// Auto save if enough time has passed
     pub fn try_auto_save(&mut self, game_logic: &GameLogic) -> SaveLoadResult<bool> {
-        let now = SystemTime::now();
+        let now = save_wall_time();
         if now.duration_since(self.last_auto_save).unwrap_or_default() >= self.auto_save_interval {
             self.auto_save(game_logic)?;
             self.last_auto_save = now;
@@ -902,7 +902,7 @@ impl SaveFileManager {
 
     /// Auto save
     pub fn auto_save(&mut self, game_logic: &GameLogic) -> SaveLoadResult<()> {
-        let timestamp = SystemTime::now()
+        let timestamp = save_wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
@@ -918,7 +918,7 @@ impl SaveFileManager {
                 .unwrap_or_else(|| "Unknown".to_string()),
             campaign_side: None,
             mission_number: None,
-            save_date: SystemTime::now(),
+            save_date: save_wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_string(),
             play_time: std::time::Duration::from_secs(0),
             difficulty: GameDifficulty::Medium,

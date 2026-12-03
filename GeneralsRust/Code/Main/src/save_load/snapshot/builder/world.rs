@@ -286,7 +286,7 @@ impl SnapshotBuilder {
         // Create the world snapshot with actual game state
         let mut snapshot = WorldSnapshot {
             version: WORLD_SNAPSHOT_BINCODE_VERSION,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::save_load::save_wall_time(),
             frame_number: game_logic.get_current_frame(),
             // Last observed base-seed broadcast for the driving instance
             // (broadcast channel for recorder/skirmish/save reseeds).

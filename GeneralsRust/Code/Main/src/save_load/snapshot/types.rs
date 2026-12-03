@@ -712,7 +712,7 @@ impl Default for WorldSnapshot {
     fn default() -> Self {
         let mut world = Self {
             version: WORLD_SNAPSHOT_BINCODE_VERSION,
-            timestamp: SystemTime::now(),
+            timestamp: crate::save_load::save_wall_time(),
             frame_number: 0,
             random_seed: 0,
             objects: BTreeMap::new(),

@@ -3,7 +3,6 @@ use crate::command_system::{CommandSystem, GameCommand};
 use crate::game_logic::*;
 use crate::save_load::*;
 use std::collections::HashMap;
-use std::time::SystemTime;
 
 /// Save and replay state for one standalone session.
 pub struct GameStateManager {
@@ -106,7 +105,7 @@ impl GameStateManager {
             map_name: game_logic.get_current_map_name().to_string(),
             campaign_side: self.get_campaign_side(),
             mission_number: self.get_mission_number(),
-            save_date: SystemTime::now(),
+            save_date: save_wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_string(),
             play_time: std::time::Duration::from_secs_f32(game_logic.get_total_play_time()),
             difficulty: match game_logic.get_difficulty() {
@@ -182,7 +181,7 @@ impl GameStateManager {
         }
 
         // Generate unique auto-save name
-        let timestamp = SystemTime::now()
+        let timestamp = save_wall_time()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();

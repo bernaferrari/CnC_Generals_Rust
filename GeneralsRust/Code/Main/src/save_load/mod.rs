@@ -21,6 +21,22 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+/// Capture a wall-clock timestamp in the unchanged archive representation.
+pub(crate) fn save_wall_time() -> SystemTime {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SystemTime::now()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        use std::time::UNIX_EPOCH;
+        match web_time::SystemTime::now().duration_since(web_time::SystemTime::UNIX_EPOCH) {
+            Ok(elapsed) => UNIX_EPOCH + elapsed,
+            Err(before_epoch) => UNIX_EPOCH - before_epoch.duration(),
+        }
+    }
+}
+
 /// Publish complete bytes in one rename. Each writer owns its staging file,
 /// even when multiple sessions share a save directory and slot.
 fn replace_save_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
