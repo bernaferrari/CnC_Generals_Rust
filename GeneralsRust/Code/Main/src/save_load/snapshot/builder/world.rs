@@ -460,7 +460,7 @@ impl SnapshotBuilder {
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(&records, snapshot, game_logic)?;
         let hotkey_groups =
-            super::super::hotkey_squad_persist::read_indexed_control_groups(&records)?;
+            super::super::hotkey_squad_persist::read_typed_control_groups(&snapshot.lifecycle_records)?;
         let module_continuations = super::super::object_module_xfer_persist::prepare(&records)?;
         super::super::object_module_xfer_persist::validate_completion_provenance_before_restore(
             module_continuations.as_ref(),

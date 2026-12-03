@@ -1,6 +1,6 @@
 use super::*;
 use crate::save_load::snapshot::{
-    CameraPersist, ClientSaveState, ControlGroupSave, read_control_groups, read_typed_control_groups,
+    CameraPersist, ClientSaveState, ControlGroupSave, read_typed_control_groups,
 };
 use std::collections::{BTreeMap, HashMap};
 

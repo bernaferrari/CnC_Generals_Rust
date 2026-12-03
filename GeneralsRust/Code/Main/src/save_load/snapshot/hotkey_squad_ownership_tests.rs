@@ -6,74 +6,79 @@ fn owned(ids: &[u32]) -> ControlGroupSave {
     }
 }
 
-#[test]
-fn owned_control_groups_interleaved_candidates_never_share_values() {
-    let mut a = Vec::new();
-    let mut b = a.clone();
-    write_control_groups(&mut a, &owned(&[42, 43])).unwrap();
-    write_control_groups(&mut b, &owned(&[42, 99])).unwrap();
-    assert_eq!(read_control_groups(&a).unwrap().unwrap()[&0][&3], [42, 43]);
-    assert_eq!(read_control_groups(&b).unwrap().unwrap()[&0][&3], [42, 99]);
-    let pristine = Vec::new();
-    assert!(read_control_groups(&pristine).unwrap().is_none());
+fn records(owned: &ControlGroupSave) -> LifecycleRecordSnapshots {
+    LifecycleRecordSnapshots {
+        hotkey_squads: Some(typed_control_groups_record(owned).unwrap()),
+        ..Default::default()
+    }
 }
 
 #[test]
-fn detached_squad_capsule_round_trips_every_player_and_explicit_empty_owner() {
-    let mut bytes = Vec::new();
+fn owned_control_groups_interleaved_candidates_never_share_values() {
+    let a = records(&owned(&[42, 43]));
+    let b = records(&owned(&[42, 99]));
+    assert_eq!(
+        read_typed_control_groups(&a).unwrap().unwrap()[&0][&3],
+        [42, 43]
+    );
+    assert_eq!(
+        read_typed_control_groups(&b).unwrap().unwrap()[&0][&3],
+        [42, 99]
+    );
+    assert!(
+        read_typed_control_groups(&LifecycleRecordSnapshots::default())
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn typed_squads_round_trip_every_player_and_explicit_empty_owner() {
     let owned = ControlGroupSave {
-        players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])])), (1, BTreeMap::new())]),
+        players: BTreeMap::from([
+            (0, BTreeMap::from([(3, vec![42, 43])])),
+            (1, BTreeMap::new()),
+        ]),
     };
-    write_control_groups(&mut bytes, &owned).unwrap();
-    let parsed = read_control_groups(&bytes).unwrap().unwrap();
+    let bytes = bincode_legacy::serialize(&records(&owned)).unwrap();
+    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
+    let parsed = read_typed_control_groups(&decoded).unwrap().unwrap();
     assert_eq!(parsed[&0][&3], [42, 43]);
     assert!(parsed[&1].is_empty());
 }
 
 #[test]
-fn owned_control_groups_empty_replaces_all_old_slots_and_keeps_later_extensions() {
-    let mut bytes = Vec::new();
-    write_control_groups(&mut bytes, &owned(&[42])).unwrap();
-    bytes.extend_from_slice(b"LATER_EXTENSION");
-    write_control_groups(
-        &mut bytes,
-        &ControlGroupSave {
-            players: BTreeMap::from([(0, BTreeMap::new())]),
-        },
-    )
-    .unwrap();
-    assert!(bytes.ends_with(b"LATER_EXTENSION"));
-    assert!(read_control_groups(&bytes).unwrap().unwrap()[&0].is_empty());
-}
-
-#[test]
-fn owned_control_groups_failed_candidate_does_not_change_valid_owner() {
-    let mut valid = Vec::new();
-    write_control_groups(&mut valid, &owned(&[42])).unwrap();
-    let expected = valid.clone();
+fn failed_typed_squad_candidate_leaves_valid_owner_intact() {
+    let valid = records(&owned(&[42]));
     let mut failed = valid.clone();
-    failed.truncate(failed.len() - 1);
-    assert!(read_control_groups(&failed).is_err());
-    assert_eq!(valid, expected);
-    assert_eq!(read_control_groups(&valid).unwrap().unwrap()[&0][&3], [42]);
+    failed.hotkey_squads.as_mut().unwrap().version = u32::MAX;
+    assert!(read_typed_control_groups(&failed).is_err());
+    assert_eq!(
+        read_typed_control_groups(&valid).unwrap().unwrap()[&0][&3],
+        [42]
+    );
+
     let mut invalid_owner = owned(&[7]);
     invalid_owner
         .players
         .get_mut(&0)
         .unwrap()
         .insert(10, vec![8]);
-    assert!(write_control_groups(&mut valid, &invalid_owner).is_err());
-    assert_eq!(valid, expected);
+    assert!(typed_control_groups_record(&invalid_owner).is_err());
 }
 
 #[test]
-fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_capsules() {
+fn typed_control_groups_preserve_named_history() {
     let mut source = GameLogic::new();
     source.seed_named_tombstone_fixture("ValidHSQDUnitName");
     let mut snapshot = super::super::SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    assert!(read_typed_control_groups(&snapshot.lifecycle_records).unwrap().is_none());
+    assert!(
+        read_typed_control_groups(&snapshot.lifecycle_records)
+            .unwrap()
+            .is_none()
+    );
     snapshot.lifecycle_records.hotkey_squads =
         Some(typed_control_groups_record(&owned(&[42, 9001, 42])).unwrap());
     assert_eq!(
@@ -97,53 +102,4 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
             .unwrap()[&0][&3],
         [99]
     );
-}
-
-#[test]
-fn control_groups_traverse_legacy_records_without_scanning_their_payloads() {
-    let mut bytes = Vec::new();
-    // An opaque module payload may contain even a completely valid HSQD frame.
-    let mut decoy = Vec::new();
-    write_control_groups(&mut decoy, &owned(&[123])).unwrap();
-    bytes.extend_from_slice(b"MSRT");
-    bytes.extend_from_slice(&1u32.to_le_bytes());
-    bytes.extend_from_slice(&(decoy.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&decoy);
-    let prefix = bytes.clone();
-    assert!(read_control_groups(&bytes).unwrap().is_none());
-    write_control_groups(&mut bytes, &owned(&[42])).unwrap();
-    assert!(bytes.starts_with(&prefix));
-    assert_eq!(read_control_groups(&bytes).unwrap().unwrap()[&0][&3], [42]);
-    write_control_groups(&mut bytes, &owned(&[9001])).unwrap();
-    assert!(bytes.starts_with(&prefix));
-    assert_eq!(
-        read_control_groups(&bytes).unwrap().unwrap()[&0][&3],
-        [9001]
-    );
-}
-
-#[test]
-fn control_groups_keep_supported_spcd_v1_and_v2_timer_names_opaque() {
-    for version in [1u32, 2] {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(b"SPCD");
-        bytes.extend_from_slice(&version.to_le_bytes());
-        bytes.extend_from_slice(&1u32.to_le_bytes()); // player table
-        bytes.extend_from_slice(&0u32.to_le_bytes()); // owner
-        bytes.extend_from_slice(&1u32.to_le_bytes()); // timer count
-        bytes.extend_from_slice(&8u32.to_le_bytes());
-        bytes.extend_from_slice(b"HSQDName");
-        bytes.extend_from_slice(&3.0f32.to_le_bytes());
-        bytes.extend_from_slice(&0u32.to_le_bytes()); // object table
-        if version == 2 {
-            bytes.extend_from_slice(&0u32.to_le_bytes());
-        } // pauses
-        let prefix = bytes.clone();
-        write_control_groups(&mut bytes, &owned(&[0, 999_999])).unwrap();
-        assert!(bytes.starts_with(&prefix));
-        assert_eq!(
-            read_control_groups(&bytes).unwrap().unwrap()[&0][&3],
-            [0, 999_999]
-        );
-    }
 }
