@@ -560,6 +560,7 @@ pub async fn run_cnc_game_with_archive_images(
                                 // Drain the startup worker on this thread. After
                                 // WM_KILLFOCUS, macOS may stop waking AboutToWait,
                                 // leaving ApplyFpsLimit / Prepared forever unread.
+                                #[cfg(not(target_arch = "wasm32"))]
                                 if let Some(eng) = engine.as_mut() {
                                     let drain_deadline =
                                         Instant::now() + Duration::from_secs(180);

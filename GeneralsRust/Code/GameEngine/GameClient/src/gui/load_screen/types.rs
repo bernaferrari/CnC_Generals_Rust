@@ -12,6 +12,8 @@ const FRAME_INNER_BACKDROP_ALPHA_SHOW: i32 = 80;
 const FRAME_VS_ANIM_START: i32 = 98;
 const FRAME_RIGHT_VOICE: i32 = 140;
 const TELETYPE_UPDATE_FREQ: i32 = 2;
+pub const SHELL_GAME_LEGAL_HOLD_MILLIS: u32 = 3_000;
+#[cfg(not(target_arch = "wasm32"))]
 const SHELL_GAME_LEGAL_UPDATE_INTERVAL: Duration = Duration::from_millis(100);
 // C++ runs the campaign/Challenge prelude synchronously before map work.  Rust
 // must retain a finite escape hatch when a video backend never becomes ready;

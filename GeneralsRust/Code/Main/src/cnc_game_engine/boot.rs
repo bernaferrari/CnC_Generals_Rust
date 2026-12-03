@@ -1561,6 +1561,17 @@ impl CnCGameEngine {
         engine
             .ensure_shell_loading_overlay()
             .map_err(anyhow::Error::msg)?;
+        // The browser must return to the event loop while the legal screen
+        // is visible. The load-screen pump already submitted its first frame.
+        #[cfg(all(target_arch = "wasm32", feature = "game_client"))]
+        if engine.active_load_screen == Some(game_client::gui::load_screen::LoadScreenKind::ShellGame)
+            && game_engine::common::game_lod::did_mem_pass()
+        {
+            gloo_timers::future::TimeoutFuture::new(
+                game_client::gui::load_screen::SHELL_GAME_LEGAL_HOLD_MILLIS,
+            )
+            .await;
+        }
         engine
             .update_shell_loading_progress(0.0, Some("Loading assets..."))
             .map_err(anyhow::Error::msg)?;

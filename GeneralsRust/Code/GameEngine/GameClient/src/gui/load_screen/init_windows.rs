@@ -137,28 +137,33 @@ fn reset_single_player_load_screen_audio_state(runtime: &mut LoadScreenOperation
     }
 }
 
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 fn shell_game_legal_hold_duration() -> Duration {
-    Duration::from_millis(3000)
+    Duration::from_millis(u64::from(SHELL_GAME_LEGAL_HOLD_MILLIS))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 fn shell_game_legal_hold_duration() -> Duration {
     Duration::ZERO
 }
 
 fn run_shell_game_legal_hold(wm: &mut WindowManager, runtime: &mut LoadScreenOperation<'_>) {
-    let duration = shell_game_legal_hold_duration();
-    let begin = Instant::now();
+    #[cfg(not(target_arch = "wasm32"))]
+    let deadline = Instant::now() + shell_game_legal_hold_duration();
     loop {
         wm.update(&mut runtime.effects);
         pump_load_screen_presentation(None, runtime)
             .expect("no presentation recipient in standalone legal hold");
         gamelogic::system::game_logic::set_fp_mode();
-        if begin.elapsed() >= duration {
-            break;
+        #[cfg(target_arch = "wasm32")]
+        break;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(SHELL_GAME_LEGAL_UPDATE_INTERVAL);
         }
-        std::thread::sleep(SHELL_GAME_LEGAL_UPDATE_INTERVAL);
     }
 }
 
@@ -167,17 +172,22 @@ fn run_shell_game_legal_hold_with_pump(
     runtime: &mut LoadScreenOperation<'_>,
 ) -> Result<(), String> {
     let windows = runtime.windows;
-    let duration = shell_game_legal_hold_duration();
-    let begin = Instant::now();
+    #[cfg(not(target_arch = "wasm32"))]
+    let deadline = Instant::now() + shell_game_legal_hold_duration();
     loop {
         windows.with_manager(|wm| wm.update(&mut runtime.effects));
         let result = pump_load_screen_presentation(presentation_pump.as_deref_mut(), runtime);
         gamelogic::system::game_logic::set_fp_mode();
         result?;
-        if begin.elapsed() >= duration {
-            break;
+        #[cfg(target_arch = "wasm32")]
+        break;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(SHELL_GAME_LEGAL_UPDATE_INTERVAL);
         }
-        std::thread::sleep(SHELL_GAME_LEGAL_UPDATE_INTERVAL);
     }
     Ok(())
 }

@@ -124,6 +124,7 @@ pub(crate) fn init_load_screen_with_state(
     if hold_legal {
         run_shell_game_legal_hold_with_pump(presentation_pump.as_deref_mut(), runtime)?;
         *runtime.first_load = false;
+        #[cfg(not(target_arch = "wasm32"))]
         windows.with_manager(|wm| hide_window(wm, "ShellGameLoadScreen.wnd:ProgressLoad", false));
     }
     Ok(true)
@@ -645,6 +646,10 @@ pub fn update_load_screen_with_pump(
         return Ok(());
     }
     windows.with_manager(|wm| {
+        #[cfg(target_arch = "wasm32")]
+        if kind == LoadScreenKind::ShellGame {
+            hide_window(wm, descriptor.primary_progress, false);
+        }
         set_progress_window(
             wm,
             descriptor.primary_progress,
