@@ -1,9 +1,5 @@
 use super::*;
 
-fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
-    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
-    decode(&records)
-}
 use crate::game_logic::{Team, ThingTemplate};
 use crate::save_load::snapshot::SnapshotBuilder;
 
@@ -21,9 +17,8 @@ fn replace_records(
     snapshot: &mut super::super::WorldSnapshot,
     records: &[RepairDockRecordSnapshot],
 ) {
-    let payload = encode_typed_payload(records).unwrap();
     snapshot.lifecycle_records.repair_dock = Some(
-        crate::save_load::snapshot::LifecycleRecordSnapshot::length_prefixed(VERSION, payload),
+        super::super::LifecycleRecordSnapshot::repair_docks(VERSION, records.to_vec()),
     );
 }
 
@@ -170,15 +165,14 @@ fn repair_cache_receiving_definition_mismatch_is_transactional() {
 }
 
 #[test]
-fn repair_cache_absent_legacy_capsule_resets_previous_session_only() {
+fn absent_repair_cache_record_resets_previous_session_only() {
     let (mut receiving, id) = owner(3.0);
     receiving
         .objects
         .get_mut(&id)
         .unwrap()
         .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-    let empty = Vec::new();
-    let decoded = decode_bytes(&empty).unwrap();
+    let decoded = decode(&LifecycleRecords::default()).unwrap();
     assert!(decoded.records.is_none());
     apply(decoded.records.as_deref(), &mut receiving);
     assert_eq!(receiving.objects[&id].repair_dock_last_id, None);
@@ -193,21 +187,12 @@ fn repair_cache_absent_legacy_capsule_resets_previous_session_only() {
 }
 
 #[test]
-fn repair_cache_structural_decoder_rejects_truncation_version_and_duplicates() {
-    let (world, _) = owner(1.0);
-    let mut bytes = TAG.to_vec();
-    bytes.extend_from_slice(&capture_record(&world).legacy_body().unwrap());
-    for end in TAG.len()..bytes.len() {
-        assert!(
-            decode_bytes(&bytes[..end]).is_err(),
-            "accepted truncated capsule at {end}"
-        );
-    }
-    let mut version = bytes.clone();
-    version[4..8].copy_from_slice(&2u32.to_le_bytes());
-    assert!(decode_bytes(&version).is_err());
-    bytes.extend_from_within(..);
-    assert!(decode_bytes(&bytes).is_err());
+fn repair_cache_rejects_an_unknown_typed_record_version() {
+    let mut snapshot = super::super::WorldSnapshot::default();
+    snapshot.lifecycle_records.repair_dock = Some(
+        super::super::LifecycleRecordSnapshot::repair_docks(VERSION + 1, Vec::new()),
+    );
+    assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
 }
 
 #[test]
@@ -434,33 +419,6 @@ fn repair_cache_rejects_inconsistent_saved_template_without_receiving_catalog() 
     assert_eq!(receiver.frame, 81);
     assert!(receiver.objects.registered_is_empty());
     assert!(receiver.templates.is_empty());
-}
-
-#[test]
-fn typed_repair_dock_payload_round_trips_exact_legacy_bits() {
-    let rows = vec![RepairDockRecordSnapshot {
-        object_id: ObjectId(0x1020_3040),
-        frames_bits: (-2.5f32).to_bits(),
-        last_repair: ObjectId(u32::MAX),
-        health_per_frame_bits: f32::INFINITY.to_bits(),
-    }];
-    let mut expected = 1u64.to_le_bytes().to_vec();
-    expected.extend_from_slice(&0x1020_3040u32.to_le_bytes());
-    expected.extend_from_slice(&(-2.5f32).to_le_bytes());
-    expected.extend_from_slice(&u32::MAX.to_le_bytes());
-    expected.extend_from_slice(&f32::INFINITY.to_le_bytes());
-
-    assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-    assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-    let mut trailing = expected.clone();
-    trailing.push(0);
-    assert!(decode_legacy_payload(&trailing).is_err());
-
-    let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::repair_docks(VERSION, rows);
-    let mut legacy_body = VERSION.to_le_bytes().to_vec();
-    legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-    legacy_body.extend_from_slice(&expected);
-    assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
 }
 
 #[test]

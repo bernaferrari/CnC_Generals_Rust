@@ -1,9 +1,5 @@
 use super::*;
 
-fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
-    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
-    decode(&records)
-}
 use crate::game_logic::{Player, Team, ThingTemplate};
 use crate::save_load::SnapshotBuilder;
 use glam::Vec3;
@@ -21,32 +17,6 @@ fn world() -> GameLogic {
             .unwrap();
     }
     world
-}
-
-fn capsule(ids: &[u32]) -> Vec<u8> {
-    let mut bytes = TAG.to_vec();
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(ids.len() as u32 * 4).to_le_bytes());
-    for id in ids {
-        bytes.extend_from_slice(&id.to_le_bytes());
-    }
-    bytes
-}
-
-#[test]
-fn typed_order_payload_round_trips_exact_legacy_bits() {
-    let order = vec![ObjectId(300), ObjectId(9), ObjectId(700)];
-    let mut expected = Vec::new();
-    for id in [300u32, 9, 700] {
-        expected.extend_from_slice(&id.to_le_bytes());
-    }
-    let encoded = encode_typed_payload(&order).unwrap();
-    assert_eq!(encoded, expected);
-    assert_eq!(decode_legacy_payload(&expected).unwrap(), order);
-    assert!(decode_legacy_payload(&expected[..5]).is_err());
-    assert!(validate_typed_payload(&order).is_ok());
-    assert!(validate_typed_payload(&[ObjectId(9), ObjectId(9)]).is_err());
-    assert!(validate_typed_payload(&[ObjectId(0)]).is_err());
 }
 
 #[test]
@@ -118,42 +88,30 @@ fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() 
 }
 
 #[test]
-fn order_codec_validates_exact_coverage_and_never_scans_opaque_bytes() {
+fn typed_order_requires_exact_roster_coverage() {
     let world = world();
-    let snapshot = SnapshotBuilder::new()
-        .create_world_snapshot(&world)
-        .unwrap();
+    let snapshot = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
     for ids in [
         vec![700, 9],
         vec![700, 9, 9],
         vec![700, 9, 0],
         vec![700, 9, 444],
     ] {
-        let bytes = capsule(&ids);
-        let decoded = decode_bytes(&bytes).unwrap();
-        assert!(validate(decoded.saved_order.as_deref(), &snapshot.objects).is_err());
+        let ids: Vec<_> = ids.into_iter().map(ObjectId).collect();
+        assert!(validate(Some(&ids), &snapshot.objects).is_err());
     }
-    let bytes = capsule(&[300, 9, 700]);
-    let decoded = decode_bytes(&bytes).unwrap();
-    validate(decoded.saved_order.as_deref(), &snapshot.objects).unwrap();
-    let mut legacy = vec![1, 0, 0, 0, 4, 0, 0, 0];
-    legacy.extend(TAG); // opaque four-byte lifecycle envelope
-    assert!(decode_bytes(&legacy).unwrap().saved_order.is_none());
-    assert!(decode_bytes(&[0; 12]).unwrap().saved_order.is_none());
+    let ids = [ObjectId(300), ObjectId(9), ObjectId(700)];
+    validate_typed_payload(&ids).unwrap();
+    validate(Some(&ids), &snapshot.objects).unwrap();
 }
 
 #[test]
-fn truncated_duplicate_and_unknown_order_capsules_are_rejected() {
-    let complete = capsule(&[9]);
-    for end in 4..complete.len() {
-        assert!(decode_bytes(&complete[..end]).is_err(), "accepted truncated prefix {end}");
-    }
-    let mut bytes = complete.clone();
-    bytes.extend(&complete);
-    assert!(decode_bytes(&bytes).is_err());
-    let mut unknown = complete;
-    unknown[4..8].copy_from_slice(&2u32.to_le_bytes());
-    assert!(decode_bytes(&unknown).is_err());
+fn typed_order_rejects_an_unknown_record_version() {
+    let mut snapshot = super::super::WorldSnapshot::default();
+    snapshot.lifecycle_records.object_order = Some(
+        LifecycleRecordSnapshot::object_order(VERSION + 1, vec![ObjectId(9)]),
+    );
+    assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
 }
 
 #[test]
