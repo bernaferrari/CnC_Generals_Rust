@@ -152,6 +152,22 @@ impl FrameTimer {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+struct BrowserConsole;
+
+#[cfg(target_arch = "wasm32")]
+impl Write for BrowserConsole {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let message = String::from_utf8_lossy(bytes);
+        web_sys::console::log_1(&message.trim_end().into());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Parse log level string to LevelFilter
 /// Matches C++ debug levels: ERROR, WARN, INFO, DEBUG, TRACE
 fn parse_level(level: &str) -> LevelFilter {
@@ -244,7 +260,9 @@ async fn run_application() {
     );
     // env_logger's timestamp uses the native SystemTime clock.
     #[cfg(target_arch = "wasm32")]
-    logger.format_timestamp(None);
+    logger
+        .format_timestamp(None)
+        .target(env_logger::Target::Pipe(Box::new(BrowserConsole)));
     logger
         .filter_level(level)
         .filter_module("generals_main::graphics", log::LevelFilter::Warn) // Reduce graphics noise
@@ -318,6 +336,7 @@ async fn run_application() {
     };
 
     let (width, height) = resolve_startup_resolution(&cmd_args);
+    #[cfg(not(target_arch = "wasm32"))]
     let window_attributes = if runtime_host_headless {
         generals_main::win_main::startup_headless_window_attributes(width, height)
     } else {
@@ -336,7 +355,8 @@ async fn run_application() {
     #[cfg(target_arch = "wasm32")]
     let window_attributes = {
         use winit::platform::web::WindowAttributesExtWebSys;
-        window_attributes.with_append(true)
+        generals_main::win_main::startup_window_attributes(width, height, true, false, None)
+            .with_append(true)
     };
 
     // =========================================================================
