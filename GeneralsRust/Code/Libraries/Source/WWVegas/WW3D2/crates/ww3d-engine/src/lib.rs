@@ -97,8 +97,8 @@ impl Default for EngineConfig {
             sample_count: 1,
             features: wgpu::Features::empty(),
             limits: wgpu::Limits {
-                // WW3D mesh shaders bind groups 0..7 (camera/model/uv-texture-color).
-                max_bind_groups: 8,
+                // Native legacy pipelines may still use the original eight slots.
+                max_bind_groups: if cfg!(target_arch = "wasm32") { 4 } else { 8 },
                 ..wgpu::Limits::default()
             },
             dx12_shader_compiler: wgpu::Dx12Compiler::Fxc,

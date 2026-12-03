@@ -19,30 +19,37 @@ pub const MAX_TEXTURE_STAGE_GROUPS: usize = MAX_TEXTURE_STAGES.div_ceil(TEXTURES
 // WGPU rebinds valid groups from the first group that changed through the end
 // of the layout. Keep material textures before the per-draw dynamic offsets.
 pub(crate) const MESH_TEXTURE_GROUP: u32 = 1;
-pub(crate) const MESH_COLOR_GROUP: u32 = MESH_TEXTURE_GROUP + MAX_TEXTURE_STAGE_GROUPS as u32;
-pub(crate) const MESH_UV_GROUP: u32 = MESH_COLOR_GROUP + 1;
-pub(crate) const MESH_MODEL_GROUP: u32 = MESH_UV_GROUP + 1;
+pub(crate) const MESH_UV_GROUP: u32 = 2;
+pub(crate) const MESH_MODEL_GROUP: u32 = 3;
+pub(crate) const MESH_DIFFUSE_COLOR_BINDING: u32 = (MAX_TEXTURE_STAGES * 3) as u32;
 
 fn mesh_binding_order(source: &str) -> String {
-    // The shared WGSL also serves renderers that retain its authored layout.
-    // Remap only this pipeline's shader, once on a pipeline cache miss.
+    // Material textures and vertex colors are stable across draws and use
+    // one group. Keep them before the per-draw dynamic model bindings.
     let mut output = String::with_capacity(source.len());
     let mut parts = source.split("@group(");
     output.push_str(parts.next().unwrap_or_default());
     for part in parts {
-        let (slot, suffix) = part.split_once(')').expect("mesh shader binding syntax");
-        let slot = match slot {
-            "0" => 0,
-            "1" => MESH_MODEL_GROUP,
-            "2" => MESH_UV_GROUP,
-            "3" => MESH_TEXTURE_GROUP,
-            "4" => MESH_TEXTURE_GROUP + 1,
-            "5" => MESH_TEXTURE_GROUP + 2,
-            "6" => MESH_TEXTURE_GROUP + 3,
-            "7" => MESH_COLOR_GROUP,
+        let (slot, suffix) = part.split_once(')').expect("mesh shader group syntax");
+        let (binding, body) = suffix
+            .trim_start()
+            .strip_prefix("@binding(")
+            .and_then(|declaration| declaration.split_once(')'))
+            .expect("mesh shader binding syntax");
+        let binding: u32 = binding.parse().expect("mesh shader binding index");
+        let (slot, offset) = match slot {
+            "0" => (0, 0),
+            "1" => (MESH_MODEL_GROUP, 0),
+            "2" => (MESH_UV_GROUP, 0),
+            "3" => (MESH_TEXTURE_GROUP, 0),
+            "4" => (MESH_TEXTURE_GROUP, 6),
+            "5" => (MESH_TEXTURE_GROUP, 12),
+            "6" => (MESH_TEXTURE_GROUP, 18),
+            "7" => (MESH_TEXTURE_GROUP, MESH_DIFFUSE_COLOR_BINDING),
             _ => panic!("unexpected mesh shader bind group {slot}"),
         };
-        write!(output, "@group({slot}){suffix}").expect("write to String");
+        write!(output, "@group({slot}) @binding({}){body}", binding + offset)
+            .expect("write to String");
     }
     output
 }
@@ -390,97 +397,78 @@ impl WgpuPipelineManager {
                 }),
             ),
         };
-        // The projected pass follows a material draw in the same render
-        // pass and only reads group 3. Its layout must end there so ordinary
-        // material bindings above that slot are outside its ABI.
-        let texture_group_count = match vertex_format {
+        let texture_stages = match vertex_format {
             VertexFormat::Line => 0,
-            VertexFormat::ProjectedShroudBasic | VertexFormat::ProjectedShroudSkinned => 1,
-            VertexFormat::Basic | VertexFormat::Skinned => MAX_TEXTURE_STAGE_GROUPS,
+            VertexFormat::ProjectedShroudBasic | VertexFormat::ProjectedShroudSkinned => {
+                TEXTURES_PER_GROUP
+            }
+            VertexFormat::Basic | VertexFormat::Skinned => MAX_TEXTURE_STAGES,
         };
-        let texture_bgls: Vec<wgpu::BindGroupLayout> = (0..texture_group_count)
-            .map(|group_index| {
-                let mut entries = Vec::with_capacity(TEXTURES_PER_GROUP * 3);
-                for i in 0..TEXTURES_PER_GROUP {
-                    let binding_base = (i * 3) as u32;
-                    entries.push(wgpu::BindGroupLayoutEntry {
-                        binding: binding_base,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            sample_type: wgpu::TextureSampleType::Float {
-                                filterable: true,
-                            },
+        let texture_bgl = (texture_stages != 0).then(|| {
+            let mut entries = Vec::with_capacity(texture_stages * 3 + 2);
+            for i in 0..texture_stages {
+                let binding_base = (i * 3) as u32;
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: binding_base,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        sample_type: wgpu::TextureSampleType::Float {
+                            filterable: true,
                         },
-                        count: None,
-                    });
-                    entries.push(wgpu::BindGroupLayoutEntry {
-                        binding: binding_base + 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::Cube,
-                            sample_type: wgpu::TextureSampleType::Float {
-                                filterable: true,
-                            },
+                    },
+                    count: None,
+                });
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: binding_base + 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        sample_type: wgpu::TextureSampleType::Float {
+                            filterable: true,
                         },
-                        count: None,
-                    });
+                    },
+                    count: None,
+                });
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: binding_base + 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                });
+            }
+            if material_mesh {
+                for binding in MESH_DIFFUSE_COLOR_BINDING..=MESH_DIFFUSE_COLOR_BINDING + 1 {
                     entries.push(wgpu::BindGroupLayoutEntry {
-                        binding: binding_base + 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        binding,
+                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
                         count: None,
                     });
                 }
-                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some(&format!("Texture BGL Group {group_index}")),
-                    entries: &entries,
-                })
-            })
-            .collect();
-
-        let color_bgl = material_mesh.then(|| {
+            }
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Vertex Color BGL"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
+                label: Some("WW3D Texture and Vertex Color BGL"),
+                entries: &entries,
             })
         });
 
         let mut bgls = vec![&camera_bgl];
         if material_mesh {
-            bgls.extend(&texture_bgls);
-            bgls.extend(color_bgl.iter());
+            bgls.extend(texture_bgl.iter());
             bgls.extend(uv_bgl.iter());
             bgls.push(&model_bgl);
         } else {
-            // Lines and projected shroud retain their existing shader slots.
+            // Lines and projected shroud retain their authored shader slots.
             bgls.push(&model_bgl);
             bgls.extend(uv_bgl.iter());
-            bgls.extend(&texture_bgls);
-            bgls.extend(color_bgl.iter());
+            bgls.extend(texture_bgl.iter());
         }
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -813,7 +801,7 @@ mod tests {
         // STANDALONE DEVICE: #[cfg(test)] headless shroud test, not on the game path.
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_limits: wgpu::Limits {
-                max_bind_groups: 8,
+                max_bind_groups: 4,
                 max_sampled_textures_per_shader_stage: 17,
                 ..Default::default()
             },
@@ -858,21 +846,6 @@ mod tests {
             0,
             true,
         );
-        let colors = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ordinary mesh vertex colors"),
-            size: 16,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let material_colors = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ordinary mesh vertex color group"),
-            layout: &material_pipeline.get_bind_group_layout(MESH_COLOR_GROUP),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: colors.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: colors.as_entire_binding() },
-            ],
-        });
-
         let color = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("projected-shroud-color"),
             size: wgpu::Extent3d {
@@ -1190,11 +1163,10 @@ mod tests {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            // W3DScene appends shroud to the same mesh pass after its
-            // authored material. Bindings above its prefix remain set.
+            // W3DScene switches from the material layout to the projected
+            // layout in the same pass. The model binding changes slots.
             pass.set_pipeline(&material_pipeline);
-            pass.set_bind_group(4, &texture_group, &[]);
-            pass.set_bind_group(MESH_COLOR_GROUP, &material_colors, &[]);
+            pass.set_bind_group(MESH_MODEL_GROUP, &model_group, &[0, 0]);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &camera_group, &[]);
             pass.set_bind_group(1, &model_group, &[0, 0]);

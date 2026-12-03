@@ -15,7 +15,7 @@ use std::collections::{HashMap, hash_map::Entry};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use super::TEXTURES_PER_GROUP;
+use super::MAX_TEXTURE_STAGES;
 
 /// Frames a persistent entry may stay unused before it is evicted.
 const IDLE_FRAMES: u64 = 120;
@@ -38,7 +38,8 @@ pub(super) fn content_hash(bytes: &[u8]) -> u64 {
 struct TextureGroupKey {
     pipeline: usize,
     group: u32,
-    resources: [[usize; 3]; TEXTURES_PER_GROUP],
+    resources: [[usize; 3]; MAX_TEXTURE_STAGES],
+    colors: [usize; 2],
 }
 
 pub(super) struct StageResources {
@@ -49,16 +50,8 @@ pub(super) struct StageResources {
 
 struct CachedTextureGroup {
     bind_group: Arc<wgpu::BindGroup>,
-    _stages: [StageResources; TEXTURES_PER_GROUP],
-}
-
-/// Key of a vertex-color bind group: pipeline, slot, and the color contents.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct VertexColorKey {
-    pub pipeline: usize,
-    pub group: u32,
-    pub diffuse: Option<(u64, usize)>,
-    pub illumination: Option<(u64, usize)>,
+    _stages: [StageResources; MAX_TEXTURE_STAGES],
+    _colors: [Arc<wgpu::Buffer>; 2],
 }
 
 /// Key of a per-pass uniform bind group (camera / UV transform).
@@ -120,7 +113,6 @@ pub struct MeshBindCacheStats {
 pub(super) struct MeshBindCache {
     frame: u64,
     textures: HashMap<TextureGroupKey, Persistent<CachedTextureGroup>>,
-    vertex_colors: HashMap<VertexColorKey, Persistent<CachedGroup>>,
     color_buffers: HashMap<(u64, usize), (Arc<wgpu::Buffer>, u64)>,
     per_pass: HashMap<UniformGroupKey, CachedGroup>,
     /// One sampler per distinct sampler state (C++ sets sampler states on the
@@ -138,7 +130,6 @@ impl MeshBindCache {
         let frame = self.frame;
         let live = |last_used: u64| frame.saturating_sub(last_used) <= IDLE_FRAMES;
         self.textures.retain(|_, entry| live(entry.last_used));
-        self.vertex_colors.retain(|_, entry| live(entry.last_used));
         self.color_buffers.retain(|_, (_, last_used)| live(*last_used));
         self.texture_views.retain(|_, (_, last_used)| live(*last_used));
         self.stats = MeshBindCacheStats::default();
@@ -154,12 +145,17 @@ impl MeshBindCache {
         &mut self,
         pipeline: &Arc<wgpu::RenderPipeline>,
         group: u32,
-        stages: [StageResources; TEXTURES_PER_GROUP],
-        create: impl FnOnce(&[StageResources; TEXTURES_PER_GROUP]) -> wgpu::BindGroup,
+        stages: [StageResources; MAX_TEXTURE_STAGES],
+        colors: [Arc<wgpu::Buffer>; 2],
+        create: impl FnOnce(
+            &[StageResources; MAX_TEXTURE_STAGES],
+            &[Arc<wgpu::Buffer>; 2],
+        ) -> wgpu::BindGroup,
     ) -> Arc<wgpu::BindGroup> {
         let key = TextureGroupKey {
             pipeline: addr(pipeline),
             group,
+            colors: colors.each_ref().map(addr),
             resources: stages.each_ref().map(|stage| {
                 [addr(&stage.view_2d), addr(&stage.view_cube), addr(&stage.sampler)]
             }),
@@ -172,11 +168,12 @@ impl MeshBindCache {
             }
             Entry::Vacant(entry) => {
                 self.stats.misses += 1;
-                let bind_group = Arc::new(create(&stages));
+                let bind_group = Arc::new(create(&stages, &colors));
                 entry.insert(Persistent {
                     value: CachedTextureGroup {
                         bind_group: Arc::clone(&bind_group),
                         _stages: stages,
+                        _colors: colors,
                     },
                     last_used: self.frame,
                     _pipeline: Arc::clone(pipeline),
@@ -226,31 +223,6 @@ impl MeshBindCache {
             .or_insert_with(|| (Arc::new(create()), frame));
         entry.1 = frame;
         Arc::clone(&entry.0)
-    }
-
-    pub(super) fn vertex_color_group(
-        &mut self,
-        key: VertexColorKey,
-        pipeline: &Arc<wgpu::RenderPipeline>,
-        create: impl FnOnce(&mut Self) -> CachedGroup,
-    ) -> CachedGroup {
-        let frame = self.frame;
-        if let Some(entry) = self.vertex_colors.get_mut(&key) {
-            entry.last_used = frame;
-            self.stats.hits += 1;
-            return entry.value.clone();
-        }
-        self.stats.misses += 1;
-        let value = create(self);
-        self.vertex_colors.insert(
-            key,
-            Persistent {
-                value: value.clone(),
-                last_used: frame,
-                _pipeline: Arc::clone(pipeline),
-            },
-        );
-        value
     }
 
     /// Arena-backed group valid for the current mesh render pass only.

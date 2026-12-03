@@ -204,12 +204,6 @@ struct MeshFallbackTextures {
     view_cube: Arc<wgpu::TextureView>,
 }
 
-struct VertexColorResources {
-    bind_group: Arc<wgpu::BindGroup>,
-    diffuse_buffer: Arc<wgpu::Buffer>,
-    illumination_buffer: Arc<wgpu::Buffer>,
-}
-
 #[derive(Default)]
 pub struct RenderPassResources {
     buffers: Vec<Arc<wgpu::Buffer>>,
@@ -1344,11 +1338,11 @@ impl MeshRenderManager {
             Arc::clone(&uv_transform_binds.bind_group)
         };
 
-        let texture_bind_groups =
-            self.create_texture_bind_groups(&pipeline, pass, MESH_TEXTURE_GROUP);
-        let vertex_color = self.create_vertex_color_resources(&pipeline, pass, MESH_COLOR_GROUP);
-        resources.retain_buffer(Arc::clone(&vertex_color.diffuse_buffer));
-        resources.retain_buffer(Arc::clone(&vertex_color.illumination_buffer));
+        let vertex_colors = self.vertex_color_buffers(pass);
+        for buffer in &vertex_colors {
+            resources.retain_buffer(Arc::clone(buffer));
+        }
+        let material_group = self.create_material_bind_group(&pipeline, pass, vertex_colors);
 
         if pass
             .diffuse_vertex_colors
@@ -1375,8 +1369,7 @@ impl MeshRenderManager {
             let world_view = render_info.camera.get_cached_view_matrix() * mesh.transform;
             let mut groups = Vec::with_capacity(MESH_MODEL_GROUP as usize + 1);
             groups.push(Arc::clone(&camera_binds.bind_group));
-            groups.extend(texture_bind_groups);
-            groups.extend([vertex_color.bind_group, uv_group, model_binds.bind_group]);
+            groups.extend([material_group, uv_group, model_binds.bind_group]);
             let mut offsets = vec![Vec::new(); MESH_MODEL_GROUP as usize];
             offsets.push(model_binds.offsets.to_vec());
             let posed_positions = if prepared.is_skinned {
@@ -1403,10 +1396,7 @@ impl MeshRenderManager {
         } else {
             resources.set_pipeline(render_pass, pipeline);
             resources.set_bind_group(render_pass, 0, Arc::clone(&camera_binds.bind_group));
-            for (offset, group) in texture_bind_groups.into_iter().enumerate() {
-                resources.set_bind_group(render_pass, MESH_TEXTURE_GROUP + offset as u32, group);
-            }
-            resources.set_bind_group(render_pass, MESH_COLOR_GROUP, vertex_color.bind_group);
+            resources.set_bind_group(render_pass, MESH_TEXTURE_GROUP, material_group);
             resources.set_bind_group(render_pass, MESH_UV_GROUP, uv_group);
             resources.set_bind_group_with_offsets(
                 render_pass,
@@ -1499,128 +1489,80 @@ impl MeshRenderManager {
         }
     }
 
-    fn create_vertex_color_resources(
-        &mut self,
-        pipeline: &Arc<wgpu::RenderPipeline>,
-        pass: &MaterialPassClass,
-        group_index: u32,
-    ) -> VertexColorResources {
-        // Static per material pass: buffers are shared by contents and the
-        // bind group by (pipeline, contents) instead of being rebuilt per draw.
-        let bytes = |colors: &Option<Vec<Vec4>>| {
-            colors
-                .as_ref()
-                .map(|colors| bytemuck::cast_slice::<Vec4, u8>(colors).to_vec())
-        };
-        let diffuse_bytes = bytes(&pass.diffuse_vertex_colors);
-        let illumination_bytes = bytes(&pass.illumination_vertex_colors);
-        let content_key = |bytes: &Option<Vec<u8>>| {
-            bytes
-                .as_ref()
-                .map(|bytes| (super::bind_cache::content_hash(bytes), bytes.len()))
-        };
-        let key = super::bind_cache::VertexColorKey {
-            pipeline: super::bind_cache::addr(pipeline),
-            group: group_index,
-            diffuse: content_key(&diffuse_bytes),
-            illumination: content_key(&illumination_bytes),
-        };
-        let device = Arc::clone(&self.gpu_device);
-        let empty_diffuse = Arc::clone(&self.empty_vertex_color_buffer);
-        let empty_illumination = Arc::clone(&self.empty_illumination_buffer);
-        let group = self.bind_cache.vertex_color_group(key, pipeline, |cache| {
-            let device = device.wgpu_device();
-            let mut storage = |bytes: Option<Vec<u8>>, label, empty: Arc<wgpu::Buffer>| {
-                bytes.map_or(empty, |bytes| {
-                    cache.color_buffer(&bytes, || {
-                        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some(label),
-                            contents: &bytes,
-                            usage: wgpu::BufferUsages::STORAGE,
-                        })
+    fn vertex_color_buffers(&mut self, pass: &MaterialPassClass) -> [Arc<wgpu::Buffer>; 2] {
+        let device = self.gpu_device.wgpu_device();
+        let mut storage = |colors: &Option<Vec<Vec4>>, label, empty| {
+            colors.as_ref().filter(|colors| !colors.is_empty()).map_or(empty, |colors| {
+                let bytes = bytemuck::cast_slice::<Vec4, u8>(colors);
+                self.bind_cache.color_buffer(bytes, || {
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some(label),
+                        contents: bytes,
+                        usage: wgpu::BufferUsages::STORAGE,
                     })
                 })
-            };
-            let diffuse = storage(
-                diffuse_bytes,
+            })
+        };
+        [
+            storage(
+                &pass.diffuse_vertex_colors,
                 "MeshManager Diffuse Vertex Colors",
-                empty_diffuse,
-            );
-            let illumination = storage(
-                illumination_bytes,
+                Arc::clone(&self.empty_vertex_color_buffer),
+            ),
+            storage(
+                &pass.illumination_vertex_colors,
                 "MeshManager Illumination Vertex Colors",
-                empty_illumination,
-            );
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("MeshManager Vertex Color Bind Group"),
-                layout: &pipeline.get_bind_group_layout(group_index),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: diffuse.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: illumination.as_entire_binding(),
-                    },
-                ],
-            });
-            super::bind_cache::CachedGroup {
-                bind_group: Arc::new(bind_group),
-                buffers: vec![diffuse, illumination],
-            }
-        });
-        let mut buffers = group.buffers.into_iter();
-        let diffuse_buffer = buffers.next().unwrap_or_else(|| Arc::clone(&self.empty_vertex_color_buffer));
-        let illumination_buffer =
-            buffers.next().unwrap_or_else(|| Arc::clone(&self.empty_illumination_buffer));
-        VertexColorResources {
-            bind_group: group.bind_group,
-            diffuse_buffer,
-            illumination_buffer,
-        }
+                Arc::clone(&self.empty_illumination_buffer),
+            ),
+        ]
     }
 
-    fn create_texture_bind_groups(
+    fn create_material_bind_group(
         &mut self,
         pipeline: &Arc<wgpu::RenderPipeline>,
         pass: &MaterialPassClass,
-        first_group_index: u32,
-    ) -> [Arc<wgpu::BindGroup>; MAX_TEXTURE_STAGE_GROUPS] {
-        std::array::from_fn(|group| {
-            let group_index = first_group_index + group as u32;
-            let stage_base = group * TEXTURES_PER_GROUP;
-            let stages =
-                std::array::from_fn(|offset| self.stage_resources_for(pass, stage_base + offset));
-            let device = self.gpu_device.wgpu_device();
-            self.bind_cache
-                .texture_group(pipeline, group_index, stages, |stages| {
-                    let layout = pipeline.get_bind_group_layout(group_index);
-                    let mut entries = Vec::with_capacity(TEXTURES_PER_GROUP * 3);
-                    for (offset, stage) in stages.iter().enumerate() {
-                        let binding = (offset * 3) as u32;
-                        entries.extend([
-                            wgpu::BindGroupEntry {
-                                binding,
-                                resource: wgpu::BindingResource::TextureView(&stage.view_2d),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: binding + 1,
-                                resource: wgpu::BindingResource::TextureView(&stage.view_cube),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: binding + 2,
-                                resource: wgpu::BindingResource::Sampler(&stage.sampler),
-                            },
-                        ]);
-                    }
-                    device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("MeshManager Texture Bind Group"),
-                        layout: &layout,
-                        entries: &entries,
-                    })
+        colors: [Arc<wgpu::Buffer>; 2],
+    ) -> Arc<wgpu::BindGroup> {
+        let stages = std::array::from_fn(|stage| self.stage_resources_for(pass, stage));
+        let device = self.gpu_device.wgpu_device();
+        self.bind_cache.texture_group(
+            pipeline,
+            MESH_TEXTURE_GROUP,
+            stages,
+            colors,
+            |stages, colors| {
+                let layout = pipeline.get_bind_group_layout(MESH_TEXTURE_GROUP);
+                let mut entries = Vec::with_capacity(MAX_TEXTURE_STAGES * 3 + 2);
+                for (offset, stage) in stages.iter().enumerate() {
+                    let binding = (offset * 3) as u32;
+                    entries.extend([
+                        wgpu::BindGroupEntry {
+                            binding,
+                            resource: wgpu::BindingResource::TextureView(&stage.view_2d),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: binding + 1,
+                            resource: wgpu::BindingResource::TextureView(&stage.view_cube),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: binding + 2,
+                            resource: wgpu::BindingResource::Sampler(&stage.sampler),
+                        },
+                    ]);
+                }
+                for (index, color) in colors.iter().enumerate() {
+                    entries.push(wgpu::BindGroupEntry {
+                        binding: MESH_DIFFUSE_COLOR_BINDING + index as u32,
+                        resource: color.as_entire_binding(),
+                    });
+                }
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("MeshManager Material Bind Group"),
+                    layout: &layout,
+                    entries: &entries,
                 })
-        })
+            },
+        )
     }
 
     fn stage_resources_for(&mut self, pass: &MaterialPassClass, stage: usize) -> StageResources {
@@ -3115,7 +3057,7 @@ mod bind_cache_reuse_tests {
             frame_stats.push(manager.bind_cache_stats());
         }
         let (first, second) = (frame_stats[0], frame_stats[1]);
-        let lookups_per_draw = MAX_TEXTURE_STAGE_GROUPS as u32 + 3;
+        let lookups_per_draw = 3;
         assert_eq!(first.hits + first.misses, 3 * lookups_per_draw);
         // Frame 1 creates each distinct group once; the 2nd and 3rd draws hit.
         assert_eq!(first.misses, lookups_per_draw);
