@@ -21,23 +21,6 @@ pub fn stamp_from_live(world: &GameLogic) -> SaveLoadResult<PlayerTeamChunks> {
     })
 }
 
-/// Decode both candidates before returning either; failures mutate no owner.
-pub fn stash_loaded_chunks(
-    players: Option<&[u8]>,
-    teams: Option<&[u8]>,
-) -> SaveLoadResult<PlayerTeamChunks> {
-    Ok(PlayerTeamChunks {
-        players: match players {
-            None | Some([1]) => None,
-            Some(bytes) => Some(parse_players_block(bytes)?),
-        },
-        teams: match teams {
-            None | Some([1]) => None,
-            Some(bytes) => Some(parse_team_factory_block(bytes)?),
-        },
-    })
-}
-
 pub(crate) fn validate_host_alliances(
     world: &WorldSnapshot,
     chunks: &PlayerTeamChunks,
@@ -163,11 +146,8 @@ pub(crate) fn bind_chunks_to_world(
     world: &mut WorldSnapshot,
     chunks: &PlayerTeamChunks,
 ) -> SaveLoadResult<()> {
-    // Historical named saves decode their original Players block before this
-    // footer is rebuilt. They cannot recover a definitions base, so retain the
-    // existing historical restore policy: pin cash instead of inferring it
-    // from spent wallets or the receiving world's definitions. Current worlds
-    // must supply source metadata and still fail through the strict writer.
+    // Historical typed records without source provenance pin the saved cash.
+    // Current worlds must supply source metadata.
     let historical = (world.version <= 26
         && chunks
             .players

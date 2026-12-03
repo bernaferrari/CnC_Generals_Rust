@@ -306,28 +306,6 @@ fn side_identity_capsule_retains_roles_names_and_unresolved_start() {
 }
 
 #[test]
-fn admission_cash_wire_distinguishes_zero_and_old_absence() {
-    assert_eq!(
-        parse_players_block(&[5, 0, 0]).unwrap().host_starting_cash,
-        None
-    );
-    assert_eq!(
-        parse_players_block(&[6, 0, 0, 0])
-            .unwrap()
-            .host_starting_cash,
-        None
-    );
-    for cash in [0u32, 12_500, u32::MAX] {
-        let mut payload = vec![6, 0, 0, 1];
-        payload.extend_from_slice(&cash.to_le_bytes());
-        assert_eq!(
-            parse_players_block(&payload).unwrap().host_starting_cash,
-            Some(cash)
-        );
-    }
-}
-
-#[test]
 fn default_current_world_has_valid_owned_cash_metadata() {
     let saved = WorldSnapshot::default();
     let chunks = chunks_from_world(&saved).unwrap();
@@ -336,18 +314,6 @@ fn default_current_world_has_valid_owned_cash_metadata() {
         Some(crate::game_logic::Player::DEFAULT_STARTING_MONEY)
     );
     validate_roster(&saved, &chunks).unwrap();
-}
-
-#[test]
-fn admission_cash_wire_rejects_invalid_presence_truncation_and_trailing_bytes() {
-    for payload in [
-        &[6, 0, 0, 2][..],
-        &[6, 0, 0, 1],
-        &[6, 0, 0, 1, 0, 0, 0],
-        &[6, 0, 0, 0, 9],
-    ] {
-        assert!(parse_players_block(payload).is_err(), "{payload:?}");
-    }
 }
 
 #[test]
@@ -417,48 +383,12 @@ fn admission_capability_rejects_missing_malformed_and_duplicate_identities() {
 }
 
 #[test]
-fn admission_cash_wire_keeps_definition_base_distinct_from_fixed_game_info() {
-    for base in [None, Some(0), Some(9_000), Some(u32::MAX)] {
-        let mut payload = vec![7, 0, 0, 1];
-        payload.extend_from_slice(&17_321u32.to_le_bytes());
-        payload.push(u8::from(base.is_some()));
-        if let Some(base) = base {
-            payload.extend_from_slice(&base.to_le_bytes());
-        }
-        let parsed = parse_players_block(&payload).unwrap();
-        assert_eq!(parsed.host_starting_cash, Some(17_321));
-        assert_eq!(
-            parsed.host_starting_cash_source,
-            Some(base.map_or(
-                HostStartingCashSource::GameInfo,
-                HostStartingCashSource::Definitions
-            ))
-        );
-    }
-    assert_eq!(
-        parse_players_block(&[6, 0, 0, 0])
-            .unwrap()
-            .host_starting_cash_source,
-        None
-    );
-}
-
-#[test]
-fn admission_cash_wire_rejects_missing_or_invalid_definition_source() {
-    for suffix in [vec![], vec![2], vec![1], vec![1, 0, 0, 0], vec![0, 9]] {
-        let mut payload = vec![7, 0, 0, 1];
-        payload.extend_from_slice(&17_321u32.to_le_bytes());
-        payload.extend_from_slice(&suffix);
-        assert!(parse_players_block(&payload).is_err(), "{payload:?}");
-    }
-}
-
-#[test]
 fn current_envelope_rejects_historical_players_without_cash_source() {
-    let mut payload = vec![6, 0, 0, 1];
-    payload.extend_from_slice(&17_321u32.to_le_bytes());
     let chunks = PlayerTeamChunks {
-        players: Some(parse_players_block(&payload).unwrap()),
+        players: Some(PlayersChunkPersist {
+            host_starting_cash: Some(17_321),
+            ..Default::default()
+        }),
         teams: None,
     };
     let mut saved = WorldSnapshot::default();

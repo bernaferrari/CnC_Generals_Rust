@@ -404,85 +404,6 @@ fn externally_supplied_save_reader() {
     }
 }
 
-fn replace_chunk(bytes: &[u8], wanted: &str, replacement: Option<&[u8]>) -> Vec<u8> {
-    let mut output = Vec::new();
-    let mut pos = 0;
-    while pos < bytes.len() {
-        let start = pos;
-        let length = bytes[pos] as usize;
-        pos += 1;
-        let name = std::str::from_utf8(&bytes[pos..pos + length]).unwrap();
-        pos += length;
-        if name == "SG_EOF" {
-            output.extend_from_slice(&bytes[start..]);
-            break;
-        }
-        let size = i32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
-        pos += 4;
-        let end = pos + size;
-        if name == wanted {
-            if let Some(payload) = replacement {
-                output.extend_from_slice(&bytes[start..pos - 4]);
-                output.extend_from_slice(&(payload.len() as i32).to_le_bytes());
-                output.extend_from_slice(payload);
-            }
-        } else {
-            output.extend_from_slice(&bytes[start..end]);
-        }
-        pos = end;
-    }
-    output
-}
-
-#[test]
-fn pending_players_do_not_leak_across_real_file_loads() {
-    let legacy = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/alliance_save_load");
-    let original = std::fs::read(legacy.join("alliance_only.sav")).unwrap();
-    let directory = TempDir::new().unwrap();
-    let mut manager = SaveFileManager::with_save_directory(directory.path());
-    manager.init().unwrap();
-    std::fs::copy(
-        legacy.join("explicit_map.sav"),
-        manager.get_save_path("seed"),
-    )
-    .unwrap();
-    let cases: [(&str, Option<&[u8]>, bool); 5] = [
-        ("missing", None, false),
-        ("null", Some(&[1]), false),
-        ("empty", Some(&[]), true),
-        ("truncated", Some(&[3, 2, 0, 0]), true),
-        ("future", Some(&[255]), true),
-    ];
-    let mut failures = Vec::new();
-    for (name, payload, should_error) in cases {
-        // Retain a successful decoded file while attempting a separate candidate.
-        let _retained_seed = manager.load_game_snapshot("seed").unwrap();
-        std::fs::write(
-            manager.get_save_path(name),
-            replace_chunk(&original, "CHUNK_Players", payload),
-        )
-        .unwrap();
-        let mut restored = world();
-        let result = manager.load_game(name, &mut restored);
-        let inherited = restored
-            .get_player(0)
-            .map(|p| !p.map_side.relations.is_empty())
-            .unwrap_or(false);
-        println!(
-            "negative {name}: result={result:?} inherited_previous_relations={inherited} players={}",
-            restored.get_players().len()
-        );
-        if result.is_err() != should_error || inherited {
-            failures.push(name);
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "stale or silently accepted payloads: {failures:?}"
-    );
-}
-
 #[test]
 fn exact_alliance_authorship_and_relationship_precedence_survive() {
     run_authority_cases(false, None);
@@ -684,159 +605,6 @@ fn run_authority_cases(continue_same_faction: bool, selected: Option<&str>) {
     assert!(mismatches.is_empty(), "{mismatches:?}");
 }
 
-/// Actual historical row layouts, independently encoded; no relabeled v4 bytes.
-fn players_payload(version: u8, alliances: [Option<i32>; 2]) -> Vec<u8> {
-    use game_engine::common::system::{
-        xfer::Xfer as CommonXfer, xfer_save::XferSave as CommonSave,
-    };
-    let mut cursor = std::io::Cursor::new(Vec::new());
-    {
-        let mut x = CommonSave::new(&mut cursor, 1);
-        x.xfer_unsigned_byte(&mut version.clone()).unwrap();
-        x.xfer_unsigned_short(&mut 2).unwrap();
-        for id in 0..2u32 {
-            x.xfer_unsigned_int(&mut id.clone()).unwrap();
-            for _ in 0..3 {
-                x.xfer_unsigned_short(&mut 0).unwrap();
-            }
-            x.xfer_unsigned_short(&mut 0).unwrap(); // team rows
-            x.xfer_unsigned_short(&mut 1).unwrap(); // player rows
-            x.xfer_int(&mut ((1 - id) as i32)).unwrap();
-            x.xfer_int(&mut 0).unwrap(); // Enemies
-            x.xfer_bool(&mut false).unwrap(); // can_build_units
-            x.xfer_bool(&mut true).unwrap(); // can_build_base
-            x.xfer_bool(&mut false).unwrap(); // observer
-            x.xfer_real(&mut (1.5 + id as f32)).unwrap();
-            x.xfer_bool(&mut true).unwrap(); // score list
-            for flag in 0..16 {
-                x.xfer_bool(&mut (flag == id)).unwrap();
-            }
-            x.xfer_int(&mut (21 + id as i32)).unwrap();
-            x.xfer_bool(&mut false).unwrap(); // dead
-            x.xfer_int(&mut (31 + id as i32)).unwrap();
-            x.xfer_bool(&mut true).unwrap(); // radar disabled
-            x.xfer_real(&mut (0.25 + id as f32)).unwrap();
-            x.xfer_unsigned_short(&mut 0).unwrap(); // kind cost rows
-            if version >= 2 {
-                x.xfer_bool(&mut true).unwrap();
-                x.xfer_unsigned_short(&mut 2).unwrap();
-                x.xfer_unsigned_int(&mut 1).unwrap();
-                x.xfer_unsigned_int(&mut 2).unwrap();
-            }
-            if version >= 3 {
-                x.xfer_bool(&mut true).unwrap();
-            }
-            if version >= 4 {
-                let a = alliances[id as usize];
-                x.xfer_unsigned_byte(&mut u8::from(a.is_some())).unwrap();
-                if let Some(mut value) = a {
-                    x.xfer_int(&mut value).unwrap();
-                }
-            }
-        }
-    }
-    cursor.into_inner()
-}
-
-#[test]
-fn historical_players_rows_keep_their_own_layout_and_defaults() {
-    let original = include_bytes!("fixtures/alliance_save_load/alliance_only.sav");
-    let directory = TempDir::new().unwrap();
-    let mut manager = SaveFileManager::with_save_directory(directory.path());
-    manager.init().unwrap();
-    for version in 1..=4 {
-        let payload = players_payload(version, [None, None]);
-        std::fs::write(
-            manager.get_save_path("legacy"),
-            replace_chunk(original, "CHUNK_Players", Some(&payload)),
-        )
-        .unwrap();
-        // The original fixture is genuine outer v23; only the sibling Players
-        // layout varies here. Its explicit empty AI vector remains authoritative.
-        let generals_main::save_load::DecodedGameSave { snapshot, .. } =
-            manager.load_game_snapshot("legacy").unwrap();
-        assert_eq!(snapshot.version, 23);
-        assert!(snapshot.ai_players.is_empty());
-        let mut decoded = world();
-        for id in 0..2 {
-            decoded.add_player(Player::new(id, Team::USA, "Codec", true));
-        }
-        let chunks =
-            generals_main::save_load::stash_loaded_player_team_chunks(Some(&payload), None)
-                .unwrap();
-        generals_main::save_load::apply_pending_player_team_chunks(&mut decoded, &chunks).unwrap();
-        for id in 0..2 {
-            let p = decoded.get_player(id).unwrap();
-            assert!(!p.can_build_units);
-            assert_eq!(p.alliance_team, -1);
-            assert_eq!(p.map_relationship(1 - id), Some(Relationship::Enemies));
-            assert_eq!(p.units_should_hunt, version >= 2);
-            assert_eq!(p.did_preorder, version >= 3);
-            assert_eq!(
-                p.selected_objects,
-                if version >= 2 {
-                    vec![ObjectId(1), ObjectId(2)]
-                } else {
-                    vec![]
-                }
-            );
-        }
-        drop(decoded);
-        let mut restored = world();
-        manager.load_game("legacy", &mut restored).unwrap();
-        for id in 0..2 {
-            let p = restored.get_player(id).unwrap();
-            assert_eq!(
-                p.alliance_team, -1,
-                "v{version} native/legacy absence cannot invent host authoring"
-            );
-            assert_eq!(p.map_side.relations.len(), 1);
-            assert_eq!(p.map_relationship(1 - id), Some(Relationship::Enemies));
-            // C++ Player::xfer transfers canBuildUnits directly (Player.cpp:4293).
-            // An explicitly empty AI roster must not overwrite the saved false
-            // value with a constructor effect merely because a slot is nonlocal.
-            assert!(!p.can_build_units);
-            assert!(p.can_build_base && !p.is_observer && p.is_alive && p.radar_disabled);
-            assert_eq!(p.skill_points_modifier, 1.5 + id as f32);
-            assert_eq!(p.radar_count, 21 + id as i32);
-            assert_eq!(p.disable_proof_radar_count, 31 + id as i32);
-            assert_eq!(p.cash_bounty_percent, 0.25 + id as f32);
-            assert_eq!(p.attacked_by.iter().filter(|&&v| v).count(), 1);
-            assert!(p.attacked_by[id as usize]);
-            assert_eq!(p.units_should_hunt, version >= 2);
-            assert_eq!(
-                p.selected_objects,
-                if version >= 2 {
-                    vec![ObjectId(1), ObjectId(2)]
-                } else {
-                    vec![]
-                }
-            );
-            assert_eq!(p.did_preorder, version >= 3);
-        }
-    }
-}
-
-fn chunk_payload(bytes: &[u8], wanted: &str) -> Vec<u8> {
-    let mut pos = 0;
-    while pos < bytes.len() {
-        let len = bytes[pos] as usize;
-        pos += 1;
-        let name = std::str::from_utf8(&bytes[pos..pos + len]).unwrap();
-        pos += len;
-        if name == "SG_EOF" {
-            break;
-        }
-        let size = i32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
-        pos += 4;
-        if name == wanted {
-            return bytes[pos..pos + size].to_vec();
-        }
-        pos += size;
-    }
-    panic!("missing fixture chunk {wanted}");
-}
-
 #[test]
 fn old_named_chunk_save_is_rejected_by_current_archive_reader() {
     let original = include_bytes!("fixtures/alliance_save_load/explicit_map.sav");
@@ -851,174 +619,59 @@ fn old_named_chunk_save_is_rejected_by_current_archive_reader() {
 }
 
 #[test]
-fn new_file_bundle_requires_exact_host_alliance_coverage() {
-    let directory = TempDir::new().unwrap();
-    let mut manager = SaveFileManager::with_save_directory(directory.path());
-    manager.init().unwrap();
-    let mut source = world();
+fn typed_snapshot_requires_exact_host_alliance_coverage() {
+    let mut source = capsule_host();
     for id in 0..2 {
-        let mut p = Player::new(id, Team::USA, "Coverage", true);
-        p.alliance_team = 41 + id as i32;
-        source.add_player(p);
+        source.get_player_mut(id).unwrap().alliance_team = 41 + id as i32;
     }
-    manager.save_game("seed", &source, &info()).unwrap();
-    drop(source);
-    let original = std::fs::read(manager.get_save_path("seed")).unwrap();
-    assert_eq!(
-        chunk_payload(&original, "CHUNK_GameLogic")[..4],
-        24u32.to_le_bytes()
-    );
-    let all = players_payload(4, [Some(41), Some(42)]);
-    let mut truncated = all.clone();
-    truncated.pop();
-    let mut invalid_tag = all.clone();
-    let tag_index = invalid_tag.len() - 5;
-    invalid_tag[tag_index] = 2;
-    let mut trailing = all.clone();
-    trailing.push(0);
-    let mut duplicates = all.clone(); // equal-size authored rows; make row1 use row0's id
-    let row_length = (duplicates.len() - 3) / 2;
-    duplicates[3 + row_length..7 + row_length].copy_from_slice(&0u32.to_le_bytes());
-    let cases = [
-        ("missing", None),
-        ("null", Some(vec![1])),
-        ("old_rows", Some(players_payload(3, [None, None]))),
-        ("absent_host", Some(players_payload(4, [Some(41), None]))),
-        ("empty_rows", Some(vec![4, 0, 0])),
-        ("duplicate_host", Some(duplicates)),
-        ("truncated", Some(truncated)),
-        ("invalid_tag", Some(invalid_tag)),
-        ("trailing", Some(trailing)),
-        ("version_zero", Some(vec![0, 0, 0])),
-        ("future", Some(vec![5, 0, 0])),
-    ];
-    let retained =
-        generals_main::save_load::stash_loaded_player_team_chunks(Some(&all), None).unwrap();
-    let retained_bytes = encoded_player_team_chunks(&retained);
-    for (name, payload) in cases {
-        let _retained_seed = manager.load_game_snapshot("seed").unwrap();
-        std::fs::write(
-            manager.get_save_path(name),
-            replace_chunk(&original, "CHUNK_Players", payload.as_deref()),
-        )
-        .unwrap();
-        let mut restored = world();
-        let result = manager.load_game(name, &mut restored);
-        println!("v24 coverage {name}: {result:?}");
-        assert!(result.is_err(), "{name}");
-        assert!(restored.get_players().is_empty() && restored.host_objects().registered_is_empty());
-        // A failed candidate cannot modify a separately retained capsule.
-        restored.add_player(Player::new(0, Team::USA, "Fresh", true));
-        assert_eq!(restored.get_player(0).unwrap().alliance_team, -1, "{name}");
-        assert_eq!(
-            encoded_player_team_chunks(&retained),
-            retained_bytes,
-            "{name}"
-        );
-        generals_main::save_load::apply_pending_player_team_chunks(&mut restored, &retained)
-            .unwrap();
-        assert_eq!(restored.get_player(0).unwrap().alliance_team, 41, "{name}");
+    let builder = generals_main::save_load::SnapshotBuilder::new();
+    let saved = builder.create_world_snapshot(&source).unwrap();
+    for broken in 0..3 {
+        let mut candidate = builder.create_world_snapshot(&source).unwrap();
+        let rows = &mut candidate
+            .lifecycle_footers
+            .player_team_chunks
+            .as_mut()
+            .unwrap()
+            .players
+            .as_mut()
+            .unwrap()
+            .players;
+        match broken {
+            0 => rows.clear(),
+            1 => rows[0].host_alliance_team = None,
+            2 => rows[1].player_id = rows[0].player_id,
+            _ => unreachable!(),
+        }
+        let mut destination = capsule_host();
+        let next_team_id = captured_team_next_id(&destination);
+        assert!(builder.restore_from_snapshot(&candidate, &mut destination).is_err());
+        assert_capsule_host(&destination, [-1, -1], next_team_id);
     }
-    // Native-only rows do not require a host value in an empty host world.
-    let empty = world();
-    manager.save_game("empty", &empty, &info()).unwrap();
-    drop(empty);
-    let bytes = std::fs::read(manager.get_save_path("empty")).unwrap();
-    for payload in [None, Some(vec![1]), Some(players_payload(4, [None, None]))] {
-        std::fs::write(
-            manager.get_save_path("empty_control"),
-            replace_chunk(&bytes, "CHUNK_Players", payload.as_deref()),
-        )
-        .unwrap();
-        assert!(manager.load_game_snapshot("empty_control").is_ok());
-    }
+    let mut destination = world();
+    builder.restore_from_snapshot(&saved, &mut destination).unwrap();
+    assert_capsule_host(&destination, [41, 42], captured_team_next_id(&source));
 }
 
-// Capture returns an owned value; observing a live world cannot replace any
-// independently decoded candidate waiting to be applied.
 fn captured_team_next_id(host: &GameLogic) -> u32 {
-    use game_engine::common::system::xfer_save::XferSave as CommonSave;
-    let chunks = generals_main::save_load::stamp_player_team_chunks(host).unwrap();
-    let mut cursor = std::io::Cursor::new(Vec::new());
-    generals_main::save_load::write_team_factory_block(
-        &mut CommonSave::new(&mut cursor, 1),
-        &chunks,
-    )
-    .unwrap();
-    let bytes = cursor.into_inner();
-    assert_eq!(bytes[0], 5);
-    u32::from_le_bytes(bytes[1..5].try_into().unwrap())
+    generals_main::save_load::stamp_player_team_chunks(host)
+        .unwrap()
+        .teams
+        .unwrap()
+        .unique_team_id
 }
 
-fn encoded_player_team_chunks(
-    chunks: &generals_main::save_load::PlayerTeamChunks,
-) -> (Vec<u8>, Vec<u8>) {
-    use game_engine::common::system::xfer_save::XferSave as CommonSave;
-    let mut players = std::io::Cursor::new(Vec::new());
-    let mut teams = std::io::Cursor::new(Vec::new());
-    generals_main::save_load::write_players_block(&mut CommonSave::new(&mut players, 1), chunks)
-        .unwrap();
-    generals_main::save_load::write_team_factory_block(&mut CommonSave::new(&mut teams, 1), chunks)
-        .unwrap();
-    (players.into_inner(), teams.into_inner())
-}
-
-#[test]
-fn player_team_pair_does_not_publish_one_successful_half() {
-    use generals_main::save_load::{
-        apply_pending_player_team_chunks, stash_loaded_player_team_chunks,
-    };
-    let players = players_payload(4, [Some(71), Some(72)]);
-    // Valid historical empty TeamFactory4; new writers use version5.
-    let teams = vec![4, 77, 0, 0, 0, 0, 0, 0, 0];
-    let retained = stash_loaded_player_team_chunks(Some(&players), Some(&teams)).unwrap();
-    let encoded = encoded_player_team_chunks(&retained);
-    let verify_empty_pair = |chunks: &generals_main::save_load::PlayerTeamChunks| {
-        let mut host = world();
-        host.add_player(Player::new(0, Team::USA, "Pair", true));
-        let next = 1;
-        assert_ne!(next, 77);
-        apply_pending_player_team_chunks(&mut host, chunks).unwrap();
-        assert_eq!(host.get_player(0).unwrap().alliance_team, -1);
-        assert_eq!(captured_team_next_id(&host), next);
-    };
-    for bad in [vec![], vec![0], vec![255], vec![4, 1], {
-        let mut t = teams.clone();
-        t.push(0);
-        t
-    }] {
-        assert!(stash_loaded_player_team_chunks(Some(&players), Some(&bad)).is_err());
-        assert!(stash_loaded_player_team_chunks(Some(&bad), Some(&teams)).is_err());
-        // No partially decoded value escapes either failure. A valid retained
-        // pair stays intact and a fresh world remains completely unmodified.
-        assert_eq!(encoded_player_team_chunks(&retained), encoded);
-        verify_empty_pair(&stash_loaded_player_team_chunks(None, None).unwrap());
-        let mut host = world();
-        host.add_player(Player::new(0, Team::USA, "Pair", true));
-        apply_pending_player_team_chunks(&mut host, &retained).unwrap();
-        assert_eq!(host.get_player(0).unwrap().alliance_team, 71);
-        assert_eq!(captured_team_next_id(&host), 77);
+fn typed_player_team_chunks(
+    host: &GameLogic,
+    alliances: [Option<i32>; 2],
+    next_team_id: u32,
+) -> generals_main::save_load::PlayerTeamChunks {
+    let mut chunks = generals_main::save_load::stamp_player_team_chunks(host).unwrap();
+    for row in &mut chunks.players.as_mut().unwrap().players {
+        row.host_alliance_team = alliances[row.player_id as usize];
     }
-    for absent in [None, Some(&[1][..])] {
-        let empty = stash_loaded_player_team_chunks(absent, absent).unwrap();
-        verify_empty_pair(&empty);
-        // Absence belongs to this capsule only; its valid sibling still applies.
-        let chunks = stash_loaded_player_team_chunks(Some(&players), absent).unwrap();
-        let mut host = world();
-        host.add_player(Player::new(0, Team::USA, "Pair", true));
-        let next = 1;
-        apply_pending_player_team_chunks(&mut host, &chunks).unwrap();
-        assert_eq!(host.get_player(0).unwrap().alliance_team, 71);
-        assert_eq!(captured_team_next_id(&host), next);
-        drop(host);
-        let chunks = stash_loaded_player_team_chunks(absent, Some(&teams)).unwrap();
-        let mut host = world();
-        host.add_player(Player::new(0, Team::USA, "Pair", true));
-        apply_pending_player_team_chunks(&mut host, &chunks).unwrap();
-        assert_eq!(host.get_player(0).unwrap().alliance_team, -1);
-        assert_eq!(captured_team_next_id(&host), 77);
-        assert_eq!(encoded_player_team_chunks(&retained), encoded);
-    }
+    chunks.teams.as_mut().unwrap().unique_team_id = next_team_id;
+    chunks
 }
 
 #[test]
@@ -1053,11 +706,7 @@ fn explicit_unassigned_value_is_distinct_from_absent_host_authority() {
         p.alliance_team = 91 + id as i32;
         host.add_player(p);
     }
-    let chunks = generals_main::save_load::stash_loaded_player_team_chunks(
-        Some(&players_payload(4, [Some(-1), None])),
-        None,
-    )
-    .unwrap();
+    let chunks = typed_player_team_chunks(&host, [Some(-1), None], captured_team_next_id(&host));
     generals_main::save_load::apply_pending_player_team_chunks(&mut host, &chunks).unwrap();
     assert_eq!(host.get_player(0).unwrap().alliance_team, -1);
     assert_eq!(host.get_player(1).unwrap().alliance_team, 92);
@@ -1069,15 +718,11 @@ fn file_open_or_container_failure_preserves_retained_owned_pair() {
     let mut manager = SaveFileManager::with_save_directory(directory.path());
     manager.init().unwrap();
     std::fs::write(manager.get_save_path("invalid"), b"invalid container").unwrap();
-    let players = players_payload(4, [Some(71), Some(72)]);
-    let teams = vec![4, 77, 0, 0, 0, 0, 0, 0, 0];
+    let retained = typed_player_team_chunks(&capsule_host(), [Some(71), Some(72)], 77);
     for name in ["missing", "invalid"] {
-        let retained =
-            generals_main::save_load::stash_loaded_player_team_chunks(Some(&players), Some(&teams))
-                .unwrap();
-        let encoded = encoded_player_team_chunks(&retained);
+        let encoded = retained.clone();
         assert!(manager.load_game_snapshot(name).is_err());
-        assert_eq!(encoded_player_team_chunks(&retained), encoded);
+        assert_eq!(retained, encoded);
         let mut host = world();
         host.add_player(Player::new(0, Team::USA, "Fresh", true));
         assert_eq!(host.get_player(0).unwrap().alliance_team, -1);
@@ -1108,22 +753,17 @@ fn assert_capsule_host(host: &GameLogic, alliances: [i32; 2], next_team: u32) {
 
 #[test]
 fn retained_player_team_capsules_are_independent_of_decode_capture_and_other_worlds() {
-    use generals_main::save_load::{
-        apply_pending_player_team_chunks, stash_loaded_player_team_chunks,
-    };
-    let players_a = players_payload(4, [Some(71), Some(72)]);
-    let players_b = players_payload(4, [Some(81), Some(82)]);
-    let teams_a = vec![4, 77, 0, 0, 0, 0, 0, 0, 0];
-    let teams_b = vec![4, 99, 0, 0, 0, 0, 0, 0, 0];
-    let a = stash_loaded_player_team_chunks(Some(&players_a), Some(&teams_a)).unwrap();
-    let encoded_a = encoded_player_team_chunks(&a);
-    let b = stash_loaded_player_team_chunks(Some(&players_b), Some(&teams_b)).unwrap();
-    let encoded_b = encoded_player_team_chunks(&b);
-    assert_ne!(encoded_a, encoded_b);
-    // Invalid and absent decodes cannot overwrite an already retained candidate.
-    assert!(stash_loaded_player_team_chunks(Some(&players_a), Some(&[4, 1])).is_err());
-    assert!(stash_loaded_player_team_chunks(Some(&[4, 1]), Some(&teams_b)).is_err());
-    let absent = stash_loaded_player_team_chunks(None, None).unwrap();
+    use generals_main::save_load::{PlayerTeamChunks, apply_pending_player_team_chunks};
+    let mut source = capsule_host();
+    for id in 0..2 {
+        source.get_player_mut(id).unwrap().set_map_relationship(1 - id, Relationship::Enemies);
+    }
+    let a = typed_player_team_chunks(&source, [Some(71), Some(72)], 77);
+    let b = typed_player_team_chunks(&source, [Some(81), Some(82)], 99);
+    let saved_a = a.clone();
+    let saved_b = b.clone();
+    assert_ne!(a, b);
+    let absent = PlayerTeamChunks::default();
     for reverse in [false, true] {
         let mut first = capsule_host();
         let mut second = capsule_host();
@@ -1131,7 +771,7 @@ fn retained_player_team_capsules_are_independent_of_decode_capture_and_other_wor
         assert_capsule_host(&second, [-1, -1], 1);
         // Capturing another live world and writing B cannot replace A.
         let _other_capture = generals_main::save_load::stamp_player_team_chunks(&second).unwrap();
-        assert_eq!(encoded_player_team_chunks(&b), encoded_b);
+        assert_eq!(b, saved_b);
         if reverse {
             apply_pending_player_team_chunks(&mut second, &b).unwrap();
             apply_pending_player_team_chunks(&mut first, &a).unwrap();
@@ -1155,8 +795,8 @@ fn retained_player_team_capsules_are_independent_of_decode_capture_and_other_wor
         apply_pending_player_team_chunks(&mut second, &absent).unwrap();
         drop(second);
         assert_capsule_host(&first, [71, 72], 77);
-        assert_eq!(encoded_player_team_chunks(&a), encoded_a);
-        assert_eq!(encoded_player_team_chunks(&b), encoded_b);
+        assert_eq!(a, saved_a);
+        assert_eq!(b, saved_b);
         // Explicit capsules are reusable observations, not consumed global slots.
         apply_pending_player_team_chunks(&mut first, &a).unwrap();
         assert_capsule_host(&first, [71, 72], 77);
@@ -1176,14 +816,8 @@ fn retained_decoded_files_restore_their_own_players_and_teams_in_either_order() 
             player.alliance_team = alliances[id as usize];
             player.set_map_relationship(1 - id, Relationship::Enemies);
         }
-        let mut historical_teams = vec![4];
-        historical_teams.extend_from_slice(&u32::to_le_bytes(next_team));
-        historical_teams.extend_from_slice(&[0, 0, 0, 0]);
-        let teams = generals_main::save_load::stash_loaded_player_team_chunks(
-            None,
-            Some(&historical_teams),
-        )
-        .unwrap();
+        let mut teams = typed_player_team_chunks(&source, alliances.map(Some), next_team);
+        teams.players = None;
         generals_main::save_load::apply_pending_player_team_chunks(&mut source, &teams).unwrap();
         manager.save_game(name, &source, &info()).unwrap();
         assert_capsule_host(&source, alliances, next_team);

@@ -1,24 +1,11 @@
-use game_engine::common::system::xfer_save::XferSave;
 use generals_main::game_logic::{GameLogic, Player, Team};
 use generals_main::save_load::snapshot::{
     PlayerTeamChunks, apply_pending_player_team_chunks, stamp_player_team_chunks,
-    stash_loaded_player_team_chunks, write_players_block, write_team_factory_block,
 };
-use std::io::Cursor;
 
 fn encode_and_decode(chunks: &PlayerTeamChunks) -> PlayerTeamChunks {
-    let mut players = Cursor::new(Vec::<u8>::new());
-    {
-        let mut xfer = XferSave::new(&mut players, 1);
-        write_players_block(&mut xfer, chunks).expect("encode Players");
-    }
-    let mut teams = Cursor::new(Vec::<u8>::new());
-    {
-        let mut xfer = XferSave::new(&mut teams, 1);
-        write_team_factory_block(&mut xfer, chunks).expect("encode TeamFactory");
-    }
-    stash_loaded_player_team_chunks(Some(&players.into_inner()), Some(&teams.into_inner()))
-        .expect("decode Players and TeamFactory")
+    let encoded = bincode_legacy::serialize(chunks).expect("encode player and team records");
+    bincode_legacy::deserialize(&encoded).expect("decode player and team records")
 }
 
 fn world_with_player() -> GameLogic {

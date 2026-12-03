@@ -1,10 +1,8 @@
-//! Actual team-factory Xfer carries visitation order, never alphabetic or ID order.
+//! The typed team-factory record carries visitation order, never alphabetic or ID order.
 use super::player_team_persist::{
-    apply_teams_to_leftover, capture_team_factory_chunk, parse_team_factory_block,
+    apply_teams_to_leftover, capture_team_factory_chunk, TeamFactoryChunkPersist,
 };
-use super::*;
 use crate::game_logic::GameLogic;
-use std::io::Cursor;
 
 fn definitions(world: &GameLogic) {
     let mut factory = world.team_factory.lock().unwrap();
@@ -15,7 +13,7 @@ fn definitions(world: &GameLogic) {
     }
 }
 #[test]
-fn team_prototype_admission_order_round_trips_actual_factory_xfer() {
+fn team_prototype_admission_order_round_trips_typed_record() {
     let source = GameLogic::new();
     let destination = GameLogic::new();
     let peer = GameLogic::new();
@@ -37,16 +35,8 @@ fn team_prototype_admission_order_round_trips_actual_factory_xfer() {
             .collect::<Vec<_>>(),
         ["Alpha", "Zulu"]
     );
-    let mut bytes = Cursor::new(Vec::new());
-    let chunks = PlayerTeamChunks {
-        teams: Some(saved),
-        ..Default::default()
-    };
-    {
-        let mut xfer = game_engine::common::system::xfer_save::XferSave::new(&mut bytes, 1);
-        write_team_factory_block(&mut xfer, &chunks).unwrap();
-    }
-    let restored = parse_team_factory_block(&bytes.into_inner()).unwrap();
+    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let restored: TeamFactoryChunkPersist = bincode_legacy::deserialize(&bytes).unwrap();
     apply_teams_to_leftover(&destination.team_factory, &restored).unwrap();
     assert_eq!(
         destination.team_factory.lock().unwrap().prototype_names(),

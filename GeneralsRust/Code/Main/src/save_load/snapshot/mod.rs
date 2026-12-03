@@ -224,16 +224,12 @@ pub use player::*;
 pub use player_team_chunks::{
     PlayerTeamChunks, apply_pending as apply_pending_player_team_chunks,
     stamp_from_live as stamp_player_team_chunks,
-    stash_loaded_chunks as stash_loaded_player_team_chunks,
 };
 pub(crate) use player_team_chunks::{
     bind_chunks_to_world as bind_player_team_chunks,
     chunks_from_world as player_team_chunks_from_world, validate_host_alliances,
 };
-pub use player_team_persist::{
-    CHUNK_PLAYERS, CHUNK_TEAM_FACTORY, PlayersChunkPersist, TeamFactoryChunkPersist,
-    write_players_block, write_team_factory_block,
-};
+pub use player_team_persist::{PlayersChunkPersist, TeamFactoryChunkPersist};
 pub use repair_dock_persist::RepairDockRecordSnapshot;
 pub use special_powers::*;
 pub use terrain::*;
