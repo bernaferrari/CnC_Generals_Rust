@@ -1798,24 +1798,9 @@ impl Default for LifecycleRecords<'_> {
 }
 
 impl<'a> LifecycleRecords<'a> {
-    /// Index a legacy positional byte blob. This constructor remains for v60
-    /// migration tests and byte-level editing helpers; schema-61 production
-    /// restore uses [`LifecycleRecords::from_typed`].
-    pub(super) fn parse(bytes: &'a [u8]) -> SaveLoadResult<Self> {
-        // v59/v60 removed the untyped structural prefix, so real tails and
-        // detached records both start with a tag. The end-anchored footer peel
-        // is the only reliable way to keep the AIQF-embedded AITQ from looking
-        // like an independent prefix record; when no footer exists this is
-        // simply bytes.len(), preserving detached-record behavior.
-        Self::parse_prefix(bytes, footer_region_start(bytes)?)
-    }
-
-    fn parse_prefix(bytes: &'a [u8], end: usize) -> SaveLoadResult<Self> {
+    /// Read detached positional records used by the remaining component fixtures.
+    pub(super) fn parse(mut rest: &'a [u8]) -> SaveLoadResult<Self> {
         let mut start = 0;
-        let through_records = bytes.get(..end).ok_or_else(|| {
-            SaveLoadError::Corrupted("lifecycle record boundaries overlap".into())
-        })?;
-        let mut rest = through_records;
         let mut by_tag = HashMap::new();
         while let Some(tag) = rest.get(..4).filter(|tag| is_tagged_record(tag)) {
             let tag: [u8; 4] = tag.try_into().unwrap();
@@ -2759,7 +2744,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"SCKP"
             | b"GFPT"
             | b"SDEN"
-            | b"AITQ"
     )
 }
 
@@ -2768,190 +2752,6 @@ fn corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
         "{} lifecycle record: {message}",
         String::from_utf8_lossy(&tag)
     ))
-}
-
-/// One end-anchored footer frame located by [`LifecycleFooters`].
-#[derive(Clone, Copy)]
-pub(super) struct LifecycleFooter<'a> {
-    /// Start of the complete frame span `payload + trailer` in the source blob.
-    pub(super) start: usize,
-    /// End of the complete frame span in the source blob.
-    pub(super) end: usize,
-    /// Version stored in the 12-byte trailer.
-    pub(super) version: u32,
-    pub(super) payload: &'a [u8],
-}
-
-/// Index the end-anchored footer frames so each owner reads its tag directly
-/// instead of peeling every later footer positionally.
-#[derive(Default)]
-pub(super) struct LifecycleFooters<'a> {
-    bytes: &'a [u8],
-    by_tag: HashMap<[u8; 4], LifecycleFooter<'a>>,
-}
-
-impl<'a> LifecycleFooters<'a> {
-    /// Peels the canonical footer sequence back-to-front for the boundary,
-    /// then labels every frame by tag so readers skip the onion entirely.
-    pub(super) fn parse(bytes: &'a [u8]) -> SaveLoadResult<Self> {
-        let end = footer_region_start(bytes)?;
-        let mut footers = Self {
-            bytes,
-            by_tag: HashMap::new(),
-        };
-        let mut pos = bytes.len();
-        while pos > end {
-            let tag: [u8; 4] = bytes
-                .get(pos - 4..pos)
-                .filter(|_| pos - 4 >= end)
-                .map(|tag| tag.try_into().unwrap())
-                .ok_or_else(|| SaveLoadError::Corrupted("lifecycle footer truncated tag".into()))?;
-            if !is_footer_tag(&tag) {
-                return Err(footer_corrupted(tag, "unknown lifecycle footer"));
-            }
-            let trailer_start = pos
-                .checked_sub(12)
-                .filter(|start| *start >= end)
-                .ok_or_else(|| footer_corrupted(tag, "truncated footer trailer"))?;
-            let version =
-                u32::from_le_bytes(bytes[trailer_start..trailer_start + 4].try_into().unwrap());
-            let length = u32::from_le_bytes(bytes[pos - 8..pos - 4].try_into().unwrap()) as usize;
-            let payload_start = trailer_start
-                .checked_sub(length)
-                .filter(|start| *start >= end)
-                .ok_or_else(|| footer_corrupted(tag, "truncated footer payload"))?;
-            let footer = LifecycleFooter {
-                start: payload_start,
-                end: pos,
-                version,
-                payload: &bytes[payload_start..trailer_start],
-            };
-            if footers.by_tag.insert(tag, footer).is_some() {
-                return Err(footer_corrupted(tag, "duplicate lifecycle footer"));
-            }
-            pos = payload_start;
-        }
-        Ok(footers)
-    }
-
-    pub(super) fn get(&self, tag: &[u8; 4]) -> Option<LifecycleFooter<'a>> {
-        self.by_tag.get(tag).copied()
-    }
-
-    /// Everything before `footer`'s frame — the slice an earlier peel layer
-    /// would have forwarded.
-    pub(super) fn prefix_before(&self, footer: LifecycleFooter<'a>) -> &'a [u8] {
-        &self.bytes[..footer.start]
-    }
-
-    /// Start of the footer region — the first present frame's start, or the
-    /// blob end when no footer is present.
-    pub(super) fn region_start(&self) -> usize {
-        self.by_tag
-            .values()
-            .map(|footer| footer.start)
-            .min()
-            .unwrap_or(self.bytes.len())
-    }
-
-}
-
-fn is_footer_tag(tag: &[u8; 4]) -> bool {
-    FOOTER_ORDER.contains(&tag)
-}
-
-fn footer_corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
-    SaveLoadError::Corrupted(format!(
-        "{} lifecycle footer: {message}",
-        String::from_utf8_lossy(&tag)
-    ))
-}
-
-/// Canonical footer order on the wire, innermost (records-adjacent) first.
-/// Every layer is optional; the peel walks back-to-front so each tag is
-/// checked exactly where the retired `suffix_start` chain checked it.
-const FOOTER_ORDER: &[&[u8; 4]] = &[
-    b"AIQF",
-    b"A10F",
-    #[cfg(test)]
-    b"CPAD",
-];
-
-/// Locate the footer region start by peeling each canonical tag in reverse
-/// wire order, applying the same trailer rules the per-module chain applied.
-fn footer_region_start(bytes: &[u8]) -> SaveLoadResult<usize> {
-    let mut pos = bytes.len();
-    for &tag in FOOTER_ORDER.iter().rev() {
-        pos = peel_footer(tag, bytes, pos)?;
-    }
-    Ok(pos)
-}
-
-/// If `bytes[..pos]` ends with `tag`'s trailer, validate it per the owning
-/// module's rules and return the frame start; otherwise leave `pos` untouched.
-fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize> {
-    let prefix = &bytes[..pos];
-    if !prefix.ends_with(tag) {
-        return Ok(pos);
-    }
-    let corrupted = |message: &str| SaveLoadError::Corrupted(message.to_owned());
-    match tag {
-        // 12-byte trailer: `u32 version + u32 len + tag`.
-        #[cfg(test)]
-        b"CPAD" => {
-            if pos < 16 {
-                return Err(corrupted("invalid CPAD footer"));
-            }
-            let footer = pos - 12;
-            let length =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            footer
-                .checked_sub(length)
-                .ok_or_else(|| corrupted("invalid CPAD length"))
-        }
-        b"A10F" => {
-            let corrupted_a10 = |m: &str| SaveLoadError::Corrupted(m.to_owned());
-            if pos < 12 {
-                return Err(corrupted_a10("A10 capsule footer truncated"));
-            }
-            let footer = pos - 12;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            if version != 2 {
-                return Err(corrupted_a10(&format!(
-                    "unsupported A10 capsule version {version}"
-                )));
-            }
-            let len =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            if len > 16 * 1024 * 1024 {
-                return Err(corrupted_a10("A10 capsule exceeds size limit"));
-            }
-            let start = footer
-                .checked_sub(len)
-                .ok_or_else(|| corrupted_a10("A10 capsule length underflow"))?;
-            if prefix[..start].ends_with(tag) {
-                return Err(corrupted_a10("duplicate A10 registry capsule"));
-            }
-            super::a10_flight_persist::validate_capsule_payload(&prefix[start..footer])?;
-            Ok(start)
-        }
-        b"AIQF" => {
-            let invalid = || corrupted("invalid AIQF footer");
-            if pos < 12 {
-                return Err(invalid());
-            }
-            let footer = pos - 12;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let length =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            let start = footer.checked_sub(length).ok_or_else(invalid)?;
-            if version != 1 {
-                return Err(invalid());
-            }
-            Ok(start)
-        }
-        _ => unreachable!("peel order covers every footer tag"),
-    }
 }
 
 #[cfg(test)]

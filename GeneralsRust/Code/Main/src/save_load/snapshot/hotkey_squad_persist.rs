@@ -217,10 +217,7 @@ fn write_control_groups_prefix(
     if let Some(range) = find_hsqd_record(bytes)? {
         bytes.splice(range, record);
     } else {
-        // Footer-based continuations must remain terminal for their readers.
-        // A first HSQD belongs before that chain, just like builder capture.
-        let at = super::lifecycle_records::LifecycleFooters::parse(bytes)?.region_start();
-        bytes.splice(at..at, record);
+        bytes.extend_from_slice(&record);
     }
     Ok(())
 }

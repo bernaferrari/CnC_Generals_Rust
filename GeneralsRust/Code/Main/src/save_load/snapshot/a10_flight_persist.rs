@@ -1,6 +1,6 @@
 //! Versioned Main-owned A10 delivery registry continuation.
 //! Actor and projectile bincode layouts remain unchanged; durable ObjectId
-//! bindings are stored only in this lifecycle-tail capsule.
+//! bindings are stored in the typed flight record.
 use crate::game_logic::host_a10_strike_flight::{
     A10DeliveryId, HostA10StrikeDelivery, HostA10StrikeFlightRegistry,
 };
@@ -12,7 +12,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const MAGIC: &[u8; 4] = b"A10F";
 const VERSION: u32 = 2;
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
@@ -24,12 +23,6 @@ const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) struct A10FlightPayloadSnapshot {
     pub(crate) registry: A10FlightRegistrySnapshot,
     pub(crate) lighting: crate::game_logic::lighting_rules::LightingContinuationBitsV1,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Payload {
-    registry: A10FlightRegistrySnapshot,
-    lighting: crate::game_logic::lighting_rules::LightingContinuationV1,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,36 +223,6 @@ pub(super) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::A10Flig
     Ok(super::A10FlightFooterSnapshot { frame_version: VERSION, payload })
 }
 
-#[cfg(test)]
-pub(super) fn append_to_lifecycle_tail(
-    bytes: &mut Vec<u8>,
-    world: &GameLogic,
-) -> SaveLoadResult<()> {
-    let payload = encode_legacy_payload(&capture_footer(world)?.payload)?;
-    let len = u32::try_from(payload.len()).map_err(|_| corrupted("A10 registry too large"))?;
-    bytes.extend_from_slice(&payload);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&len.to_le_bytes());
-    bytes.extend_from_slice(MAGIC);
-    Ok(())
-}
-
-fn typed_payload_from_legacy(payload: Payload) -> A10FlightPayloadSnapshot {
-    A10FlightPayloadSnapshot {
-        registry: payload.registry,
-        lighting: payload.lighting.to_exact_bits(),
-    }
-}
-
-fn legacy_payload_from_typed(payload: &A10FlightPayloadSnapshot) -> Payload {
-    Payload {
-        registry: payload.registry.clone(),
-        lighting: crate::game_logic::lighting_rules::LightingContinuationV1::from_exact_bits(
-            &payload.lighting,
-        ),
-    }
-}
-
 fn lighting_bits_are_finite(
     lighting: &crate::game_logic::lighting_rules::LightingContinuationBitsV1,
 ) -> bool {
@@ -291,31 +254,12 @@ fn validate_typed_payload(payload: &A10FlightPayloadSnapshot) -> SaveLoadResult<
     Ok(())
 }
 
-/// Lift one legacy bincode A10F body into schema-116 semantic rows. Exact
-/// consumption rejects trailing bytes before the detached frame is drained;
-/// float bits are preserved through the exact lighting conversion.
-pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<A10FlightPayloadSnapshot> {
-    let typed = typed_payload_from_legacy(decode_payload_bytes(payload)?);
-    validate_typed_payload(&typed)?;
-    Ok(typed)
-}
-
-/// Re-encode the exact legacy module payload for migration compatibility.
-pub(super) fn encode_legacy_payload(payload: &A10FlightPayloadSnapshot) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(payload)?;
-    bincode_legacy::serialize(&legacy_payload_from_typed(payload))
-        .map_err(|error| corrupted(format!("A10 typed payload re-encode: {error}")))
-}
-
-/// Decode and cross-check before restore retires any receiving objects.
-/// Schema-116 typed state is authoritative; a legacy A10F frame remains readable
-/// only when no typed counterpart exists.
+/// Validate the typed flight and lighting state before replacing receiving objects.
 pub(super) fn decode_and_validate(
     snapshot: &super::WorldSnapshot,
     lifecycle: &super::lifecycle_tail::LifecycleTail,
     receiving_world: &GameLogic,
 ) -> SaveLoadResult<Decoded> {
-    let payload = decode_snapshot_capsule(snapshot)?;
     let objects = &snapshot.objects;
     let strikes = &snapshot.special_power_strikes.strikes;
     let active_saved: Vec<_> = strikes
@@ -326,7 +270,7 @@ pub(super) fn decode_and_validate(
                 && strike.live_a10_delivery
         })
         .collect();
-    let Some(payload) = payload else {
+    let Some(typed) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
         if !active_saved.is_empty() || snapshot_has_a10_actor(lifecycle)? {
             return Err(corrupted(
                 "saved A10 actor or live strike lacks its registry capsule",
@@ -339,10 +283,14 @@ pub(super) fn decode_and_validate(
             lighting: None,
         });
     };
+    super::lifecycle_footers::validate_a10_flight(typed)?;
+    let payload = &typed.payload;
+    let lighting_continuation =
+        crate::game_logic::lighting_rules::LightingContinuationV1::from_exact_bits(&payload.lighting);
     let lighting = receiving_world
-        .validate_lighting_continuation(&payload.lighting)
+        .validate_lighting_continuation(&lighting_continuation)
         .map_err(|error| corrupted(format!("invalid lighting continuation: {error}")))?;
-    let (registry, live_transport_bindings) = payload.registry.into_registry()?;
+    let (registry, live_transport_bindings) = payload.registry.clone().into_registry()?;
     validate_registry(
         &registry,
         &live_transport_bindings,
@@ -380,16 +328,6 @@ pub(super) fn decode_and_validate(
     })
 }
 
-/// Eager capsule validation shared by the footer boundary peel and the
-/// payload reader; rejects malformed payloads before their owner runs.
-pub(super) fn validate_capsule_payload(payload: &[u8]) -> SaveLoadResult<()> {
-    let _ = decode_legacy_payload(payload)?;
-    Ok(())
-}
-
-/// Validate the versioned typed representation before restore. This is the
-/// same owner row validation as the positional peel, without depending on
-/// byte positions that typed serde state intentionally does not have.
 pub(super) fn validate_typed_capsule(
     frame_version: u32,
     payload: &A10FlightPayloadSnapshot,
@@ -407,34 +345,6 @@ pub(super) fn validate_typed_capsule(
         return Err(corrupted("A10 capsule exceeds size limit"));
     }
     Ok(())
-}
-
-fn decode_snapshot_capsule(snapshot: &super::WorldSnapshot) -> SaveLoadResult<Option<Payload>> {
-    let Some(typed) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
-        return Ok(None);
-    };
-    super::lifecycle_footers::validate_a10_flight(typed)?;
-    Ok(Some(legacy_payload_from_typed(&typed.payload)))
-}
-
-fn decode_payload_bytes(bytes: &[u8]) -> SaveLoadResult<Payload> {
-    let (payload, consumed): (Payload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy())
-            .map_err(|error| corrupted(format!("A10 capsule decode: {error}")))?;
-    if consumed != bytes.len() {
-        return Err(corrupted("A10 capsule payload has trailing bytes"));
-    }
-    Ok(payload)
-}
-
-fn decode_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Payload>> {
-    // The footer index locates A10F by tag; its trailer was already validated
-    // during the boundary peel.
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    let Some(footer_frame) = footers.get(MAGIC) else {
-        return Ok(None);
-    };
-    decode_payload_bytes(footer_frame.payload).map(Some)
 }
 
 fn validate_registry(
@@ -726,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn registry_capsule_roundtrips_before_later_footer() {
+    fn completed_delivery_and_lighting_round_trip_through_typed_snapshot() {
         let mut source = GameLogic::new();
         let id = source
             .a10_strike_flight_reg
@@ -738,15 +648,10 @@ mod tests {
             .unwrap();
         source.a10_strike_flight_reg.finish_delivery_launch(id);
         source.a10_strike_flight_reg.complete_delivery_if_final(id);
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source).unwrap();
-        super::super::construction_completion_persist::append_to_lifecycle_tail(
-            &mut bytes, &source,
-        );
         let mut snapshot = super::super::WorldSnapshot::default();
-        let decoded_legacy = decode_suffix(&bytes).unwrap().unwrap();
-        assert_eq!(decoded_legacy.registry.deliveries.len(), 1);
         snapshot.lifecycle_footers.a10_flight = Some(capture_footer(&source).unwrap());
+        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let snapshot = bincode_legacy::deserialize(&bytes).unwrap();
         let decoded = decode_and_validate(
             &snapshot,
             &super::super::lifecycle_tail::LifecycleTail::default(),

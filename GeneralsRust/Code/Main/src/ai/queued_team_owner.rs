@@ -1748,9 +1748,9 @@ mod tests {
                 .frame_to_evaluate_at,
             70
         );
-        let mut bytes = Vec::new();
-        crate::save_load::snapshot::ai_player_queue_persist::append_to_lifecycle_tail(
-            &mut bytes, &world,
+        let mut snapshot = crate::save_load::WorldSnapshot::default();
+        snapshot.lifecycle_footers.ai_player_queue = Some(
+            crate::save_load::snapshot::ai_player_queue_persist::capture_footer(&world).unwrap(),
         );
         world
             .ai_manager
@@ -1759,8 +1759,8 @@ mod tests {
             .unwrap()
             .production_condition_states
             .clear();
-        crate::save_load::snapshot::ai_player_queue_persist::apply_from_lifecycle_tail(
-            &bytes, &mut world,
+        crate::save_load::snapshot::ai_player_queue_persist::apply_from_snapshot(
+            &snapshot, &mut world,
         )
         .unwrap();
         world.frame = 69;

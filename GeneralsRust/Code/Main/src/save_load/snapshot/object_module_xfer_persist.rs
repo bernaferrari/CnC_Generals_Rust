@@ -865,9 +865,8 @@ fn append_payload_record(
     append_u32(&mut record, encoded.len() as u32);
     record.extend_from_slice(OXFR_FOOTER);
 
-    // OXFR sits at the typed AIQF prefix boundary. Its v9 end locator keeps
-    // `OXFR` inside an authored upgrade name from looking like a record.
-    let boundary = completion_record_boundary(bytes)?;
+    // The v9 end locator keeps `OXFR` inside authored names from looking like a record.
+    let boundary = bytes.len();
     if let Some((start, end)) = completion_record_range(bytes)? {
         if end == boundary {
             bytes.splice(start..end, record);
@@ -875,17 +874,12 @@ fn append_payload_record(
             // v4-v8 records were emitted earlier in the legacy extension
             // prefix. Replace that record and place v9 at the typed boundary.
             bytes.drain(start..end);
-            let insertion = completion_record_boundary(bytes)?;
-            bytes.splice(insertion..insertion, record);
+            bytes.extend_from_slice(&record);
         }
     } else {
         bytes.splice(boundary..boundary, record);
     }
     Ok(())
-}
-
-fn completion_record_boundary(bytes: &[u8]) -> SaveLoadResult<usize> {
-    Ok(super::lifecycle_records::LifecycleFooters::parse(bytes)?.region_start())
 }
 
 fn completion_record_range(bytes: &[u8]) -> SaveLoadResult<Option<(usize, usize)>> {

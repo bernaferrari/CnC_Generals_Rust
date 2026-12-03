@@ -33,20 +33,6 @@ fn state(world: &GameLogic) -> Vec<(u32, bool, bool, bool)> {
     values.sort_unstable_by_key(|row| row.0);
     values
 }
-fn capsule(version: u32, rows: &[(u32, u32)]) -> Vec<u8> {
-    let mut bytes = (rows.len() as u32).to_le_bytes().to_vec();
-    for (id, flags) in rows {
-        bytes.extend_from_slice(&id.to_le_bytes());
-        if version != 1 {
-            bytes.extend_from_slice(&flags.to_le_bytes());
-        }
-    }
-    let length = bytes.len() as u32;
-    bytes.extend_from_slice(&version.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(MAGIC);
-    bytes
-}
 #[test]
 fn flags_restore_without_sale_queue_or_peer_mutation() {
     let (mut source, id, control) = world();
@@ -78,83 +64,43 @@ fn flags_restore_without_sale_queue_or_peer_mutation() {
     );
 }
 #[test]
-fn v1_keeps_exact_id_only_status_interpretation() {
+fn absent_completion_record_only_clears_admission() {
     let (mut receiving, id, control) = world();
     receiving.host_object_mut(id).unwrap().status.sold = true;
-    receiving
-        .host_object_mut(control)
-        .unwrap()
-        .status
-        .reconstructing = true;
-    receiving
-        .host_object_mut(control)
-        .unwrap()
-        .construction_power_admitted = true;
-    apply_from_lifecycle_tail(&capsule(1, &[(id.0, 0)]), &mut receiving).unwrap();
-    assert!(
-        receiving
-            .host_object(id)
-            .unwrap()
-            .construction_power_admitted
-    );
-    assert!(receiving.host_object(id).unwrap().status.sold);
-    assert!(
-        !receiving
-            .host_object(control)
-            .unwrap()
-            .construction_power_admitted
-    );
-    assert!(
-        receiving
-            .host_object(control)
-            .unwrap()
-            .status
-            .reconstructing
-    );
-    apply_from_lifecycle_tail(b"historical", &mut receiving).unwrap();
-    assert!(
-        !receiving
-            .host_object(id)
-            .unwrap()
-            .construction_power_admitted
-    );
-    assert!(receiving.host_object(id).unwrap().status.sold);
-    assert!(
-        receiving
-            .host_object(control)
-            .unwrap()
-            .status
-            .reconstructing
+    let other = receiving.host_object_mut(control).unwrap();
+    other.status.reconstructing = true;
+    other.construction_power_admitted = true;
+    let mut snapshot = crate::save_load::WorldSnapshot::default();
+    snapshot.lifecycle_footers.construction_completion = None;
+    apply_from_snapshot(&snapshot, &mut receiving).unwrap();
+    assert_eq!(
+        state(&receiving),
+        vec![(id.0, false, true, false), (control.0, false, false, true)],
     );
 }
+
 #[test]
-fn malformed_capsules_leave_every_receiving_flag_unchanged() {
+fn malformed_typed_rows_leave_every_receiving_flag_unchanged() {
     let (mut receiving, id, control) = world();
-    receiving
-        .host_object_mut(control)
-        .unwrap()
-        .construction_power_admitted = true;
+    receiving.host_object_mut(control).unwrap().construction_power_admitted = true;
     receiving.host_object_mut(control).unwrap().status.sold = true;
     receiving.host_object_mut(id).unwrap().status.reconstructing = true;
     let before = state(&receiving);
-    let mut bad = vec![
-        capsule(3, &[(id.0, 7)]),
-        capsule(2, &[(id.0, 1), (id.0, 2)]),
-        capsule(1, &[(id.0, 0), (id.0, 0)]),
-        capsule(2, &[(u32::MAX, 7)]),
-        capsule(1, &[(u32::MAX, 0)]),
-        capsule(2, &[(id.0, 8)]),
-    ];
-    let mut wrong_count = capsule(2, &[(id.0, 7)]);
-    wrong_count[..4].copy_from_slice(&2u32.to_le_bytes());
-    bad.push(wrong_count);
-    let mut wrong_length = capsule(2, &[(id.0, 7)]);
-    let offset = wrong_length.len() - 8;
-    wrong_length[offset..offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-    bad.push(wrong_length);
-    bad.push(b"CPAD".to_vec());
-    for bytes in bad {
-        assert!(apply_from_lifecycle_tail(&bytes, &mut receiving).is_err());
+    let row = |object_id| ConstructionCompletionRow {
+        object_id,
+        power_admitted: true,
+        sold: true,
+        reconstructing: true,
+    };
+    for rows in [
+        vec![row(id), row(id)],
+        vec![row(control), row(id)],
+        vec![row(id), row(ObjectId(u32::MAX))],
+    ] {
+        let mut snapshot = crate::save_load::WorldSnapshot::default();
+        snapshot.lifecycle_footers.construction_completion =
+            Some(ConstructionCompletionFooterSnapshot { rows });
+        assert!(apply_from_snapshot(&snapshot, &mut receiving).is_err());
         assert_eq!(state(&receiving), before);
     }
 }

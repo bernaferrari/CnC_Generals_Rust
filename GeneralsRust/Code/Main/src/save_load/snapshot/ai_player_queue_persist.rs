@@ -24,14 +24,10 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-const AITQ_MAGIC: &[u8; 4] = b"AITQ";
 const AITQ_VERSION: u32 = 9;
 const AITQ_VERSION_V8: u32 = 8;
 const AITQ_VERSION_V7: u32 = 7;
 const AITQ_VERSION_V6: u32 = 6;
-const FRAME_MAGIC: &[u8; 4] = b"AIQF";
-#[cfg(test)]
-const AITQ_VERSION_V5: u32 = 5;
 const AITQ_VERSION_V4: u32 = 4;
 const AITQ_VERSION_V3: u32 = 3;
 const AITQ_VERSION_V2: u32 = 2;
@@ -122,86 +118,6 @@ impl AiPlayerQueuePayloadSnapshot {
             Self::V9(_) => AITQ_VERSION,
         }
     }
-}
-
-fn decode_exact<T: serde::de::DeserializeOwned + Serialize>(
-    bytes: &[u8],
-    context: &str,
-) -> SaveLoadResult<T> {
-    use bincode_legacy::Options;
-    let value: T = bincode_legacy::DefaultOptions::new()
-        .allow_trailing_bytes()
-        .deserialize(bytes)
-        .map_err(|error| SaveLoadError::Corrupted(format!("{context}: {error}")))?;
-    let encoded = bincode_legacy::serialize(&value)
-        .map_err(|error| SaveLoadError::Corrupted(format!("{context} re-encode: {error}")))?;
-    if encoded != bytes {
-        return Err(SaveLoadError::Corrupted(format!(
-            "{context}: trailing payload bytes"
-        )));
-    }
-    Ok(value)
-}
-
-/// Decode one exact legacy AITQ payload body into its semantic shape. The
-/// outer record version selects the shape; trailing bytes are corruption.
-pub(crate) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<AiPlayerQueuePayloadSnapshot> {
-    let payload = match version {
-        AITQ_VERSION_V1 => {
-            AiPlayerQueuePayloadSnapshot::V1(decode_exact(bytes, "AITQ v1 payload decode")?)
-        }
-        AITQ_VERSION_V2 => {
-            AiPlayerQueuePayloadSnapshot::V2(decode_exact(bytes, "AITQ v2 payload decode")?)
-        }
-        AITQ_VERSION_V3 => {
-            AiPlayerQueuePayloadSnapshot::V3(decode_exact(bytes, "AITQ v3 payload decode")?)
-        }
-        AITQ_VERSION_V4 => {
-            AiPlayerQueuePayloadSnapshot::V4(decode_exact(bytes, "AITQ v4 payload decode")?)
-        }
-        5 => AiPlayerQueuePayloadSnapshot::V5(decode_exact(bytes, "AITQ v5 payload decode")?),
-        AITQ_VERSION_V6 => {
-            AiPlayerQueuePayloadSnapshot::V6(decode_exact(bytes, "AITQ v6 payload decode")?)
-        }
-        AITQ_VERSION_V7 => {
-            AiPlayerQueuePayloadSnapshot::V7(decode_exact(bytes, "AITQ v7 payload decode")?)
-        }
-        AITQ_VERSION_V8 => {
-            AiPlayerQueuePayloadSnapshot::V8(decode_exact(bytes, "AITQ v8 payload decode")?)
-        }
-        AITQ_VERSION => {
-            AiPlayerQueuePayloadSnapshot::V9(decode_exact(bytes, "AITQ v9 payload decode")?)
-        }
-        _ => {
-            return Err(SaveLoadError::Corrupted(format!(
-                "unknown AITQ suffix version {version}"
-            )));
-        }
-    };
-    validate_typed_payload(&payload)?;
-    Ok(payload)
-}
-
-/// Re-encode the exact legacy module payload for migration compatibility.
-pub(crate) fn encode_legacy_payload(
-    payload: &AiPlayerQueuePayloadSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(payload)?;
-    let result = match payload {
-        AiPlayerQueuePayloadSnapshot::V1(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V2(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V3(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V4(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V5(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V6(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V7(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V8(row) => bincode_legacy::serialize(row),
-        AiPlayerQueuePayloadSnapshot::V9(row) => bincode_legacy::serialize(row),
-    };
-    result.map_err(|error| SaveLoadError::Corrupted(format!("encoding AITQ payload: {error}")))
 }
 
 fn finite_player_row(row: &AIPlayerQueuePersist) -> bool {
@@ -885,35 +801,10 @@ fn capture_v9(game_logic: &GameLogic) -> AIPlayerQueuePersistPayloadV9 {
     }
 }
 
-pub(super) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::AiPlayerQueueFooterSnapshot> {
+pub(crate) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::AiPlayerQueueFooterSnapshot> {
     let aitq = AiPlayerQueuePayloadSnapshot::V9(capture_v9(world));
     validate_typed_payload(&aitq)?;
     Ok(super::AiPlayerQueueFooterSnapshot { frame_version: 1, aitq })
-}
-
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let payload = capture_v9(game_logic);
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
-        return;
-    };
-    let start = bytes.len();
-    bytes.extend_from_slice(AITQ_MAGIC);
-    append_u32(bytes, AITQ_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
-    let length = bytes.len() - start;
-    append_u32(bytes, 1);
-    append_u32(bytes, length as u32);
-    bytes.extend_from_slice(FRAME_MAGIC);
-}
-
-#[cfg(test)]
-pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    let Some(suffix) = find_aitq_suffix(bytes)? else {
-        return Ok(());
-    };
-    apply_aitq_body(&suffix, game_logic)
 }
 
 /// Restore the typed AI queue continuation without reconstructing Xfer bytes.
@@ -926,25 +817,6 @@ pub fn apply_from_snapshot(
     };
     super::lifecycle_footers::validate_ai_player_queue(typed)?;
     apply_typed_payload(typed.aitq.clone(), game_logic)
-}
-
-#[cfg(test)]
-fn apply_aitq_body(suffix: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    let mut rest = suffix;
-    let version = take_u32(&mut rest)?;
-    if !(AITQ_VERSION_V1..=AITQ_VERSION).contains(&version) {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown AITQ suffix version {version}"
-        )));
-    }
-    let payload_len = take_u32(&mut rest)? as usize;
-    if rest.len() < payload_len {
-        return Err(SaveLoadError::Corrupted(
-            "AITQ payload truncated".to_string(),
-        ));
-    }
-    let payload = decode_legacy_payload(version, &rest[..payload_len])?;
-    apply_typed_payload(payload, game_logic)
 }
 
 fn apply_typed_payload(
@@ -1130,132 +1002,21 @@ fn capture(game_logic: &GameLogic) -> AIPlayerQueuePersistPayload {
     }
 }
 
-fn find_aitq_suffix(bytes: &[u8]) -> SaveLoadResult<Option<Vec<u8>>> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    if let Some(footer_frame) = footers.get(FRAME_MAGIC) {
-        let payload = footer_frame.payload;
-        if payload.len() < 12 || !payload.starts_with(AITQ_MAGIC) {
-            return Err(SaveLoadError::Corrupted("invalid AI queue frame".into()));
-        }
-        let length = u32::from_le_bytes(payload[8..12].try_into().unwrap()) as usize;
-        if length.checked_add(12) != Some(payload.len()) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid AI queue frame length".into(),
-            ));
-        }
-        return Ok(Some(payload[4..].to_vec()));
-    }
-    // Detached and historical continuations can also use the ordinary
-    // tagged record sequence without an AIQF footer.
-    let records = super::lifecycle_records::LifecycleRecords::parse(
-        &bytes[..footers.region_start()],
-    )?;
-    Ok(records.get(AITQ_MAGIC).map(|record| {
-        let mut body = record.version().to_le_bytes().to_vec();
-        body.extend_from_slice(&(record.payload().len() as u32).to_le_bytes());
-        body.extend_from_slice(record.payload());
-        body
-    }))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
-fn take_u32(rest: &mut &[u8]) -> SaveLoadResult<u32> {
-    if rest.len() < 4 {
-        return Err(SaveLoadError::Corrupted("AITQ u32 truncated".to_string()));
-    }
-    let (head, tail) = rest.split_at(4);
-    *rest = tail;
-    Ok(u32::from_le_bytes([head[0], head[1], head[2], head[3]]))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_legacy_version_reencodes_exactly_and_rejects_trailing_bytes() {
-        let payloads = [
-            (
-                AITQ_VERSION_V1,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV1::default()).unwrap(),
-            ),
-            (
-                AITQ_VERSION_V2,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV2::default()).unwrap(),
-            ),
-            (
-                AITQ_VERSION_V3,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV3::default()).unwrap(),
-            ),
-            (
-                AITQ_VERSION_V4,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV4::default()).unwrap(),
-            ),
-            (
-                AITQ_VERSION_V5,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayload::default()).unwrap(),
-            ),
-            (
-                AITQ_VERSION_V6,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV6 {
-                    queues: AIPlayerQueuePersistPayload::default(),
-                    buildings: Vec::new(),
-                })
-                .unwrap(),
-            ),
-            (
-                AITQ_VERSION_V7,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV7 {
-                    queues: AIPlayerQueuePersistPayload::default(),
-                    buildings: Vec::new(),
-                    production_conditions: Vec::new(),
-                })
-                .unwrap(),
-            ),
-            (
-                AITQ_VERSION_V8,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV8 {
-                    shared: AIPlayerQueuePersistPayloadV7 {
-                        queues: AIPlayerQueuePersistPayload::default(),
-                        buildings: Vec::new(),
-                        production_conditions: Vec::new(),
-                    },
-                    ordinary: Vec::new(),
-                })
-                .unwrap(),
-            ),
-            (
-                AITQ_VERSION,
-                bincode_legacy::serialize(&AIPlayerQueuePersistPayloadV9 {
-                    queues: AIPlayerQueuePersistPayloadV8 {
-                        shared: AIPlayerQueuePersistPayloadV7 {
-                            queues: AIPlayerQueuePersistPayload::default(),
-                            buildings: Vec::new(),
-                            production_conditions: Vec::new(),
-                        },
-                        ordinary: Vec::new(),
-                    },
-                    initialized_on_map: Vec::new(),
-                })
-                .unwrap(),
-            ),
-        ];
-        for (version, encoded) in payloads {
-            let typed = decode_legacy_payload(version, &encoded).expect("decode exact");
-            assert_eq!(encode_legacy_payload(&typed).unwrap(), encoded);
-            let mut trailing = encode_legacy_payload(&typed).unwrap();
-            trailing.push(0);
-            let error = decode_legacy_payload(version, &trailing).unwrap_err();
-            assert!(error.to_string().contains("trailing payload bytes"));
-        }
-    }
     use crate::ai::AIDifficulty;
     use crate::game_logic::{Player, Team, ThingTemplate};
     use crate::save_load::snapshot::SnapshotBuilder;
     use glam::Vec3;
+
+    fn queue_snapshot(aitq: AiPlayerQueuePayloadSnapshot) -> super::super::WorldSnapshot {
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_footers.ai_player_queue =
+            Some(super::super::AiPlayerQueueFooterSnapshot { frame_version: 1, aitq });
+        let encoded = bincode_legacy::serialize(&snapshot).expect("encode typed queue");
+        bincode_legacy::deserialize(&encoded).expect("decode typed queue")
+    }
 
     fn china_ai_logic() -> GameLogic {
         let mut logic = GameLogic::new();
@@ -1436,7 +1197,7 @@ mod tests {
     }
 
     #[test]
-    fn framed_queue_restores_authored_pad_callback_and_supply_continuation() {
+    fn typed_queue_restores_authored_pad_callback_and_supply_continuation() {
         let mut source = china_ai_logic();
         let ai = source.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.building_queue.clear();
@@ -1453,10 +1214,9 @@ mod tests {
         pad.desired_gatherers = 8;
         ai.building_queue.push(pad);
         ai.restore_map_initialization(true);
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V9(capture_v9(&source)));
         let mut target = china_ai_logic();
-        apply_from_lifecycle_tail(&bytes, &mut target).unwrap();
+        apply_from_snapshot(&snapshot, &mut target).unwrap();
         assert!(target.ai_manager.ai_players[&1].initialized_on_map());
         let pad = &target.ai_manager.ai_players[&1].building_queue[0];
         assert_eq!(pad.template_name, "ChinaSupplyCenter");
@@ -1470,16 +1230,11 @@ mod tests {
     }
 
     #[test]
-    fn framed_queue_ignores_payload_markers_and_rejects_bad_lengths_transactionally() {
+    fn unknown_typed_queue_version_leaves_receiving_timers_unchanged() {
         let source = china_ai_logic();
-        let mut bytes = b"earlierAITQname".to_vec();
-        append_to_lifecycle_tail(&mut bytes, &source);
-        let frame_end = bytes.len();
-        super::super::construction_completion_persist::append_to_lifecycle_tail(
-            &mut bytes, &source,
-        );
+        let mut snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V9(capture_v9(&source)));
         let mut target = china_ai_logic();
-        apply_from_lifecycle_tail(&bytes, &mut target).unwrap();
+        apply_from_snapshot(&snapshot, &mut target).unwrap();
         target
             .ai_manager
             .ai_players
@@ -1487,8 +1242,8 @@ mod tests {
             .unwrap()
             .next_building_time = 987.0;
         let before = bincode_legacy::serialize(&capture(&target)).unwrap();
-        bytes[frame_end - 8..frame_end - 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(apply_from_lifecycle_tail(&bytes, &mut target).is_err());
+        snapshot.lifecycle_footers.ai_player_queue.as_mut().unwrap().frame_version = u32::MAX;
+        assert!(apply_from_snapshot(&snapshot, &mut target).is_err());
         assert_eq!(
             before,
             bincode_legacy::serialize(&capture(&target)).unwrap()
@@ -1515,10 +1270,9 @@ mod tests {
                     script: Some(script),
                 },
             );
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V9(capture_v9(&source)));
         let mut target = china_ai_logic();
-        apply_from_lifecycle_tail(&bytes, &mut target).unwrap();
+        apply_from_snapshot(&snapshot, &mut target).unwrap();
         let state = &target.ai_manager.ai_players[&1].production_condition_states["CachedTeam"];
         assert_eq!(state.condition_name, "AITQCondition");
         assert_eq!(state.script.as_ref().unwrap().frame_to_evaluate_at, 600);
@@ -1527,12 +1281,8 @@ mod tests {
             queues: capture(&source),
             buildings: vec![(1, source.ai_manager.ai_players[&1].building_queue.clone())],
         };
-        let encoded = bincode_legacy::serialize(&v6).unwrap();
-        let mut old = AITQ_MAGIC.to_vec();
-        append_u32(&mut old, AITQ_VERSION_V6);
-        append_u32(&mut old, encoded.len() as u32);
-        old.extend_from_slice(&encoded);
-        apply_from_lifecycle_tail(&old, &mut target).unwrap();
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V6(v6));
+        apply_from_snapshot(&snapshot, &mut target).unwrap();
         assert!(
             target.ai_manager.ai_players[&1]
                 .production_condition_states
@@ -1552,11 +1302,7 @@ mod tests {
                 buildings: vec![(1, source.ai_manager.ai_players[&1].building_queue.clone())],
                 production_conditions: rows,
             };
-            let encoded = bincode_legacy::serialize(&payload).unwrap();
-            let mut bytes = AITQ_MAGIC.to_vec();
-            append_u32(&mut bytes, AITQ_VERSION_V7);
-            append_u32(&mut bytes, encoded.len() as u32);
-            bytes.extend_from_slice(&encoded);
+            let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V7(payload));
             let mut target = china_ai_logic();
             target
                 .ai_manager
@@ -1577,7 +1323,7 @@ mod tests {
                 &target.ai_manager.ai_players[&1].production_condition_states,
             )
             .unwrap();
-            assert!(apply_from_lifecycle_tail(&bytes, &mut target).is_err());
+            assert!(apply_from_snapshot(&snapshot, &mut target).is_err());
             assert_eq!(
                 before,
                 bincode_legacy::serialize(&capture(&target)).unwrap()
@@ -1608,11 +1354,7 @@ mod tests {
                     Vec::new()
                 },
             };
-            let encoded = bincode_legacy::serialize(&payload).unwrap();
-            let mut bytes = AITQ_MAGIC.to_vec();
-            append_u32(&mut bytes, AITQ_VERSION_V6);
-            append_u32(&mut bytes, encoded.len() as u32);
-            bytes.extend_from_slice(&encoded);
+            let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V6(payload));
             let mut target = china_ai_logic();
             target
                 .ai_manager
@@ -1623,7 +1365,7 @@ mod tests {
             let before = bincode_legacy::serialize(&capture(&target)).unwrap();
             let pads = bincode_legacy::serialize(&target.ai_manager.ai_players[&1].building_queue)
                 .unwrap();
-            assert!(apply_from_lifecycle_tail(&bytes, &mut target).is_err());
+            assert!(apply_from_snapshot(&snapshot, &mut target).is_err());
             assert_eq!(
                 before,
                 bincode_legacy::serialize(&capture(&target)).unwrap()
@@ -1639,13 +1381,9 @@ mod tests {
     #[test]
     fn v5_queue_encoding_remains_decodable_without_inventing_metadata() {
         let source = china_ai_logic();
-        let mut bytes = AITQ_MAGIC.to_vec();
-        append_u32(&mut bytes, AITQ_VERSION_V5);
-        let payload = bincode_legacy::serialize(&capture(&source)).unwrap();
-        append_u32(&mut bytes, payload.len() as u32);
-        bytes.extend_from_slice(&payload);
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V5(capture(&source)));
         let mut target = china_ai_logic();
-        apply_from_lifecycle_tail(&bytes, &mut target).unwrap();
+        apply_from_snapshot(&snapshot, &mut target).unwrap();
         assert_eq!(
             target.ai_manager.ai_players[&1].next_building_time,
             source.ai_manager.ai_players[&1].next_building_time
@@ -1659,8 +1397,13 @@ mod tests {
     }
 
     #[test]
-    fn absent_suffix_is_ignored() {
-        assert!(find_aitq_suffix(&[]).unwrap().is_none());
+    fn absent_typed_queue_leaves_receiving_state_unchanged() {
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_footers.ai_player_queue = None;
+        let mut target = china_ai_logic();
+        let before = bincode_legacy::serialize(&capture(&target)).unwrap();
+        apply_from_snapshot(&snapshot, &mut target).unwrap();
+        assert_eq!(before, bincode_legacy::serialize(&capture(&target)).unwrap());
     }
 
     #[test]
@@ -1768,8 +1511,8 @@ mod tests {
                 .lifecycle_footers
                 .ai_player_queue
                 .as_ref()
-                .is_some_and(|footer| encode_legacy_payload(&footer.aitq)
-                    .is_ok_and(|payload| !payload.is_empty())),
+                .is_some_and(|footer| matches!(&footer.aitq,
+                    AiPlayerQueuePayloadSnapshot::V9(payload) if !payload.queues.shared.queues.players.is_empty())),
             "typed AITQ continuation must be captured when AI queues are live"
         );
 
@@ -1832,7 +1575,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_suffix_loads_queues_and_leaves_defense_fan_at_zero() {
+    fn typed_v1_loads_queues_and_leaves_defense_fan_at_zero() {
         let mut logic = china_ai_logic();
         let v1 = AIPlayerQueuePersistPayloadV1 {
             players: vec![AIPlayerQueuePersistV1 {
@@ -1866,13 +1609,8 @@ mod tests {
                 skillset_selector: 0,
             }],
         };
-        let encoded = bincode_legacy::serialize(&v1).expect("encode v1");
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(AITQ_MAGIC);
-        append_u32(&mut bytes, AITQ_VERSION_V1);
-        append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
-        apply_from_lifecycle_tail(&bytes, &mut logic).expect("apply v1");
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V1(v1));
+        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v1");
         let row = logic
             .capture_ai_player_queue_persist()
             .into_iter()
@@ -1969,7 +1707,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_suffix_loads_queues_and_leaves_rebuild_counts_empty() {
+    fn typed_v2_loads_queues_and_leaves_rebuild_counts_empty() {
         let mut logic = china_ai_logic();
         let v2 = AIPlayerQueuePersistPayloadV2 {
             players: vec![AIPlayerQueuePersistV2 {
@@ -2011,13 +1749,8 @@ mod tests {
                 cur_right_flank_right_defense_angle: 0.0,
             }],
         };
-        let encoded = bincode_legacy::serialize(&v2).expect("encode v2");
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(AITQ_MAGIC);
-        append_u32(&mut bytes, AITQ_VERSION_V2);
-        append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
-        apply_from_lifecycle_tail(&bytes, &mut logic).expect("apply v2");
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V2(v2));
+        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v2");
         let row = logic
             .capture_ai_player_queue_persist()
             .into_iter()
@@ -2042,7 +1775,7 @@ mod tests {
     }
 
     #[test]
-    fn v3_suffix_loads_rebuild_counts_and_leaves_timestamps_empty() {
+    fn typed_v3_loads_rebuild_counts_and_leaves_timestamps_empty() {
         let mut logic = china_ai_logic();
         let v3 = AIPlayerQueuePersistPayloadV3 {
             players: vec![AIPlayerQueuePersistV3 {
@@ -2085,13 +1818,8 @@ mod tests {
                 building_rebuild_counts: vec![2, 1],
             }],
         };
-        let encoded = bincode_legacy::serialize(&v3).expect("encode v3");
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(AITQ_MAGIC);
-        append_u32(&mut bytes, AITQ_VERSION_V3);
-        append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
-        apply_from_lifecycle_tail(&bytes, &mut logic).expect("apply v3");
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V3(v3));
+        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v3");
         let row = logic
             .capture_ai_player_queue_persist()
             .into_iter()
@@ -2168,7 +1896,7 @@ mod tests {
     }
 
     #[test]
-    fn v4_suffix_loads_timestamps_and_leaves_bindings_empty() {
+    fn typed_v4_loads_timestamps_and_leaves_bindings_empty() {
         let mut logic = china_ai_logic();
         let v4 = AIPlayerQueuePersistPayloadV4 {
             players: vec![AIPlayerQueuePersistV4 {
@@ -2212,13 +1940,8 @@ mod tests {
                 building_destroyed_at_times: vec![Some(9.0), None],
             }],
         };
-        let encoded = bincode_legacy::serialize(&v4).expect("encode v4");
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(AITQ_MAGIC);
-        append_u32(&mut bytes, AITQ_VERSION_V4);
-        append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
-        apply_from_lifecycle_tail(&bytes, &mut logic).expect("apply v4");
+        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V4(v4));
+        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v4");
         let row = logic
             .capture_ai_player_queue_persist()
             .into_iter()

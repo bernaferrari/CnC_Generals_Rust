@@ -235,8 +235,10 @@ break. `validate_direct_world_snapshot_version` accepts exactly world schema 119
 Archive readers reject archive versions older than 7 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
-capture functions. Low-level framing tests exercise the retained codecs
-separately from world snapshot capture and restore.
+capture functions. AI queue, A10 flight, and construction completion
+continuations use those typed records for both archive and direct transfer.
+The remaining detached record fixtures exercise component codecs separately
+from world snapshot capture and restore.
 
 ### Footer payloads
 
