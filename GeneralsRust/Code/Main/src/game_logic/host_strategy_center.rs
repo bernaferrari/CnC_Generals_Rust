@@ -1470,6 +1470,8 @@ pub struct HostBattlePlanRegistry {
     pub turret_mood_target_clear_count: u32,
 }
 
+mod snapshot;
+
 impl HostBattlePlanRegistry {
     pub fn new() -> Self {
         Self::default()

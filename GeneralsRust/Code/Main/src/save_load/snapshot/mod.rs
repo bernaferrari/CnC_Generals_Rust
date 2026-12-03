@@ -61,6 +61,9 @@
 mod a10_flight_persist;
 mod ai;
 mod battle_plan_persist;
+pub(crate) use battle_plan_persist::{
+    BattlePlanDoorStateSnapshot, BattlePlanRegistrySnapshot, BattlePlanSelectionSnapshot,
+};
 mod body_rules_persist;
 mod builder;
 mod camera_continuation;
