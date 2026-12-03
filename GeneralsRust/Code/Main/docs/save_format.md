@@ -158,9 +158,10 @@ payload exactly.
   records through v7 for a drawable with its object and modules already
   attached. The Drawable snapshot trait reads Rust positional records, which
   reuse the version numbers with a different layout.
-- Archive 7 and world schema 118 are the supported save versions. Schema 117
+- Archive 7 and world schema 119 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
-  continuation separately from constructor-owned state.
+  continuation separately from constructor-owned state. Schema 119 includes
+  the tertiary weapon leech-range latch in typed WLCH rows.
 - `#[serde(default)]` supplies values where the deserializer reports a field
   missing. The positional bincode layout still requires matching field order
   and types. Bump the world version for layout changes.
@@ -232,7 +233,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_direct_world_snapshot_version` accepts exactly world schema 118.
+break. `validate_direct_world_snapshot_version` accepts exactly world schema 119.
 Archive readers reject archive versions older than 7 before decoding the
 world body. The save writer requires `lifecycle_tail` to be empty before
 encoding, and restore rejects detached positional input. Capture still uses
