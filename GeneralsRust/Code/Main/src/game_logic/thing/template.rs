@@ -242,6 +242,7 @@ pub(crate) struct ReceivingClientTemplate {
     definition: Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>,
     crate_collides: Option<Arc<[AuthoredCrateCollide]>>,
     sticky_bomb_offset_z: Option<f32>,
+    railed_dock_ordinal: Option<usize>,
     ai_source: Option<ReceivingAiSource>,
 }
 
@@ -366,6 +367,12 @@ impl ReceivingClientTemplate {
         &self,
     ) -> &game_engine::common::thing::thing_template::ModuleInfo {
         self.definition.behavior_modules()
+    }
+
+    pub(crate) fn railed_dock_module(
+        &self,
+    ) -> Option<&game_engine::common::thing::module::ModuleDataHandle> {
+        self.definition.behavior_modules().get_nth_data(self.railed_dock_ordinal?)
     }
 
     /// TurretAI.cpp rejects a zero controlled-slot mask while constructing
@@ -626,6 +633,9 @@ impl ReceivingClientTemplate {
             data.downcast_ref::<gamelogic::object::behavior::StickyBombUpdateModuleData>()
                 .map(|sticky| sticky.offset_z)
         });
+        let railed_dock_ordinal = template.behavior_modules().iter().position(|entry| {
+            entry.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate")
+        });
         // ThingTemplate.cpp replaces older AI declarations during admission.
         // Object.cpp caches the first non-null interface of that effective list.
         let ai_source = template.behavior_modules().iter().enumerate().find_map(|(ordinal, entry)| {
@@ -642,6 +652,7 @@ impl ReceivingClientTemplate {
             definition: template,
             crate_collides,
             sticky_bomb_offset_z,
+            railed_dock_ordinal,
             ai_source,
         }
     }

@@ -382,9 +382,7 @@ impl GameLogic {
     /// configuration for objects that do not own this behavior.
     fn railed_dock_data<R>(&self, ferry: ObjectId, read: impl FnOnce(&gamelogic::object::production::railed_transport_dock::RailedTransportDockUpdateData) -> R) -> Option<R> {
         let template = self.objects.get(&ferry)?.get_template().receiving_client_template.as_ref()?;
-        let module = template.behavior_modules().iter()
-            .find(|entry| entry.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate"))?;
-        let guard = module.data.read();
+        let guard = template.railed_dock_module()?.read();
         Some(read(guard.downcast_ref()?))
     }
 
