@@ -335,9 +335,9 @@ impl GameLogic {
 
     pub(in crate::game_logic) fn tick_owned_firing_tracker_coast(&mut self, id: ObjectId) {
         let Some(object) = self.objects.get(&id) else { return };
-        if !(0..3).any(|slot| object.selected_native_weapon_rule(slot).is_some()) { return; }
         let until = object.continuous_fire_coast_until_frame;
         if until == 0 || self.frame <= until { return; }
+        if !(0..3).any(|slot| object.borrow_selected_native_weapon_rule(slot).is_some()) { return; }
         self.objects.get_mut(&id).unwrap().continuous_fire_coast_until_frame = self.frame.wrapping_add(30);
         self.cool_down_owned_firing_tracker(id);
     }

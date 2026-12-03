@@ -762,6 +762,16 @@ fn classified_bridge_layer_hops_across_river() {
     );
 }
 
+#[test]
+fn path_zone_spans_keep_row_major_ids_across_split_runs() {
+    let mut grid = open_grid(5, 3);
+    for (x, y) in [(2, 0), (0, 1), (2, 1), (3, 1), (3, 2)] {
+        grid.set_cell_type(GridPos::new(x, y), PathfindCellType::Water);
+    }
+    grid.rebuild_path_zones();
+    assert_eq!(grid.path_zones, [1, 1, 2, 3, 3, 4, 1, 2, 2, 3, 1, 1, 1, 2, 3]);
+}
+
 /// hq-z66hi: rally/dozer zone gate must honor bridge connectLayer.
 #[test]
 fn connect_layer_merges_zones_across_river() {

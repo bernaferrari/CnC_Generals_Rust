@@ -1485,12 +1485,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&id) else {
             return false;
         };
-        if !obj.is_resource_collector()
-            && !obj.template_name.to_ascii_lowercase().contains("worker")
-        {
-            return false;
-        }
-        matches!(
+        let active = matches!(
             obj.ai_state(),
             AIState::Gathering | AIState::ReturningResources
         ) || matches!(
@@ -1499,7 +1494,14 @@ impl GameLogic {
                 | crate::game_logic::SupplyTruckState::DockingWarehouse
                 | crate::game_logic::SupplyTruckState::DockingCenter
                 | crate::game_logic::SupplyTruckState::Regrouping
-        ) || obj.supply_truck_force_pending
+        ) || obj.supply_truck_force_pending;
+        active
+            && (obj.is_resource_collector()
+                || obj
+                    .template_name
+                    .as_bytes()
+                    .windows(b"worker".len())
+                    .any(|part| part.eq_ignore_ascii_case(b"worker")))
     }
 
     /// C++ DozerAIUpdate findObjectToRepair residual (same player, structure, damaged).

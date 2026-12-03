@@ -1312,3 +1312,19 @@ fn batched_footprint_counts_match_single_viewer_with_clipped_and_repeated_cells(
         }
     }
 }
+
+#[test]
+fn host_visibility_history_keeps_viewer_bits_until_the_object_retires() {
+    let mut manager = ShroudManager::new();
+    let object = 14;
+    manager.set_host_object_ever_seen_mask(object, (1 << 0) | (1 << 15) | (1 << 31));
+    manager.set_host_object_ever_seen(0, object, false);
+    assert_eq!(manager.host_object_ever_seen_mask(object), 1 << 15);
+    assert!(manager.host_object_ever_seen(15, object));
+    assert!(!manager.host_object_ever_seen(31, object));
+
+    manager.clear_host_object_visibility(15);
+    assert!(manager.host_object_ever_seen(15, object));
+    manager.forget_host_object(object);
+    assert_eq!(manager.host_object_ever_seen_mask(object), 0);
+}

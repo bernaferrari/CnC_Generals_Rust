@@ -2461,15 +2461,15 @@ impl Object {
         self.tick_fire_sound_loop(frame, events);
         let _ = frame;
         self.tick_subdual_damage(health_events, audio);
-        // Authored cooldown condition edges require the receiving world's
-        // GameData, inherited bonuses and RNG; its owner performs them next.
-        if (0..3).any(|slot| self.selected_native_weapon_rule(slot).is_some()) {
-            return;
-        }
         let until = self.continuous_fire_coast_until_frame;
         // C++ FiringTracker.cpp:189: strict `now > m_frameToStartCooldown` —
         // the deadline frame itself is still cool-free; cool one frame later.
         if until == 0 || frame <= until {
+            return;
+        }
+        // Authored cooldown condition edges require the receiving world's
+        // GameData, inherited bonuses and RNG; its owner performs them next.
+        if (0..3).any(|slot| self.borrow_selected_native_weapon_rule(slot).is_some()) {
             return;
         }
         // CPP update arms another 30 frames before coolDown. A spun-up

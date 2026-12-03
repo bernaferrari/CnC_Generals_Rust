@@ -1437,7 +1437,7 @@ pub struct ShroudManager {
     /// C++ `PartitionData::m_shroudedness` for host objects (COI mix).
     host_object_shroud: Vec<FxHashMap<ObjectID, ObjectShroudStatus>>,
     /// C++ `PartitionData::m_everSeenByPlayer` for host objects.
-    host_object_ever_seen: Vec<FxHashSet<ObjectID>>,
+    host_object_ever_seen: FxHashMap<ObjectID, PlayerMask>,
 
     /// Grid-based shroud for spatial queries
     shroud_grid: Option<ShroudGrid>,
@@ -1863,7 +1863,7 @@ impl ShroudManager {
         let player_visible_objects = vec![FxHashSet::default(); MAX_PLAYER_COUNT];
         let player_explored_objects = vec![FxHashSet::default(); MAX_PLAYER_COUNT];
         let host_object_shroud = vec![FxHashMap::default(); MAX_PLAYER_COUNT];
-        let host_object_ever_seen = vec![FxHashSet::default(); MAX_PLAYER_COUNT];
+        let host_object_ever_seen = FxHashMap::default();
 
         ShroudManager {
             player_visible_objects,
@@ -2299,9 +2299,7 @@ impl ShroudManager {
         for status in &mut self.host_object_shroud {
             status.clear();
         }
-        for seen in &mut self.host_object_ever_seen {
-            seen.clear();
-        }
+        self.host_object_ever_seen.clear();
         self.pending_undo_shroud_reveals.clear();
         self.last_update_frame = 0;
         self.last_vision_recalc_frame = 0;
@@ -2680,22 +2678,33 @@ impl ShroudManager {
             .copied()
     }
 
-    pub fn host_object_ever_seen(&self, player_id: u32, object_id: ObjectID) -> bool {
-        if player_id as usize >= MAX_PLAYER_COUNT {
-            return false;
+    pub fn host_object_ever_seen_mask(&self, object_id: ObjectID) -> PlayerMask {
+        self.host_object_ever_seen.get(&object_id).copied().unwrap_or(0)
+    }
+
+    pub fn set_host_object_ever_seen_mask(&mut self, object_id: ObjectID, seen: PlayerMask) {
+        let seen = seen & ((1 << MAX_PLAYER_COUNT) - 1);
+        if seen == 0 {
+            self.host_object_ever_seen.remove(&object_id);
+        } else {
+            self.host_object_ever_seen.insert(object_id, seen);
         }
-        self.host_object_ever_seen[player_id as usize].contains(&object_id)
+    }
+
+    pub fn host_object_ever_seen(&self, player_id: u32, object_id: ObjectID) -> bool {
+        (player_id as usize) < MAX_PLAYER_COUNT
+            && self.host_object_ever_seen_mask(object_id) & (1 << player_id) != 0
     }
 
     pub fn set_host_object_ever_seen(&mut self, player_id: u32, object_id: ObjectID, seen: bool) {
         if player_id as usize >= MAX_PLAYER_COUNT {
             return;
         }
-        let slot = &mut self.host_object_ever_seen[player_id as usize];
-        if seen {
-            slot.insert(object_id);
-        } else {
-            slot.remove(&object_id);
+        let bit = 1 << player_id;
+        let previous = self.host_object_ever_seen_mask(object_id);
+        let next = if seen { previous | bit } else { previous & !bit };
+        if previous != next {
+            self.set_host_object_ever_seen_mask(object_id, next);
         }
     }
 
@@ -2707,8 +2716,8 @@ impl ShroudManager {
             self.player_visible_objects[player].remove(&object_id);
             self.player_explored_objects[player].remove(&object_id);
             self.host_object_shroud[player].remove(&object_id);
-            self.host_object_ever_seen[player].remove(&object_id);
         }
+        self.host_object_ever_seen.remove(&object_id);
     }
 
     /// Host residual: clear per-player object membership before a full host vision pass.

@@ -330,44 +330,61 @@ impl PathfindingGrid {
 
     /// Structure-aware zones (C++ clientSafeQuickDoesPathExist).
     pub fn rebuild_path_zones(&mut self) {
-        self.path_zones.fill(0);
+        let mut zones = std::mem::take(&mut self.path_zones);
+        zones.fill(0);
         let mut next_zone = 1u16;
-        let w = self.width;
-        let h = self.height;
+        let (w, h) = (self.width.max(0) as usize, self.height.max(0) as usize);
+        let mut pending = Vec::new();
+        // Keep row-major component seeds so zone IDs retain their original order.
         for y in 0..h {
             for x in 0..w {
-                let start = GridPos::new(x, y);
-                let Some(sidx) = self.bit_index(start) else {
-                    continue;
-                };
-                if self.path_zones[sidx] != 0 {
+                let start = y * w + x;
+                if zones[start] != 0 {
                     continue;
                 }
-                let Some(kind) = Self::path_zone_flood_kind(self.cell_type_at_index(sidx)) else {
+                let Some(kind) = Self::path_zone_flood_kind(self.cell_type_at_index(start)) else {
                     continue;
                 };
                 let zone = next_zone;
                 next_zone = next_zone.saturating_add(1);
-                let mut stack = vec![start];
-                while let Some(cur) = stack.pop() {
-                    let Some(idx) = self.bit_index(cur) else {
-                        continue;
-                    };
-                    if self.path_zones[idx] != 0 {
+                let matches_kind = |index| {
+                    Self::path_zone_flood_kind(self.cell_type_at_index(index)) == Some(kind)
+                };
+                pending.push((y, x));
+                while let Some((row, column)) = pending.pop() {
+                    let offset = row * w;
+                    let is_open = |index| zones[index] == 0 && matches_kind(index);
+                    if !is_open(offset + column) {
                         continue;
                     }
-                    if Self::path_zone_flood_kind(self.cell_type_at_index(idx)) != Some(kind) {
-                        continue;
+                    let mut left = column;
+                    while left > 0 && is_open(offset + left - 1) {
+                        left -= 1;
                     }
-                    self.path_zones[idx] = zone;
-                    stack.push(GridPos::new(cur.x + 1, cur.y));
-                    stack.push(GridPos::new(cur.x - 1, cur.y));
-                    stack.push(GridPos::new(cur.x, cur.y + 1));
-                    stack.push(GridPos::new(cur.x, cur.y - 1));
+                    let mut right = column + 1;
+                    while right < w && is_open(offset + right) {
+                        right += 1;
+                    }
+                    zones[offset + left..offset + right].fill(zone);
+                    // Each adjacent open run needs only one seed. Processing it
+                    // extends the span beyond the overlap with the current row.
+                    for neighbor in [row.checked_sub(1), (row + 1 < h).then_some(row + 1)]
+                        .into_iter()
+                        .flatten()
+                    {
+                        let offset = neighbor * w;
+                        let mut in_run = false;
+                        for x in left..right {
+                            let open = zones[offset + x] == 0 && matches_kind(offset + x);
+                            if open && !in_run {
+                                pending.push((neighbor, x));
+                            }
+                            in_run = open;
+                        }
+                    }
                 }
             }
         }
-        let mut zones = std::mem::take(&mut self.path_zones);
         self.merge_zones_via_connect_layer(&mut zones);
         self.path_zones = zones;
         self.path_zone_equiv = self.compute_path_zone_equivalences();

@@ -179,11 +179,14 @@ impl GameLogic {
             let batch_counts = viewer_count >= 4 || (viewer_count >= 2 && cells.len() >= 16);
             let footprint_counts = (batch_counts && !object.always_visible && !object.contained)
                 .then(|| shroud_mgr.count_footprint_cells_for_players(cells, viewing_players));
+            let previous_seen = shroud_mgr.host_object_ever_seen_mask(id.0);
+            let mut seen = previous_seen;
             for (viewer, &pid) in player_ids.iter().enumerate() {
+                let bit = 1u32.checked_shl(pid).unwrap_or(0);
                 if object.always_visible || object.contained {
                     shroud_mgr.set_host_object_shroud_status(pid, id.0, ObjectShroudStatus::Clear);
                     shroud_mgr.mark_host_object_seen(pid, id.0);
-                    shroud_mgr.set_host_object_ever_seen(pid, id.0, true);
+                    seen |= bit;
                     continue;
                 }
                 if owner == Some(pid) {
@@ -196,7 +199,7 @@ impl GameLogic {
                     // out of ActionManager shroud gates (ActionManager.cpp:76-102).
                     shroud_mgr.set_host_object_shroud_status(pid, id.0, ObjectShroudStatus::Clear);
                     shroud_mgr.mark_host_object_seen(pid, id.0);
-                    shroud_mgr.set_host_object_ever_seen(pid, id.0, true);
+                    seen |= bit;
                     continue;
                 }
                 // C++ PartitionData mixes live 40wu COIs within the map. Read
@@ -206,7 +209,7 @@ impl GameLogic {
                     || shroud_mgr.count_footprint_cells(pid, cells),
                     |counts| counts.get(pid as usize).copied().unwrap_or_default(),
                 );
-                let ever = shroud_mgr.host_object_ever_seen(pid, id.0);
+                let ever = seen & bit != 0;
                 let relationship_neutral = neutral_by_viewer.is_none_or(|relations| relations[viewer]);
                 let (status, ever_now) = mix_object_shroud_from_cells(
                     counts.total,
@@ -217,8 +220,10 @@ impl GameLogic {
                     object.mine,
                     ever,
                 );
-                if ever_now != ever {
-                    shroud_mgr.set_host_object_ever_seen(pid, id.0, ever_now);
+                if ever_now {
+                    seen |= bit;
+                } else {
+                    seen &= !bit;
                 }
                 shroud_mgr.set_host_object_shroud_status(pid, id.0, status);
                 match status {
@@ -230,6 +235,9 @@ impl GameLogic {
                     }
                     _ => {}
                 }
+            }
+            if previous_seen != seen {
+                shroud_mgr.set_host_object_ever_seen_mask(id.0, seen);
             }
         }
         shroud_mgr.mark_host_vision_ready();
