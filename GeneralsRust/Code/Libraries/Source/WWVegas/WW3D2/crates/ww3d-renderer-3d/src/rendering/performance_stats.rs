@@ -15,7 +15,8 @@ use crate::rendering::texture_system::texture_base::TextureClass;
 use std::collections::HashMap;
 use std::cell::RefCell;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use crate::Instant;
+use std::time::Duration;
 
 fn texture_key(texture: &Arc<TextureClass>) -> usize {
     Arc::as_ptr(texture) as usize

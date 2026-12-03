@@ -205,6 +205,9 @@ fn main() {
 
 #[cfg(all(not(feature = "network"), target_arch = "wasm32"))]
 fn main() {
+    std::panic::set_hook(Box::new(|panic| {
+        web_sys::console::error_1(&panic.to_string().into());
+    }));
     wasm_bindgen_futures::spawn_local(async {
         match browser_assets::load_archives().await {
             Ok(archives) => run_application(archives).await,

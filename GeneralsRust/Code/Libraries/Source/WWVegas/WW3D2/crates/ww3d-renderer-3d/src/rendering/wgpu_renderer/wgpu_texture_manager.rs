@@ -3,6 +3,8 @@
 //! This module provides comprehensive texture management for WGPU,
 //! equivalent to the DirectX8 texture manager functionality.
 
+use crate::Instant;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use wgpu::TextureDescriptor;
@@ -436,7 +438,7 @@ pub struct TextureCache {
     /// Cached textures
     cache: HashMap<String, Arc<WgpuTexture>>,
     /// Access timestamps for LRU eviction
-    access_times: HashMap<String, std::time::Instant>,
+    access_times: HashMap<String, Instant>,
     /// Maximum cache size
     max_size: usize,
     /// Current cache size
@@ -458,7 +460,7 @@ impl TextureCache {
     pub fn get(&mut self, name: &str) -> Option<&Arc<WgpuTexture>> {
         if let Some(texture) = self.cache.get(name) {
             self.access_times
-                .insert(name.to_string(), std::time::Instant::now());
+                .insert(name.to_string(), Instant::now());
             Some(texture)
         } else {
             None
@@ -476,7 +478,7 @@ impl TextureCache {
         }
 
         self.cache.insert(name.clone(), texture);
-        self.access_times.insert(name, std::time::Instant::now());
+        self.access_times.insert(name, Instant::now());
         true
     }
 

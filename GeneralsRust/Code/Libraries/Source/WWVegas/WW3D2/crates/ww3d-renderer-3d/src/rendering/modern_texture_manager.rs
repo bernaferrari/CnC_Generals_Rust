@@ -8,6 +8,8 @@
 //! - Texture compression optimization
 //! - Memory management and budgeting
 
+use crate::Instant;
+
 use crate::core::error::{Error, RendererResult};
 use crate::rendering::texture_system::texture_base::{
     PoolType, TextureAddressMode as TextureWrapMode, TextureBaseClass as TextureBase,
@@ -83,7 +85,7 @@ struct TextureCacheEntry {
     /// The texture data
     texture: Arc<TextureBase>,
     /// Last access time
-    last_access: std::time::Instant,
+    last_access: Instant,
     /// Memory usage in bytes
     memory_usage: u64,
     /// Reference count
@@ -170,7 +172,7 @@ impl ModernTextureManager {
     pub fn load_texture(&mut self, path: &Path, name: &str) -> RendererResult<Arc<TextureBase>> {
         // Check if texture is already cached
         if let Some(entry) = self.texture_cache.get_mut(name) {
-            entry.last_access = std::time::Instant::now();
+            entry.last_access = Instant::now();
             entry.ref_count += 1;
             self.stats.cache_hit_ratio = (self.stats.cache_hit_ratio * 0.9) + 0.1; // Smooth average
             return Ok(entry.texture.clone());
@@ -183,7 +185,7 @@ impl ModernTextureManager {
         let memory_usage = texture.get_memory_usage();
         let entry = TextureCacheEntry {
             texture: Arc::new(texture),
-            last_access: std::time::Instant::now(),
+            last_access: Instant::now(),
             memory_usage,
             ref_count: 1,
             is_streaming: false,
@@ -216,7 +218,7 @@ impl ModernTextureManager {
     ) -> RendererResult<Arc<TextureBase>> {
         // Check cache first
         if let Some(entry) = self.texture_cache.get_mut(name) {
-            entry.last_access = std::time::Instant::now();
+            entry.last_access = Instant::now();
             entry.ref_count += 1;
             self.stats.cache_hit_ratio = (self.stats.cache_hit_ratio * 0.9) + 0.1;
             return Ok(entry.texture.clone());
@@ -229,7 +231,7 @@ impl ModernTextureManager {
         let memory_usage = texture.get_memory_usage();
         let entry = TextureCacheEntry {
             texture: Arc::new(texture),
-            last_access: std::time::Instant::now(),
+            last_access: Instant::now(),
             memory_usage,
             ref_count: 1,
             is_streaming: false,
@@ -271,7 +273,7 @@ impl ModernTextureManager {
             if entry.ref_count == 0 {
                 // Mark for potential eviction
                 entry.last_access =
-                    std::time::Instant::now() - std::time::Duration::from_secs(3600);
+                    Instant::now() - std::time::Duration::from_secs(3600);
                 // Mark as old
             }
         }

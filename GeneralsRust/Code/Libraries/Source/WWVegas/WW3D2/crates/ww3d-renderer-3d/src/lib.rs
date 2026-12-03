@@ -54,6 +54,11 @@ pub mod math_utilities {
 pub mod config;
 pub mod process_state;
 pub use process_state::Renderer3dRuntime;
+
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 pub mod lod_system;
 pub mod material_system;
 pub mod render_object_system;
