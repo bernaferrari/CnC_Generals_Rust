@@ -1371,8 +1371,12 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
     assert!(!actor.pathfind_goal_on_ground);
 
     let mut malformed = builder.create_world_snapshot(&layered).unwrap();
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
-        &mut malformed.lifecycle_records.ai_teams.as_mut().unwrap().payload
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) = &mut malformed
+        .lifecycle_records
+        .ai_teams
+        .as_mut()
+        .unwrap()
+        .payload
     else {
         panic!("expected the current typed AI team record");
     };
@@ -1722,10 +1726,8 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
     );
 }
 
-#[test]
-fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
-    let directory = tempfile::tempdir().unwrap();
-    let map = directory.path().join("Tighten.map");
+fn tighten_map(directory: &std::path::Path) -> std::path::PathBuf {
+    let map = directory.join("Tighten.map");
     let mut data = DataChunkOutput::new();
     data.open_data_chunk("HeightMapData", 3);
     for value in [41, 41, 1, 1681] {
@@ -1738,11 +1740,18 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     data.open_data_chunk("ObjectsList", 3);
     data.close_data_chunk();
     std::fs::write(&map, data.into_ckmp_bytes()).unwrap();
+    map
+}
 
+#[test]
+fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = tighten_map(directory.path());
+    let start = Vec3::new(100.0, 0.0, 100.0);
+    let builder = SnapshotBuilder::new();
     let mut original = world(&map);
     let mut restored = world(&map);
     let mut peer = world(&map);
-    let start = Vec3::new(100.0, 0.0, 100.0);
     let id = original
         .create_object_for_player("RetryWalker", 1, start)
         .unwrap();
@@ -1764,112 +1773,7 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     assert!(!original.host_object(id).unwrap().adjust_destinations());
     assert!(original.host_object(id).unwrap().is_final_goal);
     assert!(peer.host_object(peer_id).unwrap().adjust_destinations());
-    let builder = SnapshotBuilder::new();
-    let mut throttled = world(&map);
-    let throttled_id = throttled
-        .create_object_for_player("RetryWalker", 1, start)
-        .unwrap();
-    throttled.set_current_frame(10);
-    throttled
-        .host_object_mut(throttled_id)
-        .unwrap()
-        .path_timestamp = 10;
-    assert!(throttled.unit_command_tighten_to(throttled_id, Vec3::new(100.0, 0.0, 150.0)));
-    let actor = throttled.host_object(throttled_id).unwrap();
-    assert!(actor.is_approach_path);
-    assert_eq!(
-        actor.queue_for_path_frame, 70,
-        "C++ approach retries wait two seconds"
-    );
-    assert!(throttled.snapshot_pending_host_paths().is_empty());
-    let delayed_save = builder.create_world_snapshot(&throttled).unwrap();
-    let mut delayed_restore = world(&map);
-    builder
-        .restore_from_snapshot(&delayed_save, &mut delayed_restore)
-        .unwrap();
-    let actor = delayed_restore.host_object(throttled_id).unwrap();
-    assert!(actor.is_approach_path);
-    assert_eq!(actor.queue_for_path_frame, 70);
-    for world in [&mut throttled, &mut delayed_restore] {
-        world.set_current_frame(70);
-        world.update_with_dt(1.0 / 30.0);
-        let actor = world.host_object(throttled_id).unwrap();
-        assert!(!actor.waiting_for_path);
-        assert!(actor.is_approach_path);
-        assert!(!actor.movement.path.is_empty());
-    }
-    assert_eq!(
-        throttled.host_object(throttled_id).unwrap().movement.path,
-        delayed_restore
-            .host_object(throttled_id)
-            .unwrap()
-            .movement
-            .path
-    );
 
-    // requestApproachPath queues even when this actor can later take a quick
-    // flying path. The switch happens when doPathfind resolves the actor.
-    let mut flying = world(&map);
-    let flying_id = flying
-        .create_object_for_player("RetryWalker", 1, start)
-        .unwrap();
-    let aircraft = flying.host_object_mut(flying_id).unwrap();
-    aircraft.object_type = generals_main::game_logic::ObjectType::Aircraft;
-    aircraft.locomotor_surfaces = generals_sim::pathfinding::SURFACE_AIR;
-    assert!(flying.unit_command_tighten_to(flying_id, Vec3::new(100.0, 0.0, 150.0)));
-    let aircraft = flying.host_object(flying_id).unwrap();
-    assert!(aircraft.waiting_for_path && aircraft.is_approach_path);
-    assert_eq!(flying.snapshot_pending_host_paths().len(), 1);
-    flying.update_with_dt(1.0 / 30.0);
-    let aircraft = flying.host_object(flying_id).unwrap();
-    assert!(!aircraft.waiting_for_path);
-    assert!(!aircraft.is_approach_path);
-    assert!(!aircraft.movement.path.is_empty());
-
-    // A disabled unit retains the request kind until it can move, including
-    // across save/load; waking it must not turn the approach into a move.
-    let mut disabled = world(&map);
-    let disabled_id = disabled
-        .create_object_for_player("RetryWalker", 1, start)
-        .unwrap();
-    disabled
-        .host_object_mut(disabled_id)
-        .unwrap()
-        .set_status_disabled_emp(true);
-    let ignored_obstacle = disabled
-        .create_object_for_player("RetryWalker", 1, Vec3::new(250.0, 0.0, 250.0))
-        .unwrap();
-    disabled
-        .host_object_mut(disabled_id)
-        .unwrap()
-        .ignored_obstacle_id = Some(ignored_obstacle);
-    assert!(disabled.unit_command_tighten_to(disabled_id, Vec3::new(100.0, 0.0, 150.0)));
-    let actor = disabled.host_object(disabled_id).unwrap();
-    assert!(actor.pending_move.is_some() && actor.is_approach_path);
-    let disabled_save = builder.create_world_snapshot(&disabled).unwrap();
-    let mut disabled_restore = world(&map);
-    builder
-        .restore_from_snapshot(&disabled_save, &mut disabled_restore)
-        .unwrap();
-    for world in [&mut disabled, &mut disabled_restore] {
-        world
-            .host_object_mut(disabled_id)
-            .unwrap()
-            .set_status_disabled_emp(false);
-        world.update_with_dt(1.0 / 30.0);
-        let actor = world.host_object(disabled_id).unwrap();
-        assert!(actor.is_approach_path);
-        assert_eq!(actor.ignored_obstacle_id, Some(ignored_obstacle));
-        assert!(!actor.waiting_for_path && !actor.movement.path.is_empty());
-    }
-    assert_eq!(
-        disabled.host_object(disabled_id).unwrap().movement.path,
-        disabled_restore
-            .host_object(disabled_id)
-            .unwrap()
-            .movement
-            .path
-    );
     // Reject duplicate V16 final-goal receivers before mutating the peer.
     let mut malformed = builder.create_world_snapshot(&original).unwrap();
     let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
@@ -1929,7 +1833,160 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
             "C++ enables adjustment in the tighten-state update"
         );
     }
+}
 
+#[test]
+fn tighten_path_throttle_survives_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = tighten_map(directory.path());
+    let start = Vec3::new(100.0, 0.0, 100.0);
+    let builder = SnapshotBuilder::new();
+    let mut throttled = world(&map);
+    let throttled_id = throttled
+        .create_object_for_player("RetryWalker", 1, start)
+        .unwrap();
+    throttled.set_current_frame(10);
+    throttled
+        .host_object_mut(throttled_id)
+        .unwrap()
+        .path_timestamp = 10;
+    assert!(throttled.unit_command_tighten_to(throttled_id, Vec3::new(100.0, 0.0, 150.0)));
+    let actor = throttled.host_object(throttled_id).unwrap();
+    assert!(actor.is_approach_path);
+    assert_eq!(
+        actor.queue_for_path_frame, 70,
+        "C++ approach retries wait two seconds"
+    );
+    assert!(throttled.snapshot_pending_host_paths().is_empty());
+    let delayed_save = builder.create_world_snapshot(&throttled).unwrap();
+    let mut delayed_restore = world(&map);
+    builder
+        .restore_from_snapshot(&delayed_save, &mut delayed_restore)
+        .unwrap();
+    let actor = delayed_restore.host_object(throttled_id).unwrap();
+    assert!(actor.is_approach_path);
+    assert_eq!(actor.queue_for_path_frame, 70);
+    for world in [&mut throttled, &mut delayed_restore] {
+        world.set_current_frame(70);
+        world.update_with_dt(1.0 / 30.0);
+        let actor = world.host_object(throttled_id).unwrap();
+        assert!(!actor.waiting_for_path);
+        assert!(actor.is_approach_path);
+        assert!(!actor.movement.path.is_empty());
+    }
+    assert_eq!(
+        throttled.host_object(throttled_id).unwrap().movement.path,
+        delayed_restore
+            .host_object(throttled_id)
+            .unwrap()
+            .movement
+            .path
+    );
+}
+
+#[test]
+fn aircraft_tighten_queues_approach_and_retries_on_quick_path() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = tighten_map(directory.path());
+    let start = Vec3::new(100.0, 0.0, 100.0);
+    // requestApproachPath queues even when this actor can later take a quick
+    // flying path. The switch happens when doPathfind resolves the actor.
+    let mut flying = world(&map);
+    let flying_id = flying
+        .create_object_for_player("RetryWalker", 1, start)
+        .unwrap();
+    let aircraft = flying.host_object_mut(flying_id).unwrap();
+    aircraft.object_type = generals_main::game_logic::ObjectType::Aircraft;
+    aircraft.locomotor_surfaces = generals_sim::pathfinding::SURFACE_AIR;
+    assert!(flying.unit_command_tighten_to(flying_id, Vec3::new(100.0, 0.0, 150.0)));
+    let aircraft = flying.host_object(flying_id).unwrap();
+    assert!(aircraft.waiting_for_path && aircraft.is_approach_path);
+    assert_eq!(flying.snapshot_pending_host_paths().len(), 1);
+    flying.update_with_dt(1.0 / 30.0);
+    let aircraft = flying.host_object(flying_id).unwrap();
+    assert!(!aircraft.waiting_for_path);
+    assert!(!aircraft.is_approach_path);
+    assert!(!aircraft.movement.path.is_empty());
+
+    // The aircraft's ordinary request uses the immediate quick-path route.
+    flying.set_current_frame(100);
+    flying
+        .host_object_mut(flying_id)
+        .unwrap()
+        .is_blocked_and_stuck = true;
+    flying.update_with_dt(1.0 / 30.0);
+    assert_eq!(
+        flying.host_object(flying_id).unwrap().ai_state(),
+        AIState::Moving
+    );
+    flying
+        .host_object_mut(flying_id)
+        .unwrap()
+        .is_blocked_and_stuck = true;
+    flying.update_with_dt(1.0 / 30.0);
+    assert_ne!(
+        flying.host_object(flying_id).unwrap().ai_state(),
+        AIState::Moving
+    );
+}
+
+#[test]
+fn disabled_tighten_retains_its_request_kind_across_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = tighten_map(directory.path());
+    let start = Vec3::new(100.0, 0.0, 100.0);
+    let builder = SnapshotBuilder::new();
+    // A disabled unit retains the request kind until it can move, including
+    // across save/load; waking it must not turn the approach into a move.
+    let mut disabled = world(&map);
+    let disabled_id = disabled
+        .create_object_for_player("RetryWalker", 1, start)
+        .unwrap();
+    disabled
+        .host_object_mut(disabled_id)
+        .unwrap()
+        .set_status_disabled_emp(true);
+    let ignored_obstacle = disabled
+        .create_object_for_player("RetryWalker", 1, Vec3::new(250.0, 0.0, 250.0))
+        .unwrap();
+    disabled
+        .host_object_mut(disabled_id)
+        .unwrap()
+        .ignored_obstacle_id = Some(ignored_obstacle);
+    assert!(disabled.unit_command_tighten_to(disabled_id, Vec3::new(100.0, 0.0, 150.0)));
+    let actor = disabled.host_object(disabled_id).unwrap();
+    assert!(actor.pending_move.is_some() && actor.is_approach_path);
+    let disabled_save = builder.create_world_snapshot(&disabled).unwrap();
+    let mut disabled_restore = world(&map);
+    builder
+        .restore_from_snapshot(&disabled_save, &mut disabled_restore)
+        .unwrap();
+    for world in [&mut disabled, &mut disabled_restore] {
+        world
+            .host_object_mut(disabled_id)
+            .unwrap()
+            .set_status_disabled_emp(false);
+        world.update_with_dt(1.0 / 30.0);
+        let actor = world.host_object(disabled_id).unwrap();
+        assert!(actor.is_approach_path);
+        assert_eq!(actor.ignored_obstacle_id, Some(ignored_obstacle));
+        assert!(!actor.waiting_for_path && !actor.movement.path.is_empty());
+    }
+    assert_eq!(
+        disabled.host_object(disabled_id).unwrap().movement.path,
+        disabled_restore
+            .host_object(disabled_id)
+            .unwrap()
+            .movement
+            .path
+    );
+}
+
+#[test]
+fn ordinary_move_replaces_pending_tighten_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = tighten_map(directory.path());
+    let start = Vec3::new(100.0, 0.0, 100.0);
     // A new ordinary move replaces the pending tighten state, even though
     // both commands project to the host's Moving state.
     let mut interrupted = world(&map);
@@ -1959,6 +2016,18 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
             .adjust_destinations(),
         adjustment_after_order
     );
+}
+
+#[test]
+fn tighten_blocked_retry_and_lock_are_owned_and_survive_restore() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = tighten_map(directory.path());
+    let start = Vec3::new(100.0, 0.0, 100.0);
+    let builder = SnapshotBuilder::new();
+    let mut peer = world(&map);
+    let peer_id = peer
+        .create_object_for_player("RetryWalker", 1, start)
+        .unwrap();
 
     // The tighten state owns one blocked retry. It is independent of a
     // same-ID peer and survives a save between the first and second block.
@@ -2092,27 +2161,6 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     }
     assert!(peer.host_object(peer_id).unwrap().adjust_destinations());
 
-    // The aircraft's ordinary request uses the immediate quick-path route.
-    flying.set_current_frame(100);
-    flying
-        .host_object_mut(flying_id)
-        .unwrap()
-        .is_blocked_and_stuck = true;
-    flying.update_with_dt(1.0 / 30.0);
-    assert_eq!(
-        flying.host_object(flying_id).unwrap().ai_state(),
-        AIState::Moving
-    );
-    flying
-        .host_object_mut(flying_id)
-        .unwrap()
-        .is_blocked_and_stuck = true;
-    flying.update_with_dt(1.0 / 30.0);
-    assert_ne!(
-        flying.host_object(flying_id).unwrap().ai_state(),
-        AIState::Moving
-    );
-
     // A retry cannot belong to an idle root. Reject it while the candidate
     // is detached, without changing either live same-ID session.
     assert_eq!(peer.host_object(peer_id).unwrap().ai_state(), AIState::Idle);
@@ -2187,7 +2235,14 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
             .unwrap(),
         peer_before
     );
+}
 
+#[test]
+fn temporary_ai_move_over_tighten_state_can_be_restored() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = tighten_map(directory.path());
+    let start = Vec3::new(100.0, 0.0, 100.0);
+    let builder = SnapshotBuilder::new();
     // An AI temporary move suspends the active tighten state; that valid
     // owned continuation must still be accepted by save/load.
     let mut overlay = world(&map);
