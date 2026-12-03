@@ -7,7 +7,7 @@ use crate::authoritative_world::{AuthorityProbe, advance_authority_frames};
 use crate::deterministic_trace::{TraceScenario, run_trace_scenario};
 use crate::effects::particle_system::{ParticleSystem, ParticleSystemTemplate};
 use crate::game_logic::GameLogic;
-use crate::game_logic::{KindOf, Resources, Team, ThingTemplate};
+use crate::game_logic::Resources;
 use crate::golden_campaign::run_golden_campaign;
 use crate::golden_skirmish::{boot_definitions_world, run_golden_skirmish_with_definitions};
 use crate::parallel_harness::RetailWorldDefinitions;
@@ -415,19 +415,23 @@ pub fn run_release_candidate_package(
     let definitions = RetailWorldDefinitions::load_for_verification()
         .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
 
-    for i in 0..soak_runs.max(1) {
-        let cfg = definitions.skirmish_config(&format!("RCSoak{i}"));
+    const SOAK_MAP: &str = "Maps/Lone Eagle/Lone Eagle.map";
+    for run in 0..soak_runs.max(1) {
+        let cfg = definitions.skirmish_config(SOAK_MAP);
         let mut logic = boot_definitions_world(&definitions)?;
-        if apply_skirmish_config(&mut logic, &cfg).is_err() {
+        if let Err(error) = apply_skirmish_config(&mut logic, &cfg) {
+            log::warn!("release soak {run}: roster admission failed: {error}");
             soak_ok = false;
             continue;
         }
-        // Lightweight production world content for soak stability.
-        let mut t = ThingTemplate::new("RCSoakUnit");
-        t.set_health(100.0);
-        t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("RCSoakUnit".into(), t);
-        if logic.create_object("RCSoakUnit", Team::USA, Vec3::ZERO).is_none() {
+        if !logic.load_map(SOAK_MAP) {
+            log::warn!("release soak {run}: could not load {SOAK_MAP}");
+            soak_ok = false;
+            continue;
+        }
+        // Exercise an authored template through the live factory after map admission.
+        if logic.create_object_for_player("AmericaInfantryRanger", 0, Vec3::ZERO).is_none() {
+            log::warn!("release soak {run}: the receiving world rejected its Ranger");
             soak_ok = false;
         }
 
@@ -435,6 +439,7 @@ pub fn run_release_candidate_package(
         let start_frame = logic.get_frame();
         let probes = advance_authority_frames(&mut logic, 0, frames.max(1));
         if probes.last().map(|p| p.frame) != Some(start_frame.wrapping_add(frames.max(1))) {
+            log::warn!("release soak {run}: the simulation did not advance {frames} frames");
             soak_ok = false;
         }
     }
