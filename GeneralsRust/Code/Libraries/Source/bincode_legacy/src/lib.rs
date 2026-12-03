@@ -16,7 +16,7 @@ pub fn serialize<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>> {
     bincode::serde::encode_to_vec(value, config()).map_err(|e| Error::from(e.to_string()))
 }
 
-pub fn deserialize<'a, T: DeserializeOwned>(bytes: &'a [u8]) -> Result<T> {
+pub fn deserialize<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     bincode::serde::decode_from_slice(bytes, config())
         .map(|(value, _)| value)
         .map_err(|e| Error::from(e.to_string()))

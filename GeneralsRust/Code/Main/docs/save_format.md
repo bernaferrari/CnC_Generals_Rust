@@ -141,11 +141,13 @@ stable IDs external fixtures and docs refer to.
 ## Error model
 
 `generals_save::SaveError` distinguishes `InvalidFormat` (not this file
-family), `Corrupted` (authenticated but malformed: size lies, cap exceeded,
-trailing bytes), `Compression`, and `Serialization`. `Main::SaveLoadError`
-maps these 1:1 onto its existing variants. Decode never panics on crafted
-input: the 512 MiB cap is enforced before decompression allocation, and
-bincode must consume the payload exactly.
+family), `Corrupted` (invalid frame size), `Compression`, `Serialization`,
+and `Io`. `Main::SaveLoadError` maps these onto its existing variants.
+The writer rejects serialized payloads above 512 MiB before compression.
+The reader checks the same limit from the archive header before buffering the
+body. The body may use up to zstd's compression bound for that payload size
+plus the optional metadata frame. Bincode must consume the decompressed
+payload exactly.
 
 ## Migration policy
 

@@ -3,7 +3,7 @@ use crate::save_load::*;
 use game_engine::common::system::save_game::GameStateMap as CommonGameStateMap;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
-use std::io::{BufWriter, Read, Seek, Write};
+use std::io::{BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -236,20 +236,36 @@ fn extract_archived_map(
     map: &SaveMapArchive,
     save_dir: &Path,
     user_data: &str,
-) -> Option<(PathBuf, String)> {
-    if map.map_bytes.is_empty() {
-        return None;
-    }
-    let leaf = map_leaf_name(&map.save_game_map);
-    if leaf.is_empty() {
-        return None;
-    }
+) -> SaveLoadResult<Option<(PathBuf, String)>> {
+    let Some(leaf) = archived_map_filename(map)? else {
+        return Ok(None);
+    };
     let pristine =
         super::map_paths::from_portable(&map.portable_pristine_map_name, save_dir, user_data);
-    let _ = std::fs::create_dir_all(save_dir);
+    std::fs::create_dir_all(save_dir)?;
     let dest = save_dir.join(leaf);
-    std::fs::write(&dest, &map.map_bytes).ok()?;
-    Some((dest, pristine))
+    super::replace_save_file(&dest, &map.map_bytes)?;
+    Ok(Some((dest, pristine)))
+}
+
+fn archived_map_filename(map: &SaveMapArchive) -> SaveLoadResult<Option<&str>> {
+    if map.map_bytes.is_empty() {
+        return Ok(None);
+    }
+    let name = map
+        .save_game_map
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    let extension = Path::new(name)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str);
+    if name.contains([':', '\0']) || !extension.is_some_and(|ext| ext.eq_ignore_ascii_case("map")) {
+        return Err(SaveLoadError::Corrupted(
+            "embedded map requires a .map scratch filename".into(),
+        ));
+    }
+    Ok(Some(name))
 }
 
 fn encode_versioned_save_archive(archive: &SaveArchiveRef<'_>) -> SaveLoadResult<Vec<u8>> {
@@ -300,15 +316,25 @@ fn validate_archive_version(version: u32) -> SaveLoadResult<()> {
 }
 
 fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
-    let payload = generals_save::decompress_payload(data)?;
+    decode_versioned_save_payload(&generals_save::decompress_payload(data)?)
+}
+
+fn read_versioned_save_archive(file: File) -> SaveLoadResult<SaveArchive> {
+    decode_versioned_save_payload(&generals_save::read_payload(file)?)
+}
+
+fn decode_versioned_save_payload(payload: &[u8]) -> SaveLoadResult<SaveArchive> {
     // `version` is the first fixed-width field of SaveArchive. Check it before
     // asking Serde to interpret the positional layout of the rest.
     let (version, _): (u32, usize) =
-        bincode::serde::decode_from_slice(&payload, bincode::config::legacy())
+        bincode::serde::decode_from_slice(payload, bincode::config::legacy())
             .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
     validate_archive_version(version)?;
-    let mut archive: SaveArchive = generals_save::deserialize_plain(&payload)?;
+    let mut archive: SaveArchive = generals_save::deserialize_plain(payload)?;
     validate_direct_world_snapshot_version(archive.snapshot.version)?;
+    if let Some(map) = &archive.map {
+        archived_map_filename(map)?;
+    }
     // Companions are archive-owned on disk but snapshot-owned at runtime.
     archive.snapshot.w3d_ghost_archive = archive.ghost_object_archive.take();
     archive.snapshot.particle_system_archive = archive.particle_system_archive.take();
@@ -954,9 +980,7 @@ impl SaveFileManager {
             return Ok(metadata.info);
         }
         file.rewind()?;
-        let mut all = Vec::new();
-        file.read_to_end(&mut all)?;
-        let archive = decode_versioned_save_archive(&all)?;
+        let archive = read_versioned_save_archive(file)?;
         Ok(archive_info(
             archive.save_info,
             archive.pristine_map_name,
@@ -1078,17 +1102,7 @@ impl SaveFileManager {
 
     /// Load the current versioned serde `.sav` container.
     fn load_from_file(&self, path: &Path) -> SaveLoadResult<DecodedGameSave> {
-        // Preserve the useful operational behavior without preserving the C++
-        // byte container: scratch maps are cleared before admitting a new one.
-        {
-            let scratch = CommonGameStateMap::new(self.save_directory.clone());
-            if let Err(err) = scratch.clear_scratch_pad_maps() {
-                log::warn!("Error clearing scratch-pad maps before load: {err}");
-            }
-        }
-
-        let data = std::fs::read(path)?;
-        let archive = decode_versioned_save_archive(&data)?;
+        let archive = read_versioned_save_archive(File::open(path)?)?;
         let mut save_info = archive.save_info;
         save_info.pristine_map_name = archive.pristine_map_name;
         if let Some(campaign) = archive.campaign_state.as_ref() {
@@ -1101,7 +1115,7 @@ impl SaveFileManager {
 
         let mut world_snapshot = archive.snapshot;
         let mut saved_game_mode = archive.saved_game_mode;
-        if save_info.save_type != SaveFileType::Mission {
+        let map_to_extract = if save_info.save_type != SaveFileType::Mission {
             let player_team_chunks = player_team_chunks_from_world(&world_snapshot)?;
             validate_host_alliances(&world_snapshot, &player_team_chunks)?;
             let map = archive.map.as_ref().ok_or_else(|| {
@@ -1122,13 +1136,24 @@ impl SaveFileManager {
                     super::map_paths::to_portable(map_name, &self.save_directory, &user_data)
                 },
             )?;
-            if let Some((extracted, pristine)) =
-                extract_archived_map(map, &self.save_directory, &user_data)
-            {
-                save_info.map_name = extracted.to_string_lossy().into_owned();
-                save_info.pristine_map_name = (!pristine.is_empty()).then_some(pristine);
-            }
             saved_game_mode = saved_game_mode.or(Some(map.game_mode));
+            Some((map, user_data))
+        } else {
+            None
+        };
+
+        // Keep the existing scratch maps until the incoming archive and its
+        // map admission records have passed validation.
+        let scratch = CommonGameStateMap::new(self.save_directory.clone());
+        if let Err(err) = scratch.clear_scratch_pad_maps() {
+            log::warn!("Error clearing scratch-pad maps before load: {err}");
+        }
+        if let Some((map, user_data)) = map_to_extract
+            && let Some((extracted, pristine)) =
+                extract_archived_map(map, &self.save_directory, &user_data)?
+        {
+            save_info.map_name = extracted.to_string_lossy().into_owned();
+            save_info.pristine_map_name = (!pristine.is_empty()).then_some(pristine);
         }
 
         Ok(DecodedGameSave {
@@ -1169,8 +1194,7 @@ impl SaveFileManager {
         filename: &str,
     ) -> SaveLoadResult<game_engine::System::CampaignManagerXferState> {
         let save_path = self.get_save_path(filename);
-        let data = std::fs::read(&save_path)?;
-        decode_versioned_save_archive(&data)?
+        read_versioned_save_archive(File::open(save_path)?)?
             .campaign_state
             .ok_or_else(|| SaveLoadError::Corrupted("campaign state missing from save".into()))
     }

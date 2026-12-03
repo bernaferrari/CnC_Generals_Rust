@@ -32,15 +32,14 @@
 //!
 //! # Error model
 //!
-//! [`SaveError`] distinguishes untrusted-input failures (format, corruption,
-//! codec, version) from host I/O. `decode` never panics on crafted input:
-//! the size cap is enforced *before* decompression allocation, and bincode is
-//! required to consume the payload exactly (no trailing bytes).
+//! [`SaveError`] distinguishes read failures from invalid frame sizes and
+//! codec failures. The reader enforces the size cap before decompressing,
+//! and bincode must consume the payload exactly.
 
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
 use serde::{Serialize, de::DeserializeOwned};
-use std::io::Read;
+use std::io::{self, Read};
 
 /// File-family magic. First 8 bytes of every archive; identifies the framing.
 /// Change this (not just a version field) if the frame layout ever changes.
@@ -60,8 +59,7 @@ const METADATA_FRAME_MAGIC: [u8; 4] = 0x184D_2A5E_u32.to_le_bytes();
 const ZSTD_FRAME_MAGIC: [u8; 4] = 0xFD2F_B528_u32.to_le_bytes();
 const MAX_METADATA_BYTES: usize = 64 * 1024;
 
-/// Errors produced by archive encode/decode. Carries no host details beyond
-/// the codec's own message; callers layer I/O context on top.
+/// Errors produced when reading, encoding, or decoding an archive.
 #[derive(Debug)]
 pub enum SaveError {
     /// Bytes are not a `SAVE_MAGIC` archive (too short, or wrong magic).
@@ -73,6 +71,8 @@ pub enum SaveError {
     Compression(String),
     /// bincode failed to serialize or deserialize the payload schema.
     Serialization(String),
+    /// Reading the archive failed for a reason other than truncation.
+    Io(io::Error),
 }
 
 impl std::fmt::Display for SaveError {
@@ -82,11 +82,19 @@ impl std::fmt::Display for SaveError {
             Self::Corrupted(msg) => write!(f, "corrupted save archive: {msg}"),
             Self::Compression(msg) => write!(f, "save archive compression error: {msg}"),
             Self::Serialization(msg) => write!(f, "save archive serialization error: {msg}"),
+            Self::Io(error) => write!(f, "save archive read error: {error}"),
         }
     }
 }
 
-impl std::error::Error for SaveError {}
+impl std::error::Error for SaveError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 pub type SaveResult<T> = Result<T, SaveError>;
 
@@ -101,6 +109,7 @@ pub fn encode<T: Serialize + ?Sized>(value: &T) -> SaveResult<Vec<u8>> {
 fn encode_frame<T: Serialize + ?Sized>(value: &T, metadata: Option<&[u8]>) -> SaveResult<Vec<u8>> {
     let plain =
         bincode_legacy::serialize(value).map_err(|e| SaveError::Serialization(e.to_string()))?;
+    check_payload_size(plain.len())?;
     let compressed = zstd::bulk::compress(&plain, ZSTD_LEVEL)
         .map_err(|e| SaveError::Compression(e.to_string()))?;
     let metadata_bytes = metadata.map_or(0, |bytes| 8 + bytes.len());
@@ -185,7 +194,42 @@ pub fn decode<T: DeserializeOwned>(data: &[u8]) -> SaveResult<T> {
 /// schema decode (e.g. reading a header field first). Prefer [`decode`].
 pub fn decompress_payload(data: &[u8]) -> SaveResult<Vec<u8>> {
     let plain_len = payload_len(data)?;
-    let plain = zstd::bulk::decompress(&data[HEADER_BYTES..], plain_len)
+    decompress_frame(&data[HEADER_BYTES..], plain_len)
+}
+
+/// Read and decompress an archive. Check the header before buffering input
+/// and bound the compressed bytes by what the encoder can write for that size.
+pub fn read_payload(mut reader: impl Read) -> SaveResult<Vec<u8>> {
+    let mut header = [0; HEADER_BYTES];
+    reader.read_exact(&mut header).map_err(|error| {
+        if error.kind() == io::ErrorKind::UnexpectedEof {
+            SaveError::InvalidFormat
+        } else {
+            SaveError::Io(error)
+        }
+    })?;
+    let plain_len = payload_len(&header)?;
+    let limit = compressed_size_limit(plain_len);
+    let mut compressed = Vec::new();
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut compressed)
+        .map_err(SaveError::Io)?;
+    decompress_frame(&compressed, plain_len)
+}
+
+fn compressed_size_limit(plain_len: usize) -> usize {
+    // The optional skippable metadata frame adds two u32 fields and its data.
+    zstd::zstd_safe::compress_bound(plain_len) + 8 + MAX_METADATA_BYTES
+}
+
+fn decompress_frame(compressed: &[u8], plain_len: usize) -> SaveResult<Vec<u8>> {
+    if compressed.len() > compressed_size_limit(plain_len) {
+        return Err(SaveError::Corrupted(
+            "compressed archive is too large".into(),
+        ));
+    }
+    let plain = zstd::bulk::decompress(compressed, plain_len)
         .map_err(|e| SaveError::Compression(e.to_string()))?;
     if plain.len() != plain_len {
         return Err(SaveError::Corrupted(format!(
@@ -197,19 +241,24 @@ pub fn decompress_payload(data: &[u8]) -> SaveResult<Vec<u8>> {
 }
 
 fn payload_len(data: &[u8]) -> SaveResult<usize> {
-    if data.len() < HEADER_BYTES || &data[..8] != SAVE_MAGIC {
-        return Err(SaveError::InvalidFormat);
-    }
-    let plain_len = u64::from_le_bytes(data[8..16].try_into().expect("size field"));
-    let plain_len = usize::try_from(plain_len).map_err(|_| {
-        SaveError::Corrupted("archive size does not fit this platform".into())
-    })?;
-    if plain_len > MAX_SAVE_BYTES {
+    let (size, _) = data
+        .strip_prefix(SAVE_MAGIC)
+        .and_then(<[u8]>::split_first_chunk::<8>)
+        .ok_or(SaveError::InvalidFormat)?;
+    let plain_len = u64::from_le_bytes(*size);
+    let plain_len = usize::try_from(plain_len)
+        .map_err(|_| SaveError::Corrupted("archive size does not fit this platform".into()))?;
+    check_payload_size(plain_len)?;
+    Ok(plain_len)
+}
+
+fn check_payload_size(len: usize) -> SaveResult<()> {
+    if len > MAX_SAVE_BYTES {
         return Err(SaveError::Corrupted(format!(
-            "archive is too large: {plain_len} bytes"
+            "archive is too large: {len} bytes"
         )));
     }
-    Ok(plain_len)
+    Ok(())
 }
 
 /// Deserialize a decompressed payload with the exact-consumption check that
@@ -278,6 +327,10 @@ mod tests {
         assert!((cursor.position() as usize) < bytes.len());
         assert_eq!(decode::<Fixture>(&bytes).unwrap(), value);
         assert_eq!(
+            deserialize_plain::<Fixture>(&read_payload(bytes.as_slice()).unwrap()).unwrap(),
+            value
+        );
+        assert_eq!(
             read_metadata::<String>(&encode(&value).unwrap()[..]).unwrap(),
             None
         );
@@ -290,8 +343,16 @@ mod tests {
 
     #[test]
     fn rejects_wrong_magic_and_truncation() {
-        for data in [&b""[..], &b"GZHRSAV"[..], &b"GZHRSAV\0\0"[..], &b"NOTASAVE________"[..]] {
-            assert!(matches!(decode::<Fixture>(data), Err(SaveError::InvalidFormat)));
+        for data in [
+            &b""[..],
+            &b"GZHRSAV"[..],
+            &b"GZHRSAV\0\0"[..],
+            &b"NOTASAVE________"[..],
+        ] {
+            assert!(matches!(
+                decode::<Fixture>(data),
+                Err(SaveError::InvalidFormat)
+            ));
         }
     }
 
@@ -302,6 +363,24 @@ mod tests {
             decode::<Fixture>(&oversized),
             Err(SaveError::Corrupted(_))
         ));
+        let mut reader = std::io::Cursor::new(oversized);
+        assert!(matches!(
+            read_payload(&mut reader),
+            Err(SaveError::Corrupted(_))
+        ));
+        assert_eq!(reader.position(), HEADER_BYTES as u64);
+    }
+
+    #[test]
+    fn bounds_compressed_input_before_reaching_eof() {
+        let limit = compressed_size_limit(4);
+        let bytes = frame_compressed(4, &vec![0; limit + 32]);
+        let mut reader = std::io::Cursor::new(bytes);
+        assert!(matches!(
+            read_payload(&mut reader),
+            Err(SaveError::Corrupted(_))
+        ));
+        assert_eq!(reader.position() as usize, HEADER_BYTES + limit + 1);
     }
 
     #[test]

@@ -86,6 +86,7 @@ impl From<generals_save::SaveError> for SaveLoadError {
             E::Corrupted(msg) => Self::Corrupted(msg),
             E::Compression(msg) => Self::Compression(msg),
             E::Serialization(msg) => Self::Serialization(msg),
+            E::Io(error) => Self::Io(error),
         }
     }
 }

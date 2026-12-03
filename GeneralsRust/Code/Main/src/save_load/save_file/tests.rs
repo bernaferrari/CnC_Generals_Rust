@@ -156,6 +156,55 @@ fn save_list_sorts_new_and_legacy_envelopes_by_date() {
 }
 
 #[test]
+fn oversized_slots_are_rejected_without_removing_scratch_maps() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = SaveFileManager::with_save_directory(directory.path());
+    let scratch = directory.path().join("in-use.map");
+    std::fs::write(&scratch, b"current map").unwrap();
+    let mut file = File::create(manager.get_save_path("oversized")).unwrap();
+    file.write_all(&generals_save::frame_compressed(4, &[]))
+        .unwrap();
+    file.set_len(128 * 1024).unwrap();
+    drop(file);
+
+    assert!(matches!(
+        manager.load_game_snapshot("oversized"),
+        Err(SaveLoadError::Corrupted(_))
+    ));
+    assert!(matches!(
+        manager.get_save_info("oversized"),
+        Err(SaveLoadError::Corrupted(_))
+    ));
+    assert!(matches!(
+        manager.read_campaign_state("oversized"),
+        Err(SaveLoadError::Corrupted(_))
+    ));
+    assert_eq!(std::fs::read(scratch).unwrap(), b"current map");
+}
+
+#[test]
+fn archive_cannot_extract_its_map_over_another_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut manager = SaveFileManager::with_save_directory(directory.path());
+    manager
+        .save_game("candidate", &GameLogic::new(), &fixture_save_info())
+        .unwrap();
+    let other = manager.get_save_path("other");
+    std::fs::write(&other, b"existing save").unwrap();
+    rewrite_versioned_save_archive(&manager.get_save_path("candidate"), |archive| {
+        let map = archive.map.as_mut().unwrap();
+        map.save_game_map = "Save\\other.sav".into();
+        map.map_bytes = b"embedded map".to_vec();
+    });
+
+    assert!(matches!(
+        manager.load_game_snapshot("candidate"),
+        Err(SaveLoadError::Corrupted(_))
+    ));
+    assert_eq!(std::fs::read(other).unwrap(), b"existing save");
+}
+
+#[test]
 fn previous_archive_version_is_rejected_before_decoding_its_body() {
     let encoded = generals_save::encode(&6_u32).unwrap();
     assert!(matches!(
