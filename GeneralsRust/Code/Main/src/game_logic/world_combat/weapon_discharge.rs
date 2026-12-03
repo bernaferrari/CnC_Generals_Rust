@@ -356,7 +356,9 @@ pub(in super::super) fn fire_fx_weapon_speed(
     let Some(name) = object.weapon_name_for_slot(slot) else {
         return 0.0;
     };
-    let peel = crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name(name);
+    let Some(peel) = crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name(name) else {
+        return 0.0;
+    };
     if peel.weapon_speed > 0.0 && peel.weapon_speed < 999_000.0 {
         peel.weapon_speed
     } else {

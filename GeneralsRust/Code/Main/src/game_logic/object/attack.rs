@@ -67,8 +67,10 @@ impl Object {
                 }
                 TurretType::Invalid => glam::Mat4::IDENTITY,
             };
-            Some(self.get_transform_matrix()
-                * crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local))
+            Some(
+                self.get_transform_matrix()
+                    * crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local),
+            )
         };
         let Some(drawings) = self.get_template().receiving_draw_models_ref() else {
             // Weapon.cpp uses an identity attachment when there is no Drawable.
@@ -91,9 +93,16 @@ impl Object {
                 binding.launch_bone_base.as_deref(),
             ];
             let bone = |name: &str, index: i32| {
-                assets.pristine_bones_for_selected_draw(
-                    draw, self.drawable_instance_scale, name, index, 1,
-                ).ok().map(|bones| bones.into_iter().next())
+                assets
+                    .pristine_bones_for_selected_draw(
+                        draw,
+                        self.drawable_instance_scale,
+                        name,
+                        index,
+                        1,
+                    )
+                    .ok()
+                    .map(|bones| bones.into_iter().next())
             };
             let mut first = None;
             let mut selected = None;
@@ -104,12 +113,20 @@ impl Object {
                     if let Some(base) = base {
                         let value = bone(base, index)?;
                         found |= value.is_some();
-                        if kind == 3 { launch = value; }
+                        if kind == 3 {
+                            launch = value;
+                        }
                     }
                 }
-                if !found { break; }
-                if first.is_none() { first = Some(launch); }
-                if index == i32::from(barrel) + 1 { selected = Some(launch); }
+                if !found {
+                    break;
+                }
+                if first.is_none() {
+                    first = Some(launch);
+                    }
+                if index == i32::from(barrel) + 1 {
+                    selected = Some(launch);
+                }
             }
             if first.is_none() {
                 let mut found = false;
@@ -118,55 +135,73 @@ impl Object {
                     if let Some(base) = base {
                         let value = bone(base, 0)?;
                         found |= value.is_some();
-                        if kind == 3 { launch = value; }
+                        if kind == 3 {
+                            launch = value;
                     }
                 }
-                if found { first = Some(launch); }
             }
-            let Some(launch) = selected.or(first) else { continue };
+                if found {
+                    first = Some(launch);
+                }
+            }
+            let Some(launch) = selected.or(first) else {
+                continue;
+            };
             let mut local = launch.unwrap_or(glam::Mat4::IDENTITY);
             if turret != TurretType::Invalid {
                 let info = &draw.primary_turret;
                 let (yaw_name, pitch_name, art_yaw, art_pitch, ai) = match turret {
                     TurretType::Primary if info.primary_fields_valid => (
-                        info.yaw_bone.as_deref(), info.pitch_bone.as_deref(),
-                        info.yaw_art_angle_radians(), info.pitch_art_angle_radians(),
+                        info.yaw_bone.as_deref(),
+                        info.pitch_bone.as_deref(),
+                        info.yaw_art_angle_radians(),
+                        info.pitch_art_angle_radians(),
                         &self.turret_ai,
                     ),
                     TurretType::Secondary if info.alternate_fields_valid => (
-                        info.alternate_yaw_bone.as_deref(), info.alternate_pitch_bone.as_deref(),
-                        info.alternate_yaw_art_angle_radians(), info.alternate_pitch_art_angle_radians(),
+                        info.alternate_yaw_bone.as_deref(),
+                        info.alternate_pitch_bone.as_deref(),
+                        info.alternate_yaw_art_angle_radians(),
+                        info.alternate_pitch_art_angle_radians(),
                         self.alt_turret_ai.as_ref()?,
                     ),
                     _ => return None,
                 };
                 let pivot = |name: Option<&str>| -> Option<Vec3> {
                     match name {
-                        Some(name) => Some(bone(name, 0)?.map_or(Vec3::ZERO, |m| m.w_axis.truncate())),
+                        Some(name) => {
+                            Some(bone(name, 0)?.map_or(Vec3::ZERO, |m| m.w_axis.truncate()))
+                        }
                         None => Some(Vec3::ZERO),
                     }
                 };
                 let attachment = match draw.attach_to_drawable_bone.as_deref() {
                     Some(name) => {
                         let source = crate::assets::pristine_bones::PristineBoneSource {
-                            drawings, condition_bits: self.model_condition_bits,
+                            drawings,
+                            condition_bits: self.model_condition_bits,
                             mesh_scale: self.drawable_instance_scale,
                         };
-                        assets.pristine_bones_for_draws(&source, name, 0, 1).ok()?
-                            .first().map_or(Vec3::ZERO, |m| m.w_axis.truncate())
+                        assets
+                            .pristine_bones_for_draws(&source, name, 0, 1)
+                            .ok()?
+                            .first()
+                            .map_or(Vec3::ZERO, |m| m.w_axis.truncate())
                     }
                     None => Vec3::ZERO,
                 };
                 let yaw = pivot(yaw_name)? + attachment;
                 let pitch = pivot(pitch_name)? + attachment;
                 local = glam::Mat4::from_rotation_y(-art_pitch)
-                    * glam::Mat4::from_rotation_z(art_yaw) * local;
+                    * glam::Mat4::from_rotation_z(art_yaw)
+                    * local;
                 local = glam::Mat4::from_translation(yaw)
                     * glam::Mat4::from_rotation_z(ai.turret_angle_deg.to_radians())
                     * glam::Mat4::from_translation(-yaw)
                     * glam::Mat4::from_translation(pitch)
                     * glam::Mat4::from_rotation_y(-ai.turret_pitch_deg.to_radians())
-                    * glam::Mat4::from_translation(-pitch) * local;
+                    * glam::Mat4::from_translation(-pitch)
+                    * local;
             }
             // Bone matrices are C++ Z-up; the host pose is Y-up.
             let local = crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local);
@@ -652,7 +687,13 @@ impl Object {
         // Spawn-point soldiers are held in place yet autonomously fire.
         // Passive passenger routes retain their explicit containment policy.
         let held_passenger = (autonomous && self.contained_by.is_none())
-            || matches!(route, WeaponShotRoute::Passive { allow_held: true, .. });
+            || matches!(
+                route,
+                WeaponShotRoute::Passive {
+                    allow_held: true,
+                    ..
+                }
+            );
         let disabled = if held_passenger {
             self.status.under_construction || self.has_disabled_type_except_held()
         } else {
@@ -710,9 +751,12 @@ impl Object {
                         1.0
                     }
             };
-            let primary_ready = self.selected_weapon_ready_at_frame(0, current_time, logic_frame, rof(0));
-            let secondary_ready = self.selected_weapon_ready_at_frame(1, current_time, logic_frame, rof(1));
-            let tertiary_ready = self.selected_weapon_ready_at_frame(2, current_time, logic_frame, rof(2));
+            let primary_ready =
+                self.selected_weapon_ready_at_frame(0, current_time, logic_frame, rof(0));
+            let secondary_ready =
+                self.selected_weapon_ready_at_frame(1, current_time, logic_frame, rof(1));
+            let tertiary_ready =
+                self.selected_weapon_ready_at_frame(2, current_time, logic_frame, rof(2));
 
             if self.selected_authored_weapon_row().is_some() {
                 // AIStates.cpp fires the selected weapon. The chooser may keep
@@ -866,14 +910,19 @@ impl Object {
         }
         {}
 
-        let shot_rof = owned_rof.map(|rates| rates[slot as usize]).unwrap_or_else(|| {
+        let shot_rof = owned_rof
+            .map(|rates| rates[slot as usize])
+            .unwrap_or_else(|| {
             solo_set.map_or_else(
                 || self.weapon_bonus_fields().2,
                 |set| self.weapon_bonus_fields_with_solo_set(set).2,
             )
-        }) * if owned_rof.is_none() && target_has_faerie_fire {
+            })
+            * if owned_rof.is_none() && target_has_faerie_fire {
             crate::game_logic::host_avenger::FAERIE_FIRE_ROF_MULTIPLIER
-        } else { 1.0 };
+            } else {
+                1.0
+            };
         let fire_weapon_name = self.weapon_name_for_slot(slot).map(str::to_owned);
         let name = fire_weapon_name.as_deref();
         // C++ WeaponTemplate keeps each of these references per veterancy
@@ -888,7 +937,8 @@ impl Object {
         // Prefer store PrimaryDamage so baked promotion scalars on PRIMARY
         // are not stacked again with weapon_bonus_fields veterancy.
         let native_rule = self.selected_native_weapon_rule(slot);
-        let weapon_dtype = native_rule.as_ref()
+        let weapon_dtype = native_rule
+            .as_ref()
             .map(|rule| crate::game_logic::armor::map_store_damage_type(rule.damage_type))
             .or_else(|| name.and_then(crate::game_logic::armor::host_damage_type_for_weapon_name))
             // C++ WeaponTemplate ctor: m_damageType = DAMAGE_EXPLOSION. A
@@ -1102,12 +1152,14 @@ impl Object {
                     min_attack_range: rule.minimum_attack_range,
                 },
             )
-            .unwrap_or_else(|| {
-                name.map(
+            .or_else(|| {
+                name.and_then(
                     crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name,
                 )
-                .unwrap_or_default()
-            });
+            })
+            .unwrap_or_else(
+                crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel::unbound_programmatic,
+            );
         let historic_bonus = native_rule
             .as_ref()
             .map(
@@ -1126,7 +1178,9 @@ impl Object {
         let launch_transform = if projectile_object_name.is_empty() {
             None
         } else {
-            let barrel = self.pending_weapon_visual_capture.as_ref()
+            let barrel = self
+                .pending_weapon_visual_capture
+                .as_ref()
                 .map_or(0, |capture| capture.fired_barrel);
             self.projectile_launch_transform(slot, barrel, operation_effects.pristine_bones)
         };
@@ -1146,8 +1200,14 @@ impl Object {
             self.pending_weapon_fire_commit = None; // replaced after pending is built
         } else {
             auto_reloaded_clip = self.commit_weapon_ammo_and_clock(
-                slot, current_time, logic_frame, name, native_rule.as_deref(), shot_rof,
-                owned_rof.map_or(shot_rof, |rates| rates[slot as usize]), random,
+                slot,
+                current_time,
+                logic_frame,
+                name,
+                native_rule.as_deref(),
+                shot_rof,
+                owned_rof.map_or(shot_rof, |rates| rates[slot as usize]),
+                random,
             )?;
         }
         let shooter_id = self.id;
@@ -1287,9 +1347,14 @@ impl Object {
         let name = commit.fire_weapon_name.as_deref();
         let native_owned = self.selected_native_weapon_rule(slot);
         let auto_reloaded_clip = self.commit_weapon_ammo_and_clock(
-            slot, commit.current_time, commit.logic_frame, name,
-            native_owned.as_deref(), commit.shot_rof,
-            reload_rates.map_or(commit.shot_rof, |rates| rates[slot as usize]), random,
+            slot,
+            commit.current_time,
+            commit.logic_frame,
+            name,
+            native_owned.as_deref(),
+            commit.shot_rof,
+            reload_rates.map_or(commit.shot_rof, |rates| rates[slot as usize]),
+            random,
         )?;
         self.apply_weapon_fire_post_effects_commit(
             slot,
@@ -1331,7 +1396,10 @@ impl Object {
                 0x7fff_ffff
             } else {
                 frame.wrapping_add(Self::authored_weapon_delay_frames(
-                    rule, auto_reload, if auto_reload { reload_rof } else { rof }, random,
+                    rule,
+                    auto_reload,
+                    if auto_reload { reload_rof } else { rof },
+                    random,
                 ))
             };
             weapon.frame_clock_active = true;
@@ -1366,7 +1434,8 @@ impl Object {
                 None => crate::game_logic::weapon_bootstrap::host_delay_between_shots_secs_with_rof(name, rof),
             };
             if let Some(rolled) = rolled {
-                let nominal = self.weapon_slot(slot)
+                let nominal = self
+                    .weapon_slot(slot)
                     .map(|weapon| self.live_reload_interval(weapon, Some(name), rof))
                     .unwrap_or(rolled);
                 self.weapon_slot_mut(slot)?.last_fire_time = current_time + rolled - nominal;
@@ -1383,7 +1452,10 @@ impl Object {
     ) -> u32 {
         // C++ divides directly then REAL_TO_INT_FLOOR. Nonpositive/nonfinite
         // ROF has no supported portable conversion; do not invent a .01 floor.
-        assert!(rof.is_finite() && rof > 0.0, "unsupported authored weapon RATE_OF_FIRE");
+        assert!(
+            rof.is_finite() && rof > 0.0,
+            "unsupported authored weapon RATE_OF_FIRE"
+        );
         let mut bonus = generals_sim::weapon::WeaponBonus::new();
         bonus.set_field(generals_sim::weapon::WeaponBonusField::RateOfFire, rof);
         let frames = if reloading {
@@ -1410,11 +1482,21 @@ impl Object {
         sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
     ) {
         if record_tracker {
-            let possible_next_shot_frame = self.possible_next_shot_frame_for_slot_with_optional_solo_set(
-                slot, logic_frame, false, solo_set, owned_rof,
+            let possible_next_shot_frame = self
+                .possible_next_shot_frame_for_slot_with_optional_solo_set(
+                    slot,
+                    logic_frame,
+                    false,
+                    solo_set,
+                    owned_rof,
             );
             self.record_shot_at_target_with_optional_solo_set(
-                target_id, logic_frame, possible_next_shot_frame, solo_set, owned_rof, native_rule,
+                target_id,
+                logic_frame,
+                possible_next_shot_frame,
+                solo_set,
+                owned_rof,
+                native_rule,
             );
         }
         // AssistingClipSize residual: count one assist fire per real shot
@@ -1874,9 +1956,7 @@ impl Object {
         }
         let last = self.weapon_scatter_targets_unused[index].len() as i32 - 1;
         let pick = random.map_or_else(
-            || {
-                game_engine::common::random_value::get_game_logic_random_value(0, last)
-            },
+            || game_engine::common::random_value::get_game_logic_random_value(0, last),
             |random| random.next_int(0, last),
         ) as usize;
         let target_index = self.weapon_scatter_targets_unused[index][pick] as usize;

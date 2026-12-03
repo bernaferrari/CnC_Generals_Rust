@@ -15,7 +15,12 @@ pub(in crate::game_logic) struct ProjectileBehaviorDefinition {
 #[derive(Debug, Clone)]
 pub(in crate::game_logic) struct ProjectileLocomotorSet {
     pub(in crate::game_logic) name: String,
-    pub(in crate::game_logic) members: Box<[(String, Option<super::locomotor_bootstrap::HostLocomotorBinding>)]>,
+    pub(in crate::game_logic) members: Box<
+        [(
+            String,
+            Option<super::locomotor_bootstrap::HostLocomotorBinding>,
+        )],
+    >,
 }
 #[derive(Debug, Clone, Copy)]
 pub(in crate::game_logic) struct ProjectileMissileLaunch {
@@ -72,16 +77,27 @@ impl ProjectileDefinitions {
             for set in &mut profile.locomotor_sets {
                 for (name, binding) in &mut set.members {
                     *binding = store.and_then(|store| {
-                        super::locomotor_bootstrap::resolve_host_locomotor_binding_from_store(store, name)
+                        super::locomotor_bootstrap::resolve_host_locomotor_binding_from_store(
+                            store, name,
+                        )
                     });
                 }
             }
-            profile.locomotor = profile.locomotor_sets.iter()
+            profile.locomotor = profile
+                .locomotor_sets
+                .iter()
                 .find(|set| set.name.eq_ignore_ascii_case("SET_NORMAL"))
                 .and_then(|set| {
                     let bindings = || set.members.iter().filter_map(|(_, binding)| *binding);
-                    bindings().find(|binding| binding.locomotor_surfaces & super::object::LOCO_SURFACE_AIR != 0)
-                        .or_else(|| bindings().find(|binding| binding.locomotor_surfaces & super::object::LOCO_SURFACE_GROUND != 0))
+                    bindings()
+                        .find(|binding| {
+                            binding.locomotor_surfaces & super::object::LOCO_SURFACE_AIR != 0
+                        })
+                        .or_else(|| {
+                            bindings().find(|binding| {
+                                binding.locomotor_surfaces & super::object::LOCO_SURFACE_GROUND != 0
+                            })
+                        })
                         .or_else(|| bindings().next())
                 });
         }
@@ -130,7 +146,8 @@ impl ProjectileDefinitions {
         }
         let mut geometry_template = super::ThingTemplate::new(name);
         super::GameLogic::apply_authored_geometry(&mut geometry_template, definition);
-        self.geometry.insert(name.to_owned(), geometry_template.geometry_info);
+        self.geometry
+            .insert(name.to_owned(), geometry_template.geometry_info);
         let mut text = format!("Object {name}\n");
         let mut behaviors = Vec::new();
         let mut missile_launch = None;
@@ -159,19 +176,38 @@ impl ProjectileDefinitions {
                 authored: module.clone(),
                 physics,
             });
-            if missile_launch.is_none() && module.class_name.eq_ignore_ascii_case("MissileAIUpdate") {
+            if missile_launch.is_none() && module.class_name.eq_ignore_ascii_case("MissileAIUpdate")
+            {
                 let real = |field: &str| -> Result<f32, String> {
-                    let Some(value) = module.attribute(field) else { return Ok(0.0); };
-                    let parsed = value.trim().parse::<f32>()
+                    let Some(value) = module.attribute(field) else {
+                        return Ok(0.0);
+                    };
+                    let parsed = value
+                        .trim()
+                        .parse::<f32>()
                         .map_err(|_| format!("{name}: invalid MissileAIUpdate {field}"))?;
-                    if !parsed.is_finite() { return Err(format!("{name}: invalid MissileAIUpdate {field}")); }
+                    if !parsed.is_finite() {
+                        return Err(format!("{name}: invalid MissileAIUpdate {field}"));
+                    }
                     Ok(parsed)
                 };
                 let boolean = |field: &str| -> Result<bool, String> {
                     match module.attribute(field).map(str::trim) {
                         None => Ok(false),
-                        Some(value) if value.eq_ignore_ascii_case("yes") || value.eq_ignore_ascii_case("true") || value == "1" => Ok(true),
-                        Some(value) if value.eq_ignore_ascii_case("no") || value.eq_ignore_ascii_case("false") || value == "0" => Ok(false),
+                        Some(value)
+                            if value.eq_ignore_ascii_case("yes")
+                                || value.eq_ignore_ascii_case("true")
+                                || value == "1" =>
+                        {
+                            Ok(true)
+                        }
+                        Some(value)
+                            if value.eq_ignore_ascii_case("no")
+                                || value.eq_ignore_ascii_case("false")
+                                || value == "0" =>
+                        {
+                            Ok(false)
+                        }
                         Some(_) => Err(format!("{name}: invalid MissileAIUpdate {field}")),
                     }
                 };
@@ -256,10 +292,18 @@ impl ProjectileDefinitions {
                 flight,
                 lifecycle,
                 behaviors: behaviors.into_boxed_slice(),
-                locomotor_sets: definition.locomotor_sets.iter().map(|set| ProjectileLocomotorSet {
+                locomotor_sets: definition
+                    .locomotor_sets
+                    .iter()
+                    .map(|set| ProjectileLocomotorSet {
                     name: set.set_name.clone(),
-                    members: set.locomotor_names.iter().map(|name| (name.clone(), None)).collect(),
-                }).collect(),
+                        members: set
+                            .locomotor_names
+                            .iter()
+                            .map(|name| (name.clone(), None))
+                            .collect(),
+                    })
+                    .collect(),
                 locomotor: None,
                 missile_launch,
                 gravity,
@@ -307,7 +351,7 @@ mod tests {
         let mut enemy = Player::new(1, Team::GLA, "target", false);
         enemy.alliance_team = 2;
         game.add_player(enemy);
-        use crate::fixture_content::{admit_fixture_content, FixtureObject, FixtureWeapon};
+        use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
         // C++ Objects come from authored INI: the launcher and its victim are
         // AIUpdate vehicles, the missile carries MissileAIUpdate.
         admit_fixture_content(
@@ -519,7 +563,13 @@ mod tests {
                 .is_err()
         );
         assert_eq!(
-            owner.weapon_definition_base.as_ref().unwrap().get("localprofileweapon").unwrap().primary_damage,
+            owner
+                .weapon_definition_base
+                .as_ref()
+                .unwrap()
+                .get("localprofileweapon")
+                .unwrap()
+                .primary_damage,
             20.0
         );
         let id = owner
@@ -682,7 +732,10 @@ mod tests {
             .applied_upgrades
             .insert("Upgrade_AmericaCountermeasures".into());
         assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
-        let state = owner.countermeasures.get(target).expect("launch report state");
+        let state = owner
+            .countermeasures
+            .get(target)
+            .expect("launch report state");
         assert_eq!(owner.countermeasures.total_reports(), 1);
         assert_eq!(state.incoming_missiles, 1);
         assert!(owner.combat_system.projectiles_snapshot()[0].cm_reported);
@@ -793,6 +846,15 @@ Object StingerMissile
  DistanceToTargetForLock = 100
  End
  Locomotor = SET_NORMAL StingerMissileLocomotor
+End
+Object GenericTankShell
+ Behavior = DumbProjectileBehavior AuthoredShell
+ FirstHeight = 10
+ SecondHeight = 10
+ FirstPercentIndent = 50%
+ SecondPercentIndent = 90%
+ MaxLifespan = 10000
+ End
 End
 Object StrategyCenterArtilleryShell
  Behavior = PhysicsBehavior AuthoredPhys

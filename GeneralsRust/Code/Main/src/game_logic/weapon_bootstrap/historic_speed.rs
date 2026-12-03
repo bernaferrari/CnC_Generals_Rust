@@ -133,8 +133,13 @@ pub struct HostWeaponSpeedPeel {
     pub min_attack_range: f32,
 }
 
-impl Default for HostWeaponSpeedPeel {
-    fn default() -> Self {
+impl HostWeaponSpeedPeel {
+    /// Compatibility values for a programmatic weapon with no WeaponTemplate.
+    ///
+    /// This is not catalog data: C++ `Weapon` instances are constructed from a
+    /// resolved template, so production authored fire must observe `Some` from
+    /// the store lookup rather than silently treating absence as authored zero.
+    pub fn unbound_programmatic() -> Self {
         Self {
             weapon_speed: 0.0,
             min_weapon_speed: 0.0,
@@ -152,10 +157,12 @@ impl Default for HostWeaponSpeedPeel {
 /// (DumbProjectileBehavior.cpp:338-355). This lookup owns catalog selection
 /// only and must not turn sentinels into zero, clamp authored negatives, or
 /// substitute a synthetic seed for a present template.
-pub fn host_weapon_speed_peel_for_weapon_name(name: &str) -> HostWeaponSpeedPeel {
+pub fn host_weapon_speed_peel_for_weapon_name(name: &str) -> Option<HostWeaponSpeedPeel> {
     use super::with_host_weapon_store as with_weapon_store;
     with_weapon_store(|store| {
-        store.find_weapon_template(name).map(|wt| HostWeaponSpeedPeel {
+        store
+            .find_weapon_template(name)
+            .map(|wt| HostWeaponSpeedPeel {
             weapon_speed: wt.weapon_speed,
             min_weapon_speed: wt.min_weapon_speed,
             scale_weapon_speed: wt.is_scale_weapon_speed,
@@ -165,5 +172,4 @@ pub fn host_weapon_speed_peel_for_weapon_name(name: &str) -> HostWeaponSpeedPeel
     })
     .ok()
     .flatten()
-    .unwrap_or_default()
 }

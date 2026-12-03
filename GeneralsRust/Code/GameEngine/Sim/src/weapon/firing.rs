@@ -226,23 +226,20 @@ pub fn evaluate_weapon_delivery(facts: WeaponDeliveryFacts) -> WeaponDeliveryDec
         };
     }
 
-    // Authored WeaponSpeed is positive (999999 is the effectively-instant
-    // default). Rust treats a non-positive value as no travel rather than
-    // dividing by zero and inventing an infinite delayed hit.
-    let delay_in_frames = if facts.weapon_speed > 0.0 {
-        facts.source_victim_distance / facts.weapon_speed
-    } else {
-        0.0
-    };
+    // Weapon.cpp:1002-1006 unconditionally divides by the authored speed.
+    // There is no 999999 instant sentinel in this arithmetic, and a negative
+    // signed speed takes the immediate branch because its quotient is negative.
+    let delay_in_frames = facts.source_victim_distance / facts.weapon_speed;
     if delay_in_frames < 1.0 {
         WeaponDeliveryDecision::ImmediateDamage {
             damage_at_source: facts.damage_dealt_at_self_position,
             damage_id_is_victim,
         }
     } else {
-        // REAL_TO_INT_CEIL. Saturating conversion is outside the authored
-        // positive finite-speed domain but avoids inventing UB in Rust.
-        let whole_frames = delay_in_frames.ceil().max(0.0) as u32;
+        // REAL_TO_INT_CEIL adds almost-one before conversion, so positive
+        // integral travel times gain one frame; out-of-range/NaN inputs produce
+        // the x87 integer-indefinite bit pattern through the shared conversion.
+        let whole_frames = game_engine::base_type::real_to_int_ceil(delay_in_frames) as u32;
         WeaponDeliveryDecision::DelayedDamage {
             whole_frames,
             damage_frame: facts.current_frame.wrapping_add(whole_frames),
@@ -601,6 +598,48 @@ mod tests {
             WeaponDeliveryDecision::DelayedDamage {
                 whole_frames: 2,
                 damage_frame: 102,
+                damage_at_source: false,
+                damage_id_is_victim: true,
+            }
+        );
+    }
+
+    #[test]
+    fn projectileless_delay_preserves_integral_bias_and_signed_speeds() {
+        let mut facts = delivery();
+        facts.source_victim_distance = 60.0;
+        assert_eq!(
+            evaluate_weapon_delivery(facts),
+            WeaponDeliveryDecision::DelayedDamage {
+                whole_frames: 3,
+                damage_frame: 103,
+                damage_at_source: false,
+                damage_id_is_victim: true,
+            },
+            "REAL_TO_INT_CEIL(2.0) is 3, not ordinary ceil's 2"
+        );
+
+        facts.weapon_speed = -30.0;
+        assert_eq!(
+            evaluate_weapon_delivery(facts),
+            WeaponDeliveryDecision::ImmediateDamage {
+                damage_at_source: false,
+                damage_id_is_victim: true,
+            },
+            "negative authored speed makes the C++ quotient negative and immediate"
+        );
+    }
+
+    #[test]
+    fn projectileless_constructor_speed_is_large_divisor_not_instant_sentinel() {
+        let mut facts = delivery();
+        facts.weapon_speed = 999_999.0;
+        facts.source_victim_distance = 1_999_998.0;
+        assert_eq!(
+            evaluate_weapon_delivery(facts),
+            WeaponDeliveryDecision::DelayedDamage {
+                whole_frames: 3,
+                damage_frame: 103,
                 damage_at_source: false,
                 damage_id_is_victim: true,
             }

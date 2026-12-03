@@ -178,12 +178,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        dt_name,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        death_name,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(dt_name),
+                    crate::game_logic::armor::death_type_from_legacy_name(death_name),
                     None,
                     presentation_effects,
                 )?;
@@ -215,8 +211,7 @@ impl GameLogic {
                     id,
                     None,
                     presentation_effects,
-                )
-                ?;
+                )?;
             }
             if self.objects.get(&id).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
@@ -477,10 +472,17 @@ impl GameLogic {
                 o.movement.velocity = vel;
                 let p = o.get_position();
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, p + vel, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(
+                    id,
+                    p + vel,
+                    self.frame,
+                    presentation_effects,
+                ) {
                     continue;
                 }
-                let Some(o) = self.objects.get_mut(&id) else { continue };
+                let Some(o) = self.objects.get_mut(&id) else {
+                    continue;
+                };
                 o.tomahawk_missile_travelled += step;
                 o.set_orientation_with_partition_owner(
                     vel.z.atan2(vel.x),
@@ -507,16 +509,16 @@ impl GameLogic {
                 o.status.effectively_dead = true;
                 o.tomahawk_missile_projectile = false;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(
+                    id,
+                    pos,
+                    self.frame,
+                    presentation_effects,
+                ) {
                     continue;
                 }
             }
-            self.apply_tomahawk_residual_at_with_effects(
-                pos,
-                source,
-                None,
-                presentation_effects,
-            )?;
+            self.apply_tomahawk_residual_at_with_effects(pos, source, None, presentation_effects)?;
             self.mark_object_for_destruction_with_effects(id, team, presentation_effects);
         }
 
@@ -585,8 +587,8 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<(u32, bool)> {
         use crate::game_logic::host_tomahawk::{
             TOMAHAWK_DAMAGE_TYPE, TOMAHAWK_DEATH_TYPE, TOMAHAWK_FIRE_AUDIO,
-            TOMAHAWK_SECONDARY_RADIUS, is_legal_tomahawk_splash_target,
-            tomahawk_damage_at, tomahawk_scatter_aim, tomahawk_scatter_misses_infantry,
+            TOMAHAWK_SECONDARY_RADIUS, is_legal_tomahawk_splash_target, tomahawk_damage_at,
+            tomahawk_scatter_aim, tomahawk_scatter_misses_infantry,
         };
 
         let source_team = source
@@ -691,12 +693,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        TOMAHAWK_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        TOMAHAWK_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(TOMAHAWK_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(TOMAHAWK_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -728,8 +726,7 @@ impl GameLogic {
                     id,
                     None,
                     presentation_effects,
-                )
-                ?;
+                )?;
             }
             if self.objects.get(&id).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
@@ -764,10 +761,16 @@ impl GameLogic {
             return false;
         };
         // hq-2qedt.249: key on authored Raptor missile PRIMARY (WeaponStore identity).
-        if !crate::game_logic::host_raptor::authors_raptor_missile(obj.authored_primary_weapon_names(), None) {
+        if !crate::game_logic::host_raptor::authors_raptor_missile(
+            obj.authored_primary_weapon_names(),
+            None,
+        ) {
             return false;
         }
-        let king = crate::game_logic::host_raptor::authors_raptor_missile(obj.authored_primary_weapon_names(), Some(true));
+        let king = crate::game_logic::host_raptor::authors_raptor_missile(
+            obj.authored_primary_weapon_names(),
+            Some(true),
+        );
         obj.applied_upgrades
             .insert(UPGRADE_AMERICA_LASER_MISSILES.to_string());
         let laser = has_laser_missiles_upgrade(&obj.applied_upgrades);
@@ -810,8 +813,7 @@ impl GameLogic {
         use crate::game_logic::host_raptor::{
             RAPTOR_DAMAGE_TYPE, RAPTOR_DEATH_TYPE, RAPTOR_FIRE_AUDIO, RAPTOR_PRIMARY_RADIUS,
             has_laser_missiles_upgrade, is_king_raptor_template, is_legal_raptor_target,
-            raptor_damage_at, raptor_scatter_aim,
-            raptor_scatter_misses_infantry,
+            raptor_damage_at, raptor_scatter_aim, raptor_scatter_misses_infantry,
         };
 
         let (source_team, is_king, has_laser) = {
@@ -819,7 +821,10 @@ impl GameLogic {
                 if let Some(obj) = self.objects.get(&sid) {
                     (
                         obj.team,
-                        crate::game_logic::host_raptor::authors_raptor_missile(obj.authored_primary_weapon_names(), Some(true)),
+                        crate::game_logic::host_raptor::authors_raptor_missile(
+                            obj.authored_primary_weapon_names(),
+                            Some(true),
+                        ),
                         has_laser_missiles_upgrade(&obj.applied_upgrades),
                     )
                 } else {
@@ -927,12 +932,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        RAPTOR_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        RAPTOR_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(RAPTOR_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(RAPTOR_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -964,8 +965,7 @@ impl GameLogic {
                     id,
                     None,
                     presentation_effects,
-                )
-                ?;
+                )?;
             }
             if self.objects.get(&id).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
@@ -999,7 +999,10 @@ impl GameLogic {
             return false;
         };
         // hq-2qedt.248: gate on authored standard MiG missile PRIMARY, not template name.
-        if !crate::game_logic::host_mig::authors_mig_missile(obj.authored_primary_weapon_names(), Some(false)) {
+        if !crate::game_logic::host_mig::authors_mig_missile(
+            obj.authored_primary_weapon_names(),
+            Some(false),
+        ) {
             return false;
         }
         obj.applied_upgrades
@@ -1013,9 +1016,9 @@ impl GameLogic {
             .authored_player_upgrade_weapon_name(0)
             .unwrap_or(mig_weapon_name(loadout))
             .to_string();
-        let Some(mut w) = self.with_own_services(|| {
-            crate::game_logic::ThingTemplate::weapon_from_host_store(&name)
-        }) else {
+        let Some(mut w) = self
+            .with_own_services(|| crate::game_logic::ThingTemplate::weapon_from_host_store(&name))
+        else {
             return false;
         };
         let Some(obj) = self.objects.get_mut(&object_id) else {
@@ -1039,7 +1042,10 @@ impl GameLogic {
             return false;
         };
         // hq-2qedt.248: gate on authored Nuke MiG missile PRIMARY, not template name.
-        if !crate::game_logic::host_mig::authors_mig_missile(obj.authored_primary_weapon_names(), Some(true)) {
+        if !crate::game_logic::host_mig::authors_mig_missile(
+            obj.authored_primary_weapon_names(),
+            Some(true),
+        ) {
             return false;
         }
         obj.applied_upgrades
@@ -1053,9 +1059,9 @@ impl GameLogic {
             .authored_player_upgrade_weapon_name(0)
             .unwrap_or(mig_weapon_name(loadout))
             .to_string();
-        let Some(mut w) = self.with_own_services(|| {
-            crate::game_logic::ThingTemplate::weapon_from_host_store(&name)
-        }) else {
+        let Some(mut w) = self
+            .with_own_services(|| crate::game_logic::ThingTemplate::weapon_from_host_store(&name))
+        else {
             return false;
         };
         let Some(obj) = self.objects.get_mut(&object_id) else {
@@ -1105,7 +1111,10 @@ impl GameLogic {
                     (
                         obj.team,
                         mig_loadout(
-                            crate::game_logic::host_mig::authors_mig_missile(obj.authored_primary_weapon_names(), Some(true)),
+                            crate::game_logic::host_mig::authors_mig_missile(
+                                obj.authored_primary_weapon_names(),
+                                Some(true),
+                            ),
                             &obj.applied_upgrades,
                         ),
                     )
@@ -1230,12 +1239,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        dt_name,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        death_name,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(dt_name),
+                    crate::game_logic::armor::death_type_from_legacy_name(death_name),
                     None,
                     presentation_effects,
                 )?;
@@ -1267,8 +1272,7 @@ impl GameLogic {
                     id,
                     None,
                     presentation_effects,
-                )
-                ?;
+                )?;
             }
             if self.objects.get(&id).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
@@ -1345,13 +1349,21 @@ impl GameLogic {
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
+        // C++ never invents the projectile ThingTemplate at fire time. An
+        // absent catalog row means the projectile cannot be constructed.
         if !self.templates.contains_key(FIRE_BASE_PROJECTILE) {
-            let mut t = ThingTemplate::new(FIRE_BASE_PROJECTILE);
-            t.add_kind_of(KindOf::Projectile)
-                .set_health(FIRE_BASE_SHELL_MAX_HEALTH)
-                .set_cost(0, 0);
-            self.templates.insert(FIRE_BASE_PROJECTILE.to_string(), t);
+            return None;
         }
+        let dumb_flight =
+            match crate::game_logic::weapon_bootstrap::host_projectile_flight_for_object_name(
+                &self.projectile_definitions,
+                FIRE_BASE_PROJECTILE,
+            ) {
+                Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(flight)) => {
+                    flight
+        }
+                _ => return None,
+            };
         let team = self
             .objects
             .get(&source_id)
@@ -1411,7 +1423,7 @@ impl GameLogic {
             None,
             presentation_effects,
         )?;
-        let frames = fire_base_shell_flight_frames(start, aim).max(1);
+        let frames = fire_base_shell_flight_frames(start, aim, &dumb_flight)?.max(1);
         if let Some(o) = self.objects.get_mut(&pid) {
             o.fire_base_shell_projectile = true;
             o.fire_base_shell_from = Some([start.x, start.y, start.z]);
@@ -1484,10 +1496,17 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&id) {
                 let prev = o.get_position();
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(
+                    id,
+                    pos,
+                    self.frame,
+                    presentation_effects,
+                ) {
                     continue;
                 }
-                let Some(o) = self.objects.get_mut(&id) else { continue };
+                let Some(o) = self.objects.get_mut(&id) else {
+                    continue;
+                };
                 let d = pos - prev;
                 if d.length_squared() > 1.0e-6 {
                     o.set_orientation_with_partition_owner(
@@ -1512,7 +1531,12 @@ impl GameLogic {
                 o.status.effectively_dead = true;
                 o.fire_base_shell_projectile = false;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(
+                    id,
+                    pos,
+                    self.frame,
+                    presentation_effects,
+                ) {
                     continue;
                 }
             }
@@ -1656,12 +1680,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        FIRE_BASE_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        FIRE_BASE_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(FIRE_BASE_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(FIRE_BASE_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -1693,8 +1713,7 @@ impl GameLogic {
                     id,
                     None,
                     presentation_effects,
-                )
-                ?;
+                )?;
             }
             if self.objects.get(&id).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(

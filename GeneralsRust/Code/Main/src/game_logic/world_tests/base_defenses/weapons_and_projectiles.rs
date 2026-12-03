@@ -241,7 +241,15 @@ fn king_raptor_residual_laser_intercepts_missile() {
     let raptor_id = game_logic
         .create_object("AirF_AmericaJetRaptor", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("king raptor");
-    author_test_point_defense(&mut game_logic, raptor_id, 1, KING_RAPTOR_PDL_FIRE_RANGE as u32, 125, false, "AirF_PointDefenseLaserBeam");
+    author_test_point_defense(
+        &mut game_logic,
+        raptor_id,
+        1,
+        KING_RAPTOR_PDL_FIRE_RANGE as u32,
+        125,
+        false,
+        "AirF_PointDefenseLaserBeam",
+    );
     let missile_id = game_logic
         .create_object(
             "TestMissile",
@@ -523,12 +531,9 @@ fn scud_launcher_residual_area_and_toxin() {
     // Host residual path: combat fire can miss weapon-ready windows in unit tests;
     // apply the SCUD area residual at the impact point directly (C++ detonation).
     if game_logic.scud_poison_zones().area_blasts == 0 {
-        let _ = game_logic.apply_scud_area_at(
-            Vec3::new(250.0, 0.0, 0.0),
-            Some(scud_id),
-            Team::GLA,
-            false,
-        ).unwrap();
+        let _ = game_logic
+            .apply_scud_area_at(Vec3::new(250.0, 0.0, 0.0), Some(scud_id), Team::GLA, false)
+            .unwrap();
     }
 
     assert!(
@@ -591,12 +596,9 @@ fn scud_launcher_residual_area_and_toxin() {
         LOGIC_FRAME_TIMESTEP,
     );
     if game_logic.scud_poison_zones().zones_spawned == 0 {
-        let _ = game_logic.apply_scud_area_at(
-            Vec3::new(260.0, 0.0, 0.0),
-            Some(scud_id),
-            Team::GLA,
-            true,
-        ).unwrap();
+        let _ = game_logic
+            .apply_scud_area_at(Vec3::new(260.0, 0.0, 0.0), Some(scud_id), Team::GLA, true)
+            .unwrap();
     }
 
     assert!(
@@ -664,6 +666,14 @@ fn tomahawk_missile_projectile_lobs_and_impacts() {
         .add_kind_of(KindOf::Attackable)
         .set_health(5000.0);
     logic.templates.insert("TestTank".into(), tank);
+    let mut shell = ThingTemplate::new(FIRE_BASE_PROJECTILE);
+    shell
+        .add_kind_of(KindOf::Projectile)
+        .add_kind_of(KindOf::Attackable)
+        .set_health(100.0);
+    logic.templates.insert(FIRE_BASE_PROJECTILE.into(), shell);
+    logic.projectile_definitions =
+        crate::game_logic::projectile_definitions::fixture_projectile_definitions();
 
     let src = logic
         .create_object(
@@ -854,6 +864,14 @@ fn fire_base_shell_scale_speed_lob_and_blast() {
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
     logic.templates.insert("TestTank".into(), tank);
+    let mut shell = ThingTemplate::new(FIRE_BASE_PROJECTILE);
+    shell
+        .add_kind_of(KindOf::Projectile)
+        .add_kind_of(KindOf::Attackable)
+        .set_health(100.0);
+    logic.templates.insert(FIRE_BASE_PROJECTILE.into(), shell);
+    logic.projectile_definitions =
+        crate::game_logic::projectile_definitions::fixture_projectile_definitions();
 
     let src = logic
         .create_object("AmericaFireBase", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -864,10 +882,17 @@ fn fire_base_shell_scale_speed_lob_and_blast() {
     let hp_before = logic.host_object(enemy).unwrap().health.current;
     let from = Vec3::new(0.0, 0.0, 0.0);
     let aim = Vec3::new(150.0, 0.0, 0.0);
-    let speed = fire_base_scaled_weapon_speed(from, aim);
+    let speed = fire_base_scaled_weapon_speed(from, aim).expect("catalog speed");
     assert!(speed >= FIRE_BASE_MIN_WEAPON_SPEED - 0.01);
     assert!(speed <= FIRE_BASE_PROJECTILE_SPEED + 0.01);
-    let frames = fire_base_shell_flight_frames(from, aim);
+    let dumb = match crate::game_logic::weapon_bootstrap::host_projectile_flight_for_object_name(
+        &logic.projectile_definitions,
+        FIRE_BASE_PROJECTILE,
+    ) {
+        Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(dumb)) => dumb.clone(),
+        other => panic!("expected GenericTankShell dumb flight, got {other:?}"),
+    };
+    let frames = fire_base_shell_flight_frames(from, aim, &dumb).expect("flight segments");
 
     let pid = logic
         .spawn_fire_base_shell_projectile(src, from, aim, Some(enemy))
@@ -1048,10 +1073,21 @@ fn combat_chinook_pdl_world(author_pdl: bool) -> GameLogic {
     let chinook_id = game_logic
         .create_object("AirF_AmericaVehicleChinook", Team::USA, Vec3::ZERO)
         .expect("combat chinook");
-    author_test_point_defense(&mut game_logic, chinook_id, 1, 100, 250, false, "AirF_PointDefenseLaserBeam");
+    author_test_point_defense(
+        &mut game_logic,
+        chinook_id,
+        1,
+        100,
+        250,
+        false,
+        "AirF_PointDefenseLaserBeam",
+    );
     if !author_pdl {
-        game_logic.host_object_mut(chinook_id).unwrap().template_mut().receiving_object_definition =
-            Some(std::sync::Arc::new(definition));
+        game_logic
+            .host_object_mut(chinook_id)
+            .unwrap()
+            .template_mut()
+            .receiving_object_definition = Some(std::sync::Arc::new(definition));
     }
     game_logic
         .create_object("TestMissile", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
@@ -1140,7 +1176,10 @@ fn authored_point_defense_modules_use_world_owned_weapons_and_independent_clocks
         for (id, team, name) in [(1, Team::USA, "Owner"), (2, Team::GLA, "Enemy")] {
             let mut player = crate::game_logic::Player::new(id, team, name, id == 1);
             player.alliance_team = id as i32;
-            player.set_map_relationship(if id == 1 { 2 } else { 1 }, game_engine::common::game_common::Relationship::Enemies);
+            player.set_map_relationship(
+                if id == 1 { 2 } else { 1 },
+                game_engine::common::game_common::Relationship::Enemies,
+            );
             world.add_player(player);
         }
         let source = r#"
@@ -1185,22 +1224,47 @@ Object AmericaTankPaladin
   End
 End
 "#;
-        world.admit_receiving_module_content(
-            crate::assets::ReceivingObjectContent::from_sources([("defense.ini".to_owned(), source.to_owned())]).unwrap()
-        ).unwrap();
+        world
+            .admit_receiving_module_content(
+                crate::assets::ReceivingObjectContent::from_sources([(
+                    "defense.ini".to_owned(),
+                    source.to_owned(),
+                )])
+                .unwrap(),
+            )
+            .unwrap();
         let mut weapons = std::collections::HashMap::new();
-        let ini = format!("Weapon DefenseFast\n PrimaryDamage = {damage}\n DamageType = UNRESISTABLE\n DeathType = NORMAL\n AttackRange = 80\n WeaponSpeed = 999999\n ProjectileObject = NONE\n DelayBetweenShots = 0\n AntiGround = Yes\nEnd\nWeapon DefenseSlow\n PrimaryDamage = 7\n DamageType = UNRESISTABLE\n DeathType = NORMAL\n AttackRange = 80\n WeaponSpeed = 999999\n ProjectileObject = NONE\n DelayBetweenShots = 1000\n AntiGround = Yes\nEnd\n");
-        crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(&mut weapons, &ini,
-            crate::assets::ini_template_loader::WeaponDefinitionLoadType::Normal);
-        world.admit_weapon_content_snapshot(weapons.into_values().map(|w| (w.name.clone(), w)).collect(), &[]).unwrap();
-        let carrier = world.create_object_for_player("UnusualDefenseCarrier", 1, Vec3::ZERO).unwrap();
-        let infantry = world.create_object_for_player("DefenseInfantry", 2, Vec3::new(20.0, 0.0, 0.0)).unwrap();
-        let vehicle = world.create_object_for_player("DefenseVehicle", 2, Vec3::new(30.0, 0.0, 0.0)).unwrap();
+        let ini = format!(
+            "Weapon DefenseFast\n PrimaryDamage = {damage}\n DamageType = UNRESISTABLE\n DeathType = NORMAL\n AttackRange = 80\n WeaponSpeed = 999999\n ProjectileObject = NONE\n DelayBetweenShots = 0\n AntiGround = Yes\nEnd\nWeapon DefenseSlow\n PrimaryDamage = 7\n DamageType = UNRESISTABLE\n DeathType = NORMAL\n AttackRange = 80\n WeaponSpeed = 999999\n ProjectileObject = NONE\n DelayBetweenShots = 1000\n AntiGround = Yes\nEnd\n"
+        );
+        crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
+            &mut weapons,
+            &ini,
+            crate::assets::ini_template_loader::WeaponDefinitionLoadType::Normal,
+        );
+        world
+            .admit_weapon_content_snapshot(
+                weapons.into_values().map(|w| (w.name.clone(), w)).collect(),
+                &[],
+            )
+            .unwrap();
+        let carrier = world
+            .create_object_for_player("UnusualDefenseCarrier", 1, Vec3::ZERO)
+            .unwrap();
+        let infantry = world
+            .create_object_for_player("DefenseInfantry", 2, Vec3::new(20.0, 0.0, 0.0))
+            .unwrap();
+        let vehicle = world
+            .create_object_for_player("DefenseVehicle", 2, Vec3::new(30.0, 0.0, 0.0))
+            .unwrap();
         (world, carrier, infantry, vehicle)
     }
     let (mut a, carrier, infantry, vehicle) = world(11);
     let (mut b, other_carrier, other_infantry, other_vehicle) = world(23);
-    assert_eq!((carrier, infantry, vehicle), (other_carrier, other_infantry, other_vehicle));
+    assert_eq!(
+        (carrier, infantry, vehicle),
+        (other_carrier, other_infantry, other_vehicle)
+    );
     a.update_point_defense_intercept().unwrap();
     a.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(a.host_object(infantry).unwrap().health.current, 89.0);
@@ -1216,33 +1280,61 @@ End
     assert_eq!(a.host_object(vehicle).unwrap().health.current, 93.0);
     assert_eq!(b.host_object(other_vehicle).unwrap().health.current, 93.0);
     let (mut named, authored, victim, _) = world(11);
-    named.host_object_mut(authored).unwrap().status.effectively_dead = true;
-    named.create_object_for_player("AmericaTankPaladin", 1, Vec3::ZERO).unwrap();
+    named
+        .host_object_mut(authored)
+        .unwrap()
+        .status
+        .effectively_dead = true;
+    named
+        .create_object_for_player("AmericaTankPaladin", 1, Vec3::ZERO)
+        .unwrap();
     named.update_point_defense_intercept().unwrap();
-    assert_eq!(named.host_object(victim).unwrap().health.current, 100.0,
-        "retail carrier name alone does not install a point-defense module");
+    assert_eq!(
+        named.host_object(victim).unwrap().health.current,
+        100.0,
+        "retail carrier name alone does not install a point-defense module"
+    );
 }
 
 #[test]
 fn point_defense_zero_delay_rescan_tracks_before_a_new_target_arrives() {
     let mut world = GameLogic::new();
     let mut carrier_template = crate::game_logic::ThingTemplate::new("RescanCarrier");
-    carrier_template.add_kind_of(KindOf::Vehicle).set_health(500.0);
-    world.templates.insert("RescanCarrier".into(), carrier_template);
+    carrier_template
+        .add_kind_of(KindOf::Vehicle)
+        .set_health(500.0);
+    world
+        .templates
+        .insert("RescanCarrier".into(), carrier_template);
     let mut target_template = crate::game_logic::ThingTemplate::new("RescanMissile");
-    target_template.add_kind_of(KindOf::Projectile).set_health(300.0);
-    world.templates.insert("RescanMissile".into(), target_template);
-    let carrier = world.create_object("RescanCarrier", Team::USA, Vec3::ZERO).unwrap();
+    target_template
+        .add_kind_of(KindOf::Projectile)
+        .set_health(300.0);
+    world
+        .templates
+        .insert("RescanMissile".into(), target_template);
+    let carrier = world
+        .create_object("RescanCarrier", Team::USA, Vec3::ZERO)
+        .unwrap();
     author_test_point_defense(&mut world, carrier, 1, 80, 0, false, "NONE");
     let mut parser = crate::assets::IniParser::new();
     parser.parse_ini_content(
         "Object RescanCarrier\n Behavior = PointDefenseLaserUpdate Defense\n WeaponTemplate = FixtureDefense\n PrimaryTargetTypes = SMALL_MISSILE\n ScanRange = 130\n ScanRate = 1000\n End\nEnd\n",
         "rescan.ini",
     ).unwrap();
-    world.host_object_mut(carrier).unwrap().template_mut().receiving_object_definition =
-        Some(std::sync::Arc::new(parser.get_definition("RescanCarrier").unwrap().clone()));
-    let first = world.create_object("RescanMissile", Team::GLA, Vec3::new(10.0, 0.0, 0.0)).unwrap();
-    let tracked = world.create_object("RescanMissile", Team::GLA, Vec3::new(40.0, 0.0, 0.0)).unwrap();
+    world
+        .host_object_mut(carrier)
+        .unwrap()
+        .template_mut()
+        .receiving_object_definition = Some(std::sync::Arc::new(
+        parser.get_definition("RescanCarrier").unwrap().clone(),
+    ));
+    let first = world
+        .create_object("RescanMissile", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
+        .unwrap();
+    let tracked = world
+        .create_object("RescanMissile", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
+        .unwrap();
     world.frame = 1;
     step_test_point_defense(&mut world);
     assert_eq!(world.host_object(first).unwrap().health.current, 200.0);
@@ -1251,38 +1343,65 @@ fn point_defense_zero_delay_rescan_tracks_before_a_new_target_arrives() {
     // GameLogicRandomValue(0, 3), and check that this update consumes only it.
     {
         let (object, partition) = world.host_object_and_partition_mut(first).unwrap();
-        object.set_position_with_partition_owner(Vec3::new(100.0, 0.0, 0.0), 2, &mut Default::default(), partition);
+        object.set_position_with_partition_owner(
+            Vec3::new(100.0, 0.0, 0.0),
+            2,
+            &mut Default::default(),
+            partition,
+        );
     }
     // Script the zero branch of GameLogicRandomValue(0, 3); the generator itself
     // must not move, so exactly one scripted draw is consumed per update.
     let untouched = world.logic_random.seed_words();
     let assert_only_scripted_draw = |world: &GameLogic| {
-        assert_eq!(world.logic_random.script_remaining(), 0, "the update consumed the scripted draw");
-        assert_eq!(world.logic_random.seed_words(), untouched, "and drew nothing beyond it");
+        assert_eq!(
+            world.logic_random.script_remaining(),
+            0,
+            "the update consumed the scripted draw"
+        );
+        assert_eq!(
+            world.logic_random.seed_words(),
+            untouched,
+            "and drew nothing beyond it"
+        );
     };
     world.logic_random.script_int(0, 3, 0);
     world.frame = 2;
     step_test_point_defense(&mut world);
     assert_only_scripted_draw(&world);
-    assert_eq!(world.host_object(tracked).unwrap().health.current, 300.0,
-        "an immediate rescan must not fire recursively");
+    assert_eq!(
+        world.host_object(tracked).unwrap().health.current,
+        300.0,
+        "an immediate rescan must not fire recursively"
+    );
 
-    let newcomer = world.create_object("RescanMissile", Team::GLA, Vec3::new(20.0, 0.0, 0.0)).unwrap();
+    let newcomer = world
+        .create_object("RescanMissile", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
+        .unwrap();
     world.frame = 3;
     step_test_point_defense(&mut world);
     assert_eq!(world.host_object(tracked).unwrap().health.current, 200.0);
-    assert_eq!(world.host_object(newcomer).unwrap().health.current, 300.0,
-        "the target selected on the preceding update stays tracked");
+    assert_eq!(
+        world.host_object(newcomer).unwrap().health.current,
+        300.0,
+        "the target selected on the preceding update stays tracked"
+    );
 
     // An already-dead tracked target takes the same zero-delay path, even
     // though no weapon fires on this update.
-    world.host_object_mut(tracked).unwrap().status.effectively_dead = true;
+    world
+        .host_object_mut(tracked)
+        .unwrap()
+        .status
+        .effectively_dead = true;
     world.logic_random.script_int(0, 3, 0);
     world.frame = 4;
     step_test_point_defense(&mut world);
     assert_only_scripted_draw(&world);
     assert_eq!(world.host_object(newcomer).unwrap().health.current, 300.0);
-    let later = world.create_object("RescanMissile", Team::GLA, Vec3::new(5.0, 0.0, 0.0)).unwrap();
+    let later = world
+        .create_object("RescanMissile", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
+        .unwrap();
     world.frame = 5;
     step_test_point_defense(&mut world);
     assert_eq!(world.host_object(newcomer).unwrap().health.current, 200.0);
@@ -1292,13 +1411,27 @@ fn point_defense_zero_delay_rescan_tracks_before_a_new_target_arrives() {
     // world actually drains its destruction list (PartitionManager.cpp:3267-94).
     {
         let (object, partition) = world.host_object_and_partition_mut(newcomer).unwrap();
-        object.set_position_with_partition_owner(Vec3::new(5.0, 0.0, 0.0), 6, &mut Default::default(), partition);
+        object.set_position_with_partition_owner(
+            Vec3::new(5.0, 0.0, 0.0),
+            6,
+            &mut Default::default(),
+            partition,
+        );
     }
     {
         let (object, partition) = world.host_object_and_partition_mut(later).unwrap();
-        object.set_position_with_partition_owner(Vec3::new(20.0, 0.0, 0.0), 6, &mut Default::default(), partition);
+        object.set_position_with_partition_owner(
+            Vec3::new(20.0, 0.0, 0.0),
+            6,
+            &mut Default::default(),
+            partition,
+        );
     }
-    world.host_object_mut(newcomer).unwrap().status.effectively_dead = true;
+    world
+        .host_object_mut(newcomer)
+        .unwrap()
+        .status
+        .effectively_dead = true;
     world.logic_random.script_int(0, 3, 0);
     world.frame = 6;
     step_test_point_defense(&mut world);
@@ -1308,8 +1441,11 @@ fn point_defense_zero_delay_rescan_tracks_before_a_new_target_arrives() {
     world.frame = 7;
     step_test_point_defense(&mut world);
     assert_only_scripted_draw(&world);
-    assert_eq!(world.host_object(later).unwrap().health.current, 300.0,
-        "zero-delay rescans retain the closest registered corpse without firing");
+    assert_eq!(
+        world.host_object(later).unwrap().health.current,
+        300.0,
+        "zero-delay rescans retain the closest registered corpse without firing"
+    );
 
     world.destroy_object(newcomer).unwrap();
     world.process_destroy_list();
@@ -1318,18 +1454,26 @@ fn point_defense_zero_delay_rescan_tracks_before_a_new_target_arrives() {
         world.frame = frame;
         step_test_point_defense(&mut world);
     }
-    assert!(world.host_object(later).unwrap().health.current < 300.0,
-        "after actual removal the next periodic scan can fire on the live target");
+    assert!(
+        world.host_object(later).unwrap().health.current < 300.0,
+        "after actual removal the next periodic scan can fire on the live target"
+    );
 }
 
 #[test]
 fn point_defense_save_restores_independent_module_clocks_without_touching_peer() {
     fn world(fast_damage: u32, slow_damage: u32) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         let mut world = GameLogic::new();
-        for (id, team, name) in [(1, Team::USA, "DefenseOwner"), (2, Team::GLA, "DefenseEnemy")] {
+        for (id, team, name) in [
+            (1, Team::USA, "DefenseOwner"),
+            (2, Team::GLA, "DefenseEnemy"),
+        ] {
             let mut player = crate::game_logic::Player::new(id, team, name, id == 1);
             player.alliance_team = id as i32;
-            player.set_map_relationship(if id == 1 { 2 } else { 1 }, game_engine::common::game_common::Relationship::Enemies);
+            player.set_map_relationship(
+                if id == 1 { 2 } else { 1 },
+                game_engine::common::game_common::Relationship::Enemies,
+            );
             world.add_player(player);
         }
         let objects = r#"
@@ -1373,29 +1517,59 @@ Object SnapshotDefenseVehicle
   End
 End
 "#;
-        world.admit_receiving_module_content(
-            crate::assets::ReceivingObjectContent::from_sources([
-                ("snapshot-defense.ini".to_owned(), objects.to_owned()),
-            ]).unwrap(),
-        ).unwrap();
+        world
+            .admit_receiving_module_content(
+                crate::assets::ReceivingObjectContent::from_sources([(
+                    "snapshot-defense.ini".to_owned(),
+                    objects.to_owned(),
+                )])
+                .unwrap(),
+            )
+            .unwrap();
         let mut weapons = std::collections::HashMap::new();
         let ini = format!(
             "Weapon SnapshotFastDefense\n PrimaryDamage = {fast_damage}\n DamageType = UNRESISTABLE\n DeathType = NORMAL\n AttackRange = 80\n WeaponSpeed = 999999\n ProjectileObject = NONE\n DelayBetweenShots = 100\n AntiGround = Yes\nEnd\n\
              Weapon SnapshotSlowDefense\n PrimaryDamage = {slow_damage}\n DamageType = UNRESISTABLE\n DeathType = NORMAL\n AttackRange = 80\n WeaponSpeed = 999999\n ProjectileObject = NONE\n DelayBetweenShots = 200\n AntiGround = Yes\nEnd\n"
         );
-        assert_eq!(crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
-            &mut weapons, &ini, crate::assets::ini_template_loader::WeaponDefinitionLoadType::Normal,
-        ), 2);
-        world.admit_weapon_content_snapshot(
-            weapons.into_values().map(|weapon| (weapon.name.clone(), weapon)).collect(), &[],
-        ).unwrap();
-        let carrier = world.create_object_for_player("SnapshotDefenseCarrier", 1, Vec3::ZERO).unwrap();
-        let infantry = world.create_object_for_player("SnapshotDefenseInfantry", 2, Vec3::new(20.0, 0.0, 0.0)).unwrap();
-        let vehicle = world.create_object_for_player("SnapshotDefenseVehicle", 2, Vec3::new(30.0, 0.0, 0.0)).unwrap();
+        assert_eq!(
+            crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
+                &mut weapons,
+                &ini,
+                crate::assets::ini_template_loader::WeaponDefinitionLoadType::Normal,
+            ),
+            2
+        );
+        world
+            .admit_weapon_content_snapshot(
+                weapons
+                    .into_values()
+                    .map(|weapon| (weapon.name.clone(), weapon))
+                    .collect(),
+                &[],
+            )
+            .unwrap();
+        let carrier = world
+            .create_object_for_player("SnapshotDefenseCarrier", 1, Vec3::ZERO)
+            .unwrap();
+        let infantry = world
+            .create_object_for_player("SnapshotDefenseInfantry", 2, Vec3::new(20.0, 0.0, 0.0))
+            .unwrap();
+        let vehicle = world
+            .create_object_for_player("SnapshotDefenseVehicle", 2, Vec3::new(30.0, 0.0, 0.0))
+            .unwrap();
         for id in [carrier, infantry, vehicle] {
-            assert!(world.host_object(id).unwrap().thing().template.receiving_client_template
-                .as_ref().and_then(|template| template.receiving_ai_identity()).is_some(),
-                "snapshot actors must retain their authored AI identity");
+            assert!(
+                world
+                    .host_object(id)
+                    .unwrap()
+                    .thing()
+                    .template
+                    .receiving_client_template
+                    .as_ref()
+                    .and_then(|template| template.receiving_ai_identity())
+                    .is_some(),
+                "snapshot actors must retain their authored AI identity"
+            );
         }
         (world, carrier, infantry, vehicle)
     }
@@ -1405,12 +1579,18 @@ End
         world.apply_owned_projectileless_delayed_damage().unwrap();
     }
     fn health(world: &GameLogic, infantry: ObjectId, vehicle: ObjectId) -> (f32, f32) {
-        (world.host_object(infantry).unwrap().health.current, world.host_object(vehicle).unwrap().health.current)
+        (
+            world.host_object(infantry).unwrap().health.current,
+            world.host_object(vehicle).unwrap().health.current,
+        )
     }
 
     let (mut source, carrier, infantry, vehicle) = world(10, 20);
     let (mut peer, peer_carrier, peer_infantry, peer_vehicle) = world(31, 37);
-    assert_eq!((carrier, infantry, vehicle), (peer_carrier, peer_infantry, peer_vehicle));
+    assert_eq!(
+        (carrier, infantry, vehicle),
+        (peer_carrier, peer_infantry, peer_vehicle)
+    );
     fire_frame(&mut source, 0);
     fire_frame(&mut peer, 0);
     assert_eq!(health(&source, infantry, vehicle), (990.0, 980.0));
@@ -1423,8 +1603,13 @@ End
     let encoded = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let (mut restored, restored_carrier, restored_infantry, restored_vehicle) = world(10, 20);
-    assert_eq!((carrier, infantry, vehicle), (restored_carrier, restored_infantry, restored_vehicle));
-    builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+    assert_eq!(
+        (carrier, infantry, vehicle),
+        (restored_carrier, restored_infantry, restored_vehicle)
+    );
+    builder
+        .restore_from_snapshot(&decoded, &mut restored)
+        .unwrap();
     assert_eq!(health(&restored, infantry, vehicle), (990.0, 980.0));
     assert_eq!(health(&peer, peer_infantry, peer_vehicle), (969.0, 963.0));
 
@@ -1437,10 +1622,21 @@ End
             7 => (980.0, 960.0),
             _ => unreachable!(),
         };
-        assert_eq!(health(&source, infantry, vehicle), expected, "source frame {frame}");
-        assert_eq!(health(&restored, infantry, vehicle), expected, "restored frame {frame}");
-        assert_eq!(health(&peer, peer_infantry, peer_vehicle), (969.0, 963.0),
-            "interleaving another same-ID world must not advance its clocks or damage");
+        assert_eq!(
+            health(&source, infantry, vehicle),
+            expected,
+            "source frame {frame}"
+        );
+        assert_eq!(
+            health(&restored, infantry, vehicle),
+            expected,
+            "restored frame {frame}"
+        );
+        assert_eq!(
+            health(&peer, peer_infantry, peer_vehicle),
+            (969.0, 963.0),
+            "interleaving another same-ID world must not advance its clocks or damage"
+        );
     }
     fire_frame(&mut peer, 1);
     assert_eq!(health(&peer, peer_infantry, peer_vehicle), (969.0, 963.0));

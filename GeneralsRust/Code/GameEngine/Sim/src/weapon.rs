@@ -3,6 +3,7 @@
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 
 mod approach;
+mod assist;
 mod bonus;
 mod catalog;
 mod definition;
@@ -14,9 +15,9 @@ mod pitch;
 mod range;
 mod selection;
 mod set_flags;
-mod speed;
 mod sets;
 mod slot;
+mod speed;
 mod targeting;
 
 pub use crate::object::WeaponDamageStatus;
@@ -26,6 +27,7 @@ pub use approach::{
     boundary_vector_2d, evaluate_weapon_approach, minimum_range_backup_direction,
     minimum_range_backup_position, minimum_range_backup_required,
 };
+pub use assist::{requests_assistance, within_request_assist_range};
 pub use bonus::{
     WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
     compute_weapon_bonus, compute_weapon_bonus_from_composed_flags,
@@ -53,18 +55,16 @@ pub use ini::{
     WeaponDefinitionLoadType, WeaponEffectOverrides, apply_weapon_ini, apply_weapon_ini_fields,
     parse_weapon_definitions_ini_into,
 };
-use range::RANGE_UNDERSIZE;
 pub use pitch::{
     TARGET_PITCH_ACCEPTABLE_DZ, WeaponPitchPoint, WeaponTargetPitchFacts, calc_target_pitches,
     target_pitch_is_limited, target_pitch_ranges_intersect, within_target_pitch,
 };
+use range::RANGE_UNDERSIZE;
 pub use range::{
     attack_range_with_multiplier, boundary_distance_2d, boundary_distance_squared_2d,
     bridge_abutment_distance_2d, goal_destination_attack_range, goal_destination_minimum_range,
-    within_attack_range_exact,
-    within_goal_destination_attack_range_squared,
+    within_attack_range_exact, within_goal_destination_attack_range_squared,
 };
-pub use speed::{WeaponSpeedScalingFacts, center_distance_2d, scaled_weapon_speed};
 pub use selection::{
     WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSelectionDecision,
     WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,
@@ -77,6 +77,7 @@ pub use sets::{
     weapon_condition_mask,
 };
 pub use slot::{Weapon, WeaponTrackerBind};
+pub use speed::{WeaponSpeedScalingFacts, center_distance_2d, scaled_weapon_speed};
 pub use targeting::{
     AttackTargetAdmissionFacts, AttackTargetAdmissionHost, CanAttackResult, VictimAntiMaskFacts,
     admit_attack_target, apparent_controller_blocks_player, victim_anti_mask,

@@ -1905,8 +1905,7 @@ pub fn secondary_weapon_name_for_defense(template_name: &str) -> Option<&'static
 /// Gattling Cannon is keyed on its authored `GattlingBuildingGun` by callers
 /// (`is_authored_gattling_building`), not on the template name (hq-2qedt.268).
 pub fn is_dual_slot_base_defense(template_name: &str) -> bool {
-    is_stinger_site_structure(template_name)
-        || is_patriot_battery_structure(template_name)
+    is_stinger_site_structure(template_name) || is_patriot_battery_structure(template_name)
 }
 
 /// Slot residual for dual air/ground base defenses: 1 = AA secondary, 0 = ground primary.
@@ -1999,7 +1998,10 @@ pub fn patriot_air_weapon() -> Weapon {
 
 /// Build residual Patriot ground Weapon for a specific battery template.
 /// `primary_weapon` is the authored WeaponSet PRIMARY (Lazr family keys on it).
-pub fn patriot_ground_weapon_for_template(template_name: &str, primary_weapon: Option<&str>) -> Weapon {
+pub fn patriot_ground_weapon_for_template(
+    template_name: &str,
+    primary_weapon: Option<&str>,
+) -> Weapon {
     let laser = is_laser_patriot_primary(primary_weapon);
     let supw = is_supw_patriot_template(template_name);
     Weapon {
@@ -2042,7 +2044,10 @@ pub fn patriot_ground_weapon_for_template(template_name: &str, primary_weapon: O
 
 /// Build residual Patriot AA Weapon for a specific battery template.
 /// `primary_weapon` is the authored WeaponSet PRIMARY (Lazr family keys on it).
-pub fn patriot_air_weapon_for_template(template_name: &str, primary_weapon: Option<&str>) -> Weapon {
+pub fn patriot_air_weapon_for_template(
+    template_name: &str,
+    primary_weapon: Option<&str>,
+) -> Weapon {
     let laser = is_laser_patriot_primary(primary_weapon);
     let supw = is_supw_patriot_template(template_name);
     Weapon {
@@ -2083,7 +2088,10 @@ pub fn patriot_air_weapon_for_template(template_name: &str, primary_weapon: Opti
 /// Retail Patriot SECONDARY `PatriotMissileAssistWeapon` (Weapon.ini: dmg 25 /
 /// Lazr 35, AttackRange 450, DelayBetweenShots 250, ClipSize 4, ClipReloadTime 1000,
 /// AntiGround + AntiAirborne*). FactionBuilding.ini AssistingWeaponSlot = SECONDARY.
-pub fn patriot_assist_weapon_for_template(template_name: &str, primary_weapon: Option<&str>) -> Weapon {
+pub fn patriot_assist_weapon_for_template(
+    template_name: &str,
+    primary_weapon: Option<&str>,
+) -> Weapon {
     let laser = is_laser_patriot_primary(primary_weapon);
     Weapon {
         damage: patriot_assist_damage_for_template(template_name, primary_weapon),
@@ -2114,7 +2122,10 @@ pub fn patriot_assist_weapon_for_template(template_name: &str, primary_weapon: O
 pub const PATRIOT_AIR_WEAPON_SLOT: u8 = 2;
 
 /// Residual assist damage for a Patriot template family (stock / Lazr / SupW).
-pub fn patriot_assist_damage_for_template(_template_name: &str, primary_weapon: Option<&str>) -> f32 {
+pub fn patriot_assist_damage_for_template(
+    _template_name: &str,
+    primary_weapon: Option<&str>,
+) -> f32 {
     if is_laser_patriot_primary(primary_weapon) {
         LAZR_PATRIOT_ASSIST_DAMAGE
     } else {
@@ -2181,8 +2192,7 @@ pub fn is_patriot_free_to_assist(
 /// (C++ default `m_requestAssistRange`).
 pub fn leftover_request_assist_range(weapon_name: &str) -> f32 {
     crate::game_logic::weapon_bootstrap::read_legacy_weapon_definition(weapon_name, |rule| {
-        rule
-            .map(|wt| wt.get_request_assist_range().max(0.0))
+        rule.map(|wt| wt.get_request_assist_range().max(0.0))
     })
     .ok()
     .flatten()
@@ -2523,9 +2533,6 @@ pub fn gattling_building_has_chain_guns(applied_upgrades: &HashSet<String>) -> b
     crate::game_logic::host_gattling_tank::has_chain_guns_upgrade(applied_upgrades)
 }
 
-
-
-
 /// Whether the object authors a Patriot WeaponSet PRIMARY (hq-2qedt.258).
 /// Authored data: the WeaponSet PRIMARY is a
 /// `PatriotMissileWeapon` family weapon (stock / Lazr_ / SupW_), not the
@@ -2617,7 +2624,10 @@ mod tests {
             STINGER_SCATTER_RADIUS_VS_INFANTRY,
         );
         let distance = (offset.x * offset.x + offset.z * offset.z).sqrt();
-        assert_eq!(stinger_scatter_misses_infantry(true, 17, 0.5), distance > 1.0);
+        assert_eq!(
+            stinger_scatter_misses_infantry(true, 17, 0.5),
+            distance > 1.0
+        );
         assert!(!stinger_scatter_misses_infantry(true, 17, 100.0));
         assert!(!stinger_scatter_misses_infantry(false, 17, 0.5));
     }
@@ -2704,8 +2714,14 @@ mod tests {
         );
         // hq-2qedt.266: Gattling Cannon names no longer map a weapon here;
         // the authored WeaponSet is the only source.
-        assert_eq!(primary_weapon_name_for_defense("China_GattlingCannon"), None);
-        assert_eq!(secondary_weapon_name_for_defense("China_GattlingCannon"), None);
+        assert_eq!(
+            primary_weapon_name_for_defense("China_GattlingCannon"),
+            None
+        );
+        assert_eq!(
+            secondary_weapon_name_for_defense("China_GattlingCannon"),
+            None
+        );
         assert_eq!(
             primary_weapon_name_for_defense("GLA_StingerSite"),
             Some(STINGER_PRIMARY_WEAPON)
@@ -2956,19 +2972,30 @@ mod tests {
         assert_eq!(PATRIOT_ASSIST_DELAY_FRAMES, 8);
         assert_eq!(PATRIOT_ASSIST_CLIP_RELOAD_FRAMES, 30);
 
-        assert!((patriot_assist_damage_for_template("AmericaPatriotBattery", None) - 25.0).abs() < 0.01);
         assert!(
-            (patriot_assist_damage_for_template("Lazr_AmericaPatriotBattery", Some(LAZR_PATRIOT_PRIMARY_WEAPON)) - 35.0).abs() < 0.01
+            (patriot_assist_damage_for_template("AmericaPatriotBattery", None) - 25.0).abs() < 0.01
         );
         assert!(
-            (patriot_assist_damage_for_template("SupW_AmericaPatriotBattery", None) - 25.0).abs() < 0.01
+            (patriot_assist_damage_for_template(
+                "Lazr_AmericaPatriotBattery",
+                Some(LAZR_PATRIOT_PRIMARY_WEAPON)
+            ) - 35.0)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (patriot_assist_damage_for_template("SupW_AmericaPatriotBattery", None) - 25.0).abs()
+                < 0.01
         );
         assert_eq!(
             patriot_assist_weapon_name_for_template("AmericaPatriotBattery", None),
             PATRIOT_ASSIST_WEAPON
         );
         assert_eq!(
-            patriot_assist_weapon_name_for_template("Lazr_AmericaPatriotBattery", Some(LAZR_PATRIOT_PRIMARY_WEAPON)),
+            patriot_assist_weapon_name_for_template(
+                "Lazr_AmericaPatriotBattery",
+                Some(LAZR_PATRIOT_PRIMARY_WEAPON)
+            ),
             LAZR_PATRIOT_ASSIST_WEAPON
         );
         assert_eq!(
@@ -3022,15 +3049,17 @@ mod tests {
             true, false, true, false, false, true
         )); // not constructed
 
-        assert!(is_within_patriot_request_assist_range(
-            200.0,
+        assert!(generals_sim::weapon::within_request_assist_range(
+            Vec3::ZERO,
+            Vec3::new(PATRIOT_REQUEST_ASSIST_RANGE, 0.0, 0.0),
             PATRIOT_REQUEST_ASSIST_RANGE
         ));
-        assert!(!is_within_patriot_request_assist_range(
-            201.0,
+        assert!(!generals_sim::weapon::within_request_assist_range(
+            Vec3::ZERO,
+            Vec3::new(PATRIOT_REQUEST_ASSIST_RANGE + 1.0, 0.0, 0.0),
             PATRIOT_REQUEST_ASSIST_RANGE
         ));
-        assert!(!is_within_patriot_request_assist_range(0.0, 0.0));
+        assert!(!generals_sim::weapon::requests_assistance(0.0, true));
         assert!(is_within_patriot_assist_weapon_range(450.0));
         assert!(!is_within_patriot_assist_weapon_range(451.0));
 
@@ -3143,12 +3172,14 @@ mod tests {
             store.add_weapon_template(template);
         });
         assert!((leftover_request_assist_range(NAME) - 50.0).abs() < 0.01);
-        assert!(is_within_patriot_request_assist_range(
-            50.0,
+        assert!(generals_sim::weapon::within_request_assist_range(
+            Vec3::ZERO,
+            Vec3::new(50.0, 0.0, 0.0),
             leftover_request_assist_range(NAME)
         ));
-        assert!(!is_within_patriot_request_assist_range(
-            51.0,
+        assert!(!generals_sim::weapon::within_request_assist_range(
+            Vec3::ZERO,
+            Vec3::new(51.0, 0.0, 0.0),
             leftover_request_assist_range(NAME)
         ));
         assert_eq!(
@@ -3511,7 +3542,9 @@ mod tests {
         let (nosc, applied2) = supw_emp_scatter_aim(aim, false, 31);
         assert!(!applied2);
         assert_eq!(nosc, aim);
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| supw_emp_scatter_misses_infantry(true, 67, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            supw_emp_scatter_misses_infantry(true, 67, r)
+        });
         assert!(!supw_emp_scatter_misses_infantry(true, 67, 100.0));
         assert!(!supw_emp_scatter_misses_infantry(false, 67, 0.5));
     }

@@ -1,6 +1,6 @@
-use generals_sim::combat::projectile_impact::radius_damage_affects_victim;
 use super::*;
 use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
+use generals_sim::combat::projectile_impact::radius_damage_affects_victim;
 use glam::Vec3;
 
 #[test]
@@ -86,7 +86,10 @@ fn bootstrap_matches_ground_vehicle_and_support_weapon_stats() {
             let weapon = store
                 .find_weapon_template(name)
                 .unwrap_or_else(|| panic!("missing weapon {name}"));
-            assert!((weapon.primary_damage - damage).abs() < 0.05, "{name} damage");
+            assert!(
+                (weapon.primary_damage - damage).abs() < 0.05,
+                "{name} damage"
+            );
             assert!((weapon.attack_range - range).abs() < 0.05, "{name} range");
         }
     })
@@ -117,7 +120,10 @@ fn bootstrap_matches_artillery_aircraft_and_infantry_weapon_stats() {
             let weapon = store
                 .find_weapon_template(name)
                 .unwrap_or_else(|| panic!("missing weapon {name}"));
-            assert!((weapon.primary_damage - damage).abs() < 0.05, "{name} damage");
+            assert!(
+                (weapon.primary_damage - damage).abs() < 0.05,
+                "{name} damage"
+            );
             assert!((weapon.attack_range - range).abs() < 0.05, "{name} range");
         }
     })
@@ -242,7 +248,7 @@ fn primary_weapon_name_covers_china_gla_usa_residual_gaps() {
 fn create_object_technical_and_battlemaster_bind_authored_weapon_set() {
     // C++ binds a weapon only from the Object's authored WeaponSet
     // (WeaponSet.cpp); a unit's kind or name never implies a gun.
-    use crate::fixture_content::{admit_fixture_content, FixtureObject, FixtureWeapon};
+    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
     let mut logic = crate::game_logic::GameLogic::new();
     admit_fixture_content(
         &mut logic,
@@ -257,8 +263,12 @@ fn create_object_technical_and_battlemaster_bind_authored_weapon_set() {
                 .armed("BattleMasterTankGun"),
         ],
         &[
-            FixtureWeapon::new("TechnicalMachineGunWeapon").damage(10.0).range(150.0),
-            FixtureWeapon::new("BattleMasterTankGun").damage(60.0).range(150.0),
+            FixtureWeapon::new("TechnicalMachineGunWeapon")
+                .damage(10.0)
+                .range(150.0),
+            FixtureWeapon::new("BattleMasterTankGun")
+                .damage(60.0)
+                .range(150.0),
         ],
     );
 
@@ -272,8 +282,16 @@ fn create_object_technical_and_battlemaster_bind_authored_weapon_set() {
         .weapon
         .as_ref()
         .expect("technical weapon");
-    assert!((tw.damage - 10.0).abs() < 0.01, "technical damage {}", tw.damage);
-    assert!((tw.range - 150.0).abs() < 0.01, "technical range {}", tw.range);
+    assert!(
+        (tw.damage - 10.0).abs() < 0.01,
+        "technical damage {}",
+        tw.damage
+    );
+    assert!(
+        (tw.range - 150.0).abs() < 0.01,
+        "technical range {}",
+        tw.range
+    );
 
     let bid = logic
         .create_object("China_BattleTank", Team::China, Vec3::new(10.0, 0.0, 0.0))
@@ -285,8 +303,16 @@ fn create_object_technical_and_battlemaster_bind_authored_weapon_set() {
         .weapon
         .as_ref()
         .expect("battle weapon");
-    assert!((bw.damage - 60.0).abs() < 0.01, "battlemaster damage {}", bw.damage);
-    assert!((bw.range - 150.0).abs() < 0.01, "battlemaster range {}", bw.range);
+    assert!(
+        (bw.damage - 60.0).abs() < 0.01,
+        "battlemaster damage {}",
+        bw.damage
+    );
+    assert!(
+        (bw.range - 150.0).abs() < 0.01,
+        "battlemaster range {}",
+        bw.range
+    );
 }
 
 /// The ranger FlashBang grenade resolves through the shared weapon path; no
@@ -365,7 +391,6 @@ fn fire_until_flashbang_lands(
     (dealt, first_shot)
 }
 
-
 /// Failure context for the chooser tests: what the real chooser sees.
 fn chooser_diag(
     logic: &mut crate::game_logic::GameLogic,
@@ -378,7 +403,14 @@ fn chooser_diag(
         "chose={chose} active_slot={} auto_choose_secondary={} secondary={:?} lock={:?}",
         a.active_weapon_slot,
         a.thing().template.slot_allows_auto_choose(1),
-        a.secondary_weapon.as_ref().map(|w| (w.damage, w.range, w.min_range, w.ammo, w.can_target_ground, w.can_target_air)),
+        a.secondary_weapon.as_ref().map(|w| (
+            w.damage,
+            w.range,
+            w.min_range,
+            w.ammo,
+            w.can_target_ground,
+            w.can_target_air
+        )),
         a.weapon_lock_type,
     )
 }
@@ -1087,16 +1119,25 @@ fn shock_wave_for_seeded_weapons_residual() {
 #[test]
 fn radius_damage_affects_for_seeded_weapons_residual() {
     use crate::game_logic::ObjectId;
-    use generals_sim::weapon::WeaponAffectsMask;
     use game_engine::common::game_common::Relationship;
+    use generals_sim::weapon::WeaponAffectsMask;
 
     ensure_host_weapon_store();
     // Omitted RadiusDamageAffects / unknown name: C++ constructor default.
     let omitted = seed_radius_damage_affects_for("CompletelyUnknownSplashWeaponXYZ");
     assert_eq!(omitted, WEAPON_AFFECTS_DEFAULT);
-    assert_eq!(omitted & WeaponAffectsMask::ALLIES, WeaponAffectsMask::ALLIES);
-    assert_eq!(omitted & WeaponAffectsMask::ENEMIES, WeaponAffectsMask::ENEMIES);
-    assert_eq!(omitted & WeaponAffectsMask::NEUTRALS, WeaponAffectsMask::NEUTRALS);
+    assert_eq!(
+        omitted & WeaponAffectsMask::ALLIES,
+        WeaponAffectsMask::ALLIES
+    );
+    assert_eq!(
+        omitted & WeaponAffectsMask::ENEMIES,
+        WeaponAffectsMask::ENEMIES
+    );
+    assert_eq!(
+        omitted & WeaponAffectsMask::NEUTRALS,
+        WeaponAffectsMask::NEUTRALS
+    );
 
     assert_eq!(
         crate::assets::ini_template_loader::register_weapons_from_ini_text(
@@ -1158,7 +1199,9 @@ fn projectile_collides_for_seeded_weapons_residual() {
         PROJECTILE_COLLIDE_STRUCTURES
     );
     assert_eq!(seed_projectile_collides_for("PaladinPointDefenseLaser"), 0);
-    assert!(projectile_collides_structures_or_fences(PROJECTILE_COLLIDE_DEFAULT));
+    assert!(projectile_collides_structures_or_fences(
+        PROJECTILE_COLLIDE_DEFAULT
+    ));
     assert!(!projectile_collides_structures_or_fences(0));
     assert!(projectile_collides_structures_or_fences(
         PROJECTILE_COLLIDE_CONTROLLED_STRUCTURES
@@ -1252,19 +1295,29 @@ fn scale_weapon_speed_lob_residual() {
     };
     // C++ getMinimumAttackRange rationalizes authored 50 to 47.5.
     assert_eq!(generals_sim::weapon::scaled_weapon_speed(facts(47.5)), 75.0);
-    assert_eq!(generals_sim::weapon::scaled_weapon_speed(facts(375.0)), 300.0);
-    assert_eq!(generals_sim::weapon::scaled_weapon_speed(facts(211.25)), 187.5);
+    assert_eq!(
+        generals_sim::weapon::scaled_weapon_speed(facts(375.0)),
+        300.0
+    );
+    assert_eq!(
+        generals_sim::weapon::scaled_weapon_speed(facts(211.25)),
+        187.5
+    );
 
     // The host fallback catalog owns FireBaseHowitzerGun's authored lob data.
     ensure_host_weapon_store();
-    let fb = host_weapon_speed_peel_for_weapon_name(FIRE_BASE_HOWITZER_WEAPON);
+    let fb = host_weapon_speed_peel_for_weapon_name(FIRE_BASE_HOWITZER_WEAPON)
+        .expect("seeded FireBaseHowitzerGun template");
     assert!(fb.scale_weapon_speed);
     assert_eq!(fb.weapon_speed, 300.0 * (1.0 / 30.0));
     assert_eq!(fb.min_weapon_speed, 75.0 * (1.0 / 30.0));
     assert_eq!(fb.attack_range, 275.0);
     assert_eq!(fb.min_attack_range, 50.0);
     let absent = host_weapon_speed_peel_for_weapon_name("AmericaFireBaseHowitzer");
-    assert!(!absent.scale_weapon_speed, "missing templates must not receive synthetic lob data");
+    assert!(
+        absent.is_none(),
+        "missing templates stay explicit instead of receiving synthetic lob data"
+    );
 
     // Catalog lookup preserves C++ constructor/INI values exactly: the
     // 999999 dist/frame default is not zeroed and signed parsed values are not
@@ -1281,10 +1334,12 @@ fn scale_weapon_speed_lob_residual() {
 ";
     with_weapons_from_ini_text(ini, |count| {
         assert_eq!(count, 2);
-        let default = host_weapon_speed_peel_for_weapon_name("Slice48DefaultSpeedWeapon");
+        let default = host_weapon_speed_peel_for_weapon_name("Slice48DefaultSpeedWeapon")
+            .expect("parsed default-speed template");
         assert_eq!(default.weapon_speed, 999999.0);
         assert_eq!(default.min_weapon_speed, 999999.0);
-        let signed = host_weapon_speed_peel_for_weapon_name("Slice48SignedSpeedWeapon");
+        let signed = host_weapon_speed_peel_for_weapon_name("Slice48SignedSpeedWeapon")
+            .expect("parsed signed-speed template");
         assert!((signed.weapon_speed - (-30.0 * (1.0 / 30.0))).abs() < 1e-5);
         assert!((signed.min_weapon_speed - (-15.0 * (1.0 / 30.0))).abs() < 1e-5);
         assert_eq!(signed.attack_range, -10.0);
@@ -1524,9 +1579,10 @@ fn shock_wave_force_tapers_from_firer_not_impact() {
 #[test]
 fn splash_skips_producer_when_self_unset() {
     use crate::game_logic::ObjectId;
-    use generals_sim::weapon::WeaponAffectsMask;
     use game_engine::common::game_common::Relationship;
-    let default_mask = WeaponAffectsMask::ALLIES | WeaponAffectsMask::ENEMIES | WeaponAffectsMask::NEUTRALS;
+    use generals_sim::weapon::WeaponAffectsMask;
+    let default_mask =
+        WeaponAffectsMask::ALLIES | WeaponAffectsMask::ENEMIES | WeaponAffectsMask::NEUTRALS;
     let tank = ObjectId(10);
     let factory = ObjectId(1);
     assert!(!radius_damage_affects_victim(
@@ -1584,8 +1640,14 @@ fn estimate_sniper_refuses_empty_and_uc_structures() {
         armor_coeff: 1.0,
     };
     assert_eq!(estimate_weapon_template_damage(&sniper, Some(&empty)), 0.0);
-    let no_container = HostEstimateVictim { contain_count: None, ..empty };
-    assert_eq!(estimate_weapon_template_damage(&sniper, Some(&no_container)), 100.0);
+    let no_container = HostEstimateVictim {
+        contain_count: None,
+        ..empty
+    };
+    assert_eq!(
+        estimate_weapon_template_damage(&sniper, Some(&no_container)),
+        100.0
+    );
     for (kind, occupants, expected) in [
         (crate::game_logic::ContainModuleKind::None, 0, 100.0),
         (crate::game_logic::ContainModuleKind::Garrison, 0, 0.0),
@@ -1594,14 +1656,21 @@ fn estimate_sniper_refuses_empty_and_uc_structures() {
         let mut template = ThingTemplate::new("EstimateStructure");
         template.add_kind_of(KindOf::Structure).set_health(100.0);
         template.contain_module.kind = kind;
-        let mut object = crate::game_logic::Object::new(
-            template, crate::game_logic::ObjectId(10), Team::GLA,
-        );
+        let mut object =
+            crate::game_logic::Object::new(template, crate::game_logic::ObjectId(10), Team::GLA);
         if occupants != 0 {
-            object.building_data.as_mut().unwrap().garrisoned_units.push(crate::game_logic::ObjectId(11));
+            object
+                .building_data
+                .as_mut()
+                .unwrap()
+                .garrisoned_units
+                .push(crate::game_logic::ObjectId(11));
         }
         let victim = host_estimate_victim_from_object(&object, object.garrison_count() as u32, 1.0);
-        assert_eq!(estimate_weapon_template_damage(&sniper, Some(&victim)), expected);
+        assert_eq!(
+            estimate_weapon_template_damage(&sniper, Some(&victim)),
+            expected
+        );
     }
     let uc = HostEstimateVictim {
         under_construction: true,
@@ -1634,16 +1703,18 @@ fn estimate_sniper_refuses_empty_and_uc_structures() {
 #[test]
 fn estimate_sniper_vs_tank_applies_residual_armor() {
     ensure_host_weapon_store();
-    assert_eq!(crate::assets::ini_template_loader::register_weapons_from_ini_text(
+    assert_eq!(
+        crate::assets::ini_template_loader::register_weapons_from_ini_text(
         "Weapon EstimateAuthoredRifle\n PrimaryDamage = 180\n DamageType = SNIPER\nEnd\n"
-    ), 1);
+        ),
+        1
+    );
     let mut tmpl = ThingTemplate::new("GLATankScorpion");
     tmpl.add_kind_of(KindOf::Vehicle).set_health(400.0);
     let tank = crate::game_logic::Object::new(tmpl, crate::game_logic::ObjectId(1), Team::GLA);
     let est = host_estimate_weapon_from_name("EstimateAuthoredRifle");
-    let dt = crate::game_logic::armor::host_damage_type_for_weapon_name(
-        "EstimateAuthoredRifle",
-    ).expect("authored sniper weapon");
+    let dt = crate::game_logic::armor::host_damage_type_for_weapon_name("EstimateAuthoredRifle")
+        .expect("authored sniper weapon");
     let victim = host_estimate_victim_from_object(
         &tank,
         0,
@@ -1711,7 +1782,6 @@ fn nearer_bridge_end_is_not_span_center() {
     assert!(aim.x < center.x, "nearer end {aim:?} vs center {center:?}");
     assert!((aim.x - 60.0).abs() < 1.0);
 }
-
 
 #[test]
 fn aurora_seed_damage_type_is_aurora_bomb_not_explosion() {

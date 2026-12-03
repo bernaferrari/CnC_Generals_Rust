@@ -148,15 +148,26 @@ pub fn is_fire_base_template(template_name: &str) -> bool {
 
 /// Whether residual fire should apply Fire Base residual path.
 
-/// ScaleWeaponSpeed residual: lob speed proportional to shot distance.
-pub fn fire_base_scaled_weapon_speed(from: Vec3, to: Vec3) -> f32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt();
-    let t = (dist / FIRE_BASE_RANGE).clamp(0.0, 1.0);
-    let speed =
-        FIRE_BASE_MIN_WEAPON_SPEED + (FIRE_BASE_PROJECTILE_SPEED - FIRE_BASE_MIN_WEAPON_SPEED) * t;
-    speed.clamp(FIRE_BASE_MIN_WEAPON_SPEED, FIRE_BASE_PROJECTILE_SPEED)
+/// ScaleWeaponSpeed arithmetic in distance/second for this legacy visual shell.
+///
+/// DumbProjectileBehavior.cpp:346-354 uses unclamped center range and the
+/// template's rationalized minimum range. The values come from the weapon
+/// catalog in distance/frame and are converted back to the seconds unit this
+/// residual API already used. Absence is explicit: no synthetic weapon values.
+pub fn fire_base_scaled_weapon_speed(from: Vec3, to: Vec3) -> Option<f32> {
+    let peel = crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name(
+        FIRE_BASE_HOWITZER_WEAPON,
+    )?;
+    let per_frame =
+        generals_sim::weapon::scaled_weapon_speed(generals_sim::weapon::WeaponSpeedScalingFacts {
+            weapon_speed: peel.weapon_speed,
+            min_weapon_speed: peel.min_weapon_speed,
+            scale_weapon_speed: peel.scale_weapon_speed,
+            unmodified_attack_range: peel.attack_range,
+            authored_minimum_attack_range: peel.min_attack_range,
+            center_range: generals_sim::weapon::center_distance_2d((from.x, from.z), (to.x, to.z)),
+        });
+    Some(per_frame * FIRE_BASE_LOGIC_FPS)
 }
 
 /// Cubic Bezier residual sample for Fire Base GenericTankShell lob.
@@ -179,14 +190,30 @@ pub fn fire_base_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
     p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
 }
 
-/// Flight frame residual from ground distance @ scaled weapon speed.
-pub fn fire_base_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let speed = fire_base_scaled_weapon_speed(from, to).max(1.0);
-    let frames = (dist / (speed / FIRE_BASE_LOGIC_FPS)).ceil() as u32;
-    frames.clamp(4, 240)
+/// DumbProjectileBehavior flight segment count for the authored shell shape.
+///
+/// calcFlightPath computes ceil(Bezier approximate length / speed-per-frame)
+/// (DumbProjectileBehavior.cpp:424-429), not planar distance divided by speed
+/// with a synthetic 4..240 clamp. `flight` must come from the receiving
+/// projectile catalog. This legacy helper has no terrain-extremes callback, so
+/// its explicit boundary is the endpoint maximum that calcFlightPath applies
+/// after lower-bounding terrain by both endpoints.
+pub fn fire_base_shell_flight_frames(
+    from: Vec3,
+    to: Vec3,
+    flight: &crate::game_logic::weapon_bootstrap::HostDumbProjectileFlight,
+) -> Option<u32> {
+    let speed_per_second = fire_base_scaled_weapon_speed(from, to)?;
+    let highest = from.y.max(to.y);
+    let (_, segments) = crate::game_logic::weapon_bootstrap::build_dumb_bezier_path(
+        from,
+        to,
+        flight,
+        speed_per_second,
+        0,
+        highest,
+    );
+    u32::try_from(segments).ok()
 }
 
 pub fn should_apply_fire_base_residual(is_fire_base: bool) -> bool {
@@ -294,7 +321,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d <= FIRE_BASE_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| fire_base_scatter_misses_infantry(true, 17, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            fire_base_scatter_misses_infantry(true, 17, r)
+        });
         assert!(!fire_base_scatter_misses_infantry(true, 17, 100.0));
         assert!(!fire_base_scatter_misses_infantry(false, 17, 0.5));
     }
