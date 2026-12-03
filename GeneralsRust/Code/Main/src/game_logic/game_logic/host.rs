@@ -205,10 +205,9 @@ pub struct GameLogic {
     /// Object trigger membership or ENTERED/EXITED flags.
     pub(in crate::game_logic) host_guard_area_occupancy:
         std::cell::RefCell<HashMap<String, std::collections::BTreeSet<u32>>>,
-    /// Per-world mirror of C++ DockUpdate approach owners/reached state.
+    /// Per-world DockUpdate approach reservations and arrival state.
     /// Object cancellation epochs are reconciled before each queue observation.
-    pub(super) host_dock_approach_queues:
-        crate::game_logic::host_supply_gather::HostDockApproachQueues,
+    pub(super) host_dock_approach_queues: generals_sim::docking::DockApproachQueues,
 
     /// Next unused sequence for an actual accepted WeaponSet discharge.
     ///

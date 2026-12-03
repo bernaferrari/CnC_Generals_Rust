@@ -1,0 +1,936 @@
+//! Per-world C++ DockUpdate approach slots and AIDock clearance transitions.
+
+use crate::pathfinding::PATHFIND_CELL_SIZE_F;
+use generals_game_domain::ObjectId;
+use glam::{Vec3, Vec3Swizzles};
+use std::collections::{HashMap, HashSet};
+
+/// Approach reservations for every dock in a simulation instance.
+/// The world supplies cancellation epochs and retains each active docker.
+#[derive(Debug, Clone, Default)]
+pub struct DockApproachQueues {
+    queues: HashMap<ObjectId, DockApproachQueue>,
+    observed_cancel_epochs: HashMap<ObjectId, u64>,
+    pending_cancel_effects: HashSet<(ObjectId, ObjectId)>,
+}
+
+impl DockApproachQueues {
+    /// C++ `DockUpdate::reserveApproachPosition` + `update` promote first arriver.
+    /// Returns `PathTo` until the docker reaches its `DockWaiting` / boneless slot.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick(
+        &mut self,
+        dock_id: ObjectId,
+        docker_id: ObjectId,
+        docker_cancel_epoch: u64,
+        number_approach_positions: i32,
+        docker_alive: bool,
+        current_active: Option<ObjectId>,
+        current_active_alive: bool,
+        docker_pos: Vec3,
+        dock_pos: Vec3,
+        dock_major_radius: f32,
+        waiting_bones: &[Vec3],
+        current_frame: u32,
+        crippled: bool,
+        arrival: DockApproachArrival,
+        is_alive: impl FnMut(ObjectId) -> bool,
+        mut has_active_owner: impl FnMut(ObjectId) -> bool,
+    ) -> DockApproachTick {
+        let queue = self
+            .queues
+            .entry(dock_id)
+            .or_insert_with(|| DockApproachQueue::new(number_approach_positions));
+        let previous_owners: Vec<_> = queue.owned_dockers().collect();
+        let result = tick_dock_approach(
+            queue,
+            docker_id,
+            number_approach_positions,
+            docker_alive,
+            current_active,
+            current_active_alive,
+            docker_pos,
+            dock_pos,
+            dock_major_radius,
+            waiting_bones,
+            current_frame,
+            crippled,
+            arrival,
+            is_alive,
+        );
+        let current_owners: Vec<_> = self
+            .queues
+            .get(&dock_id)
+            .into_iter()
+            .flat_map(DockApproachQueue::owned_dockers)
+            .collect();
+        for previous in previous_owners {
+            if !current_owners.contains(&previous) {
+                self.forget_if_unowned(previous, has_active_owner(previous));
+            }
+        }
+        if matches!(&result, DockApproachTick::ClearToAct) {
+            // C++ onEnterReached releases its approach slot but keeps
+            // DockUpdate::m_activeDocker until onExitReached. The canonical
+            // active owner lives on the receiving dock Object; retain only
+            // its cancellation epoch here, not a second active-owner map.
+            self.observed_cancel_epochs
+                .insert(docker_id, docker_cancel_epoch);
+        } else if let Some(stale) = current_active.filter(|_| !current_active_alive) {
+            self.forget_if_unowned(stale, has_active_owner(stale));
+        }
+        if current_owners.contains(&docker_id) {
+            self.observed_cancel_epochs
+                .insert(docker_id, docker_cancel_epoch);
+        }
+        result
+    }
+
+    pub fn on_enter_reached(&mut self, dock_id: ObjectId, docker_id: ObjectId) {
+        if let Some(queue) = self.queues.get_mut(&dock_id) {
+            queue.on_enter_reached(docker_id);
+        }
+    }
+    pub fn on_approach_reached(&mut self, dock_id: ObjectId, docker_id: ObjectId) {
+        if let Some(queue) = self.queues.get_mut(&dock_id) {
+            queue.on_approach_reached(docker_id);
+        }
+    }
+    pub fn owns_approach(&self, dock_id: ObjectId, docker_id: ObjectId) -> bool {
+        self.queues
+            .get(&dock_id)
+            .is_some_and(|queue| queue.index_of(docker_id).is_some())
+    }
+
+    pub fn cancel_dock(&mut self, dock_id: ObjectId, docker_id: ObjectId, active_elsewhere: bool) {
+        if let Some(queue) = self.queues.get_mut(&dock_id) {
+            queue.cancel_docker(docker_id);
+        }
+        self.pending_cancel_effects.remove(&(dock_id, docker_id));
+        self.forget_if_unowned(docker_id, active_elsewhere);
+    }
+
+    /// C++ `DockUpdate::cancelDock` for every live queue this docker reserved.
+    pub fn cancel_docker(&mut self, docker_id: ObjectId) {
+        for queue in self.queues.values_mut() {
+            queue.cancel_docker(docker_id);
+        }
+        self.pending_cancel_effects
+            .retain(|(_, active_docker)| *active_docker != docker_id);
+        self.observed_cancel_epochs.remove(&docker_id);
+    }
+
+    /// A dock module's queue has the same lifetime as its owning Object.
+    pub fn remove_dock(
+        &mut self,
+        dock_id: ObjectId,
+        removed_active_docker: Option<ObjectId>,
+        active_elsewhere: &[ObjectId],
+    ) {
+        let mut owners: Vec<_> = self
+            .queues
+            .remove(&dock_id)
+            .into_iter()
+            .flat_map(|queue| queue.owned_dockers().collect::<Vec<_>>())
+            .collect();
+        if let Some(active) = removed_active_docker {
+            if !owners.contains(&active) {
+                owners.push(active);
+            }
+        }
+        for owner in owners {
+            self.forget_if_unowned(owner, active_elsewhere.contains(&owner));
+        }
+    }
+
+    /// Reconcile only tracked docker IDs. The owner resolves canonical active
+    /// dock Objects lazily, and only for epochs that actually changed.
+    pub fn reconcile_cancel_epochs(
+        &mut self,
+        current_epochs: &[(ObjectId, Option<u64>)],
+        mut active_docks_for_docker: impl FnMut(ObjectId) -> Vec<ObjectId>,
+    ) {
+        for &(docker_id, current) in current_epochs {
+            let Some(previous) = self.observed_cancel_epochs.get(&docker_id).copied() else {
+                continue;
+            };
+            if current != Some(previous) {
+                let active_docks = active_docks_for_docker(docker_id);
+                self.reconcile_cancelled_docker(docker_id, &active_docks);
+            }
+        }
+    }
+
+    pub fn reconcile_dock_cancel_epochs(
+        &mut self,
+        current_epochs: &[(ObjectId, Option<u64>)],
+        mut active_docks_for_docker: impl FnMut(ObjectId) -> Vec<ObjectId>,
+    ) {
+        let changed: Vec<_> = current_epochs
+            .iter()
+            .filter_map(|&(docker_id, current)| {
+                self.observed_cancel_epochs
+                    .get(&docker_id)
+                    .is_some_and(|previous| current != Some(*previous))
+                    .then_some(docker_id)
+            })
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        // C++ cancelDock releases this docker from every dock module. Once a
+        // referenced dock notices the callback epoch, remove it world-wide.
+        for docker_id in changed {
+            let active_docks = active_docks_for_docker(docker_id);
+            self.reconcile_cancelled_docker(docker_id, &active_docks);
+        }
+    }
+
+    pub fn tracked_docker_ids_for_dock(
+        &self,
+        dock_id: ObjectId,
+        active_docker: Option<ObjectId>,
+    ) -> Vec<ObjectId> {
+        let mut ids: Vec<_> = self
+            .queues
+            .get(&dock_id)
+            .into_iter()
+            .flat_map(DockApproachQueue::owned_dockers)
+            .collect();
+        if let Some(active) = active_docker {
+            if !ids.contains(&active) {
+                ids.push(active);
+            }
+        }
+        ids
+    }
+
+    pub fn tracked_docker_ids(&self) -> Vec<ObjectId> {
+        self.observed_cancel_epochs.keys().copied().collect()
+    }
+
+    pub fn tracks_docker(&self, docker_id: ObjectId) -> bool {
+        self.observed_cancel_epochs.contains_key(&docker_id)
+    }
+
+    pub fn has_dock(&self, dock_id: ObjectId) -> bool {
+        self.queues.contains_key(&dock_id)
+    }
+
+    pub fn is_clear_to_approach(&self, dock_id: ObjectId, docker_id: ObjectId) -> bool {
+        self.queues
+            .get(&dock_id)
+            .map(|queue| queue.is_clear_to_approach(docker_id))
+            .unwrap_or(true)
+    }
+
+    pub fn clear(&mut self) {
+        self.queues.clear();
+        self.observed_cancel_epochs.clear();
+        self.pending_cancel_effects.clear();
+    }
+
+    pub fn track_restored_active_docker(&mut self, docker_id: ObjectId, docker_cancel_epoch: u64) {
+        self.observed_cancel_epochs
+            .insert(docker_id, docker_cancel_epoch);
+    }
+
+    pub fn take_pending_cancel_effects(&mut self) -> Vec<(ObjectId, ObjectId)> {
+        let mut pending: Vec<_> = self.pending_cancel_effects.drain().collect();
+        pending.sort_by_key(|(dock_id, docker_id)| (dock_id.0, docker_id.0));
+        pending
+    }
+
+    /// C++ `DockUpdate::xfer` approach-slot vectors for snapshot persist.
+    pub fn snapshot(&self) -> Vec<(ObjectId, DockApproachQueue)> {
+        let mut entries: Vec<_> = self
+            .queues
+            .iter()
+            .map(|(id, queue)| (*id, queue.clone()))
+            .collect();
+        entries.sort_by_key(|(id, _)| id.0);
+        entries
+    }
+
+    /// Restore this world's module queues and seed callback epochs from its
+    /// already-admitted objects, without touching another world's store.
+    pub fn restore(
+        &mut self,
+        entries: Vec<(ObjectId, DockApproachQueue)>,
+        object_epochs: &HashMap<ObjectId, u64>,
+    ) {
+        self.clear();
+        for (dock_id, queue) in entries {
+            for docker_id in queue.owned_dockers() {
+                if let Some(&epoch) = object_epochs.get(&docker_id) {
+                    self.observed_cancel_epochs.insert(docker_id, epoch);
+                }
+            }
+            self.queues.insert(dock_id, queue);
+        }
+    }
+
+    fn forget_if_unowned(&mut self, docker_id: ObjectId, active_elsewhere: bool) {
+        if !active_elsewhere
+            && !self
+                .queues
+                .values()
+                .any(|queue| queue.index_of(docker_id).is_some())
+        {
+            self.observed_cancel_epochs.remove(&docker_id);
+        }
+    }
+
+    fn reconcile_cancelled_docker(&mut self, docker_id: ObjectId, active_docks: &[ObjectId]) {
+        // Main supplies this operation-local projection from canonical dock
+        // Object fields at the same cancellation-observation boundary.
+        for &dock_id in active_docks {
+            self.pending_cancel_effects.insert((dock_id, docker_id));
+        }
+        for queue in self.queues.values_mut() {
+            queue.cancel_docker(docker_id);
+        }
+        self.observed_cancel_epochs.remove(&docker_id);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DockApproachArrival {
+    AtPosition,
+    AtCruiseHeight,
+    Railed,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tick_dock_approach(
+    queue: &mut DockApproachQueue,
+    docker_id: ObjectId,
+    number_approach_positions: i32,
+    docker_alive: bool,
+    current_active: Option<ObjectId>,
+    current_active_alive: bool,
+    docker_pos: Vec3,
+    dock_pos: Vec3,
+    dock_major_radius: f32,
+    waiting_bones: &[Vec3],
+    current_frame: u32,
+    crippled: bool,
+    arrival: DockApproachArrival,
+    is_alive: impl FnMut(ObjectId) -> bool,
+) -> DockApproachTick {
+    queue.evict_dead(is_alive);
+    if !waiting_bones.is_empty() {
+        queue.set_waiting_bones(waiting_bones.to_vec());
+    }
+    if !docker_alive {
+        queue.cancel_docker(docker_id);
+        return DockApproachTick::Blocked;
+    }
+    if current_active == Some(docker_id) && current_active_alive && !crippled {
+        if arrival != DockApproachArrival::Railed {
+            queue.on_enter_reached(docker_id);
+        }
+        queue.clear_wait_started(docker_id);
+        return DockApproachTick::ClearToAct;
+    }
+    if !queue.is_clear_to_approach(docker_id) {
+        return DockApproachTick::Blocked;
+    }
+    let Some(slot) = queue.reserve_approach_position(docker_id) else {
+        return DockApproachTick::Blocked;
+    };
+    let goal =
+        queue.approach_world_position(slot as usize, docker_pos, dock_pos, dock_major_radius);
+    let reached = match arrival {
+        DockApproachArrival::Railed => queue
+            .index_of(docker_id)
+            .and_then(|index| queue.reached.get(index as usize))
+            .copied()
+            .unwrap_or(false),
+        DockApproachArrival::AtPosition => docker_pos.distance(goal) <= DOCK_APPROACH_ARRIVAL_SLOP,
+        // AIUpdateInterface::getLocomotorDistanceToGoal uses a planar
+        // flight distance unless the locomotor requires CloseEnoughDist3D.
+        DockApproachArrival::AtCruiseHeight => {
+            docker_pos.xz().distance(goal.xz()) <= DOCK_APPROACH_ARRIVAL_SLOP
+        }
+    };
+    if !reached {
+        queue.clear_wait_started(docker_id);
+        return DockApproachTick::PathTo(goal);
+    }
+    queue.on_approach_reached(docker_id);
+    if queue.promote_active(current_active, current_active_alive, crippled) == Some(docker_id) {
+        if arrival != DockApproachArrival::Railed {
+            queue.on_enter_reached(docker_id);
+        }
+        queue.clear_wait_started(docker_id);
+        DockApproachTick::ClearToAct
+    } else if let Some(index) = queue.index_of(docker_id) {
+        // C++ AIDockAdvancePositionState: scoot into a freed closer slot.
+        if queue.is_clear_to_advance(docker_id, index) {
+            if let Some(new_index) = queue.advance_approach_position(docker_id, index) {
+                queue.clear_wait_started(docker_id);
+                let goal = queue.approach_world_position(
+                    new_index as usize,
+                    docker_pos,
+                    dock_pos,
+                    dock_major_radius,
+                );
+                return DockApproachTick::PathTo(goal);
+            }
+        }
+        if queue.wait_for_clearance_timed_out(docker_id, current_frame) {
+            queue.cancel_docker(docker_id);
+            DockApproachTick::TimedOut
+        } else {
+            DockApproachTick::Blocked
+        }
+    } else if queue.wait_for_clearance_timed_out(docker_id, current_frame) {
+        queue.cancel_docker(docker_id);
+        DockApproachTick::TimedOut
+    } else {
+        DockApproachTick::Blocked
+    }
+}
+
+/// C++ `DYNAMIC_APPROACH_VECTOR_FLAG` (`DockUpdate.h:24`).
+pub const DYNAMIC_APPROACH_VECTOR_FLAG: i32 = -1;
+/// C++ `DEFAULT_APPROACH_VECTOR_SIZE` (`DockUpdate.h:19`).
+const DEFAULT_APPROACH_VECTOR_SIZE: usize = 10;
+/// Host arrival slop at a reserved approach point (`PATHFIND_CELL_SIZE_F`).
+const DOCK_APPROACH_ARRIVAL_SLOP: f32 = PATHFIND_CELL_SIZE_F;
+/// C++ `AIDockWaitForClearanceState` timeout: `30 * LOGICFRAMES_PER_SECOND`.
+const WAIT_FOR_CLEARANCE_FRAMES: u32 = 900;
+
+/// C++ `DockUpdate` approach-slot vectors (`m_approachPositionOwners` / `Reached`).
+#[derive(Debug, Clone)]
+pub struct DockApproachQueue {
+    /// C++ `m_numberApproachPositions` (`-1` = dynamic / boneless infinite).
+    pub number_approach_positions: i32,
+    /// C++ `m_numberApproachPositionBones` (`0` = boneless bias).
+    pub number_approach_position_bones: i32,
+    /// Local `DockWaiting` bone positions, index 0 = first queue slot.
+    pub waiting_bones: Vec<Vec3>,
+    pub owners: Vec<Option<ObjectId>>,
+    pub reached: Vec<bool>,
+    /// C++ `AIDockWaitForClearanceState::m_enterFrame` per reserved docker.
+    pub wait_started: HashMap<ObjectId, u32>,
+}
+
+impl DockApproachQueue {
+    pub fn new(number_approach_positions: i32) -> Self {
+        let len = if number_approach_positions == DYNAMIC_APPROACH_VECTOR_FLAG {
+            DEFAULT_APPROACH_VECTOR_SIZE
+        } else {
+            number_approach_positions.max(0) as usize
+        };
+        Self {
+            number_approach_positions,
+            number_approach_position_bones: 0,
+            waiting_bones: Vec::new(),
+            owners: vec![None; len],
+            reached: vec![false; len],
+            wait_started: HashMap::new(),
+        }
+    }
+
+    /// Install pristine `DockWaiting` bones. Empty keeps the boneless bias path.
+    pub fn set_waiting_bones(&mut self, bones: Vec<Vec3>) {
+        self.waiting_bones = bones;
+        self.number_approach_position_bones = self.waiting_bones.len() as i32;
+    }
+
+    pub fn evict_dead(&mut self, mut is_alive: impl FnMut(ObjectId) -> bool) {
+        for (owner, reached) in self.owners.iter_mut().zip(self.reached.iter_mut()) {
+            if owner.is_some_and(|id| !is_alive(id)) {
+                if let Some(id) = *owner {
+                    self.wait_started.remove(&id);
+                }
+                *owner = None;
+                *reached = false;
+            }
+        }
+    }
+
+    /// C++ `DockUpdate::isClearToApproach`.
+    pub fn is_clear_to_approach(&self, docker: ObjectId) -> bool {
+        if self.number_approach_positions == DYNAMIC_APPROACH_VECTOR_FLAG {
+            return true;
+        }
+        self.owners
+            .iter()
+            .any(|owner| owner.is_none() || *owner == Some(docker))
+    }
+
+    fn owned_dockers(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.owners.iter().flatten().copied()
+    }
+
+    /// C++ `DockUpdate::reserveApproachPosition` — returns the reserved index.
+    pub fn reserve_approach_position(&mut self, docker: ObjectId) -> Option<i32> {
+        if let Some(index) = self.index_of(docker) {
+            return Some(index);
+        }
+        for (index, owner) in self.owners.iter().enumerate() {
+            if owner.is_none() {
+                self.owners[index] = Some(docker);
+                self.reached[index] = false;
+                return Some(index as i32);
+            }
+        }
+        if self.number_approach_positions == DYNAMIC_APPROACH_VECTOR_FLAG {
+            self.owners.push(Some(docker));
+            self.reached.push(false);
+            return Some((self.owners.len() - 1) as i32);
+        }
+        None
+    }
+
+    /// C++ `DockUpdate::advanceApproachPosition`.
+    pub fn advance_approach_position(&mut self, docker: ObjectId, index: i32) -> Option<i32> {
+        if index <= 0 {
+            return None;
+        }
+        let his = index as usize;
+        if self.owners.get(his) != Some(&Some(docker)) {
+            return None;
+        }
+        if self.owners.get(his - 1) != Some(&None) {
+            return None;
+        }
+        self.owners[his - 1] = Some(docker);
+        self.reached[his - 1] = false;
+        self.owners[his] = None;
+        self.reached[his] = false;
+        Some((his - 1) as i32)
+    }
+
+    /// C++ `DockUpdate::isClearToAdvance`.
+    pub fn is_clear_to_advance(&self, docker: ObjectId, index: i32) -> bool {
+        if index <= 0 {
+            return false;
+        }
+        let i = index as usize;
+        let correct = self.owners.get(i) == Some(&Some(docker));
+        let reached = self.reached.get(i).copied().unwrap_or(false);
+        let next_free = self.owners.get(i - 1) == Some(&None);
+        correct && reached && next_free
+    }
+
+    /// C++ `DockUpdate::onApproachReached`.
+    pub fn on_approach_reached(&mut self, docker: ObjectId) {
+        if let Some(index) = self.index_of(docker) {
+            if let Some(reached) = self.reached.get_mut(index as usize) {
+                *reached = true;
+            }
+        }
+    }
+
+    /// C++ `onEnterReached` — free the approach slot so the line can advance.
+    pub fn on_enter_reached(&mut self, docker: ObjectId) {
+        if let Some(index) = self.index_of(docker) {
+            let i = index as usize;
+            if let Some(owner) = self.owners.get_mut(i) {
+                *owner = None;
+            }
+            if let Some(reached) = self.reached.get_mut(i) {
+                *reached = false;
+            }
+        }
+    }
+
+    /// C++ `DockUpdate::cancelDock` slot half.
+    pub fn cancel_docker(&mut self, docker: ObjectId) {
+        for (owner, reached) in self.owners.iter_mut().zip(self.reached.iter_mut()) {
+            if *owner == Some(docker) {
+                *owner = None;
+                *reached = false;
+            }
+        }
+        self.wait_started.remove(&docker);
+    }
+
+    pub fn clear_wait_started(&mut self, docker: ObjectId) {
+        self.wait_started.remove(&docker);
+    }
+
+    /// C++ `AIDockWaitForClearanceState::update` 30s deadline.
+    pub fn wait_for_clearance_timed_out(&mut self, docker: ObjectId, current_frame: u32) -> bool {
+        let start = *self.wait_started.entry(docker).or_insert(current_frame);
+        current_frame.saturating_sub(start) >= WAIT_FOR_CLEARANCE_FRAMES
+    }
+
+    /// C++ `DockUpdate::computeApproachPosition`.
+    pub fn approach_world_position(
+        &self,
+        slot: usize,
+        docker_pos: Vec3,
+        dock_pos: Vec3,
+        dock_major_radius: f32,
+    ) -> Vec3 {
+        if self.number_approach_position_bones > 0 {
+            return self.waiting_bones.get(slot).copied().unwrap_or(dock_pos);
+        }
+        let mut offset = docker_pos - dock_pos;
+        if offset.length_squared() > 0.0001 {
+            offset = offset.normalize() * (dock_major_radius.max(0.0) * 0.5);
+        }
+        dock_pos + offset
+    }
+
+    pub fn index_of(&self, docker: ObjectId) -> Option<i32> {
+        self.owners
+            .iter()
+            .position(|owner| *owner == Some(docker))
+            .map(|i| i as i32)
+    }
+
+    /// C++ `DockUpdate::update` — first arrived docker becomes `m_activeDocker`.
+    pub fn promote_active(
+        &self,
+        current_active: Option<ObjectId>,
+        current_active_alive: bool,
+        crippled: bool,
+    ) -> Option<ObjectId> {
+        if current_active.is_some() && current_active_alive {
+            return current_active;
+        }
+        if crippled {
+            return None;
+        }
+        for (reached, owner) in self.reached.iter().zip(self.owners.iter()) {
+            if *reached {
+                return *owner;
+            }
+        }
+        None
+    }
+}
+
+/// Result of one live `AIDock` tick against a host dock.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DockApproachTick {
+    /// Queue full, or waiting for the docker ahead. Do not act at the center.
+    Blocked,
+    /// Path to this reserved approach / enter point.
+    PathTo(Vec3),
+    /// C++ `isClearToEnter` — this docker is `m_activeDocker` and may act.
+    ClearToAct,
+    /// C++ `AIDockWaitForClearanceState` 30s failure — reservation cancelled.
+    TimedOut,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn promote_active_never_assigns_when_crippled() {
+        let mut q = DockApproachQueue::new(5);
+        let docker = ObjectId(11);
+        assert_eq!(q.reserve_approach_position(docker), Some(0));
+        q.on_approach_reached(docker);
+        assert_eq!(q.promote_active(None, false, false), Some(docker));
+        assert_eq!(q.promote_active(None, false, true), None);
+    }
+
+    #[test]
+    fn crippled_warehouse_never_clears_to_act() {
+        let mut queues = DockApproachQueues::default();
+        let dock = ObjectId(21);
+        let a = ObjectId(22);
+        let bone = Vec3::new(10.0, 0.0, 0.0);
+        let tick = queues.tick(
+            dock,
+            a,
+            0,
+            5,
+            true,
+            None,
+            false,
+            bone,
+            Vec3::ZERO,
+            20.0,
+            &[bone],
+            0,
+            true,
+            DockApproachArrival::AtPosition,
+            |_| true,
+            |_| false,
+        );
+        assert_eq!(tick, DockApproachTick::Blocked);
+    }
+
+    #[test]
+    fn evict_dead_clears_ghost_reservation() {
+        let mut q = DockApproachQueue::new(5);
+        let ghost = ObjectId(9);
+        assert_eq!(q.reserve_approach_position(ghost), Some(0));
+        q.on_approach_reached(ghost);
+        q.evict_dead(|_| true);
+        assert_eq!(
+            q.owners[0],
+            Some(ghost),
+            "alive predicate must keep the slot"
+        );
+        q.evict_dead(|_| false);
+        assert_eq!(q.owners[0], None);
+        assert!(!q.reached[0]);
+        assert!(q.promote_active(None, false, false).is_none());
+    }
+
+    #[test]
+    fn waiting_bones_drive_path_to_not_instant_act() {
+        let mut queues = DockApproachQueues::default();
+        let dock = ObjectId(1);
+        let a = ObjectId(2);
+        let bone = Vec3::new(40.0, 0.0, 0.0);
+        let tick = queues.tick(
+            dock,
+            a,
+            0,
+            5,
+            true,
+            None,
+            false,
+            Vec3::new(200.0, 0.0, 0.0),
+            Vec3::ZERO,
+            20.0,
+            &[bone],
+            0,
+            false,
+            DockApproachArrival::AtPosition,
+            |_| true,
+            |_| false,
+        );
+        assert_eq!(tick, DockApproachTick::PathTo(bone));
+        let arrived = queues.tick(
+            dock,
+            a,
+            0,
+            5,
+            true,
+            None,
+            false,
+            bone,
+            Vec3::ZERO,
+            20.0,
+            &[bone],
+            1,
+            false,
+            DockApproachArrival::AtPosition,
+            |_| true,
+            |_| false,
+        );
+        assert_eq!(arrived, DockApproachTick::ClearToAct);
+    }
+
+    #[test]
+    fn evicting_queue_slot_preserves_epoch_for_docker_active_at_another_dock() {
+        let mut queues = DockApproachQueues::default();
+        let dock = ObjectId(30);
+        let active_dock = ObjectId(31);
+        let former_waiter = ObjectId(32);
+        let new_waiter = ObjectId(33);
+        let point = Vec3::ZERO;
+
+        assert_eq!(
+            queues.tick(
+                dock,
+                former_waiter,
+                7,
+                2,
+                true,
+                None,
+                false,
+                Vec3::new(100.0, 0.0, 0.0),
+                point,
+                20.0,
+                &[point],
+                0,
+                false,
+                DockApproachArrival::AtPosition,
+                |_| true,
+                |_| false,
+            ),
+            DockApproachTick::PathTo(point)
+        );
+        assert!(queues.tracks_docker(former_waiter));
+
+        // The former waiter is no longer live in this queue, but the receiving
+        // owner's canonical dock fields still identify it as active elsewhere.
+        let result = queues.tick(
+            dock,
+            new_waiter,
+            2,
+            2,
+            true,
+            None,
+            false,
+            point,
+            point,
+            20.0,
+            &[point],
+            1,
+            false,
+            DockApproachArrival::AtPosition,
+            |id| id == new_waiter,
+            |id| id == former_waiter,
+        );
+        assert_eq!(result, DockApproachTick::ClearToAct);
+        assert!(queues.tracks_docker(former_waiter));
+
+        queues.reconcile_cancel_epochs(&[(former_waiter, None)], |_| vec![active_dock]);
+        assert_eq!(
+            queues.take_pending_cancel_effects(),
+            vec![(active_dock, former_waiter)]
+        );
+    }
+
+    #[test]
+    fn active_identity_is_observed_from_dock_owner_after_approach_slot_frees() {
+        let mut queues = DockApproachQueues::default();
+        let dock = ObjectId(31);
+        let docker = ObjectId(32);
+        let point = Vec3::ZERO;
+        assert_eq!(
+            queues.tick(
+                dock,
+                docker,
+                4,
+                1,
+                true,
+                None,
+                false,
+                point,
+                point,
+                20.0,
+                &[point],
+                10,
+                false,
+                DockApproachArrival::AtPosition,
+                |_| true,
+                |_| false,
+            ),
+            DockApproachTick::ClearToAct
+        );
+        assert_eq!(queues.queues[&dock].owners, vec![None]);
+        assert!(queues.tracked_docker_ids().contains(&docker));
+
+        // The receiving GameLogic supplies the canonical Object field here at
+        // its existing cancellation observation point, matching C++ where the
+        // approach slot is released but DockUpdate::m_activeDocker remains.
+        queues.reconcile_cancel_epochs(&[(docker, None)], |_| vec![dock]);
+        assert_eq!(queues.take_pending_cancel_effects(), vec![(dock, docker)]);
+        assert!(!queues.tracks_docker(docker));
+    }
+
+    #[test]
+    fn boneless_bias_is_half_major_radius_toward_docker() {
+        let q = DockApproachQueue::new(5);
+        let goal = q.approach_world_position(0, Vec3::new(100.0, 0.0, 0.0), Vec3::ZERO, 40.0);
+        assert!((goal.x - 20.0).abs() < 0.01);
+        assert!(goal.z.abs() < 0.01);
+    }
+
+    #[test]
+    fn wait_for_clearance_times_out_after_900_frames() {
+        let mut queues = DockApproachQueues::default();
+        let dock = ObjectId(3);
+        let a = ObjectId(4);
+        let b = ObjectId(5);
+        let bone_a = Vec3::new(10.0, 0.0, 0.0);
+        let bone_b = Vec3::new(20.0, 0.0, 0.0);
+        assert_eq!(
+            queues.tick(
+                dock,
+                a,
+                0,
+                5,
+                true,
+                None,
+                false,
+                bone_a,
+                Vec3::ZERO,
+                10.0,
+                &[bone_a, bone_b],
+                0,
+                false,
+                DockApproachArrival::AtPosition,
+                |_| true,
+                |_| false,
+            ),
+            DockApproachTick::ClearToAct
+        );
+        assert_eq!(
+            queues.tick(
+                dock,
+                b,
+                0,
+                5,
+                true,
+                Some(a),
+                true,
+                bone_b,
+                Vec3::ZERO,
+                10.0,
+                &[bone_a, bone_b],
+                10,
+                false,
+                DockApproachArrival::AtPosition,
+                |_| true,
+                |_| false,
+            ),
+            DockApproachTick::Blocked
+        );
+        assert_eq!(
+            queues.tick(
+                dock,
+                b,
+                0,
+                5,
+                true,
+                Some(a),
+                true,
+                bone_b,
+                Vec3::ZERO,
+                10.0,
+                &[bone_a, bone_b],
+                10 + WAIT_FOR_CLEARANCE_FRAMES,
+                false,
+                DockApproachArrival::AtPosition,
+                |_| true,
+                |_| false,
+            ),
+            DockApproachTick::TimedOut
+        );
+        assert!(queues.is_clear_to_approach(dock, b));
+    }
+
+    #[test]
+    fn death_or_retask_cancels_all_reservations() {
+        let mut queues = DockApproachQueues::default();
+        let dock = ObjectId(6);
+        let a = ObjectId(7);
+        let _ = queues.tick(
+            dock,
+            a,
+            0,
+            5,
+            true,
+            Some(ObjectId(8)),
+            true,
+            Vec3::new(100.0, 0.0, 0.0),
+            Vec3::ZERO,
+            20.0,
+            &[],
+            0,
+            false,
+            DockApproachArrival::AtPosition,
+            |_| true,
+            |_| false,
+        );
+        queues.cancel_docker(a);
+        assert!(queues.is_clear_to_approach(dock, ObjectId(9)));
+    }
+}

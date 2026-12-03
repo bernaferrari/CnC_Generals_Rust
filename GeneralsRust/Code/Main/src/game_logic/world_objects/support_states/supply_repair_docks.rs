@@ -1,6 +1,6 @@
 //! C++ SupplyCenter/RepairDock/DockUpdate support behavior.
 use super::super::super::*;
-use crate::game_logic::host_supply_gather::DockApproachArrival;
+use generals_sim::docking::{DockApproachArrival, DockApproachQueue, DockApproachTick};
 
 impl GameLogic {
     /// Warehouse stock/status/relationship portion of C++
@@ -182,7 +182,7 @@ impl GameLogic {
         &self,
     ) -> Vec<(
         ObjectId,
-        crate::game_logic::host_supply_gather::HostDockApproachQueue,
+        DockApproachQueue,
     )> {
         self.host_dock_approach_snapshot().0
     }
@@ -197,7 +197,7 @@ impl GameLogic {
     ) -> (
         Vec<(
             ObjectId,
-            crate::game_logic::host_supply_gather::HostDockApproachQueue,
+            DockApproachQueue,
         )>,
         Vec<(ObjectId, ObjectId)>,
     ) {
@@ -247,7 +247,7 @@ impl GameLogic {
         &mut self,
         mut entries: Vec<(
             ObjectId,
-            crate::game_logic::host_supply_gather::HostDockApproachQueue,
+            DockApproachQueue,
         )>,
     ) {
         // DockUpdate::xfer reads the packed reached booleans into a temporary
@@ -472,7 +472,7 @@ impl GameLogic {
             )
         };
         match tick {
-            crate::game_logic::host_supply_gather::DockApproachTick::ClearToAct => {
+            DockApproachTick::ClearToAct => {
                 if let Some(dock) = self.objects.get_mut(&dock_id) {
                     dock.dock_active_docker = Some(docker_id);
                 }
@@ -482,7 +482,7 @@ impl GameLogic {
                 self.clear_worker_moving_while_docking(dock_id, docker_id);
                 Ok(true)
             }
-            crate::game_logic::host_supply_gather::DockApproachTick::PathTo(goal) => {
+            DockApproachTick::PathTo(goal) => {
                 let goal = if rail_waiting.is_some() {
                     self.find_owned_dock_approach_position(dock_id, docker_id, goal)?
                 } else {
@@ -503,12 +503,12 @@ impl GameLogic {
                 }
                 Ok(false)
             }
-            crate::game_logic::host_supply_gather::DockApproachTick::TimedOut => {
+            DockApproachTick::TimedOut => {
                 self.release_dock_if_holder(dock_id, docker_id);
                 self.on_dock_wait_timeout(dock_id, docker_id)?;
                 Ok(false)
             }
-            crate::game_logic::host_supply_gather::DockApproachTick::Blocked => Ok(false),
+            DockApproachTick::Blocked => Ok(false),
         }
     }
 

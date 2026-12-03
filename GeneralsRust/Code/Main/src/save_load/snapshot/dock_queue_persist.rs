@@ -6,11 +6,9 @@
 //! representation details. Waiting bone positions retain exact IEEE bits.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
-use crate::game_logic::host_supply_gather::{
-    DYNAMIC_APPROACH_VECTOR_FLAG, HostDockApproachQueue,
-};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::docking::{DYNAMIC_APPROACH_VECTOR_FLAG, DockApproachQueue};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -325,7 +323,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: DockQueuePersistPayload) {
     let mut restored = Vec::with_capacity(payload.queues.len());
     for entry in payload.queues {
         let slot_count = entry.owners.len().max(entry.reached.len());
-        let mut queue = HostDockApproachQueue::new(entry.number_approach_positions);
+        let mut queue = DockApproachQueue::new(entry.number_approach_positions);
         queue.number_approach_positions = entry.number_approach_positions;
         queue.number_approach_position_bones = entry.number_approach_position_bones;
         queue.waiting_bones = entry
@@ -385,7 +383,7 @@ mod tests {
     fn dynamic_approach_slot_survives_typed_world_capture() {
         let dock = ObjectId(1);
         let truck = ObjectId(2);
-        let mut queue = HostDockApproachQueue::new(DYNAMIC_APPROACH_VECTOR_FLAG);
+        let mut queue = DockApproachQueue::new(DYNAMIC_APPROACH_VECTOR_FLAG);
         assert_eq!(queue.reserve_approach_position(truck), Some(0));
         let mut source = GameLogic::new();
         source.restore_host_dock_approach_queues(vec![(dock, queue)]);
@@ -406,11 +404,11 @@ mod tests {
     #[test]
     fn applying_one_worlds_dock_queue_tail_does_not_clear_another_world() {
         let dock_id = ObjectId(1);
-        let mut queue_a = HostDockApproachQueue::new(3);
+        let mut queue_a = DockApproachQueue::new(3);
         queue_a.owners[0] = Some(ObjectId(2));
         queue_a.owners[1] = Some(ObjectId(3));
         queue_a.reached[1] = true;
-        let mut queue_b = HostDockApproachQueue::new(3);
+        let mut queue_b = DockApproachQueue::new(3);
         queue_b.owners[0] = Some(ObjectId(2));
         queue_b.reached[0] = true;
 

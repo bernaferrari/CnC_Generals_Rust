@@ -785,7 +785,7 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
 fn dock_queue_archive_round_trip_uses_typed_dckq_without_legacy_frame() {
     let mut source = GameLogic::new();
     let dock_id = ObjectId(9);
-    let mut queue = crate::game_logic::host_supply_gather::HostDockApproachQueue::new(2);
+    let mut queue = generals_sim::docking::DockApproachQueue::new(2);
     queue.number_approach_position_bones = 1;
     queue.waiting_bones = vec![Vec3::new(1.5, -2.25, 4.0)];
     queue.owners = vec![Some(ObjectId(7)), None];
