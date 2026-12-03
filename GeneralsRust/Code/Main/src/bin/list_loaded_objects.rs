@@ -6,10 +6,12 @@ use anyhow::Result;
 use generals_main::assets::archive::ArchiveFileSystem;
 use generals_main::assets::ww3d_asset_manager::WW3DAssetManager;
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     env_logger::init();
+    futures::executor::block_on(report_loaded_objects())
+}
 
+async fn report_loaded_objects() -> Result<()> {
     // Create and initialize WW3D Asset Manager
     let mut archive_system = ArchiveFileSystem::new();
     archive_system.add_search_path("assets");
