@@ -294,7 +294,8 @@ impl RodioPlaybackHook {
         }
         let cache = live_audio_file_cache();
         for name in names {
-            for candidate in Self::build_path_candidates(&name) {
+            let resolved = crate::common::audio::audio_event_rts::resolve_extracted_audiozh_path(&name);
+            for candidate in Self::build_path_candidates(resolved.as_deref().unwrap_or(&name)) {
                 let Some(data) = cache.get_or_insert_named(&candidate, || {
                     AudioManager::read_from_virtual_file_system(&candidate)
                         .or_else(|| std::fs::read(&candidate).ok())

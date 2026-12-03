@@ -91,13 +91,6 @@ fn expected_path(root: &Path, folder: &str, filename: &str) -> String {
     )
 }
 
-// Main filenames pass through the existing extracted-asset resolver after
-// localization. Absolute fixtures retain the root but use native separators;
-// attack/decay filenames keep the C++ form used by the decoder's normalizer.
-fn expected_resolved_path(root: &Path, folder: &str, filename: &str) -> String {
-    expected_path(root, folder, filename).replace('\\', std::path::MAIN_SEPARATOR_STR)
-}
-
 fn queued_event(manager: &AudioManager) -> &AudioEventRts {
     manager
         .audio_requests
@@ -265,7 +258,7 @@ fn manager_owned_path_settings_drive_add_and_duration_queries() {
         let queued = queued_event(manager);
         assert_eq!(
             queued.get_filename(),
-            expected_resolved_path(
+            expected_path(
                 root,
                 folder,
                 &format!("{sound_stem}{}", normalized_extension(extension))
@@ -310,7 +303,7 @@ fn manager_owned_path_settings_drive_add_and_duration_queries() {
         );
         assert_eq!(
             queued_event(manager).get_filename(),
-            expected_resolved_path(root, folder, "track.wav"),
+            expected_path(root, folder, "track.wav"),
             "music uses the owning manager's music folder and no sound extension"
         );
     }
@@ -332,7 +325,7 @@ fn manager_owned_path_settings_drive_add_and_duration_queries() {
         );
         assert_eq!(
             queued_event(manager).get_filename(),
-            expected_resolved_path(root, folder, "voice.wav"),
+            expected_path(root, folder, "voice.wav"),
             "streaming uses the owning manager's speech folder and no sound extension"
         );
     }

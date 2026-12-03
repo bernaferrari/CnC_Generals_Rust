@@ -705,11 +705,6 @@ impl AudioEventRts {
             let mut localized = self.filename_to_load.clone();
             self.adjust_for_localization(&mut localized, sound_type, paths);
             self.filename_to_load = localized;
-            if !paths.uses_browser_content()
-                && let Some(resolved) = resolve_extracted_audiozh_path(&self.filename_to_load)
-            {
-                self.filename_to_load = resolved;
-            }
             return;
         }
 
@@ -744,11 +739,6 @@ impl AudioEventRts {
         let mut localized = self.filename_to_load.clone();
         self.adjust_for_localization(&mut localized, sound_type, paths);
         self.filename_to_load = localized;
-        if !paths.uses_browser_content()
-            && let Some(resolved) = resolve_extracted_audiozh_path(&self.filename_to_load)
-        {
-            self.filename_to_load = resolved;
-        }
 
         self.delay = selection.real(event_info.delay_min, event_info.delay_max);
     }
