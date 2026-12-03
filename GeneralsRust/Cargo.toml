@@ -118,7 +118,6 @@ crossbeam = "0.8.5"
 crossbeam-channel = "0.5.17"
 dashmap = "6.2.1"
 once_cell = "1.21.4"
-lazy_static = "1.5.0"
 scoped-tls = "1.0.1"
 
 # Math & random

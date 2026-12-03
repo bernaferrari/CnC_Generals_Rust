@@ -46,7 +46,6 @@ pub(in crate::player) use game_engine::common::rts::{
 };
 pub(in crate::player) use game_engine::common::system::snapshot::Snapshotable;
 pub(in crate::player) use game_engine::common::system::xfer::{Xfer, XferMode, XferVersion};
-pub(in crate::player) use lazy_static::lazy_static;
 pub(in crate::player) use std::collections::HashMap;
 pub(in crate::player) use std::sync::{Arc, Mutex, OnceLock, RwLock};
 

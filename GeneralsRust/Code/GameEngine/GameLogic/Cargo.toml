@@ -33,7 +33,6 @@ slotmap = {workspace = true}
 
 # Utilities
 once_cell = {workspace = true}
-lazy_static = {workspace = true}
 scoped-tls = {workspace = true}
 bitflags = {workspace = true, features = ["serde"]}
 

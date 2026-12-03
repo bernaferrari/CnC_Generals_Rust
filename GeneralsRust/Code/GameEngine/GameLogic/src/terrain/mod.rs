@@ -26,7 +26,6 @@ use crate::system::map_loader::MapWaypoint;
 use game_engine::system::geometry::GeometryType as EngineGeometryType;
 use generals_sim::terrain::{WATER_GRID_NAME_CPP, WaterTransition, WaterTransitions};
 pub(crate) use generals_sim::terrain::MAX_DYNAMIC_WATER_ENTRIES;
-use lazy_static::lazy_static;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};

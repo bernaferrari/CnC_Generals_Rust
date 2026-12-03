@@ -10,7 +10,6 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 use bitflags::bitflags;
-use lazy_static::lazy_static;
 
 /// Object status types - these are saved, do not insert or remove any!
 #[repr(u32)]
@@ -310,10 +309,8 @@ pub const OBJECT_STATUS_BIT_NAMES: &[&str] = &[
     "DEPLOYED",
 ];
 
-lazy_static! {
-    /// Global object status mask initialized to all zeros
-    pub static ref OBJECT_STATUS_MASK_NONE: ObjectStatusMaskType = ObjectStatusMaskType::empty();
-}
+/// Object status mask with all bits clear.
+pub const OBJECT_STATUS_MASK_NONE: ObjectStatusMaskType = ObjectStatusMaskType::empty();
 
 /// Helper macros for creating object status masks
 /// Create a mask with one status

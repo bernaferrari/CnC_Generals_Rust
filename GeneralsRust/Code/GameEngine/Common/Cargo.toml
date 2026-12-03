@@ -19,7 +19,6 @@ bitflags = {workspace = true}
 bit-vec = {workspace = true}
 once_cell = {workspace = true}
 rustc-hash = {workspace = true}
-lazy_static = {workspace = true}
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }
