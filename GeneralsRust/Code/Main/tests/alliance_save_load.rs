@@ -692,13 +692,10 @@ fn file_open_or_container_failure_preserves_retained_owned_pair() {
         let encoded = retained.clone();
         assert!(manager.load_game_snapshot(name).is_err());
         assert_eq!(retained, encoded);
-        let mut host = world();
-        host.add_player(Player::new(0, Team::USA, "Fresh", true));
-        assert_eq!(host.get_player(0).unwrap().alliance_team, -1);
-        assert_eq!(captured_team_next_id(&host), 2);
+        let mut host = capsule_host();
+        assert_capsule_host(&host, [-1, -1], 3);
         generals_main::save_load::apply_pending_player_team_chunks(&mut host, &retained).unwrap();
-        assert_eq!(host.get_player(0).unwrap().alliance_team, 71);
-        assert_eq!(captured_team_next_id(&host), 77);
+        assert_capsule_host(&host, [71, 72], 77);
     }
 }
 
