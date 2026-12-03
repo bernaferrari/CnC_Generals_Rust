@@ -128,6 +128,25 @@ fn admitted_match() -> (GameLogic, [ObjectId; 2]) {
             Some(index as u32)
         );
     }
+    // GameStateMap.cpp:396-415 always serializes SkirmishGameInfo for a
+    // skirmish save. Keep this synthetic skirmish match well-formed at that
+    // boundary instead of saving a mode with no initial admission record.
+    let mut config = crate::skirmish_config::golden_skirmish_config("VictoryRosterAdmission.map");
+    config.slots[0].player_name = "owner0".into();
+    config.slots[0].team = 0;
+    config.slots[1].player_template =
+        crate::skirmish_config::SkirmishPlayerTemplateSelection::exact_template_name("FactionChina");
+    config.slots[1].faction = "China".into();
+    config.slots[1].player_name = "owner1".into();
+    config.slots[1].team = 1;
+    world.initial_skirmish_admission = Some(Box::new(
+        crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
+            config,
+            source: None,
+            local_slot: Some(0),
+            local_slot_from_client: false,
+        },
+    ));
     (world, ids)
 }
 
@@ -373,7 +392,11 @@ fn successful_restore_clears_only_transient_victory_observation() {
         Some(VictoryCondition::Winner(0))
     );
     let before_rejection = gameplay_observation(&receiver);
-    snapshot.lifecycle_tail = vec![0xff];
+    // A one-byte tail is unframed legacy payload, not a malformed footer:
+    // footer peeling sees no canonical end tag and restore may ignore it.
+    // Use an end-anchored GOTS frame with an invalid version so detached
+    // lifecycle validation is the rejection under test.
+    snapshot.lifecycle_tail = [vec![0; 8], b"GOTS".to_vec()].concat();
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)
