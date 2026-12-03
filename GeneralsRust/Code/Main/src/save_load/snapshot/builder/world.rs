@@ -91,8 +91,12 @@ impl SnapshotBuilder {
         validate_direct_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
         snapshot
+            .object_sightings
+            .validate(snapshot.shroud.grid.is_some())
+            .map_err(|error| SaveLoadError::Corrupted(error.into()))?;
+        snapshot
             .pending_combat
-            .validate_launch_transforms()
+            .validate()
             .map_err(SaveLoadError::Corrupted)?;
         snapshot.audio_policy.validate()?;
         validate_cave_tracker(snapshot)?;
@@ -283,6 +287,13 @@ impl SnapshotBuilder {
             ..Default::default()
         };
 
+        let shroud = self.snapshot_shroud_state(game_logic)?;
+        let object_sightings = if shroud.grid.is_some() {
+            game_logic.snapshot_object_sightings()
+        } else {
+            Default::default()
+        };
+
         // Create the world snapshot with actual game state
         let mut snapshot = WorldSnapshot {
             version: WORLD_SNAPSHOT_BINCODE_VERSION,
@@ -319,7 +330,8 @@ impl SnapshotBuilder {
             // C++ named-block phase order. Pure logic snapshots have none.
             particle_system_archive: None,
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
-            shroud: self.snapshot_shroud_state(game_logic)?,
+            shroud,
+            object_sightings,
             lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
             player_ranks: self.snapshot_player_ranks(game_logic)?,
@@ -373,7 +385,7 @@ impl SnapshotBuilder {
         };
         snapshot
             .pending_combat
-            .validate_launch_transforms()
+            .validate()
             .map_err(SaveLoadError::Corrupted)?;
 
         let chunks = super::super::player_team_chunks::stamp_from_live(game_logic)?;
@@ -421,8 +433,12 @@ impl SnapshotBuilder {
         validate_direct_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
         snapshot
+            .object_sightings
+            .validate(snapshot.shroud.grid.is_some())
+            .map_err(|error| SaveLoadError::Corrupted(error.into()))?;
+        snapshot
             .pending_combat
-            .validate_launch_transforms()
+            .validate()
             .map_err(SaveLoadError::Corrupted)?;
         // Older snapshots contain only the frame-derived timer and no host
         // partial step. Validate before retiring the receiving world's objects.
@@ -1017,7 +1033,11 @@ impl SnapshotBuilder {
                 .prepare_saved_partition_boundary(snapshot.persist_v18.terrain_active_boundary)
                 .map_err(SaveLoadError::Corrupted)?;
             game_logic
-                .restore_receiving_partition_grid(&snapshot.shroud, snapshot.frame_number as u32)
+                .restore_receiving_partition_grid(
+                    &snapshot.shroud,
+                    &snapshot.object_sightings,
+                    snapshot.frame_number as u32,
+                )
                 .map_err(SaveLoadError::Corrupted)?;
             let local_id = game_logic.local_player_id();
             if let Some(local_id) = local_id {

@@ -15,14 +15,18 @@ mod pending_launch_snapshot_tests {
     use super::*;
 
     #[test]
-    fn queued_and_delayed_transforms_round_trip_and_reject_nonfinite_values() {
+    fn queued_and_delayed_shots_keep_launch_and_weapon_details() {
         let mut queued = tests::lifecycle_test_pending_projectile("Missile", None, Vec3::X);
         let queued_transform = glam::Mat4::from_cols_array(&[
             0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 11.5, -7.25, 3.0, 1.0,
         ]);
         let delayed_transform = glam::Mat4::from_translation(Vec3::new(-4.0, 8.0, 13.0));
         queued.source_context.as_mut().unwrap().launch_transform = Some(queued_transform);
+        queued.source_context.as_mut().unwrap().projectile_team_id = Some(13);
+        queued.selected_weapon_is_laser = Some(true);
         let mut delayed = queued.clone();
+        delayed.self_damage_position = Some(Vec3::new(3.0, 1.0, -2.0));
+        delayed.selected_weapon_is_laser = Some(false);
         delayed.source_context.as_mut().unwrap().launch_transform = Some(delayed_transform);
         let build_snapshot = |queued, delayed| {
             let mut queue = generals_sim::combat::ShotQueue::default();
@@ -61,7 +65,14 @@ mod pending_launch_snapshot_tests {
                 .to_cols_array(),
             delayed_transform.to_cols_array()
         );
-        assert!(decoded.validate_launch_transforms().is_ok());
+        assert_eq!(queued_restored[0].source_context.unwrap().projectile_team_id, Some(13));
+        assert_eq!(queued_restored[0].selected_weapon_is_laser, Some(true));
+        assert_eq!(delayed_restored.pending.self_damage_position, delayed.self_damage_position);
+        assert_eq!(delayed_restored.pending.selected_weapon_is_laser, Some(false));
+        assert!(decoded.validate().is_ok());
+        let mut invalid_damage_position = delayed.clone();
+        invalid_damage_position.self_damage_position = Some(Vec3::splat(f32::INFINITY));
+        assert!(build_snapshot(queued.clone(), invalid_damage_position).validate().is_err());
         for delayed_case in [false, true] {
             let (mut invalid_queued, mut invalid_delayed) = (queued.clone(), delayed.clone());
             let pending = if delayed_case {
@@ -73,7 +84,7 @@ mod pending_launch_snapshot_tests {
                 Some(glam::Mat4::from_cols_array(&[f32::NAN; 16]));
             assert!(
                 build_snapshot(invalid_queued, invalid_delayed)
-                    .validate_launch_transforms()
+                    .validate()
                     .is_err()
             );
         }

@@ -50,7 +50,6 @@ pub struct ProjectileLaunchContext {
     pub source_team: Team,
     /// Exact default Team assigned to the C++ projectile object at admission.
     /// This is projectile ownership, not the shooter's possibly custom Team.
-    #[serde(skip)]
     pub projectile_team_id: Option<u32>,
     /// Controlling player frozen at fire acceptance (C++ Object::getRelationship).
     pub source_owner_player_id: Option<u32>,
@@ -78,11 +77,9 @@ pub struct PendingProjectile {
     pub target_pos: Option<Vec3>,
     /// Source position for a self-position weapon, sampled after fire effects.
     /// The intended target remains separate for travel-time calculation.
-    #[serde(skip)]
     pub self_damage_position: Option<Vec3>,
     /// Whether the accepted weapon is a laser, from its owning definition.
     /// None is reserved for old or unbound programmatic shots.
-    #[serde(skip)]
     pub selected_weapon_is_laser: Option<bool>,
     pub damage: f32,
     pub speed: f32,
@@ -348,85 +345,21 @@ impl PendingCombatSnapshot {
     }
 
     /// Validate both accepted and delayed records before committing a restore.
-    pub fn validate_launch_transforms(&self) -> Result<(), String> {
-        if self
+    pub fn validate(&self) -> Result<(), String> {
+        let queued_shots = self
             .accepted
             .iter()
-            .chain(self.delayed.iter().map(|entry| &entry.pending))
-            .filter_map(|pending| pending.source_context.as_ref())
-            .filter_map(|context| context.launch_transform)
-            .any(|transform| !transform.is_finite())
-        {
-            return Err("Invalid pending projectile launch transform".into());
-        }
-        Ok(())
-    }
-
-    pub fn projectile_team_ids(&self) -> Vec<Option<u32>> {
-        self.accepted
-            .iter()
-            .chain(self.delayed.iter().map(|entry| &entry.pending))
-            .map(|pending| {
-                pending
-                    .source_context
-                    .and_then(|context| context.projectile_team_id)
-            })
-            .collect()
-    }
-
-    pub fn projectileless_weapon_details(&self) -> Vec<(Option<[f32; 3]>, Option<bool>)> {
-        self.accepted
-            .iter()
-            .chain(self.delayed.iter().map(|entry| &entry.pending))
-            .map(|pending| {
-                (
-                    pending
-                        .self_damage_position
-                        .map(|position| position.to_array()),
-                    pending.selected_weapon_is_laser,
-                )
-            })
-            .collect()
-    }
-
-    pub fn restore_projectileless_weapon_details(
-        &mut self,
-        details: &[(Option<[f32; 3]>, Option<bool>)],
-    ) -> Result<(), String> {
-        if details.len() != self.accepted.len() + self.delayed.len() {
-            return Err("Pending projectileless weapon detail count mismatch".into());
-        }
-        if details.iter().any(|(position, _)| {
-            position.is_some_and(|position| position.iter().any(|value| !value.is_finite()))
-        }) {
-            return Err("Invalid pending self-position damage location".into());
-        }
-        for (pending, (position, is_laser)) in self
-            .accepted
-            .iter_mut()
-            .chain(self.delayed.iter_mut().map(|entry| &mut entry.pending))
-            .zip(details.iter().copied())
-        {
-            pending.self_damage_position = position.map(Vec3::from_array);
-            pending.selected_weapon_is_laser = is_laser;
-        }
-        Ok(())
-    }
-
-    pub fn restore_projectile_team_ids(&mut self, team_ids: &[Option<u32>]) -> Result<(), String> {
-        if team_ids.len() != self.accepted.len() + self.delayed.len() {
-            return Err("Pending projectile Team identity count mismatch".into());
-        }
-        for (pending, team_id) in self
-            .accepted
-            .iter_mut()
-            .chain(self.delayed.iter_mut().map(|entry| &mut entry.pending))
-            .zip(team_ids.iter().copied())
-        {
-            if let Some(context) = &mut pending.source_context {
-                context.projectile_team_id = team_id;
-            } else if team_id.is_some() {
-                return Err("Pending projectile Team identity has no launch context".into());
+            .chain(self.delayed.iter().map(|entry| &entry.pending));
+        for shot in queued_shots {
+            if shot
+                .source_context
+                .and_then(|context| context.launch_transform)
+                .is_some_and(|transform| !transform.is_finite())
+            {
+                return Err("Invalid pending projectile launch transform".into());
+            }
+            if shot.self_damage_position.is_some_and(|position| !position.is_finite()) {
+                return Err("Invalid pending self-position damage location".into());
             }
         }
         Ok(())

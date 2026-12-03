@@ -1,22 +1,12 @@
 //! Typed world transfer for callers of the snapshot trait.
 
 use super::{
-    ObjectGarrisonOriginalTeamSnapshot, Snapshot, WorldSnapshot, object_module_xfer_persist,
+    Snapshot, WorldSnapshot, object_module_xfer_persist,
     validate_direct_world_snapshot_version,
 };
 use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
-use serde::{Deserialize, Serialize};
 
 const TYPED_WORLD: [u8; 4] = *b"WSNP";
-
-#[derive(Serialize, Deserialize)]
-struct TransferCompanions {
-    // Schema-119 direct transfers originally repeated these rows after the
-    // world body. Keep the slot so those transfers still decode.
-    legacy_garrison_rows: Vec<ObjectGarrisonOriginalTeamSnapshot>,
-    projectile_team_ids: Vec<Option<u32>>,
-    projectileless_weapon_details: Vec<(Option<[f32; 3]>, Option<bool>)>,
-}
 
 impl Snapshot for WorldSnapshot {
     fn crc(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
@@ -49,34 +39,12 @@ impl Snapshot for WorldSnapshot {
                 payload.extend_from_slice(&block[..count]);
                 remaining -= count as u32;
             }
-            let (mut snapshot, companions): (WorldSnapshot, TransferCompanions) =
-                super::world_codec::decode_exact(&payload)?;
-            if !companions.legacy_garrison_rows.is_empty()
-                && companions.legacy_garrison_rows.as_slice()
-                    != super::garrison_team_identity_persist::rows_from_snapshot(&snapshot)?
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "direct transfer repeats conflicting Garrison Team identities".into(),
-                ));
-            }
-            snapshot
-                .pending_combat
-                .restore_projectile_team_ids(&companions.projectile_team_ids)
-                .map_err(SaveLoadError::Corrupted)?;
-            snapshot
-                .pending_combat
-                .restore_projectileless_weapon_details(&companions.projectileless_weapon_details)
-                .map_err(SaveLoadError::Corrupted)?;
+            let snapshot: WorldSnapshot = super::world_codec::decode_exact(&payload)?;
             validate_transfer(&snapshot)?;
             *self = snapshot;
         } else {
             validate_transfer(self)?;
-            let companions = TransferCompanions {
-                legacy_garrison_rows: Vec::new(),
-                projectile_team_ids: self.pending_combat.projectile_team_ids(),
-                projectileless_weapon_details: self.pending_combat.projectileless_weapon_details(),
-            };
-            let mut payload = bincode_legacy::serialize(&(&*self, companions))
+            let mut payload = bincode_legacy::serialize(&*self)
                 .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
             let mut length = u32::try_from(payload.len())
                 .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;

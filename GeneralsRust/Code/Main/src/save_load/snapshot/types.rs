@@ -14,7 +14,7 @@ use super::{
 };
 use crate::game_logic::*;
 use crate::save_load::{SaveLoadResult, Xfer, XferData};
-use generals_sim::shroud::ShroudSnapshot;
+use generals_sim::shroud::{ObjectSightingsSnapshot, ShroudSnapshot};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -114,8 +114,10 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// and omits positional lifecycle bytes. Version118 transfers the complete
 /// SpawnBehavior scalar Xfer state and stops transferring constructor-owned
 /// template iterator / initial-burst countdown state. Version119 adds the
-/// tertiary weapon leech-range latch to typed WLCH rows.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 119;
+/// tertiary weapon leech-range latch to typed WLCH rows. Version 120 saves
+/// applied object sightings and the pending shot's launch Team and weapon
+/// details inside the same typed world record used by archives and direct Xfer.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 120;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
@@ -297,11 +299,11 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub player_template_bindings: Vec<PlayerTemplateBindingSnapshot>,
 
-    /// Exact C++ PartitionManager shroud counters and pending undo-reveal
-    /// expiry queue. This remains the final tail so v1-v5 records stay
-    /// positionally aligned through their exact predecessor mirrors.
+    /// Exact C++ PartitionManager shroud counters and pending undo-reveal queue.
     #[serde(default)]
     pub shroud: ShroudSnapshot,
+    /// Geometry of applied object looks and covers in the saved grid.
+    pub object_sightings: ObjectSightingsSnapshot,
 
     /// v9 Entity lifecycle envelopes + contain/producer links + SpawnBehavior
     /// rosters. Typed serde since schema 59; before that it was the leading
@@ -733,6 +735,7 @@ impl Default for WorldSnapshot {
             client_drawables: ClientDrawableWorldSnapshot::default(),
             player_template_bindings: Vec::new(),
             shroud: ShroudSnapshot::default(),
+            object_sightings: ObjectSightingsSnapshot::default(),
             lifecycle: LifecycleTail::default(),
             camera_continuation: None,
             player_ranks: Vec::new(),

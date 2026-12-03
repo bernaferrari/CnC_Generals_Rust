@@ -309,9 +309,14 @@ impl GameLogic {
         Ok(())
     }
 
+    pub(crate) fn snapshot_object_sightings(&self) -> generals_sim::shroud::ObjectSightingsSnapshot {
+        self.sightings.snapshot()
+    }
+
     pub(crate) fn restore_receiving_partition_grid(
         &mut self,
         snapshot: &generals_sim::shroud::ShroudSnapshot,
+        object_sightings: &generals_sim::shroud::ObjectSightingsSnapshot,
         frame: u32,
     ) -> Result<(), String> {
         self.objects
@@ -322,6 +327,9 @@ impl GameLogic {
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned".to_string())?;
         shroud.replace_state_owned(snapshot, frame)?;
+        // The saved grid already includes these writes. Install their receipts
+        // without applying them again, so later movement can undo them exactly.
+        self.sightings = object_sightings.restore();
         self.partition_manager.configure_grid_from_shroud(&shroud);
         drop(shroud);
         {

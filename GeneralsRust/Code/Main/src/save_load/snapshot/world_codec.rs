@@ -19,8 +19,12 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
     super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
     snapshot.lifecycle_footers.validate()?;
     snapshot
+        .object_sightings
+        .validate(snapshot.shroud.grid.is_some())
+        .map_err(|error| SaveLoadError::Corrupted(error.into()))?;
+    snapshot
         .pending_combat
-        .validate_launch_transforms()
+        .validate()
         .map_err(SaveLoadError::Serialization)?;
     validate_world_path_links(snapshot)?;
     Ok(())

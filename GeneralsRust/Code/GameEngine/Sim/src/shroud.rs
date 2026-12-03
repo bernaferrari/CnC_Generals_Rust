@@ -18,7 +18,7 @@ pub mod radar_scan;
 pub mod spy_drone;
 
 mod object_sightings;
-pub use object_sightings::{ObjectSightings, Sighting, SightingLayer};
+pub use object_sightings::{ObjectSightings, ObjectSightingsSnapshot, Sighting, SightingLayer};
 
 #[path = "shroud/scalar_queries.rs"]
 mod scalar_queries;

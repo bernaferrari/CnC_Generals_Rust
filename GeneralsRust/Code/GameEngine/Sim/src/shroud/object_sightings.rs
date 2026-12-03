@@ -1,9 +1,10 @@
 //! Live Object::look, reveal-to-all and shroud cover applied to a world's grid.
 use generals_game_domain::ObjectId;
 use glam::Vec3;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sighting {
     /// Center in the partition grid's coordinate system.
     pub center: Vec3,
@@ -104,6 +105,49 @@ impl SightingLayer {
     }
 }
 
+/// Applied geometry for the counters saved with the owning world's shroud grid.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ObjectSightingsSnapshot {
+    look: BTreeMap<ObjectId, Sighting>,
+    reveal_all: BTreeMap<ObjectId, Sighting>,
+    cover: BTreeMap<ObjectId, Sighting>,
+}
+
+impl ObjectSightingsSnapshot {
+    pub fn validate(&self, has_grid: bool) -> Result<(), &'static str> {
+        for layer in [&self.look, &self.reveal_all, &self.cover] {
+            if !has_grid && !layer.is_empty() {
+                return Err("Object sighting receipts require a shroud grid");
+            }
+            if layer.values().any(|stamp| {
+                !stamp.center.is_finite()
+                    || !stamp.range.is_finite()
+                    || stamp.range <= 0.0
+                    || stamp.mask == 0
+            }) {
+                return Err("Invalid object sighting receipt");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn restore(&self) -> ObjectSightings {
+        fn restore_layer(saved: &BTreeMap<ObjectId, Sighting>) -> SightingLayer {
+            let mut layer = SightingLayer::default();
+            for (&id, &stamp) in saved {
+                layer.record(id, stamp);
+            }
+            layer
+        }
+
+        ObjectSightings {
+            look: restore_layer(&self.look),
+            reveal_all: restore_layer(&self.reveal_all),
+            cover: restore_layer(&self.cover),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct ObjectSightings {
     pub look: SightingLayer,
@@ -112,6 +156,22 @@ pub struct ObjectSightings {
 }
 
 impl ObjectSightings {
+    pub fn snapshot(&self) -> ObjectSightingsSnapshot {
+        fn snapshot_layer(layer: &SightingLayer) -> BTreeMap<ObjectId, Sighting> {
+            layer
+                .entries
+                .iter()
+                .map(|(&id, &(stamp, _))| (id, stamp))
+                .collect()
+        }
+
+        ObjectSightingsSnapshot {
+            look: snapshot_layer(&self.look),
+            reveal_all: snapshot_layer(&self.reveal_all),
+            cover: snapshot_layer(&self.cover),
+        }
+    }
+
     pub fn begin_pass(&mut self) {
         self.look.begin_pass();
         self.reveal_all.begin_pass();

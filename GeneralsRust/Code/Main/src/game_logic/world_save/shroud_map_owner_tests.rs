@@ -304,3 +304,47 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
         },
     );
 }
+
+#[test]
+fn restored_unit_look_expires_after_moving() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "restored_unit_look_expires_after_moving",
+        || {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("MovingLooker.map");
+            std::fs::write(&path, map_bytes()).unwrap();
+            let mut source = load(&path);
+            let (looker, _) = admit_units(&mut source, 80.0);
+            source.update_main_crate_vision();
+
+            let builder = SnapshotBuilder::new();
+            let saved = builder.create_world_snapshot(&source).unwrap();
+            let wire = bincode_legacy::serialize(&saved).unwrap();
+            let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).unwrap();
+            let mut restored = load(&path);
+            admit_units(&mut restored, 80.0);
+            builder.restore_from_snapshot(&saved, &mut restored).unwrap();
+
+            let old_center = Coord3D::new(20.0, 20.0, 0.0);
+            for (label, world) in [("source", &mut source), ("restored", &mut restored)] {
+                assert_eq!(
+                    world.world_services.shroud().lock().unwrap()
+                        .get_shroud_state(1, &old_center),
+                    ShroudState::Visible,
+                );
+                world.update_main_crate_vision();
+                world.set_fixture_object_position(looker, Vec3::new(360.0, 0.0, 360.0));
+                world.update_main_crate_vision();
+                world.frame = 151;
+                world.update_main_crate_vision();
+                assert_eq!(
+                    world.world_services.shroud().lock().unwrap()
+                        .get_shroud_state(1, &old_center),
+                    ShroudState::Explored,
+                    "{label} old position after the previous look expires",
+                );
+            }
+        },
+    );
+}
