@@ -1441,6 +1441,168 @@ fn point_defense_zero_delay_rescan_tracks_before_a_new_target_arrives() {
 }
 
 #[test]
+fn point_defense_laser_shot_spawns_exactly_one_beam_object() {
+    let mut world = GameLogic::new();
+    let mut carrier_template = crate::game_logic::ThingTemplate::new("SingleBeamCarrier");
+    carrier_template
+        .add_kind_of(KindOf::Vehicle)
+        .set_health(500.0);
+    world
+        .templates
+        .insert("SingleBeamCarrier".into(), carrier_template);
+    let mut target_template = crate::game_logic::ThingTemplate::new("SingleBeamMissile");
+    target_template
+        .add_kind_of(KindOf::Projectile)
+        .set_health(300.0);
+    world
+        .templates
+        .insert("SingleBeamMissile".into(), target_template);
+    let carrier = world
+        .create_object("SingleBeamCarrier", Team::USA, Vec3::ZERO)
+        .unwrap();
+    author_test_point_defense(&mut world, carrier, 1, 80, 0, false, "PointDefenseLaserBeam");
+    let _target = world
+        .create_object("SingleBeamMissile", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
+        .unwrap();
+
+    world.frame = 1;
+    step_test_point_defense(&mut world);
+
+    assert_eq!(world.point_defense_residual_intercepts(), 1);
+    assert_eq!(
+        world.weapon_laser_beams_spawned, 1,
+        "Weapon.cpp:1016-1031 creates exactly one LaserName object per accepted PDL shot"
+    );
+    assert_eq!(
+        world
+            .host_objects()
+            .registered_values()
+            .filter(|object| object.weapon_laser_beam)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn point_defense_scan_uses_rationalized_fire_range_not_authored_edge() {
+    let mut world = GameLogic::new();
+    let mut carrier_template = crate::game_logic::ThingTemplate::new("RangeEdgeCarrier");
+    carrier_template
+        .add_kind_of(KindOf::Vehicle)
+        .set_health(500.0);
+    world
+        .templates
+        .insert("RangeEdgeCarrier".into(), carrier_template);
+    let mut target_template = crate::game_logic::ThingTemplate::new("RangeEdgeMissile");
+    target_template
+        .add_kind_of(KindOf::Projectile)
+        .set_health(300.0);
+    world
+        .templates
+        .insert("RangeEdgeMissile".into(), target_template);
+    let carrier = world
+        .create_object("RangeEdgeCarrier", Team::USA, Vec3::ZERO)
+        .unwrap();
+    author_test_point_defense(&mut world, carrier, 1, 80, 0, false, "NONE");
+    let target = world
+        .create_object("RangeEdgeMissile", Team::GLA, Vec3::new(78.5, 0.0, 0.0))
+        .unwrap();
+
+    world.frame = 1;
+    step_test_point_defense(&mut world);
+    assert_eq!(
+        world.host_object(target).unwrap().health.current,
+        300.0,
+        "Weapon.cpp:437-445 undersizes 80.0 by 2.5, so 78.5 is outside the scan fire band"
+    );
+    assert_eq!(world.point_defense_residual_intercepts(), 0);
+
+    {
+        let (object, partition) = world.host_object_and_partition_mut(target).unwrap();
+        object.set_position_with_partition_owner(
+            Vec3::new(70.0, 0.0, 0.0),
+            2,
+            &mut Default::default(),
+            partition,
+        );
+    }
+    world.frame = 2;
+    step_test_point_defense(&mut world);
+    assert_eq!(world.host_object(target).unwrap().health.current, 200.0);
+    assert_eq!(world.point_defense_residual_intercepts(), 1);
+}
+
+#[test]
+fn point_defense_weapon_range_gate_rejects_tracked_out_of_range_target() {
+    let mut world = GameLogic::new();
+    let mut carrier_template = crate::game_logic::ThingTemplate::new("RangeGateCarrier");
+    carrier_template
+        .add_kind_of(KindOf::Vehicle)
+        .set_health(500.0);
+    world
+        .templates
+        .insert("RangeGateCarrier".into(), carrier_template);
+    let mut target_template = crate::game_logic::ThingTemplate::new("RangeGateMissile");
+    target_template
+        .add_kind_of(KindOf::Projectile)
+        .set_health(1000.0);
+    world
+        .templates
+        .insert("RangeGateMissile".into(), target_template);
+    let carrier = world
+        .create_object("RangeGateCarrier", Team::USA, Vec3::ZERO)
+        .unwrap();
+    author_test_point_defense(&mut world, carrier, 1, 80, 0, false, "NONE");
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(
+            "Object RangeGateCarrier\n Behavior = PointDefenseLaserUpdate Defense\n WeaponTemplate = FixtureDefense\n PrimaryTargetTypes = SMALL_MISSILE\n ScanRange = 130\n ScanRate = 1000\n End\nEnd\n",
+            "range-gate-pdl.ini",
+        )
+        .unwrap();
+    world
+        .host_object_mut(carrier)
+        .unwrap()
+        .template_mut()
+        .receiving_object_definition = Some(std::sync::Arc::new(
+        parser.get_definition("RangeGateCarrier").unwrap().clone(),
+    ));
+    let target = world
+        .create_object("RangeGateMissile", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
+        .unwrap();
+
+    world.frame = 1;
+    step_test_point_defense(&mut world);
+    assert_eq!(world.host_object(target).unwrap().health.current, 900.0);
+    assert_eq!(world.point_defense_residual_intercepts(), 1);
+
+    {
+        let (object, partition) = world.host_object_and_partition_mut(target).unwrap();
+        object.set_position_with_partition_owner(
+            Vec3::new(150.0, 0.0, 0.0),
+            2,
+            &mut Default::default(),
+            partition,
+        );
+    }
+    world.logic_random.script_int(0, 3, 3);
+    world.frame = 2;
+    step_test_point_defense(&mut world);
+
+    assert_eq!(world.logic_random.script_remaining(), 0);
+    assert_eq!(
+        world.host_object(target).unwrap().health.current,
+        900.0,
+        "WeaponTemplate::fireWeaponTemplate must reject the direct fire before damage"
+    );
+    assert_eq!(
+        world.point_defense_residual_intercepts(),
+        1,
+        "the range-rejected direct fire must not count as an emitted intercept"
+    );
+}
+
+#[test]
 fn point_defense_save_restores_independent_module_clocks_without_touching_peer() {
     fn world(fast_damage: u32, slow_damage: u32) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         let mut world = GameLogic::new();
