@@ -1,6 +1,22 @@
-# Lone Eagle perf baseline (Mac arm64, debug unless noted)
+# Lone Eagle performance baseline
 
-Updated: 2026-11-03 America/Sao_Paulo (partial after-fix; load noisy)
+## Release run on 2026-12-03
+
+Retail Lone Eagle at `5e1db250d`, built in a detached worktree with Cargo's
+release profile. The Mac arm64 host had 12 logical CPUs and 83.76% CPU idle just
+before launch. These are wall-clock averages from one run per mode.
+
+| Mode | Boot to InGame | Logic ticks | Surface presents | ms/tick | ms/frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windowed 1280 × 720 | 14.47 s | 300 | 315 | 35.389 | 33.704 |
+| Headless | 10.95 s | 301 | — | 33.287 | 35.280 |
+
+All 315 windowed frames presented to the surface. Average windowed present-stage
+time was 1.474 ms, including 0.929 ms in the forward stage. The headless frame
+count (284) measures host updates. The release retail save/load gate also passed
+save, reload, and a post-load order on the same executable.
+
+## Earlier Mac arm64 runs
 
 ## After-fix bench status (2026-11-03, America/Sao_Paulo)
 
