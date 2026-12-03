@@ -1002,17 +1002,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::CombatContinuation(_) | LifecycleRecordPayload::CombatProjectiles(_) => {
                 return Err(corrupted(*b"CPRJ", "projectile continuation has no legacy writer"));
             }
-            LifecycleRecordPayload::PartitionContinuation(record) => {
-                let payload = super::partition_continuation_persist::encode_typed_payload(
-                    self.version, record,
-                )?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::PartitionContinuation(_) => {
+                return Err(corrupted(*b"PCOI", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::NativeLifecycle(record) => {
                 let payload = super::native_lifecycle_persist::encode_typed_payload(
@@ -2475,7 +2466,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
     matches!(
         tag,
         b"CPRJ"
-            | b"PCOI"
             | b"NLFC"
             | b"NDIE"
             | b"SPCD"

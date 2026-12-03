@@ -1,6 +1,6 @@
 //! Exact native partition history. PCOI is a native extension, not original wire parity.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use super::ObjectSnapshot;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::partition_manager::PartitionContinuation;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -8,28 +8,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 const TAG: &[u8; 4] = b"PCOI";
 const VERSION: u32 = 3;
-// Match the save container's maximum uncompressed size; populated scalar
-// grids can legitimately exceed the smaller limits used for metadata chunks.
-const MAX_PAYLOAD_BYTES: usize = crate::save_load::compression::MAX_UNCOMPRESSED_SIZE;
-#[derive(Serialize, Deserialize)]
-struct NativeV1 {
-    modules: Vec<(u32, Vec<(i32, i32)>)>,
-    cells: Vec<((i32, i32), Vec<u32>)>,
-    dirty: Vec<(u32, bool, bool)>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct NativeV2 {
-    modules: Vec<(u32, Vec<(i32, i32)>)>,
-    cells: Vec<((i32, i32), Vec<u32>)>,
-    dirty: Vec<(u32, bool, bool)>,
-    observations: Vec<(u32, Option<(i32, i32)>)>,
-    scalar_stamps: Vec<(
-        u32,
-        crate::game_logic::partition_manager::HostPartitionAffectStamp,
-        bool,
-    )>,
-}
 pub(super) struct Decoded {
     pub state: Option<PartitionContinuation>,
 }
@@ -66,33 +44,6 @@ pub struct PartitionScalarGridSnapshot {
     pub cells: Vec<(u32, [u32; 16], [u32; 16])>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct PartitionContinuationWireV3 {
-    modules: Vec<(u32, Vec<(i32, i32)>)>,
-    cells: Vec<((i32, i32), Vec<u32>)>,
-    dirty: Vec<(u32, bool, bool)>,
-    observations: Vec<(u32, Option<(i32, i32)>)>,
-    scalar_stamps: Vec<(u32, PartitionAffectStampWire, bool)>,
-    scalar_cells: Option<PartitionScalarGridWire>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct PartitionAffectStampWire {
-    x: f32,
-    z: f32,
-    range: f32,
-    value: u32,
-    threat: u32,
-    mask: u32,
-}
-
-#[derive(Serialize, Deserialize)]
-struct PartitionScalarGridWire {
-    width: u32,
-    height: u32,
-    cells: Vec<(u32, [u32; 16], [u32; 16])>,
-}
-
 pub(crate) fn validate_typed_payload(
     version: u32,
     row: &PartitionContinuationRecordSnapshot,
@@ -101,13 +52,23 @@ pub(crate) fn validate_typed_payload(
         return Err(corrupted("unknown version"));
     }
     match version {
-        1 if row.observations.is_some() || row.scalar_stamps.is_some() || row.scalar_cells.is_some() => {
+        1 if row.observations.is_some()
+            || row.scalar_stamps.is_some()
+            || row.scalar_cells.is_some() =>
+        {
             return Err(corrupted("v1 partition record carries later fields"));
         }
-        2 if row.observations.is_none() || row.scalar_stamps.is_none() || row.scalar_cells.is_some() => {
+        2 if row.observations.is_none()
+            || row.scalar_stamps.is_none()
+            || row.scalar_cells.is_some() =>
+        {
             return Err(corrupted("v2 partition record has invalid field shape"));
         }
-        VERSION if row.observations.is_none() || row.scalar_stamps.is_none() || row.scalar_cells.is_none() => {
+        VERSION
+            if row.observations.is_none()
+                || row.scalar_stamps.is_none()
+                || row.scalar_cells.is_none() =>
+        {
             return Err(corrupted("v3 partition record has invalid field shape"));
         }
         _ => {}
@@ -172,220 +133,52 @@ pub(crate) fn validate_typed_payload(
     Ok(())
 }
 
-pub(crate) fn encode_typed_payload(
-    version: u32,
-    row: &PartitionContinuationRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, row)?;
-    match version {
-        1 => bincode_legacy::serialize(&NativeV1 {
-            modules: row.modules.clone(),
-            cells: row.cells.clone(),
-            dirty: row.dirty.clone(),
-        })
-        .map_err(corrupted),
-        2 => bincode_legacy::serialize(&NativeV2 {
-            modules: row.modules.clone(),
-            cells: row.cells.clone(),
-            dirty: row.dirty.clone(),
-            observations: row.observations.clone().expect("validated v2 observations"),
-            scalar_stamps: row
-                .scalar_stamps
-                .as_ref()
-                .expect("validated v2 scalar stamps")
-                .iter()
-                .map(|(id, stamp, applied)| (*id, stamp_to_native(*stamp), *applied))
-                .collect(),
-        })
-        .map_err(corrupted),
-        VERSION => bincode_legacy::serialize(&wire_v3_from_typed(row)).map_err(corrupted),
-        _ => unreachable!("validated above"),
-    }
-}
-
-pub(crate) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<PartitionContinuationRecordSnapshot> {
-    if bytes.len() > MAX_PAYLOAD_BYTES {
-        return Err(corrupted("payload exceeds save size limit"));
-    }
-    let row = match version {
-        1 => {
-            let (legacy, used): (NativeV1, usize) = bincode::serde::decode_from_slice(
-                bytes,
-                bincode::config::legacy().with_limit::<MAX_PAYLOAD_BYTES>(),
-            )
-            .map_err(corrupted)?;
-            if used != bytes.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            PartitionContinuationRecordSnapshot {
-                modules: legacy.modules,
-                cells: legacy.cells,
-                dirty: legacy.dirty,
-                observations: None,
-                scalar_stamps: None,
-                scalar_cells: None,
-            }
-        }
-        2 => {
-            let (legacy, used): (NativeV2, usize) = bincode::serde::decode_from_slice(
-                bytes,
-                bincode::config::legacy().with_limit::<MAX_PAYLOAD_BYTES>(),
-            )
-            .map_err(corrupted)?;
-            if used != bytes.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            PartitionContinuationRecordSnapshot {
-                modules: legacy.modules,
-                cells: legacy.cells,
-                dirty: legacy.dirty,
-                observations: Some(legacy.observations),
-                scalar_stamps: Some(
-                    legacy
-                        .scalar_stamps
-                        .into_iter()
-                        .map(|(id, stamp, applied)| (id, stamp_to_typed(stamp), applied))
-                        .collect(),
-                ),
-                scalar_cells: None,
-            }
-        }
-        VERSION => {
-            let (legacy, used): (PartitionContinuationWireV3, usize) = bincode::serde::decode_from_slice(
-                bytes,
-                bincode::config::legacy().with_limit::<MAX_PAYLOAD_BYTES>(),
-            )
-            .map_err(corrupted)?;
-            if used != bytes.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            PartitionContinuationRecordSnapshot {
-                modules: legacy.modules,
-                cells: legacy.cells,
-                dirty: legacy.dirty,
-                observations: Some(legacy.observations),
-                scalar_stamps: Some(
-                    legacy
-                        .scalar_stamps
-                        .into_iter()
-                        .map(|(id, stamp, applied)| (id, stamp_wire_to_typed(stamp), applied))
-                        .collect(),
-                ),
-                scalar_cells: Some(legacy.scalar_cells.map(|grid| PartitionScalarGridSnapshot {
-                    width: grid.width,
-                    height: grid.height,
-                    cells: grid.cells,
-                })),
-            }
-        }
-        _ => return Err(corrupted("unknown version")),
-    };
-    validate_typed_payload(version, &row)?;
-    Ok(row)
-}
-
-pub(super) fn state_from_typed(
+fn state_from_typed(
     version: u32,
     row: &PartitionContinuationRecordSnapshot,
 ) -> SaveLoadResult<PartitionContinuation> {
     validate_typed_payload(version, row)?;
-    match version {
-        1 => Ok(PartitionContinuation::from_native_v1(
+    if version == 1 {
+        return Ok(PartitionContinuation::from_native_v1(
             row.modules.clone(),
             row.cells.clone(),
             row.dirty.clone(),
-        )),
-        2 => Ok(PartitionContinuation::from_native_v2(
-            row.modules.clone(),
-            row.cells.clone(),
-            row.dirty.clone(),
-            row.observations.clone().expect("validated v2 observations"),
-            row.scalar_stamps
-                .as_ref()
-                .expect("validated v2 scalar stamps")
-                .iter()
-                .map(|(id, stamp, applied)| (*id, stamp_to_native(*stamp), *applied))
-                .collect(),
-        )),
-        VERSION => {
-            let encoded = encode_typed_payload(version, row)?;
-            let (state, used): (PartitionContinuation, usize) = bincode::serde::decode_from_slice(
-                &encoded,
-                bincode::config::legacy().with_limit::<MAX_PAYLOAD_BYTES>(),
+        ));
+    }
+
+    let observations = row
+        .observations
+        .clone()
+        .expect("validated partition observations");
+    let scalar_stamps = row
+        .scalar_stamps
+        .as_ref()
+        .expect("validated partition scalar stamps")
+        .iter()
+        .map(|(id, stamp, applied)| (*id, stamp_to_native(*stamp), *applied))
+        .collect();
+    let scalar_cells = row.scalar_cells.as_ref().map(|grid| {
+        grid.as_ref().map(|grid| {
+            generals_sim::shroud::HostScalarGridSnapshot::from_parts(
+                [grid.width, grid.height],
+                grid.cells.clone(),
             )
-            .map_err(corrupted)?;
-            if used != encoded.len() {
-                return Err(corrupted("trailing typed payload re-encode"));
-            }
-            Ok(state)
-        }
-        _ => unreachable!("validated above"),
-    }
+        })
+    });
+
+    Ok(PartitionContinuation::from_save_record_v2_or_later(
+        row.modules.clone(),
+        row.cells.clone(),
+        row.dirty.clone(),
+        observations,
+        scalar_stamps,
+        scalar_cells,
+    ))
 }
 
-fn wire_v3_from_typed(row: &PartitionContinuationRecordSnapshot) -> PartitionContinuationWireV3 {
-    PartitionContinuationWireV3 {
-        modules: row.modules.clone(),
-        cells: row.cells.clone(),
-        dirty: row.dirty.clone(),
-        observations: row.observations.clone().expect("validated v3 observations"),
-        scalar_stamps: row
-            .scalar_stamps
-            .as_ref()
-            .expect("validated v3 scalar stamps")
-            .iter()
-            .map(|(id, stamp, applied)| (*id, stamp_to_wire(*stamp), *applied))
-            .collect(),
-        scalar_cells: row
-            .scalar_cells
-            .as_ref()
-            .expect("validated v3 scalar cells")
-            .as_ref()
-            .map(|grid| PartitionScalarGridWire {
-                width: grid.width,
-                height: grid.height,
-                cells: grid.cells.clone(),
-            }),
-    }
-}
-
-fn stamp_to_typed(stamp: crate::game_logic::partition_manager::HostPartitionAffectStamp) -> PartitionAffectStampSnapshot {
-    PartitionAffectStampSnapshot {
-        x_bits: stamp.x.to_bits(),
-        z_bits: stamp.z.to_bits(),
-        range_bits: stamp.range.to_bits(),
-        value: stamp.value,
-        threat: stamp.threat,
-        mask: stamp.mask,
-    }
-}
-
-fn stamp_wire_to_typed(stamp: PartitionAffectStampWire) -> PartitionAffectStampSnapshot {
-    PartitionAffectStampSnapshot {
-        x_bits: stamp.x.to_bits(),
-        z_bits: stamp.z.to_bits(),
-        range_bits: stamp.range.to_bits(),
-        value: stamp.value,
-        threat: stamp.threat,
-        mask: stamp.mask,
-    }
-}
-
-fn stamp_to_wire(stamp: PartitionAffectStampSnapshot) -> PartitionAffectStampWire {
-    PartitionAffectStampWire {
-        x: f32::from_bits(stamp.x_bits),
-        z: f32::from_bits(stamp.z_bits),
-        range: f32::from_bits(stamp.range_bits),
-        value: stamp.value,
-        threat: stamp.threat,
-        mask: stamp.mask,
-    }
-}
-
-fn stamp_to_native(stamp: PartitionAffectStampSnapshot) -> crate::game_logic::partition_manager::HostPartitionAffectStamp {
+fn stamp_to_native(
+    stamp: PartitionAffectStampSnapshot,
+) -> crate::game_logic::partition_manager::HostPartitionAffectStamp {
     crate::game_logic::partition_manager::HostPartitionAffectStamp {
         x: f32::from_bits(stamp.x_bits),
         z: f32::from_bits(stamp.z_bits),
@@ -400,23 +193,20 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
     let state = world.capture_partition_continuation().map_err(corrupted)?;
     let payload = state.into_save_record();
     validate_typed_payload(VERSION, &payload)?;
-    Ok(super::LifecycleRecordSnapshot::partition_continuation(VERSION, payload))
+    Ok(super::LifecycleRecordSnapshot::partition_continuation(
+        VERSION, payload,
+    ))
 }
 pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     let Some(record) = records.get(TAG) else {
         return Ok(Decoded { state: None });
     };
-    let state = match record.typed_payload() {
-        Some(LifecycleRecordPayload::PartitionContinuation(row)) => {
-            Some(state_from_typed(record.version(), row)?)
-        }
-        Some(_) => return Err(corrupted("invalid typed partition representation")),
-        None => {
-            let row = decode_legacy_payload(record.version(), record.payload())?;
-            Some(state_from_typed(record.version(), &row)?)
-        }
+    let Some(LifecycleRecordPayload::PartitionContinuation(row)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed partition representation"));
     };
-    Ok(Decoded { state })
+    Ok(Decoded {
+        state: Some(state_from_typed(record.version(), row)?),
+    })
 }
 pub(super) fn validate(
     state: Option<&PartitionContinuation>,
@@ -503,7 +293,9 @@ mod tests {
                 let id = owner
                     .create_object("ScalarPreflight", Team::USA, glam::Vec3::ZERO)
                     .unwrap();
-                owner.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+                owner
+                    .update_owned_partition_with_effects(&mut Default::default())
+                    .unwrap();
                 let token = owner
                     .host_object(id)
                     .unwrap()
@@ -531,13 +323,8 @@ mod tests {
                                 u32::MAX;
                         }
                         2 => {
-                            let cells = &mut row
-                                .scalar_cells
-                                .as_mut()
-                                .unwrap()
-                                .as_mut()
-                                .unwrap()
-                                .cells;
+                            let cells =
+                                &mut row.scalar_cells.as_mut().unwrap().as_mut().unwrap().cells;
                             let first = cells[0].clone();
                             cells.push(first);
                         }
@@ -549,7 +336,11 @@ mod tests {
                         .as_mut()
                         .unwrap()
                         .payload = LifecycleRecordPayload::PartitionContinuation(row);
-                    assert!(builder.restore_from_snapshot(&snapshot, &mut owner).is_err());
+                    assert!(
+                        builder
+                            .restore_from_snapshot(&snapshot, &mut owner)
+                            .is_err()
+                    );
                     assert!(std::sync::Arc::ptr_eq(
                         &token,
                         &owner.host_object(id).unwrap().visual_draw_identity_token
@@ -564,7 +355,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod typed_wire_tests {
     use super::*;
@@ -575,51 +365,62 @@ mod typed_wire_tests {
             cells: vec![((1, 2), vec![7])],
             dirty: vec![(7, true, false)],
             observations: Some(vec![(7, Some((1, 2)))]),
-            scalar_stamps: Some(vec![(7, PartitionAffectStampSnapshot {
-                x_bits: (-0.0f32).to_bits(),
-                z_bits: f32::MIN_POSITIVE.to_bits(),
-                range_bits: 12.5f32.to_bits(),
-                value: 3,
-                threat: 4,
-                mask: 5,
-            }, true)]),
+            scalar_stamps: Some(vec![(
+                7,
+                PartitionAffectStampSnapshot {
+                    x_bits: (-0.0f32).to_bits(),
+                    z_bits: f32::MIN_POSITIVE.to_bits(),
+                    range_bits: 12.5f32.to_bits(),
+                    value: 3,
+                    threat: 4,
+                    mask: 5,
+                },
+                true,
+            )]),
             scalar_cells: Some(Some(PartitionScalarGridSnapshot {
                 width: 2,
                 height: 2,
-                cells: vec![(3, {
-                    let mut cash = [0u32; 16];
-                    cash[0] = 9;
-                    cash
-                }, [0u32; 16])],
+                cells: vec![(
+                    3,
+                    {
+                        let mut cash = [0u32; 16];
+                        cash[0] = 9;
+                        cash
+                    },
+                    [0u32; 16],
+                )],
             })),
         }
     }
 
     #[test]
-    fn legacy_payload_round_trips_exact_ieee_bits_row_order_and_rejects_trailing_bytes() {
+    fn typed_partition_state_restores_exact_ieee_bits_and_cell_order() {
         let typed = sample();
-        let legacy = encode_typed_payload(VERSION, &typed).unwrap();
-        let decoded = decode_legacy_payload(VERSION, &legacy).unwrap();
-        assert_eq!(decoded, typed);
-        assert_eq!(encode_typed_payload(VERSION, &decoded).unwrap(), legacy);
-        let mut trailing = legacy.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(VERSION, &trailing).is_err());
+        assert_eq!(
+            state_from_typed(VERSION, &typed)
+                .unwrap()
+                .into_save_record(),
+            typed
+        );
     }
 
     #[test]
-    fn historical_versions_reencode_without_inventing_later_fields() {
-        let v3 = sample();
-        let mut v1 = v3.clone();
+    fn older_typed_versions_preserve_their_omitted_grid_semantics() {
+        let mut v1 = sample();
         v1.observations = None;
         v1.scalar_stamps = None;
         v1.scalar_cells = None;
-        let v1_bytes = encode_typed_payload(1, &v1).unwrap();
-        assert_eq!(decode_legacy_payload(1, &v1_bytes).unwrap(), v1);
-        let mut v2 = v3.clone();
+        let old = state_from_typed(1, &v1).unwrap();
+        old.validate_cell_bounds(Some([8, 8])).unwrap();
+        assert_eq!(old.into_save_record().observations, Some(vec![(7, None)]));
+
+        let mut v2 = sample();
         v2.scalar_cells = None;
-        let v2_bytes = encode_typed_payload(2, &v2).unwrap();
-        assert_eq!(decode_legacy_payload(2, &v2_bytes).unwrap(), v2);
+        let old = state_from_typed(2, &v2).unwrap();
+        old.validate_cell_bounds(Some([8, 8])).unwrap();
+        let recaptured = old.into_save_record();
+        assert_eq!(recaptured.scalar_cells, Some(None));
+        assert_eq!(recaptured.scalar_stamps, v2.scalar_stamps);
     }
 
     #[test]

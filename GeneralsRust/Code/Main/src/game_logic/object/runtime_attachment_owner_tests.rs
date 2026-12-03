@@ -26,7 +26,7 @@ fn world(position: Vec3) -> (GameLogic, ObjectId) {
     (world, id)
 }
 fn partition_bytes(world: &GameLogic) -> Vec<u8> {
-    bincode_legacy::serialize(&world.capture_partition_continuation().unwrap()).unwrap()
+    bincode_legacy::serialize(&world.capture_partition_continuation().unwrap().into_save_record()).unwrap()
 }
 fn cash_value(world: &GameLogic, position: Vec3) -> u32 {
     world

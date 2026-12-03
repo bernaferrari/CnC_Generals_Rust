@@ -7,26 +7,20 @@ use super::{
     partition_dirty::{PartitionDirty, PartitionObject, PartitionWork},
 };
 use crate::game_logic::{GameLogic, ObjectId};
-use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 pub(crate) struct PartitionContinuation {
     modules: Vec<(u32, Vec<(i32, i32)>)>,
     cells: Vec<((i32, i32), Vec<u32>)>,
     dirty: Vec<(u32, bool, bool)>,
     observations: Vec<(u32, Option<(i32, i32)>)>,
     scalar_stamps: Vec<(u32, super::HostPartitionAffectStamp, bool)>,
-    #[serde(skip)]
     legacy_scalar_history: bool,
     scalar_cells: Option<generals_sim::shroud::HostScalarGridSnapshot>,
-    #[serde(skip, default = "native_scalar_grid_required")]
     scalar_grid_required: bool,
-}
-fn native_scalar_grid_required() -> bool {
-    true
 }
 impl PartitionContinuation {
     pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::PartitionContinuationRecordSnapshot {
@@ -75,12 +69,13 @@ impl PartitionContinuation {
             scalar_grid_required: false,
         }
     }
-    pub(crate) fn from_native_v2(
+    pub(crate) fn from_save_record_v2_or_later(
         modules: Vec<(u32, Vec<(i32, i32)>)>,
         cells: Vec<((i32, i32), Vec<u32>)>,
         dirty: Vec<(u32, bool, bool)>,
         observations: Vec<(u32, Option<(i32, i32)>)>,
         scalar_stamps: Vec<(u32, super::HostPartitionAffectStamp, bool)>,
+        scalar_cells: Option<Option<generals_sim::shroud::HostScalarGridSnapshot>>,
     ) -> Self {
         Self {
             modules,
@@ -89,8 +84,8 @@ impl PartitionContinuation {
             observations,
             scalar_stamps,
             legacy_scalar_history: false,
-            scalar_cells: None,
-            scalar_grid_required: false,
+            scalar_grid_required: scalar_cells.is_some(),
+            scalar_cells: scalar_cells.flatten(),
         }
     }
     pub(crate) fn validate_cell_bounds(&self, dimensions: Option<[u32; 2]>) -> Result<(), String> {
@@ -347,6 +342,12 @@ mod tests {
     use super::*;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     use crate::save_load::SnapshotBuilder;
+
+    fn partition_record_bytes(world: &GameLogic) -> Vec<u8> {
+        let record = world.capture_partition_continuation().unwrap().into_save_record();
+        bincode_legacy::serialize(&record).unwrap()
+    }
+
     #[test]
     fn production_structure_topple_completion_admits_yaw_to_only_receiving_partition() {
         crate::game_logic::game_logic::pose_owner_tests::isolated_at(
@@ -377,8 +378,7 @@ mod tests {
                 peer.update_owned_partition_with_effects(&mut Default::default())
                     .unwrap();
                 let peer_before =
-                    bincode_legacy::serialize(&peer.capture_partition_continuation().unwrap())
-                        .unwrap();
+                    partition_record_bytes(&peer);
                 let object = owner.objects.get_mut(&id).unwrap();
                 let mut runtime = HostStructureToppleData::default();
                 runtime.state = HostStructureToppleState::WaitingForDone;
@@ -403,14 +403,13 @@ mod tests {
                         .any(|entry| entry.object_id == id.0)
                 );
                 assert_eq!(
-                    bincode_legacy::serialize(&peer.capture_partition_continuation().unwrap())
-                        .unwrap(),
+                    partition_record_bytes(&peer),
                     peer_before
                 );
                 // Dirty continuation must survive actual serde encoding before its owner phase.
-                let saved = owner.capture_partition_continuation().unwrap();
+                let saved = owner.capture_partition_continuation().unwrap().into_save_record();
                 let bytes = bincode_legacy::serialize(&saved).unwrap();
-                let loaded: crate::game_logic::partition_manager::PartitionContinuation =
+                let loaded: crate::save_load::snapshot::PartitionContinuationRecordSnapshot =
                     bincode_legacy::deserialize(&bytes).unwrap();
                 assert_eq!(bincode_legacy::serialize(&loaded).unwrap(), bytes);
             },
@@ -492,11 +491,9 @@ mod tests {
                     "pose mutation must not eagerly update COIs"
                 );
                 let history =
-                    bincode_legacy::serialize(&owner.capture_partition_continuation().unwrap())
-                        .unwrap();
+                    partition_record_bytes(&owner);
                 let peer_history =
-                    bincode_legacy::serialize(&peer.capture_partition_continuation().unwrap())
-                        .unwrap();
+                    partition_record_bytes(&peer);
                 let builder = SnapshotBuilder::new();
                 let snapshot = builder.create_world_snapshot(&owner).unwrap();
                 let bytes = bincode_legacy::serialize(&snapshot).unwrap();
@@ -508,8 +505,7 @@ mod tests {
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
                 assert_eq!(
-                    bincode_legacy::serialize(&restored.capture_partition_continuation().unwrap())
-                        .unwrap(),
+                    partition_record_bytes(&restored),
                     history
                 );
                 owner
@@ -519,20 +515,16 @@ mod tests {
                     .update_owned_partition_with_effects(&mut Default::default())
                     .unwrap();
                 assert_eq!(
-                    bincode_legacy::serialize(&owner.capture_partition_continuation().unwrap())
-                        .unwrap(),
-                    bincode_legacy::serialize(&restored.capture_partition_continuation().unwrap())
-                        .unwrap()
+                    partition_record_bytes(&owner),
+                    partition_record_bytes(&restored)
                 );
                 assert_eq!(
-                    bincode_legacy::serialize(&peer.capture_partition_continuation().unwrap())
-                        .unwrap(),
+                    partition_record_bytes(&peer),
                     peer_history
                 );
                 restored.reset();
                 assert_eq!(
-                    bincode_legacy::serialize(&peer.capture_partition_continuation().unwrap())
-                        .unwrap(),
+                    partition_record_bytes(&peer),
                     peer_history
                 );
                 assert_ne!(owner.partition_manager.cells, old_cells);
@@ -580,8 +572,7 @@ mod tests {
                 peer.update_owned_partition_with_effects(&mut Default::default())
                     .unwrap();
                 let peer_before =
-                    bincode_legacy::serialize(&peer.capture_partition_continuation().unwrap())
-                        .unwrap();
+                    partition_record_bytes(&peer);
                 {
                     let object = owner.objects.get_mut(&jet).unwrap();
                     object.set_ai_state(
@@ -625,8 +616,7 @@ mod tests {
                         .any(|row| row.object_id == jet.0 && row.update_cells)
                 );
                 assert_eq!(
-                    bincode_legacy::serialize(&peer.capture_partition_continuation().unwrap())
-                        .unwrap(),
+                    partition_record_bytes(&peer),
                     peer_before
                 );
             },
