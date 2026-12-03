@@ -32,11 +32,9 @@ Rules:
   `WORLD_SNAPSHOT_DIRECT_XFER_VERSION` when `WorldSnapshot` fields change in a
   way older readers cannot interpret. `validate_direct_world_snapshot_version`
   gates decode.
-- **Module capsules**: schema-61 typed prefix fields name each independent
-  record; schema 68 stores each record as an explicit module `u32 version`
-  plus a typed payload-framing variant (`LengthPrefixed` for regular records,
-  `CountedTables` for the legacy SPCD frame shape). The redundant positional payload length is no
-  longer wire state. Schema-62 through schema-66
+- **Module capsules**: each record has a module version and a typed payload.
+  The original `LengthPrefixed` and `CountedTables` variants reserve their
+  archive discriminants. The reader rejects both. Schema-62 through schema-66
   typed footer fields apply the same principle to every lifecycle footer: the
   module-owned frame version (where the legacy frame had one) plus the
   module-owned payload bytes are explicit serde fields, while footer tags,
@@ -178,13 +176,10 @@ Current world snapshots carry lifecycle state in these typed fields.
 - `WorldSnapshot.camera_continuation: Option<CameraContinuationSnapshot>`
   (v60) — the CAMC hex-framed camera record (`logic` + `native` byte
   payloads owned by their respective continuation codecs).
-- `WorldSnapshot.lifecycle_records: LifecycleRecordSnapshots` (v61) — the 53
-  independently emitted tagged prefix records. Each named optional field owns
-  the module capsule body that followed its v60 tag; the tag itself,
-  positional ordering, duplicate scanning, and the v9 OXFR positional locator
-  are no longer wire state. `AITQ` is not one of these fields because it is
-  the payload of the footer-owned `AIQF` continuation. `DZRP` is not one
-  either: the v60 indexer tolerated that tag, but no writer ever emitted it.
+- `WorldSnapshot.lifecycle_records: LifecycleRecordSnapshots` (v61) has 53
+  named optional fields. The capture and restore paths use the module's
+  typed records directly, including object and object-module continuations.
+  `AIQF` owns the AI queue continuation.
 - `WorldSnapshot.lifecycle_footers` owns the AI queue, flight registry, Body
   rules, original Garrison Team identity, Academy counters, particle
   attachments, construction completion, side scripts, Players and Teams,
@@ -237,8 +232,8 @@ world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
 capture functions. AI queue, A10 flight, and construction completion
 continuations use those typed records for both archive and direct transfer.
-The remaining detached record fixtures exercise component codecs separately
-from world snapshot capture and restore.
+The detached tagged-record reader and writers have been removed. Save tests
+exercise typed capture, archive round trips, and restore.
 
 ### Footer payloads
 

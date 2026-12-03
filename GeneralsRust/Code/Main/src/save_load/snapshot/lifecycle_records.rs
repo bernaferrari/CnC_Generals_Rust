@@ -618,8 +618,6 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    /// Borrow the byte payload of a still-opaque representation. Promoted
-    /// semantic variants intentionally have no byte view in typed state.
 }
 
 impl Default for LifecycleRecordSnapshot {

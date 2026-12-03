@@ -641,7 +641,15 @@ fn v2_malformed_pending_removal_graph_rejects_before_live_mutation() {
             &mut snapshot,
             2,
             NativeDieRecordSnapshot {
-                records: records.iter().map(runtime_to_typed).collect(),
+                records: records
+                    .iter()
+                    .map(|record| capture_die_row(
+                        ObjectId(record.id),
+                        record.declarations.clone(),
+                        &record.runtime,
+                        Some(record.score_completed),
+                    ))
+                    .collect(),
                 removals: Some(removals.iter().map(removal_to_typed).collect()),
                 slow_deaths: None,
             },
