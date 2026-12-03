@@ -160,6 +160,7 @@ pub struct HostBoobyTrapRegistry {
     pub upgrades_applied: u32,
 }
 
+#[path = "host_booby_trap/snapshot.rs"]
 mod snapshot;
 
 impl HostBoobyTrapRegistry {

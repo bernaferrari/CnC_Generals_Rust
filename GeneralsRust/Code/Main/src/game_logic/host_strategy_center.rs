@@ -1470,6 +1470,7 @@ pub struct HostBattlePlanRegistry {
     pub turret_mood_target_clear_count: u32,
 }
 
+#[path = "host_strategy_center/snapshot.rs"]
 mod snapshot;
 
 impl HostBattlePlanRegistry {
