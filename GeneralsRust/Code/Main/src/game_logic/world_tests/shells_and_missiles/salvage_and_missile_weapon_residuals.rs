@@ -258,8 +258,8 @@ fn tomahawk_residual_dual_radius_missile() {
 #[test]
 fn fire_base_residual_howitzer() {
     use crate::game_logic::host_fire_base::{
-        FIRE_BASE_DAMAGE, FIRE_BASE_HOWITZER_WEAPON, FIRE_BASE_MIN_RANGE, FIRE_BASE_RANGE,
-        is_fire_base_template,
+        FIRE_BASE_DAMAGE, FIRE_BASE_HOWITZER_WEAPON, FIRE_BASE_MIN_RANGE, FIRE_BASE_PROJECTILE,
+        FIRE_BASE_RANGE, is_fire_base_template,
     };
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
@@ -279,6 +279,20 @@ fn fire_base_residual_howitzer() {
     game_logic
         .templates
         .insert("AmericaFireBase".to_string(), fb_tpl);
+    // Weapon.cpp:397-405 resolves ProjectileObject through TheThingFactory,
+    // and Weapon.cpp:1077-1080 constructs that template at fire time. Admit
+    // the shell object and its authored DumbProjectileBehavior row instead of
+    // relying on the deleted synthetic spawn fallback.
+    let mut shell_tpl = crate::game_logic::ThingTemplate::new(FIRE_BASE_PROJECTILE);
+    shell_tpl
+        .add_kind_of(KindOf::Projectile)
+        .add_kind_of(KindOf::Attackable)
+        .set_health(100.0);
+    game_logic
+        .templates
+        .insert(FIRE_BASE_PROJECTILE.to_string(), shell_tpl);
+    game_logic.projectile_definitions =
+        crate::game_logic::projectile_definitions::fixture_projectile_definitions();
 
     let fb_id = game_logic
         .create_object("AmericaFireBase", Team::USA, Vec3::new(0.0, 0.0, 0.0))
