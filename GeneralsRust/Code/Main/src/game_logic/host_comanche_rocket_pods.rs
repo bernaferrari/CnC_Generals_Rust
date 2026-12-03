@@ -65,7 +65,7 @@ pub const COMANCHE_AT_PRIMARY_DAMAGE: f32 = 50.0;
 /// Retail PrimaryDamageRadius.
 pub const COMANCHE_AT_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail ComancheAntiTankMissileWeapon ScatterRadiusVsInfantry residual.
-pub const COMANCHE_AT_SCATTER_VS_INFANTRY: f32 = 10.0;
+pub const COMANCHE_AT_SCATTER_VS_INFANTRY: f32 = 20.0;
 /// Retail SecondaryDamage.
 pub const COMANCHE_AT_SECONDARY_DAMAGE: f32 = 30.0;
 /// Retail SecondaryDamageRadius.
@@ -488,7 +488,7 @@ mod tests {
     }
     #[test]
     fn comanche_antitank_scatter_vs_infantry_peels() {
-        assert!((COMANCHE_AT_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
+        assert!((COMANCHE_AT_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01);
         let aim = glam::Vec3::new(10.0, 0.0, 20.0);
         let (sc, applied) = comanche_antitank_scatter_aim(aim, true, 31);
         assert!(applied);

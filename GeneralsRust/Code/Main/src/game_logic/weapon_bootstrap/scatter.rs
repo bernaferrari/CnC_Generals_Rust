@@ -104,8 +104,10 @@ pub(crate) fn seed_scatter_radius_vs_infantry_for(name: &str) -> f32 {
     if n.contains("strategycenter") || n.contains("strategy_center") {
         return 15.0;
     }
-    // SupW EMPPatriotEffectSpheroid residual ScatterRadiusVsInfantry **10**.
-    if n.contains("empblast") || n.contains("emppatriot") {
+    // SupW_EMPBlast residual ScatterRadiusVsInfantry **10**. There is no
+    // retail Weapon.ini weapon named EMPPatriotEffectSpheroid; the spheroid is
+    // the projectile detonation OCL, not a weapon template.
+    if n.contains("empblast") {
         return 10.0;
     }
     // Neutron shell residual ScatterRadiusVsInfantry **10** (before NukeCannon primary 30).
@@ -125,6 +127,23 @@ pub(crate) fn seed_scatter_radius_vs_infantry_for(name: &str) -> f32 {
     // Inferno Cannon residual ScatterRadiusVsInfantry **30**.
     if n.contains("infernocannon") || n.contains("inferno_cannon") || n.contains("infernotank") {
         return 30.0;
+    }
+    // Comanche anti-tank missiles use ScatterRadiusVsInfantry **20**.
+    if n.contains("comancheantitankmissileweapon") {
+        return 20.0;
+    }
+    // Superweapon Patriot primary/air weapons use **5**; the assist weapon
+    // remains covered by the common 10 below.
+    if n == "supw_patriotmissileweapon" || n == "supw_patriotmissileweaponair" {
+        return 5.0;
+    }
+    // MiG napalm/nuke missile rows have no ScatterRadiusVsInfantry field.
+    if n.contains("napalmmissileweapon") || n == "nuke_migmissileweapon" {
+        return 0.0;
+    }
+    // Laser-general Patriot air is a laser row with no scatter field.
+    if n == "lazr_patriotmissileweaponair" {
+        return 0.0;
     }
     // Tomahawk residual ScatterRadiusVsInfantry **20** (not the common 10).
     if n.contains("tomahawk") {

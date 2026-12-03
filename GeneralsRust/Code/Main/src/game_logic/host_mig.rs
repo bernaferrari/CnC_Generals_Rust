@@ -61,7 +61,7 @@ pub const MIG_PRIMARY_DAMAGE: f32 = 75.0;
 /// Standard PrimaryDamageRadius.
 pub const MIG_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail NapalmMissileWeapon ScatterRadiusVsInfantry residual.
-pub const MIG_SCATTER_VS_INFANTRY: f32 = 10.0;
+pub const MIG_SCATTER_VS_INFANTRY: f32 = 0.0;
 /// Standard SecondaryDamage.
 pub const MIG_SECONDARY_DAMAGE: f32 = 40.0;
 /// BlackNapalm SecondaryDamage residual.
@@ -509,20 +509,13 @@ mod tests {
     }
 
     #[test]
-    fn mig_scatter_vs_infantry_peels() {
-        assert!((MIG_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
+    fn mig_retail_napalm_has_no_infantry_scatter() {
+        assert_eq!(MIG_SCATTER_VS_INFANTRY, 0.0);
         let aim = glam::Vec3::new(10.0, 0.0, 20.0);
         let (sc, applied) = mig_scatter_aim(aim, true, 31);
-        assert!(applied);
-        let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
-        assert!(d > 0.01 && d <= MIG_SCATTER_VS_INFANTRY + 0.01);
-        let (sc2, _) = mig_scatter_aim(aim, true, 31);
-        assert_eq!(sc, sc2);
-        let (nosc, applied2) = mig_scatter_aim(aim, false, 31);
-        assert!(!applied2);
-        assert_eq!(nosc, aim);
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| mig_scatter_misses_infantry(true, 67, r));
-        assert!(!mig_scatter_misses_infantry(true, 67, 100.0));
+        assert!(!applied);
+        assert_eq!(sc, aim);
+        assert!(!mig_scatter_misses_infantry(true, 67, 0.5));
         assert!(!mig_scatter_misses_infantry(false, 67, 0.5));
     }
 

@@ -1557,7 +1557,7 @@ fn rocket_buggy_scatter_misses_infantry_residual() {
 }
 
 #[test]
-fn mig_scatter_misses_infantry_residual() {
+fn mig_napalm_has_no_infantry_scatter_residual() {
     use crate::game_logic::host_mig::{MIG_SCATTER_VS_INFANTRY, NAPALM_MISSILE_WEAPON};
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
@@ -1590,13 +1590,15 @@ fn mig_scatter_misses_infantry_residual() {
         .get(&inf)
         .map(|o| o.get_position())
         .unwrap_or(glam::Vec3::new(50.0, 0.0, 0.0));
+    let inf_hp_before = logic.host_object(inf).unwrap().health.current;
     logic.apply_mig_residual_at(impact, Some(mig), Some(inf)).unwrap();
+    assert_eq!(logic.mig_scatter_applied, 0);
+    assert_eq!(logic.mig_scatter_misses, 0);
     assert!(
-        logic.mig_scatter_applied > 0
-            || logic.mig_scatter_misses > 0,
-        "mig scatter residual must peel vs infantry"
+        logic.host_object(inf).unwrap().health.current < inf_hp_before,
+        "without a retail scatter row the intended infantry remains hit"
     );
-    assert!((MIG_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
+    assert_eq!(MIG_SCATTER_VS_INFANTRY, 0.0);
 
     let tank = logic
         .create_object("TestTank", Team::USA, glam::Vec3::new(48.0, 0.0, 0.0))
