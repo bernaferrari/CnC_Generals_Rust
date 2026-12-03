@@ -629,9 +629,14 @@ impl CombatSystem {
         (events, retired)
     }
 
-    /// Existing arena encounter only; actual UpdateModule admission is hq-om90a.
+    /// Stable encounter order for the current projectile pass. Impacts mutate
+    /// actors immediately, including kills and veterancy, so the lookup map's
+    /// randomized iteration order cannot drive callbacks. The original
+    /// UpdateModule heap's equal-priority ordering is tracked in hq-om90a.
     pub(in crate::game_logic) fn projectile_update_ids(&self) -> Vec<ObjectId> {
-        self.projectiles.as_map().keys().copied().collect()
+        let mut ids: Vec<_> = self.projectiles.as_map().keys().copied().collect();
+        ids.sort_unstable();
+        ids
     }
 
     /// Existing physical removal boundary after all selected callbacks complete.

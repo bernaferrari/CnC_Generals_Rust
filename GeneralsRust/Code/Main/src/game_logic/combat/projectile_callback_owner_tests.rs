@@ -705,15 +705,14 @@ fn first_body_callback_neutralizes_controller_before_next_incidental_collision()
     let (mut owner, source, blocker) = world();
     let (peer, peer_source, peer_blocker) = world();
     assert_eq!((source, blocker), (peer_source, peer_blocker));
-    for id in [ObjectId(9001), ObjectId(9002)] {
+    let order = [ObjectId(9001), ObjectId(9002)];
+    for id in order.into_iter().rev() {
         owner
             .combat_system
             .projectiles
             .insert_fixture(id, shell(id, source));
     }
-    // Preserve HashMap's existing encounter, without pretending this is C++
-    // equal-priority module order. Mutating values does not change that order.
-    let order: Vec<_> = owner.combat_system.projectiles.as_map().keys().copied().collect();
+    assert_eq!(owner.combat_system.projectile_update_ids(), order);
     let first = owner.combat_system.projectiles.get_mut(&order[0]).unwrap();
     first.target_id = Some(blocker);
     first.target_position = Vec3::ZERO;
