@@ -1776,7 +1776,7 @@ impl INI {
         &mut self,
         store: &mut PlayerTemplateStore,
     ) -> INIResult<()> {
-        self.parse_file_with_owned_definitions(Some(store), None, None, None, None, None, None)
+        self.parse_file_with_owned_definitions(Some(store), None, None, None, None, None, None, None)
     }
 
     /// Parse Weather blocks into this load's detached definition chain.
@@ -1793,6 +1793,7 @@ impl INI {
             None,
             None,
             None,
+            None,
         )
     }
 
@@ -1805,8 +1806,40 @@ impl INI {
         sink: &mut dyn FnMut(String, super::ini_map_cache::MapMetaData),
     ) -> INIResult<()> {
         self.prep_file(&filename, load_type)?;
-        let result =
-            self.parse_file_with_owned_definitions(None, None, None, Some(sink), None, None, None);
+        let result = self.parse_file_with_owned_definitions(
+            None,
+            None,
+            None,
+            Some(sink),
+            None,
+            None,
+            None,
+            None,
+        );
+        self.un_prep_file();
+        result
+    }
+
+    /// Parse a file and deliver MapCache blocks using the receiving owner's
+    /// localized-text lookup rather than any compatibility provider.
+    pub fn load_with_map_cache_sink_and_lookup<P: AsRef<Path>>(
+        &mut self,
+        filename: P,
+        load_type: INILoadType,
+        sink: &mut dyn FnMut(String, super::ini_map_cache::MapMetaData),
+        text_lookup: &dyn Fn(&str) -> Option<String>,
+    ) -> INIResult<()> {
+        self.prep_file(&filename, load_type)?;
+        let result = self.parse_file_with_owned_definitions(
+            None,
+            None,
+            None,
+            Some(sink),
+            None,
+            None,
+            None,
+            Some(text_lookup),
+        );
         self.un_prep_file();
         result
     }
@@ -1816,7 +1849,16 @@ impl INI {
         &mut self,
         sink: &mut dyn FnMut(String, super::ini_map_cache::MapMetaData),
     ) -> INIResult<()> {
-        self.parse_file_with_owned_definitions(None, None, None, Some(sink), None, None, None)
+        self.parse_file_with_owned_definitions(
+            None,
+            None,
+            None,
+            Some(sink),
+            None,
+            None,
+            None,
+            None,
+        )
     }
 
     /// Prepare file for reading
@@ -1890,7 +1932,7 @@ impl INI {
 
     /// Parse the entire file
     fn parse_file(&mut self) -> INIResult<()> {
-        self.parse_file_with_owned_definitions(None, None, None, None, None, None, None)
+        self.parse_file_with_owned_definitions(None, None, None, None, None, None, None, None)
     }
 
     /// Admit MusicTrack, AudioEvent and DialogEvent blocks to this manager.
@@ -1900,7 +1942,7 @@ impl INI {
         &mut self,
         manager: &mut crate::common::audio::game_audio::AudioManager,
     ) -> INIResult<()> {
-        self.parse_file_with_owned_definitions(None, None, None, None, Some(manager), None, None)
+        self.parse_file_with_owned_definitions(None, None, None, None, Some(manager), None, None, None)
     }
 
     /// Parse AudioSettings into this instance with its own user preferences.
@@ -1918,6 +1960,7 @@ impl INI {
             None,
             Some((settings, prefs)),
             None,
+            None,
         )
     }
 
@@ -1926,7 +1969,7 @@ impl INI {
         &mut self,
         audio: &mut super::ini_misc_audio::MiscAudio,
     ) -> INIResult<()> {
-        self.parse_file_with_owned_definitions(None, None, None, None, None, None, Some(audio))
+        self.parse_file_with_owned_definitions(None, None, None, None, None, None, Some(audio), None)
     }
 
     fn parse_file_with_owned_definitions(
@@ -1941,6 +1984,7 @@ impl INI {
             &crate::common::user_preferences::UserPreferences,
         )>,
         mut misc_audio: Option<&mut super::ini_misc_audio::MiscAudio>,
+        map_cache_text_lookup: Option<&dyn Fn(&str) -> Option<String>>,
     ) -> INIResult<()> {
         let mut skipping_corrupt_block = false;
         while !self.end_of_file {
@@ -2067,8 +2111,17 @@ impl INI {
                 } else if first_token.eq_ignore_ascii_case("MapCache")
                     && let Some(sink) = map_cache_sink.as_deref_mut()
                 {
-                    super::ini_map_cache::parse_map_cache_definition_with_sink(self, sink)
+                    if let Some(text_lookup) = map_cache_text_lookup {
+                        super::ini_map_cache::parse_map_cache_definition_with_sink_and_lookup(
+                            self,
+                            sink,
+                            text_lookup,
+                        )
                         .map_err(|_| INIError::InvalidData)
+                    } else {
+                        super::ini_map_cache::parse_map_cache_definition_with_sink(self, sink)
+                            .map_err(|_| INIError::InvalidData)
+                    }
                 } else {
                     parser(self)
                 };

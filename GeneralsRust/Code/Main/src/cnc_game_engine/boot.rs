@@ -838,8 +838,12 @@ impl CnCGameEngine {
         let (draw_rmb_scroll_anchor, move_rmb_scroll_anchor) =
             game_engine::common::user_preferences::load_rmb_scroll_anchor_preferences();
 
-        // C++ GameEngine::init updates MapCache before shell-map startup checks.
-        game_client::map_util::refresh_map_cache();
+        // C++ GameEngine::init updates this application's MapCache before
+        // shell-map startup checks, at the same boot phase.
+        self.ensure_receiving_map_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .update_cache();
 
         let startup_initial_file = Self::startup_initial_file_from_command_line(
             &command_line,

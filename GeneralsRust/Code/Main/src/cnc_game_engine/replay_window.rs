@@ -9,6 +9,7 @@ impl CnCGameEngine {
         let recorder = self.game_logic.replay_pending.recorder_owned();
         let inputs = recorder.owner_inputs().expect("receiving Recorder inputs");
         let version = game_engine::common::version::get_version();
+        let map_cache = self.ensure_receiving_map_cache();
         game_client::gui::shell::replay_menu::ReplayMenuInputs {
             replay_directory: inputs.replay_directory.clone(),
             replay_extension: recorder.replay_extension().to_owned(),
@@ -18,7 +19,7 @@ impl CnCGameEngine {
             current_exe_crc: inputs.exe_crc,
             current_ini_crc: inputs.ini_crc,
             metadata: self.replay_menu_metadata.clone(),
-            map_cache: self.game_client.ensure_map_cache_manager(),
+            map_cache,
         }
     }
 

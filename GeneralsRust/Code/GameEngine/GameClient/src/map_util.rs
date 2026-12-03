@@ -33,6 +33,194 @@ const MAP_CACHE_NAME: &str = "MapCache.ini";
 pub(crate) const MAP_EXTENSION: &str = "map";
 const MAP_PREVIEW_DIR_SUFFIX: &str = "MapPreviews/";
 
+
+/// Frozen file/policy admission for one MapCache owner.
+pub type MapCacheTextLookup = Arc<dyn Fn(&str) -> (String, bool) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct MapCachePolicy {
+    pub map_dir: String,
+    pub user_map_dir: String,
+    pub build_map_cache: bool,
+    /// CSF-first label lookup owned by the receiving application. The second
+    /// result is the C++ `exists` flag.
+    pub text_lookup: MapCacheTextLookup,
+}
+
+impl std::fmt::Debug for MapCachePolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MapCachePolicy")
+            .field("map_dir", &self.map_dir)
+            .field("user_map_dir", &self.user_map_dir)
+            .field("build_map_cache", &self.build_map_cache)
+            .finish_non_exhaustive()
+    }
+}
+
+impl MapCachePolicy {
+    fn legacy() -> Self {
+        Self {
+            map_dir: "Maps".into(),
+            user_map_dir: build_user_map_dir(),
+            build_map_cache: false,
+            text_lookup: Arc::new(GameText::fetch_with_exists),
+        }
+    }
+
+    fn isolated_fallback() -> Self {
+        Self {
+            map_dir: "Maps".into(),
+            user_map_dir: "UserData/Maps".into(),
+            build_map_cache: false,
+            text_lookup: Arc::new(|tag| (format!("MISSING: '{tag}'"), false)),
+        }
+    }
+}
+
+/// Narrow file operations needed by the original updateCache pass. Production
+/// implementations bind the receiving application's local/archive facts;
+/// compatibility callers may still delegate to the legacy filesystem facade.
+pub trait MapCacheIo: std::fmt::Debug + Send {
+    fn create_directory(&mut self, path: &str) -> bool;
+    fn does_file_exist(&mut self, path: &str) -> bool;
+    fn file_info(&mut self, path: &str) -> Option<FileInfo>;
+    fn list_map_files(&mut self, directory: &str) -> Vec<String>;
+    fn read_file(&mut self, path: &str) -> Option<Vec<u8>>;
+    fn write_text_file(&mut self, path: &str, contents: &str) -> bool;
+}
+
+#[derive(Debug, Default)]
+struct CompatibilityMapCacheIo;
+
+impl MapCacheIo for CompatibilityMapCacheIo {
+    fn create_directory(&mut self, path: &str) -> bool {
+        let file_system_ref = get_file_system();
+        let mut file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
+        file_system.create_directory(AsciiString::from(path))
+    }
+
+    fn does_file_exist(&mut self, path: &str) -> bool {
+        let file_system_ref = get_file_system();
+        let file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
+        file_system.does_file_exist(path)
+    }
+
+    fn file_info(&mut self, path: &str) -> Option<FileInfo> {
+        let file_system_ref = get_file_system();
+        let file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
+        file_system.get_file_info(&AsciiString::from(path))
+    }
+
+    fn list_map_files(&mut self, directory: &str) -> Vec<String> {
+        let _ = self;
+        collect_map_files(directory)
+    }
+
+    fn read_file(&mut self, path: &str) -> Option<Vec<u8>> {
+        read_file_bytes(path).ok()
+    }
+
+    fn write_text_file(&mut self, path: &str, contents: &str) -> bool {
+        let file_system_ref = get_file_system();
+        let mut file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(mut file) = file_system.open_file(
+            path,
+            FileAccess::WRITE
+                .combine(FileAccess::CREATE)
+                .combine(FileAccess::TRUNCATE)
+                .combine(FileAccess::TEXT),
+        ) else {
+            return false;
+        };
+        file.print(contents).is_ok()
+    }
+}
+
+/// Loose-disk owner used by isolated tests and headless standalone adapters.
+/// Native receiving engines supply an archive-aware implementation instead.
+#[derive(Debug, Default)]
+pub struct DiskMapCacheIo;
+
+impl DiskMapCacheIo {
+    fn host_path(path: &str) -> PathBuf {
+        PathBuf::from(path.replace('\\', "/"))
+    }
+
+    fn metadata_info(metadata: &std::fs::Metadata) -> FileInfo {
+        let size = metadata.len();
+        let timestamp = metadata
+            .modified()
+            .or_else(|_| metadata.created())
+            .map(|time| {
+                time.duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            })
+            .unwrap_or(0);
+        FileInfo {
+            size_high: ((size >> 32) & 0xffff_ffff) as i32,
+            size_low: (size & 0xffff_ffff) as i32,
+            timestamp_high: ((timestamp >> 32) & 0xffff_ffff) as i32,
+            timestamp_low: (timestamp & 0xffff_ffff) as i32,
+        }
+    }
+}
+
+impl MapCacheIo for DiskMapCacheIo {
+    fn create_directory(&mut self, path: &str) -> bool {
+        std::fs::create_dir_all(Self::host_path(path)).is_ok()
+    }
+
+    fn does_file_exist(&mut self, path: &str) -> bool {
+        Self::host_path(path).is_file()
+    }
+
+    fn file_info(&mut self, path: &str) -> Option<FileInfo> {
+        std::fs::metadata(Self::host_path(path))
+            .ok()
+            .map(|metadata| Self::metadata_info(&metadata))
+    }
+
+    fn list_map_files(&mut self, directory: &str) -> Vec<String> {
+        let root = Self::host_path(directory);
+        let mut out = Vec::new();
+        let mut pending = vec![root.clone()];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case(MAP_EXTENSION))
+                {
+                    out.push(path.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        out.sort_by_key(|path| path.to_ascii_lowercase());
+        out
+    }
+
+    fn read_file(&mut self, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(Self::host_path(path)).ok()
+    }
+
+    fn write_text_file(&mut self, path: &str, contents: &str) -> bool {
+        let path = Self::host_path(path);
+        if let Some(parent) = path.parent() {
+            if std::fs::create_dir_all(parent).is_err() {
+                return false;
+            }
+        }
+        std::fs::write(path, contents).is_ok()
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct TechAndSupplyImages {
     pub tech_positions: Vec<ICoord2D>,
@@ -72,8 +260,8 @@ enum MapCacheBacking {
 
 #[derive(Debug)]
 pub struct MapCache {
-    map_dir: String,
-    user_map_dir: String,
+    policy: MapCachePolicy,
+    io: Box<dyn MapCacheIo>,
     seen: HashMap<String, bool>,
     allowed_maps: HashSet<String>,
     backing: MapCacheBacking,
@@ -89,19 +277,35 @@ impl MapCache {
     pub fn new() -> Self {
         init_global_map_cache();
         let _ = set_game_text_provider(Arc::new(|tag| Some(GameText::fetch(tag))));
-        Self::with_backing(MapCacheBacking::Shared)
+        Self::with_parts(
+            MapCacheBacking::Shared,
+            MapCachePolicy::legacy(),
+            Box::new(CompatibilityMapCacheIo),
+        )
     }
 
-    /// Construct metadata storage owned by this manager. Unlike `new`, this
-    /// constructor does not initialize or publish the process-wide cache.
+    /// Construct inert isolated metadata storage for tests/headless adapters.
+    /// Native receiving engines use `new_owned_with_policy` so their admitted
+    /// user-map root, cache policy, text catalog, and archive facts are explicit.
     pub fn new_owned() -> Self {
-        Self::with_backing(MapCacheBacking::Owned(CommonMapCache::new()))
+        Self::new_owned_with_policy(
+            MapCachePolicy::isolated_fallback(),
+            Box::<DiskMapCacheIo>::default(),
+        )
     }
 
-    fn with_backing(backing: MapCacheBacking) -> Self {
+    pub fn new_owned_with_policy(policy: MapCachePolicy, io: Box<dyn MapCacheIo>) -> Self {
+        Self::with_parts(MapCacheBacking::Owned(CommonMapCache::new()), policy, io)
+    }
+
+    fn with_parts(
+        backing: MapCacheBacking,
+        policy: MapCachePolicy,
+        io: Box<dyn MapCacheIo>,
+    ) -> Self {
         Self {
-            map_dir: "Maps".to_string(),
-            user_map_dir: build_user_map_dir(),
+            policy,
+            io,
             seen: HashMap::new(),
             allowed_maps: HashSet::new(),
             backing,
@@ -134,18 +338,18 @@ impl MapCache {
     }
 
     pub fn update_cache(&mut self) {
-        {
-            let file_system_ref = get_file_system();
-            let mut file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = file_system.create_directory(AsciiString::from(&self.user_map_dir));
-        }
+        let _ = self.io.create_directory(&self.policy.user_map_dir.clone());
 
         if self.load_user_maps(false) {
             self.write_cache_ini(true);
         }
         self.load_standard_maps();
 
-        let build_map_cache = global_data_arc().read().writable.build_map_cache;
+        let build_map_cache = match self.backing {
+            MapCacheBacking::Owned(_) => self.policy.build_map_cache,
+            // Preserve the legacy facade's live C++ GlobalData observation.
+            MapCacheBacking::Shared => global_data_arc().read().writable.build_map_cache,
+        };
         if build_map_cache {
             let _ = self.load_user_maps(true);
             self.write_cache_ini(false);
@@ -153,11 +357,11 @@ impl MapCache {
     }
 
     pub fn get_map_dir(&self) -> &str {
-        &self.map_dir
+        &self.policy.map_dir
     }
 
     pub fn get_user_map_dir(&self) -> &str {
-        &self.user_map_dir
+        &self.policy.user_map_dir
     }
 
     pub fn get_map_extension(&self) -> &str {
@@ -196,10 +400,16 @@ impl MapCache {
                         cache.insert(filename, metadata);
                     }
                 };
-                let _ = ini.load_with_map_cache_sink(
+                let text_lookup = self.policy.text_lookup.clone();
+                let cache_lookup = move |tag: &str| {
+                    let (text, exists) = text_lookup(tag);
+                    exists.then_some(text)
+                };
+                let _ = ini.load_with_map_cache_sink_and_lookup(
                     path,
                     INILoadType::Overwrite,
                     &mut insert_map_metadata,
+                    &cache_lookup,
                 );
             }
             MapCacheBacking::Shared => {
@@ -220,13 +430,9 @@ impl MapCache {
     }
 
     fn load_standard_maps(&mut self) {
-        let map_cache_path = PathBuf::from(&self.map_dir).join(MAP_CACHE_NAME);
+        let map_cache_path = PathBuf::from(&self.policy.map_dir).join(MAP_CACHE_NAME);
         let map_cache_path = map_cache_path.to_string_lossy().into_owned();
-        let map_cache_exists = {
-            let file_system_ref = get_file_system();
-            let file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
-            file_system.does_file_exist(&map_cache_path)
-        };
+        let map_cache_exists = self.io.does_file_exist(&map_cache_path);
         if !map_cache_exists {
             return;
         }
@@ -235,9 +441,9 @@ impl MapCache {
 
     fn load_user_maps(&mut self, build_map_cache: bool) -> bool {
         let map_dir = if build_map_cache {
-            self.map_dir.clone()
+            self.policy.map_dir.clone()
         } else {
-            self.user_map_dir.clone()
+            self.policy.user_map_dir.clone()
         };
 
         if !build_map_cache {
@@ -245,11 +451,7 @@ impl MapCache {
                 .join(MAP_CACHE_NAME)
                 .to_string_lossy()
                 .into_owned();
-            let map_cache_exists = {
-                let file_system_ref = get_file_system();
-                let file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
-                file_system.does_file_exist(&map_cache_path)
-            };
+            let map_cache_exists = self.io.does_file_exist(&map_cache_path);
             if map_cache_exists {
                 self.load_cache_ini(&map_cache_path);
             }
@@ -257,7 +459,7 @@ impl MapCache {
 
         self.mark_all_unseen();
 
-        let file_list = collect_map_files(&map_dir);
+        let file_list = self.io.list_map_files(&map_dir);
         let mut parsed_map = false;
         for filename in file_list {
             let map_path = normalize_path(&filename);
@@ -273,11 +475,7 @@ impl MapCache {
                 continue;
             }
 
-            let file_info = {
-                let file_system_ref = get_file_system();
-                let file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
-                file_system.get_file_info(&AsciiString::from(&map_path))
-            };
+            let file_info = self.io.file_info(&map_path);
             if let Some(info) = file_info {
                 self.seen.insert(map_path.clone(), true);
                 parsed_map |= self.add_map(&map_dir, &map_path, &info, build_map_cache);
@@ -352,9 +550,8 @@ impl MapCache {
             return false;
         }
 
-        let file_bytes = match read_file_bytes(map_path) {
-            Ok(bytes) => bytes,
-            Err(_) => return false,
+        let Some(file_bytes) = self.io.read_file(map_path) else {
+            return false;
         };
         let Ok(preview) = read_map_preview(&file_bytes) else {
             return false;
@@ -380,7 +577,13 @@ impl MapCache {
         metadata.crc = Crc::from_buffer(&file_bytes).get();
         metadata.name_lookup_tag = preview.name_lookup_tag;
 
-        let display_name = compute_display_name(&metadata, map_path);
+        let text_lookup = self.policy.text_lookup.clone();
+        let display_name = compute_display_name(
+            &metadata,
+            map_path,
+            &text_lookup,
+            self.io.as_mut(),
+        );
         metadata.display_name = display_name;
 
         self.with_cache_mut(|cache| cache.insert(lower_path, metadata));
@@ -388,35 +591,21 @@ impl MapCache {
         true
     }
 
-    fn write_cache_ini(&self, user_dir: bool) {
+    fn write_cache_ini(&mut self, user_dir: bool) {
         let map_dir = if !user_dir {
-            self.map_dir.clone()
+            self.policy.map_dir.clone()
         } else {
-            self.user_map_dir.clone()
+            self.policy.user_map_dir.clone()
         };
 
-        let file_system_ref = get_file_system();
-        let mut file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = file_system.create_directory(AsciiString::from(&map_dir));
-
+        let _ = self.io.create_directory(&map_dir);
         let map_cache_path = PathBuf::from(&map_dir).join(MAP_CACHE_NAME);
-        let mut file = match file_system.open_file(
-            map_cache_path.to_string_lossy().as_ref(),
-            FileAccess::WRITE
-                .combine(FileAccess::CREATE)
-                .combine(FileAccess::TRUNCATE)
-                .combine(FileAccess::TEXT),
-        ) {
-            Some(file) => file,
-            None => return,
-        };
-
-        let _ = file.print(&format!(
+        let mut contents = format!(
             "; FILE: {} /////////////////////////////////////////////////////////////\n",
             map_cache_path.to_string_lossy()
-        ));
-        let _ = file.print("; This INI file is auto-generated - do not modify\n");
-        let _ = file.print(
+        );
+        contents.push_str("; This INI file is auto-generated - do not modify\n");
+        contents.push_str(
             "; /////////////////////////////////////////////////////////////////////////////\n",
         );
 
@@ -428,57 +617,60 @@ impl MapCache {
                     continue;
                 }
                 let qp_name = ascii_string_to_quoted_printable(name);
-                let _ = file.print(&format!("\nMapCache {}\n", qp_name));
-                let _ = file.print(&format!("  fileSize = {}\n", meta.filesize));
-                let _ = file.print(&format!("  fileCRC = {}\n", meta.crc));
-                let _ = file.print(&format!(
+                contents.push_str(&format!("\nMapCache {}\n", qp_name));
+                contents.push_str(&format!("  fileSize = {}\n", meta.filesize));
+                contents.push_str(&format!("  fileCRC = {}\n", meta.crc));
+                contents.push_str(&format!(
                     "  timestampLo = {}\n",
                     meta.timestamp.low_time_stamp
                 ));
-                let _ = file.print(&format!(
+                contents.push_str(&format!(
                     "  timestampHi = {}\n",
                     meta.timestamp.high_time_stamp
                 ));
-                let _ = file.print(&format!(
+                contents.push_str(&format!(
                     "  isOfficial = {}\n",
                     if meta.is_official { "yes" } else { "no" }
                 ));
-                let _ = file.print(&format!(
+                contents.push_str(&format!(
                     "  isMultiplayer = {}\n",
                     if meta.is_multiplayer { "yes" } else { "no" }
                 ));
-                let _ = file.print(&format!("  numPlayers = {}\n", meta.num_players));
-                let _ = file.print(&format!(
+                contents.push_str(&format!("  numPlayers = {}\n", meta.num_players));
+                contents.push_str(&format!(
                     "  extentMin = X:{:.2} Y:{:.2} Z:{:.2}\n",
                     meta.extent.lo.x, meta.extent.lo.y, meta.extent.lo.z
                 ));
-                let _ = file.print(&format!(
+                contents.push_str(&format!(
                     "  extentMax = X:{:.2} Y:{:.2} Z:{:.2}\n",
                     meta.extent.hi.x, meta.extent.hi.y, meta.extent.hi.z
                 ));
-                let _ = file.print(&format!("  nameLookupTag = {}\n", meta.name_lookup_tag));
+                contents.push_str(&format!("  nameLookupTag = {}\n", meta.name_lookup_tag));
 
                 for (waypoint, pos) in &meta.waypoints {
-                    let _ = file.print(&format!(
+                    contents.push_str(&format!(
                         "  {} = X:{:.2} Y:{:.2} Z:{:.2}\n",
                         waypoint, pos.x, pos.y, pos.z
                     ));
                 }
                 for pos in &meta.tech_positions {
-                    let _ = file.print(&format!(
+                    contents.push_str(&format!(
                         "  techPosition = X:{:.2} Y:{:.2} Z:{:.2}\n",
                         pos.x, pos.y, pos.z
                     ));
                 }
                 for pos in &meta.supply_positions {
-                    let _ = file.print(&format!(
+                    contents.push_str(&format!(
                         "  supplyPosition = X:{:.2} Y:{:.2} Z:{:.2}\n",
                         pos.x, pos.y, pos.z
                     ));
                 }
-                let _ = file.print("END\n\n");
+                contents.push_str("END\n\n");
             }
         });
+        let _ = self
+            .io
+            .write_text_file(map_cache_path.to_string_lossy().as_ref(), &contents);
     }
 
     pub fn has_map(&self, map_name: &str) -> bool {
@@ -509,7 +701,7 @@ impl LadderMapProvider for MapCacheLadderProvider {
     fn map_dir(&self) -> String {
         let cache = get_map_cache_manager();
         let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        cache_guard.map_dir.clone()
+        cache_guard.get_map_dir().to_owned()
     }
 
     fn find_map(&self, map_path: &str) -> Option<LadderMapMeta> {
@@ -554,9 +746,9 @@ pub fn populate_map_listbox_no_reset(
     cache_guard.update_cache();
 
     let map_dir = if use_system_maps {
-        cache_guard.map_dir.clone()
+        cache_guard.get_map_dir().to_owned()
     } else {
-        cache_guard.user_map_dir.clone()
+        cache_guard.get_user_map_dir().to_owned()
     };
     let map_dir_norm = normalize_path(&map_dir);
 
@@ -853,7 +1045,7 @@ pub fn would_map_transfer(map_name: &str) -> bool {
     let map_name = normalize_path(map_name);
     let cache = get_map_cache_manager();
     let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    map_name.starts_with(&normalize_path(&cache_guard.user_map_dir))
+    map_name.starts_with(&normalize_path(cache_guard.get_user_map_dir()))
 }
 
 fn build_user_map_dir() -> String {
@@ -918,7 +1110,12 @@ fn map_base_name(path: &str) -> String {
     filename.to_lowercase()
 }
 
-fn compute_display_name(metadata: &MapMetaData, map_path: &str) -> UnicodeString {
+fn compute_display_name(
+    metadata: &MapMetaData,
+    map_path: &str,
+    text_lookup: &MapCacheTextLookup,
+    io: &mut dyn MapCacheIo,
+) -> UnicodeString {
     let map_name_tag = metadata.name_lookup_tag.clone();
 
     if map_name_tag.is_empty() {
@@ -936,13 +1133,18 @@ fn compute_display_name(metadata: &MapMetaData, map_path: &str) -> UnicodeString
     // C++ MapUtil.cpp:717 initMapStringFile + fetch. The map's
     // strings live in a catalog owned by this lookup only, behind the
     // published CSF table (GameText.cpp CSF-first search order).
-    let (csf, in_csf) = GameText::fetch_with_exists(&map_name_tag);
+    let (csf, in_csf) = text_lookup(&map_name_tag);
     let localized = if in_csf {
         csf
     } else {
         let mut map_text = GameText::default();
-        if let Some(path) = map_string_file_for_map(map_path) {
-            let _ = map_text.init_map_string_file_owned(&path);
+        for path in map_string_file_candidates_for_map(map_path) {
+            if let Some(bytes) = io.read_file(&path) {
+                if let Ok(contents) = String::from_utf8(bytes) {
+                    map_text.replace_map_strings(&contents);
+                    break;
+                }
+            }
         }
         map_text.fetch_owned(&map_name_tag)
     };
@@ -961,23 +1163,17 @@ fn path_basename(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
 }
 
-fn map_string_file_for_map(map_path: &str) -> Option<String> {
+fn map_string_file_candidates_for_map(map_path: &str) -> [String; 2] {
     let mut dir = map_path.to_string();
     if let Some(pos) = dir.rfind('.') {
         dir.truncate(pos);
     }
     dir.push_str("/map.str");
-    if file_exists(&dir) {
-        return Some(dir);
-    }
     let mut alt = dir.clone();
     if let Some(pos) = alt.rfind('/') {
         alt.replace_range(pos + 1.., "Map.str");
     }
-    if file_exists(&alt) {
-        return Some(alt);
-    }
-    None
+    [dir, alt]
 }
 
 pub(crate) fn read_map_preview(bytes: &[u8]) -> std::io::Result<MapPreview> {

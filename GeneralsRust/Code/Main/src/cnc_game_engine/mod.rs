@@ -99,6 +99,7 @@ mod hotkeys;
 pub(crate) mod ini_crc_boot;
 mod input;
 #[cfg(feature = "game_client")]
+mod map_cache_io;
 mod menu_audio;
 #[cfg(feature = "game_client")]
 mod minimap_bridge;

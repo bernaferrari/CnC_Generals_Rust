@@ -60,6 +60,27 @@ impl GameText {
             .map(String::as_str)
     }
 
+    /// CSF-only owned lookup for C++ MapCache's catalog-first name pass. Map
+    /// strings are loaded separately from the scanned map's adjacent map.str.
+    pub fn fetch_csf_owned(&mut self, key: &str) -> (String, bool) {
+        let key = key.trim();
+        if key.is_empty() {
+            return (String::new(), false);
+        }
+        let lookup = key.strip_prefix("LOC:").unwrap_or(key);
+        let found = self
+            .csf_strings
+            .get(key)
+            .or_else(|| self.csf_strings.get(lookup))
+            .or_else(|| self.csf_strings_lower.get(&lookup.to_ascii_lowercase()))
+            .map(String::as_str);
+        if let Some(text) = found {
+            (text.to_owned(), true)
+        } else {
+            (format!("MISSING: '{key}'"), false)
+        }
+    }
+
     pub fn load_map_strings(&mut self, path: impl AsRef<Path>) -> Result<(), Box<dyn std::error::Error>> {
         self.map_strings.clear();
         self.map_strings_lower.clear();

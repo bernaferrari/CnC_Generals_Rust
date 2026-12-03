@@ -702,7 +702,10 @@ pub(crate) fn lookup_game_text(tag: &str) -> Option<String> {
 
 /// Get reference to global map cache
 /// Get mutable reference to global map cache
-fn parse_map_cache_metadata(ini: &mut INI) -> Result<(String, MapMetaData), String> {
+fn parse_map_cache_metadata(
+    ini: &mut INI,
+    explicit_text_lookup: Option<&dyn Fn(&str) -> Option<String>>,
+) -> Result<(String, MapMetaData), String> {
     let tokens = ini.get_line_tokens();
     let name = tokens
         .iter()
@@ -752,7 +755,10 @@ fn parse_map_cache_metadata(ini: &mut INI) -> Result<(String, MapMetaData), Stri
         }
     } else {
         // Official maps with name tags
-        if let Some(localized) = lookup_game_text(&metadata.name_lookup_tag) {
+        let localized = explicit_text_lookup
+            .and_then(|lookup| lookup(&metadata.name_lookup_tag))
+            .or_else(|| lookup_game_text(&metadata.name_lookup_tag));
+        if let Some(localized) = localized {
             metadata.display_name.translate(&localized);
         } else {
             metadata.display_name.translate(&metadata.name_lookup_tag);
@@ -789,7 +795,7 @@ fn parse_map_cache_metadata(ini: &mut INI) -> Result<(String, MapMetaData), Stri
 
 /// INI parsing function for MapCache definition (matches C++ compatibility path).
 pub fn parse_map_cache_definition(ini: &mut INI) -> Result<(), String> {
-    let (lower_name, mut metadata) = parse_map_cache_metadata(ini)?;
+    let (lower_name, mut metadata) = parse_map_cache_metadata(ini, None)?;
     if let Some(mut map_cache) = get_map_cache_mut() {
         if !metadata.display_name.is_empty() {
             metadata.file_name = lower_name.clone();
@@ -805,7 +811,18 @@ pub fn parse_map_cache_definition_with_sink(
     ini: &mut INI,
     sink: &mut dyn FnMut(String, MapMetaData),
 ) -> Result<(), String> {
-    let (lower_name, metadata) = parse_map_cache_metadata(ini)?;
+    let (lower_name, metadata) = parse_map_cache_metadata(ini, None)?;
+    sink(lower_name, metadata);
+    Ok(())
+}
+
+/// Parse one MapCache block with the receiving owner's localized-text lookup.
+pub fn parse_map_cache_definition_with_sink_and_lookup(
+    ini: &mut INI,
+    sink: &mut dyn FnMut(String, MapMetaData),
+    text_lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let (lower_name, metadata) = parse_map_cache_metadata(ini, Some(text_lookup))?;
     sink(lower_name, metadata);
     Ok(())
 }
