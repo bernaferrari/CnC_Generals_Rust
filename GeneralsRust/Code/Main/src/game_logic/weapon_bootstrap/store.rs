@@ -1226,6 +1226,26 @@ pub(super) fn seed_known_host_weapons() -> usize {
             t.primary_damage_radius = 5.0;
             t.minimum_attack_range = 60.0;
         }
+        // Retail MiG missile rows author dual radii, an 80-unit minimum range,
+        // and loadout-specific secondary damage / clip reload timings.
+        if seed.name == NAPALM_MISSILE_WEAPON
+            || seed.name == BLACK_NAPALM_MISSILE_WEAPON
+            || seed.name == NUKE_MIG_MISSILE_WEAPON
+            || seed.name == NUKE_NUKE_MISSILE_WEAPON
+        {
+            t.primary_damage_radius = if seed.name == NUKE_NUKE_MISSILE_WEAPON { 50.0 } else { 5.0 };
+            t.secondary_damage = match seed.name {
+                BLACK_NAPALM_MISSILE_WEAPON | NUKE_NUKE_MISSILE_WEAPON => 50.0,
+                _ => 40.0,
+            };
+            t.secondary_damage_radius = if seed.name == NUKE_NUKE_MISSILE_WEAPON { 60.0 } else { 30.0 };
+            t.minimum_attack_range = 80.0;
+            t.clip_reload_time = if seed.name == BLACK_NAPALM_MISSILE_WEAPON || seed.name == NUKE_NUKE_MISSILE_WEAPON {
+                60
+            } else {
+                240
+            };
+        }
         // Retail ChinaInfantryTankHunterMissileLauncher MinimumAttackRange 5 /
         // PrimaryDamageRadius 5 / AntiAirborneVehicle+Infantry (hq-2qedt.132).
         if seed.name == crate::game_logic::host_tank_hunter::TANK_HUNTER_MISSILE_WEAPON {
