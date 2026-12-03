@@ -29,7 +29,9 @@ impl ProjectileUpdateFamily {
     }
 }
 
-pub(in crate::game_logic) fn projectile_update_family(class: &str) -> Option<ProjectileUpdateFamily> {
+pub(in crate::game_logic) fn projectile_update_family(
+    class: &str,
+) -> Option<ProjectileUpdateFamily> {
     if class.eq_ignore_ascii_case("MissileAIUpdate") {
         Some(ProjectileUpdateFamily::MissileAI)
     } else if class.eq_ignore_ascii_case("DumbProjectileBehavior") {
@@ -97,7 +99,10 @@ impl ProjectileDefinitions {
     /// Resolve object-template existence independently of whether this host
     /// supports the projectile flight family. Weapon.cpp:397-405 resolves the
     /// object name first; Weapon.cpp:1118-1142 then inspects behavior modules.
-    pub(in crate::game_logic) fn template_resolution(&self, name: &str) -> ProjectileTemplateResolution {
+    pub(in crate::game_logic) fn template_resolution(
+        &self,
+        name: &str,
+    ) -> ProjectileTemplateResolution {
         let name = name.trim();
         if name.is_empty() || name.eq_ignore_ascii_case("none") {
             return ProjectileTemplateResolution::Absent;
@@ -117,6 +122,30 @@ impl ProjectileDefinitions {
     }
     pub(in crate::game_logic) fn geometry(&self, name: &str) -> Option<super::HostGeometryInfo> {
         self.geometry.get(name.trim()).copied()
+    }
+
+    /// MissileAIUpdateModuleData `m_distanceScatterWhenJammed` for the admitted
+    /// projectile object. C++ constructs the module with a 75.0 default and
+    /// overrides it from the first MissileAIUpdate behavior block
+    /// (MissileAIUpdate.cpp:42-59, 68-90, 781-795).
+    pub(in crate::game_logic) fn missile_distance_scatter_when_jammed(&self, name: &str) -> f32 {
+        const DEFAULT_SCATTER: f32 = 75.0;
+        self.get(name)
+            .and_then(|profile| {
+                profile
+                    .behaviors
+                    .iter()
+                    .find(|module| {
+                        module
+                            .authored
+                            .class_name
+                            .eq_ignore_ascii_case("MissileAIUpdate")
+                    })
+                    .and_then(|module| module.authored.attribute("DistanceScatterWhenJammed"))
+                    .and_then(|value| value.trim().parse::<f32>().ok())
+                    .filter(|value| value.is_finite())
+            })
+            .unwrap_or(DEFAULT_SCATTER)
     }
     /// Build one immutable effective catalog from the ordered receiving rows.
     pub(in crate::game_logic) fn from_effective_definitions<'a>(
@@ -369,7 +398,7 @@ impl ProjectileDefinitions {
                     .locomotor_sets
                     .iter()
                     .map(|set| ProjectileLocomotorSet {
-                    name: set.set_name.clone(),
+                        name: set.set_name.clone(),
                         members: set
                             .locomotor_names
                             .iter()

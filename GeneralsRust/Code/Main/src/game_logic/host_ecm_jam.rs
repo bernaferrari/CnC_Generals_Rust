@@ -82,8 +82,18 @@ pub fn ecm_ms_to_frames(ms: u32) -> u32 {
 /// `targetPosition.x += GameLogicRandomValue(-scatter, scatter)` then the same
 /// for `.y` (host Z). Two integer logic draws, X first. `draw` is the world's
 /// logic stream `GameLogicRandomValue(lo, hi)`.
-pub fn ecm_missile_scatter_offset_with(mut draw: impl FnMut(i32, i32) -> i32) -> (f32, f32) {
-    let scatter = ECM_MISSILE_JAM_SCATTER_RADIUS as i32;
+pub fn ecm_missile_scatter_offset_with(draw: impl FnMut(i32, i32) -> i32) -> (f32, f32) {
+    ecm_missile_scatter_offset_with_radius(ECM_MISSILE_JAM_SCATTER_RADIUS, draw)
+}
+
+/// Same two ordered logic-random draws with the missile's authored scatter
+/// radius. C++ `GameLogicRandomValue(-scatter, scatter)` converts the real
+/// bounds to integer draws on this path.
+pub fn ecm_missile_scatter_offset_with_radius(
+    scatter_radius: f32,
+    mut draw: impl FnMut(i32, i32) -> i32,
+) -> (f32, f32) {
+    let scatter = scatter_radius as i32;
     let x = draw(-scatter, scatter);
     let z = draw(-scatter, scatter);
     (x as f32, z as f32)
@@ -134,7 +144,9 @@ pub fn is_ecm_jammer(template_name: &str) -> bool {
     // allocation otherwise.
     let name_bytes = template_name.as_bytes();
     let has = |needle: &[u8]| {
-        name_bytes.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+        name_bytes
+            .windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle))
     };
     if !has(b"ecm".as_slice()) && !has(b"jammer".as_slice()) {
         return false;

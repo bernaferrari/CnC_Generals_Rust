@@ -198,28 +198,34 @@ impl GameLogic {
     /// The combat projectile owns that machine state; Object only owns the
     /// arithmetic edge that led here.
     pub(crate) fn jam_combat_projectile_after_subdual_edge(&mut self, missile_id: ObjectId) {
-        use crate::game_logic::host_ecm_jam::ecm_missile_scatter_offset_with;
-
-        let Some(base) = (|| {
+        let Some((base, scatter)) = (|| {
             let projectile = self.combat_system.get_projectiles().get(&missile_id)?;
             if !matches!(
                 projectile.flight,
                 Some(generals_sim::combat::projectile_flight::ProjectileFlight::Missile(_))
-            ) {
+            ) || projectile.missile_is_jammed()
+            {
+                // MissileAIUpdate.cpp:777-780 returns before the model condition,
+                // target mutation, or either RNG draw once m_isJammed is set.
                 return None;
             }
-            Some(
+            Some((
                 projectile
                     .target_id
                     .and_then(|target| self.objects.get(&target).map(|object| object.get_position()))
                     .unwrap_or(projectile.target_position),
-            )
+                self.projectile_definitions
+                    .missile_distance_scatter_when_jammed(&projectile.projectile_object_name),
+            ))
         })() else {
             return;
         };
 
         let random = &self.logic_random;
-        let (sx, sz) = ecm_missile_scatter_offset_with(|lo, hi| random.next_int(lo, hi));
+        let (sx, sz) = crate::game_logic::host_ecm_jam::ecm_missile_scatter_offset_with_radius(
+            scatter,
+            |lo, hi| random.next_int(lo, hi),
+        );
         let scattered_x = base.x + sx;
         let scattered_z = base.z + sz;
         let scattered_y = self
