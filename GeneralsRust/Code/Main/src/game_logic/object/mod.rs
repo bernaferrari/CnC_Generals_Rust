@@ -428,24 +428,6 @@ pub struct Object {
     /// until the actual object is removed, independently of the spawn roster.
     #[serde(skip, default)]
     pub(crate) spawn_point_occupants: Vec<Option<(ObjectId, u64)>>,
-    /// C++ SpawnBehavior::m_framesToWait, counted down once per logic update.
-    pub(crate) spawn_behavior_frames_to_wait: i32,
-    /// C++ SpawnBehavior::m_replacementTimes in insertion order. Main drains
-    /// only entries whose due frame is strictly before the current frame.
-    pub(crate) spawn_behavior_replacement_times: Vec<u32>,
-    #[serde(default)]
-    pub(crate) spawn_behavior_initial_times_inited: bool,
-    #[serde(default = "spawn_behavior_active_default")]
-    pub(crate) spawn_behavior_active: bool,
-    /// C++ SpawnBehavior::m_oneShotCountdown. Non-one-shot modules construct
-    /// this as -1; a one-shot drain may overshoot below zero before the update
-    /// stops the module.
-    #[serde(default = "spawn_behavior_oneshot_countdown_default")]
-    pub(crate) spawn_behavior_oneshot_remaining: i32,
-    #[serde(default)]
-    pub(crate) spawn_behavior_template_index: u32,
-    #[serde(default)]
-    pub(crate) spawn_behavior_initial_burst_remaining: u32,
     /// Saved through the SpawnBehavior roster continuation.
     #[serde(skip)]
     pub(crate) spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState,
@@ -2920,8 +2902,6 @@ pub(crate) struct SpawnBehaviorChildIdentity {
     pub(crate) slot: Option<u8>,
 }
 
-fn spawn_behavior_active_default() -> bool { true }
-fn spawn_behavior_oneshot_countdown_default() -> i32 { -1 }
 
 /// Constructor-owned SpawnBehavior state copied from the authored module
 /// before the first update or Xfer continuation can run.
@@ -3102,30 +3082,6 @@ impl Object {
                 slot,
             })
             .collect();
-    }
-
-    pub(crate) fn enqueue_spawn_behavior_replacement(&mut self, due_frame: u32) {
-        self.spawn_behavior_replacement_times.push(due_frame);
-    }
-
-    pub(crate) fn spawn_behavior_replacement_times(&self) -> &[u32] {
-        &self.spawn_behavior_replacement_times
-    }
-
-    pub(crate) fn restore_spawn_behavior_replacement_times(&mut self, times: Vec<u32>) {
-        self.spawn_behavior_replacement_times = times;
-    }
-
-    pub(crate) fn consume_spawn_behavior_replacement_time(&mut self, due_frame: u32) -> bool {
-        let Some(index) = self
-            .spawn_behavior_replacement_times
-            .iter()
-            .position(|&queued| queued == due_frame)
-        else {
-            return false;
-        };
-        self.spawn_behavior_replacement_times.remove(index);
-        true
     }
 }
 

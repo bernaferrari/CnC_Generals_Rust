@@ -54,7 +54,7 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
         replacement_due_frame: u32,
     ) {
         if let Some(producer) = self.world.objects.get_mut(&ObjectId(producer_id)) {
-            producer.enqueue_spawn_behavior_replacement(replacement_due_frame);
+            producer.spawn_behavior.enqueue_replacement(replacement_due_frame);
             let _ = producer.forget_spawn_behavior_child(ObjectId(dead_spawn), &self.birth);
             // SpawnBehavior.cpp:745-747 erases the roster member and then
             // decrements the independent count without a floor.
@@ -183,7 +183,7 @@ End
         kill(&mut world, child);
 
         let parent_object = world.host_object(parent).unwrap();
-        assert_eq!(parent_object.spawn_behavior_replacement_times(), &[52]);
+        assert_eq!(parent_object.spawn_behavior.replacement_times(), &[52]);
         assert!(parent_object.spawn_behavior_children().is_empty());
     }
 
@@ -201,7 +201,7 @@ End
         kill(&mut world, child);
 
         let parent_object = world.host_object(parent).unwrap();
-        assert!(parent_object.spawn_behavior_replacement_times().is_empty());
+        assert!(parent_object.spawn_behavior.replacement_times().is_empty());
         assert!(parent_object.spawn_behavior_children().is_empty());
     }
 
@@ -231,7 +231,7 @@ End
         peer.with_own_services(|| kill(&mut owner, child));
 
         assert_eq!(
-            owner.host_object(parent).unwrap().spawn_behavior_replacement_times(),
+            owner.host_object(parent).unwrap().spawn_behavior.replacement_times(),
             &[52]
         );
         assert!(owner.host_object(parent).unwrap().spawn_behavior_children().is_empty());
@@ -239,7 +239,7 @@ End
             peer
                 .host_object(peer_parent)
                 .unwrap()
-                .spawn_behavior_replacement_times()
+                .spawn_behavior.replacement_times()
                 .is_empty()
         );
         assert_eq!(

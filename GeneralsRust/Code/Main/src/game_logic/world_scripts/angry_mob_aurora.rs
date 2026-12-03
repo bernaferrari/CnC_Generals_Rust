@@ -2356,7 +2356,7 @@ mod spawn_behavior_parity {
                 let expected = if frame == due + 31 { 10 } else { 9 };
                 assert_eq!(live_members(world, nid).len(), expected, "frame {frame}");
                 if frame == due + 1 || frame == due + 16 {
-                    assert_eq!(world.host_object(nid).unwrap().spawn_behavior_replacement_times(), &[due]);
+                    assert_eq!(world.host_object(nid).unwrap().spawn_behavior.replacement_times(), &[due]);
                 }
             }
         }

@@ -815,9 +815,9 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
     assert!(
         logic
             .host_object(replacement_center)
-            .is_some_and(|center| center.spawn_behavior_initial_times_inited
-                && !center.spawn_behavior_active
-                && center.spawn_behavior_oneshot_remaining == 0)
+            .is_some_and(|center| center.spawn_behavior.initial_times_inited
+                && !center.spawn_behavior.active
+                && center.spawn_behavior.oneshot_remaining == 0)
     );
 
     let source_id = logic

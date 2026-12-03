@@ -30,7 +30,7 @@ fn session() -> (GameLogic, ObjectId, Vec<ObjectId>) {
         .collect();
     assert_eq!(children.len(), 2);
     assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_count, 2);
-    assert_eq!(world.host_object(parent).unwrap().spawn_behavior_oneshot_remaining, 0);
+    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.oneshot_remaining, 0);
     assert_eq!(world.host_object(parent).unwrap().spawn_behavior.template_name, "Child");
     (world, parent, children)
 }

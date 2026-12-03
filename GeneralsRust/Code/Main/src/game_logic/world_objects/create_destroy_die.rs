@@ -626,8 +626,8 @@ impl GameLogic {
                 // birth, then advances the iterator. Only the resolved template
                 // is xfered; the iterator itself is constructor state.
                 parent.spawn_behavior.template_name = spawn_template.to_owned();
-                parent.spawn_behavior_template_index =
-                    (parent.spawn_behavior_template_index + 1) % spec.spawn_templates.len() as u32;
+                parent.spawn_behavior.template_index =
+                    (parent.spawn_behavior.template_index + 1) % spec.spawn_templates.len() as u32;
             }
         }
         if let Some((spawned, partition)) = self.host_object_and_partition_mut(spawned_id) {

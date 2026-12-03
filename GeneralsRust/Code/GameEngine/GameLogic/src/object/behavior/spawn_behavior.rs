@@ -70,58 +70,15 @@ const SPAWN_DELAY_MIN_FRAMES: Int = 16; // Minimum delay between successive exit
 const NONE_SPAWNED_YET: UnsignedInt = 0xFFFFFFFF;
 const BIG_DISTANCE: Real = 99999999.9;
 
-/// C++ SpawnBehavior::update first-pass burst queue (SpawnBehavior.cpp:187-208).
-/// `birthFrame` is computed and discarded. The list stores `runtimeProduced` (0 or 1)
-/// when InitialBurst is set, otherwise the slot index.
-pub fn initial_burst_replacement_times(
-    _now: UnsignedInt,
-    spawn_number: Int,
-    initial_burst: Int,
-    runtime_produced: bool,
-) -> Vec<Int> {
-    let mut times = Vec::with_capacity(spawn_number.max(0) as usize);
-    for list_index in 0..spawn_number {
-        if initial_burst > 0 {
-            times.push(if runtime_produced { 1 } else { 0 });
-        } else {
-            times.push(list_index);
-        }
-    }
-    times
-}
-
 /// C++ SpawnBehavior::createSpawn (SpawnBehavior.cpp:600):
 /// `if (md->m_canReclaimOrphans && md->m_isOneShotData == FALSE)`.
 fn should_attempt_orphan_reclaim(can_reclaim_orphans: bool, is_one_shot: bool) -> bool {
     can_reclaim_orphans && !is_one_shot
 }
 
-/// Written C++ `if (prevName.compare(*tempName)) continue` is strcmp-as-bool:
-/// unlike the adjacent comment, it skips every *different* name. Because
-/// `continue` also bypasses the trailing `prevName = *tempName` assignment,
-/// the initial empty previous name is never replaced by an ordinary nonempty
-/// first template. This helper is the exact scan predicate, not the intended
-/// de-duplication logic.
-pub fn orphan_template_scan_is_skipped(prev_name: &str, template_name: &str) -> bool {
-    prev_name != template_name
-}
-
-/// Exact written `reclaimOrphanSpawn` template-loop scan mask. A name is
-/// scanned only when the current `prevName` strcmp-matches it; `prevName` is
-/// assigned only after a scan. Consequently ordinary nonempty authored spawn
-/// templates never scan at all, including consecutive duplicates.
-pub fn orphan_template_scan_mask<S: AsRef<str>>(template_names: &[S]) -> Vec<bool> {
-    let mut prev_name = String::new();
-    let mut scanned = Vec::with_capacity(template_names.len());
-    for template_name in template_names {
-        let scan = !orphan_template_scan_is_skipped(&prev_name, template_name.as_ref());
-        scanned.push(scan);
-        if scan {
-            prev_name = template_name.as_ref().to_owned();
-        }
-    }
-    scanned
-}
+pub use generals_sim::object::spawn_behavior::{
+    initial_burst_replacement_times, orphan_template_scan_is_skipped, orphan_template_scan_mask,
+};
 
 /// C++ computeAggregateStates (SpawnBehavior.cpp:982-985):
 /// `setInitialHealth(100.0f * actualHealth)` — `Int` cast truncates toward zero,
