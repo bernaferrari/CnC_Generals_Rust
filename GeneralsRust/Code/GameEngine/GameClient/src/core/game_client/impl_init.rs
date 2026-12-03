@@ -1589,6 +1589,13 @@ impl GameClient {
             operation(effects)
         })
     }
+
+    fn ensure_receiving_in_game_ui(&mut self) {
+        if self.subsystem_manager.in_game_ui.is_none() {
+            self.set_in_game_ui_subsystem(InGameUISubsystem::default());
+        }
+    }
+
     fn with_window_and_control_bar_effects_and_audio<R>(
         &mut self,
         menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
@@ -1600,12 +1607,8 @@ impl GameClient {
     ) -> R {
         self.script_display
             .bind(self.subsystem_manager.display.as_ref());
-        // Chat/message paths and OS WND peels need a receiving UI even when the
-        // client has not yet run full subsystem init.
-        let _ = self
-            .subsystem_manager
-            .in_game_ui
-            .get_or_insert_with(crate::core::subsystems::InGameUISubsystem::default);
+        // WND callbacks can run before full subsystem initialization.
+        self.ensure_receiving_in_game_ui();
         let owner = &self.window_manager_owner;
         let mut messages = Vec::new();
         let mut effects = crate::gui::game_window::WindowEventEffects {
@@ -1960,6 +1963,8 @@ impl GameClient {
         let world = world.or(bound_world.as_deref());
         self.script_display
             .bind(self.subsystem_manager.display.as_ref());
+        // C++ TheInGameUI is already present when the message stream runs.
+        self.ensure_receiving_in_game_ui();
         use game_engine::common::message_stream::PropagationProgress;
         let yielded = std::cell::Cell::new(false);
         let frame = self.frame;
@@ -1976,13 +1981,11 @@ impl GameClient {
         let display = &mut self.script_display;
         let videos = &mut self.window_videos;
         let ime = &mut self.ime;
-        // C++ TheInGameUI is always present for message translation. Presentation
-        // shell tests and partial init mark `initialized` without full subsystem
-        // init; admit a default owner rather than failing the pump.
         let ui = self
             .subsystem_manager
             .in_game_ui
-            .get_or_insert_with(crate::core::subsystems::InGameUISubsystem::default);
+            .as_mut()
+            .expect("receiving InGameUI");
         let mut mouse = self.subsystem_manager.input_mouse.as_mut();
         let mut dispatch = |request,
                             emitted: &mut Vec<GameMessage>,

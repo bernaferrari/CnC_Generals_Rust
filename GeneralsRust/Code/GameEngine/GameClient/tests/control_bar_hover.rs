@@ -94,7 +94,8 @@ fn stock_build_icon_stays_visible_through_hover_press_and_disable() {
         bar.set_receiving_upgrade_definitions(&UpgradeCenter::new(), Some(Arc::new(actions)));
         let mut client =
             GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
-        client.set_in_game_ui_subsystem(Default::default());
+        // Native startup can load a WND layout before init_game_subsystems.
+        // Exercise that path without manually installing a ready UI.
         let (x, y) = client.with_window_event_effects(None, |effects| {
             effects.with_manager(|manager, effects| {
                 manager.set_screen_size(800, 600);
