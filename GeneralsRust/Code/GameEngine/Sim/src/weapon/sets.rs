@@ -113,6 +113,7 @@ pub struct WeaponRow {
     names: [Option<String>; 3],
     shared: bool,
     condition_alternatives: Vec<u32>,
+    condition_union: u32,
     choice: Option<WeaponChoicePolicy>,
 }
 
@@ -127,6 +128,9 @@ impl WeaponRow {
         Self {
             names,
             shared,
+            condition_union: condition_alternatives
+                .iter()
+                .fold(0, |mask, value| mask | value),
             condition_alternatives,
             choice,
             slots,
@@ -184,7 +188,55 @@ pub struct BoundWeaponSets {
     base: WeaponRow,
     mine: Option<WeaponRow>,
     conditional: Vec<WeaponRow>,
+    selection: ConditionalSelection,
     receiving: bool,
+}
+
+/// Precompute the original sparse selector for the common small flag sets.
+#[derive(Debug, Clone)]
+enum ConditionalSelection {
+    Fixed(Option<usize>),
+    Table {
+        mask: u32,
+        shift: u32,
+        rows: Arc<[usize]>,
+    },
+    Sparse,
+}
+
+impl ConditionalSelection {
+    fn compile(rows: &[WeaponRow]) -> Self {
+        let mut candidates = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| !row.condition_alternatives.is_empty());
+        let first = candidates.next();
+        if candidates.next().is_none() {
+            return Self::Fixed(first.map(|(index, _)| index));
+        }
+
+        let mask = rows.iter().fold(0, |mask, row| mask | row.condition_union);
+        // A query bit absent from every alternative cannot affect either score.
+        if mask == 0 {
+            return Self::Fixed(select_conditional_weapon_row(rows, 0).map(|(index, _)| index));
+        }
+        let shift = mask.trailing_zeros();
+        let span = u32::BITS - mask.leading_zeros() - shift;
+        if span > 7 {
+            return Self::Sparse;
+        }
+        let table: Arc<[_]> = (0..1u32 << span)
+            .map(|flags| {
+                select_conditional_weapon_row(rows, flags << shift)
+                    .map_or(usize::MAX, |(index, _)| index)
+            })
+            .collect();
+        Self::Table {
+            mask,
+            shift,
+            rows: table,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,6 +255,7 @@ impl BoundWeaponSets {
         Self {
             base,
             mine,
+            selection: ConditionalSelection::compile(&conditional),
             conditional,
             receiving: true,
         }
@@ -213,6 +266,7 @@ impl BoundWeaponSets {
             base,
             mine,
             conditional: Vec::new(),
+            selection: ConditionalSelection::Fixed(None),
             receiving: false,
         }
     }
@@ -229,8 +283,21 @@ impl BoundWeaponSets {
         self.receiving
     }
 
+    fn conditional_row(&self, flags: u32) -> Option<(usize, &WeaponRow)> {
+        let index = match &self.selection {
+            ConditionalSelection::Fixed(index) => (*index)?,
+            ConditionalSelection::Table { mask, shift, rows } => {
+                rows[((flags & mask) >> shift) as usize]
+            }
+            ConditionalSelection::Sparse => {
+                return select_conditional_weapon_row(&self.conditional, flags);
+            }
+        };
+        Some((index, self.conditional.get(index)?))
+    }
+
     pub fn select(&self, flags: u32) -> (WeaponRowIdentity, &WeaponRow) {
-        if let Some((index, row)) = select_conditional_weapon_row(&self.conditional, flags) {
+        if let Some((index, row)) = self.conditional_row(flags) {
             return (WeaponRowIdentity::Conditional(index), row);
         }
         if flags & (1 << WeaponSetType::MineClearingDetail as u8) != 0 {
@@ -243,20 +310,13 @@ impl BoundWeaponSets {
 
     pub fn selects_veterancy_specific(&self, flags: u32) -> bool {
         let (identity, row) = self.select(flags);
-        matches!(identity, WeaponRowIdentity::Conditional(_))
-            && row
-                .condition_alternatives
-                .iter()
-                .any(|conditions| conditions & 0b111 != 0)
+        matches!(identity, WeaponRowIdentity::Conditional(_)) && row.condition_union & 0b111 != 0
     }
 
     pub fn player_upgrade_row(&self, flags: u32) -> Option<&WeaponRow> {
         let upgrade = 1 << WeaponSetType::PlayerUpgrade as u8;
-        let (_, row) = select_conditional_weapon_row(&self.conditional, flags | upgrade)?;
-        row.condition_alternatives
-            .iter()
-            .any(|mask| mask & upgrade != 0)
-            .then_some(row)
+        let (_, row) = self.conditional_row(flags | upgrade)?;
+        (row.condition_union & upgrade != 0).then_some(row)
     }
 }
 
@@ -305,4 +365,39 @@ fn select_conditional_weapon_row(rows: &[WeaponRow], flags: u32) -> Option<(usiz
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(conditions: &[u32]) -> WeaponRow {
+        WeaponRow::new(
+            [None, None, None],
+            false,
+            conditions.to_vec(),
+            None,
+            [None, None, None],
+        )
+    }
+
+    #[test]
+    fn compiled_weapon_conditions_match_sparse_scores_and_keep_first_ties() {
+        for alternatives in [
+            vec![row(&[])],
+            vec![row(&[1]), row(&[2]), row(&[2, 4]), row(&[7]), row(&[0])],
+            vec![row(&[1 << 10]), row(&[1 << 12]), row(&[3 << 10])],
+            vec![row(&[1]), row(&[1 << 28]), row(&[0])],
+        ] {
+            let sets = BoundWeaponSets::receiving(row(&[]), None, alternatives);
+            for flags in 0..256u32 {
+                for flags in [flags, flags << 9, flags | (1 << 28), flags | (1 << 31)] {
+                    let expected = select_conditional_weapon_row(&sets.conditional, flags)
+                        .map(|(index, _)| WeaponRowIdentity::Conditional(index))
+                        .unwrap_or(WeaponRowIdentity::Base);
+                    assert_eq!(sets.select(flags).0, expected);
+                }
+            }
+        }
+    }
 }
