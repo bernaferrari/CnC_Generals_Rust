@@ -165,14 +165,14 @@ impl AIManager {
             // player's optional AI update. Use the receiving session's
             // interpreter and run actions synchronously before advancing to
             // the next numeric player.
-            let requires_interpreter = game_logic
-                .team_factory
-                .generic_scripts_require_interpreter_for_controller(id);
             match game_logic.with_script_execution(|engine, world| {
                 world.update_owned_team_generic_scripts_for_player_with_effects(id, engine, ui)
             }) {
                 Some(result) => result?,
-                None if requires_interpreter => {
+                None if game_logic
+                    .team_factory
+                    .generic_scripts_require_interpreter_for_controller(id) =>
+                {
                     return Err(generals_sim::GameLogicError::Configuration(format!(
                         "Team generic scripts for player {id} have no receiving ScriptEngine"
                     )));
