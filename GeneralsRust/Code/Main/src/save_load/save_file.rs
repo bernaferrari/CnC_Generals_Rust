@@ -402,9 +402,9 @@ impl SaveFileManager {
     }
 
     pub fn init(&mut self) -> SaveLoadResult<()> {
-        // Create directories if they don't exist
+        // Native save slots are files. Browser startup has no native save directory.
+        #[cfg(not(target_arch = "wasm32"))]
         std::fs::create_dir_all(&self.save_directory)?;
-
         Ok(())
     }
 
