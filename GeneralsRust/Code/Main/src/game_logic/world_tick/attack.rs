@@ -1562,28 +1562,24 @@ impl GameLogic {
                             }
                             return Ok(AttackAimResult::Continue);
                         }
-                        // Preserve the existing discharge authority: Strategy mood
-                        // owns its residual effects/HP; explicit attacks keep the
-                        // generic weapon/projectile route. Both consume this AIM goal.
+                        // Explicit attack commands use the same Weapon.cpp
+                        // discharge authority as every other object. The
+                        // strategy-only manual-damage residual is confined to
+                        // its legacy auto-acquire fallback and must not seize
+                        // authored explicit attacks merely because mood target
+                        // bookkeeping is set.
                         let strategy_mood = self.objects.get(&unit_id).is_some_and(|u| {
-                        u.turret_ai.turret_mood_target
-                            && (crate::game_logic::host_strategy_center::is_strategy_center_template(
-                                &u.template_name,
-                            ) || u.is_kind_of(KindOf::FSStrategyCenter))
-                    });
-                        let fire = if strategy_mood {
-                            self.try_strategy_center_bombardment_turret_fire_with_effects(
-                                unit_id,
-                                presentation_effects,
-                            )?
-                        } else {
-                            self.attack_fire_weapon_update_checked_with_effects(
-                                unit_id,
-                                vid,
-                                current_time,
-                                presentation_effects,
-                            )?
-                        };
+                            u.turret_ai.turret_mood_target
+                                && (crate::game_logic::host_strategy_center::is_strategy_center_template(
+                                    &u.template_name,
+                                ) || u.is_kind_of(KindOf::FSStrategyCenter))
+                        });
+                        let fire = self.attack_fire_weapon_update_checked_with_effects(
+                            unit_id,
+                            vid,
+                            current_time,
+                            presentation_effects,
+                        )?;
                         match fire {
                             AttackFireResult::Continue => AttackAimResult::Continue,
                             AttackFireResult::Success | AttackFireResult::Failure => {
