@@ -418,14 +418,12 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn actual_main_completion_continues_through_script_engine_chunk_restore() {
+fn actual_main_completion_continues_through_typed_script_restore() {
     super::sequential_actor_tests::isolated(
         module_path!(),
-        "actual_main_completion_continues_through_script_engine_chunk_restore",
+        "actual_main_completion_continues_through_typed_script_restore",
         || {
             use crate::save_load::snapshot::persist_v18;
-            use game_engine::common::system::xfer_save::XferSave;
-            use std::io::Cursor;
             let mut source = GameLogic::new();
             source.frame = 10;
             let engine = authored(None);
@@ -443,20 +441,12 @@ fn actual_main_completion_continues_through_script_engine_chunk_restore() {
             source.install_owned_script_engine(engine);
             let persist = persist_v18::capture_persist_v18(&source);
             let source_engine = source.take_legacy_script_engine_for_test().unwrap();
-            let mut cursor = Cursor::new(Vec::new());
-            {
-                let mut xfer = XferSave::new(&mut cursor, 1);
-                persist_v18::write_script_engine_block(&mut xfer, &persist).unwrap();
-            }
-            let continuation =
-                persist_v18::parse_script_engine_block(&cursor.into_inner()).unwrap();
-            let tail = continuation.tail.unwrap();
+            let encoded = bincode_legacy::serialize(&persist).unwrap();
+            let restored_persist: persist_v18::WorldPersistV18 =
+                bincode_legacy::deserialize(&encoded).unwrap();
+            let tail = restored_persist.script_engine_tail.as_ref().unwrap();
             assert_eq!(tail.testing_speech, [(NAME.into(), 20)]);
             assert_eq!(tail.testing_audio, [(NAME.into(), 30)]);
-            let restored_persist = persist_v18::WorldPersistV18 {
-                script_engine_tail: Some(tail),
-                ..Default::default()
-            };
             let mut restored = GameLogic::new();
             restored.frame = 19;
             restored.install_owned_script_engine(authored(None));
