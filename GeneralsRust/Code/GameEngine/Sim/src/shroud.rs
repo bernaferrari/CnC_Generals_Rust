@@ -14,6 +14,9 @@
 //! [`ShroudStealthQueries`], and explicit parameters — this module holds no
 //! process statics and resolves no ambient engine state on its own.
 
+pub mod radar_scan;
+pub mod spy_drone;
+
 mod object_sightings;
 pub use object_sightings::{ObjectSightings, Sighting, SightingLayer};
 

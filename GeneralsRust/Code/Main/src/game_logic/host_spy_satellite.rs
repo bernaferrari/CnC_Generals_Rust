@@ -103,8 +103,8 @@ pub enum SpySatelliteShroudState {
 
 /// Frame-based DynamicShroudClearingRangeUpdate config for SpySatellitePing.
 /// Authored milliseconds are already converted to logic frames above.
-pub fn spy_satellite_dynamic_shroud_config(
-) -> generals_sim::object::dynamic_shroud::DynamicShroudConfig {
+pub fn spy_satellite_dynamic_shroud_config()
+-> generals_sim::object::dynamic_shroud::DynamicShroudConfig {
     generals_sim::object::dynamic_shroud::DynamicShroudConfig {
         shrink_delay: SPY_SATELLITE_SHRINK_DELAY_FRAMES,
         shrink_time: SPY_SATELLITE_SHRINK_TIME_FRAMES,
@@ -156,7 +156,7 @@ pub fn spy_satellite_dynamic_shroud_state_at_elapsed(
 }
 
 /// One active residual spy satellite scan (host-side bookkeeping for honesty / expiry).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HostSpySatellite {
     pub id: u32,
     pub player_id: u32,
@@ -173,7 +173,6 @@ pub struct HostSpySatellite {
     /// True when StealthDetector residual was applied on activate.
     pub stealth_detector_applied: bool,
     /// Last radius actually pushed to ShroudManager looker counters.
-    #[serde(default)]
     pub last_applied_radius: f32,
 }
 
@@ -205,13 +204,12 @@ impl HostSpySatellite {
 mod grid_decals;
 
 /// Host residual registry for SpySatellite special power activations.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct HostSpySatelliteRegistry {
     next_id: u32,
     /// Active (not yet expired) residual scans.
     active: Vec<HostSpySatellite>,
     #[cfg(feature = "game_client")]
-    #[serde(skip)]
     pub(crate) grid_decals: grid_decals::SpyGridRoster,
     /// Total activations (honesty).
     pub activations: u32,
@@ -325,6 +323,98 @@ impl HostSpySatelliteRegistry {
         self.active
             .iter()
             .any(|s| s.player_id == player_id && s.contains_horizontal(pos))
+    }
+}
+
+impl HostSpySatelliteRegistry {
+    pub fn snapshot(&self) -> SpySatelliteRegistrySnapshot {
+        SpySatelliteRegistrySnapshot {
+            next_id: self.next_id,
+            active: self.active.iter().map(capture_scan).collect(),
+            activations: self.activations,
+            fow_reveals: self.fow_reveals,
+            expirations: self.expirations,
+            dynamic_shroud_applications: self.dynamic_shroud_applications,
+            stealth_detector_applications: self.stealth_detector_applications,
+            pings_spawned: self.pings_spawned,
+        }
+    }
+
+    pub fn from_snapshot(snapshot: &SpySatelliteRegistrySnapshot) -> Self {
+        Self {
+            next_id: snapshot.next_id,
+            active: snapshot.active.iter().map(restore_scan).collect(),
+            activations: snapshot.activations,
+            fow_reveals: snapshot.fow_reveals,
+            expirations: snapshot.expirations,
+            dynamic_shroud_applications: snapshot.dynamic_shroud_applications,
+            stealth_detector_applications: snapshot.stealth_detector_applications,
+            pings_spawned: snapshot.pings_spawned,
+            #[cfg(feature = "game_client")]
+            grid_decals: grid_decals::SpyGridRoster::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SpySatelliteRegistrySnapshot {
+    pub next_id: u32,
+    pub active: Vec<SpySatelliteSnapshot>,
+    pub activations: u32,
+    pub fow_reveals: u32,
+    pub expirations: u32,
+    pub dynamic_shroud_applications: u32,
+    pub stealth_detector_applications: u32,
+    pub pings_spawned: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpySatelliteSnapshot {
+    pub id: u32,
+    pub player_id: u32,
+    pub player_mask: u32,
+    pub location_bits: [u32; 3],
+    pub radius_bits: u32,
+    pub activate_frame: u32,
+    pub expires_frame: u32,
+    pub caster_id: Option<ObjectId>,
+    pub fow_reveal_ok: bool,
+    pub dynamic_shroud_applied: bool,
+    pub stealth_detector_applied: bool,
+    pub last_applied_radius_bits: u32,
+}
+
+fn capture_scan(x: &HostSpySatellite) -> SpySatelliteSnapshot {
+    SpySatelliteSnapshot {
+        id: x.id,
+        player_id: x.player_id,
+        player_mask: x.player_mask,
+        location_bits: x.location.to_array().map(f32::to_bits),
+        radius_bits: x.radius.to_bits(),
+        activate_frame: x.activate_frame,
+        expires_frame: x.expires_frame,
+        caster_id: x.caster_id,
+        fow_reveal_ok: x.fow_reveal_ok,
+        dynamic_shroud_applied: x.dynamic_shroud_applied,
+        stealth_detector_applied: x.stealth_detector_applied,
+        last_applied_radius_bits: x.last_applied_radius.to_bits(),
+    }
+}
+
+fn restore_scan(x: &SpySatelliteSnapshot) -> HostSpySatellite {
+    HostSpySatellite {
+        id: x.id,
+        player_id: x.player_id,
+        player_mask: x.player_mask,
+        location: Vec3::from_array(x.location_bits.map(f32::from_bits)),
+        radius: f32::from_bits(x.radius_bits),
+        activate_frame: x.activate_frame,
+        expires_frame: x.expires_frame,
+        caster_id: x.caster_id,
+        fow_reveal_ok: x.fow_reveal_ok,
+        dynamic_shroud_applied: x.dynamic_shroud_applied,
+        stealth_detector_applied: x.stealth_detector_applied,
+        last_applied_radius: f32::from_bits(x.last_applied_radius_bits),
     }
 }
 

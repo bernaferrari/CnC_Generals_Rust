@@ -990,15 +990,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::MoneyCrates(_) => {
                 return Err(corrupted(*b"MCRT", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::DynamicShroud(record) => {
-                let payload = super::dynamic_shroud_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::DynamicShroud(_) => {
+                return Err(corrupted(*b"DSCR", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::BattlePlans(record) => {
                 let payload = super::battle_plan_persist::encode_typed_payload(record)?;
@@ -2604,7 +2597,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"JTAI"
             | b"CHNK"
             | b"HKIN"
-            | b"DSCR"
             | b"AMOB"
             | b"PDLS"
             | b"PJST"
