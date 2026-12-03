@@ -122,10 +122,9 @@ mod stability_tests;
 
 #[cfg(test)]
 pub mod test_sync {
-    use once_cell::sync::Lazy;
     use std::sync::{Mutex, MutexGuard};
 
-    static GLOBAL_TEST_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+    static GLOBAL_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     pub fn lock() -> MutexGuard<'static, ()> {
         match GLOBAL_TEST_LOCK.lock() {

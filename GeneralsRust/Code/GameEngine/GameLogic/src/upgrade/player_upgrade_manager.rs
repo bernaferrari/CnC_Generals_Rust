@@ -6,7 +6,6 @@
 //! Original C++ reference: Player.cpp, Upgrade.cpp
 
 use game_engine::common::system::{Snapshotable, Xfer};
-use once_cell::sync::Lazy;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 

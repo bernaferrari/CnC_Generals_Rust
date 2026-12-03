@@ -60,7 +60,6 @@ use game_engine::common::thing::thing_template::BuildCompletionType;
 use game_engine::common::thing::thing_template::{
     ModuleDescriptorSet, ThingTemplate as EngineThingTemplate,
 };
-use once_cell::sync::Lazy;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};

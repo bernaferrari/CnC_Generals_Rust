@@ -75,7 +75,6 @@ pub use w3d_ghost_object::{
     W3DGhostSnapshotKey, W3DRenderObjectSnapshot, the_w3d_ghost_object_manager,
 };
 
-use once_cell::sync::Lazy;
 use parking_lot::Mutex as ParkingMutex;
 use std::any::Any;
 use std::collections::HashMap;

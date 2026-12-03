@@ -20,7 +20,6 @@
 //! Author: Converted from C++ ThingFactory and Object management systems
 
 use game_engine::common::thing::module as engine_module;
-use once_cell::sync::Lazy;
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;

@@ -53,7 +53,6 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
 #[cfg(test)]
 use game_engine::common::system::radar::RadarEventType;
-use once_cell::sync::Lazy;
 use std::cell::RefCell;
 #[cfg(test)]
 use std::collections::HashMap;

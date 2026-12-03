@@ -7,7 +7,6 @@ use super::types::*;
 use crate::common::*;
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::TheTerrainLogic;
-use once_cell::sync::Lazy;
 use std::sync::{
     Mutex,
     atomic::{AtomicU32, Ordering},

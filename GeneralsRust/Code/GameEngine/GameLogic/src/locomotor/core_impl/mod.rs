@@ -14,7 +14,6 @@ use crate::helpers::{
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::path::PATHFIND_CELL_SIZE_F;
 use crate::physics::{PhysicsState, PhysicsType};
-use once_cell::sync::Lazy;
 use std::collections::HashMap;
 use std::error::Error;
 use std::sync::{Arc, Mutex, RwLock};

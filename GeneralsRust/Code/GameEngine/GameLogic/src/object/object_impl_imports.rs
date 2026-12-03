@@ -18,7 +18,6 @@ pub(super) use super::{
     upgrade_module_can_upgrade, weapon_bonus_upgrade_mut, weapon_set_model_condition,
 };
 
-pub(super) use once_cell::sync::Lazy;
 pub(super) use parking_lot::Mutex as ParkingMutex;
 pub(super) use std::any::Any;
 pub(super) use std::collections::HashMap;

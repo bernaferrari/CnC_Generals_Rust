@@ -6,7 +6,6 @@ use crate::common::{Bool, Coord3D, INVALID_ID, Int, ObjectID, Real};
 use crate::helpers::TheGameLogic;
 use crate::object::{Object, PartitionData};
 use game_engine::common::system::{GeometryType, Snapshotable, Xfer, XferMode, XferVersion};
-use once_cell::sync::Lazy;
 use std::sync::{Arc, RwLock};
 
 fn geometry_type_to_u32(geo: GeometryType) -> u32 {
