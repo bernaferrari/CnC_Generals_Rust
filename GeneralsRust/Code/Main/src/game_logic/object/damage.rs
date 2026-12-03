@@ -1155,6 +1155,7 @@ impl Object {
         }
         // C++ FlammableUpdate.cpp:78-100 onDamage FLAME / PARTICLE_BEAM → tryToIgnite.
         if actual_damage > 0.0
+            && self.health.current < prev_health
             && matches!(
                 damage_type,
                 crate::game_logic::combat::DamageType::Flame
