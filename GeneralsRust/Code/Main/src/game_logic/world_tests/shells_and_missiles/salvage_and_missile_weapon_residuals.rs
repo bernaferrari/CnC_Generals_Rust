@@ -101,154 +101,108 @@ End
 /// Residual: USA Tomahawk dual-radius long-range missile.
 #[test]
 fn tomahawk_residual_dual_radius_missile() {
+    use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for;
     use crate::game_logic::host_tomahawk::{
-        TOMAHAWK_MIN_RANGE, TOMAHAWK_MISSILE_WEAPON, TOMAHAWK_PRIMARY_DAMAGE, TOMAHAWK_RANGE,
-        is_tomahawk_template,
+        TOMAHAWK_MIN_RANGE, TOMAHAWK_PRIMARY_DAMAGE, TOMAHAWK_RANGE,
     };
-    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
-    ensure_host_weapon_store();
-
-    let mut game_logic = GameLogic::new();
-    ensure_test_tank_template(&mut game_logic);
-    ensure_test_infantry_template(&mut game_logic);
-
-    let mut tom_tpl = crate::game_logic::ThingTemplate::new("AmericaVehicleTomahawk");
-    tom_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(180.0)
-        .set_primary_weapon_name(TOMAHAWK_MISSILE_WEAPON);
-    game_logic
-        .templates
-        .insert("AmericaVehicleTomahawk".to_string(), tom_tpl);
-
-    let tom_id = game_logic
-        .create_object(
-            "AmericaVehicleTomahawk",
-            Team::USA,
-            Vec3::new(0.0, 0.0, 0.0),
-        )
-        .expect("tomahawk");
+    // Weapon.cpp:1077-1165 fires the weapon's authored ProjectileObject through
+    // the generic projectile interface; Weapon.cpp damage radius ownership then
+    // applies primary/secondary radius damage at detonation. The old direct
+    // Tomahawk spawn helper is not part of that C++ path.
+    let (mut game_logic, tom_id, enemy) = world_for(
+        "TomahawkMissileWeapon",
+        "TomahawkMissile",
+        "TomahawkMissileLocomotor",
+    );
     {
         let t = game_logic.host_object(tom_id).expect("tomahawk");
-        assert!(is_tomahawk_template(&t.template_name));
+        let rule = t.selected_native_weapon_rule(0).expect("authored primary");
+        assert!((rule.primary_damage - TOMAHAWK_PRIMARY_DAMAGE).abs() < 0.01);
+        assert!((rule.attack_range - TOMAHAWK_RANGE).abs() < 1.0);
+        assert!((rule.minimum_attack_range - TOMAHAWK_MIN_RANGE).abs() < 1.0);
         let prim = t.weapon.as_ref().expect("missile");
-        assert!((prim.damage - TOMAHAWK_PRIMARY_DAMAGE).abs() < 0.01);
-        assert!((prim.range - TOMAHAWK_RANGE).abs() < 1.0);
-        assert!((prim.min_range - TOMAHAWK_MIN_RANGE).abs() < 1.0);
-        // Retail DelayBetweenShots = 1 ms rounds up to one frame; the
-        // seven-second cooldown is the separate single-shot clip reload.
         assert!((prim.reload_time - 1.0 / 30.0).abs() < 0.001);
         assert_eq!(prim.clip_size, 1);
         assert!((prim.clip_reload_time - 7.0).abs() < 0.001);
     }
 
-    let enemy = game_logic
-        .create_object("TestTank", Team::GLA, Vec3::new(200.0, 0.0, 0.0))
-        .expect("enemy");
+    let target_pos = game_logic.objects[&enemy].get_position();
     let near_splash = game_logic
-        .create_object("TestInfantry", Team::GLA, Vec3::new(208.0, 0.0, 0.0))
+        .create_object_for_player(
+            "PatriotRegressionTarget",
+            1,
+            target_pos + Vec3::new(8.0, 0.0, 0.0),
+        )
         .expect("primary ring");
     let mid_splash = game_logic
-        .create_object("TestInfantry", Team::GLA, Vec3::new(218.0, 0.0, 0.0))
+        .create_object_for_player(
+            "PatriotRegressionTarget",
+            1,
+            target_pos + Vec3::new(18.0, 0.0, 0.0),
+        )
         .expect("secondary ring");
-    {
-        let (t, attack_events) = game_logic
-            .host_object_and_attack_events_mut(tom_id)
-            .unwrap();
-        t.attack_target(
-            enemy,
-            0,
-            attack_events,
-            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-        );
-        if let Some(w) = t.weapon.as_mut() {
-            w.last_fire_time = -20.0;
-            w.reload_time = 0.1;
-        }
-    }
-    let enemy_hp_before = game_logic
-        .host_object(enemy)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
-    let near_hp_before = game_logic
-        .host_object(near_splash)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
-    let mid_hp_before = game_logic
-        .host_object(mid_splash)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
+    let hp_before: Vec<_> = [enemy, near_splash, mid_splash]
+        .into_iter()
+        .map(|id| game_logic.objects[&id].health.current)
+        .collect();
 
-    game_logic.set_current_frame(50);
-    game_logic.update_combat(
-        &[tom_id, enemy, near_splash, mid_splash],
-        LOGIC_FRAME_TIMESTEP,
+    game_logic
+        .objects
+        .get_mut(&tom_id)
+        .unwrap()
+        .set_max_shots_to_fire(1);
+    assert_eq!(
+        game_logic.attack_fire_weapon_update(tom_id, enemy, 10.0),
+        crate::game_logic::AttackFireResult::Continue,
+        "retail PreAttackDelay = 250ms"
     );
-    // Prefer combat residual fire; direct spawn if combat chooser misses this frame.
-    if game_logic.tomahawk_residual_fires() == 0
-        && game_logic.tomahawk_missiles_spawned == 0
-    {
-        let from = game_logic
-            .host_object(tom_id)
-            .map(|o| o.get_position())
-            .unwrap_or(Vec3::ZERO);
-        let aim = game_logic
-            .host_object(enemy)
-            .map(|o| o.get_position())
-            .unwrap_or(Vec3::new(200.0, 0.0, 0.0));
-        assert!(
-            game_logic
-                .spawn_tomahawk_missile_projectile(tom_id, from, aim, None)
-                .is_some(),
-            "direct TomahawkMissile spawn residual"
-        );
-        game_logic.tomahawk_residual_fires = game_logic.tomahawk_residual_fires.saturating_add(1);
-    }
-    // Projectile lob residual: advance TomahawkMissile to impact splash.
-    for _ in 0..160 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
-        game_logic.update_tomahawk_missile_projectiles().unwrap();
-        if !game_logic
-            .objects
-            .registered_values()
-            .any(|o| o.tomahawk_missile_projectile && o.is_alive())
-        {
+    game_logic.frame += 8;
+    assert_eq!(
+        game_logic.attack_fire_weapon_update(tom_id, enemy, 10.3),
+        crate::game_logic::AttackFireResult::Success
+    );
+    game_logic.drain_pending_projectiles_into_combat();
+    assert_eq!(game_logic.combat_system.projectile_count(), 1);
+    assert_eq!(
+        game_logic.combat_system.projectiles_snapshot()[0].projectile_object_name,
+        "TomahawkMissile"
+    );
+
+    for _ in 0..300 {
+        if game_logic.combat_system.projectile_count() == 0 {
             break;
         }
+        let _ = game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
+    assert_eq!(
+        game_logic.combat_system.projectile_count(),
+        0,
+        "retail MissileAIUpdate flight must reach detonation"
+    );
     game_logic.process_destroy_list();
 
+    let hp_after: Vec<_> = [enemy, near_splash, mid_splash]
+        .into_iter()
+        .map(|id| game_logic.objects[&id].health.current)
+        .collect();
     assert!(
-        game_logic.tomahawk_residual_fires() > 0
-            || game_logic.tomahawk_missiles_spawned > 0,
-        "tomahawk residual fire honesty"
+        hp_after[0] < hp_before[0] - 100.0,
+        "tomahawk primary damage ~150 (before={} after={})",
+        hp_before[0],
+        hp_after[0]
     );
-    let enemy_hp_after = game_logic
-        .host_object(enemy)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
     assert!(
-        enemy_hp_after < enemy_hp_before - 100.0,
-        "tomahawk primary residual ~150 dmg (before={enemy_hp_before} after={enemy_hp_after})"
+        hp_after[1] < hp_before[1],
+        "primary radius hits unit at 8 (before={} after={})",
+        hp_before[1],
+        hp_after[1]
     );
-    let near_hp_after = game_logic
-        .host_object(near_splash)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
     assert!(
-        near_hp_after < near_hp_before,
-        "tomahawk primary radius residual must hit unit at 8 (before={near_hp_before} after={near_hp_after})"
-    );
-    let mid_hp_after = game_logic
-        .host_object(mid_splash)
-        .map(|e| e.health.current)
-        .unwrap_or(0.0);
-    assert!(
-        mid_hp_after < mid_hp_before,
-        "tomahawk secondary radius residual must hit unit at 18 (before={mid_hp_before} after={mid_hp_after})"
+        hp_after[2] < hp_before[2],
+        "secondary radius hits unit at 18 (before={} after={})",
+        hp_before[2],
+        hp_after[2]
     );
 }
 
