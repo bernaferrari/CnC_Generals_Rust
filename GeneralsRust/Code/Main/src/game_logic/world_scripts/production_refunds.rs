@@ -28,19 +28,42 @@ impl GameLogic {
 
         let mut cancelled_upgrade = None;
 
+        // C++ cancelUnitCreate does not store the charged amount on
+        // ProductionEntry.  It evaluates ThingTemplate::calcCostToBuild again
+        // at cancellation time for the current controlling player
+        // (ProductionUpdate.cpp:455-458).  CostModifierUpgrade capture/loss
+        // can therefore change the refund of an in-flight unit.  Upgrade
+        // calcCostToBuild is the raw authored cost with no player modifiers
+        // (Upgrade.cpp:150-156), so upgrades keep the charged cost.
+        let refund_cost = if !item.is_upgrade() {
+            self.templates
+                .get(&item.template_name)
+                .map(|template| Resources {
+                    supplies: self.modified_build_cost_supplies(
+                        player_id,
+                        &item.template_name,
+                        template.build_cost.supplies,
+                    ),
+                    power: item.cost.power,
+                })
+                .unwrap_or(item.cost)
+        } else {
+            item.cost
+        };
+
         if let Some((player, economy_events)) = self.player_and_economy_events_mut(player_id) {
             if item.is_upgrade() {
                 let player_id = player.id;
-                if !player.cancel_queued_upgrade(&item.template_name, &item.cost, economy_events) {
+                if !player.cancel_queued_upgrade(&item.template_name, &refund_cost, economy_events) {
                     // A normal queue always has the matching player state.
                     // If a restored/legacy save left only the producer entry,
                     // still refund its recorded cost rather than deleting paid
                     // research with no recovery path.
-                    player.refund_production_cost(&item.cost, economy_events);
+                    player.refund_production_cost(&refund_cost, economy_events);
                 }
                 cancelled_upgrade = Some((player_id, item.template_name.clone()));
             } else {
-                player.refund_production_cost(&item.cost, economy_events);
+                player.refund_production_cost(&refund_cost, economy_events);
             }
         }
 

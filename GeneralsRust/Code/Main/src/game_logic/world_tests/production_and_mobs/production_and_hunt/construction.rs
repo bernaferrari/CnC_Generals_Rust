@@ -144,6 +144,48 @@ fn cancel_production_refunds_controlling_player_not_first_same_team() {
 }
 
 #[test]
+fn cancel_production_requotes_unit_cost_for_current_player_modifiers() {
+    // C++ ProductionUpdate.cpp:455-458 deposits
+    // production->m_objectToProduce->calcCostToBuild(player) when the entry is
+    // cancelled. The amount is not the queue-time charge stored on the entry:
+    // CostModifierUpgrade ownership can change Player's KindOf cost modifiers
+    // while production is in flight (CostModifierUpgrade.cpp:126-147).
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    ensure_test_barracks_template(&mut logic);
+    ensure_test_infantry_template(&mut logic);
+
+    let owner = logic
+        .get_player_by_team(Team::USA)
+        .expect("USA player")
+        .id;
+    let before = logic.get_player(owner).expect("owner").effective_supplies();
+    let barracks = logic
+        .create_object_for_player("TestBarracks", owner, Vec3::ZERO)
+        .expect("barracks");
+    assert!(logic.enqueue_production(barracks, "TestInfantry".to_string()));
+    assert_eq!(
+        logic.get_player(owner).expect("owner after queue").effective_supplies(),
+        before - 100,
+        "the unmodified TestInfantry queue charge is 100"
+    );
+
+    logic
+        .get_player_mut(owner)
+        .expect("owner modifier target")
+        .add_kind_of_production_cost_change("INFANTRY", -0.5);
+    assert!(logic.cancel_production_at_index(barracks, 0));
+    assert_eq!(
+        logic
+            .get_player(owner)
+            .expect("owner after cancel")
+            .effective_supplies(),
+        before - 50,
+        "retail cancellation requotes the current discounted cost instead of refunding the original 100"
+    );
+}
+
+#[test]
 fn exact_player_template_production_maps_keep_cpp_name_semantics() {
     use crate::game_logic::host_upgrade_module_residuals::apply_production_cost_factor;
     use game_engine::common::game_common::VeterancyLevel as CommonVeterancyLevel;

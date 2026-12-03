@@ -2974,8 +2974,8 @@ impl GameLogic {
         }
         // C++ ThingTemplate::calcCostToBuild / calcTimeToBuild are evaluated
         // for the actual controlling Player.  Resolve that identity before a
-        // mutable player borrow so an exact General's name-key modifiers stay
-        // coupled to the charged queue entry (including cancellation refunds).
+        // mutable player borrow so the queue charge uses the same exact
+        // General name-key modifiers as C++.
         let Some(player_id) = producer.owner_player_id.or_else(|| {
             self.get_player_by_team(producer.team)
                 .map(|player| player.id)
