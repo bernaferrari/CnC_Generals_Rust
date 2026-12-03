@@ -229,11 +229,11 @@ mod tests {
         source.host_object_mut(factory).unwrap().production_doors.hold_opens[2] = true;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let mut encoded = Vec::new();
+        let mut encoded = Cursor::new(Vec::new());
         snapshot.xfer(&mut XferSave::new(&mut encoded)).unwrap();
         let mut snapshot = WorldSnapshot::default();
         snapshot
-            .xfer(&mut XferLoad::new(Cursor::new(encoded)))
+            .xfer(&mut XferLoad::new(Cursor::new(encoded.into_inner())))
             .unwrap();
 
         let mut restored = GameLogic::new();
