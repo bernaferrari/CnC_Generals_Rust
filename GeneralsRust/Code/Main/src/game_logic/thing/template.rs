@@ -763,9 +763,38 @@ pub struct SubObjectsUpgradeRule {
     pub hide: Vec<String>,
 }
 
+/// Name-based compatibility checks used by recurring host updates.
+#[derive(Debug, Clone)]
+pub(crate) struct LegacyTemplateTraits {
+    source_name: String,
+    pub(crate) has_damaged_weapon: bool,
+    pub(crate) wave_guide: bool,
+    pub(crate) ecm_jammer: bool,
+    pub(crate) ambulance_healer: bool,
+}
+
+impl LegacyTemplateTraits {
+    fn from_name(name: &str) -> Self {
+        use crate::game_logic::{
+            host_ecm_jam, host_fire_weapon_when_damaged, host_heal, host_wave_guide,
+        };
+
+        Self {
+            source_name: name.to_owned(),
+            has_damaged_weapon: host_fire_weapon_when_damaged::fire_when_damaged_config_for_template(name)
+                .is_some(),
+            wave_guide: host_wave_guide::is_wave_guide_template(name),
+            ecm_jammer: host_ecm_jam::is_ecm_jammer(name),
+            ambulance_healer: host_heal::is_ambulance_healer(name),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThingTemplate {
     pub name: String,
+    #[serde(skip)]
+    legacy_traits: std::sync::OnceLock<LegacyTemplateTraits>,
     pub display_name: String,
     pub kind_of: crate::game_logic::KindOfSet,
     /// C++ PartitionData::attachToObject excludes authored W3DDefaultDraw.
@@ -1573,9 +1602,18 @@ impl ThingTemplate {
         self.authored_ai_update_interface = presence;
     }
 
+    /// Reuse compatibility checks for this exact source name. Renamed aliases
+    /// use the effective Object name.
+    pub(crate) fn legacy_traits_for_name(&self, name: &str) -> Option<&LegacyTemplateTraits> {
+        let traits = self.legacy_traits
+            .get_or_init(|| LegacyTemplateTraits::from_name(&self.name));
+        (traits.source_name == name).then_some(traits)
+    }
+
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_string(),
+            legacy_traits: std::sync::OnceLock::new(),
             display_name: name.to_string(),
             kind_of: crate::game_logic::KindOfSet::new(),
             default_draw_without_fog_memory: false,

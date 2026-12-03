@@ -207,7 +207,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || !is_ecm_jammer(&obj.template_name) {
+                if !obj.is_alive()
+                    || !obj.get_template()
+                        .legacy_traits_for_name(&obj.template_name)
+                        .map_or_else(|| is_ecm_jammer(&obj.template_name), |traits| traits.ecm_jammer)
+                {
                     return None;
                 }
                 // Authored FireWeaponUpdate owns its cadence, damage and exclusive
@@ -1076,7 +1080,11 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || !is_ambulance_healer(&obj.template_name) {
+                if !obj.is_alive()
+                    || !obj.get_template()
+                        .legacy_traits_for_name(&obj.template_name)
+                        .map_or_else(|| is_ambulance_healer(&obj.template_name), |traits| traits.ambulance_healer)
+                {
                     return None;
                 }
                 let pos = obj.get_position();

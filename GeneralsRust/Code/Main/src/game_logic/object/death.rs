@@ -1014,7 +1014,11 @@ impl Object {
     }
 
     pub fn ensure_fire_weapon_when_damaged(&mut self) {
-        if self.fire_weapon_when_damaged.is_some() {
+        if self.fire_weapon_when_damaged.is_some()
+            || self.get_template()
+                .legacy_traits_for_name(&self.template_name)
+                .is_some_and(|traits| !traits.has_damaged_weapon)
+        {
             return;
         }
         if let Some(cfg) =
@@ -1438,4 +1442,24 @@ fn lifetime_msec_range_for_template(name: &str) -> Option<(u32, u32)> {
         return Some((30_000, 30_000));
     }
     None
+}
+
+#[cfg(test)]
+mod damaged_weapon_template_cache_tests {
+    use super::*;
+
+    #[test]
+    fn damaged_weapon_lookup_honors_effective_object_name_after_template_warmup() {
+        let mut object = Object::new(
+            crate::game_logic::ThingTemplate::new("OrdinaryVehicle"),
+            crate::game_logic::ObjectId(11),
+            crate::game_logic::Team::USA,
+        );
+        object.ensure_fire_weapon_when_damaged();
+        assert!(object.fire_weapon_when_damaged.is_none());
+
+        object.template_name = "BattleshipTarget".into();
+        object.ensure_fire_weapon_when_damaged();
+        assert!(object.fire_weapon_when_damaged.is_some());
+    }
 }

@@ -1295,63 +1295,52 @@ impl GameLogic {
         };
 
         let frame = self.frame;
-        // C++ WaveGuideUpdate.cpp:93-101 ctor m_needDisable; update:739-743
-        // setDisabled(DISABLED_DEFAULT) on first tick so flood waves stay
-        // inert until DamDie::onDie clears the bit.
-        for obj in self.objects.registered_values_mut() {
-            let is_wg = obj.is_kind_of(crate::game_logic::KindOf::WaveGuide)
-                || is_wave_guide_template(&obj.template_name);
-            if !is_wg {
+        let is_wave_guide = |object: &Object| {
+            object.is_kind_of(crate::game_logic::KindOf::WaveGuide)
+                || object.get_template()
+                    .legacy_traits_for_name(&object.template_name)
+                    .map_or_else(|| is_wave_guide_template(&object.template_name), |traits| traits.wave_guide)
+        };
+        let mut guides = Vec::new();
+        let mut waiting = Vec::new();
+        let mut uninitialized = Vec::new();
+        for (&id, object) in self.objects.registered() {
+            if !is_wave_guide(object) {
                 continue;
             }
-            if obj.wave_guide_data.is_none() {
-                let mut wg = crate::game_logic::host_wave_guide::HostWaveGuideData::default();
-                wg.facing = obj.get_orientation();
-                obj.wave_guide_data = Some(wg);
-                obj.status.disabled_default = true;
+            let Some(guide) = &object.wave_guide_data else {
+                uninitialized.push((id, object.get_orientation()));
+                continue;
+            };
+            if object.status.disabled_default {
+                continue;
+            }
+            if guide.is_moving(frame) {
+                guides.push((id, object.get_position(), object.get_orientation()));
+            } else {
+                waiting.push(id);
             }
         }
 
-        // Collect waveguide ids + poses first.
-        let guides: Vec<(ObjectId, glam::Vec3, f32)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if o.status.disabled_default {
-                    return None;
-                }
-                let is_wg = o.is_kind_of(crate::game_logic::KindOf::WaveGuide)
-                    || is_wave_guide_template(&o.template_name);
-                if !is_wg {
-                    return None;
-                }
-                let wg = o.wave_guide_data.as_ref()?;
-                if !wg.is_moving(frame) {
-                    // Still ensure data exists / active clock.
-                    return None;
-                }
-                Some((*id, o.get_position(), o.get_orientation()))
-            })
-            .collect();
+        // C++ WaveGuideUpdate.cpp:93-101, 739-743 disables newly driven
+        // guides before movement or audio. Only those guides need a write.
+        for (id, facing) in uninitialized {
+            let object = &mut self.objects[&id];
+            let guide = crate::game_logic::host_wave_guide::HostWaveGuideData {
+                facing,
+                ..Default::default()
+            };
+            object.wave_guide_data = Some(guide);
+            object.status.disabled_default = true;
+        }
 
         if guides.is_empty() {
-            // Still tick ensure_active for enabled waveguides waiting on delay.
-            for obj in self.objects.registered_values_mut() {
-                if obj.status.disabled_default {
-                    continue;
-                }
-                let is_wg = obj.is_kind_of(crate::game_logic::KindOf::WaveGuide)
-                    || is_wave_guide_template(&obj.template_name);
-                if is_wg {
-                    if obj.wave_guide_data.is_none() {
-                        let mut wg =
-                            crate::game_logic::host_wave_guide::HostWaveGuideData::default();
-                        wg.facing = obj.get_orientation();
-                        wg.ensure_active(frame.max(1));
-                        obj.wave_guide_data = Some(wg);
-                    } else if let Some(wg) = obj.wave_guide_data.as_mut() {
-                        wg.ensure_active(frame.max(1));
-                    }
+            // Preserve the waiting-clock update only when no guide is moving.
+            for id in waiting {
+                if let Some(guide) = self.objects.get_mut(&id)
+                    .and_then(|object| object.wave_guide_data.as_mut())
+                {
+                    guide.ensure_active(frame.max(1));
                 }
             }
             return Ok(());
@@ -1500,9 +1489,7 @@ impl GameLogic {
                     if *id == gid {
                         return None;
                     }
-                    if o.is_kind_of(crate::game_logic::KindOf::WaveGuide)
-                        || is_wave_guide_template(&o.template_name)
-                    {
+                    if is_wave_guide(o) {
                         return None;
                     }
                     if o.is_kind_of(crate::game_logic::KindOf::BridgeTower)
