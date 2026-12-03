@@ -4,6 +4,8 @@
 
 use game_client_rust::GameClientResult;
 use game_client_rust::core::GameClient;
+use game_engine::common::common_services::{CommonServices, with_common_services};
+use std::sync::Arc;
 
 fn main() -> GameClientResult<()> {
     // Initialize logging
@@ -14,17 +16,13 @@ fn main() -> GameClientResult<()> {
         game_client_rust::VERSION
     );
 
-    // Initialize the game client library
-    game_client_rust::init()?;
+    let services = Arc::new(CommonServices::new());
+    with_common_services(&services, || {
+        game_client_rust::init()?;
 
-    // Create and initialize the GameClient
-    let _client = GameClient::new()?;
-    println!("GameClient created successfully");
+        let _client = GameClient::new()?;
+        println!("GameClient created successfully");
 
-    // For now, just show that we can create the GameClient
-    // In a full implementation, this would be the main game loop
-    println!("GameClient initialization would happen here");
-    println!("Main game loop would run here");
-
-    Ok(())
+        Ok(())
+    })
 }
