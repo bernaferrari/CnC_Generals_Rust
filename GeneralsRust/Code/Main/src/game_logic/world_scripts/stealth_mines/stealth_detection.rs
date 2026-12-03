@@ -256,11 +256,21 @@ impl GameLogic {
                             || (c.is_kind_of(KindOf::Structure) && c.building_data.is_some())
                     })
                     .unwrap_or(false);
+                // C++ StealthDetectorUpdate.cpp:147-160 reads the authored
+                // module data on every scan. Legacy residual detectors keep
+                // constructor defaults (both false); authored modules may opt in.
+                let (can_garrison, can_contained) = o
+                    .authored_stealth_detector()
+                    .map(|d| (d.can_detect_while_garrisoned, d.can_detect_while_transported))
+                    .unwrap_or((
+                        DETECTOR_CAN_DETECT_WHILE_GARRISONED_CTOR_DEFAULT_RESIDUAL,
+                        DETECTOR_CAN_DETECT_WHILE_TRANSPORTED_CTOR_DEFAULT_RESIDUAL,
+                    ));
                 if !detector_can_scan_while_contained_residual(
                     true,
                     garrisonable,
-                    DETECTOR_CAN_DETECT_WHILE_GARRISONED_CTOR_DEFAULT_RESIDUAL,
-                    DETECTOR_CAN_DETECT_WHILE_TRANSPORTED_CTOR_DEFAULT_RESIDUAL,
+                    can_garrison,
+                    can_contained,
                 ) {
                     scanned_detector_ids.push(*id);
                     continue;
