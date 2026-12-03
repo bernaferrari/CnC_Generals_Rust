@@ -196,8 +196,6 @@ impl<'a> CommandExecutor<'a> {
             return CommandResult::InvalidCommand;
         }
 
-        use crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT;
-
         let upgrade_type = self.game_logic.upgrade_type(upgrade_name);
         let mut seen_players = HashSet::new();
         let mut any = false;
@@ -218,7 +216,11 @@ impl<'a> CommandExecutor<'a> {
                     let Some(building) = source.building_data.as_ref() else {
                         return false;
                     };
-                    if building.production_queue.len() >= DEFAULT_PRODUCTION_QUEUE_LIMIT {
+                    if (building.production_queue.len() as u32)
+                        >= self
+                            .game_logic
+                            .production_max_queue_entries_for_object(source)
+                    {
                         return false;
                     }
                     // C++ isUpgradeInQueue residual.

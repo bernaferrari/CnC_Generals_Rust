@@ -895,7 +895,8 @@ impl BehaviorModuleDefinition {
             || key.eq_ignore_ascii_case("OCL")
             || key.eq_ignore_ascii_case("UpgradeOCL")
             || key.eq_ignore_ascii_case("Weapon")
-            || key.eq_ignore_ascii_case("PayloadTemplateName");
+            || key.eq_ignore_ascii_case("PayloadTemplateName")
+            || key.eq_ignore_ascii_case("QuantityModifier");
         if let Some((_, existing)) = self
             .attributes
             .iter_mut()

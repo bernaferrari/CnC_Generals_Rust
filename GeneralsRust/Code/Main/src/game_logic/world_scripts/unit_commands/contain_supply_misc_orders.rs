@@ -1068,6 +1068,11 @@ impl GameLogic {
         cost: Resources,
     ) -> bool {
         let object_scoped = self.is_object_scoped_upgrade(upgrade_name);
+        let max_queue_entries = self
+            .objects
+            .get(&id)
+            .map(|obj| self.production_max_queue_entries_for_object(obj))
+            .unwrap_or(crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT as u32);
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
@@ -1091,7 +1096,12 @@ impl GameLogic {
         let Some(building) = obj.building_data.as_mut() else {
             return false;
         };
-        building.add_upgrade_to_queue(upgrade_name.to_string(), research_secs, cost)
+        building.add_upgrade_to_queue_with_limit(
+            upgrade_name.to_string(),
+            research_secs,
+            cost,
+            max_queue_entries,
+        )
     }
 
     /// C++ ProductionUpdate::canQueueUpgrade — QUEUE_FULL when the producer
@@ -1102,8 +1112,8 @@ impl GameLogic {
             .get(&id)
             .map(|obj| {
                 obj.building_data.as_ref().is_some_and(|building| {
-                    building.production_queue.len()
-                        >= crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT
+                    (building.production_queue.len() as u32)
+                        >= self.production_max_queue_entries_for_object(obj)
                 })
             })
             .unwrap_or(true)

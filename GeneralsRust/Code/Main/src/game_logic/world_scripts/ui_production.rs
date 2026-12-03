@@ -42,6 +42,60 @@ fn host_object_has_production_update(logic: &GameLogic, producer: &Object) -> bo
 }
 
 impl GameLogic {
+    /// Authored `ProductionUpdateModuleData::m_maxQueueEntries` for this
+    /// producer. Missing receiving content keeps the C++ constructor default;
+    /// an authored module without the field also defaults to 9.
+    pub(crate) fn production_max_queue_entries_for_object(&self, producer: &Object) -> u32 {
+        let definition = self
+            .templates
+            .get(&producer.template_name)
+            .and_then(|template| template.receiving_object_definition.as_deref());
+        crate::game_logic::host_production_buildable_command_residual::authored_production_max_queue_entries(
+            definition,
+        )
+    }
+
+    /// `ProductionUpdate::queueCreateUnit` quantity resolution: iterate the
+    /// producer module's authored rows in order, resolve each row as a
+    /// ThingTemplate, and use template equivalence rather than substring or
+    /// producer-family matching. Rows absent from the receiving template set
+    /// do not match, exactly as a missing ThingFactory template cannot match
+    /// in C++.
+    pub(crate) fn production_quantity_modifier_for_object(
+        &self,
+        producer: &Object,
+        unit_template: &ThingTemplate,
+    ) -> u32 {
+        let definition = self
+            .templates
+            .get(&producer.template_name)
+            .and_then(|template| template.receiving_object_definition.as_deref());
+        if definition.is_none() {
+            // Legacy fixture compatibility: before receiving Object INI existed,
+            // the host encoded the retail ChinaBarracks/Redguard sample by name.
+            // Once authored module data is present it is authoritative and a
+            // non-matching or absent row means the C++ default of one.
+            return crate::game_logic::host_production_buildable_command_residual::production_quantity_modifier(
+                &producer.template_name,
+                &unit_template.name,
+            );
+        }
+        for (template_name, quantity) in
+            crate::game_logic::host_production_buildable_command_residual::authored_production_quantity_modifiers(
+                definition,
+            )
+        {
+            if self
+                .templates
+                .get(&template_name)
+                .is_some_and(|modifier_template| modifier_template.is_equivalent_to(unit_template))
+            {
+                return quantity.max(1);
+            }
+        }
+        1
+    }
+
     /// C++ ControlBarCommandProcessing arms the exact CommandButton on its
     /// producer's ProductionUpdate after the initial CanMake check.
     pub fn arm_special_power_construction(
@@ -207,8 +261,8 @@ impl GameLogic {
             if parking_full {
                 return CanMakeType::ParkingPlacesFull;
             }
-            if building.production_queue.len()
-                >= crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT
+            if (building.production_queue.len() as u32)
+                >= self.production_max_queue_entries_for_object(builder)
             {
                 return CanMakeType::QueueFull;
             }
@@ -2667,7 +2721,6 @@ impl GameLogic {
     /// MaxSimultaneous uses the authored Object INI cap (or SW restriction),
     /// counted by equivalent template / shared link key.
     pub fn can_make_unit(&self, producer_id: ObjectId, template_name: &str) -> u32 {
-        use crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT;
         use crate::game_logic::host_production_buildable_command_residual::{
             CANMAKE_OK, can_make_type_from_checks_residual,
         };
@@ -2715,7 +2768,8 @@ impl GameLogic {
                 }
             }
         };
-        let queue_full = building.production_queue.len() >= DEFAULT_PRODUCTION_QUEUE_LIMIT;
+        let queue_full = (building.production_queue.len() as u32)
+            >= self.production_max_queue_entries_for_object(producer);
         // C++ ParkingPlaceBehavior `hasAvailableSpaceFor` gate for a real
         // FSAirfield.  No building-type or template-name approximation is
         // allowed: absent authored ParkingPlace data fails closed.
@@ -2990,10 +3044,7 @@ impl GameLogic {
         );
         let total_time =
             self.modified_build_time_seconds(player_id, &template_name, template.build_time);
-        let quantity = crate::game_logic::host_production_buildable_command_residual::production_quantity_modifier(
-            &producer.template_name,
-            &template_name,
-        );
+        let quantity = self.production_quantity_modifier_for_object(producer, template);
 
         // C++ ProductionUpdate::queueCreateUnit reserveDoorForExit before charge.
         let reserved_exit_door =
