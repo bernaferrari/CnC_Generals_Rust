@@ -12,31 +12,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const TAG: &[u8; 4] = b"NLFC";
 const VERSION: u32 = 3;
 
-#[derive(Serialize, Deserialize)]
 pub(super) struct Record {
     object_id: u32,
     runtime: Option<NativeLifecycleRuntime>,
     initial_transport_payload_created: bool,
 }
-/// Exact positional predecessor: old Main admitted initial payload at creation,
-/// so importing its absent latch must not manufacture a second passenger set.
-#[derive(Serialize, Deserialize)]
-struct RecordV1 {
-    object_id: u32,
-    runtime: Option<NativeLifecycleRuntime>,
-}
-#[derive(Serialize, Deserialize)]
-struct PayloadV1 {
-    hulk_max_lifetime_override: i32,
-    records: Vec<RecordV1>,
-}
-#[derive(Serialize, Deserialize)]
-struct Payload {
-    hulk_max_lifetime_override: i32,
-    records: Vec<Record>,
-}
-/// Typed schema representation is defined before the decoded live-owner form.
-
 /// Schema-100 typed native lifecycle continuation. Positional bincode framing
 /// is not wire state; HeightDie/EMP floats retain exact IEEE bits. A `None`
 /// transport latch is the v1 outer shape, not a semantic payload-created value.
@@ -227,74 +207,6 @@ fn validate_runtime_typed(runtime: &NativeLifecycleRuntimeSnapshot) -> SaveLoadR
     Ok(())
 }
 
-pub(crate) fn encode_typed_payload(
-    version: u32,
-    row: &NativeLifecycleRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, row)?;
-    match version {
-        1 => bincode_legacy::serialize(&PayloadV1 {
-            hulk_max_lifetime_override: row.hulk_max_lifetime_override,
-            records: row.records.iter().map(|record| RecordV1 {
-                object_id: record.object_id,
-                runtime: record.runtime.as_ref().map(runtime_from_typed),
-            }).collect(),
-        }).map_err(corrupted),
-        2 | VERSION => bincode_legacy::serialize(&Payload {
-            hulk_max_lifetime_override: row.hulk_max_lifetime_override,
-            records: row.records.iter().map(|record| Record {
-                object_id: record.object_id,
-                runtime: record.runtime.as_ref().map(runtime_from_typed),
-                initial_transport_payload_created: record
-                    .initial_transport_payload_created
-                    .expect("validated transport latch"),
-            }).collect(),
-        }).map_err(corrupted),
-        _ => unreachable!("validated above"),
-    }
-}
-
-pub(crate) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<NativeLifecycleRecordSnapshot> {
-    let row = match version {
-        1 => {
-            let (payload, used): (PayloadV1, usize) =
-                bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-            if used != bytes.len() {
-                return Err(corrupted("trailing or duplicate records"));
-            }
-            NativeLifecycleRecordSnapshot {
-                hulk_max_lifetime_override: payload.hulk_max_lifetime_override,
-                records: payload.records.into_iter().map(|record| NativeLifecycleObjectSnapshot {
-                    object_id: record.object_id,
-                    runtime: record.runtime.as_ref().map(runtime_to_typed),
-                    initial_transport_payload_created: None,
-                }).collect(),
-            }
-        }
-        2 | VERSION => {
-            let (payload, used): (Payload, usize) =
-                bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-            if used != bytes.len() {
-                return Err(corrupted("trailing or duplicate records"));
-            }
-            NativeLifecycleRecordSnapshot {
-                hulk_max_lifetime_override: payload.hulk_max_lifetime_override,
-                records: payload.records.into_iter().map(|record| NativeLifecycleObjectSnapshot {
-                    object_id: record.object_id,
-                    runtime: record.runtime.as_ref().map(runtime_to_typed),
-                    initial_transport_payload_created: Some(record.initial_transport_payload_created),
-                }).collect(),
-            }
-        }
-        _ => return Err(corrupted("unknown version")),
-    };
-    validate_typed_payload(version, &row)?;
-    Ok(row)
-}
-
 pub(super) fn records_from_typed(
     version: u32,
     row: &NativeLifecycleRecordSnapshot,
@@ -475,32 +387,6 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
     Ok(super::LifecycleRecordSnapshot::native_lifecycle(VERSION, payload))
 }
 
-#[cfg(test)]
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
-    let mut records: Vec<_> = world
-        .host_objects()
-        .registered()
-        .map(|(id, object)| Record {
-            object_id: id.0,
-            runtime: object.native_lifecycle.clone(),
-            initial_transport_payload_created: object.initial_transport_payload_created,
-        })
-        .collect();
-    records.sort_by_key(|record| record.object_id);
-    let payload = bincode_legacy::serialize(&Payload {
-        hulk_max_lifetime_override: world.native_hulk_max_lifetime_override,
-        records,
-    })
-    .map_err(corrupted)?;
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
-}
-
-/// The tagged-record index owns framing. Never scan arbitrary payload bytes.
 pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     let Some(record) = records.get(TAG) else {
         return Ok(Decoded {
@@ -510,17 +396,11 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
         });
     };
     let version = record.version();
-    if !matches!(version, 1 | 2 | VERSION) {
-        return Err(corrupted("unknown version"));
-    }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::NativeLifecycle(row)) => row.clone(),
-        Some(_) => return Err(corrupted("invalid typed native lifecycle representation")),
-        None => decode_legacy_payload(version, record.payload())?,
+    let Some(LifecycleRecordPayload::NativeLifecycle(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed native lifecycle representation"));
     };
-    validate_typed_payload(version, &typed)?;
     Ok(Decoded {
-        records: Some(records_from_typed(version, &typed)?),
+        records: Some(records_from_typed(version, typed)?),
         hulk_max_lifetime_override: Some(typed.hulk_max_lifetime_override),
         predates_emp: version < VERSION,
     })
@@ -777,9 +657,10 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 }
 
 #[cfg(test)]
-fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
-    let records = LifecycleRecords::parse(bytes)?;
-    decode(&records)
+fn decode_record(record: super::LifecycleRecordSnapshot) -> SaveLoadResult<Decoded> {
+    let mut snapshot = super::WorldSnapshot::default();
+    snapshot.lifecycle_records.native_lifecycle = Some(record);
+    decode(&LifecycleRecords::from_typed(&snapshot.lifecycle_records)?)
 }
 
 #[cfg(test)]
@@ -787,20 +668,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frame_rejects_truncation_unknown_version_and_duplicate() {
-        let mut bytes = Vec::new();
-        let boundary = bytes.len();
-        append(&mut bytes, &GameLogic::new()).unwrap();
-        assert!(decode_bytes(&bytes).unwrap().records.unwrap().is_empty());
-        for length in boundary + 4..bytes.len() {
-            assert!(decode_bytes(&bytes[..length]).is_err());
-        }
-        let mut unknown = bytes.clone();
-        unknown[boundary + 4..boundary + 8].copy_from_slice(&(VERSION + 1).to_le_bytes());
-        assert!(decode_bytes(&unknown).is_err());
-        bytes.extend_from_within(boundary..);
-        assert!(decode_bytes(&bytes).is_err());
+    fn typed_empty_roster_is_bound_and_unknown_version_is_rejected() {
+        let mut record = capture_record(&GameLogic::new()).unwrap();
+        assert!(decode_record(record.clone()).unwrap().records.unwrap().is_empty());
+        record.version = VERSION + 1;
+        assert!(decode_record(record).is_err());
     }
+
     #[test]
     fn bound_empty_roster_survives_and_rejects_legacy_conflicts_before_mutation() {
         use crate::game_logic::{Team, ThingTemplate};
@@ -893,22 +767,16 @@ mod tests {
             definitions: Box::new([]),
             states: Box::new([]),
         };
-        let fixture = Payload {
+        let fixture = NativeLifecycleRecordSnapshot {
             hulk_max_lifetime_override: -1,
-            records: vec![Record {
+            records: vec![NativeLifecycleObjectSnapshot {
                 object_id: id.0,
-                runtime: Some(old_runtime),
-                initial_transport_payload_created: true,
+                runtime: Some(runtime_to_typed(&old_runtime)),
+                initial_transport_payload_created: Some(true),
             }],
         };
         let tail = super::super::lifecycle_tail::LifecycleTail::default();
-        let payload = bincode_legacy::serialize(&fixture).unwrap();
-        let mut version_two = Vec::new();
-        version_two.extend_from_slice(TAG);
-        version_two.extend_from_slice(&2u32.to_le_bytes());
-        version_two.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        version_two.extend_from_slice(&payload);
-        let old = decode_bytes(&version_two).unwrap();
+        let old = decode_record(super::super::LifecycleRecordSnapshot::native_lifecycle(2, fixture)).unwrap();
         assert!(old.predates_emp);
         for roster in [old.records.as_deref(), None] {
             let imported = validate(roster, &original.objects, &world, &tail, true).unwrap();
@@ -918,7 +786,7 @@ mod tests {
             assert_eq!((state.active, state.fade_frame, state.die_frame), (false, 0, 0));
             assert_eq!((state.current_scale, state.target_scale), (0.25, 0.25));
         }
-        assert!(validate(Some(&fixture.records), &original.objects, &world, &tail, false).is_err());
+        assert!(validate(old.records.as_deref(), &original.objects, &world, &tail, false).is_err());
     }
 
 }
@@ -951,10 +819,7 @@ mod transport_payload_continuation_tests {
                         .get_mut(&id)
                         .unwrap()
                         .initial_transport_payload_created = completed;
-                    let mut bytes =
-                        Vec::new();
-                    append(&mut bytes, &world).unwrap();
-                    let decoded = decode_bytes(&bytes).unwrap();
+                    let decoded = decode_record(capture_record(&world).unwrap()).unwrap();
                     let records = decoded.records.as_deref().unwrap();
                     assert_eq!(records.len(), 1);
                     assert_eq!(records[0].initial_transport_payload_created, completed);
@@ -977,20 +842,15 @@ mod transport_payload_continuation_tests {
 
     #[test]
     fn version_one_import_marks_old_factory_payload_as_already_created() {
-        let payload = bincode_legacy::serialize(&PayloadV1 {
+        let payload = NativeLifecycleRecordSnapshot {
             hulk_max_lifetime_override: 17,
-            records: vec![RecordV1 {
+            records: vec![NativeLifecycleObjectSnapshot {
                 object_id: 7,
                 runtime: None,
+                initial_transport_payload_created: None,
             }],
-        })
-        .unwrap();
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(TAG);
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&payload);
-        let decoded = decode_bytes(&bytes).unwrap();
+        };
+        let decoded = decode_record(super::super::LifecycleRecordSnapshot::native_lifecycle(1, payload)).unwrap();
         assert_eq!(decoded.hulk_max_lifetime_override, Some(17));
         let record = &decoded.records.unwrap()[0];
         assert_eq!(record.object_id, 7);
@@ -1055,28 +915,11 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn legacy_payload_round_trips_exact_row_order_and_rejects_trailing_bytes() {
+    fn typed_payload_preserves_runtime_order_and_bits() {
         let typed = sample();
-        let legacy = encode_typed_payload(VERSION, &typed).unwrap();
-        let decoded = decode_legacy_payload(VERSION, &legacy).unwrap();
-        assert_eq!(decoded, typed);
-        assert_eq!(encode_typed_payload(VERSION, &decoded).unwrap(), legacy);
-        let mut trailing = legacy.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(VERSION, &trailing).is_err());
-    }
-
-    #[test]
-    fn historical_versions_reencode_without_inventing_later_fields() {
-        let v3 = sample();
-        let mut v1 = v3.clone();
-        for record in &mut v1.records {
-            record.initial_transport_payload_created = None;
-        }
-        let v1_bytes = encode_typed_payload(1, &v1).unwrap();
-        assert_eq!(decode_legacy_payload(1, &v1_bytes).unwrap(), v1);
-        let v2_bytes = encode_typed_payload(2, &v3).unwrap();
-        assert_eq!(decode_legacy_payload(2, &v2_bytes).unwrap(), v3);
+        let mut records = records_from_typed(VERSION, &typed).unwrap();
+        let actual = records.remove(0).runtime.unwrap();
+        assert_eq!(Some(runtime_to_typed(&actual)), typed.records[0].runtime);
     }
 
     #[test]
