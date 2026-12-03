@@ -504,76 +504,53 @@ fn module_upgrade_kind(module: &mut dyn Module) -> Option<UpgradeModuleKindMut<'
     None
 }
 
-enum DieModuleKindMut<'a> {
-    Wrapper(&'a mut DieModuleWrapper),
-    Minefield(&'a mut crate::object::behavior::minefield_behavior::MinefieldBehaviorModule),
-    ProductionUpdate(
-        &'a mut crate::object::production::production_update_complete::ProductionUpdateCompleteModule,
-    ),
-    SlowDeath(&'a mut crate::object::behavior::slow_death_behavior::SlowDeathBehavior),
-    Bridge(&'a mut crate::object::behavior::bridge_behavior::BridgeBehaviorModule),
-    BridgeTower(&'a mut crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule),
+fn die_module_wrapper_mut(module: &mut dyn Module) -> Option<&mut DieModuleWrapper> {
+    (module as &mut dyn Any).downcast_mut::<DieModuleWrapper>()
 }
 
-impl<'a> DieModuleKindMut<'a> {
-    fn into_interface(self) -> &'a mut dyn DieModuleInterface {
-        match self {
-            Self::Wrapper(module) => module,
-            Self::Minefield(module) => module.behavior_mut(),
-            Self::ProductionUpdate(module) => module.behavior_mut(),
-            Self::SlowDeath(module) => module,
-            Self::Bridge(module) => module.behavior_mut(),
-            Self::BridgeTower(module) => module.behavior_mut(),
-        }
-    }
+fn minefield_behavior_module_mut(
+    module: &mut dyn Module,
+) -> Option<&mut crate::object::behavior::minefield_behavior::MinefieldBehaviorModule> {
+    (module as &mut dyn Any)
+        .downcast_mut::<crate::object::behavior::minefield_behavior::MinefieldBehaviorModule>()
 }
 
-fn module_die_kind(module: &mut dyn Module) -> Option<DieModuleKindMut<'_>> {
-    if module.as_any().is::<DieModuleWrapper>() {
-        return (module as &mut dyn Any)
-            .downcast_mut::<DieModuleWrapper>()
-            .map(|m| DieModuleKindMut::Wrapper(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::minefield_behavior::MinefieldBehaviorModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::minefield_behavior::MinefieldBehaviorModule>()
-            .map(DieModuleKindMut::Minefield);
-    }
+fn ownerless_die_interface_mut(module: &mut dyn Module) -> Option<&mut dyn DieModuleInterface> {
     if module.as_any().is::<
         crate::object::production::production_update_complete::ProductionUpdateCompleteModule,
     >() {
-        return (module as &mut dyn Any)
+        return module
+            .as_any_mut()
             .downcast_mut::<crate::object::production::production_update_complete::ProductionUpdateCompleteModule>()
-            .map(DieModuleKindMut::ProductionUpdate);
+            .map(|module| module.behavior_mut() as &mut dyn DieModuleInterface);
     }
     if module
         .as_any()
         .is::<crate::object::behavior::slow_death_behavior::SlowDeathBehavior>()
     {
-        return (module as &mut dyn Any)
+        return module
+            .as_any_mut()
             .downcast_mut::<crate::object::behavior::slow_death_behavior::SlowDeathBehavior>()
-            .map(DieModuleKindMut::SlowDeath);
+            .map(|module| module as &mut dyn DieModuleInterface);
     }
     if module
         .as_any()
         .is::<crate::object::behavior::bridge_behavior::BridgeBehaviorModule>()
     {
-        return (module as &mut dyn Any)
+        return module
+            .as_any_mut()
             .downcast_mut::<crate::object::behavior::bridge_behavior::BridgeBehaviorModule>()
-            .map(DieModuleKindMut::Bridge);
+            .map(|module| module.behavior_mut() as &mut dyn DieModuleInterface);
     }
     if module
         .as_any()
         .is::<crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule>()
     {
-        return (module as &mut dyn Any)
+        return module
+            .as_any_mut()
             .downcast_mut::<crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule>()
-            .map(DieModuleKindMut::BridgeTower);
+            .map(|module| module.behavior_mut() as &mut dyn DieModuleInterface);
     }
-
     None
 }
 

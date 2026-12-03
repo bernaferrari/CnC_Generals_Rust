@@ -42,8 +42,8 @@ impl Object {
     pub fn set_special_power_completion_creator(&self, creator_id: ObjectID) {
         for entry in self.interface_entries(&self.die_module_handles) {
             entry.with_module(|module| {
-                if let Some(die_module) = module_die_kind(module) {
-                    die_module.into_interface().set_creator(creator_id);
+                if let Some(wrapper) = die_module_wrapper_mut(module) {
+                    wrapper.set_creator(creator_id);
                 }
             });
         }
@@ -62,11 +62,8 @@ impl Object {
         let mut found = false;
         for entry in self.interface_entries(&self.die_module_handles) {
             entry.with_module(|module| {
-                if let Some(die_module) = module_die_kind(module) {
-                    if die_module
-                        .into_interface()
-                        .notify_script_engine_with_player_index(player_index)
-                    {
+                if let Some(wrapper) = die_module_wrapper_mut(module) {
+                    if wrapper.notify_script_engine_with_player_index(player_index) {
                         found = true;
                     }
                 }

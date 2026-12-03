@@ -1695,16 +1695,15 @@ impl Object {
                 continue;
             }
             let destroys_actor = entry.with_module(|module| {
-                let (Some(mut die_module), Some(damage)) = (module_die_kind(module), damage_info)
-                else {
+                let Some(damage) = damage_info else {
                     return false;
                 };
                 // MinefieldBehavior.cpp:500–503 calls destroyObject directly.
                 // GameLogic may visit this same entry during onDelete.
-                if matches!(die_module, DieModuleKindMut::Minefield(_)) {
+                if minefield_behavior_module_mut(module).is_some() {
                     return true;
                 }
-                if let DieModuleKindMut::Wrapper(wrapper) = &mut die_module {
+                if let Some(wrapper) = die_module_wrapper_mut(module) {
                     if let Some(applies) = wrapper.destroy_die_applicable(self, damage) {
                         return applies;
                     }
@@ -1714,8 +1713,12 @@ impl Object {
                     {
                         return false;
                     }
+                    let _ = wrapper.on_die(damage);
+                    return false;
                 }
-                let _ = die_module.into_interface().on_die(damage);
+                if let Some(die_module) = ownerless_die_interface_mut(module) {
+                    let _ = die_module.on_die(damage);
+                }
                 false
             });
             if destroys_actor {
