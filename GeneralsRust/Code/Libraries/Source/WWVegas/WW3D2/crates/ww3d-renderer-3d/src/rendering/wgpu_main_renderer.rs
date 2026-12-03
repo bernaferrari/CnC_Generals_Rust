@@ -8,7 +8,11 @@ use glam::Vec4;
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// Attempt an optional loading-screen frame. The returned boolean records
 /// whether a frame was actually finished, rather than just attempted.
