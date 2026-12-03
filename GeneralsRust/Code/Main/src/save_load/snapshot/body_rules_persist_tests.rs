@@ -186,20 +186,17 @@ fn current_encoded_save_restores_queued_a10_deliveries() {
     }
 }
 #[test]
-fn threshold_payload_magic_bits_do_not_become_frame_headers() {
+fn authored_thresholds_round_trip_without_changing_bits() {
     let scalar = f32::from_le_bytes(*b"BDRF");
     assert!(scalar.is_finite());
     let source = world(scalar, 0.4);
-    let mut bytes = Vec::new();
-    append_policy(&mut bytes, source.body_damage_policy());
+    let footer = capture_footer(&source).unwrap();
+    let bytes = bincode_legacy::serialize(&footer).unwrap();
+    let decoded: super::super::BodyRulesFooterSnapshot =
+        bincode_legacy::deserialize(&bytes).unwrap();
+    assert_eq!(decoded, footer);
     assert_eq!(
-        prepare(&bytes, 31).unwrap(),
-        Some(source.body_damage_policy())
-    );
-    assert_eq!(
-        super::super::lifecycle_records::LifecycleFooters::parse(&bytes)
-            .unwrap()
-            .region_start(),
-        0
+        decode_typed_policy(&decoded.payload).unwrap(),
+        source.body_damage_policy(),
     );
 }

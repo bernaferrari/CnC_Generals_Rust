@@ -3287,20 +3287,6 @@ impl<'a> LifecycleFooters<'a> {
             .unwrap_or(self.bytes.len())
     }
 
-    /// Start of the first present frame at or after `tag` in canonical wire
-    /// order — the boundary the retired `<successor>::suffix_start` returned.
-    pub(super) fn start_at_or_after(&self, tag: &[u8; 4]) -> usize {
-        let order = FOOTER_ORDER
-            .iter()
-            .position(|known| *known == tag)
-            .expect("start_at_or_after requires a footer tag");
-        FOOTER_ORDER[order..]
-            .iter()
-            .filter_map(|known| self.by_tag.get(*known))
-            .map(|footer| footer.start)
-            .min()
-            .unwrap_or(self.bytes.len())
-    }
 }
 
 fn is_footer_tag(tag: &[u8; 4]) -> bool {
@@ -3320,8 +3306,6 @@ fn footer_corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadEr
 const FOOTER_ORDER: &[&[u8; 4]] = &[
     b"AIQF",
     b"A10F",
-    b"BDRF",
-    b"GOTS",
     #[cfg(test)]
     b"CPAD",
 ];
@@ -3357,40 +3341,6 @@ fn peel_footer(tag: &[u8; 4], bytes: &[u8], pos: usize) -> SaveLoadResult<usize>
             footer
                 .checked_sub(length)
                 .ok_or_else(|| corrupted("invalid CPAD length"))
-        }
-        b"GOTS" => {
-            let invalid = || corrupted("invalid garrison team identity capsule");
-            if pos < 12 {
-                return Err(invalid());
-            }
-            let footer = pos - 12;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let length =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            let start = footer.checked_sub(length).ok_or_else(invalid)?;
-            if version != 1 || length == 0 || prefix[..start].ends_with(tag) {
-                return Err(invalid());
-            }
-            Ok(start)
-        }
-        b"BDRF" => {
-            let footer = pos
-                .checked_sub(12)
-                .ok_or_else(|| corrupted("Body rules footer truncated"))?;
-            let version = u32::from_le_bytes(prefix[footer..footer + 4].try_into().unwrap());
-            let len =
-                u32::from_le_bytes(prefix[footer + 4..footer + 8].try_into().unwrap()) as usize;
-            if version != 1 || len != 9 {
-                return Err(corrupted("invalid Body rules version/length"));
-            }
-            let start = footer
-                .checked_sub(len)
-                .ok_or_else(|| corrupted("Body rules payload truncated"))?;
-            if prefix[..start].ends_with(tag) {
-                return Err(corrupted("duplicate Body rules frame"));
-            }
-            let _ = super::body_rules_persist::decode_policy(&prefix[start..footer])?;
-            Ok(start)
         }
         b"A10F" => {
             let corrupted_a10 = |m: &str| SaveLoadError::Corrupted(m.to_owned());

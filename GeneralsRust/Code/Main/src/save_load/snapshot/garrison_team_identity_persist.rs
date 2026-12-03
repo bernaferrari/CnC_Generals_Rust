@@ -9,7 +9,6 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::collections::HashSet;
 
-const MAGIC: &[u8; 4] = b"GOTS";
 const VERSION: u32 = 1;
 
 pub(super) fn capture_footer(
@@ -69,47 +68,7 @@ pub(super) fn capture_footer(
     Ok(super::GarrisonTeamIdentityFooterSnapshot { frame_version: VERSION, payload: rows })
 }
 
-#[cfg(test)]
-pub(super) fn append_to_lifecycle_tail(
-    bytes: &mut Vec<u8>,
-    world: &GameLogic,
-) -> SaveLoadResult<()> {
-    bytes.extend_from_slice(&encode_capsule(&capture_footer(world)?.payload)?);
-    Ok(())
-}
-
-/// Ensure a current-format snapshot carries the empty capsule when there are
-/// no original Garrison Team rows. The capsule belongs immediately before the
-/// remaining footer chain, after all lifecycle prefix records.
-pub(super) fn ensure_empty_capsule(bytes: &mut Vec<u8>) -> SaveLoadResult<()> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    if footers.get(MAGIC).is_some() {
-        return Ok(());
-    }
-    let boundary = footers.start_at_or_after(MAGIC);
-    let capsule = encode_capsule(&[])?;
-    bytes.splice(boundary..boundary, capsule);
-    Ok(())
-}
-
-fn encode_payload(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<Vec<u8>> {
-    bincode_legacy::serialize(rows)
-        .map_err(|error| SaveLoadError::Serialization(error.to_string()))
-}
-
-fn encode_capsule(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<Vec<u8>> {
-    let payload = encode_payload(rows)?;
-    let length = u32::try_from(payload.len())
-        .map_err(|_| SaveLoadError::Serialization("GOTS payload exceeds u32 framing".into()))?;
-    let mut capsule = payload;
-    capsule.extend_from_slice(&VERSION.to_le_bytes());
-    capsule.extend_from_slice(&length.to_le_bytes());
-    capsule.extend_from_slice(MAGIC);
-    Ok(capsule)
-}
-
-/// Encode the typed schema-115 representation. Rows are semantic wire state;
-/// only legacy migration re-encodes them into the former bincode capsule body.
+/// Capture the ordered original team identities.
 pub(super) fn typed_capsule(
     rows: &[ObjectGarrisonOriginalTeamSnapshot],
 ) -> SaveLoadResult<super::lifecycle_footers::GarrisonTeamIdentityFooterSnapshot> {
@@ -122,19 +81,6 @@ pub(super) fn typed_capsule(
 
 pub(super) fn empty_typed_capsule() -> super::GarrisonTeamIdentityFooterSnapshot {
     super::GarrisonTeamIdentityFooterSnapshot { frame_version: VERSION, payload: Vec::new() }
-}
-
-/// Decode the GOTS capsule while validating its footer against the known
-/// completion/particle/APRO suffix chain. A raw magic match inside a name or
-/// serialized payload cannot select an arbitrary interior record.
-pub(super) fn rows_from_lifecycle_tail(
-    bytes: &[u8],
-) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(bytes)?;
-    let Some(footer) = footers.get(MAGIC) else {
-        return Ok(Vec::new());
-    };
-    decode_rows(footer.payload)
 }
 
 fn validate_rows(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<()> {
@@ -158,20 +104,6 @@ fn validate_rows(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<
     Ok(())
 }
 
-fn decode_rows(payload: &[u8]) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
-    let (rows, consumed): (Vec<ObjectGarrisonOriginalTeamSnapshot>, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-            .map_err(|_| invalid())?;
-    if consumed != payload.len() {
-        return Err(invalid());
-    }
-    validate_rows(&rows)?;
-    Ok(rows)
-}
-
-/// Validate the versioned typed representation before restore. This is the
-/// same owner row validation as the positional peel, without depending on
-/// byte positions that typed serde state intentionally does not have.
 pub(super) fn validate_typed_capsule(
     frame_version: u32,
     payload: &[ObjectGarrisonOriginalTeamSnapshot],
@@ -191,12 +123,6 @@ pub(super) fn rows_from_snapshot(
     };
     super::lifecycle_footers::validate_garrison_team_identity(typed)?;
     Ok(Some(typed.payload.clone()))
-}
-
-pub(super) fn has_lifecycle_capsule(bytes: &[u8]) -> SaveLoadResult<bool> {
-    Ok(super::lifecycle_records::LifecycleFooters::parse(bytes)?
-        .get(MAGIC)
-        .is_some())
 }
 
 pub(super) fn validate_snapshot_rows(
@@ -256,15 +182,6 @@ fn invalid() -> SaveLoadError {
 mod tests {
     use super::*;
 
-    fn capsule(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> Vec<u8> {
-        let payload = bincode_legacy::serialize(rows).unwrap();
-        let mut bytes = payload.clone();
-        bytes.extend_from_slice(&VERSION.to_le_bytes());
-        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(MAGIC);
-        bytes
-    }
-
     fn row(object_id: u32) -> ObjectGarrisonOriginalTeamSnapshot {
         ObjectGarrisonOriginalTeamSnapshot {
             object_id: ObjectId(object_id),
@@ -273,21 +190,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn capsule_requires_complete_payload_and_unique_sorted_object_rows() {
-        let rows = [row(1), row(2)];
-        assert_eq!(rows_from_lifecycle_tail(&capsule(&rows)).unwrap(), rows);
-
-        let mut truncated = capsule(&rows);
-        truncated.drain(..1);
-        assert!(rows_from_lifecycle_tail(&truncated).is_err());
-
-        let duplicate = capsule(&[row(1), row(1)]);
-        assert!(rows_from_lifecycle_tail(&duplicate).is_err());
-
-        let unordered = capsule(&[row(2), row(1)]);
-        assert!(rows_from_lifecycle_tail(&unordered).is_err());
-    }
     #[test]
     fn typed_capsule_validation_rejects_bad_version_and_malformed_rows() {
         let rows = [row(1), row(2)];
@@ -298,6 +200,7 @@ mod tests {
         invalid_rows[0].team_instance_id = 0;
         assert!(validate_typed_capsule(1, &invalid_rows).is_err());
         assert!(typed_capsule(&[row(1), row(1)]).is_err());
+        assert!(typed_capsule(&[row(2), row(1)]).is_err());
     }
 
 
