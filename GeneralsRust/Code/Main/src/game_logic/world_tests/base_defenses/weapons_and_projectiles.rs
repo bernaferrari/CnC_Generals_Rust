@@ -649,6 +649,7 @@ fn scud_launcher_residual_area_and_toxin() {
 
 #[test]
 fn tomahawk_missile_projectile_lobs_and_impacts() {
+    use crate::game_logic::host_fire_base::FIRE_BASE_PROJECTILE;
     use crate::game_logic::host_tomahawk::{
         TOMAHAWK_FUEL_LIFETIME_FRAMES, TOMAHAWK_MISSILE_PROJECTILE,
     };
