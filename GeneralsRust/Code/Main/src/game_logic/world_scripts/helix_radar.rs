@@ -1640,7 +1640,10 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.frame;
-        self.helix_napalm.advance_geometry(frame);
+        self.helix_napalm.advance_geometry(
+            frame,
+            crate::game_logic::host_helix_napalm::leftover_tick_helix_firestorm_fx,
+        );
         let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
             .objects
             .registered()

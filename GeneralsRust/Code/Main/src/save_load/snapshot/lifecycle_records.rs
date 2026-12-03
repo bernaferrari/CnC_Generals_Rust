@@ -930,15 +930,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::FireWalls(_) => {
                 return Err(corrupted(*b"FWAL", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::HelixNapalm(record) => {
-                let payload = super::helix_napalm_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::HelixNapalm(_) => {
+                return Err(corrupted(*b"FSGM", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::CarpetBombDrops(record) => {
                 let payload = super::carpet_bomb_persist::encode_typed_payload(record)?;
@@ -2618,7 +2611,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"JTAI"
             | b"CHNK"
             | b"HKIN"
-            | b"FSGM"
             | b"MCRT"
             | b"DSCR"
             | b"AMOB"
