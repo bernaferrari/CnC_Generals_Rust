@@ -161,6 +161,10 @@ pub struct PresentationFrame {
     #[cfg(feature = "game_client")]
     #[serde(skip)]
     pub(crate) selected_portraits: game_engine::common::fast_hash::FxHashMap<ObjectId, Option<String>>,
+    /// Authored ButtonImage names for units queued by selected local producers.
+    #[cfg(feature = "game_client")]
+    #[serde(skip)]
+    pub(crate) selected_production_images: std::collections::HashMap<String, String>,
     /// Inventory portraits include hidden passengers, owned by this frame.
     #[cfg(feature = "game_client")]
     #[serde(skip)]

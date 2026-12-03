@@ -1281,6 +1281,7 @@ impl PresentationFrame {
         });
         let controllable = primary.is_some_and(|o| self.is_owned_by_local(o));
         control_bar.sync_selection_controllable_from_presentation(controllable);
+        control_bar.apply_presentation_production_images(&self.selected_production_images);
         let selected_player = primary.map(|object| {
             let id = object.owner_player_id.or_else(|| {
                 self.is_owned_by_local(object)

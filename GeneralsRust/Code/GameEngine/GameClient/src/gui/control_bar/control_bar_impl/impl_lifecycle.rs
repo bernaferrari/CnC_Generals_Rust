@@ -198,6 +198,7 @@ impl ControlBar {
             ui_dirty: false,
             pending_command_clicks: Vec::new(),
             build_queue_data: Vec::new(),
+            presentation_production_images: HashMap::new(),
             displayed_queue_count: 0,
             current_frame: 0,
             flash_active: false,

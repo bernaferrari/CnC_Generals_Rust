@@ -304,6 +304,7 @@ pub struct ControlBar {
     /// Button clicks captured by this receiving ControlBar and replayed at its original update phase.
     pub(crate) pending_command_clicks: Vec<crate::helpers::LiveControlBarClick>,
     build_queue_data: Vec<BuildQueueEntry>,
+    presentation_production_images: HashMap<String, String>,
     displayed_queue_count: usize,
     current_frame: u32,
     flash_active: bool,

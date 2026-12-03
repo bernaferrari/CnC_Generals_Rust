@@ -2049,6 +2049,8 @@ impl PresentationFrame {
             #[cfg(feature = "game_client")]
             selected_portraits: Default::default(),
             #[cfg(feature = "game_client")]
+            selected_production_images: Default::default(),
+            #[cfg(feature = "game_client")]
             disabled_only_underpowered,
             receiving_science_player,
             superweapon_timers,
@@ -2274,6 +2276,7 @@ impl PresentationFrame {
         #[cfg(feature = "game_client")]
         if let Some(content) = &logic.receiving_module_content {
             frame.selected_portraits = frame.freeze_selected_portraits(content);
+            frame.selected_production_images = frame.freeze_selected_production_images(content);
         }
         frame.stamp_restrict_a(logic);
         // Wave 500: named damage/death/bone FX residual → particle observe list.

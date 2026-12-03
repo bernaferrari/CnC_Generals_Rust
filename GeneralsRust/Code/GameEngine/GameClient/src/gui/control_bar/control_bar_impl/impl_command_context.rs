@@ -1,6 +1,10 @@
 // Split from `gui/control_bar/control_bar.rs` dump. Included by `control_bar_impl/mod.rs`.
 
 impl ControlBar {
+    pub fn apply_presentation_production_images(&mut self, images: &HashMap<String, String>) {
+        self.presentation_production_images.clone_from(images);
+    }
+
     fn update_context_command(
         &mut self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
@@ -1135,10 +1139,7 @@ impl ControlBar {
                     });
                 cmd.purchase_cost
                     .insert("production_id".to_string(), entry.production_id as i32);
-                let image_name = leftover_queue_slot_image(self, context, i);
-                if !image_name.is_empty() {
-                    cmd.button_image = image_name;
-                }
+                cmd.button_image = leftover_queue_slot_image(self, context, i);
                 if entry.production_type != QueueProductionType::Upgrade {
                     cmd.overlay_image = leftover_calculate_veterancy_overlay_for_thing(
                         &leftover_queue_slot_template(self, context, i),
@@ -1566,20 +1567,14 @@ fn leftover_queue_slot_image(
             bar.command_definitions.as_ref(),
         );
     }
-    if !entry.upgrade_name.is_empty() {
-        return leftover_thing_button_image(&entry.upgrade_name);
+    let template = leftover_queue_slot_template(bar, context, index);
+    if bar.presentation_selected_context.is_some() {
+        return bar.presentation_production_images
+            .get(&template)
+            .cloned()
+            .unwrap_or_default();
     }
-    if let Some(item) = context.construction_queue.get(index) {
-        if !item.template_name.is_empty() {
-            return leftover_thing_button_image(&item.template_name);
-        }
-    }
-    if index == 0 {
-        if let Some(tmpl) = bar.portrait_state.production_template.as_deref() {
-            return leftover_thing_button_image(tmpl);
-        }
-    }
-    String::new()
+    leftover_thing_button_image(&template)
 }
 
 fn leftover_thing_button_image(template_name: &str) -> String {

@@ -1086,6 +1086,97 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
     }
 }
 
+#[cfg(feature = "game_client")]
+#[test]
+fn queued_toxin_tractor_uses_the_produced_objects_button_image() {
+    use crate::fixture_content::{FixtureObject, admit_fixture_content_with_actions};
+    use crate::game_logic::{
+        Player, Team,
+        buildings::{BuildingData, BuildingType, ProductionItem, ProductionKind},
+    };
+    use game_client::display::image::{Image, get_mapped_image_collection};
+    use game_client::gui::{
+        WindowStatus, control_bar::ControlBar, game_window::WindowEventEffects,
+        window_manager::WindowManagerOwner,
+    };
+
+    let mut logic = GameLogic::new();
+    admit_fixture_content_with_actions(
+        &mut logic,
+        &[
+            FixtureObject::new("FixtureArmsDealer")
+                .kind_of("STRUCTURE SELECTABLE")
+                .health(1000.0)
+                .field("CommandSet = FixtureArmsDealerCommandSet"),
+            FixtureObject::new("GLAVehicleToxinTruck")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(240.0)
+                .field("ButtonImage = SUToxinTractor"),
+        ],
+        &[],
+        "CommandButton Command_ConstructGLAVehicleToxinTruck\n Command = UNIT_BUILD\n Object = GLAVehicleToxinTruck\n ButtonImage = FixtureCommandArt\nEnd\n\
+         CommandSet FixtureArmsDealerCommandSet\n 1 = Command_ConstructGLAVehicleToxinTruck\nEnd\n",
+    );
+    logic.add_player(Player::new(0, Team::GLA, "GLA", true));
+    let id = logic
+        .create_object("FixtureArmsDealer", Team::GLA, glam::Vec3::ZERO)
+        .unwrap();
+    let dealer = logic.host_object_mut(id).unwrap();
+    dealer.status.under_construction = false;
+    dealer.construction_percent = 1.0;
+    dealer.selected = true;
+    let mut building = BuildingData::new(BuildingType::WarFactory);
+    building.production_queue.push(ProductionItem {
+        runtime_entry_identity: 0,
+        template_name: "GLAVehicleToxinTruck".into(),
+        progress: 5.0,
+        total_time: 10.0,
+        construction_frames: 0,
+        cost: Default::default(),
+        quantity_total: 1,
+        quantity_produced: 0,
+        kind: ProductionKind::Unit,
+    });
+    dealer.building_data = Some(building);
+    logic.get_player_mut(0).unwrap().selected_objects = vec![id];
+    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    assert_eq!(
+        frame.control_bar_selection_panel().production_queue.len(),
+        1
+    );
+
+    let images = get_mapped_image_collection();
+    images.write().add_image(Image::with_name("SUToxinTractor"));
+    let owner = WindowManagerOwner::new();
+    WindowEventEffects::with_standalone(|effects| {
+        owner.with_manager(|manager| {
+            let parent = manager.create_window(None, 0, 0, 120, 80, effects).unwrap();
+            parent
+                .borrow_mut()
+                .set_name("ControlBar.wnd:ProductionQueueWindow");
+            let button = manager
+                .create_window(Some(&parent), 0, 0, 40, 40, effects)
+                .unwrap();
+            button.borrow_mut().set_name("ControlBar.wnd:ButtonQueue01");
+            let mut bar = ControlBar::new();
+            frame.apply_to_control_bar(&mut bar, manager, effects);
+            assert!(!parent.borrow().is_hidden());
+            let button = button.borrow();
+            assert!(button.get_status().contains(WindowStatus::ENABLED));
+            assert_eq!(
+                button
+                    .get_enabled_draw_data(0)
+                    .and_then(|data| data.image)
+                    .as_ref()
+                    .map(|image| image.name.as_str()),
+                Some("SUToxinTractor"),
+                "the queue uses the produced object's ButtonImage"
+            );
+        });
+    });
+    images.write().remove_image("SUToxinTractor");
+}
+
 #[test]
 fn presentation_feeds_control_bar_selection_panel_health() {
     // Residual: ControlBar/WND selection panel health from PresentationFrame
