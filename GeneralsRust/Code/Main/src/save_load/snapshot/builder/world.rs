@@ -208,10 +208,8 @@ impl SnapshotBuilder {
                 &mut bytes, game_logic,
             );
             super::super::battle_plan_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::subdual_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::booby_trap_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::carpet_bomb_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::production_door_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::rebuild_hole_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::weapon_set_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::ability_hijack_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
@@ -221,13 +219,9 @@ impl SnapshotBuilder {
             super::super::module_runtime_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::deliver_payload_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::auto_deposit_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::supply_drop_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::jet_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::chinook_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::hacker_income_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::warehouse_crippling_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
             super::super::helix_napalm_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::money_crate_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::gps_scrambler_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
@@ -241,7 +235,6 @@ impl SnapshotBuilder {
             super::super::projectile_stream_persist::append_to_lifecycle_tail(
                 &mut bytes, game_logic,
             );
-            super::super::transport_exit_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::bridge_behavior_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::object_xfer_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
             super::super::inferno_fire_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
@@ -249,13 +242,8 @@ impl SnapshotBuilder {
             super::super::neutron_slow_death_persist::append_to_lifecycle_tail(
                 &mut bytes, game_logic,
             );
-            super::super::turret_aim_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::stealth_grant_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::score_keeper_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::garrison_firepoint_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
-            super::super::stealth_detector_persist::append_to_lifecycle_tail(
                 &mut bytes, game_logic,
             );
 
@@ -274,6 +262,14 @@ impl SnapshotBuilder {
             Some(snapshot::repair_dock_persist::capture_record(game_logic));
         lifecycle_records.object_order = Some(snapshot::object_order_persist::capture_record(game_logic));
         lifecycle_records.object_layers = Some(snapshot::object_layer_persist::capture_record(game_logic)?);
+        lifecycle_records.subdual = snapshot::subdual_persist::capture_record(game_logic)?;
+        lifecycle_records.production_doors = snapshot::production_door_persist::capture_record(game_logic)?;
+        lifecycle_records.supply_drops = snapshot::supply_drop_persist::capture_record(game_logic)?;
+        lifecycle_records.warehouse_crippling = snapshot::warehouse_crippling_persist::capture_record(game_logic)?;
+        lifecycle_records.transport_exit = snapshot::transport_exit_persist::capture_record(game_logic)?;
+        lifecycle_records.turret_aim = snapshot::turret_aim_persist::capture_record(game_logic)?;
+        lifecycle_records.stealth_grant = snapshot::stealth_grant_persist::capture_record(game_logic)?;
+        lifecycle_records.stealth_detector = snapshot::stealth_detector_persist::capture_record(game_logic)?;
         lifecycle_records.weapon_leech = snapshot::weapon_leech_persist::capture_record(game_logic);
         lifecycle_records.combat_projectile = Some(combat_projectile);
         lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);

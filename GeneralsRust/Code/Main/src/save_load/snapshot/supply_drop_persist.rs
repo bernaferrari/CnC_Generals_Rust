@@ -33,7 +33,7 @@ pub struct SupplyDropZoneNextDropSnapshot {
     pub next_drop_frame: u32,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.drops == 0
         && payload.flights_started == 0
@@ -41,13 +41,13 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
         && payload.supply_lines_boost_cash_total == 0
         && payload.next_drops.is_empty()
     {
-        return;
+        return Ok(None);
     }
-    let encoded = encode_typed_payload(&payload);
-    bytes.extend_from_slice(OCLT_MAGIC);
-    append_u32(bytes, OCLT_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::supply_drop_zones(
+        OCLT_VERSION,
+        payload,
+    )))
 }
 
 pub(super) fn apply(
@@ -193,10 +193,6 @@ pub(super) fn validate_typed_payload(
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("supply-drop continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

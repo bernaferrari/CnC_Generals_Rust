@@ -55,18 +55,16 @@ struct ObjectSubdualPersist {
     healing_step_countdown: u32,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let rows = capture(game_logic);
     if rows.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&rows) else {
-        return;
-    };
-    bytes.extend_from_slice(SUBD_MAGIC);
-    append_u32(bytes, SUBD_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&rows)?;
+    Ok(Some(super::LifecycleRecordSnapshot::subdual_rows(
+        SUBD_VERSION,
+        rows,
+    )))
 }
 
 fn decode(records: &LifecycleRecords<'_>) -> SaveLoadResult<Option<Vec<SubdualRecordSnapshot>>> {

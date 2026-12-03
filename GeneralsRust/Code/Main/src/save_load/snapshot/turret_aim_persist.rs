@@ -87,18 +87,16 @@ impl TurretAimRecordSnapshot {
     }
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&objects) else {
-        return;
-    };
-    bytes.extend_from_slice(TRAI_MAGIC);
-    append_u32(bytes, TRAI_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&objects)?;
+    Ok(Some(super::LifecycleRecordSnapshot::turret_aims(
+        TRAI_VERSION,
+        objects,
+    )))
 }
 
 pub(super) fn apply(
@@ -324,10 +322,6 @@ fn apply_payload(game_logic: &mut GameLogic, objects: Vec<TurretAimRecordSnapsho
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("turret-aim continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

@@ -41,18 +41,16 @@ struct TransportExitPersist {
     frame_exit_not_busy: u32,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let records = capture(game_logic);
     if records.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&records) else {
-        return;
-    };
-    bytes.extend_from_slice(TXEB_MAGIC);
-    append_u32(bytes, TXEB_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&records)?;
+    Ok(Some(super::LifecycleRecordSnapshot::transport_exits(
+        TXEB_VERSION,
+        records,
+    )))
 }
 
 pub(super) fn apply(
@@ -180,10 +178,6 @@ fn apply_payload(game_logic: &mut GameLogic, payload: Vec<TransportExitRecordSna
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("transport-exit continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

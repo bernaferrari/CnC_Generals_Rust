@@ -55,18 +55,16 @@ impl StealthGrantRecordSnapshot {
     }
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&objects) else {
-        return;
-    };
-    bytes.extend_from_slice(STLG_MAGIC);
-    append_u32(bytes, STLG_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&objects)?;
+    Ok(Some(super::LifecycleRecordSnapshot::stealth_grants(
+        STLG_VERSION,
+        objects,
+    )))
 }
 
 pub(super) fn prepare(
@@ -209,10 +207,6 @@ pub(super) fn apply(payload: Option<Vec<StealthGrantRecordSnapshot>>, game_logic
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("stealth-grant continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]
