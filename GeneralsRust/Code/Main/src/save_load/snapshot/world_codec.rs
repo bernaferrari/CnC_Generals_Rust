@@ -1534,9 +1534,9 @@ mod tests {
     #[test]
     fn schema110_typed_brbh_round_trips() {
         use crate::game_logic::ObjectId;
-        use crate::save_load::snapshot::bridge_behavior_persist::{
-            BridgeBehaviorRecordSnapshot, BridgeRegistrySnapshot, BridgeSpanEntrySnapshot,
-            BridgeSpanSnapshot,
+        use crate::save_load::snapshot::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
+        use generals_sim::bridge_behavior::{
+            BridgeRegistrySnapshot, BridgeSpanEntrySnapshot, BridgeSpanSnapshot,
         };
         use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 

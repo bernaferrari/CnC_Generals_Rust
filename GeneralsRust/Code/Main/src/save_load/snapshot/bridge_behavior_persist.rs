@@ -425,9 +425,14 @@ mod tests {
 mod typed_tests {
     use super::*;
     use generals_sim::bridge_behavior::{
-        BridgeScaffoldAnimSnapshot, BridgeSpanEntrySnapshot, BridgeSpanSnapshot, HostScaffoldMotion,
+        BridgeScaffoldAnimSnapshot, BridgeSpanEntrySnapshot, BridgeSpanSnapshot,
+        BridgeTowerLinkSnapshot, HostScaffoldMotion,
     };
     use glam::Vec3;
+
+    fn vec3_bits(position: Vec3) -> [u32; 3] {
+        position.to_array().map(f32::to_bits)
+    }
 
     pub(crate) fn sample() -> BridgeBehaviorRecordSnapshot {
         BridgeBehaviorRecordSnapshot {
