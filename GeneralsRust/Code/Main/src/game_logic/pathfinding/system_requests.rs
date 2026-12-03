@@ -243,25 +243,11 @@ impl PathfindingSystem {
     /// Leftover `ignored_obstacle_cells`: footprint cells of `m_ignoreObstacleID`.
     pub(super) fn ignored_obstacle_cells(&self) -> Option<HashSet<GridCoord>> {
         let id = self.ignore_obstacle_id?.0;
-        if id == 0 {
-            return None;
-        }
-        let mut cells = HashSet::new();
-        for y in 0..self.grid.height {
-            for x in 0..self.grid.width {
-                let pos = GridPos::new(x, y);
-                if self.grid.cell_type(pos) != PathfindCellType::Obstacle {
-                    continue;
-                }
-                if self
-                    .grid
-                    .obstacle_owner(pos)
-                    .is_some_and(|(oid, _, _)| oid == id)
-                {
-                    cells.insert(GridCoord::new(x, y));
-                }
-            }
-        }
+        let cells: HashSet<_> = self
+            .grid
+            .obstacle_cells_owned(id)
+            .map(|pos| GridCoord::new(pos.x, pos.y))
+            .collect();
         if cells.is_empty() { None } else { Some(cells) }
     }
 

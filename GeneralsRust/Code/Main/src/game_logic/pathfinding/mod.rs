@@ -518,6 +518,12 @@ pub struct PathfindingGrid {
     query_is_human: bool,
     /// C++ `PathfindCell::getObstacleID`.
     occ_obstacle_id: Vec<u32>,
+    /// Nonzero ground-cell owner stamps. Terrain classification still decides
+    /// whether a stamped cell is currently an obstacle.
+    obstacle_cells_by_id: game_engine::common::fast_hash::FxHashMap<
+        u32,
+        game_engine::common::fast_hash::FxHashSet<usize>,
+    >,
     /// Obstacle controlling player (`0xFF` = unknown).
     occ_obstacle_owner: Vec<u8>,
     /// Obstacle `Team` discriminant (`0xFF` = unknown).

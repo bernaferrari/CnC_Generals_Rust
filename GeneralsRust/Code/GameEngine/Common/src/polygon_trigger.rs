@@ -6,6 +6,7 @@ use crate::common::system::geometry::{ICoord2D as BoundsPoint, IRegion2D};
 use crate::common::system::{Snapshotable, Xfer, XferMode};
 use generals_game_domain::polygons::TriggerArea;
 use glam::{IVec2 as ICoord2D, IVec3 as ICoord3D, Vec2 as Coord2D, Vec3 as Coord3D};
+use std::sync::{Arc, OnceLock};
 
 mod map_chunk;
 pub use map_chunk::{PolygonTriggerList, decode_polygon_triggers};
@@ -41,6 +42,7 @@ pub struct PolygonTrigger {
     radius: f32,
     bounds_needs_update: bool,
     axis_aligned_rectangle: bool,
+    scanlines: OnceLock<Option<Arc<PolygonScanlines>>>,
     export_with_scripts: bool,
     is_water_area: bool,
     is_river: bool,
@@ -79,6 +81,7 @@ impl PolygonTrigger {
             radius: 0.0,
             bounds_needs_update: true,
             axis_aligned_rectangle: false,
+            scanlines: OnceLock::new(),
             export_with_scripts: false,
             is_water_area: false,
             is_river: false,
@@ -303,6 +306,13 @@ impl PolygonTrigger {
             // left/bottom edges. The outer bounds check already handled the highs.
             return point.x > bounds.lo.x && point.y > bounds.lo.y;
         }
+        if self.points.len() >= 12 {
+            if let Some(scanlines) = self.scanlines.get_or_init(|| {
+                PolygonScanlines::build(&self.points, bounds).map(Arc::new)
+            }) {
+                return scanlines.contains(point);
+            }
+        }
         self.crosses_odd_number_of_edges(point)
     }
 
@@ -350,11 +360,87 @@ impl PolygonTrigger {
     }
 
     fn update_bounds(&mut self) {
+        self.scanlines.take();
         let (bounds, radius) = compute_bounds(&self.points);
         self.bounds = bounds;
         self.radius = radius;
         self.axis_aligned_rectangle = is_axis_aligned_rectangle(&self.points, bounds);
         self.bounds_needs_update = false;
+    }
+}
+
+/// Store the sorted integer X values at which the edges stop crossing the ray
+/// on each scanline. Counting the remaining crossings gives the same parity.
+#[derive(Debug)]
+struct PolygonScanlines {
+    first_y: i32,
+    row_ends: Vec<usize>,
+    crossings: Vec<i32>,
+}
+
+impl PolygonScanlines {
+    fn build(points: &[ICoord3D], bounds: IRegion2D) -> Option<Self> {
+        const EXACT_INTEGER: i32 = 1 << 24;
+        const MAX_ROWS: i32 = 16_384;
+        const MAX_CROSSINGS: usize = 262_144;
+        let row_count = bounds.hi.y.checked_sub(bounds.lo.y)?;
+        if !(1..=MAX_ROWS).contains(&row_count)
+            || bounds.lo.x < -EXACT_INTEGER
+            || bounds.hi.x > EXACT_INTEGER
+            || points.iter().any(|point| {
+                !(-EXACT_INTEGER..=EXACT_INTEGER).contains(&point.x)
+                    || !(bounds.lo.y..=bounds.hi.y).contains(&point.y)
+            })
+        {
+            return None;
+        }
+
+        let edges = || points.iter().zip(points.iter().cycle().skip(1));
+        let mut crossing_count = 0;
+        for (a, b) in edges() {
+            crossing_count += a.y.abs_diff(b.y) as usize;
+            if crossing_count > MAX_CROSSINGS {
+                return None;
+            }
+        }
+        let first_y = bounds.lo.y + 1;
+        let mut rows = vec![Vec::new(); row_count as usize];
+        for (a, b) in edges() {
+            let dy = b.y - a.y;
+            if dy == 0 {
+                continue;
+            }
+            let dx = b.x - a.x;
+            for y in (a.y.min(b.y) + 1)..=a.y.max(b.y) {
+                let intersection = a.x as f32 + (dx as f32 * (y - a.y) as f32) / dy as f32;
+                // Keep the original integer endpoint comparison as well as
+                // the floating-point intersection comparison.
+                let last_x = (intersection.floor() as i32).min(a.x.max(b.x));
+                rows[(y - first_y) as usize].push(last_x);
+            }
+        }
+        let mut crossings = Vec::with_capacity(crossing_count);
+        let mut row_ends = Vec::with_capacity(rows.len() + 1);
+        row_ends.push(0);
+        for mut row in rows {
+            row.sort_unstable();
+            crossings.extend(row);
+            row_ends.push(crossings.len());
+        }
+        Some(Self {
+            first_y,
+            row_ends,
+            crossings,
+        })
+    }
+
+    fn contains(&self, point: &ICoord3D) -> bool {
+        if point.y < self.first_y {
+            return false;
+        }
+        let row = (point.y - self.first_y) as usize;
+        let crossings = &self.crossings[self.row_ends[row]..self.row_ends[row + 1]];
+        (crossings.len() - crossings.partition_point(|&x| x < point.x)) % 2 != 0
     }
 }
 
@@ -424,17 +510,23 @@ impl Snapshotable for PolygonTrigger {
         let mut num_points = self.points.len() as i32;
         let _ = xfer.xfer_int(&mut num_points);
 
-        if xfer.get_xfer_mode() == XferMode::Load {
+        let loading = xfer.get_xfer_mode() == XferMode::Load;
+        if loading {
+            self.scanlines.take();
             self.points.clear();
             self.points.reserve(num_points.max(0) as usize);
         }
 
-        for _ in 0..num_points {
-            let mut point = ICoord3D::ZERO;
+        for index in 0..num_points {
+            let mut point = if loading {
+                ICoord3D::ZERO
+            } else {
+                self.points[index as usize]
+            };
             let _ = xfer.xfer_int(&mut point.x);
             let _ = xfer.xfer_int(&mut point.y);
             let _ = xfer.xfer_int(&mut point.z);
-            if xfer.get_xfer_mode() == XferMode::Load {
+            if loading {
                 self.points.push(point);
             }
         }
@@ -449,7 +541,7 @@ impl Snapshotable for PolygonTrigger {
         let _ = xfer.xfer_real(&mut self.radius);
         let _ = xfer.xfer_bool(&mut self.bounds_needs_update);
 
-        if xfer.get_xfer_mode() == XferMode::Load {
+        if loading {
             if self.bounds_needs_update {
                 self.update_bounds();
             } else {
@@ -511,6 +603,47 @@ mod trigger_enter_exit_tests {
         }
         let bow = PolygonTrigger::new(18, "BowTie".into(), [corners[0], corners[2], corners[1], corners[3]].to_vec());
         assert!(!bow.axis_aligned_rectangle);
+    }
+
+    #[test]
+    fn polygon_scanlines_match_the_ray_and_refresh_after_edits_and_load() {
+        use crate::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
+        use std::io::Cursor;
+
+        let points = [
+            (-24, -16), (14, -16), (24, -7), (8, -1), (23, 8), (6, 17),
+            (-2, 12), (-11, 17), (-24, 8), (-7, -1), (-24, -7), (-24, -16),
+        ].map(|(x, y)| ICoord3D::new(x, y, 5));
+        let assert_matches_ray = |trigger: &PolygonTrigger| {
+            let bounds = trigger.get_bounds();
+            for y in bounds.lo.y..=bounds.hi.y {
+                for x in bounds.lo.x..=bounds.hi.x {
+                    let point = ICoord3D::new(x, y, 0);
+                    assert_eq!(
+                        trigger.point_in_trigger_int(&point),
+                        trigger.crosses_odd_number_of_edges(&point),
+                        "at {point:?}",
+                    );
+                }
+            }
+            assert!(trigger.scanlines.get().is_some_and(Option::is_some));
+        };
+
+        let mut trigger = PolygonTrigger::new(21, "River".into(), points.to_vec());
+        assert_matches_ray(&trigger);
+        let mut receiver = trigger.clone();
+        trigger.set_point(ICoord3D::new(-19, 10, 2), 2);
+        assert_matches_ray(&trigger);
+        assert_matches_ray(&receiver);
+
+        let mut bytes = Vec::new();
+        trigger.xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1)).unwrap();
+        receiver.xfer(&mut XferLoad::new(Cursor::new(bytes), 1)).unwrap();
+        assert_matches_ray(&receiver);
+        assert_eq!(trigger.get_point(2), receiver.get_point(2));
+
+        let reverse = PolygonTrigger::new(22, "Reverse".into(), points.into_iter().rev().collect());
+        assert_matches_ray(&reverse);
     }
 
     fn square(id: PolygonTriggerId, name: &str) -> PolygonTrigger {

@@ -62,6 +62,7 @@ impl PathfindingGrid {
             world_extent_h: world_height,
             query_is_human: false,
             occ_obstacle_id: vec![0u32; cells],
+            obstacle_cells_by_id: Default::default(),
             occ_obstacle_owner: vec![0xFFu8; cells],
             occ_obstacle_team: vec![0xFFu8; cells],
             permanent_blast_crater_cells: HashSet::new(),
@@ -394,9 +395,7 @@ impl PathfindingGrid {
         if !matches!(ty, PathfindCellType::Obstacle) {
             Self::bit_set(&mut self.fence_bits, idx, false);
             Self::bit_set(&mut self.transparent_bits, idx, false);
-            if let Some(slot) = self.occ_obstacle_id.get_mut(idx) {
-                *slot = 0;
-            }
+            self.set_obstacle_id(idx, 0);
             if let Some(slot) = self.occ_obstacle_owner.get_mut(idx) {
                 *slot = 0xFF;
             }
@@ -428,9 +427,7 @@ impl PathfindingGrid {
         };
         Self::bit_set(&mut self.fence_bits, idx, is_fence);
         Self::bit_set(&mut self.transparent_bits, idx, is_transparent);
-        if let Some(slot) = self.occ_obstacle_id.get_mut(idx) {
-            *slot = object_id;
-        }
+        self.set_obstacle_id(idx, object_id);
         if let Some(slot) = self.occ_obstacle_owner.get_mut(idx) {
             *slot = owner_player
                 .filter(|&p| p <= 15)
@@ -440,6 +437,40 @@ impl PathfindingGrid {
         if let Some(slot) = self.occ_obstacle_team.get_mut(idx) {
             *slot = team.map(|t| t as u8).unwrap_or(0xFF);
         }
+    }
+
+    fn set_obstacle_id(&mut self, index: usize, id: u32) {
+        let previous = std::mem::replace(&mut self.occ_obstacle_id[index], id);
+        if previous == id {
+            return;
+        }
+        if previous != 0 {
+            let cells = self
+                .obstacle_cells_by_id
+                .get_mut(&previous)
+                .expect("indexed obstacle owner");
+            cells.remove(&index);
+            if cells.is_empty() {
+                self.obstacle_cells_by_id.remove(&previous);
+            }
+        }
+        if id != 0 {
+            self.obstacle_cells_by_id.entry(id).or_default().insert(index);
+        }
+    }
+
+    pub(super) fn obstacle_cells_owned(&self, id: u32) -> impl Iterator<Item = GridPos> + '_ {
+        self.obstacle_cells_by_id
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .filter_map(|&index| {
+                if self.cell_type_at_index(index) != PathfindCellType::Obstacle {
+                    return None;
+                }
+                let width = self.width as usize;
+                Some(GridPos::new((index % width) as i32, (index / width) as i32))
+            })
     }
 
     /// C++ PathfindCell::setTypeAsObstacle keeps an existing obstacle (or

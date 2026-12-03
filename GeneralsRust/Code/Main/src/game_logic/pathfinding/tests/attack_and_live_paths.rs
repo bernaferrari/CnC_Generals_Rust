@@ -4,6 +4,33 @@ fn open_grid(w: i32, h: i32) -> PathfindingGrid {
     PathfindingGrid::new(w as f32 * 10.0, h as f32 * 10.0, 10.0)
 }
 
+#[test]
+fn ignored_obstacle_follows_ownership_and_ground_classification() {
+    let mut finder = PathfindingSystem::new(500.0, 700.0);
+    let a = GridPos::new(3, 5);
+    let b = GridPos::new(17, 41);
+    finder.grid.set_cell_obstacle_owned(a, false, false, 17, None, None);
+    finder.grid.set_cell_obstacle_owned(b, true, false, 17, None, None);
+    finder.set_ignore_obstacle(Some(ObjectId(17)));
+    let expected = |cells: &[GridPos]| cells.iter()
+        .map(|pos| GridCoord::new(pos.x, pos.y))
+        .collect::<HashSet<_>>();
+    assert_eq!(finder.ignored_obstacle_cells(), Some(expected(&[a, b])));
+
+    finder.grid.set_cell_obstacle_owned(b, false, false, 21, None, None);
+    assert_eq!(finder.ignored_obstacle_cells(), Some(expected(&[a])));
+    finder.grid.clear_static_blocks();
+    assert_eq!(finder.ignored_obstacle_cells(), None);
+
+    finder.grid.set_cell_type(a, PathfindCellType::Obstacle);
+    assert_eq!(finder.ignored_obstacle_cells(), Some(expected(&[a])));
+    assert!(finder.grid.clear_cell_obstacle_owned(a, 17));
+    assert_eq!(finder.ignored_obstacle_cells(), None);
+    finder.set_ignore_obstacle(Some(ObjectId(21)));
+    finder.grid.set_cell_obstacle(b, false, false);
+    assert_eq!(finder.ignored_obstacle_cells(), None);
+}
+
 // C++ updatePos/updateGoal are object-lifecycle events, not roster scans.
 fn stamp_fixed(grid: &mut PathfindingGrid, object: &crate::game_logic::Object, old: (i32, i32)) -> (i32, i32) {
     let footprint = grid.path_position_footprint(object);

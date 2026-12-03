@@ -32,8 +32,9 @@ use game_engine::common::well_known_keys::{
     key_team_unit_type5, key_team_unit_type6, key_team_unit_type7,
 };
 use generals_game_domain::primitives::{Bool, Coord3D, Int};
+use rustc_hash::FxHashSet;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Host services needed while admitting or retiring prototype definitions.
 ///
@@ -132,6 +133,9 @@ pub struct TeamPrototypeCatalog {
     prototype_controllers: HashMap<String, Option<u32>>,
     /// C++ Player::m_teamList order, keyed by the receiving session player ID.
     player_prototype_order: HashMap<u32, Vec<String>>,
+    /// Live (controller, Arc address) pairs for pending generic hooks.
+    /// The catalog retains each allocation until replacement invalidates this index.
+    player_prototype_membership: OnceLock<FxHashSet<(u32, usize)>>,
     next_prototype_id: TeamPrototypeID,
 }
 
@@ -148,6 +152,7 @@ impl TeamPrototypeCatalog {
             prototype_order: Vec::new(),
             prototype_controllers: HashMap::new(),
             player_prototype_order: HashMap::new(),
+            player_prototype_membership: OnceLock::new(),
             next_prototype_id: 1,
         }
     }
@@ -196,6 +201,7 @@ impl TeamPrototypeCatalog {
         self.prototype_order.clear();
         self.prototype_controllers.clear();
         self.player_prototype_order.clear();
+        self.player_prototype_membership.take();
         self.next_prototype_id = 1;
     }
 
@@ -233,10 +239,7 @@ impl TeamPrototypeCatalog {
 
         prototype.set_id(self.mint_prototype_id());
         let prototype = Arc::new(prototype);
-        if !self.prototypes.contains_key(name.as_str()) {
-            self.prototype_order.push(name.to_string());
-        }
-        self.prototypes.insert(name.to_string(), prototype.clone());
+        self.admit_existing_prototype(prototype.clone());
         if let Some(controller) = controller {
             self.prototype_controllers.insert(name.to_string(), controller);
             for order in self.player_prototype_order.values_mut() {
@@ -277,6 +280,7 @@ impl TeamPrototypeCatalog {
         if !self.prototypes.contains_key(&name) {
             self.prototype_order.push(name.clone());
         }
+        self.player_prototype_membership.take();
         self.prototypes.insert(name, prototype);
     }
 
@@ -353,6 +357,7 @@ impl TeamPrototypeCatalog {
                 return false;
             }
         }
+        self.player_prototype_membership.take();
         for order in self.player_prototype_order.values_mut() {
             order.retain(|name| !entries.iter().any(|(saved, _, _)| saved == name));
         }
@@ -374,14 +379,19 @@ impl TeamPrototypeCatalog {
     /// Whether a live catalog entry is exactly this prototype handle and is
     /// admitted for the controller's visitation order.
     pub fn owns_prototype_for_controller(&self, controller: u32, prototype: &Arc<TeamPrototype>) -> bool {
-        let name = prototype.get_name().as_str();
-        self.player_prototype_order
-            .get(&controller)
-            .is_some_and(|order| order.iter().any(|candidate| candidate == name))
-            && self
-                .prototypes
-                .get(name)
-                .is_some_and(|current| Arc::ptr_eq(current, prototype))
+        self.player_prototype_membership
+            .get_or_init(|| {
+                self.player_prototype_order
+                    .iter()
+                    .flat_map(|(&controller, order)| {
+                        order.iter().filter_map(move |name| {
+                            let current = self.prototypes.get(name)?;
+                            Some((controller, Arc::as_ptr(current).addr()))
+                        })
+                    })
+                    .collect()
+            })
+            .contains(&(controller, Arc::as_ptr(prototype).addr()))
     }
 
     /// Whether the live catalog entry is exactly this prototype handle.
@@ -445,6 +455,7 @@ impl TeamPrototypeCatalog {
         if !self.prototypes.contains_key(name) {
             return false;
         }
+        self.player_prototype_membership.take();
         for order in self.player_prototype_order.values_mut() {
             order.retain(|candidate| candidate != name);
         }
@@ -464,6 +475,7 @@ impl TeamPrototypeCatalog {
         if !self.prototypes.contains_key(name) {
             return false;
         }
+        self.player_prototype_membership.take();
         for order in self.player_prototype_order.values_mut() {
             order.retain(|candidate| candidate != name);
         }
@@ -496,7 +508,7 @@ impl TeamPrototypeCatalog {
         let mut updated = (*prototype).clone();
         let next = updated.get_production_priority().saturating_add(delta);
         updated.set_production_priority(next);
-        self.prototypes.insert(prototype_name.to_string(), Arc::new(updated));
+        self.admit_existing_prototype(Arc::new(updated));
         Some(next)
     }
 
@@ -506,7 +518,7 @@ impl TeamPrototypeCatalog {
         let delta = updated.get_production_priority_success_increase();
         let next = updated.get_production_priority().saturating_add(delta);
         updated.set_production_priority(next);
-        self.prototypes.insert(prototype_name.to_string(), Arc::new(updated));
+        self.admit_existing_prototype(Arc::new(updated));
         Some(next)
     }
 
@@ -516,7 +528,7 @@ impl TeamPrototypeCatalog {
         let delta = updated.get_production_priority_failure_decrease();
         let next = updated.get_production_priority().saturating_sub(delta);
         updated.set_production_priority(next);
-        self.prototypes.insert(prototype_name.to_string(), Arc::new(updated));
+        self.admit_existing_prototype(Arc::new(updated));
         Some(next)
     }
 
@@ -530,7 +542,7 @@ impl TeamPrototypeCatalog {
         };
         let mut updated = (*prototype).clone();
         updated.set_attack_priority_name(AsciiString::from(attack_priority_name));
-        self.prototypes.insert(prototype_name.to_string(), Arc::new(updated));
+        self.admit_existing_prototype(Arc::new(updated));
         true
     }
 }
@@ -797,5 +809,30 @@ mod tests {
         let detached = catalog.detached_definition_catalog(None).unwrap();
         assert_eq!(detached.prototype_names(), catalog.prototype_names());
         assert_eq!(detached.next_prototype_id(), catalog.next_prototype_id());
+    }
+
+    #[test]
+    fn generic_membership_tracks_transfers_replacements_and_restore() {
+        let mut catalog = TeamPrototypeCatalog::new();
+        let first = catalog.admit_definition(
+            "Scout".into(), "Owner".into(), false, None, Some(Some(7)), &mut NullHost,
+        );
+        assert!(catalog.owns_prototype_for_controller(7, &first));
+        assert!(catalog.transfer_prototype_controller("Scout", 8));
+        assert!(!catalog.owns_prototype_for_controller(7, &first));
+        assert!(catalog.owns_prototype_for_controller(8, &first));
+
+        catalog.adjust_team_prototype_priority("Scout", 1).unwrap();
+        assert!(!catalog.owns_prototype_for_controller(8, &first));
+        let current = catalog.owned_team_prototypes_for_controller(8).pop().unwrap();
+        assert!(catalog.owns_prototype_for_controller(8, &current));
+        assert!(catalog.restore_player_prototype_orders(&[("Scout".into(), 5, 0)]));
+        assert!(!catalog.owns_prototype_for_controller(8, &current));
+        assert!(catalog.owns_prototype_for_controller(5, &current));
+
+        assert!(catalog.restore_prototype_controller("Scout", None));
+        assert!(!catalog.owns_prototype_for_controller(5, &current));
+        catalog.clear_with_host(&mut NullHost);
+        assert!(!catalog.owns_prototype_for_controller(5, &current));
     }
 }

@@ -293,7 +293,9 @@ impl PathfindingSystem {
             // computeQuickPath builds the direct two-node path instead of
             // consulting A* (which cannot seed an off-map cell).
             if self.leftover_should_force_direct_path_for_off_map_start(start, goal, ground_source)
-                && self.ignored_obstacle_cells().is_none()
+                && self.ignore_obstacle_id.is_none_or(|id| {
+                    self.grid.obstacle_cells_owned(id.0).next().is_none()
+                })
             {
                 self.route_from_points(
                     Self::leftover_compute_quick_path_nodes(start, goal),
