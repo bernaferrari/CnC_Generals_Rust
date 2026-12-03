@@ -278,7 +278,48 @@ impl CnCGameEngine {
         self.message_processor.is_active()
     }
 
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    fn enable_browser_audio_from_input(&mut self, event: &WindowEvent) {
+        use game_engine::common::audio::game_audio::BrowserAudioContent;
+        use game_engine::common::language::{LanguageId, get_current_language};
+
+        if !matches!(
+            event,
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. }
+                | WindowEvent::KeyboardInput {
+                    event: KeyEvent { state: ElementState::Pressed, repeat: false, .. },
+                    ..
+                }
+        ) {
+            return;
+        }
+        let Some(audio) = self.subsystem_manager
+            .get::<crate::subsystem_manager::AudioManagerSubsystem>()
+            .and_then(|audio| audio.receiving_audio_device())
+        else {
+            return;
+        };
+        let Ok(mut audio) = audio.lock() else {
+            return;
+        };
+        match audio.enable_browser_output(|| {
+            let language = match get_current_language() {
+                LanguageId::Us | LanguageId::Uk | LanguageId::Unknown => "English",
+                other => other.to_name(),
+            };
+            let mounts = &self.game_logic.world_services.common().application.file_system;
+            BrowserAudioContent::from_mounted_files(language.to_string(), std::sync::Arc::clone(mounts))
+        }) {
+            Ok(true) => log::info!("Browser audio output opened after user input"),
+            Ok(false) => {}
+            Err(error) => log::warn!("{error}"),
+        }
+    }
+
     pub fn input(&mut self, event: &WindowEvent) -> Result<bool, String> {
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        self.enable_browser_audio_from_input(event);
+
         Ok(match event {
             WindowEvent::KeyboardInput {
                 event:

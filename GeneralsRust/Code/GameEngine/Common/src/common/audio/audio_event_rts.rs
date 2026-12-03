@@ -1369,7 +1369,7 @@ impl AudioEventRts {
         if let Some(content) = paths.browser_content.as_ref() {
             let mut localized_path = paths.prefix(audio_type_to_play, Some(content.language()));
             localized_path.push_str(&filename[index + 1..]);
-            if content.file(&localized_path).is_some() {
+            if content.contains(&localized_path) {
                 *filename = localized_path;
             }
             return;
