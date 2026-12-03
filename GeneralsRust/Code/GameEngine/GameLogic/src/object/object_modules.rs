@@ -885,9 +885,7 @@ impl Object {
         let mut f = f;
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_behavior_utility_kind(module)
-                    .and_then(BehaviorUtilityModuleKindMut::into_spawn_interface)
-                    .map(&mut f)
+                module_spawn_behavior_full_interface(module).map(&mut f)
             });
 
             if result.is_some() {
@@ -904,9 +902,7 @@ impl Object {
         let mut f = f;
         for entry in &self.modules {
             let result = entry.with_module(|module| {
-                module_behavior_utility_kind(module)
-                    .and_then(BehaviorUtilityModuleKindMut::into_slaved_update_interface)
-                    .map(&mut f)
+                module_slaved_update_interface(module).map(&mut f)
             });
 
             if result.is_some() {
@@ -928,9 +924,7 @@ impl Object {
             let mut enslaved = false;
             let mut error = None;
             entry.with_module(|module| {
-                if let Some(mut slaved) = module_behavior_utility_kind(module)
-                    .and_then(BehaviorUtilityModuleKindMut::into_slaved_update_interface)
-                {
+                if let Some(slaved) = module_slaved_update_interface(module) {
                     if let Err(err) = slaved.on_enslave(master_id) {
                         error = Some(err);
                     } else {

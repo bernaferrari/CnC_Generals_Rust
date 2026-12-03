@@ -509,9 +509,7 @@ impl Object {
         log::debug!("Object {} notifying behavior modules of capture", self.id);
         for entry in &self.modules {
             entry.with_module(|module| {
-                if let Some(kind) = module_behavior_utility_kind(module) {
-                    kind.notify_capture(old_owner.as_ref(), new_owner.as_ref());
-                }
+                notify_behavior_utility_capture(module, old_owner.as_ref(), new_owner.as_ref());
             });
         }
 

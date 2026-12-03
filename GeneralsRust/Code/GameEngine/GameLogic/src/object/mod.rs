@@ -191,94 +191,49 @@ struct ModuleSpecialAbilityUpdateProxy {
     entry: Arc<ModuleEntry>,
 }
 
-enum BehaviorUtilityModuleKindMut<'a> {
-    SpawnBehavior(&'a mut crate::object::behavior::spawn_behavior::SpawnBehaviorModule),
-    SlavedUpdate(&'a mut crate::object::update::slaved_update::SlavedUpdateModule),
-    Overcharge(&'a mut crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule),
-    TechBuilding(
-        &'a mut crate::object::behavior::tech_building_behavior::TechBuildingBehaviorModule,
-    ),
-    PropagandaTower(
-        &'a mut crate::object::behavior::propaganda_tower_behavior::PropagandaTowerBehaviorModule,
-    ),
-}
-
-impl<'a> BehaviorUtilityModuleKindMut<'a> {
-    fn into_spawn_interface(
-        self,
-    ) -> Option<&'a mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface> {
-        match self {
-            Self::SpawnBehavior(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
-
-    fn into_slaved_update_interface(self) -> Option<&'a mut dyn SlavedUpdateInterface> {
-        match self {
-            Self::SlavedUpdate(module) => Some(module.behavior_mut()),
-            _ => None,
-        }
-    }
-
-    fn notify_capture(
-        self,
-        old_owner: Option<&Arc<RwLock<Player>>>,
-        new_owner: Option<&Arc<RwLock<Player>>>,
-    ) {
-        match self {
-            Self::Overcharge(module) => module.behavior_mut().on_capture(old_owner, new_owner),
-            Self::TechBuilding(module) => {
-                let _ = module.behavior_mut().on_capture(None, None);
-            }
-            Self::PropagandaTower(module) => module.behavior_mut().on_capture(old_owner, new_owner),
-            Self::SpawnBehavior(_) | Self::SlavedUpdate(_) => {}
-        }
-    }
-}
-
-fn module_behavior_utility_kind(
+fn module_spawn_behavior_full_interface(
     module: &mut dyn Module,
-) -> Option<BehaviorUtilityModuleKindMut<'_>> {
-    if module
-        .as_any()
-        .is::<crate::object::behavior::spawn_behavior::SpawnBehaviorModule>()
+) -> Option<&mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface> {
+    (module as &mut dyn Any)
+        .downcast_mut::<crate::object::behavior::spawn_behavior::SpawnBehaviorModule>()
+        .map(|module| {
+            module.behavior_mut()
+                as &mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface
+        })
+}
+
+fn module_slaved_update_interface(
+    module: &mut dyn Module,
+) -> Option<&mut dyn SlavedUpdateInterface> {
+    (module as &mut dyn Any)
+        .downcast_mut::<crate::object::update::slaved_update::SlavedUpdateModule>()
+        .map(|module| module.behavior_mut() as &mut dyn SlavedUpdateInterface)
+}
+
+fn notify_behavior_utility_capture(
+    module: &mut dyn Module,
+    old_owner: Option<&Arc<RwLock<Player>>>,
+    new_owner: Option<&Arc<RwLock<Player>>>,
+) {
+    if let Some(module) = (module as &mut dyn Any)
+        .downcast_mut::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>()
     {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::spawn_behavior::SpawnBehaviorModule>()
-            .map(|m| BehaviorUtilityModuleKindMut::SpawnBehavior(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>(
-            )
-            .map(|m| BehaviorUtilityModuleKindMut::Overcharge(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::tech_building_behavior::TechBuildingBehaviorModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::tech_building_behavior::TechBuildingBehaviorModule>()
-            .map(|m| BehaviorUtilityModuleKindMut::TechBuilding(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::propaganda_tower_behavior::PropagandaTowerBehaviorModule>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::behavior::propaganda_tower_behavior::PropagandaTowerBehaviorModule>()
-            .map(|m| BehaviorUtilityModuleKindMut::PropagandaTower(m));
+        module.behavior_mut().on_capture(old_owner, new_owner);
+        return;
     }
     if let Some(module) = (module as &mut dyn Any)
-        .downcast_mut::<crate::object::update::slaved_update::SlavedUpdateModule>(
-    ) {
-        return Some(BehaviorUtilityModuleKindMut::SlavedUpdate(module));
+        .downcast_mut::<crate::object::behavior::tech_building_behavior::TechBuildingBehaviorModule>(
+        )
+    {
+        let _ = module.behavior_mut().on_capture(None, None);
+        return;
     }
-
-    None
+    if let Some(module) = (module as &mut dyn Any)
+        .downcast_mut::<crate::object::behavior::propaganda_tower_behavior::PropagandaTowerBehaviorModule>(
+        )
+    {
+        module.behavior_mut().on_capture(old_owner, new_owner);
+    }
 }
 
 enum UpgradeModuleKindMut<'a> {
