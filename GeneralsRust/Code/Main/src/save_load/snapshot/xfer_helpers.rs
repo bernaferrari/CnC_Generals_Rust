@@ -189,61 +189,6 @@ where
     Ok(())
 }
 
-pub(super) fn xfer_vec_f32(xfer: &mut dyn Xfer, data: &mut Vec<f32>) -> SaveLoadResult<()> {
-    let mut len = data.len() as u32;
-    xfer.xfer_u32(&mut len)?;
-    if xfer.get_mode() == XferMode::Load {
-        data.clear();
-        for _ in 0..len {
-            let mut val = 0.0f32;
-            val.xfer(xfer)?;
-            data.push(val);
-        }
-    } else {
-        for item in data.iter_mut() {
-            item.xfer(xfer)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn xfer_vec_bool(xfer: &mut dyn Xfer, data: &mut Vec<bool>) -> SaveLoadResult<()> {
-    let mut len = data.len() as u32;
-    xfer.xfer_u32(&mut len)?;
-    if xfer.get_mode() == XferMode::Load {
-        data.clear();
-        for _ in 0..len {
-            let mut val = false;
-            val.xfer(xfer)?;
-            data.push(val);
-        }
-    } else {
-        for item in data.iter_mut() {
-            item.xfer(xfer)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn xfer_vec_u8(xfer: &mut dyn Xfer, data: &mut Vec<u8>) -> SaveLoadResult<()> {
-    let mut len = data.len() as u32;
-    xfer.xfer_u32(&mut len)?;
-    if xfer.get_mode() == XferMode::Load {
-        data.clear();
-        data.reserve(len as usize);
-        for _ in 0..len {
-            let mut val = 0u8;
-            val.xfer(xfer)?;
-            data.push(val);
-        }
-    } else {
-        for item in data.iter_mut() {
-            item.xfer(xfer)?;
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn xfer_vec_vec3(xfer: &mut dyn Xfer, data: &mut Vec<glam::Vec3>) -> SaveLoadResult<()> {
     let mut len = data.len() as u32;
     xfer.xfer_u32(&mut len)?;

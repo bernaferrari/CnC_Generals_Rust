@@ -73,7 +73,6 @@ mod ability_hijack_persist;
 mod booby_trap_persist;
 mod carpet_bomb_persist;
 mod client_drawable;
-mod client_drawable_xfer;
 mod game_client_save;
 mod game_state;
 mod hotkey_squad_persist;
@@ -90,7 +89,6 @@ mod production_door_persist;
 mod rebuild_hole_persist;
 mod receiving_template;
 mod restore;
-mod shroud;
 mod special_power_cooldown_persist;
 mod special_powers;
 mod subdual_persist;
@@ -177,7 +175,7 @@ pub use game_client_save::{
     validate_game_client_archive,
 };
 pub use game_state::*;
-pub use gamelogic::system::shroud_manager::{
+pub use generals_sim::shroud::{
     ShroudCellSnapshot, ShroudGridSnapshot, ShroudPendingUndoRevealSnapshot, ShroudSnapshot,
 };
 pub use geometry_shape_persist::{

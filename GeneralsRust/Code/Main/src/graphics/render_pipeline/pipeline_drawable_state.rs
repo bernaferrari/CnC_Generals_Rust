@@ -975,8 +975,6 @@ mod tests {
     fn recoil_and_muzzle_follow_original_draws_across_snapshot_restore() {
         use crate::assets::{AuthoredDrawRecoilKinematics, W3dWeaponBarrelBinding, W3dWeaponBarrelTopology};
         use crate::save_load::snapshot::ClientDrawableRecoilPhase::{Idle, RecoilStart, Settle};
-        use crate::save_load::{XferData, XferLoad, XferSave};
-        use std::io::Cursor;
 
         let topology = W3dWeaponBarrelTopology {
             slots: [
@@ -1019,11 +1017,9 @@ mod tests {
         assert_eq!(live.recoil_slots[0][1].phase, Idle);
         assert_eq!(live.recoil_slots[0][1].recoil_rate, 2.0);
 
-        let mut saved = snapshot_from_visual_state(7, 0, &live).unwrap();
-        let mut bytes = Cursor::new(Vec::new());
-        saved.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-        let mut decoded = ClientDrawableStateSnapshot::default();
-        decoded.xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner()))).unwrap();
+        let saved = snapshot_from_visual_state(7, 0, &live).unwrap();
+        let bytes = bincode_legacy::serialize(&saved).unwrap();
+        let decoded: ClientDrawableStateSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
         let mut restored = ObjectVisualState {
             identity: Some(identity),
             recoil_slots: restored_recoil_slots_for_topology(&decoded, &topology, &kinematics).unwrap(),

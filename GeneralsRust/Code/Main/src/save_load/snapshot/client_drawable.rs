@@ -120,9 +120,6 @@ impl ClientDrawableAnimationSnapshot {
 }
 
 /// Supported C++ W3DModelDraw playback modes.
-///
-/// Ping-pong and unsupported source modes have no complete active Main state
-/// representation, so they are intentionally absent from the durable DTO.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClientDrawableAnimationMode {
     #[default]
@@ -131,7 +128,7 @@ pub enum ClientDrawableAnimationMode {
     Once,
     LoopBackwards,
     OnceBackwards,
-    // Appended: existing positional enum discriminants remain unchanged.
+    // Keep the existing Serde variant order for saved animations.
     LoopPingPong,
 }
 
@@ -167,6 +164,34 @@ impl ClientDrawableRecoilSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_drawable_animation_modes_preserve_saved_discriminants() {
+        use crate::save_load::snapshot::world_codec::decode_exact;
+        use ClientDrawableAnimationMode::*;
+
+        for (index, mode) in [
+            Manual,
+            Loop,
+            Once,
+            LoopBackwards,
+            OnceBackwards,
+            LoopPingPong,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bytes = bincode_legacy::serialize(&mode).unwrap();
+            assert_eq!(bytes, (index as u32).to_le_bytes());
+            assert_eq!(
+                decode_exact::<ClientDrawableAnimationMode>(&bytes).unwrap(),
+                mode
+            );
+        }
+        for invalid in [6_u32, 255] {
+            assert!(decode_exact::<ClientDrawableAnimationMode>(&invalid.to_le_bytes()).is_err());
+        }
+    }
 
     #[test]
     fn client_drawable_dto_defaults_to_no_visual_replay() {
