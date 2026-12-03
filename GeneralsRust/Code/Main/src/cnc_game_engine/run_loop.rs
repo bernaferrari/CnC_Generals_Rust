@@ -464,6 +464,16 @@ pub async fn run_cnc_game_with_archive_images(
                     }
 
                     if engine_init_future.is_none() {
+                        // The browser supplies its initial physical extent through
+                        // ResizeObserver after the canvas is attached to the page.
+                        #[cfg(target_arch = "wasm32")]
+                        if let Some(pending) = pending_engine_window.as_ref() {
+                            let size = pending.inner_size();
+                            if size.width == 0 || size.height == 0 {
+                                return Ok(());
+                            }
+                        }
+
                         if let Some(created_window) = pending_engine_window.take() {
                             #[cfg(target_os = "windows")]
                             {
@@ -526,6 +536,7 @@ pub async fn run_cnc_game_with_archive_images(
                                     } else {
                                         created_window.set_visible(true);
                                         created_window.focus_window();
+                                        #[cfg(not(target_arch = "wasm32"))]
                                         apply_runtime_host_window_placement(created_window);
                                         if !apply_runtime_host_window_visibility(
                                             created_window,
