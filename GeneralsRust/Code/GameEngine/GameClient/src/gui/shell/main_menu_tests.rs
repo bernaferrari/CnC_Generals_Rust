@@ -868,6 +868,37 @@ mod tests {
     }
 
     #[test]
+    fn quit_confirmation_releases_the_menu_root_before_creating_its_modal() {
+        crate::test_support::ensure_ambient_host();
+        with_campaign_start_global_data_restored(|| {
+            game_engine::common::ini::ini_game_data::ensure_global_data().write().windowed = false;
+            with_game_client_window_owner(|client| {
+                let owner = client.window_manager_owner().clone();
+                let menu_root = owner.with_manager(|manager| {
+                    manager.bind_layout_source(|path| {
+                        assert_eq!(path, "Window/Menus/QuitMessageBox.wnd");
+                        Ok(Some(concat!(
+                            "FILE_VERSION = 2;\nWINDOW\n",
+                            "NAME = \"QuitMessageBox.wnd:MessageBoxParent\";\n",
+                            "WINDOWTYPE = USER;\nEND\n",
+                        ).into()))
+                    });
+                    manager.test_create_window(None, 0, 0, 100, 100).unwrap()
+                });
+
+                with_menu_effects(client, |effects| {
+                    let _root_during_button_callback = menu_root.borrow_mut();
+                    MainMenu::perform_quit_request(effects);
+                });
+
+                owner.with_manager_ref(|manager| {
+                    assert!(manager.find_window_by_name("QuitMessageBox.wnd:MessageBoxParent").is_some());
+                });
+            });
+        });
+    }
+
+    #[test]
     fn test_no_cd_retry_keeps_prompt_open_without_starting_campaign() {
         crate::test_support::ensure_ambient_host();
         let mut menu = MainMenu::new();

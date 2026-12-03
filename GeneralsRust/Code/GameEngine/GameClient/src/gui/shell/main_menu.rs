@@ -1516,18 +1516,15 @@ impl MainMenu {
             return;
         }
 
-        let yes: MessageBoxFunc = Box::new(|effects| {
-            effects.with_main_menu(|menu, effects| menu.confirm_quit(effects));
-        });
-        let _ = effects.with_manager(|manager, effects| {
-            quit_message_box_yes_no(
-                &crate::game_text::GameText::fetch("GUI:QuitPopupTitle"),
-                &crate::game_text::GameText::fetch("GUI:QuitPopupMessage"),
-                Some(yes),
-                None,
-                manager,
-                effects,
-            )
+        // A button callback can still hold the main-menu root. Dialog
+        // creation relinks the roots, so run it after the WND event releases it.
+        effects.queue_window_operation(|manager, effects| {
+            let yes: MessageBoxFunc = Box::new(|effects| {
+                effects.with_main_menu(|menu, effects| menu.confirm_quit(effects));
+            });
+            let title = manager.fetch_game_text("GUI:QuitPopupTitle");
+            let message = manager.fetch_game_text("GUI:QuitPopupMessage");
+            quit_message_box_yes_no(&title, &message, Some(yes), None, manager, effects);
         });
     }
 
