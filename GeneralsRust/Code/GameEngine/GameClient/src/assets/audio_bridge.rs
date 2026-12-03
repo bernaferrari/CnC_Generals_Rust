@@ -355,6 +355,7 @@ mod tests {
     use super::*;
     use crate::assets::AssetConfig;
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn stopping_during_load_releases_the_asset_without_starting_the_mixer() {
         pollster::block_on(async {
@@ -376,6 +377,13 @@ mod tests {
             let mut event = AudioEventRts::with_event_name(sound.to_str().unwrap());
             event.set_playing_handle(21);
             bridge.play(&event).unwrap();
+            // A task submitted after playback on its single worker runs once
+            // playback has polled the load and parked at the held permit.
+            let (ready, worker_polled) = std::sync::mpsc::channel();
+            bridge.spawn(async move {
+                let _ = ready.send(());
+            }).unwrap();
+            worker_polled.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
             assert!(bridge.is_playing(21));
             assert_eq!(manager.get_stats().loads_completed, 0);
 
