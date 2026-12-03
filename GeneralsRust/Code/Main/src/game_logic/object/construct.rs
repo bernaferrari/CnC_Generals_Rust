@@ -1051,7 +1051,6 @@ impl Object {
             partition_threat_value: 0,
             partition_last_affect: None,
             partition_last_affect_applied: false,
-            partition_last_look: None,
 
             auto_acquire_idle_bits,
             forbid_player_commands,
@@ -1872,7 +1871,6 @@ impl Object {
             partition_threat_value: 0,
             partition_last_affect: None,
             partition_last_affect_applied: false,
-            partition_last_look: None,
 
             auto_acquire_idle_bits,
             forbid_player_commands,

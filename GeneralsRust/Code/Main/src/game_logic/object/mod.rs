@@ -2486,10 +2486,6 @@ pub struct Object {
     /// A cached payload is not an applied cell receipt before map-grid admission.
     #[serde(skip)]
     pub(crate) partition_last_affect_applied: bool,
-    /// Last doShroudReveal looker (C++ Object::m_partitionLastLook).
-    #[serde(default)]
-    pub partition_last_look:
-        Option<crate::game_logic::partition_manager::HostPartitionLookStamp>,
 
     /// C++ AutoAcquireEnemiesWhenIdle residual (AAS_Idle bit).
     /// C++ `AIUpdateModuleData::m_autoAcquireEnemiesWhenIdle` bitfield.
