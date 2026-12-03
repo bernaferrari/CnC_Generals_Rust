@@ -1860,35 +1860,27 @@ impl GameLogic {
         name: &str,
         has_flight_profile: bool,
     ) -> ReceivingProjectileResolution {
-        use crate::game_logic::projectile_definitions::{
-            ProjectileUpdateFamily, projectile_update_family,
-        };
+        use crate::game_logic::projectile_definitions::ProjectileUpdateFamily;
 
         let name = name.trim();
         if name.is_empty() || name.eq_ignore_ascii_case("none") {
             return ReceivingProjectileResolution::Projectileless;
         }
-        let Some(definition) = self
-            .receiving_object_definitions
-            .as_ref()
-            .and_then(|definitions| definitions.get(name))
-        else {
-            return ReceivingProjectileResolution::Projectileless;
-        };
-        for module in &definition.behavior_modules {
-            let Some(family) = projectile_update_family(&module.class_name) else {
-                continue;
-            };
-            return match family {
+        use crate::game_logic::projectile_definitions::ProjectileTemplateResolution;
+        match self.projectile_definitions.template_resolution(name) {
+            ProjectileTemplateResolution::Absent => ReceivingProjectileResolution::Projectileless,
+            ProjectileTemplateResolution::NoProjectileUpdateInterface => {
+                ReceivingProjectileResolution::PlaceAtDestination
+            }
+            ProjectileTemplateResolution::ProjectileUpdate(family) => match family {
                 ProjectileUpdateFamily::MissileAI | ProjectileUpdateFamily::DumbProjectile
                     if has_flight_profile =>
                 {
                     ReceivingProjectileResolution::Flight
                 }
                 family => ReceivingProjectileResolution::Unsupported(family),
-            };
+            },
         }
-        ReceivingProjectileResolution::PlaceAtDestination
     }
 
     fn create_accepted_projectile_actor(

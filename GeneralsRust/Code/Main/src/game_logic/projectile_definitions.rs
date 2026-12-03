@@ -77,12 +77,37 @@ pub(in crate::game_logic) struct ProjectileProfile {
     pub(in crate::game_logic) missile_launch: Option<ProjectileMissileLaunch>,
     pub(in crate::game_logic) gravity: f32,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::game_logic) enum ProjectileTemplateResolution {
+    /// Empty/NONE or no object template row was admitted with this content.
+    Absent,
+    /// The object template row exists and has no ProjectileUpdateInterface.
+    NoProjectileUpdateInterface,
+    /// The first ProjectileUpdateInterface in authored module order.
+    ProjectileUpdate(ProjectileUpdateFamily),
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProjectileDefinitions {
     entries: HashMap<String, ProjectileProfile>,
+    template_updates: HashMap<String, Option<ProjectileUpdateFamily>>,
     geometry: HashMap<String, super::HostGeometryInfo>,
 }
 impl ProjectileDefinitions {
+    /// Resolve object-template existence independently of whether this host
+    /// supports the projectile flight family. Weapon.cpp:397-405 resolves the
+    /// object name first; Weapon.cpp:1118-1142 then inspects behavior modules.
+    pub(in crate::game_logic) fn template_resolution(&self, name: &str) -> ProjectileTemplateResolution {
+        let name = name.trim();
+        if name.is_empty() || name.eq_ignore_ascii_case("none") {
+            return ProjectileTemplateResolution::Absent;
+        }
+        match self.template_updates.get(name) {
+            None => ProjectileTemplateResolution::Absent,
+            Some(None) => ProjectileTemplateResolution::NoProjectileUpdateInterface,
+            Some(Some(family)) => ProjectileTemplateResolution::ProjectileUpdate(*family),
+        }
+    }
     pub(in crate::game_logic) fn get(&self, name: &str) -> Option<&ProjectileProfile> {
         let name = name.trim();
         if name.is_empty() || name.eq_ignore_ascii_case("none") {
@@ -181,6 +206,11 @@ impl ProjectileDefinitions {
         if name.is_empty() || self.entries.contains_key(name) {
             return Ok(false);
         }
+        let first_update = definition
+            .behavior_modules
+            .iter()
+            .find_map(|module| projectile_update_family(&module.class_name));
+        self.template_updates.insert(name.to_owned(), first_update);
         let mut geometry_template = super::ThingTemplate::new(name);
         super::GameLogic::apply_authored_geometry(&mut geometry_template, definition);
         self.geometry
@@ -195,11 +225,7 @@ impl ProjectileDefinitions {
         // explicit unsupported-flight boundary for this host. Neither case may
         // become a supported flight profile merely because a later module or
         // the bare object name exists.
-        let Some(first_update) = definition
-            .behavior_modules
-            .iter()
-            .find_map(|module| projectile_update_family(&module.class_name))
-        else {
+        let Some(first_update) = first_update else {
             return Ok(false);
         };
         if !first_update.supported_by_receiving_flight() {
