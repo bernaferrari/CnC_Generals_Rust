@@ -878,38 +878,12 @@ pub struct GameLogic {
     pub(super) raptor_scatter_misses: u32,
     /// Honesty: NapalmMissile / MiG projectiles spawned residual.
     pub(super) mig_missiles_spawned: u32,
-    /// Honesty: RangerFlashBangGrenade projectiles spawned residual.
-    pub(super) flashbang_grenades_spawned: u32,
-    /// Honesty: Flashbang ScatterRadius aim offsets applied.
-    pub(super) flashbang_scatter_applied: u32,
-    /// Honesty: Flashbang ScatterRadius residual misses intended target.
-    pub(super) flashbang_scatter_misses: u32,
-    /// Honesty: HumveeMissile / PatriotMissile TOW projectiles spawned residual.
-    pub(super) humvee_tow_missiles_spawned: u32,
-    /// Honesty: Humvee ground TOW ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) humvee_tow_scatter_applied: u32,
-    /// Honesty: Humvee ground TOW ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) humvee_tow_scatter_misses: u32,
     /// Honesty: Humvee TOW residual fires (spawn or instant fallback).
     pub(super) humvee_tow_residual_fires: u32,
-    /// Honesty: DragonTankFlameProjectile spawned residual.
-    pub(super) dragon_flame_missiles_spawned: u32,
-    /// Honesty: ToxinTruckStreamProjectile spawned residual.
-    pub(super) toxin_stream_missiles_spawned: u32,
-    /// Honesty: TechnicalRPGMissile spawned residual.
-    pub(super) technical_rpg_missiles_spawned: u32,
-    /// Honesty: Technical cannon GenericTankShell spawned residual.
-    pub(super) technical_cannon_shells_spawned: u32,
-    /// Honesty: Technical cannon ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) technical_cannon_scatter_applied: u32,
-    /// Honesty: TechnicalCannon ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) technical_cannon_scatter_misses: u32,
     /// Honesty: CleanupStreamProjectile spawned residual.
     pub(super) cleanup_stream_missiles_spawned: u32,
     /// Honesty: Angry Mob rock/molotov projectiles spawned residual.
     pub(super) angry_mob_projectiles_spawned: u32,
-    /// Honesty: USA tank gun residual units hit.
-    pub(super) usa_tank_residual_units_hit: u32,
 
     /// Host Comanche combat residual honesty (20mm + anti-tank dual-radius).
     /// Rocket pods residual counters remain separate below.

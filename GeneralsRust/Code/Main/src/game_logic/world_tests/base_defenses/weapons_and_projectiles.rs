@@ -869,7 +869,19 @@ fn midflight_dumb_shell_detonates_without_retail_flight_path_after_load() {
         crate::game_logic::AttackFireResult::Success
     );
     logic.drain_pending_projectiles_into_combat();
-    let shell = logic.combat_system.projectiles_snapshot()[0].id;
+    let launched = logic.combat_system.projectiles_snapshot().remove(0);
+    let shell = launched.id;
+    assert!(matches!(
+        launched.flight,
+        Some(generals_sim::combat::projectile_flight::ProjectileFlight::Dumb(_))
+    ));
+    let rng_before = logic.logic_random.seed_words();
+    logic.jam_combat_projectile_after_subdual_edge(shell);
+    assert_eq!(logic.logic_random.seed_words(), rng_before);
+    assert_eq!(logic.ecm_missiles_jammed, 0);
+    let after_jam = logic.combat_system.projectiles_snapshot().remove(0);
+    assert_eq!(after_jam.target_id, launched.target_id);
+    assert_eq!(after_jam.target_position, launched.target_position);
 
     for _ in 0..5 {
         let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);

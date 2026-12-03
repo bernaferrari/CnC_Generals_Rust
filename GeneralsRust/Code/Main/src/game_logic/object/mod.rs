@@ -1946,19 +1946,6 @@ pub struct Object {
     /// C++ AuroraBomb SpecialObject residual (dive bomb).
     #[serde(default)]
     pub aurora_bomb_projectile: bool,
-    /// Host residual: Technical cannon GenericTankShell in flight.
-    #[serde(default)]
-    pub technical_cannon_shell_projectile: bool,
-    #[serde(default)]
-    pub technical_cannon_shell_from: Option<[f32; 3]>,
-    #[serde(default)]
-    pub technical_cannon_shell_aim: Option<[f32; 3]>,
-    #[serde(default)]
-    pub technical_cannon_shell_launch_frame: Option<u32>,
-    #[serde(default)]
-    pub technical_cannon_shell_flight_frames: u32,
-    #[serde(default)]
-    pub technical_cannon_shell_intended: Option<u32>,
     /// Host residual: CleanupStreamProjectile in flight.
     #[serde(default)]
     pub cleanup_stream_projectile: bool,
@@ -2784,8 +2771,6 @@ mod kill_special_reentry_tests;
 mod damage_status_type_owner_tests;
 #[cfg(test)]
 mod source_template_damage_tests;
-#[cfg(test)]
-mod projectile_subdual_jam_tests;
 mod entity_lifecycle_tags;
 mod entity_lifecycle_weapon_slots;
 mod fx;
