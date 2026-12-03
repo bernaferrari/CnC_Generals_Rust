@@ -339,18 +339,6 @@ fn find_hsqd_suffix(bytes: &[u8]) -> Option<&[u8]> {
         .map(|range| &bytes[range.start + 4..range.end])
 }
 
-#[cfg(test)]
-fn typed_control_groups_record_for_test(
-    owned: &ControlGroupSave,
-) -> super::LifecycleRecordSnapshot {
-    let mut legacy = Vec::new();
-    write_control_groups(&mut legacy, owned).unwrap();
-    let (typed, prefix_len) =
-        super::lifecycle_records::LifecycleRecordSnapshots::from_legacy_bytes(&legacy).unwrap();
-    assert_eq!(prefix_len, legacy.len());
-    typed.hotkey_squads.unwrap()
-}
-
 fn append_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
@@ -497,7 +485,7 @@ mod tests {
                 // typed schema-61 body. The snapshot tail must not regain an
                 // independent positional HSQD record.
                 snapshot.lifecycle_records.hotkey_squads =
-                    Some(typed_control_groups_record_for_test(&groups));
+                    Some(typed_control_groups_record(&groups).unwrap());
                 let encoded = bincode_legacy::serialize(&snapshot).unwrap();
                 let snapshot = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
                 assert!(

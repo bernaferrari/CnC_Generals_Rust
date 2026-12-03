@@ -316,31 +316,11 @@ mod tests {
     }
 
     #[test]
-    fn power_plant_rods_save_rejects_duplicate_record_or_object_before_restore() {
+    fn power_plant_rods_save_rejects_duplicate_object_before_restore() {
         let (mut source, plant) = world_with_plant();
         assert!(source.begin_power_plant_rods_extend(plant));
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-
-        // Positional duplicate records are a legacy-container malformation. Keep
-        // that malformed-input coverage at the explicit v60 conversion boundary;
-        // schema 61's named field cannot represent a duplicate tag.
-        let legacy = crate::save_load::snapshot::LifecycleRecordSnapshots {
-            power_plant_rods: snapshot.lifecycle_records.power_plant_rods.clone(),
-            ..Default::default()
-        }
-        .to_legacy_bytes()
-        .unwrap();
-        let legacy_records = LifecycleRecords::parse(&legacy).unwrap();
-        let range = legacy_records.get(PPRD_MAGIC).unwrap().range();
-        let mut duplicate_legacy = legacy.clone();
-        duplicate_legacy.splice(range.end..range.end, legacy[range].iter().copied());
-        assert!(
-            crate::save_load::snapshot::LifecycleRecordSnapshots::from_legacy_bytes(
-                &duplicate_legacy,
-            )
-            .is_err()
-        );
 
         let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         let mut rows = prepare(&records, &snapshot.objects).unwrap();

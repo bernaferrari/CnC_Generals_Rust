@@ -75,7 +75,7 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
         .unwrap();
     assert!(read_typed_control_groups(&snapshot.lifecycle_records).unwrap().is_none());
     snapshot.lifecycle_records.hotkey_squads =
-        Some(typed_control_groups_record_for_test(&owned(&[42, 9001, 42])));
+        Some(typed_control_groups_record(&owned(&[42, 9001, 42])).unwrap());
     assert_eq!(
         read_typed_control_groups(&snapshot.lifecycle_records)
             .unwrap()
@@ -83,7 +83,7 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
         [42, 9001, 42]
     );
     snapshot.lifecycle_records.hotkey_squads =
-        Some(typed_control_groups_record_for_test(&owned(&[99])));
+        Some(typed_control_groups_record(&owned(&[99])).unwrap());
     let encoded = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = GameLogic::new();
