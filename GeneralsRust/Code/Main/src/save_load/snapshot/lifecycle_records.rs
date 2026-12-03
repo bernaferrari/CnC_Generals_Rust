@@ -889,15 +889,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::PointDefenseRows(records) => {
-                let payload = super::point_defense_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::PointDefenseRows(_) => {
+                return Err(corrupted(*b"PDLS", "point defense requires typed snapshots"));
             }
             LifecycleRecordPayload::MoneyCrates(_) => {
                 return Err(corrupted(*b"MCRT", "fixture must supply typed records"));
