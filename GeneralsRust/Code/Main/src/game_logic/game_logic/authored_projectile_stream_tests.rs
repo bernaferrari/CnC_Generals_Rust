@@ -436,29 +436,38 @@ fn authored_tertiary_stream_uses_exact_accepted_weapon_template() {
 }
 
 #[test]
-fn missing_receiving_projectile_rejects_before_ammo_effects_or_stream() {
+fn unresolved_authored_projectile_commits_delayed_damage_without_stream() {
+    use crate::game_logic::combat::live_projectileless_delayed_count_for_test;
+
+    // WeaponTemplate::postProcessLoad leaves m_projectileTmpl null for this
+    // unresolved name. Weapon.cpp takes the projectileless delivery branch.
     let (mut world, source, target) = prepare_world([PRIMARY, SECONDARY, TERTIARY], 0, true);
     let marker = world.objects[&source].weapon_discharge_marker().sequence;
-    assert_ne!(
+    assert_eq!(
         world.attack_fire_weapon_update(source, target, 10.0),
         AttackFireResult::Success
     );
     for slot in 0..3u8 {
         assert_eq!(
             world.objects[&source].weapon_slot(slot).unwrap().ammo,
-            Some(8)
+            Some(if slot == 0 { 7 } else { 8 })
         );
     }
     assert_eq!(
         world.objects[&source].weapon_discharge_marker().sequence,
-        marker
+        marker + 1
     );
-    assert!(world.take_weapon_discharges_for_presentation().is_empty());
     world.drain_pending_projectiles_into_combat();
     assert_eq!(world.combat_system.projectile_count(), 0);
-    let _ = world.update_with_dt(1.0 / 30.0);
-    assert!(world.projectile_stream_snapshot().is_empty());
+    assert_eq!(live_projectileless_delayed_count_for_test(&world.combat_system), 1);
+    world.set_current_frame(101);
+    world.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(world.objects[&target].health.current, 100.0);
+    world.set_current_frame(200);
+    world.apply_owned_projectileless_delayed_damage().unwrap();
+    assert!(world.objects[&target].health.current < 100.0);
+    assert_eq!(live_projectileless_delayed_count_for_test(&world.combat_system), 0);
+    assert!(world.projectile_stream_snapshot().is_empty());
 }
 
 #[test]
