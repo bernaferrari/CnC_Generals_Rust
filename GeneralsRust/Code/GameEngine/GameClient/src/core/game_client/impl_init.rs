@@ -1608,7 +1608,7 @@ impl GameClient {
         }
     }
 
-    fn with_window_and_control_bar_effects_and_audio<R>(
+    pub(super) fn with_window_and_control_bar_effects_and_audio<R>(
         &mut self,
         menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
         mut audio: Option<&mut dyn crate::gui::menu_audio::MenuAudioEffects>,

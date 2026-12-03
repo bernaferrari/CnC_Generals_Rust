@@ -57,6 +57,7 @@ pub(super) fn borrow_callback_window<'a>(
 /// The selected window is already borrowed by its callback. Access that exact
 /// value directly; the other windows retain their ordinary tree handles.
 pub(crate) struct TransitionWindowAccess<'state, 'selected> {
+    roots: &'state [Rc<RefCell<GameWindow>>],
     keyboard_focus: &'state mut Option<Weak<RefCell<GameWindow>>>,
     modal_stack: &'state mut Option<Box<ModalWindow>>,
     mouse_capture: &'state mut Option<Weak<RefCell<GameWindow>>>,
@@ -67,6 +68,7 @@ pub(crate) struct TransitionWindowAccess<'state, 'selected> {
 }
 impl<'state, 'selected> TransitionWindowAccess<'state, 'selected> {
     pub(crate) fn new(
+        roots: &'state [Rc<RefCell<GameWindow>>],
         keyboard_focus: &'state mut Option<Weak<RefCell<GameWindow>>>,
         modal_stack: &'state mut Option<Box<ModalWindow>>,
         mouse_capture: &'state mut Option<Weak<RefCell<GameWindow>>>,
@@ -75,6 +77,7 @@ impl<'state, 'selected> TransitionWindowAccess<'state, 'selected> {
         selected: Option<&'selected mut GameWindow>,
     ) -> Self {
         Self {
+            roots,
             keyboard_focus,
             modal_stack,
             mouse_capture,
@@ -137,6 +140,27 @@ impl<'state, 'selected> TransitionWindowAccess<'state, 'selected> {
     ) -> R {
         read(&self.borrow_window(target))
     }
+    /// Resolve the authored name in this manager's live tree, in the same
+    /// search order as the original winGetWindowFromId.
+    pub(crate) fn find_named_window(&self, name: &str) -> Option<Rc<RefCell<GameWindow>>> {
+        fn find(
+            access: &TransitionWindowAccess<'_, '_>,
+            windows: &[Rc<RefCell<GameWindow>>],
+            name: &str,
+        ) -> Option<Rc<RefCell<GameWindow>>> {
+            windows.iter().find_map(|window| {
+                access.with_window(window, |value| {
+                    if value.get_name() == name {
+                        Some(Rc::clone(window))
+                    } else {
+                        find(access, value.children(), name)
+                    }
+                })
+            })
+        }
+        find(self, self.roots, name)
+    }
+
     pub(crate) fn hide_window(&mut self, target: &Rc<RefCell<GameWindow>>, hidden: bool) {
         let children = {
             let mut window = self.borrow_window_mut(target);
@@ -191,13 +215,12 @@ impl WindowManager {
         selected: Option<&'a mut GameWindow>,
     ) -> (
         &'a mut crate::gui::game_window_transitions::GameWindowTransitionsHandler,
-        &'a std::collections::HashMap<i32, Weak<RefCell<GameWindow>>>,
         TransitionWindowAccess<'a, 'a>,
     ) {
         (
             &mut self.transitions,
-            &self.window_by_id,
             TransitionWindowAccess::new(
+                &self.root_windows,
                 &mut self.keyboard_focus,
                 &mut self.modal_stack,
                 &mut self.mouse_capture,
@@ -214,6 +237,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn transitions_resolve_the_receiving_tree_with_a_different_ambient_namespace() {
+        use game_engine::common::common_services::{CommonServices, with_common_services};
+        use game_engine::common::name_key_generator::NameKeyGenerator;
+        use std::sync::Arc;
+
+        let owner_namespace = Arc::new(CommonServices::new());
+        let peer_namespace = Arc::new(CommonServices::new());
+        let name = "MainMenu.wnd:MapBorder2";
+        let owner_id = with_common_services(&owner_namespace, || {
+            NameKeyGenerator::name_to_key("OwnerOnly.wnd:Root");
+            NameKeyGenerator::name_to_key(name) as i32
+        });
+        let mut manager = WindowManager::new();
+        manager.init_with_transition_ini_for_test(
+            concat!(
+                "WindowTransition ExitMain\n",
+                "Window\nWinName = MainMenu.wnd:MapBorder2\nStyle = FLASH\nEND\n",
+                "END",
+            ),
+        );
+        let target = manager.test_create_window_with_id(None, 0, 0, 200, 120, owner_id).unwrap();
+        target.borrow_mut().set_name(name);
+
+        with_common_services(&peer_namespace, || {
+            assert_ne!(NameKeyGenerator::name_to_key(name) as i32, owner_id);
+            let mut target_loan = target.borrow_mut();
+            manager.transition_reverse("ExitMain", Some(&mut target_loan));
+        });
+        for _ in 0..8 {
+            manager.test_update();
+        }
+        assert!(manager.transitions_finished());
+        assert!(target.borrow().is_hidden());
+    }
+
+    #[test]
     fn selected_window_uses_canonical_state_and_clears_only_its_owner() {
         crate::test_support::ensure_ambient_host();
         let window = Rc::new(RefCell::new(GameWindow::new()));
@@ -227,7 +286,7 @@ mod tests {
         peer.keyboard_focus = Some(Rc::downgrade(&peer_window));
         let mut selected = window.borrow_mut();
         {
-            let (_, _, mut access) = owner.transition_parts(Some(&mut selected));
+            let (_, mut access) = owner.transition_parts(Some(&mut selected));
             assert_eq!(
                 access.with_window(&window, |w| w.get_user_data::<u32>().copied()),
                 Some(123)

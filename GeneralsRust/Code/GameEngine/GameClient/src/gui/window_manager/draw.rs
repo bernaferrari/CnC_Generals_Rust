@@ -126,7 +126,7 @@ impl WindowManager {
         // Modal windows stay in root_windows (usually ABOVE); drawing them
         // again from modal_stack double-submits verts and can z-fight.
         {
-            let (transitions, _, mut window_access) = self.transition_parts(None);
+            let (transitions, mut window_access) = self.transition_parts(None);
             transitions.draw(draw_context, &mut window_access);
         }
     }
@@ -138,12 +138,12 @@ impl WindowManager {
         immediate: bool,
         selected: Option<&mut GameWindow>,
     ) {
-        let (transitions, lookup, mut access) = self.transition_parts(selected);
-        transitions.set_group(group_name, immediate, lookup, &mut access);
+        let (transitions, mut access) = self.transition_parts(selected);
+        transitions.set_group(group_name, immediate, &mut access);
     }
     pub fn transition_reverse(&mut self, group_name: &str, selected: Option<&mut GameWindow>) {
-        let (transitions, lookup, mut access) = self.transition_parts(selected);
-        transitions.reverse(group_name, lookup, &mut access);
+        let (transitions, mut access) = self.transition_parts(selected);
+        transitions.reverse(group_name, &mut access);
     }
     pub fn transition_remove(
         &mut self,
@@ -151,7 +151,7 @@ impl WindowManager {
         skip_pending: bool,
         selected: Option<&mut GameWindow>,
     ) {
-        let (transitions, _, mut access) = self.transition_parts(selected);
+        let (transitions, mut access) = self.transition_parts(selected);
         transitions.remove(group_name, skip_pending, &mut access);
     }
 
@@ -162,9 +162,9 @@ impl WindowManager {
         selected: Option<&'a mut GameWindow>,
         lent: &'a mut [&'a mut GameWindow],
     ) {
-        let (transitions, lookup, mut access) = self.transition_parts(selected);
+        let (transitions, mut access) = self.transition_parts(selected);
         access.set_lent(lent);
-        transitions.set_group(group_name, immediate, lookup, &mut access);
+        transitions.set_group(group_name, immediate, &mut access);
     }
     pub(crate) fn transition_reverse_with_lent<'a>(
         &'a mut self,
@@ -172,9 +172,9 @@ impl WindowManager {
         selected: Option<&'a mut GameWindow>,
         lent: &'a mut [&'a mut GameWindow],
     ) {
-        let (transitions, lookup, mut access) = self.transition_parts(selected);
+        let (transitions, mut access) = self.transition_parts(selected);
         access.set_lent(lent);
-        transitions.reverse(group_name, lookup, &mut access);
+        transitions.reverse(group_name, &mut access);
     }
     pub(crate) fn transition_remove_with_lent<'a>(
         &'a mut self,
@@ -183,7 +183,7 @@ impl WindowManager {
         selected: Option<&'a mut GameWindow>,
         lent: &'a mut [&'a mut GameWindow],
     ) {
-        let (transitions, _, mut access) = self.transition_parts(selected);
+        let (transitions, mut access) = self.transition_parts(selected);
         access.set_lent(lent);
         transitions.remove(group_name, skip_pending, &mut access);
     }

@@ -355,7 +355,7 @@ impl WindowManager {
         window: &Rc<RefCell<GameWindow>>,
         hide: bool,
     ) -> WindowResult<()> {
-        let (_, _, mut access) = self.transition_parts(None);
+        let (_, mut access) = self.transition_parts(None);
         access.hide_window(window, hide);
         Ok(())
     }
@@ -367,7 +367,7 @@ impl WindowManager {
         hide: bool,
         selected: Option<&mut GameWindow>,
     ) -> WindowResult<()> {
-        let (_, _, mut access) = self.transition_parts(selected);
+        let (_, mut access) = self.transition_parts(selected);
         access.hide_window(window, hide);
         Ok(())
     }
@@ -378,7 +378,7 @@ impl WindowManager {
         selected: Option<&'a mut GameWindow>,
         lent: &'a mut [&'a mut GameWindow],
     ) -> WindowResult<()> {
-        let (_, _, mut access) = self.transition_parts(selected);
+        let (_, mut access) = self.transition_parts(selected);
         access.set_lent(lent);
         access.hide_window(window, hide);
         Ok(())
@@ -388,7 +388,7 @@ impl WindowManager {
         window_ptr: *const GameWindow,
         children: Vec<Rc<RefCell<GameWindow>>>,
     ) {
-        let (_, _, mut access) = self.transition_parts(None);
+        let (_, mut access) = self.transition_parts(None);
         access.hiding(window_ptr, children);
     }
     pub(crate) fn window_hiding(&mut self, window: &Rc<RefCell<GameWindow>>) {

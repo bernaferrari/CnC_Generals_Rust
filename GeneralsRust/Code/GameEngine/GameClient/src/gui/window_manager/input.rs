@@ -208,7 +208,7 @@ impl WindowManager {
                             x,
                             y,
                             false,
-                            emitted_messages.as_deref(),
+                            emitted_messages.as_deref_mut(),
                         );
                         let should_send_release = {
                             let mut window = grab_window.borrow_mut();

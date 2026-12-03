@@ -2933,10 +2933,16 @@ impl GameClient {
     }
 
     pub fn update_pre_draw_ui(&mut self) -> GameClientResult<()> {
+        self.update_pre_draw_ui_with_menu_audio(None)
+    }
+
+    pub fn update_pre_draw_ui_with_menu_audio(
+        &mut self,
+        audio: Option<&mut dyn crate::gui::menu_audio::MenuAudioEffects>,
+    ) -> GameClientResult<()> {
         if self.subsystem_manager.window_manager_initialized {
-            // C++ WindowManager::update retains its existing pre-video phase,
-            // with the same client's actual callback recipients.
-            self.with_window_event_effects(None, |effects| {
+            // C++ WindowManager::update dispatches transition sounds before the video tick.
+            self.with_window_and_control_bar_effects_and_audio(None, audio, |effects, _| {
                 effects.with_manager(|manager, effects| manager.update(effects))
             });
         }

@@ -332,7 +332,7 @@ impl GameWindow {
         x: i32,
         y: i32,
         ignore_enabled: bool,
-        play_disabled_sound: Option<&crate::gui::game_window::WindowEventEffects<'_>>,
+        mut play_disabled_sound: Option<&mut crate::gui::game_window::WindowEventEffects<'_>>,
     ) -> Rc<RefCell<GameWindow>> {
         let children = window.borrow().children().to_vec();
         for child in children {
@@ -352,7 +352,7 @@ impl GameWindow {
                         ignore_enabled,
                         play_disabled_sound,
                     );
-                } else if let Some(effects) = play_disabled_sound {
+                } else if let Some(effects) = play_disabled_sound.as_deref_mut() {
                     effects.play_gui_sound("GUIClickDisabled");
                 }
             }

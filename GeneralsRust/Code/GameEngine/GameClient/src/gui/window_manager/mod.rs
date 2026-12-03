@@ -449,7 +449,7 @@ impl WindowManager {
             }
         }
         {
-            let (transitions, _, mut window_access) = self.transition_parts(None);
+            let (transitions, mut window_access) = self.transition_parts(None);
             transitions.update(&mut window_access);
         }
         for sound in std::mem::take(&mut self.transition_sounds) {
