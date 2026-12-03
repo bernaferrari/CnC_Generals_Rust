@@ -333,7 +333,7 @@ impl CnCGameEngine {
             }
         }
         let early_menu_frame = self.menu_world_frames_rendered < 5;
-        let t0 = std::time::Instant::now();
+        let t0 = Instant::now();
         let snow_dt = self.snow_anim2d_dt_for_present();
         let menu_world = self.receiving_menu_world_facts();
         let lighting = self.game_logic.lighting_rules();
@@ -350,7 +350,7 @@ impl CnCGameEngine {
             }
             let _ = gc.ensure_shell_visible(Some(menu_world));
             let _ = gc.create_frame_tick_message();
-            let t1 = std::time::Instant::now();
+            let t1 = Instant::now();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_input");
             }
@@ -359,7 +359,7 @@ impl CnCGameEngine {
             requested_time_of_day = gc.take_requested_session_time_of_day();
             // C++ GameClient.cpp:560-565 — snow + Anim2D at execute cadence.
             gc.update_cpp_snow_and_anim2d(snow_dt, self.game_logic.frame);
-            let t2 = std::time::Instant::now();
+            let t2 = Instant::now();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_pre_draw_ui");
             }
@@ -367,7 +367,7 @@ impl CnCGameEngine {
             // C++ GameClient.cpp:719-741 — TerrainVisual + DisplayStringManager.
             gc.update_terrain_visual();
             let _ = gc.update_display_string_manager();
-            let t3 = std::time::Instant::now();
+            let t3 = Instant::now();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_post_draw_ui");
             }
@@ -385,7 +385,7 @@ impl CnCGameEngine {
 
         // Peek MSG_NEW_GAME before pump so WND Start reaches InGame, then
         // deliver survivors to the current Main command owner exactly once.
-        let t4 = std::time::Instant::now();
+        let t4 = Instant::now();
         if let Some(request) = self.take_pending_new_game_start_request() {
             if matches!(request.mode, GameMode::Shell) {
                 // C++ MSG_NEW_GAME GAME_SHELL is the shell map, already applied
@@ -423,7 +423,7 @@ impl CnCGameEngine {
             self.pump_native_client_commands()?;
         }
 
-        let t5 = std::time::Instant::now();
+        let t5 = Instant::now();
         let menu_gc_elapsed = t0.elapsed();
         if menu_gc_elapsed >= std::time::Duration::from_millis(50) || early_menu_frame {
             debug!(
