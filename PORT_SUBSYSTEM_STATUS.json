@@ -1,5 +1,5 @@
 {
-  "input_digest": "053c22afe62495f62a587ae86ec77f8ff887b0730e307dd918feb43a48e2df0d",
+  "input_digest": "8448d07d3c9e3b3da082f623320ac893dab35ef34bbf1b979b1f6a24dfdd8765",
   "metric_contract": {
     "behavior_requires_explicit_evidence": true,
     "candidate_mapping_is_reviewed": false,
@@ -48,13 +48,13 @@
     },
     "behavior_verified": 1,
     "blockers_by_kind": {
-      "duplicate_implementation_destination": 760,
+      "duplicate_implementation_destination": 758,
       "missing_mapping": 589,
       "no_reachable_implementation": 805,
       "ownership_range": 1,
       "ownership_symbol": 6,
       "unreviewed_mapping": 1378,
-      "unreviewed_source_range_ownership": 67,
+      "unreviewed_source_range_ownership": 68,
       "unreviewed_symbol_ownership": 1387
     },
     "by_scope": {
@@ -115,13 +115,13 @@
       }
     },
     "deferred_network_translation_units": 47,
-    "duplicate_implementation_destinations": 355,
+    "duplicate_implementation_destinations": 354,
     "orphan_ownership_records": 0,
     "reachable_implementation_candidates": 584,
     "required_translation_units": 1389,
     "reviewed_path_implementations": 11,
     "source_range_ownership_reviewed": 3,
-    "strict_blockers": 4993,
+    "strict_blockers": 4992,
     "symbol_ownership_reviewed": 2,
     "translation_units": 1436
   }
