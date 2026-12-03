@@ -23,7 +23,7 @@ impl GameLogic {
             let NativeDieKind::Slow { family, config } = &declaration.kind else {
                 return None;
             };
-            declaration.gate.allows(object, input.death_type).then(|| {
+            declaration.allows(object, input.death_type).then(|| {
                 (
                     (declaration.source_index, family, config),
                     config.probability_modifier_for(overkill),

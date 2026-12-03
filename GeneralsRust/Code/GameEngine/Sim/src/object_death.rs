@@ -664,6 +664,14 @@ pub struct ObjectDeathDieMux {
 }
 
 impl ObjectDeathDieMux {
+    /// Default authored DieModule filter.
+    pub const ALL: Self = Self {
+        death_types: crate::damage::DEATH_TYPE_FLAGS_ALL,
+        veterancy_levels: OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL,
+        exempt_status: 0,
+        required_status: 0,
+    };
+
     /// C++ `DieMuxData::isDieApplicable`, with the object-dependent inputs
     /// supplied by the receiving world at the exact module invocation.
     pub fn allows(

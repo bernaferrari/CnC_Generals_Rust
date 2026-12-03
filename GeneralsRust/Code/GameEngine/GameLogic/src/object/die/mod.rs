@@ -38,12 +38,11 @@ pub use special_power_completion_die::{
 pub use upgrade_die::{UpgradeDie, UpgradeDieModuleData};
 
 use crate::common::{
-    AsAny, AsciiString, Bool, NameKeyType, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, Real,
+    AsAny, AsciiString, Bool, NameKeyType, ObjectID, ObjectStatusTypes, Real,
     VeterancyLevel,
 };
 use crate::damage::{
-    DEATH_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_NONE, DamageInfo, DeathType, DeathTypeFlags,
-    clear_death_type_flag, set_death_type_flag,
+    DEATH_TYPE_FLAGS_ALL, DamageInfo, DeathType, DeathTypeFlags,
 };
 use crate::object::Object;
 use bitflags::bitflags;
@@ -75,89 +74,13 @@ pub fn get_veterancy_level_flag(flags: VeterancyLevelFlags, level: VeterancyLeve
     (flags & bit) != 0
 }
 
-pub fn parse_death_type_flags_tokens(tokens: &[&str]) -> Result<DeathTypeFlags, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    // C++ INI.cpp:1819 parseDeathTypeFlags starts at DEATH_TYPE_FLAGS_ALL.
-    let mut flags = DEATH_TYPE_FLAGS_ALL;
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DEATH_TYPE_FLAGS_ALL;
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DEATH_TYPE_FLAGS_NONE;
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                return Err(INIError::InvalidData);
-            };
-
-            let death_type = death_type_from_name(name).ok_or(INIError::InvalidData)?;
-            flags = if remove {
-                clear_death_type_flag(flags, death_type)
-            } else {
-                set_death_type_flag(flags, death_type)
-            };
-        }
-    }
-
-    Ok(flags)
-}
-
-pub fn parse_veterancy_level_flags_tokens(
-    tokens: &[&str],
-) -> Result<VeterancyLevelFlags, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    // C++ INI.cpp:1729 parseVeterancyLevelFlags starts at VETERANCY_LEVEL_FLAGS_ALL.
-    let mut flags = VETERANCY_LEVEL_FLAGS_ALL;
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = VETERANCY_LEVEL_FLAGS_ALL;
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = VETERANCY_LEVEL_FLAGS_NONE;
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                return Err(INIError::InvalidData);
-            };
-
-            let level = veterancy_level_from_name(name).ok_or(INIError::InvalidData)?;
-            let bit = 1u32 << (level as u32);
-            if remove {
-                flags &= !bit;
-            } else {
-                flags |= bit;
-            }
-        }
-    }
-
-    Ok(flags)
-}
+pub use generals_sim::damage::flag_parsing::{
+    parse_death_type_flags_tokens, parse_veterancy_level_flags_tokens,
+};
 
 pub fn parse_object_status_mask_tokens(tokens: &[&str]) -> Result<ObjectStatusMask, INIError> {
-    let mask = ObjectStatusMaskType::parse_tokens(tokens.iter().copied())
-        .map_err(|_| INIError::InvalidData)?;
-    Ok(ObjectStatusMask::from_bits_truncate(mask.bits()))
+    generals_sim::damage::flag_parsing::parse_die_status_bits(tokens)
+        .map(ObjectStatusMask::from_bits_truncate)
 }
 
 pub fn parse_die_mux_death_types(
@@ -259,57 +182,12 @@ impl DieMuxData {
         obj_status_bits: ObjectStatusMask,
         death_type: DeathType,
     ) -> bool {
-        if !crate::damage::get_death_type_flag(self.death_types, death_type) {
-            return false;
-        }
-        if !get_veterancy_level_flag(self.veterancy_levels, obj_veterancy_level) {
-            return false;
-        }
-        if !self.exempt_status.is_empty() && obj_status_bits.intersects(self.exempt_status) {
-            return false;
-        }
-        if !self.required_status.is_empty() && !obj_status_bits.contains(self.required_status) {
-            return false;
-        }
-        true
-    }
-}
-
-fn death_type_from_name(name: &str) -> Option<DeathType> {
-    // C++ Damage.h:177-200 TheDeathNames[]
-    match name.to_ascii_uppercase().as_str() {
-        "NORMAL" => Some(DeathType::Normal),
-        "NONE" => Some(DeathType::None),
-        "CRUSHED" => Some(DeathType::Crushed),
-        "BURNED" => Some(DeathType::Burned),
-        "EXPLODED" => Some(DeathType::Exploded),
-        "POISONED" => Some(DeathType::Poisoned),
-        "TOPPLED" => Some(DeathType::Toppled),
-        "FLOODED" => Some(DeathType::Flooded),
-        "SUICIDED" => Some(DeathType::Suicided),
-        "LASERED" => Some(DeathType::Lasered),
-        "DETONATED" => Some(DeathType::Detonated),
-        "SPLATTED" => Some(DeathType::Splatted),
-        "POISONED_BETA" => Some(DeathType::PoisonedBeta),
-        "POISONED_GAMMA" => Some(DeathType::PoisonedGamma),
-        "EXTRA_2" => Some(DeathType::Extra2),
-        "EXTRA_3" => Some(DeathType::Extra3),
-        "EXTRA_4" => Some(DeathType::Extra4),
-        "EXTRA_5" => Some(DeathType::Extra5),
-        "EXTRA_6" => Some(DeathType::Extra6),
-        "EXTRA_7" => Some(DeathType::Extra7),
-        "EXTRA_8" => Some(DeathType::Extra8),
-        _ => None,
-    }
-}
-
-fn veterancy_level_from_name(name: &str) -> Option<VeterancyLevel> {
-    match name.to_ascii_uppercase().as_str() {
-        "REGULAR" => Some(VeterancyLevel::Regular),
-        "VETERAN" => Some(VeterancyLevel::Veteran),
-        "ELITE" => Some(VeterancyLevel::Elite),
-        "HEROIC" => Some(VeterancyLevel::Heroic),
-        _ => None,
+        generals_sim::object_death::ObjectDeathDieMux {
+            death_types: self.death_types,
+            veterancy_levels: self.veterancy_levels,
+            exempt_status: self.exempt_status.bits(),
+            required_status: self.required_status.bits(),
+        }.allows(death_type as u8, obj_veterancy_level, obj_status_bits.bits())
     }
 }
 
@@ -816,7 +694,7 @@ mod tests {
     fn parse_death_types_starts_from_all_like_cpp() {
         // C++ INI.cpp:1819 DeathTypeFlags flags = DEATH_TYPE_FLAGS_ALL
         let flags = parse_death_type_flags_tokens(&["-SUICIDED"]).unwrap();
-        assert_ne!(flags, DEATH_TYPE_FLAGS_NONE);
+        assert_ne!(flags, crate::damage::DEATH_TYPE_FLAGS_NONE);
         assert!(!crate::damage::get_death_type_flag(
             flags,
             DeathType::Suicided
@@ -834,16 +712,6 @@ mod tests {
         assert_ne!(flags, VETERANCY_LEVEL_FLAGS_NONE);
         assert!(!get_veterancy_level_flag(flags, VeterancyLevel::Heroic));
         assert!(get_veterancy_level_flag(flags, VeterancyLevel::Regular));
-    }
-
-    #[test]
-    fn death_type_from_name_matches_the_death_names() {
-        // C++ Damage.h:180-200 TheDeathNames NORMAL/NONE/EXTRA_2
-        assert_eq!(death_type_from_name("NORMAL"), Some(DeathType::Normal));
-        assert_eq!(death_type_from_name("NONE"), Some(DeathType::None));
-        assert_eq!(death_type_from_name("EXTRA_2"), Some(DeathType::Extra2));
-        assert_eq!(death_type_from_name("extra_8"), Some(DeathType::Extra8));
-        assert!(parse_death_type_flags_tokens(&["ALL", "-NORMAL"]).is_ok());
     }
 
     #[test]

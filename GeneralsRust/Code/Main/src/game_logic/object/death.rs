@@ -23,7 +23,7 @@ impl Object {
                 .native_die_runtime
                 .completed
                 .contains(&declaration.source_index)
-                || !declaration.gate.allows(self, self.status.death_type)
+                || !declaration.allows(self, self.status.death_type)
             {
                 continue;
             }

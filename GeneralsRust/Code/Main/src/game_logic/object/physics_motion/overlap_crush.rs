@@ -251,7 +251,7 @@ impl Object {
                     matches!(
                         declaration.kind,
                         crate::game_logic::native_die_definition::NativeDieKind::Crush
-                    ) && declaration.gate.allows(self, self.status.death_type)
+                    ) && declaration.allows(self, self.status.death_type)
                 })
                 .map(|declaration| declaration.source_index)
                 .collect();

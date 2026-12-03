@@ -18,7 +18,7 @@ fn authored_filter_defaults_and_original_flag_operations_are_retained() {
     );
     assert_eq!(
         parsed.die_mux.veterancy_levels,
-        gamelogic::object::die::VETERANCY_LEVEL_FLAGS_ALL
+        generals_sim::object_death::OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL
     );
     assert_eq!(
         parsed.damage_fx_types,

@@ -112,7 +112,7 @@ pub struct HostSlowDeathIni {
 }
 
 fn all_veterancy_levels() -> u32 {
-    gamelogic::object::die::VETERANCY_LEVEL_FLAGS_ALL
+    generals_sim::object_death::OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL
 }
 
 fn all_death_types() -> u32 {
@@ -155,8 +155,7 @@ impl HostSlowDeathIni {
         &self,
         death_type: crate::game_logic::host_usa_pilot::HostDeathType,
     ) -> bool {
-        let bit = 1u32 << (u32::from(death_type.ordinal()).wrapping_sub(1) & 31);
-        self.death_types & bit != 0
+        generals_sim::object_death::object_death_type_flag(self.death_types, death_type.ordinal())
     }
 
     /// C++ DieMuxData::isDieApplicable (DieModule.cpp:47-67): death type,
@@ -167,20 +166,13 @@ impl HostSlowDeathIni {
         veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> bool {
-        if !self.death_type_applies(death_type) {
-            return false;
+        generals_sim::object_death::ObjectDeathDieMux {
+            death_types: self.death_types,
+            veterancy_levels: self.veterancy_levels,
+            exempt_status: self.exempt_status,
+            required_status: self.required_status,
         }
-        if !gamelogic::object::die::get_veterancy_level_flag(self.veterancy_levels, veterancy) {
-            return false;
-        }
-        if self.exempt_status != 0 && status_bits & self.exempt_status != 0 {
-            return false;
-        }
-        if self.required_status != 0 && status_bits & self.required_status != self.required_status
-        {
-            return false;
-        }
-        true
+        .allows(death_type.ordinal(), veterancy, status_bits)
     }
 
     /// C++ SlowDeathBehavior::getProbabilityModifier (SlowDeathBehavior.cpp:158-168):
@@ -636,7 +628,7 @@ pub fn slow_death_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostSlowDea
         death_types: get("DeathTypes")
             .and_then(|raw| {
                 let tokens: Vec<&str> = raw.split_whitespace().collect();
-                gamelogic::object::die::parse_death_type_flags_tokens(&tokens).ok()
+                generals_sim::damage::flag_parsing::parse_death_type_flags_tokens(&tokens).ok()
             })
             .unwrap_or_else(all_death_types),
         probability_modifier: get("ProbabilityModifier")
@@ -653,7 +645,7 @@ pub fn slow_death_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostSlowDea
         veterancy_levels: get("VeterancyLevels")
             .and_then(|raw| {
                 let tokens = flag_tokens(raw);
-                gamelogic::object::die::parse_veterancy_level_flags_tokens(&tokens).ok()
+                generals_sim::damage::flag_parsing::parse_veterancy_level_flags_tokens(&tokens).ok()
             })
             .unwrap_or_else(all_veterancy_levels),
         exempt_status: get("ExemptStatus")
@@ -682,9 +674,8 @@ fn flag_tokens(raw: &str) -> Vec<&str> {
 
 fn status_bits_from(raw: &str) -> Option<u64> {
     let tokens = flag_tokens(raw);
-    gamelogic::object::die::parse_object_status_mask_tokens(&tokens)
+    generals_sim::damage::flag_parsing::parse_die_status_bits(&tokens)
         .ok()
-        .map(|mask| mask.bits())
 }
 
 /// C++ SlowDeathBehavior::onDie (SlowDeathBehavior.cpp:475-502): sum

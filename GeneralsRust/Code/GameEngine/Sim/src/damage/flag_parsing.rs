@@ -35,9 +35,84 @@ pub fn parse_damage_type_flags_tokens(tokens: &[&str]) -> Result<DamageTypeFlags
     Ok(flags)
 }
 
+/// INI.cpp:1817 begins with all flags and applies each authored operation in order.
+pub fn parse_death_type_flags_tokens(tokens: &[&str]) -> Result<u32, INIError> {
+    parse_die_flags(tokens, |name| {
+        super::DEATH_TYPE_NAMES
+            .iter()
+            .position(|entry| entry.eq_ignore_ascii_case(name))
+            .map(|ordinal| {
+                super::set_death_type_flag(0, super::DeathType::from_u32(ordinal as u32))
+            })
+    })
+}
+
+/// INI.cpp:1727 uses one bit per veterancy ordinal.
+pub fn parse_veterancy_level_flags_tokens(tokens: &[&str]) -> Result<u32, INIError> {
+    parse_die_flags(tokens, |name| {
+        ["REGULAR", "VETERAN", "ELITE", "HEROIC"]
+            .iter()
+            .position(|entry| entry.eq_ignore_ascii_case(name))
+            .map(|ordinal| 1u32 << ordinal)
+    })
+}
+
+/// ObjectStatusMaskType::parseFromINI uses the shared object status grammar.
+pub fn parse_die_status_bits(tokens: &[&str]) -> Result<u64, INIError> {
+    generals_game_domain::object_status::parse_object_status_bits(tokens.iter().copied())
+        .map_err(|_| INIError::InvalidData)
+}
+
+fn parse_die_flags(
+    tokens: &[&str],
+    bit_for_name: impl Fn(&str) -> Option<u32>,
+) -> Result<u32, INIError> {
+    if tokens.is_empty() {
+        return Err(INIError::InvalidData);
+    }
+    let mut flags = u32::MAX;
+    for entry in tokens
+        .iter()
+        .flat_map(|token| token.split(','))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+    {
+        if entry.eq_ignore_ascii_case("ALL") {
+            flags = u32::MAX;
+        } else if entry.eq_ignore_ascii_case("NONE") {
+            flags = 0;
+        } else if let Some(name) = entry.strip_prefix('+') {
+            flags |= bit_for_name(name.trim()).ok_or(INIError::InvalidData)?;
+        } else if let Some(name) = entry.strip_prefix('-') {
+            flags &= !bit_for_name(name.trim()).ok_or(INIError::InvalidData)?;
+        } else {
+            return Err(INIError::InvalidData);
+        }
+    }
+    Ok(flags)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn die_masks_keep_cpp_bit_order_and_high_status_flags() {
+        let flags = parse_death_type_flags_tokens(&["NONE,+NORMAL", "+extra_8,-NORMAL"]).unwrap();
+        assert!(!super::super::get_death_type_flag(
+            flags,
+            super::super::DeathType::Normal
+        ));
+        assert!(super::super::get_death_type_flag(
+            flags,
+            super::super::DeathType::Extra8
+        ));
+        assert_eq!(
+            parse_veterancy_level_flags_tokens(&["ALL", "-HEROIC"]).unwrap(),
+            u32::MAX ^ 8
+        );
+        assert_eq!(parse_die_status_bits(&["DEPLOYED"]).unwrap(), 1u64 << 44);
+    }
 
     #[test]
     fn damage_flags_start_from_all_and_apply_operations_in_cpp_order() {

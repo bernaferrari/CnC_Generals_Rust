@@ -69,7 +69,7 @@ impl<'world, 'script, 'effects> ObjectDeathDieModuleHost
         Some(ObjectDeathDieModuleFacts {
             source_index: declaration.source_index,
             interface,
-            gate: declaration.gate.portable(),
+            gate: declaration.gate,
             pending_create: object.native_die_runtime.pending_create
                 == Some(declaration.source_index),
             completed: object

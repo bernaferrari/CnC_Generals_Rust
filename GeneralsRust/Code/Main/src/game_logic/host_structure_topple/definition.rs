@@ -1,5 +1,9 @@
 //! Immutable retained INI data. Runtime state remains on the actual Object.
 use super::*;
+use generals_sim::damage::flag_parsing::{
+    parse_death_type_flags_tokens, parse_die_status_bits, parse_veterancy_level_flags_tokens,
+};
+use generals_sim::object_death::ObjectDeathDieMux;
 
 #[cfg(test)]
 #[path = "definition_tests.rs"]
@@ -12,7 +16,7 @@ pub(crate) struct StructureToppleDefinition {
     pub integrity: f32,
     pub decay: f32,
     pub fx: AuthoredStructureTopplePeel,
-    pub die_mux: gamelogic::object::die::DieMuxData,
+    pub die_mux: ObjectDeathDieMux,
     pub damage_fx_types: generals_sim::damage::DamageTypeFlags,
 }
 impl Default for StructureToppleDefinition {
@@ -23,7 +27,7 @@ impl Default for StructureToppleDefinition {
             integrity: 0.1,
             decay: 0.0,
             fx: AuthoredStructureTopplePeel::default(),
-            die_mux: gamelogic::object::die::DieMuxData::default(),
+            die_mux: ObjectDeathDieMux::ALL,
             damage_fx_types: generals_sim::damage::DamageTypeFlags::all_flags(),
         }
     }
@@ -88,30 +92,30 @@ impl StructureToppleDefinition {
             let tokens: Vec<_> = value.split_whitespace().collect();
             parse(&tokens).map_err(|_| invalid(key, value))
         }
-        let mut die_mux = gamelogic::object::die::DieMuxData::default();
+        let mut die_mux = ObjectDeathDieMux::ALL;
         die_mux.death_types = flags(
             module,
             "DeathTypes",
             die_mux.death_types,
-            gamelogic::object::die::parse_death_type_flags_tokens,
+            parse_death_type_flags_tokens,
         )?;
         die_mux.veterancy_levels = flags(
             module,
             "VeterancyLevels",
             die_mux.veterancy_levels,
-            gamelogic::object::die::parse_veterancy_level_flags_tokens,
+            parse_veterancy_level_flags_tokens,
         )?;
         die_mux.exempt_status = flags(
             module,
             "ExemptStatus",
             die_mux.exempt_status,
-            gamelogic::object::die::parse_object_status_mask_tokens,
+            parse_die_status_bits,
         )?;
         die_mux.required_status = flags(
             module,
             "RequiredStatus",
             die_mux.required_status,
-            gamelogic::object::die::parse_object_status_mask_tokens,
+            parse_die_status_bits,
         )?;
         let damage_fx_types = flags(
             module,

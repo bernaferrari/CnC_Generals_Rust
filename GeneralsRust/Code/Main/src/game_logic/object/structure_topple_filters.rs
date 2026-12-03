@@ -3,16 +3,16 @@ use super::*;
 
 impl Object {
     pub(crate) fn structure_topple_die_is_applicable(&self) -> bool {
-        let default = gamelogic::object::die::DieMuxData::default();
+        let default = generals_sim::object_death::ObjectDeathDieMux::ALL;
         let mux = match &self.thing.template.structure_topple_definition {
             Some(Ok(definition)) => &definition.die_mux,
             Some(Err(_)) => return false,
             None => &default,
         };
-        mux.is_die_applicable_for_death(
+        mux.allows(
+            self.status.death_type.ordinal(),
             self.experience.level,
-            self.structure_topple_status_mask(),
-            generals_sim::damage::DeathType::from_u32(self.status.death_type.ordinal() as u32),
+            self.structure_topple_status_mask().bits(),
         )
     }
 
@@ -35,7 +35,7 @@ impl Object {
             )
     }
 
-    pub(crate) fn structure_topple_status_mask(&self) -> gamelogic::object::die::ObjectStatusMask {
+    pub(crate) fn structure_topple_status_mask(&self) -> generals_sim::object::ObjectStatusMaskType {
         use generals_sim::object::ObjectStatusMaskType as Mask;
         // Unrepresented status bits retain their actual host bitset value.
         // Where Main owns a dedicated field, it is the observation authority;
@@ -71,6 +71,6 @@ impl Object {
         ] {
             mask.set(bit, set);
         }
-        gamelogic::object::die::ObjectStatusMask::from_bits_retain(mask.bits())
+        mask
     }
 }

@@ -2,6 +2,7 @@
 use crate::assets::ini_parser::BehaviorModuleDefinition;
 use crate::game_logic::host_fx_list_die::{fx_list_die_from_behavior_attrs, HostFxListDieData};
 use serde::{Deserialize, Serialize};
+use generals_sim::object_death::ObjectDeathDieMux;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct NativeDieRuntime {
@@ -72,32 +73,16 @@ pub(crate) struct NativeDieDeclaration {
     pub(crate) source_index: u32,
     pub(crate) module_tag: Option<String>,
     pub(crate) authored_identity: Vec<(String, String)>,
-    pub(crate) gate: NativeDieGate,
+    pub(crate) gate: ObjectDeathDieMux,
     pub(crate) kind: NativeDieKind,
 }
-#[derive(Debug, Clone)]
-pub(crate) struct NativeDieGate {
-    death_types: u32,
-    veterancy_levels: u32,
-    exempt_status: u64,
-    required_status: u64,
-}
-impl NativeDieGate {
-    pub(crate) fn portable(&self) -> generals_sim::object_death::ObjectDeathDieMux {
-        generals_sim::object_death::ObjectDeathDieMux {
-            death_types: self.death_types,
-            veterancy_levels: self.veterancy_levels,
-            exempt_status: self.exempt_status,
-            required_status: self.required_status,
-        }
-    }
-
+impl NativeDieDeclaration {
     pub(crate) fn allows(
         &self,
         object: &super::Object,
         death: super::host_usa_pilot::HostDeathType,
     ) -> bool {
-        self.portable().allows(
+        self.gate.allows(
             death.ordinal(),
             object.experience.level,
             object.object_status_mask_for_queries(),
@@ -537,7 +522,7 @@ pub(crate) fn bind(modules: &[BehaviorModuleDefinition]) -> Vec<NativeDieDeclara
                     fields.sort();
                     fields
                 },
-                gate: NativeDieGate {
+                gate: ObjectDeathDieMux {
                     death_types: fx.death_types,
                     veterancy_levels: fx.veterancy_levels,
                     exempt_status: fx.exempt_status,

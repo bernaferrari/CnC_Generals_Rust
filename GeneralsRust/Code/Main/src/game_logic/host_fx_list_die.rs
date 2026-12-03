@@ -13,11 +13,7 @@ fn default_death_types() -> u32 {
 }
 
 fn default_veterancy_levels() -> u32 {
-    gamelogic::object::die::VETERANCY_LEVEL_FLAGS_ALL
-}
-
-fn leftover_status_mask(bits: u64) -> gamelogic::object::die::ObjectStatusMask {
-    gamelogic::object::die::ObjectStatusMask::from_bits_truncate(bits)
+    generals_sim::object_death::OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL
 }
 
 fn parse_leftover_flag_tokens(raw: &str) -> Vec<&str> {
@@ -124,8 +120,7 @@ impl HostFxListDieData {
 
     /// C++ `getDeathTypeFlag` — `1UL << (dt - 1)` (NORMAL wraps to bit 31).
     pub fn death_type_allowed(&self, death_type: HostDeathType) -> bool {
-        let shift = (death_type.ordinal() as u32).wrapping_sub(1) & 31;
-        (self.death_types & (1u32 << shift)) != 0
+        generals_sim::object_death::object_death_type_flag(self.death_types, death_type.ordinal())
     }
 
     /// C++ `DieMuxData::isDieApplicable` using leftover death/vet/status masks.
@@ -135,22 +130,13 @@ impl HostFxListDieData {
         veterancy: generals_sim::object::VeterancyLevel,
         status_bits: u64,
     ) -> bool {
-        if !self.death_type_allowed(death_type) {
-            return false;
+        generals_sim::object_death::ObjectDeathDieMux {
+            death_types: self.death_types,
+            veterancy_levels: self.veterancy_levels,
+            exempt_status: self.exempt_status,
+            required_status: self.required_status,
         }
-        if !gamelogic::object::die::get_veterancy_level_flag(self.veterancy_levels, veterancy) {
-            return false;
-        }
-        let obj_status = leftover_status_mask(status_bits);
-        let exempt = leftover_status_mask(self.exempt_status);
-        let required = leftover_status_mask(self.required_status);
-        if !exempt.is_empty() && obj_status.intersects(exempt) {
-            return false;
-        }
-        if !required.is_empty() && !obj_status.contains(required) {
-            return false;
-        }
-        true
+        .allows(death_type.ordinal(), veterancy, status_bits)
     }
 
     fn try_fire_self(
@@ -301,7 +287,7 @@ fn parse_death_types(raw: &str) -> u32 {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
-    gamelogic::object::die::parse_death_type_flags_tokens(&tokens)
+    generals_sim::damage::flag_parsing::parse_death_type_flags_tokens(&tokens)
         .unwrap_or_else(|_| default_death_types())
 }
 
@@ -338,24 +324,22 @@ pub fn fx_list_die_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostFxListDieD
         veterancy_levels: get("VeterancyLevels")
             .map(|raw| {
                 let tokens = parse_leftover_flag_tokens(raw);
-                gamelogic::object::die::parse_veterancy_level_flags_tokens(&tokens)
+                generals_sim::damage::flag_parsing::parse_veterancy_level_flags_tokens(&tokens)
                     .unwrap_or_else(|_| default_veterancy_levels())
             })
             .unwrap_or_else(default_veterancy_levels),
         exempt_status: get("ExemptStatus")
             .and_then(|raw| {
                 let tokens = parse_leftover_flag_tokens(raw);
-                gamelogic::object::die::parse_object_status_mask_tokens(&tokens)
+                generals_sim::damage::flag_parsing::parse_die_status_bits(&tokens)
                     .ok()
-                    .map(|mask| mask.bits())
             })
             .unwrap_or(0),
         required_status: get("RequiredStatus")
             .and_then(|raw| {
                 let tokens = parse_leftover_flag_tokens(raw);
-                gamelogic::object::die::parse_object_status_mask_tokens(&tokens)
+                generals_sim::damage::flag_parsing::parse_die_status_bits(&tokens)
                     .ok()
-                    .map(|mask| mask.bits())
             })
             .unwrap_or(0),
         more: Vec::new(),
@@ -534,7 +518,7 @@ mod tests {
             ("ExemptStatus", "BURNED"),
         ]);
         assert_ne!(d.exempt_status, 0);
-        let burned = leftover_status_mask(d.exempt_status).bits();
+        let burned = d.exempt_status;
         assert!(
             d.on_die_mux(
                 &[],
@@ -596,7 +580,7 @@ mod tests {
             )
             .is_none()
         );
-        let required = leftover_status_mask(d.required_status).bits();
+        let required = d.required_status;
         let (fx, _) = d
             .on_die_mux(
                 &[],
