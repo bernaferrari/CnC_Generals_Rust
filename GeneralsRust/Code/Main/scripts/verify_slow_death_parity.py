@@ -11,6 +11,7 @@ from verify_ocl_force_parity import ROOT, definition
 
 SOURCE = ROOT / "GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Behavior/SlowDeathBehavior.cpp"
 DRAWABLE = ROOT / "GeneralsMD/Code/GameEngine/Source/GameClient/Drawable.cpp"
+OBJECT = ROOT / "GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Object.cpp"
 FIXTURES = ROOT / (
     "GeneralsRust/Code/Main/src/game_logic/world_objects/create_destroy_die/"
     "death"
@@ -115,6 +116,7 @@ struct Object {
         return (shrub && kind == KINDOF_SHRUBBERY) || (infantry && kind == KINDOF_INFANTRY);
     }
     Drawable* getDrawable() { return &drawable; }
+    void finishDeathDecal();
     PhysicsBehavior* getPhysics() { return &physics; }
     void setDisabled(int disable) { if (disable == DISABLED_HELD) held = true; }
     void clearAndSetModelConditionFlags(int clear, int set) { model = (model & ~clear) | set; }
@@ -257,6 +259,7 @@ static void visuals() {
     infantry.object.infantry = true;
     emit_visual(infantry);
     infantry.beginVisual();
+    infantry.object.finishDeathDecal();
     emit_visual(infantry);
     for (int i = 0; i < 6; ++i) {
         infantry.object.drawable.updateDecal();
@@ -266,11 +269,13 @@ static void visuals() {
     SlowDeathBehavior vehicle;
     vehicle.data.m_sinkRate = 1.0f;
     vehicle.beginVisual();
+    vehicle.object.finishDeathDecal();
     emit_visual(vehicle);
 
     SlowDeathBehavior noSink;
     noSink.object.infantry = true;
     noSink.beginVisual();
+    noSink.object.finishDeathDecal();
     emit_visual(noSink);
 
     SlowDeathBehavior fading;
@@ -278,6 +283,7 @@ static void visuals() {
     fading.data.m_sinkRate = 1.0f;
     fading.object.drawable.setTerrainDecalFadeTarget(0.0f, -0.125f);
     fading.beginVisual();
+    fading.object.finishDeathDecal();
     emit_visual(fading);
 }
 
@@ -318,6 +324,11 @@ def main() -> int:
     visuals = original.index("if (d->m_sinkRate && obj->isKindOf(KINDOF_INFANTRY))", begin)
     timing = original.index("// Ask game detail manager", visuals)
     visual_prefix = original[visuals:timing]
+    # Object::onDie applies the default fade after all Die modules return.
+    object_death = definition(OBJECT.read_text(), r"void Object::onDie\(")
+    decal_start = object_death.index("Drawable *draw = getDrawable();")
+    decal_end = object_death.index("// objects that were spawned", decal_start)
+    object_decal = object_death[decal_start:decal_end]
     update = drawable.index("void Drawable::updateDrawable(")
     decal = drawable.index("if ( getTerrainDecalType() != TERRAIN_DECAL_NONE )", update)
     decal_end = drawable.index("m_decalOpacity = 0;", decal) + len("m_decalOpacity = 0;")
@@ -329,6 +340,7 @@ def main() -> int:
         definition(drawable, r"void Drawable::setTerrainDecalFadeTarget\("),
         definition(drawable, r"void Drawable::setShadowsEnabled\("),
         "void Drawable::updateDecal() {\n" + drawable[decal:decal_end] + "\n}",
+        "void Object::finishDeathDecal() {\n" + object_decal + "\n}",
         "void SlowDeathBehavior::beginVisual() {\n"
         "auto* d = getSlowDeathBehaviorModuleData();\nauto* obj = getObject();\n"
         + visual_prefix + "\n}",
