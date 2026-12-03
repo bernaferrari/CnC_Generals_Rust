@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod animation;
-pub use animation::{AnimateWindow, AnimateWindowManager, AnimationTarget};
+pub use animation::{AnimateWindow, AnimateWindowManager, AnimationTarget, Instant as AnimationInstant};
 
 /// Animation types for window transitions
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

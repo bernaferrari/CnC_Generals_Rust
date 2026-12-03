@@ -53,7 +53,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use generals_ui::animation::Instant;
+use generals_ui::AnimationInstant as Instant;
 use std::time::Duration;
 use thiserror::Error;
 
