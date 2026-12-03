@@ -37,6 +37,7 @@ use game_engine::common::common_services::CommonServicesScope;
 use generals_main::command_line::{self, CommandLineArgs};
 use log::{LevelFilter, debug, error, info, warn};
 use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -188,6 +189,7 @@ fn main() {
 
 async fn run_application() {
     let _main_services_scope = generals_main::main_services::MainServicesScope::new();
+    #[cfg(not(target_arch = "wasm32"))]
     if let Err(err) = set_working_directory_to_executable() {
         warn!(
             "Failed to set working directory to executable path: {}",
@@ -232,7 +234,13 @@ async fn run_application() {
     // PHASE 3: LOGGING INITIALIZATION (matches DEBUG_INIT, WinMain.cpp:978)
     // =========================================================================
     let level = parse_level(&cmd_args.get_log_level());
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+    let mut logger = env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info"),
+    );
+    // env_logger's timestamp uses the native SystemTime clock.
+    #[cfg(target_arch = "wasm32")]
+    logger.format_timestamp(None);
+    logger
         .filter_level(level)
         .filter_module("generals_main::graphics", log::LevelFilter::Warn) // Reduce graphics noise
         .filter_module("generals_main::assets::models", log::LevelFilter::Info)
@@ -270,6 +278,7 @@ async fn run_application() {
     // =========================================================================
     // PHASE 7: SINGLE INSTANCE CHECK (matches WinMain.cpp:1001-1026)
     // =========================================================================
+    #[cfg(not(target_arch = "wasm32"))]
     let _instance_guard = match generals_main::single_instance::create_startup_instance_guard(
         &cmd_args,
     ) {
@@ -280,6 +289,7 @@ async fn run_application() {
             return;
         }
     };
+    #[cfg(not(target_arch = "wasm32"))]
     debug!("Single instance mutex created");
 
     // =========================================================================
@@ -421,6 +431,7 @@ fn cleanup_and_exit() {
     log::logger().flush();
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn set_working_directory_to_executable() -> anyhow::Result<()> {
     let exe_path = std::env::current_exe()?;
     let exe_dir = exe_path
