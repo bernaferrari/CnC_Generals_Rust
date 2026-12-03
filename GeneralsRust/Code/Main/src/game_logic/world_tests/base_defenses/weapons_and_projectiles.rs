@@ -848,83 +848,74 @@ fn inferno_fire_field_object_spawns_on_zone() {
 #[test]
 fn fire_base_shell_scale_speed_lob_and_blast() {
     use crate::game_logic::host_fire_base::{
-        FIRE_BASE_DAMAGE, FIRE_BASE_MIN_WEAPON_SPEED, FIRE_BASE_PROJECTILE,
-        FIRE_BASE_PROJECTILE_SPEED, fire_base_scaled_weapon_speed, fire_base_shell_flight_frames,
+        FIRE_BASE_DAMAGE, FIRE_BASE_MIN_RANGE, FIRE_BASE_MIN_WEAPON_SPEED,
+        FIRE_BASE_PROJECTILE_SPEED, FIRE_BASE_RANGE,
     };
-    use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use glam::Vec3;
 
-    let mut logic = GameLogic::new();
-    let mut fb = ThingTemplate::new("AmericaFireBase");
-    fb.add_kind_of(KindOf::Structure)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(1000.0);
-    logic.templates.insert("AmericaFireBase".into(), fb);
-    let mut tank = ThingTemplate::new("TestTank");
-    tank.add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(500.0);
-    logic.templates.insert("TestTank".into(), tank);
-    let mut shell = ThingTemplate::new(FIRE_BASE_PROJECTILE);
-    shell
-        .add_kind_of(KindOf::Projectile)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(100.0);
-    logic.templates.insert(FIRE_BASE_PROJECTILE.into(), shell);
-    logic.projectile_definitions =
-        crate::game_logic::projectile_definitions::fixture_projectile_definitions();
+    // Weapon.cpp:397-405 resolves the authored ProjectileObject;
+    // Weapon.cpp:998-1075 admits projectile creation; DumbProjectileBehavior.
+    // cpp:318-321 scales WeaponSpeed from the 2D target range. The Fire Base
+    // shell is therefore ordinary authored content, not a chassis-named spawn.
+    let (mut logic, source, enemy) =
+        crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for(
+            "FireBaseHowitzerGun",
+            "GenericTankShell",
+            "TomahawkMissileLocomotor",
+        );
+    let hp_before = logic.objects[&enemy].health.current;
+    logic
+        .objects
+        .get_mut(&source)
+        .unwrap()
+        .set_max_shots_to_fire(1);
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, enemy, 10.0),
+        crate::game_logic::AttackFireResult::Success
+    );
+    logic.drain_pending_projectiles_into_combat();
 
-    let src = logic
-        .create_object("AmericaFireBase", Team::USA, Vec3::new(0.0, 0.0, 0.0))
-        .unwrap();
-    let enemy = logic
-        .create_object("TestTank", Team::GLA, Vec3::new(150.0, 0.0, 0.0))
-        .unwrap();
-    let hp_before = logic.host_object(enemy).unwrap().health.current;
-    let from = Vec3::new(0.0, 0.0, 0.0);
-    let aim = Vec3::new(150.0, 0.0, 0.0);
-    let speed = fire_base_scaled_weapon_speed(from, aim).expect("catalog speed");
-    assert!(speed >= FIRE_BASE_MIN_WEAPON_SPEED - 0.01);
-    assert!(speed <= FIRE_BASE_PROJECTILE_SPEED + 0.01);
-    let dumb = match crate::game_logic::weapon_bootstrap::host_projectile_flight_for_object_name(
-        &logic.projectile_definitions,
-        FIRE_BASE_PROJECTILE,
-    ) {
-        Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(dumb)) => dumb.clone(),
-        other => panic!("expected GenericTankShell dumb flight, got {other:?}"),
-    };
-    let frames = fire_base_shell_flight_frames(from, aim, &dumb).expect("flight segments");
+    let shots = logic.combat_system.projectiles_snapshot();
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].projectile_object_name, "GenericTankShell");
+    assert!(matches!(
+        shots[0].flight,
+        Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(_))
+    ));
+    assert_eq!(logic.objects[&shots[0].id].template_name, "GenericTankShell");
+    let distance = (280.0_f32 - 100.0_f32).abs();
+    // DumbProjectileBehavior.cpp:348-358 interpolates min→max speed over
+    // rationalized minimum range (50 → 47.5) and unmodified AttackRange.
+    let minimum_range = generals_sim::weapon::minimum_attack_range(FIRE_BASE_MIN_RANGE);
+    let range_ratio = (distance - minimum_range) / (FIRE_BASE_RANGE - minimum_range);
+    let expected_speed = range_ratio * (FIRE_BASE_PROJECTILE_SPEED - FIRE_BASE_MIN_WEAPON_SPEED)
+        + FIRE_BASE_MIN_WEAPON_SPEED;
+    assert!(
+        (shots[0].speed - expected_speed).abs() < 1.0,
+        "ScaleWeaponSpeed owns {} range / {} attack-range speed: got {} expected {}",
+        distance,
+        FIRE_BASE_RANGE,
+        shots[0].speed,
+        expected_speed
+    );
+    assert!(shots[0].speed >= FIRE_BASE_MIN_WEAPON_SPEED - 0.01);
+    assert!(shots[0].speed <= FIRE_BASE_PROJECTILE_SPEED + 0.01);
 
-    let pid = logic
-        .spawn_fire_base_shell_projectile(src, from, aim, Some(enemy))
-        .expect("shell");
-    {
-        let s = logic.host_object(pid).unwrap();
-        assert_eq!(s.template_name, FIRE_BASE_PROJECTILE);
-        assert!(s.fire_base_shell_projectile);
-        assert_eq!(s.fire_base_shell_flight_frames, frames);
-    }
-    assert!(logic.fire_base_shells_spawned > 0);
-
-    for _ in 0..(frames + 5) {
-        logic.frame = logic.frame.saturating_add(1);
-        logic.update_fire_base_shell_projectiles().unwrap();
-        if !logic
-            .host_object(pid)
-            .map(|o| o.is_alive() && o.fire_base_shell_projectile)
-            .unwrap_or(false)
-        {
+    for _ in 0..180 {
+        if logic.combat_system.projectile_count() == 0 {
             break;
         }
+        let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
+    assert_eq!(
+        logic.combat_system.projectile_count(),
+        0,
+        "authored DumbProjectileBehavior shell reaches its endpoint"
+    );
     logic.process_destroy_list();
-    let hp_after = logic
-        .host_object(enemy)
-        .map(|o| o.health.current)
-        .unwrap_or(0.0);
+    let hp_after = logic.objects[&enemy].health.current;
     assert!(
         hp_after < hp_before,
-        "lob blast should damage (before={hp_before} after={hp_after} dmg={FIRE_BASE_DAMAGE})"
+        "authored shell blast should damage (before={hp_before} after={hp_after} dmg={FIRE_BASE_DAMAGE})"
     );
 }
 
