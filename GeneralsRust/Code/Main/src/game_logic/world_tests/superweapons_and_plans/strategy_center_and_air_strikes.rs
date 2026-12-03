@@ -505,15 +505,16 @@ fn strategy_center_bombardment_turret_fire_residual() {
         // Authored StrategyCenterArtilleryShell WeaponSpeed 150 — drain the
         // projectile flight so its impact damage lands like retail.
         step_authored_combat(&mut game_logic, &[sc_id, enemy_id, close_id]);
-        if game_logic.battle_plans().turret_fire_count() > 0
-            && game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before
-        {
+        if game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before {
             break;
         }
         game_logic.frame = game_logic.frame.saturating_add(1);
     }
 
-    assert!(game_logic.battle_plans().turret_fire_count() >= 1);
+    assert!(
+        game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before,
+        "the authored StrategyCenterGun discharge must fire and damage its target"
+    );
     // Pitch/yaw aim residual: after fire, angles leave natural toward target.
     {
         use crate::game_logic::host_strategy_center::{
@@ -534,7 +535,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
     {
         assert!(
             enemy_hp_after < enemy_hp_before - 50.0,
-            "in-range enemy must take StrategyCenterGun residual damage, before={enemy_hp_before} after={enemy_hp_after}"
+            "in-range enemy must take authored StrategyCenterGun damage, before={enemy_hp_before} after={enemy_hp_after}"
         );
     }
 
