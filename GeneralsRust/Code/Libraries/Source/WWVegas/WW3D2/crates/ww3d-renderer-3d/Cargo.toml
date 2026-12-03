@@ -38,7 +38,6 @@ naga = { workspace = true, features = ["spv-in", "wgsl-out"] }
 getrandom_04 = { package = "getrandom", version = "0.4.2", features = ["wasm_js"] }
 
 [dev-dependencies]
-tokio = {workspace = true, features = ["full"]}
 criterion = {workspace = true, features = ["html_reports"]}
 
 [features]
