@@ -11,7 +11,7 @@ fn starting_unit_fixtures() -> Vec<crate::fixture_content::FixtureObject> {
     use crate::fixture_content::FixtureObject;
     let center = |name: &str| {
         FixtureObject::new(name)
-            .kind_of("STRUCTURE COMMANDCENTER SELECTABLE")
+            .kind_of("STRUCTURE COMMANDCENTER SELECTABLE SCORE")
             .build_cost(2000)
             .field("VisionRange = 300")
             .field("ShroudClearingRange = 300")
@@ -27,7 +27,7 @@ fn starting_unit_fixtures() -> Vec<crate::fixture_content::FixtureObject> {
         center("AmericaCommandCenter"),
         center("ChinaCommandCenter"),
         FixtureObject::new("AmericaVehicleDozer")
-            .kind_of("VEHICLE DOZER SELECTABLE")
+            .kind_of("VEHICLE DOZER SELECTABLE SCORE")
             .build_cost(1000)
             .field("VisionRange = 200")
             .health(300.0)
@@ -44,6 +44,36 @@ fn starting_unit_fixtures() -> Vec<crate::fixture_content::FixtureObject> {
             .build_cost(300)
             .health(1000.0),
     ]
+}
+
+#[test]
+fn skirmish_starter_scores_once_in_the_receiving_world() {
+    let make_world = || {
+        let mut world = GameLogic::new();
+        crate::fixture_content::admit_fixture_objects(&mut world, &starting_unit_fixtures());
+        world.add_player(Player::new(0, Team::USA, "Human", true));
+        world
+    };
+    let mut owner = make_world();
+    let mut peer = make_world();
+    peer.frame = 20;
+
+    for world in [&mut owner, &mut peer] {
+        let initial_cash = world.get_player(0).unwrap().resources.supplies;
+        world.create_skirmish_starter(
+            "AmericaCommandCenter", 0, glam::Vec3::ZERO, true, &mut Default::default(),
+        ).unwrap().unwrap();
+        world.create_skirmish_starter(
+            "AmericaVehicleDozer", 0, glam::Vec3::new(100.0, 0.0, 100.0), false,
+            &mut Default::default(),
+        ).unwrap().unwrap();
+        let player = world.get_player(0).unwrap();
+        assert_eq!(player.statistics.structures_built(), 1);
+        assert_eq!(player.statistics.units_built(), 1);
+        assert_eq!(player.statistics.resources_spent(), 2000);
+        assert_eq!(player.resources.supplies, initial_cash);
+    }
+    assert_eq!(owner.get_player(0).unwrap().statistics.units_built(), 1);
 }
 
 #[test]

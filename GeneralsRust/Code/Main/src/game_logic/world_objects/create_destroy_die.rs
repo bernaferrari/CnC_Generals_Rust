@@ -34,6 +34,7 @@ mod spawn_scheduler_garrison;
 #[derive(Clone, Copy, PartialEq)]
 enum FactoryCreationPurpose {
     AtCreation,
+    SkirmishStarter { built_structure: bool },
     MapPlacement,
     TerrainBridge,
     Replacement(Mat4),
@@ -941,6 +942,62 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        self.create_object_for_player_with_purpose(
+            template_name, owner_player_id, position, FactoryCreationPurpose::AtCreation, interpreter, ui,
+        )
+    }
+
+    pub(in crate::game_logic) fn create_skirmish_starter(
+        &mut self,
+        template_name: &str,
+        owner_player_id: u32,
+        position: Vec3,
+        built_structure: bool,
+        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        self.create_object_for_player_with_purpose(
+            template_name,
+            owner_player_id,
+            position,
+            FactoryCreationPurpose::SkirmishStarter { built_structure },
+            None,
+            ui,
+        )
+    }
+
+    /// GameLogic.cpp placeNetworkBuildingsForPlayer invokes the Player
+    /// notification even at frame zero. A starting yard records construction
+    /// spending without charging the player's starting cash.
+    fn score_skirmish_starter(&mut self, owner: u32, id: ObjectId, built_structure: bool) {
+        let Some(object) = self.host_object(id) else {
+            return;
+        };
+        let name = object.template_name.clone();
+        let kind = super::super::score_kind_of(object.get_template());
+        let cost = built_structure.then(|| {
+            self.modified_build_cost_supplies(owner, &name, object.thing().template.build_cost.supplies)
+        });
+        let scoring_enabled = self.is_scoring_enabled();
+        let Some(player) = self.players.get_mut(&owner) else {
+            return;
+        };
+        if scoring_enabled {
+            player.statistics.record_built(&name, &kind);
+        }
+        if let Some(cost) = cost {
+            player.record_resources_spent(cost);
+        }
+    }
+
+    fn create_object_for_player_with_purpose(
+        &mut self,
+        template_name: &str,
+        owner_player_id: u32,
+        position: Vec3,
+        purpose: FactoryCreationPurpose,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
             let Some(player) = this.players.get(&owner_player_id) else {
                 return Ok(None);
@@ -954,7 +1011,7 @@ impl GameLogic {
                 team,
                 Some(owner_player_id),
                 position,
-                FactoryCreationPurpose::AtCreation,
+                purpose,
                 None,
                 interpreter,
                 ui,
@@ -963,6 +1020,9 @@ impl GameLogic {
                 return Ok(None);
             };
             this.apply_cash_bounty_on_object_created(id);
+            if let FactoryCreationPurpose::SkirmishStarter { built_structure } = purpose {
+                this.score_skirmish_starter(owner_player_id, id, built_structure);
+            }
             Ok(Some(id))
         })
     }
@@ -2725,7 +2785,12 @@ impl GameLogic {
                 );
             }
 
-            if !starts_under_construction && matches!(creation_purpose, FactoryCreationPurpose::AtCreation | FactoryCreationPurpose::SpawnBehavior)
+            if !starts_under_construction && matches!(
+                creation_purpose,
+                FactoryCreationPurpose::AtCreation
+                    | FactoryCreationPurpose::SpawnBehavior
+                    | FactoryCreationPurpose::SkirmishStarter { .. }
+            )
             {
                 // Ordinary authored placements run BuildComplete in the map loop
                 // after authored properties and path layer (GameLogic.cpp:1873–1888).
@@ -2743,15 +2808,20 @@ impl GameLogic {
                 self.verify_factory_birth(id, birth)?;
             }
 
-            // ReplaceObjectUpgrade admits the completed footprint and the
-            // Player's score after the factory returns (ReplaceObjectUpgrade.cpp:70–86).
+            // The starting-placement caller and ReplaceObjectUpgrade each
+            // own their Player notification. Preserve ordinary scoring and
+            // footprint admission order for the other creation paths.
             if !matches!(creation_purpose, FactoryCreationPurpose::Replacement(_)) {
+                let score_through_factory = !matches!(
+                    creation_purpose,
+                    FactoryCreationPurpose::SpawnBehavior | FactoryCreationPurpose::SkirmishStarter { .. }
+                );
                 if counts_as_unit {
-                    if creation_purpose != FactoryCreationPurpose::SpawnBehavior {
+                    if score_through_factory {
                         self.record_unit_production(id);
                     }
                 } else if is_structure && !starts_under_construction {
-                    if creation_purpose != FactoryCreationPurpose::SpawnBehavior {
+                    if score_through_factory {
                         self.record_structure_completion(id);
                     }
                     if !matches!(

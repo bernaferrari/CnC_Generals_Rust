@@ -1714,12 +1714,9 @@ impl GameLogic {
                     }
                     self.ensure_ai_faction_templates(player.team);
                     if self
-                        .create_object_for_player_with_effects_checked(
-                            building, pid, pos, None, effects,
-                        )?
+                        .create_skirmish_starter(building, pid, pos, true, effects)?
                         .is_some()
                     {
-                        gamelogic::player::notify_skirmish_starting_object(pid, building, true);
                         base = Some(pos);
                         log::info!(
                             "Wave 831/832: seeded starting building {} for player {} at {:?}",
@@ -1820,8 +1817,8 @@ impl GameLogic {
                 if let Some(h) = self.terrain_height_at(Vec3::new(unit_pos.x, 0.0, unit_pos.z)) {
                     unit_pos.y = h;
                 }
-                if let Some(id) = self.create_object_for_player_with_effects_checked(
-                    unit_name, pid, unit_pos, None, effects,
+                if let Some(id) = self.create_skirmish_starter(
+                    unit_name, pid, unit_pos, false, effects,
                 )? {
                     if let Some(obj) = self.host_object_mut(id) {
                         if obj.is_mobile()
@@ -1832,7 +1829,6 @@ impl GameLogic {
                                 .add_kind_of(crate::game_logic::KindOf::Selectable);
                         }
                     }
-                    gamelogic::player::notify_skirmish_starting_object(pid, unit_name, false);
                     log::info!(
                         "Wave 832: starting unit player={} team={:?} spawned {} id={:?}",
                         pid,
@@ -1853,8 +1849,8 @@ impl GameLogic {
                         if fallback.eq_ignore_ascii_case(unit_name) {
                             continue;
                         }
-                        if let Some(id) = self.create_object_for_player_with_effects_checked(
-                            fallback, pid, unit_pos, None, effects,
+                        if let Some(id) = self.create_skirmish_starter(
+                            fallback, pid, unit_pos, false, effects,
                         )? {
                             if let Some(obj) = self.host_object_mut(id) {
                                 if obj.is_mobile()
@@ -1865,9 +1861,6 @@ impl GameLogic {
                                         .add_kind_of(crate::game_logic::KindOf::Selectable);
                                 }
                             }
-                            gamelogic::player::notify_skirmish_starting_object(
-                                pid, fallback, false,
-                            );
                             log::info!(
                                 "Wave 832: starting unit fallback player={} {} id={:?}",
                                 pid,
