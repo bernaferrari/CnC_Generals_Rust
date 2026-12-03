@@ -3,6 +3,21 @@
 use glam::Vec3;
 pub use generals_sim::helix_napalm::*;
 
+/// C++ `isWithinStartAbilityRange` for Helix NapalmBomb (StartAbilityRange 3).
+/// Location target has no object radius; uses leftover bounding-sphere 2D.
+pub fn helix_napalm_in_start_range(helix_pos: Vec3, helix_radius: f32, target_pos: Vec3) -> bool {
+    let edge = crate::game_logic::host_hero_abilities::leftover_bounding_sphere_2d(
+        helix_pos,
+        helix_radius,
+        target_pos,
+        0.0,
+    );
+    crate::game_logic::host_hero_abilities::leftover_within_start_ability_range(
+        edge,
+        HELIX_NAPALM_START_ABILITY_RANGE,
+    )
+}
+
 /// Leftover FirestormDynamicGeometryInfoUpdate ParticleSystem/FXList/emission follow.
 pub(crate) fn leftover_tick_helix_firestorm_fx(zone: &mut HostHelixFirestormZone, current_frame: u32) {
     use gamelogic::object::behavior::FirestormDynamicGeometryInfoUpdate;
