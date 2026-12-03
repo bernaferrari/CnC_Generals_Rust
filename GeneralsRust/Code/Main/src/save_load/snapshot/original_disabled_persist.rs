@@ -68,7 +68,7 @@ pub(super) struct Decoded {
     pub inactive_underpowered: Vec<u32>,
     pub script_disables: Vec<ScriptDisableRecord>,
 }
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
     use game_engine::common::game_common::{FOREVER, NEVER};
 
     let mut records = Vec::with_capacity(world.host_objects().registered_len());
@@ -76,7 +76,7 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     let mut inactive_underpowered = Vec::new();
     let mut script_disables = Vec::new();
     for (id, object) in world.host_objects().registered() {
-        records.push(Record {
+        records.push(OriginalDisabledObjectSnapshot {
             object_id: id.0,
             awestruck: object.status.disabled_awestruck,
             brainwashed: object.status.disabled_brainwashed,
@@ -87,7 +87,7 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
         let deadline = object.held_disable_deadline();
         let implied = if object.status.disabled_held { FOREVER } else { NEVER };
         if deadline != implied {
-            held_deadlines.push(HeldDeadline {
+            held_deadlines.push(OriginalDisabledHeldDeadlineSnapshot {
                 object_id: id.0,
                 deadline,
             });
@@ -104,7 +104,7 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
             || inactive_disabled_deadline
             || inactive_unpowered_deadline
         {
-            script_disables.push(ScriptDisableRecord {
+            script_disables.push(OriginalDisabledScriptDisableSnapshot {
                 object_id: id.0,
                 script_underpowered,
                 inactive_disabled_deadline,
@@ -114,46 +114,26 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
     }
     records.sort_by_key(|entry| entry.object_id);
     held_deadlines.sort_by_key(|entry| entry.object_id);
+    script_disables.sort_by_key(|entry| entry.object_id);
+    inactive_underpowered.sort_unstable();
     // Most HELD deadlines follow directly from the saved mask bit.
-    let (version, payload) = if !script_disables.is_empty() {
-        script_disables.sort_by_key(|entry| entry.object_id);
-        inactive_underpowered.sort_unstable();
-        (
-            VERSION,
-            bincode_legacy::serialize(&RecordPayloadWithScriptDisables {
-                records,
-                held_deadlines,
-                inactive_underpowered,
-                script_disables,
-            }),
-        )
+    let version = if !script_disables.is_empty() {
+        VERSION
     } else if !inactive_underpowered.is_empty() {
-        inactive_underpowered.sort_unstable();
-        (
-            VERSION_WITH_UNDERPOWERED_DEADLINE,
-            bincode_legacy::serialize(&RecordPayloadWithUnderpoweredDeadline {
-                disabled: RecordPayload { records, held_deadlines },
-                inactive_underpowered,
-            }),
-        )
+        VERSION_WITH_UNDERPOWERED_DEADLINE
     } else if held_deadlines.is_empty() {
-        (VERSION_WITH_SCRIPT_STATUS, bincode_legacy::serialize(&records))
+        VERSION_WITH_SCRIPT_STATUS
     } else {
-        (
-            VERSION_WITH_HELD_DEADLINES,
-            bincode_legacy::serialize(&RecordPayload {
-                records,
-                held_deadlines,
-            }),
-        )
+        VERSION_WITH_HELD_DEADLINES
     };
-    let payload = payload.map_err(corrupted)?;
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&version.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+    let snapshot = OriginalDisabledSnapshot {
+        records,
+        held_deadlines,
+        inactive_underpowered,
+        script_disables,
+    };
+    validate_typed_payload(version, &snapshot)?;
+    Ok(super::LifecycleRecordSnapshot::original_disabled(version, snapshot))
 }
 
 /// Schema-94 typed ODIS continuation. The outer record version remains part of

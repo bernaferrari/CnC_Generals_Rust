@@ -46,7 +46,7 @@ pub(super) struct Decoded {
     pub records: Option<Vec<RepairDockRecordSnapshot>>,
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
+pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapshot {
     let mut records: Vec<_> = world
         .host_objects()
         .registered()
@@ -64,13 +64,7 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
         })
         .collect();
     records.sort_by_key(|entry| entry.object_id);
-    let payload = encode_typed_payload(&records)?;
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+    super::LifecycleRecordSnapshot::repair_docks(VERSION, records)
 }
 
 /// Re-encode typed rows in the exact legacy `Vec<Record>` bincode body.

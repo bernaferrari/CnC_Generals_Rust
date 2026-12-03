@@ -1,6 +1,6 @@
 //! Object.cpp:4248 transfers the current layer separately from destination.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -23,7 +23,7 @@ pub(super) struct Decoded {
     pub records: Option<Vec<ObjectLayerRecordSnapshot>>,
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<LifecycleRecordSnapshot> {
     let mut records = Vec::new();
     for (id, object) in world.objects.registered() {
         if object.pathfind_layer > LAST_LAYER {
@@ -37,13 +37,7 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
         }
     }
     records.sort_unstable_by_key(|record| record.object_id);
-    let payload = encode_typed_payload(&records)?;
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+    Ok(LifecycleRecordSnapshot::object_layers(VERSION, records))
 }
 
 /// Re-encode typed rows in the exact legacy body: five bytes per row
@@ -137,7 +131,6 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::save_load::snapshot::LifecycleRecordSnapshot;
 
     #[test]
     fn typed_object_layer_payload_round_trips_exact_legacy_bits() {

@@ -1,7 +1,7 @@
 //! GameLogic.cpp:4699-4786 transfers Objects in global-list order. Loading
 //! recreates them in that order; registerObject prepends each new Object.
 //! Keep this order independent of the ID lookup table and native map encoding.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -14,15 +14,8 @@ pub(super) struct Decoded {
     pub saved_order: Option<Vec<ObjectId>>,
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
-    let ids: Vec<_> = world.objects.ordered_ids().to_vec();
-    let payload = encode_typed_payload(&ids)?;
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+pub(super) fn capture_record(world: &GameLogic) -> LifecycleRecordSnapshot {
+    LifecycleRecordSnapshot::object_order(VERSION, world.objects.ordered_ids().to_vec())
 }
 
 /// Re-encode typed IDs in the exact legacy sequence of little-endian u32

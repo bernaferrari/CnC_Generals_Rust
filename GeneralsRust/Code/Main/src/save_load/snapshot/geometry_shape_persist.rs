@@ -87,7 +87,7 @@ pub(super) struct Decoded {
     pub records: Option<Vec<GeometryShapeRecordSnapshot>>,
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
+pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapshot {
     let mut records: Vec<_> = world
         .host_objects()
         .registered()
@@ -97,13 +97,7 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
         })
         .collect();
     records.sort_by_key(|record| record.object_id);
-    let payload = encode_typed_payload(&records)?;
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+    super::LifecycleRecordSnapshot::geometry_shapes(VERSION, records)
 }
 
 /// Re-encode typed rows in the exact legacy `Vec<Record>` bincode body used
@@ -297,20 +291,19 @@ mod tests {
         let snapshot = SnapshotBuilder::new()
             .create_world_snapshot(&world)
             .unwrap();
-        let mut prefix = Vec::new();
-        let boundary = prefix.len();
-        append(&mut prefix, &world).unwrap();
-        for length in boundary + 4..prefix.len() {
+        let mut prefix = TAG.to_vec();
+        prefix.extend_from_slice(&capture_record(&world).legacy_body().unwrap());
+        for length in TAG.len()..prefix.len() {
             assert!(
                 decode_bytes(&prefix[..length]).is_err(),
                 "truncation {length}"
             );
         }
         let mut wrong = prefix.clone();
-        wrong[boundary + 4..boundary + 8].copy_from_slice(&2_u32.to_le_bytes());
+        wrong[4..8].copy_from_slice(&2_u32.to_le_bytes());
         assert!(decode_bytes(&wrong).is_err());
         let mut duplicate = prefix.clone();
-        duplicate.extend_from_slice(&prefix[boundary..]);
+        duplicate.extend_from_slice(&prefix);
         assert!(decode_bytes(&duplicate).is_err());
         let mut records = decode_bytes(&prefix).unwrap().records.unwrap();
         validate(Some(&records), &snapshot.objects).unwrap();

@@ -195,20 +195,18 @@ fn repair_cache_absent_legacy_capsule_resets_previous_session_only() {
 #[test]
 fn repair_cache_structural_decoder_rejects_truncation_version_and_duplicates() {
     let (world, _) = owner(1.0);
-    let prefix = Vec::new();
-    let mut bytes = prefix.clone();
-    append(&mut bytes, &world).unwrap();
-    for end in prefix.len() + 4..bytes.len() {
+    let mut bytes = TAG.to_vec();
+    bytes.extend_from_slice(&capture_record(&world).legacy_body().unwrap());
+    for end in TAG.len()..bytes.len() {
         assert!(
             decode_bytes(&bytes[..end]).is_err(),
             "accepted truncated capsule at {end}"
         );
     }
     let mut version = bytes.clone();
-    version[prefix.len() + 4..prefix.len() + 8].copy_from_slice(&2u32.to_le_bytes());
+    version[4..8].copy_from_slice(&2u32.to_le_bytes());
     assert!(decode_bytes(&version).is_err());
-    let duplicate = bytes[prefix.len()..].to_vec();
-    bytes.extend_from_slice(&duplicate);
+    bytes.extend_from_within(..);
     assert!(decode_bytes(&bytes).is_err());
 }
 

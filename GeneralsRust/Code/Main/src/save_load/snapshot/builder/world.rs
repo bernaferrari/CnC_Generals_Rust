@@ -220,13 +220,7 @@ impl SnapshotBuilder {
         let mut lifecycle_records = {
             let mut bytes = Vec::new();
             super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
-            super::super::geometry_shape_persist::append(&mut bytes, game_logic)?;
-            super::super::body_kind_persist::append(&mut bytes, game_logic)?;
             super::super::native_lifecycle_persist::append(&mut bytes, game_logic)?;
-            super::super::original_disabled_persist::append(&mut bytes, game_logic)?;
-            super::super::repair_dock_persist::append(&mut bytes, game_logic)?;
-            super::super::object_order_persist::append(&mut bytes, game_logic)?;
-            super::super::object_layer_persist::append(&mut bytes, game_logic)?;
             super::super::native_die_persist::append(&mut bytes, game_logic)?;
             super::super::special_power_cooldown_persist::append_to_lifecycle_tail(
                 &mut bytes, game_logic,
@@ -293,6 +287,15 @@ impl SnapshotBuilder {
             )?
         };
         use crate::save_load::snapshot;
+        lifecycle_records.geometry_shapes =
+            Some(snapshot::geometry_shape_persist::capture_record(game_logic));
+        lifecycle_records.body_kinds = Some(snapshot::body_kind_persist::capture_record(game_logic));
+        lifecycle_records.original_disabled =
+            Some(snapshot::original_disabled_persist::capture_record(game_logic)?);
+        lifecycle_records.repair_dock =
+            Some(snapshot::repair_dock_persist::capture_record(game_logic));
+        lifecycle_records.object_order = Some(snapshot::object_order_persist::capture_record(game_logic));
+        lifecycle_records.object_layers = Some(snapshot::object_layer_persist::capture_record(game_logic)?);
         lifecycle_records.combat_projectile = Some(combat_projectile);
         lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {

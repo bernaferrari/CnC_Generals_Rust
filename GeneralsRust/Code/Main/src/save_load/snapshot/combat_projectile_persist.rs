@@ -567,7 +567,9 @@ mod tests {
         let mut bytes = frame(&record);
         // A following record owner must remain readable beside the arena.
         let world = GameLogic::new();
-        super::super::object_layer_persist::append(&mut bytes, &world).unwrap();
+        let layers = super::super::object_layer_persist::capture_record(&world).unwrap();
+        bytes.extend_from_slice(b"OLYR");
+        bytes.extend_from_slice(&layers.legacy_body().unwrap());
         let records = super::super::lifecycle_records::LifecycleRecords::parse(&bytes).unwrap();
         let decoded = decode(&records, true).unwrap();
         assert!(records.get(b"OLYR").is_some());

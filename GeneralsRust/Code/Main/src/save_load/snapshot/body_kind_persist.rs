@@ -41,15 +41,8 @@ pub(super) struct Decoded {
     pub records: Option<Vec<BodyKindRecordSnapshot>>,
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
-    let records = capture_typed_records(world);
-    let payload = encode_typed_payload(&records)?;
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapshot {
+    super::LifecycleRecordSnapshot::body_kinds(VERSION, capture_typed_records(world))
 }
 
 fn capture_typed_records(world: &GameLogic) -> Vec<BodyKindRecordSnapshot> {
@@ -240,20 +233,19 @@ mod tests {
     #[test]
     fn body_kind_frame_rejects_unknown_version_duplicate_and_truncation() {
         let source = GameLogic::new();
-        let mut bytes = Vec::new();
-        let boundary = bytes.len();
-        append(&mut bytes, &source).unwrap();
+        let mut bytes = TAG.to_vec();
+        bytes.extend_from_slice(&capture_record(&source).legacy_body().unwrap());
         assert_eq!(decode_bytes(&bytes).unwrap().records.unwrap().len(), 0);
         // A complete tag with any truncation is corruption; a partial tag
         // simply means the record was never written.
-        for length in boundary + 4..bytes.len() {
+        for length in TAG.len()..bytes.len() {
             assert!(decode_bytes(&bytes[..length]).is_err(), "truncation {length}");
         }
         let mut unknown = bytes.clone();
-        unknown[boundary + 4..boundary + 8].copy_from_slice(&2u32.to_le_bytes());
+        unknown[4..8].copy_from_slice(&2u32.to_le_bytes());
         assert!(decode_bytes(&unknown).is_err());
         let mut duplicate = bytes.clone();
-        duplicate.extend_from_slice(&bytes[boundary..]);
+        duplicate.extend_from_slice(&bytes);
         assert!(decode_bytes(&duplicate).is_err());
     }
 

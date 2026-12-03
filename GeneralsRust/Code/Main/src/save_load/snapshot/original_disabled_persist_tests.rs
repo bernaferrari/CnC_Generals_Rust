@@ -133,16 +133,15 @@ fn malformed_frame_and_owner_roster_reject_before_receiver_mutation() {
     assert!(
         validate(Some(&[record]), &[deadline(id.0 + 1)], &snapshot.objects).is_err()
     );
-    let mut bytes = Vec::new();
-    let boundary = bytes.len();
-    append(&mut bytes, &world).unwrap();
-    for length in boundary + 4..bytes.len() {
+    let mut bytes = TAG.to_vec();
+    bytes.extend_from_slice(&capture_record(&world).unwrap().legacy_body().unwrap());
+    for length in TAG.len()..bytes.len() {
         assert!(decode_bytes(&bytes[..length]).is_err());
     }
     let mut bad = bytes.clone();
-    bad[boundary + 4..boundary + 8].copy_from_slice(&(VERSION + 1).to_le_bytes());
+    bad[4..8].copy_from_slice(&(VERSION + 1).to_le_bytes());
     assert!(decode_bytes(&bad).is_err());
-    bytes.extend_from_within(boundary..);
+    bytes.extend_from_within(..);
     assert!(decode_bytes(&bytes).is_err());
 }
 
