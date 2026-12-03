@@ -544,6 +544,9 @@ struct ShroudGrid {
     cell_size: f32,
     /// Grid of partition cells
     cells: Vec<PartitionCell>,
+    // Tokens are created when a radar first reads a player's statuses and
+    // dropped when those statuses change. Clones can then diverge independently.
+    radar_sources: [Option<Arc<()>>; MAX_PLAYER_COUNT],
     // Only the current viewer needs a frozen grid. Older frames can retain
     // their immutable bytes while the next snapshot reflects new counters.
     presentation_cells: Option<(usize, Arc<[u8]>)>,
@@ -619,16 +622,18 @@ impl ShroudGrid {
             height,
             cell_size,
             cells,
+            radar_sources: Default::default(),
             presentation_cells: None,
             presentation_clear_cells: None,
         })
     }
 
-    fn invalidate_presentation_cells(&mut self, player_id: usize, changed: bool) {
-        if changed
-            && self.presentation_cells.as_ref().is_some_and(|(viewer, _)| *viewer == player_id)
-        {
-            self.presentation_cells = None;
+    fn invalidate_cell_status_views(&mut self, player_id: usize, changed: bool) {
+        if changed {
+            self.radar_sources[player_id] = None;
+            if self.presentation_cells.as_ref().is_some_and(|(viewer, _)| *viewer == player_id) {
+                self.presentation_cells = None;
+            }
         }
     }
 
@@ -753,7 +758,7 @@ impl ShroudGrid {
             cell.add_looker(player_id);
             cell.remove_looker(player_id);
         }
-        self.invalidate_presentation_cells(player_id, true);
+        self.invalidate_cell_status_views(player_id, true);
     }
 
     /// Reveal the entire map for a player permanently (disables shroud generation).
@@ -766,7 +771,7 @@ impl ShroudGrid {
         for cell in &mut self.cells {
             cell.add_looker(player_id);
         }
-        self.invalidate_presentation_cells(player_id, true);
+        self.invalidate_cell_status_views(player_id, true);
     }
 
     /// Undo a permanent map reveal for a player.
@@ -779,7 +784,7 @@ impl ShroudGrid {
         for cell in &mut self.cells {
             cell.remove_looker(player_id);
         }
-        self.invalidate_presentation_cells(player_id, true);
+        self.invalidate_cell_status_views(player_id, true);
     }
 
     /// Shroud the entire map for a player (set all cells to fully hidden).
@@ -793,7 +798,7 @@ impl ShroudGrid {
             cell.add_shrouder(player_id);
             cell.remove_shrouder(player_id);
         }
-        self.invalidate_presentation_cells(player_id, true);
+        self.invalidate_cell_status_views(player_id, true);
     }
 
     /// Undo reveal of a circular area for a player
@@ -998,7 +1003,7 @@ impl ShroudGrid {
                 changed |= cell.add_looker(player_id);
             }
         }
-        self.invalidate_presentation_cells(player_id, changed);
+        self.invalidate_cell_status_views(player_id, changed);
     }
 
     /// Add shrouder to a horizontal line of cells
@@ -1022,7 +1027,7 @@ impl ShroudGrid {
                 changed |= cell.add_shrouder(player_id);
             }
         }
-        self.invalidate_presentation_cells(player_id, changed);
+        self.invalidate_cell_status_views(player_id, changed);
     }
 
     /// Remove looker from a horizontal line of cells
@@ -1046,7 +1051,7 @@ impl ShroudGrid {
                 changed |= cell.remove_looker(player_id);
             }
         }
-        self.invalidate_presentation_cells(player_id, changed);
+        self.invalidate_cell_status_views(player_id, changed);
     }
 
     /// Remove shrouder from a horizontal line of cells
@@ -1701,6 +1706,7 @@ impl ShroudManager {
                 height,
                 cell_size: grid.cell_size,
                 cells,
+                radar_sources: Default::default(),
                 presentation_cells: None,
                 presentation_clear_cells: None,
             })
@@ -2485,12 +2491,14 @@ impl ShroudManager {
         if player_id >= MAX_PLAYER_COUNT {
             return;
         }
-        if let Some(grid) = self.shroud_grid.as_ref() {
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            let source_revision = grid.radar_sources[player_id].get_or_insert_with(|| Arc::new(()));
             radar.paint_shroud_from_partition_cells(
                 grid.width as u32,
                 grid.height as u32,
                 grid.cell_size,
                 grid.world_origin_xy,
+                Some(source_revision),
                 |index| match grid.cells[index].shroud_levels[player_id].get_shroud_status() {
                     ShroudState::Visible => CellShroudStatus::Clear,
                     ShroudState::Explored => CellShroudStatus::Fogged,

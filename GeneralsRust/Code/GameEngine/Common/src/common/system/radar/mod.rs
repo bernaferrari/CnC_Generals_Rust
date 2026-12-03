@@ -981,6 +981,7 @@ struct PartitionPaint {
     columns: Vec<PartitionPaintSpan>,
     rows: Vec<PartitionPaintSpan>,
     painted_revision: Option<u64>,
+    source_revision: Option<Arc<()>>,
 }
 
 #[derive(Debug, Clone)]
@@ -1985,12 +1986,14 @@ impl RadarSystem {
     /// Project row-major partition statuses as a clear followed by the original
     /// ordered cell paints. An overlapped pixel takes the last cell on each axis.
     /// The callback is only queried for cells that own visible radar pixels.
+    /// Reuse a source token only while its cell statuses stay the same.
     pub fn paint_shroud_from_partition_cells(
         &mut self,
         width: u32,
         height: u32,
         cell_size: f32,
         world_origin_xy: [f32; 2],
+        source_revision: Option<&Arc<()>>,
         mut status_at: impl FnMut(usize) -> CellShroudStatus,
     ) {
         let has_map_extent = self.has_map_extent();
@@ -2028,10 +2031,20 @@ impl RadarSystem {
                 has_map_extent.then_some(self.y_sample),
             ),
             painted_revision: None,
+            source_revision: None,
         });
         // Until another radar operation touches the grid, every rectangle
         // still has the uniform value set by its last partition paint.
         let rects_are_uniform = paint.painted_revision == Some(self.shroud_revision);
+        self.shroud_cleared = true;
+        self.terrain_dirty = true;
+        if rects_are_uniform
+            && source_revision
+                .zip(paint.source_revision.as_ref())
+                .is_some_and(|(source, last)| Arc::ptr_eq(source, last))
+        {
+            return;
+        }
         const ROW_WIDTH: usize = RADAR_CELL_WIDTH as usize;
         let mut changed = false;
         for row in &paint.rows {
@@ -2055,12 +2068,11 @@ impl RadarSystem {
                 }
             }
         }
-        self.shroud_cleared = true;
-        self.terrain_dirty = true;
         if changed {
             self.shroud_revision = self.shroud_revision.wrapping_add(1);
         }
         paint.painted_revision = Some(self.shroud_revision);
+        paint.source_revision = source_revision.cloned();
     }
 
     /// Get shroud level at specific radar cell

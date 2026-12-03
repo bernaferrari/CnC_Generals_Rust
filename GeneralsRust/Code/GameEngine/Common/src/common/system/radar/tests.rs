@@ -2135,16 +2135,23 @@ fn test_paint_shroud_from_partition_cells_cache_matches_full_repaint() {
     statuses[0] = CellShroudStatus::Clear;
     statuses[(5 * w + 7) as usize] = CellShroudStatus::Fogged;
     let mut cached = new_radar();
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
+    let mut source_revision = Arc::new(());
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], Some(&source_revision), |index| statuses[index]);
     let revision = cached.shroud_revision;
     let grid = cached.shroud_grid.clone();
-    // Identical inputs: grid and revision are untouched, the radar still re-arms its dirty flags.
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
+    // An unchanged source skips the projection but still re-arms the radar.
+    cached.shroud_cleared = false;
+    cached.terrain_dirty = false;
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], Some(&source_revision), |_| {
+        panic!("unchanged source should skip all cells");
+    });
+    assert!(cached.shroud_cleared && cached.terrain_dirty);
     assert_eq!(cached.shroud_grid, grid);
     assert_eq!(cached.shroud_revision, revision);
     // A changed status repaints exactly like a fresh radar painting the new statuses.
     statuses[(20 * w + 20) as usize] = CellShroudStatus::Clear;
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
+    source_revision = Arc::new(());
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], Some(&source_revision), |index| statuses[index]);
     let mut fresh = new_radar();
     fresh.clear_shroud();
     for y in 0..h {
@@ -2160,12 +2167,12 @@ fn test_paint_shroud_from_partition_cells_cache_matches_full_repaint() {
     // An outside write can change an interior pixel while leaving the first intact.
     assert_eq!(cached.get_shroud_level(2, 2), CellShroudStatus::Clear);
     cached.set_shroud_level(2, 2, CellShroudStatus::Fogged);
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], Some(&source_revision), |index| statuses[index]);
     assert_eq!(cached.shroud_grid, fresh.shroud_grid);
     // GPS mutates all pixels without changing the texture revision.
     cached.activate_gps_satellite(180);
     assert!(cached.shroud_grid.iter().all(|&cell| cell == CellShroudStatus::Clear));
-    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], |index| statuses[index]);
+    cached.paint_shroud_from_partition_cells(w, h, 40.0, [0.0, 0.0], Some(&source_revision), |index| statuses[index]);
     assert_eq!(cached.shroud_grid, fresh.shroud_grid);
     });
 }
@@ -2208,7 +2215,7 @@ fn test_partition_projection_preserves_clipped_edges_and_empty_background() {
                 }
             }
             let mut reads = 0;
-            loaded.paint_shroud_from_partition_cells(width, height, cell_size, origin, |index| {
+            loaded.paint_shroud_from_partition_cells(width, height, cell_size, origin, None, |index| {
                 assert!(index < (width * height) as usize);
                 reads += 1;
                 at(index)

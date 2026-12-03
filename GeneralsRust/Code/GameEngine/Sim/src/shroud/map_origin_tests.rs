@@ -66,3 +66,41 @@ fn map_origin_drives_reveal_cover_and_restored_expiry_without_wire_fields() {
         assert_eq!(restored.grid_world_origin(), Some(origin));
     }
 }
+
+#[test]
+fn radar_reprojects_for_a_changed_viewer_or_a_replaced_grid() {
+    use game_engine::common::system::radar::{Coord3D as RadarCoord3D, RadarSystem};
+
+    let mut source = ShroudManager::new();
+    let origin = [120.0, -160.0];
+    source.init_shroud_grid_at_origin(origin, 200.0, 200.0);
+    let saved = source.snapshot_state();
+    let center = Coord3D::new(220.0, -60.0, 0.0);
+    let mut radar = RadarSystem::new();
+    radar.new_map_owned(
+        RadarCoord3D::new(origin[0], origin[1], 0.0),
+        RadarCoord3D::new(320.0, 40.0, 10.0),
+        &[],
+    );
+    source.refresh_radar_shroud_for_player_into(1, 1, &mut radar);
+    let hidden = radar.get_shroud_grid().to_vec();
+
+    let mut peer = source.clone();
+    peer.do_shroud_reveal(&center, 80.0, 1 << 1);
+    peer.refresh_radar_shroud_for_player_into(1, 2, &mut radar);
+    assert!(radar.get_shroud_grid().contains(&CellShroudStatus::Clear));
+    assert_ne!(radar.get_shroud_grid(), hidden);
+
+    peer.refresh_radar_shroud_for_player_into(2, 3, &mut radar);
+    assert_eq!(radar.get_shroud_grid(), hidden);
+    peer.refresh_radar_shroud_for_player_into(1, 4, &mut radar);
+    assert_ne!(radar.get_shroud_grid(), hidden);
+    source.refresh_radar_shroud_for_player_into(1, 5, &mut radar);
+    assert_eq!(radar.get_shroud_grid(), hidden);
+
+    peer.refresh_radar_shroud_for_player_into(1, 6, &mut radar);
+    peer.replace_state(&saved, 6, PLAYER_INDEX_INVALID, None)
+        .unwrap();
+    peer.refresh_radar_shroud_for_player_into(1, 7, &mut radar);
+    assert_eq!(radar.get_shroud_grid(), hidden);
+}
