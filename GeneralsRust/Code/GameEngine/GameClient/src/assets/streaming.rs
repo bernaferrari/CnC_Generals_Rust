@@ -24,7 +24,7 @@ use glam::Vec3;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::sync::{Notify, RwLock as AsyncRwLock, Semaphore, watch};
-use tokio::task::JoinHandle;
+use super::worker::{AssetWorkers, WorkerHandle, delay, wait_until_notified_or_elapsed};
 
 use crossbeam::channel::{Receiver, Sender, unbounded};
 
@@ -265,7 +265,7 @@ pub struct StreamingManager {
 
     // THREAD: producer -> consumer handoff. Producers are `request_asset`
     // callers (main thread / any API user) and the maintenance LOD pass;
-    // consumers are the tokio load workers. MPMC because several workers pop
+    // consumers are the asset load workers. MPMC because several workers pop
     // concurrently. The previous BinaryHeap ordered Critical requests by
     // deadline-then-submission; every producer posts `deadline: None`, so
     // FIFO service order is equivalent.
@@ -304,9 +304,10 @@ pub struct StreamingManager {
     // THREAD: lifecycle only — `start` pushes join handles and `shutdown`
     // drains them on the owning thread; the Mutex is interior mutability
     // behind `&self`, not a cross-thread boundary.
-    worker_handles: Mutex<Vec<JoinHandle<()>>>,
+    workers: AssetWorkers,
+    worker_handles: Mutex<Vec<WorkerHandle>>,
     shutdown_signal: Arc<AtomicBool>,
-    shutdown_notify: Arc<Notify>,
+    worker_wakeup: Arc<Notify>,
 
     // THREAD: registered once during asset-manager init from the caller
     // thread, cloned out per request by the load workers / maintenance task.
@@ -375,9 +376,10 @@ impl StreamingManager {
                 memory_budget_mb: config.cache_size_mb as f32,
                 ..Default::default()
             })),
+            workers: AssetWorkers::default(),
             worker_handles: Mutex::new(Vec::new()),
             shutdown_signal: Arc::new(AtomicBool::new(false)),
-            shutdown_notify: Arc::new(Notify::new()),
+            worker_wakeup: Arc::new(Notify::new()),
             load_handler: Arc::new(RwLock::new(None)),
             evict_handler: Arc::new(RwLock::new(None)),
             usage_tx,
@@ -439,20 +441,20 @@ impl StreamingManager {
     }
 
     /// Spawn worker task
-    async fn spawn_worker(&self, worker_id: usize) -> Result<JoinHandle<()>, StreamingError> {
+    async fn spawn_worker(&self, worker_id: usize) -> Result<WorkerHandle, StreamingError> {
         let high_rx = self.high_priority_rx.clone();
         let normal_rx = self.normal_priority_rx.clone();
         let background_rx = self.background_rx.clone();
         let semaphore = self.worker_semaphore.clone();
         let shutdown_signal = self.shutdown_signal.clone();
-        let shutdown_notify = self.shutdown_notify.clone();
+        let worker_wakeup = self.worker_wakeup.clone();
         let active_workers = self.active_workers.clone();
         let stats = self.stats.clone();
         let streaming_assets = self.streaming_assets.clone();
         let memory_used = self.memory_used.clone();
         let load_handler = self.load_handler.clone();
 
-        let handle = tokio::spawn(async move {
+        self.workers.spawn(async move {
             log::debug!("Streaming worker {} started", worker_id);
 
             loop {
@@ -466,7 +468,7 @@ impl StreamingManager {
                     Ok(permit) => permit,
                     Err(_) => {
                         // No permits available, wait a bit
-                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        delay(Duration::from_millis(10)).await;
                         continue;
                     }
                 };
@@ -510,26 +512,17 @@ impl StreamingManager {
 
                     active_workers.fetch_sub(1, Ordering::Relaxed);
                 } else {
-                    // No work available, wait for notification or timeout
-                    tokio::select! {
-                        _ = shutdown_notify.notified() => {
-                            break;
-                        }
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                            // Timeout, continue loop
-                        }
-                    }
+                    wait_until_notified_or_elapsed(&worker_wakeup, Duration::from_millis(100))
+                        .await;
                 }
             }
 
             log::debug!("Streaming worker {} stopped", worker_id);
-        });
-
-        Ok(handle)
+        }).map_err(|error| StreamingError::TaskFailed(error.to_string()))
     }
 
     /// Spawn maintenance task for background operations
-    async fn spawn_maintenance_task(&self) -> Result<JoinHandle<()>, StreamingError> {
+    async fn spawn_maintenance_task(&self) -> Result<WorkerHandle, StreamingError> {
         let streaming_assets = self.streaming_assets.clone();
         let viewer_rx = self.viewer_rx.clone();
         let normal_tx = self.normal_priority_tx.clone();
@@ -541,7 +534,7 @@ impl StreamingManager {
         let stats = self.stats.clone();
         let evict_handler = self.evict_handler.clone();
 
-        let handle = tokio::spawn(async move {
+        self.workers.spawn(async move {
             log::debug!("Streaming maintenance task started");
 
             // THREAD: this task is the single owner of the usage patterns and
@@ -602,13 +595,11 @@ impl StreamingManager {
                 }
 
                 // Sleep before next iteration
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                delay(Duration::from_millis(500)).await;
             }
 
             log::debug!("Streaming maintenance task stopped");
-        });
-
-        Ok(handle)
+        }).map_err(|error| StreamingError::TaskFailed(error.to_string()))
     }
 
     /// Process a streaming request
@@ -772,7 +763,7 @@ impl StreamingManager {
         }
 
         // Notify workers
-        self.shutdown_notify.notify_one();
+        self.worker_wakeup.notify_one();
         Ok(())
     }
 
@@ -1125,7 +1116,7 @@ impl StreamingManager {
 
         // Signal shutdown
         self.shutdown_signal.store(true, Ordering::Relaxed);
-        self.shutdown_notify.notify_waiters();
+        self.worker_wakeup.notify_waiters();
 
         // Wait for all workers to finish
         let handles = {
@@ -1137,12 +1128,19 @@ impl StreamingManager {
         };
 
         for handle in handles {
-            if let Err(e) = handle.await {
-                log::error!("Worker task failed to shutdown cleanly: {}", e);
+            if handle.await.is_err() {
+                log::error!("Streaming worker panicked");
             }
         }
 
         log::info!("Streaming manager shutdown complete");
+    }
+}
+
+impl Drop for StreamingManager {
+    fn drop(&mut self) {
+        self.shutdown_signal.store(true, Ordering::Relaxed);
+        self.worker_wakeup.notify_waiters();
     }
 }
 
@@ -1170,8 +1168,54 @@ impl DurationExt for Duration {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_streaming_request_ordering() {
+    #[test]
+    fn idle_streaming_worker_accepts_more_requests_without_tokio() {
+        futures::executor::block_on(async {
+            let mut manager = StreamingManager::new(AssetConfig::default()).unwrap();
+            manager.max_workers = 1;
+            manager.register_load_handler(|request| {
+                Box::pin(async move {
+                    Ok(StreamingLoadResult {
+                        handle: request.handle,
+                        asset_type: AssetType::Texture,
+                        size_bytes: 1024,
+                    })
+                })
+            });
+            manager.start().await.unwrap();
+
+            for id in [1, 2] {
+                // Submit after the worker has gone idle under its own executor.
+                delay(Duration::from_millis(40)).await;
+                let (finished, result) = futures::channel::oneshot::channel();
+                manager
+                    .request_asset(
+                        AssetHandle(id),
+                        format!("asset-{id}.png").into(),
+                        AssetPriority::High,
+                        0,
+                        0.0,
+                        Some(Box::new(move |loaded| {
+                            let _ = finished.send(loaded);
+                        })),
+                    )
+                    .await
+                    .unwrap();
+                let timeout = delay(Duration::from_secs(2));
+                futures::pin_mut!(timeout);
+                match futures::future::select(result, timeout).await {
+                    futures::future::Either::Left((Ok(Ok(handle)), _)) => {
+                        assert_eq!(handle, AssetHandle(id));
+                    }
+                    _ => panic!("streaming worker did not complete request {id}"),
+                }
+            }
+            manager.shutdown().await;
+        });
+    }
+
+    #[test]
+    fn test_streaming_request_ordering() {
         let req1 = StreamingRequest {
             handle: AssetHandle(1),
             path: PathBuf::from("test1"),

@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 use thiserror::Error;
-use tokio::sync::{Notify, RwLock as AsyncRwLock, Semaphore};
+use tokio::sync::Semaphore;
 
 use crate::audio::*;
 use crate::display::texture_system::{TextureHandle, TextureManager};
@@ -39,6 +39,7 @@ pub mod audio_bridge;
 pub mod audio_loader;
 pub mod big_archive;
 pub mod hot_reload;
+mod worker;
 pub mod localization;
 pub mod streaming;
 pub mod validation;
@@ -301,8 +302,6 @@ pub struct AssetManager {
 
     memory_budget: u64,
 
-    // Shutdown signal
-    shutdown_notify: Arc<Notify>,
 }
 
 // An in-flight load owns its references until it publishes the model. If the
@@ -515,7 +514,6 @@ impl AssetManager {
             validator,
             localization,
             memory_budget,
-            shutdown_notify: Arc::new(Notify::new()),
         };
 
         Ok(manager)
@@ -1665,8 +1663,6 @@ impl AssetManager {
     /// Shutdown the asset manager
     pub async fn shutdown(&self) {
         log::info!("Shutting down Asset Manager...");
-
-        self.shutdown_notify.notify_waiters();
 
         if let Some(hot_reload) = &self.hot_reload {
             hot_reload.shutdown().await;

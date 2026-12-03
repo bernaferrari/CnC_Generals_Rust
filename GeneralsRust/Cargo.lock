@@ -3454,6 +3454,7 @@ name = "game-client-rust"
 version = "0.1.0"
 dependencies = [
  "approx",
+ "async-io",
  "async-trait",
  "bincode_legacy",
  "bitflags 2.13.2",
@@ -3480,6 +3481,7 @@ dependencies = [
  "generals_ui",
  "gilrs",
  "glam",
+ "gloo-timers",
  "image",
  "libc",
  "log",

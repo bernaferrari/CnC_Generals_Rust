@@ -20,7 +20,7 @@
 //!    [`Self::handle_file_event`]. It owns its debounce map outright (no lock)
 //!    and only *sends* [`AssetChangeEvent`]s into a channel — the channel is
 //!    the ownership handoff to the worker task.
-//! 2. **Worker / profiler tokio tasks**: own their private queues outright
+//! 2. **Worker / profiler tasks**: own their private queues outright
 //!    (the reload queue is never shared), read the registration tables, and
 //!    push results (attempts, stats, profiler samples) back through shared
 //!    locks.
@@ -47,7 +47,7 @@ use std::time::{Duration, Instant, SystemTime};
 use thiserror::Error;
 
 use tokio::sync::{Notify, mpsc};
-use tokio::task::JoinHandle;
+use super::worker::{AssetWorkers, WorkerHandle, delay, wait_until_notified_or_elapsed};
 
 use super::{AssetError, AssetHandle, AssetType};
 
@@ -333,8 +333,8 @@ struct SharedState {
 /// installed after construction (there is no second contender in practice).
 struct HotReloadRuntime {
     watcher: Option<Box<dyn Watcher + Send>>,
-    worker_handle: Option<JoinHandle<()>>,
-    profiler_handle: Option<JoinHandle<()>>,
+    worker_handle: Option<WorkerHandle>,
+    profiler_handle: Option<WorkerHandle>,
     /// Receiving end of the watcher-event channel, parked here until `start`
     /// hands it to the worker task (the worker then owns it exclusively).
     events_rx: Option<mpsc::UnboundedReceiver<AssetChangeEvent>>,
@@ -355,6 +355,7 @@ pub struct HotReloadManager {
 
     /// Main-thread lifecycle slot (see [`HotReloadRuntime`]).
     runtime: Mutex<Option<HotReloadRuntime>>,
+    workers: AssetWorkers,
 }
 
 impl HotReloadManager {
@@ -398,6 +399,7 @@ impl HotReloadManager {
             }),
             config,
             watch_paths,
+            workers: AssetWorkers::default(),
             runtime: Mutex::new(Some(HotReloadRuntime {
                 watcher: None,
                 worker_handle: None,
@@ -434,11 +436,11 @@ impl HotReloadManager {
             });
 
         // Start worker task
-        let worker_handle = self.spawn_worker_task(events_rx);
+        let worker_handle = self.spawn_worker_task(events_rx)?;
 
         // Start profiler if enabled
         let profiler_handle = if self.config.enable_profiling {
-            Some(self.spawn_profiler_task().await)
+            Some(self.spawn_profiler_task()?)
         } else {
             None
         };
@@ -592,11 +594,11 @@ impl HotReloadManager {
     fn spawn_worker_task(
         &self,
         mut events_rx: mpsc::UnboundedReceiver<AssetChangeEvent>,
-    ) -> JoinHandle<()> {
+    ) -> std::io::Result<WorkerHandle> {
         let shared = Arc::clone(&self.shared);
         let config = self.config.clone();
 
-        tokio::spawn(async move {
+        self.workers.spawn(async move {
             log::debug!("Hot reload worker started");
 
             // Task-local; both its producers and its consumer live in this task.
@@ -636,14 +638,8 @@ impl HotReloadManager {
                 }
 
                 // Wait for more work or timeout
-                tokio::select! {
-                    _ = shared.shutdown_notify.notified() => {
-                        break;
-                    }
-                    _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                        // Continue loop
-                    }
-                }
+                wait_until_notified_or_elapsed(&shared.shutdown_notify, Duration::from_millis(100))
+                    .await;
             }
 
             log::debug!("Hot reload worker stopped");
@@ -797,10 +793,10 @@ impl HotReloadManager {
     }
 
     /// Spawn profiler task
-    async fn spawn_profiler_task(&self) -> JoinHandle<()> {
+    fn spawn_profiler_task(&self) -> std::io::Result<WorkerHandle> {
         let shared = Arc::clone(&self.shared);
 
-        tokio::spawn(async move {
+        self.workers.spawn(async move {
             log::debug!("Hot reload profiler started");
 
             let mut last_memory_snapshot = Instant::now();
@@ -871,7 +867,7 @@ impl HotReloadManager {
                     }
                 }
 
-                tokio::time::sleep(Duration::from_millis(1000)).await;
+                delay(Duration::from_millis(1000)).await;
             }
 
             log::debug!("Hot reload profiler stopped");
@@ -1155,14 +1151,14 @@ impl HotReloadManager {
             drop(runtime.watcher);
 
             if let Some(worker_handle) = runtime.worker_handle {
-                if let Err(e) = worker_handle.await {
-                    log::error!("Worker task failed to shutdown cleanly: {}", e);
+                if worker_handle.await.is_err() {
+                    log::error!("Hot reload worker panicked");
                 }
             }
 
             if let Some(profiler_handle) = runtime.profiler_handle {
-                if let Err(e) = profiler_handle.await {
-                    log::error!("Profiler task failed to shutdown cleanly: {}", e);
+                if profiler_handle.await.is_err() {
+                    log::error!("Hot reload profiler panicked");
                 }
             }
         }
@@ -1185,6 +1181,13 @@ impl From<HotReloadError> for AssetError {
 
 // Import glob matching from parent module
 use super::glob_match;
+
+impl Drop for HotReloadManager {
+    fn drop(&mut self) {
+        self.shared.shutdown_signal.store(true, Ordering::Relaxed);
+        self.shared.shutdown_notify.notify_waiters();
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1220,6 +1223,44 @@ mod tests {
         assert_eq!(ChangeType::Modified as u8, 1);
         assert_eq!(ChangeType::Deleted as u8, 2);
         assert_eq!(ChangeType::Renamed as u8, 3);
+    }
+
+    #[test]
+    fn hot_reload_delivers_changes_without_tokio() {
+        futures::executor::block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let mut manager = HotReloadManager::new(root.path().to_path_buf()).unwrap();
+            manager.config.enabled = true;
+            manager.config.auto_reload_textures = true;
+            let path = root.path().join("texture.png");
+            let handle = AssetHandle(42);
+            manager.register_asset_path(handle, path.clone());
+
+            let (finished, result) = futures::channel::oneshot::channel();
+            let finished = Mutex::new(Some(finished));
+            manager.register_reload_callback(AssetType::Texture, move |handle, _| {
+                if let Some(finished) = finished.lock().unwrap().take() {
+                    let _ = finished.send(handle);
+                }
+                Box::pin(async { Ok(()) })
+            });
+            manager.start().await.unwrap();
+            manager.events_tx.send(AssetChangeEvent {
+                path,
+                change_type: ChangeType::Modified,
+                timestamp: SystemTime::now(),
+                asset_type: AssetType::Texture,
+                affected_handles: Vec::new(),
+            }).unwrap();
+
+            let timeout = delay(Duration::from_secs(2));
+            futures::pin_mut!(timeout);
+            match futures::future::select(result, timeout).await {
+                futures::future::Either::Left((Ok(reloaded), _)) => assert_eq!(reloaded, handle),
+                _ => panic!("hot reload worker did not publish the asset change"),
+            }
+            manager.shutdown().await;
+        });
     }
 
     #[tokio::test]

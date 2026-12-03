@@ -17,6 +17,7 @@ autoexamples = false
 workspace = true
 
 [dependencies]
+futures.workspace = true
 generals_particles = { path = "../Particles" }
 generals_ui = { path = "../UI" }
 bincode_legacy = { workspace = true }
@@ -216,6 +217,7 @@ harness = false
 path = "benches/rendering.rs"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+async-io = "2.6"
 futures = { workspace = true, features = ["thread-pool"] }
 rodio = { workspace = true }
 tokio = { workspace = true }
@@ -223,5 +225,6 @@ spirv-reflect = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
+gloo-timers = { version = "0.3", features = ["futures"] }
 rodio = { workspace = true, features = ["wasm-bindgen"] }
 tokio = { version = "1.53.1", default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }
