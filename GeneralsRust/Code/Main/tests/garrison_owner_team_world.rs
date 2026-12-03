@@ -1793,6 +1793,15 @@ fn named_garrison_uses_entering_player_identity_not_display_name() {
     );
 }
 
+fn gots_rows(snapshot: &WorldSnapshot) -> &[ObjectGarrisonOriginalTeamSnapshot] {
+    &snapshot
+        .lifecycle_footers
+        .garrison_team_identity
+        .as_ref()
+        .expect("typed GOTS continuation")
+        .payload
+}
+
 fn replace_gots_rows(snapshot: &mut WorldSnapshot, rows: &[ObjectGarrisonOriginalTeamSnapshot]) {
     snapshot
         .lifecycle_footers
@@ -1814,7 +1823,7 @@ fn legacy_garrison_versions_follow_direct_xfer_envelope_validation() {
     let bincode_bytes = bincode_legacy::serialize(&version_35).unwrap();
     let bincode_decoded: WorldSnapshot = bincode_legacy::deserialize(&bincode_bytes).unwrap();
     assert_eq!(bincode_decoded.version, 35);
-    assert!(bincode_decoded.garrison_original_team_instances.is_empty());
+    assert!(gots_rows(&bincode_decoded).is_empty());
 
     for legacy_version in [34u32, 35] {
         let mut source = WorldSnapshot::default();
@@ -2023,8 +2032,7 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
         .expect("snapshot occupied Garrison");
 
     let mut duplicate = clone_bincode_snapshot(&snapshot);
-    let row = snapshot.garrison_original_team_instances[0].clone();
-    duplicate.garrison_original_team_instances.clear();
+    let row = gots_rows(&snapshot)[0].clone();
     replace_gots_rows(&mut duplicate, &[row.clone(), row.clone()]);
     assert_bad_gots_is_preflighted(&duplicate, &map_a, "duplicate GOTS Object rows");
 
@@ -2032,12 +2040,10 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     let mut foreign_row = row.clone();
     foreign_row.team_instance_id = u32::MAX;
     foreign_row.team_instance_name = "ForeignGarrisonTeam".into();
-    foreign_team.garrison_original_team_instances.clear();
     replace_gots_rows(&mut foreign_team, &[foreign_row]);
     assert_bad_gots_is_preflighted(&foreign_team, &map_a, "foreign GOTS Team identity");
 
     let mut unsupported = clone_bincode_snapshot(&snapshot);
-    unsupported.garrison_original_team_instances.clear();
     unsupported
         .lifecycle_footers
         .garrison_team_identity
@@ -2047,7 +2053,6 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     assert_bad_gots_is_preflighted(&unsupported, &map_a, "unsupported GOTS frame version");
 
     let mut erased = clone_bincode_snapshot(&snapshot);
-    erased.garrison_original_team_instances.clear();
     erased.lifecycle_footers.garrison_team_identity = None;
     assert_bad_gots_is_preflighted(&erased, &map_a, "fully erased current GOTS continuation");
 
@@ -2057,8 +2062,6 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     {
         let mut writer = XferSave::new(&mut xfer_bytes);
         let mut direct_source = clone_bincode_snapshot(&snapshot);
-        direct_source.garrison_original_team_instances =
-            snapshot.garrison_original_team_instances.clone();
         direct_source
             .xfer(&mut writer)
             .expect("write direct Xfer snapshot");
@@ -2072,9 +2075,36 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
             .expect("read direct Xfer snapshot");
     }
     assert_eq!(
-        direct_decoded.garrison_original_team_instances, snapshot.garrison_original_team_instances,
+        gots_rows(&direct_decoded), gots_rows(&snapshot),
         "direct Xfer keeps the same exact original Team rows"
     );
+
+    // Earlier schema-119 direct transfers repeated the typed footer rows.
+    // A matching companion is accepted, and a conflicting one fails admission.
+    let typed_rows = gots_rows(&snapshot);
+    let mut bad_rows = typed_rows.to_vec();
+    bad_rows[0].team_instance_id = u32::MAX;
+    for (rows, expected_ok) in [(typed_rows, true), (bad_rows.as_slice(), false)] {
+        let companions = (
+            rows,
+            snapshot.pending_combat.projectile_team_ids(),
+            snapshot.pending_combat.projectileless_weapon_details(),
+        );
+        let payload = bincode_legacy::serialize(&(&snapshot, companions)).unwrap();
+        let mut bytes = snapshot.version.to_le_bytes().to_vec();
+        bytes.extend_from_slice(b"WSNP");
+        bytes.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
+        bytes.extend_from_slice(&payload);
+        let mut receiving = WorldSnapshot::default();
+        let result = receiving.xfer(&mut XferLoad::new(std::io::Cursor::new(bytes)));
+        if expected_ok {
+            result.expect("matching companion");
+            assert_eq!(gots_rows(&receiving), typed_rows);
+        } else {
+            assert!(matches!(result, Err(SaveLoadError::Corrupted(_))));
+            assert!(gots_rows(&receiving).is_empty());
+        }
+    }
 
     let (mut restored, _, _) = world(&map_a, false);
     builder

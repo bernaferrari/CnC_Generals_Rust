@@ -697,24 +697,20 @@ pub fn restore_persist_v18(
     persist: &WorldPersistV18,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    restore_persist_v18_with_scale_encoding(
+    apply_world_runtime(
         persist,
         persist.script_engine_tail.as_ref(),
         game_logic,
-        false,
     )?;
     game_logic
         .recover_legacy_named_reveal_lookers()
         .map_err(|error| SaveLoadError::Corrupted(error.to_string()))
 }
 
-/// Historical Rust world envelopes stored a multiplier; new/native Drawable
-/// payloads store the absolute C++ instance scale. This is admission metadata.
-pub(super) fn restore_persist_v18_with_scale_encoding(
+pub(super) fn apply_world_runtime(
     persist: &WorldPersistV18,
     script_tail: Option<&ScriptContinuation>,
     game_logic: &mut GameLogic,
-    legacy_multiplier: bool,
 ) -> SaveLoadResult<()> {
     let restored_named_cache = script_tail
         .map(|tail| {
@@ -918,24 +914,6 @@ pub(super) fn restore_persist_v18_with_scale_encoding(
     }
 
     for entry in &persist.drawable_xfer {
-        let legacy_authored = game_logic
-            .host_object(ObjectId(entry.object_id))
-            .map(|object| {
-                let visual_name = if object.status.disguised {
-                    object.disguise_as_template.as_deref()
-                } else {
-                    None
-                };
-                visual_name
-                    .and_then(|name| game_logic.templates.get(name))
-                    .map(crate::assets::mesh_asset_resolve::mesh_scale_from_template)
-                    .unwrap_or_else(|| {
-                        crate::assets::mesh_asset_resolve::mesh_scale_from_template(
-                            object.get_template(),
-                        )
-                    })
-            })
-            .unwrap_or(1.0);
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
@@ -949,16 +927,7 @@ pub(super) fn restore_persist_v18_with_scale_encoding(
         object.drawable_fade_frames = entry.time_to_fade;
         object.drawable_fade_start_frame = entry.time_elapsed_fade;
         object.drawable_explicit_opacity = entry.explicit_opacity;
-        object.drawable_instance_scale = if legacy_multiplier {
-            let multiplier = if entry.instance_scale.is_finite() && entry.instance_scale > 0.0 {
-                entry.instance_scale
-            } else {
-                1.0
-            };
-            legacy_authored * multiplier
-        } else {
-            entry.instance_scale
-        };
+        object.drawable_instance_scale = entry.instance_scale;
         object.drawable_tint_status = entry.tint_status;
         object.drawable_prev_tint_status = entry.prev_tint_status;
         object.drawable_expiration_date = entry.expiration_date;

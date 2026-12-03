@@ -117,12 +117,12 @@ pub(super) fn validate_typed_capsule(
 /// Read the exact Garrison identities from the typed world snapshot.
 pub(super) fn rows_from_snapshot(
     snapshot: &super::WorldSnapshot,
-) -> SaveLoadResult<Option<Vec<ObjectGarrisonOriginalTeamSnapshot>>> {
-    let Some(typed) = snapshot.lifecycle_footers.garrison_team_identity.as_ref() else {
-        return Ok(None);
-    };
-    super::lifecycle_footers::validate_garrison_team_identity(typed)?;
-    Ok(Some(typed.payload.clone()))
+) -> SaveLoadResult<&[ObjectGarrisonOriginalTeamSnapshot]> {
+    let footer = snapshot.lifecycle_footers.garrison_team_identity.as_ref().ok_or_else(|| {
+        SaveLoadError::Corrupted("saved world is missing the original Garrison Team identity".into())
+    })?;
+    super::lifecycle_footers::validate_garrison_team_identity(footer)?;
+    Ok(&footer.payload)
 }
 
 pub(super) fn validate_snapshot_rows(

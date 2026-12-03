@@ -166,8 +166,8 @@ payload exactly.
   missing. The positional bincode layout still requires matching field order
   and types. Bump the world version for layout changes.
 - The archive owns `w3d_ghost_archive` and `particle_system_archive` and moves
-  them into the snapshot at decode time. `garrison_original_team_instances`
-  is an in-memory field.
+  them into the snapshot at decode time. The typed Garrison Team identity
+  footer supplies the same records to archive and direct transfers.
 
 ## Typed lifecycle state
 

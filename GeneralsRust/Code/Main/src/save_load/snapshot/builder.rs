@@ -806,28 +806,6 @@ impl SnapshotBuilder {
         entries
     }
 
-    fn snapshot_garrison_original_team_instances(
-        &self,
-        game_logic: &GameLogic,
-    ) -> Vec<ObjectGarrisonOriginalTeamSnapshot> {
-        let mut ids: Vec<_> = game_logic
-            .host_objects()
-            .registered_keys()
-            .copied()
-            .collect();
-        ids.sort();
-        ids.into_iter()
-            .filter_map(|object_id| {
-                let building = game_logic.host_object(object_id)?.building_data.as_ref()?;
-                Some(ObjectGarrisonOriginalTeamSnapshot {
-                    object_id,
-                    team_instance_id: building.original_team_instance_id?,
-                    team_instance_name: building.original_team_instance_name.clone()?,
-                })
-            })
-            .collect()
-    }
-
     /// C++ `Object::xfer` trigger-area slots (`Object.cpp:4218-4246`).
     fn snapshot_object_triggers(
         &self,

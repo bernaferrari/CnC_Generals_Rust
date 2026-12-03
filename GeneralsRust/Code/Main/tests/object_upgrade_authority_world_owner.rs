@@ -15,6 +15,17 @@ use generals_main::{
     },
 };
 
+fn garrison_rows(
+    snapshot: &WorldSnapshot,
+) -> &[generals_main::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot] {
+    &snapshot
+        .lifecycle_footers
+        .garrison_team_identity
+        .as_ref()
+        .expect("saved Garrison Team identity")
+        .payload
+}
+
 const OBJECT_GRANT: &str = "Upgrade_OXFR_ObjectGrantedPlayerTyped";
 const OBJECT_CREATE_GRANT: &str = "Upgrade_ObjectCreatedGrant";
 const OLD_OWNER_RESEARCH: &str = "Upgrade_OldOwnerResearch";
@@ -264,7 +275,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     receiving.process_player_create_team(1, 3, &[receiving_id]);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiving).unwrap();
-    assert_eq!(snapshot.garrison_original_team_instances.len(), 1);
+    assert_eq!(garrison_rows(&snapshot).len(), 1);
     assert_typed_continuations(&snapshot);
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
@@ -286,7 +297,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
             .as_ref()
             .unwrap()
             .original_team_instance_id,
-        Some(snapshot.garrison_original_team_instances[0].team_instance_id)
+        Some(garrison_rows(&snapshot)[0].team_instance_id)
     );
     assert_eq!(restored.player_hotkey_squad_ids(1, 3), [receiving_id]);
     assert!(
@@ -324,7 +335,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
             .as_ref()
             .unwrap()
             .original_team_instance_id,
-        Some(snapshot.garrison_original_team_instances[0].team_instance_id)
+        Some(garrison_rows(&snapshot)[0].team_instance_id)
     );
     assert_eq!(
         direct_restored.player_hotkey_squad_ids(1, 3),

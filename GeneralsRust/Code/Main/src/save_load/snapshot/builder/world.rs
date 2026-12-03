@@ -329,8 +329,6 @@ impl SnapshotBuilder {
             builder_tasks: self.snapshot_builder_tasks(game_logic),
             sell_list: self.snapshot_sell_list(game_logic),
             object_persist: self.snapshot_object_persist(game_logic),
-            garrison_original_team_instances: self
-                .snapshot_garrison_original_team_instances(game_logic),
             client_drawable_visuals: self.snapshot_client_drawable_visuals(game_logic),
             player_energy: self.snapshot_player_energy(game_logic),
             object_triggers: self.snapshot_object_triggers(game_logic),
@@ -775,30 +773,8 @@ impl SnapshotBuilder {
             .map(decode_w3d_ghost_archive)
             .transpose()?
             .unwrap_or_default();
-        let garrison_rows_from_footer =
-            super::super::garrison_team_identity_persist::rows_from_snapshot(snapshot)?;
-        if snapshot.version >= super::super::types::WORLD_SNAPSHOT_GARRISON_TEAM_VERSION
-            && garrison_rows_from_footer.is_none()
-        {
-            return Err(SaveLoadError::Corrupted(
-                "current snapshot is missing its framed original Garrison Team identity continuation"
-                    .into(),
-            ));
-        }
-        let garrison_rows_from_footer = garrison_rows_from_footer.unwrap_or_default();
         let garrison_original_team_instances =
-            if snapshot.garrison_original_team_instances.is_empty() {
-                garrison_rows_from_footer
-            } else {
-                if !garrison_rows_from_footer.is_empty()
-                    && snapshot.garrison_original_team_instances != garrison_rows_from_footer
-                {
-                    return Err(SaveLoadError::Corrupted(
-                        "conflicting original Garrison Team identity continuations".into(),
-                    ));
-                }
-                snapshot.garrison_original_team_instances.clone()
-            };
+            super::super::garrison_team_identity_persist::rows_from_snapshot(snapshot)?;
         if !garrison_original_team_instances.is_empty() {
             let teams = player_team_chunks.teams.as_ref().ok_or_else(|| {
                 SaveLoadError::Corrupted(
@@ -806,7 +782,7 @@ impl SnapshotBuilder {
                 )
             })?;
             super::super::garrison_team_identity_persist::validate_snapshot_rows(
-                &garrison_original_team_instances,
+                garrison_original_team_instances,
                 snapshot,
                 teams,
             )?;
@@ -956,7 +932,7 @@ impl SnapshotBuilder {
             .frame_objects_changed_trigger_areas
             .set(game_logic.frame);
         super::super::garrison_team_identity_persist::apply_rows(
-            &garrison_original_team_instances,
+            garrison_original_team_instances,
             game_logic,
         )?;
         super::super::native_lifecycle_persist::apply_transport_payload_latches(
@@ -1138,11 +1114,10 @@ impl SnapshotBuilder {
 
         self.sync_all_garrisoned_units_from_occupants(game_logic);
         self.restore_game_logic_persist_tail(snapshot, game_logic);
-        super::super::persist_v18::restore_persist_v18_with_scale_encoding(
+        super::super::persist_v18::apply_world_runtime(
             &snapshot.persist_v18,
             script_tail,
             game_logic,
-            snapshot.version < 30,
         )?;
         // The saved PartitionCell counters already include authored lookers.
         if snapshot.shroud.grid.is_none() {

@@ -54,21 +54,8 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
 }
 
 #[test]
-fn historical_multiplier_and_absolute_drawable_capsules_admit_once() {
+fn absolute_drawable_scale_round_trips_without_reapplying_template_scale() {
     let (mut world, id) = world();
-    let mut historical = capture_persist_v18(&world);
-    historical
-        .drawable_xfer
-        .iter_mut()
-        .find(|entry| entry.object_id == id.0)
-        .unwrap()
-        .instance_scale = 1.0;
-    // The v18 DTO is deliberately unchanged. Versions23..29 select this old
-    // multiplier admission only at the outer world restore boundary.
-    let encoded = bincode_legacy::serialize(&historical).unwrap();
-    let decoded = bincode_legacy::deserialize(&encoded).unwrap();
-    restore_persist_v18_with_scale_encoding(&decoded, decoded.script_engine_tail.as_ref(), &mut world, true).unwrap();
-    assert_eq!(world.host_object(id).unwrap().drawable_instance_scale, 2.0);
     let absolute = capture_persist_v18(&world);
     let encoded = bincode_legacy::serialize(&absolute).unwrap();
     let decoded = bincode_legacy::deserialize(&encoded).unwrap();

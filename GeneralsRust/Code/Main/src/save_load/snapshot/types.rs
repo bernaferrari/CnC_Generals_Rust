@@ -117,8 +117,6 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// tertiary weapon leech-range latch to typed WLCH rows.
 pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 119;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
-/// Version36 introduced mandatory exact original-Garrison-Team continuation.
-pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_direct_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -452,13 +450,6 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub lifecycle_footers: LifecycleFooterSnapshots,
 
-    /// Exact original Garrison Team instance. The bincode world body carries
-    /// this state in the typed schema-65 lifecycle footer; this direct-Xfer
-    /// compatibility mirror remains skipped in bincode so accepted positional
-    /// bodies remain unchanged.
-    #[serde(skip)]
-    pub garrison_original_team_instances: Vec<ObjectGarrisonOriginalTeamSnapshot>,
-
     /// Typed GhostObject continuation travels with this decoded save. It is
     /// outside the unchanged v23-29 GameLogic positional body and direct Xfer stream.
     #[serde(skip)]
@@ -782,7 +773,6 @@ impl Default for WorldSnapshot {
                 garrison_team_identity: Some(super::garrison_team_identity_persist::empty_typed_capsule()),
                 ..Default::default()
             },
-            garrison_original_team_instances: Vec::new(),
             w3d_ghost_archive: None,
             particle_system_archive: None,
         };

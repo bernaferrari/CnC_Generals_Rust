@@ -11,7 +11,9 @@ const TYPED_WORLD: [u8; 4] = *b"WSNP";
 
 #[derive(Serialize, Deserialize)]
 struct TransferCompanions {
-    garrison_rows: Vec<ObjectGarrisonOriginalTeamSnapshot>,
+    // Schema-119 direct transfers originally repeated these rows after the
+    // world body. Keep the slot so those transfers still decode.
+    legacy_garrison_rows: Vec<ObjectGarrisonOriginalTeamSnapshot>,
     projectile_team_ids: Vec<Option<u32>>,
     projectileless_weapon_details: Vec<(Option<[f32; 3]>, Option<bool>)>,
 }
@@ -49,7 +51,14 @@ impl Snapshot for WorldSnapshot {
             }
             let (mut snapshot, companions): (WorldSnapshot, TransferCompanions) =
                 super::world_codec::decode_exact(&payload)?;
-            snapshot.garrison_original_team_instances = companions.garrison_rows;
+            if !companions.legacy_garrison_rows.is_empty()
+                && companions.legacy_garrison_rows.as_slice()
+                    != super::garrison_team_identity_persist::rows_from_snapshot(&snapshot)?
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "direct transfer repeats conflicting Garrison Team identities".into(),
+                ));
+            }
             snapshot
                 .pending_combat
                 .restore_projectile_team_ids(&companions.projectile_team_ids)
@@ -63,7 +72,7 @@ impl Snapshot for WorldSnapshot {
         } else {
             validate_transfer(self)?;
             let companions = TransferCompanions {
-                garrison_rows: self.garrison_original_team_instances.clone(),
+                legacy_garrison_rows: Vec::new(),
                 projectile_team_ids: self.pending_combat.projectile_team_ids(),
                 projectileless_weapon_details: self.pending_combat.projectileless_weapon_details(),
             };
