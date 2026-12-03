@@ -25,6 +25,10 @@ use crate::shell_hooks::{
 use game_engine::common::ini::ini_map_cache::{
     Coord3D, MapMetaData, get_map_cache_mut, init_global_map_cache,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(target_arch = "wasm32")]
+use web_time::{SystemTime, UNIX_EPOCH};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::random_value::init_game_logic_random;
 use game_engine::common::rts::player_template::get_player_template_store;
@@ -1292,8 +1296,8 @@ fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
             let slot_list = prefs.get_slot_list();
             let _ = parse_ascii_string_to_game_info(info, &slot_list);
 
-            let seed = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let seed = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as i32;
             info.set_seed(seed);
