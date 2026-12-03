@@ -16,7 +16,6 @@ use crate::input_system::RtsInputSystem;
 use crate::presentation_frame::{PresentationFrame, RenderableObject};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
-use std::time::SystemTime;
 
 /// Host residual: double-click select-type window (seconds).
 pub const DOUBLE_CLICK_THRESHOLD_SECS: f32 = 0.3;
@@ -1076,7 +1075,7 @@ impl UnitControlSystem {
             },
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }
@@ -1088,7 +1087,7 @@ impl UnitControlSystem {
             command_type: CommandType::AttackObject { target_id },
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }
@@ -1100,7 +1099,7 @@ impl UnitControlSystem {
             command_type: CommandType::Stop,
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }
@@ -1126,7 +1125,7 @@ impl UnitControlSystem {
             },
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }
@@ -1145,7 +1144,7 @@ impl UnitControlSystem {
             },
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }

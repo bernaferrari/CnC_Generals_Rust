@@ -125,7 +125,6 @@ impl<'a> CommandExecutor<'a> {
             CommandType, DropTarget, GuardTarget, ModifierKeys, PowerTarget,
             command_type_from_button_name,
         };
-        use std::time::SystemTime;
 
         if button.trim().is_empty() {
             return Ok(CommandResult::InvalidCommand);
@@ -227,7 +226,7 @@ impl<'a> CommandExecutor<'a> {
             command_type: ct,
             player_id: self.current_player_id,
             command_id: 0,
-            timestamp: SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: units.to_vec(),
             modifier_keys: ModifierKeys::default(),
         };

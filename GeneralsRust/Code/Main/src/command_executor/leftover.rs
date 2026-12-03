@@ -1841,7 +1841,7 @@ impl GameLogic {
                 },
                 player_id,
                 command_id: 0,
-                timestamp: std::time::SystemTime::now(),
+                timestamp: crate::platform::wall_time_now(),
                 selected_units: Vec::new(),
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
@@ -1913,7 +1913,7 @@ pub fn leftover_command_from_common_message(
         command_type,
         player_id,
         command_id: 0,
-        timestamp: std::time::SystemTime::now(),
+        timestamp: crate::platform::wall_time_now(),
         selected_units: selected.to_vec(),
         modifier_keys: crate::command_system::ModifierKeys::default(),
     })
