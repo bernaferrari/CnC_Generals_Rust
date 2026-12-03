@@ -2315,7 +2315,7 @@ impl CnCGameEngine {
             self.game_hud_mut()
                 .construction_panel
                 .arm_structure_placement_with_facts(template_name.to_string(), angle, footprint);
-            // C++ InGameUI::displayCantBuildMessage — leftover map_cant_build_message.
+            // C++ InGameUI::displayCantBuildMessage resolves the chosen label.
             let cpp_key = match lbc {
                 LBC_RESTRICTED_TERRAIN => "GUI:CantBuildRestrictedTerrain",
                 LBC_NOT_FLAT_ENOUGH => "GUI:CantBuildNotFlatEnough",
@@ -2325,7 +2325,7 @@ impl CnCGameEngine {
                 LBC_TOO_CLOSE_TO_SUPPLIES => "GUI:CantBuildTooCloseToSupplies",
                 _ => "GUI:CantBuildThere",
             };
-            let msg = game_client::helpers::map_cant_build_message(cpp_key);
+            let (msg, _) = self.receiving_game_text(cpp_key);
             self.host_push_info_message(&msg);
             if let Some(id) = builder_id {
                 play_host_illegal_place_feedback(self, id);
