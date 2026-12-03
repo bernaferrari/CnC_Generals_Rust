@@ -1004,9 +1004,12 @@ mod tests {
         );
         assert!(bytes.starts_with(b"EAR\0"), "retail map must carry the EAR header");
         let mut loader = MapLoader::new();
-        loader
-            .load_map_from_bytes(&bytes)
-            .expect("load retail Lone Eagle.map");
+        let world = crate::system::engine_stores::new_world_services();
+        crate::system::engine_stores::with_world_services(&world, || {
+            loader
+                .load_map_from_bytes(&bytes)
+                .expect("load retail Lone Eagle.map");
+        });
         assert!(loader.heightmap.width > 0);
         assert!(loader.heightmap.height > 0);
         assert!(!loader.heightmap.data.is_empty());
