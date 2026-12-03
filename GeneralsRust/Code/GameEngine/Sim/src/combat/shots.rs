@@ -453,7 +453,7 @@ mod tests {
             speed_unit: ProjectileSpeedUnit::DistancePerLogicFrame,
             splash_radius: 0.0,
             is_homing: false,
-            damage_type: CombatDamage::Explosion,
+            damage_type: CombatDamage::Explosive,
             death_type: DeathOutcome::Normal,
             projectile_object_name: String::new(),
             projectile_lifecycle: None,
