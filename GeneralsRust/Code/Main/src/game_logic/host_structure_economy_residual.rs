@@ -6,7 +6,7 @@
 //! enum tables.
 //!
 //! Sources (retail ZH INI):
-//! - ProductionUpdate.cpp MaxQueueEntries **9**; GameData.ini RefundPercent **50%**,
+//! - ProductionUpdate.cpp MaxQueueEntries **9**; GameData.ini
 //!   Min/MaxLowEnergyProductionSpeed **0.5/0.8**, LowEnergyPenaltyModifier **1.0**,
 //!   MultipleFactory **1.0**, BuildSpeed **1.0**
 //! - CivilianBuilding.ini SupplyWarehouse StartingBoxes **400** / SupplyPile **150**
@@ -40,9 +40,6 @@ pub const STRUCTURE_ECONOMY_LOGIC_FPS: f32 = 30.0;
 
 /// C++ ProductionUpdateModuleData default MaxQueueEntries residual.
 pub const PRODUCTION_MAX_QUEUE_ENTRIES: usize = 9;
-
-/// Retail GameData.ini RefundPercent residual (cancel production refund fraction).
-pub const PRODUCTION_REFUND_PERCENT: f32 = 0.5;
 
 /// Retail GameData.ini MinLowEnergyProductionSpeed residual.
 pub const MIN_LOW_ENERGY_PRODUCTION_SPEED: f32 = 0.5;
@@ -99,11 +96,6 @@ pub fn production_power_factor_from_energy_ratio(energy_ratio: f32) -> f32 {
     let mut rate = (1.0 - energy_short).max(MIN_LOW_ENERGY_PRODUCTION_SPEED);
     rate = rate.min(MAX_LOW_ENERGY_PRODUCTION_SPEED);
     rate.max(0.01)
-}
-
-/// Production cancel residual refund (GameData RefundPercent).
-pub fn production_cancel_refund(cost: u32) -> u32 {
-    ((cost as f32) * PRODUCTION_REFUND_PERCENT).floor() as u32
 }
 
 /// Whether a production queue can accept another entry residual.
@@ -511,11 +503,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn production_queue_limits_refunds_and_low_power() {
+    fn production_queue_limits_and_low_power() {
         assert!({
             PRODUCTION_MAX_QUEUE_ENTRIES == 9
                 && DEFAULT_PRODUCTION_QUEUE_LIMIT == PRODUCTION_MAX_QUEUE_ENTRIES
-                && (PRODUCTION_REFUND_PERCENT - 0.5).abs() < 0.001
                 && (MIN_LOW_ENERGY_PRODUCTION_SPEED - 0.5).abs() < 0.001
                 && (MAX_LOW_ENERGY_PRODUCTION_SPEED - 0.8).abs() < 0.001
                 && (LOW_ENERGY_PENALTY_MODIFIER - 1.0).abs() < 0.001
@@ -544,13 +535,10 @@ mod tests {
                 && (production_power_factor_from_energy_ratio(0.5) - 0.5).abs() < 0.001
                 // 90% energy: short=0.1, rate=0.9 → capped by Max to 0.8.
                 && (production_power_factor_from_energy_ratio(0.9) - 0.8).abs() < 0.001
-                && production_cancel_refund(1000) == 500
-                && production_cancel_refund(101) == 50
                 && production_queue_can_enqueue(0, PRODUCTION_MAX_QUEUE_ENTRIES)
                 && production_queue_can_enqueue(8, PRODUCTION_MAX_QUEUE_ENTRIES)
                 && !production_queue_can_enqueue(9, PRODUCTION_MAX_QUEUE_ENTRIES)
         });
-        assert_eq!(production_cancel_refund(2000), 1000);
         assert!((production_power_factor_from_energy_ratio(0.9) - 0.8).abs() < 0.001);
     }
 
