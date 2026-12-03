@@ -371,6 +371,18 @@ fn nullify_controls(owner: Option<&crate::gui::window_manager::WindowManagerOwne
     state.map_preview = None;
 }
 
+fn queue_skirmish_map_select_close(effects: &crate::gui::game_window::WindowEventEffects<'_>) {
+    effects.queue_window_operation(|manager, effects| {
+        show_skirmish_game_options_underlying_gui_elements(true, manager);
+        effects.with_receiving_manager(manager, |effects| {
+            effects.with_manager(|manager, effects| {
+                refresh_skirmish_game_options_from_setup(manager, effects);
+                destroy_skirmish_map_select_overlay(manager, effects);
+            });
+        });
+    });
+}
+
 pub fn skirmish_map_select_menu_system(
     _window: &GameWindow,
     msg: WindowMessage,
@@ -398,34 +410,30 @@ pub fn skirmish_map_select_menu_system(
                     return WindowMsgHandled::Handled;
                 };
 
-                let cache = get_map_cache_manager();
-                let setup_handle = get_skirmish_setup(effects.window_manager_owner);
-
-                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                setup.set_selected_map(map_name.clone());
-                setup.set_use_system_maps(state.use_system_maps);
-                let info = setup.game_info_mut().game_info_mut();
-                info.set_map(map_name.clone());
-                if let Ok(cache_guard) = cache.lock() {
-                    if let Some(meta) = cache_guard.find_map(&map_name) {
-                        info.set_map_crc(meta.crc);
-                        info.set_map_size(meta.filesize);
-                    } else {
-                        info.set_map_crc(0);
-                        info.set_map_size(0);
+                {
+                    let cache = get_map_cache_manager();
+                    let setup_handle = get_skirmish_setup(effects.window_manager_owner);
+                    let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                    setup.set_selected_map(map_name.clone());
+                    setup.set_use_system_maps(state.use_system_maps);
+                    let info = setup.game_info_mut().game_info_mut();
+                    info.set_map(map_name.clone());
+                    if let Ok(cache_guard) = cache.lock() {
+                        if let Some(meta) = cache_guard.find_map(&map_name) {
+                            info.set_map_crc(meta.crc);
+                            info.set_map_size(meta.filesize);
+                        } else {
+                            info.set_map_crc(0);
+                            info.set_map_size(0);
+                        }
                     }
+                    info.reset_start_spots();
                 }
-                info.reset_start_spots();
-
-                show_skirmish_game_options_underlying_gui_elements(true, receiving_manager);
-                refresh_skirmish_game_options_from_setup(receiving_manager, effects);
-                destroy_skirmish_map_select_overlay(receiving_manager, effects);
+                queue_skirmish_map_select_close(effects);
                 return WindowMsgHandled::Handled;
             }
             if control_id == state.button_back_id {
-                show_skirmish_game_options_underlying_gui_elements(true, receiving_manager);
-                refresh_skirmish_game_options_from_setup(receiving_manager, effects);
-                destroy_skirmish_map_select_overlay(receiving_manager, effects);
+                queue_skirmish_map_select_close(effects);
                 return WindowMsgHandled::Handled;
             }
             if control_id == state.radio_system_maps_id {

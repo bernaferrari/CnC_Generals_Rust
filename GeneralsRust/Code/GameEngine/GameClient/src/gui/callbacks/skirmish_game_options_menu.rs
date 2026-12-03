@@ -772,15 +772,11 @@ pub(crate) fn destroy_skirmish_map_select_overlay(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    let owner = effects.window_manager_owner;
-    with_skirmish_map_select_layout(|layout| {
-        let Some(layout) = layout.take() else {
-            return;
-        };
-        (|manager: &mut crate::gui::window_manager::WindowManager| {
-            manager.destroy_layout(&layout, effects)
-        })(receiving_manager);
-    }, owner);
+    if let Some(layout) =
+        with_skirmish_map_select_layout(Option::take, effects.window_manager_owner)
+    {
+        receiving_manager.destroy_layout(&layout, effects);
+    }
 }
 
 pub(crate) fn refresh_skirmish_game_options_from_setup(
@@ -2403,20 +2399,26 @@ pub fn skirmish_game_options_menu_system(
                 return;
             }
             if control_id == state.button_select_map_id {
-                effects.with_manager(|receiving_manager, effects| {
-                    destroy_skirmish_map_select_overlay(receiving_manager, effects)
+                // Creating or raising the new layout relinks the root list.
+                // The selection callback still holds the skirmish root here.
+                effects.queue_window_operation(|manager, effects| {
+                    destroy_skirmish_map_select_overlay(manager, effects);
+                    let Ok((layout, _)) =
+                        manager.create_layout_with_windows("Menus/SkirmishMapSelectMenu.wnd", effects)
+                    else {
+                        return;
+                    };
+                    with_skirmish_map_select_layout(
+                        |current| *current = Some(layout.clone()),
+                        effects.window_manager_owner,
+                    );
+                    effects.with_receiving_manager(manager, |effects| {
+                        layout.borrow().run_init_with_effects(None, effects);
+                    });
+                    let mut layout = layout.borrow_mut();
+                    layout.hide_with_manager(manager, false);
+                    layout.bring_forward(manager);
                 });
-                if let Some((layout, _)) = effects.with_manager(|manager, effects| {
-                    manager
-                        .create_layout_with_windows("Menus/SkirmishMapSelectMenu.wnd", effects)
-                        .ok()
-                }) {
-                    with_skirmish_map_select_layout(|current| *current = Some(layout.clone()), effects.window_manager_owner);
-                    layout.borrow().run_init(None);
-                    let mut layout_mut = layout.borrow_mut();
-                    layout_mut.hide_receiving(false, effects);
-                    effects.with_manager(|manager, _effects| layout_mut.bring_forward(manager));
-                }
                 handled = true;
                 return;
             }
@@ -2575,6 +2577,75 @@ mod tests {
             effects)),
             WindowMsgHandled::Ignored
         );
+    }
+
+    #[test]
+    fn map_picker_opens_and_closes_after_root_callbacks_release_their_windows() {
+        use crate::gui::window_manager::WindowManagerOwner;
+
+        crate::test_support::ensure_ambient_host();
+        let owner = WindowManagerOwner::new();
+        let select = name_to_id("SkirmishGameOptionsMenu.wnd:ButtonSelectMap");
+        let back = name_to_id("SkirmishMapSelectMenu.wnd:ButtonBack");
+        let root = owner.with_manager(|manager| {
+            manager.bind_layout_source(|path| {
+                assert_eq!(path, "Window/Menus/SkirmishMapSelectMenu.wnd");
+                Ok(Some(concat!(
+                    "FILE_VERSION = 2;\n",
+                    "LAYOUTINIT = SkirmishMapSelectMenuInit;\n",
+                    "WINDOW\n",
+                    "NAME = \"SkirmishMapSelectMenu.wnd:SkrimishMapSelectMenuParent\";\n",
+                    "WINDOWTYPE = USER;\n",
+                    "SYSTEMCALLBACK = SkirmishMapSelectMenuSystem;\n",
+                    "END\n",
+                ).into()))
+            });
+            manager.test_create_window(None, 0, 0, 240, 100).unwrap()
+        });
+        with_state_on_owner(Some(&owner), |state| state.button_select_map_id = select);
+        let mut messages = Vec::new();
+        let mut effects = WindowEventEffects::new(&mut messages);
+        effects.window_manager_owner = Some(&owner);
+
+        {
+            let mut window = root.borrow_mut();
+            assert_eq!(
+                skirmish_game_options_menu_system(
+                    &mut window,
+                    WindowMessage::GadgetSelected,
+                    select as WindowMsgData,
+                    0,
+                    &mut effects,
+                ),
+                WindowMsgHandled::Handled,
+            );
+            assert!(owner.with_manager_ref(|manager| manager.root_window_count() == 1));
+        }
+        owner.complete_event_callbacks(&mut effects);
+        let picker = owner.with_manager_ref(|manager| {
+            assert_eq!(manager.root_window_count(), 2);
+            manager
+                .find_window_by_name("SkirmishMapSelectMenu.wnd:SkrimishMapSelectMenuParent")
+                .unwrap()
+        });
+        owner.with_manager(|manager| {
+            effects.with_receiving_manager(manager, |effects| {
+                assert_eq!(
+                    picker.borrow_mut().send_system_message(
+                        WindowMessage::GadgetSelected,
+                        back as WindowMsgData,
+                        0,
+                        effects,
+                    ),
+                    WindowMsgHandled::Handled,
+                );
+            });
+        });
+        owner.complete_event_callbacks(&mut effects);
+        assert!(with_skirmish_map_select_layout(
+            |layout| layout.is_none(),
+            Some(&owner),
+        ));
     }
 
     #[test]
