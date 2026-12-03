@@ -2516,7 +2516,8 @@ fn window_manager_text_reads_only_its_owning_client_catalog() {
     assert_eq!(bravo.fetch_game_text("GUI:Player"), "Bravo");
     assert_eq!(unbound.fetch_game_text("GUI:Player"), "MISSING: 'GUI:Player'");
 
-    let mut effects = crate::gui::game_window::WindowEventEffects::default();
+    let mut messages = Vec::new();
+    let mut effects = crate::gui::game_window::WindowEventEffects::new(&mut messages);
     for (manager, visible_text) in [(&mut alpha, "Alpha"), (&mut bravo, "Bravo")] {
         manager.bind_layout_source(|_| Ok(Some(concat!(
             "FILE_VERSION = 2;\nWINDOW\n",
