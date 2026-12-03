@@ -201,7 +201,7 @@ pub struct PresentationFrame {
     /// Skipped in serde (Duration/player payload is host snapshot residual only).
     #[serde(skip)]
     pub victory_summary: Option<crate::game_logic::VictorySummary>,
-    /// Beacon world positions residual (host_beacons preferred; manager snapshot fallback).
+    /// Live beacon objects and position-only replay markers.
     pub beacons: Vec<Vec3>,
     /// Beacons placed this frame (HUD bloom residual).
     pub new_beacons: Vec<Vec3>,

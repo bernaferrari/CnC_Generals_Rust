@@ -723,7 +723,7 @@ impl GameLogic {
             script_superweapon_display_enabled: true,
             script_superweapon_hidden_objects: HashSet::new(),
             eva_superweapon_science_hidden: HashMap::new(),
-            host_beacons: Vec::new(),
+            replay_beacons: Vec::new(),
             beacon_client: Default::default(),
             recent_beacons: Vec::new(),
             session_difficulty: None,
@@ -1571,7 +1571,7 @@ impl GameLogic {
         self.script_superweapon_display_enabled = true;
         self.script_superweapon_hidden_objects.clear();
         self.eva_superweapon_science_hidden.clear();
-        self.host_beacons.clear();
+        self.replay_beacons.clear();
         self.recent_beacons.clear();
         self.terrain = None;
         self.runtime_road_segments = Default::default();

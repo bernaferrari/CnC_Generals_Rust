@@ -1386,9 +1386,8 @@ pub struct GameLogic {
     /// Presence means snapshotted at timer-create; `true` skips SuperweaponReady EVA
     /// and never clears, matching srj InGameUI.cpp:568-570.
     pub(super) eva_superweapon_science_hidden: HashMap<ObjectId, bool>,
-    /// Host-owned active beacon world positions (presentation freeze; Wave 211).
-    /// Mirrors beacon_manager place/remove without mid-frame Mutex dual-read.
-    pub(super) host_beacons: Vec<Vec3>,
+    /// Position-only markers from replay events that do not carry an object.
+    pub(super) replay_beacons: Vec<Vec3>,
     pub(crate) beacon_client: super::beacon_client_state::BeaconClientState,
     /// Beacon locations created this frame for HUD highlighting/bloom.
     pub(super) recent_beacons: Vec<Vec3>,

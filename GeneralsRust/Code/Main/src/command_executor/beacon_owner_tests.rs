@@ -193,7 +193,7 @@ fn presentation_freezes_live_and_recent_beacons_with_original_visibility_order()
     let outside = Vec3::new(11., 0., 15.125);
     let fallback = Vec3::new(35., 0., 22.);
     for position in [edge, outside, fallback] {
-        owner.note_beacon_placed(position);
+        owner.note_replay_beacon(position);
     }
 
     let hidden_living = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
@@ -222,6 +222,9 @@ fn beacon_removal_discards_only_its_session_entry_and_reused_ids_start_clean() {
     assert_eq!(place(&mut peer, 0, "keep me"), id);
     owner.destroy_object(id).unwrap();
     owner.process_destroy_list();
+    let frame =
+        crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
+    assert!(frame.beacons.is_empty(), "a destroyed beacon cannot reappear");
     assert_eq!(host_beacon_caption(&owner, id), None);
     assert_eq!(host_beacon_caption(&peer, id).as_deref(), Some("keep me"));
     owner.reset();

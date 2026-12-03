@@ -1063,7 +1063,7 @@ impl<'a> CommandExecutor<'a> {
             let pos = self.game_logic.host_object(id).map(|o| o.get_position());
             if owner == Some(player_id) {
                 if let Some(pos) = pos {
-                    self.game_logic.note_beacon_removed_at(pos);
+                    self.game_logic.remove_replay_beacon_at(pos);
                 }
                 self.game_logic
                     .destroy_object_with_effects(id, &mut self.ui);
@@ -1079,7 +1079,6 @@ impl<'a> CommandExecutor<'a> {
             return CommandResult::InvalidCommand;
         }
         // C++ MSG_REMOVE_BEACON is silent: no audio, no InGameUI/radar message.
-        // Wave 211: note_beacon_removed_latest replaced by per-id note_beacon_removed_at.
         CommandResult::Success
     }
 
@@ -1346,7 +1345,7 @@ fn live_beacon_hide(
     }
     logic.deselect_drawable(id);
     if let Some(pos) = pos {
-        logic.note_beacon_removed_at(pos);
+        logic.remove_replay_beacon_at(pos);
     }
     let smoke_id = logic.beacon_client.hide(id);
     if let Some(smoke_id) = smoke_id {
@@ -1374,7 +1373,7 @@ pub fn host_beacon_is_hidden(logic: &GameLogic, id: ObjectId) -> bool {
 }
 
 /// C++ hidden drawable has no world or minimap presence.
-/// `host_beacons` is position-only, so presentation matches hide by pose.
+/// Position-only replay events match the hidden drawable by pose.
 pub fn host_beacon_position_is_hidden(logic: &GameLogic, pos: Vec3) -> bool {
     logic.host_objects().registered_values().any(|obj| {
         host_object_is_beacon(logic, obj.id)
@@ -1391,7 +1390,7 @@ fn beacon_positions_match(first: Vec3, second: Vec3) -> bool {
 /// Project active and newly placed minimap beacons with one registered Object
 /// walk. A living hidden beacon still suppresses the position-only fallback.
 pub(crate) fn freeze_host_beacon_positions(logic: &GameLogic) -> (Vec<Vec3>, Vec<Vec3>) {
-    let retained = logic.host_beacons();
+    let retained = logic.replay_beacons();
     let recent = logic.recent_beacons();
     let needs_hidden_positions = !recent.is_empty() || !retained.is_empty();
     let mut templates = game_engine::common::fast_hash::FxHashMap::default();

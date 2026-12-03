@@ -524,37 +524,33 @@ impl GameLogic {
         }
     }
 
-    /// Track a newly placed beacon so the UI can bloom/highlight it this frame.
+    /// Request placement highlighting for an actual beacon object.
     pub fn note_beacon_placed(&mut self, position: Vec3) {
-        // Wave 211: host-owned active list + frame bloom residual.
-        const MATCH: f32 = 3.0; // beacon_manager BEACON_MATCH_THRESHOLD residual
-        self.host_beacons
-            .retain(|p| (*p - position).length() > MATCH);
-        self.host_beacons.push(position);
         self.recent_beacons.push(position);
     }
 
-    /// Wave 211: remove latest host beacon for player place-order residual
-    /// (manager remove_latest is player-scoped; host list is position-only).
-    pub fn note_beacon_removed_latest(&mut self) {
-        let _ = self.host_beacons.pop();
+    /// Replays can carry a position-only beacon event without a game object.
+    pub(crate) fn note_replay_beacon(&mut self, position: Vec3) {
+        const MATCH: f32 = 3.0;
+        self.replay_beacons
+            .retain(|p| (*p - position).length() > MATCH);
+        self.replay_beacons.push(position);
+        self.note_beacon_placed(position);
     }
 
-    /// Remove a specific host beacon position (hide / selected destroy).
-    pub fn note_beacon_removed_at(&mut self, position: Vec3) {
+    pub(crate) fn remove_replay_beacon_at(&mut self, position: Vec3) {
         const MATCH: f32 = 3.0;
-        if let Some(idx) = self
-            .host_beacons
+        if let Some(index) = self
+            .replay_beacons
             .iter()
             .position(|p| (*p - position).length() <= MATCH)
         {
-            self.host_beacons.remove(idx);
+            self.replay_beacons.remove(index);
         }
     }
 
-    /// Active host beacon positions for presentation freeze.
-    pub fn host_beacons(&self) -> &[Vec3] {
-        &self.host_beacons
+    pub(crate) fn replay_beacons(&self) -> &[Vec3] {
+        &self.replay_beacons
     }
 
     /// Play radar audio with a short cooldown to avoid stacking duplicates if many events fire simultaneously.

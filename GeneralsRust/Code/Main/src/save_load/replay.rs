@@ -786,7 +786,7 @@ impl ReplayManager {
                     let world_pos = pos.unwrap_or(glam::Vec3::ZERO);
                     match event.event_type {
                         ReplayEventType::BeaconEvent => {
-                            game_logic.note_beacon_placed(world_pos);
+                            game_logic.note_replay_beacon(world_pos);
                             game_logic.queue_radar_message_at(payload.text, world_pos, kind);
                         }
                         _ => {

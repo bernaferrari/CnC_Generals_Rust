@@ -298,7 +298,7 @@ fn set_beacon_text_updates_selected_caption() {
 }
 
 #[test]
-fn enemy_place_hides_drawable_and_skips_host_beacons() {
+fn enemy_place_hides_drawable_and_skips_placement_highlight() {
     let mut logic = GameLogic::new();
     logic
         .get_players_mut()
@@ -328,8 +328,8 @@ fn enemy_place_hides_drawable_and_skips_host_beacons() {
     assert!(host_beacon_is_hidden(&logic, id));
     assert!(logic.host_object(id).unwrap().drawable_hidden);
     assert!(
-        logic.host_beacons().is_empty(),
-        "enemy hide must not freeze onto host_beacons"
+        logic.recent_beacons().is_empty(),
+        "hidden enemy beacons must not request placement highlighting"
     );
 }
 
