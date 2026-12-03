@@ -262,7 +262,7 @@ mod tests {
         let mut logic = GameLogic::new();
         logic.oil_derricks.set_next_deposit(ObjectId(3), 12);
         logic.black_markets.set_next_deposit(ObjectId(4), 6);
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert!(logic.oil_derricks.peek_next_deposit(ObjectId(3)).is_none());
         assert!(logic.black_markets.peek_next_deposit(ObjectId(4)).is_none());
     }

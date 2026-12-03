@@ -441,8 +441,7 @@ mod tests {
     #[test]
     fn absent_suffix_is_ignored() {
         assert!(
-            LifecycleRecords::parse(&[])
-                .unwrap()
+            LifecycleRecords::default()
                 .get(SABL_MAGIC)
                 .is_none()
         );

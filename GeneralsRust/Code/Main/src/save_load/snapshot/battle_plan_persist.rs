@@ -356,7 +356,7 @@ mod tests {
         let mut logic = GameLogic::new();
         logic.add_player(Player::new(0, Team::USA, "USA", true));
         logic.activate_battle_plan(0, HostBattlePlan::Bombardment, None);
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert_eq!(logic.battle_plans().active_plan_for_player(0), None);
     }
 

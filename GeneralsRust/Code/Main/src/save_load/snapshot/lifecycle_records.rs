@@ -86,37 +86,10 @@ use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use super::weapon_set_persist::WeaponSetRecordSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-#[cfg(test)]
-use std::collections::HashMap;
-#[cfg(test)]
-use std::ops::Range;
 
-/// Module-owned lifecycle record payload storage. Schema 68 removes the
-/// uniform opaque `version + length + payload` byte body: the capsule version
-/// and framing kind are typed serde state, while the payload itself is stored
-/// without its redundant positional length prefix. `LengthPrefixed` is the
-/// regular legacy capsule shape; `CountedTables` is the SPCD owner's counted
-/// table shape. Both remain opaque pending per-module semantic promotion, but
-/// they are validated as the correct per-record representation before restore.
-/// Schema-69 `BodyKinds` is the first fully decoded payload family: object IDs
-/// and module classes are typed rows rather than bincode-opaque bytes.
-/// Schema-70 `ObjectLayers` decodes fixed current-pathing-layer rows,
-/// `GeometryShapes` decodes mutable geometry rows, and `RepairDocks` decodes
-/// repair continuation cache rows. Schema-71 `TransportExits` decodes
-/// transport exit-busy rows, and `WeaponLeeches` decodes weapon range-latch rows.
-/// Schema-72 `WarehouseCrippling` decodes warehouse heal-clock rows, and
-/// `CleanupHazards` decodes cleanup-area order rows. Schema-73
-/// `PowerPlantRods` decodes power-plant rod rows, and `RebuildHoles` decodes
-/// rebuild-hole rows. Schema-75 `TurretAims` decodes turret-aim rows, and
-/// `StealthGrants` decodes stealth-grant rows. Schema-76 `InfernoFires`
-/// decodes the Inferno fire-zone registry, with exact IEEE bits. Schema-77
-/// `GpsScramblers` decodes the GPS-scrambler registry, with exact IEEE bits.
-/// Schema-78 `AngryMobs` decodes the Angry Mob combat-cadence registry, with
-/// exact IEEE bits. Schema-79 `FireWalls` decodes the FireWall registry,
-/// with exact IEEE bits. Schema-80 `HelixNapalm` decodes Helix napalm
-/// firestorm zones, with exact IEEE bits.
+/// Snapshot state owned by each lifecycle module. The first two variants
+/// reserve the original archive discriminants and are rejected on restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
@@ -377,20 +350,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::ObjectXfer(payload),
-        }
-    }
-
-    pub fn length_prefixed(version: u32, payload: Vec<u8>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::LengthPrefixed(payload),
-        }
-    }
-
-    pub fn counted_tables(version: u32, payload: Vec<u8>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::CountedTables(payload),
         }
     }
 
@@ -661,329 +620,14 @@ impl LifecycleRecordSnapshot {
 
     /// Borrow the byte payload of a still-opaque representation. Promoted
     /// semantic variants intentionally have no byte view in typed state.
-    pub(super) fn opaque_payload_bytes(&self) -> Option<&[u8]> {
-        match &self.payload {
-            LifecycleRecordPayload::LengthPrefixed(payload)
-            | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
-            LifecycleRecordPayload::BodyKinds(_)
-            | LifecycleRecordPayload::ObjectOrder(_)
-            | LifecycleRecordPayload::ObjectLayers(_)
-            | LifecycleRecordPayload::GeometryShapes(_)
-            | LifecycleRecordPayload::RepairDocks(_)
-            | LifecycleRecordPayload::TransportExits(_)
-            | LifecycleRecordPayload::WeaponLeeches(_)
-            | LifecycleRecordPayload::WarehouseCrippling(_)
-            | LifecycleRecordPayload::CleanupHazards(_)
-            | LifecycleRecordPayload::PowerPlantRods(_)
-            | LifecycleRecordPayload::RebuildHoles(_)
-            | LifecycleRecordPayload::ProductionDoors(_)
-            | LifecycleRecordPayload::StealthDetectors(_)
-            | LifecycleRecordPayload::TurretAims(_)
-            | LifecycleRecordPayload::StealthGrants(_)
-            | LifecycleRecordPayload::InfernoFires(_)
-            | LifecycleRecordPayload::GpsScramblers(_)
-            | LifecycleRecordPayload::AngryMobs(_)
-            | LifecycleRecordPayload::FireWalls(_)
-            | LifecycleRecordPayload::HelixNapalm(_)
-            | LifecycleRecordPayload::CarpetBombDrops(_)
-            | LifecycleRecordPayload::NeutronSlowDeaths(_)
-            | LifecycleRecordPayload::SubdualRows(_)
-            | LifecycleRecordPayload::SupplyDropZones(_)
-            | LifecycleRecordPayload::PlayerGeneralNames(_)
-            | LifecycleRecordPayload::PointDefenseRows(_)
-            | LifecycleRecordPayload::MoneyCrates(_)
-            | LifecycleRecordPayload::DynamicShroud(_)
-            | LifecycleRecordPayload::BattlePlans(_)
-            | LifecycleRecordPayload::DockQueues(_)
-            | LifecycleRecordPayload::GarrisonFirepoints(_)
-            | LifecycleRecordPayload::ProjectileStreams(_)
-            | LifecycleRecordPayload::AutoDeposits(_)
-            | LifecycleRecordPayload::OriginalDisabled(_)
-            | LifecycleRecordPayload::JetAis(_)
-            | LifecycleRecordPayload::ChinookAis(_)
-            | LifecycleRecordPayload::HackerIncome(_)
-            | LifecycleRecordPayload::CombatProjectiles(_)
-            | LifecycleRecordPayload::CombatContinuation(_)
-            | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeLifecycle(_)
-            | LifecycleRecordPayload::NativeDies(_)
-            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
-            | LifecycleRecordPayload::HotkeySquads(_)
-            | LifecycleRecordPayload::BoobyTraps(_)
-            | LifecycleRecordPayload::WeaponSets(_)
-            | LifecycleRecordPayload::AbilityHijacks(_)
-            | LifecycleRecordPayload::DeliverPayloads(_)
-            | LifecycleRecordPayload::AiTeams(_)
-            | LifecycleRecordPayload::ObjectModuleXfer(_)
-            | LifecycleRecordPayload::ObjectXfer(_)
-            | LifecycleRecordPayload::ModuleRuntimes(_)
-            | LifecycleRecordPayload::ScoreKeepers(_)
-            | LifecycleRecordPayload::BridgeBehavior(_) => None,
-        }
-    }
-
-    pub(super) fn opaque_payload_bytes_mut(&mut self) -> Option<&mut Vec<u8>> {
-        match &mut self.payload {
-            LifecycleRecordPayload::LengthPrefixed(payload)
-            | LifecycleRecordPayload::CountedTables(payload) => Some(payload),
-            LifecycleRecordPayload::BodyKinds(_)
-            | LifecycleRecordPayload::ObjectOrder(_)
-            | LifecycleRecordPayload::ObjectLayers(_)
-            | LifecycleRecordPayload::GeometryShapes(_)
-            | LifecycleRecordPayload::RepairDocks(_)
-            | LifecycleRecordPayload::TransportExits(_)
-            | LifecycleRecordPayload::WeaponLeeches(_)
-            | LifecycleRecordPayload::WarehouseCrippling(_)
-            | LifecycleRecordPayload::CleanupHazards(_)
-            | LifecycleRecordPayload::PowerPlantRods(_)
-            | LifecycleRecordPayload::RebuildHoles(_)
-            | LifecycleRecordPayload::ProductionDoors(_)
-            | LifecycleRecordPayload::StealthDetectors(_)
-            | LifecycleRecordPayload::TurretAims(_)
-            | LifecycleRecordPayload::StealthGrants(_)
-            | LifecycleRecordPayload::InfernoFires(_)
-            | LifecycleRecordPayload::GpsScramblers(_)
-            | LifecycleRecordPayload::AngryMobs(_)
-            | LifecycleRecordPayload::FireWalls(_)
-            | LifecycleRecordPayload::HelixNapalm(_)
-            | LifecycleRecordPayload::CarpetBombDrops(_)
-            | LifecycleRecordPayload::NeutronSlowDeaths(_)
-            | LifecycleRecordPayload::SubdualRows(_)
-            | LifecycleRecordPayload::SupplyDropZones(_)
-            | LifecycleRecordPayload::PlayerGeneralNames(_)
-            | LifecycleRecordPayload::PointDefenseRows(_)
-            | LifecycleRecordPayload::MoneyCrates(_)
-            | LifecycleRecordPayload::DynamicShroud(_)
-            | LifecycleRecordPayload::BattlePlans(_)
-            | LifecycleRecordPayload::DockQueues(_)
-            | LifecycleRecordPayload::GarrisonFirepoints(_)
-            | LifecycleRecordPayload::ProjectileStreams(_)
-            | LifecycleRecordPayload::AutoDeposits(_)
-            | LifecycleRecordPayload::OriginalDisabled(_)
-            | LifecycleRecordPayload::JetAis(_)
-            | LifecycleRecordPayload::ChinookAis(_)
-            | LifecycleRecordPayload::HackerIncome(_)
-            | LifecycleRecordPayload::CombatProjectiles(_)
-            | LifecycleRecordPayload::CombatContinuation(_)
-            | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeLifecycle(_)
-            | LifecycleRecordPayload::NativeDies(_)
-            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
-            | LifecycleRecordPayload::HotkeySquads(_)
-            | LifecycleRecordPayload::BoobyTraps(_)
-            | LifecycleRecordPayload::WeaponSets(_)
-            | LifecycleRecordPayload::AbilityHijacks(_)
-            | LifecycleRecordPayload::DeliverPayloads(_)
-            | LifecycleRecordPayload::AiTeams(_)
-            | LifecycleRecordPayload::ObjectModuleXfer(_)
-            | LifecycleRecordPayload::ObjectXfer(_)
-            | LifecycleRecordPayload::ModuleRuntimes(_)
-            | LifecycleRecordPayload::ScoreKeepers(_)
-            | LifecycleRecordPayload::BridgeBehavior(_) => None,
-        }
-    }
-
-    pub(super) fn is_counted_tables(&self) -> bool {
-        matches!(self.payload, LifecycleRecordPayload::CountedTables(_))
-    }
-
-    /// Reconstruct the legacy body (`version + length + payload`, or SPCD's
-    /// counted tables) for explicit positional compatibility boundaries.
-    #[cfg(test)]
-    pub(super) fn legacy_body(&self) -> SaveLoadResult<Vec<u8>> {
-        let mut body = Vec::new();
-        body.extend_from_slice(&self.version.to_le_bytes());
-        match &self.payload {
-            LifecycleRecordPayload::LengthPrefixed(payload) => {
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(payload);
-            }
-            LifecycleRecordPayload::CountedTables(payload) => {
-                body.extend_from_slice(payload);
-            }
-            LifecycleRecordPayload::BodyKinds(_) => {
-                return Err(corrupted(*b"BDKD", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::ObjectOrder(_) => {
-                return Err(corrupted(*b"OLST", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::ObjectLayers(_) => {
-                return Err(corrupted(*b"OLYR", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::GeometryShapes(_) => {
-                return Err(corrupted(*b"GMSH", "geometry records require typed snapshots"));
-            }
-            LifecycleRecordPayload::RepairDocks(_) => {
-                return Err(corrupted(*b"RDCK", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::TransportExits(_) => {
-                return Err(corrupted(*b"TXEB", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::WeaponLeeches(_) => {
-                return Err(corrupted(*b"WLCH", "weapon leeches require typed snapshots"));
-            }
-            LifecycleRecordPayload::WarehouseCrippling(_) => {
-                return Err(corrupted(*b"WHCR", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::CleanupHazards(_) => {
-                return Err(corrupted(*b"CLHA", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::PowerPlantRods(_) => {
-                return Err(corrupted(*b"PPRD", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::RebuildHoles(_) => {
-                return Err(corrupted(*b"RHBH", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::ProductionDoors(_) => {
-                return Err(corrupted(*b"PDRP", "production doors require typed snapshots"));
-            }
-            LifecycleRecordPayload::StealthDetectors(_) => {
-                return Err(corrupted(*b"SDEN", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::TurretAims(_) => {
-                return Err(corrupted(*b"TRAI", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::StealthGrants(_) => {
-                return Err(corrupted(*b"STLG", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::InfernoFires(_) => {
-                return Err(corrupted(*b"INFR", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::GpsScramblers(_) => {
-                return Err(corrupted(*b"GPSG", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::AngryMobs(_) => {
-                return Err(corrupted(*b"AMOB", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::FireWalls(_) => {
-                return Err(corrupted(*b"FWAL", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::HelixNapalm(_) => {
-                return Err(corrupted(*b"FSGM", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::CarpetBombDrops(_) => {
-                return Err(corrupted(*b"CBPD", "carpet-bomb records require typed snapshots"));
-            }
-            LifecycleRecordPayload::NeutronSlowDeaths(_) => {
-                return Err(corrupted(*b"NMSD", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::SubdualRows(_) => {
-                return Err(corrupted(*b"SUBD", "subdual records require typed snapshots"));
-            }
-            LifecycleRecordPayload::SupplyDropZones(_) => {
-                return Err(corrupted(*b"OCLT", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::PlayerGeneralNames(records) => {
-                let payload =
-                    super::special_power_cooldown_persist::encode_player_general_names(records);
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
-            }
-            LifecycleRecordPayload::PointDefenseRows(_) => {
-                return Err(corrupted(*b"PDLS", "point defense requires typed snapshots"));
-            }
-            LifecycleRecordPayload::MoneyCrates(_) => {
-                return Err(corrupted(*b"MCRT", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::DynamicShroud(_) => {
-                return Err(corrupted(*b"DSCR", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::BattlePlans(_) => {
-                return Err(corrupted(*b"BPPL", "battle-plan records require typed snapshots"));
-            }
-            LifecycleRecordPayload::DockQueues(_) => {
-                return Err(corrupted(*b"DCKQ", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::GarrisonFirepoints(_) => {
-                return Err(corrupted(*b"GFPT", "garrison firepoints require typed snapshots"));
-            }
-            LifecycleRecordPayload::ProjectileStreams(_) => {
-                return Err(corrupted(*b"PJST", "projectile streams require typed snapshots"));
-            }
-            LifecycleRecordPayload::AutoDeposits(_) => {
-                return Err(corrupted(*b"ADPS", "auto-deposit records require typed snapshots"));
-            }
-            LifecycleRecordPayload::OriginalDisabled(_) => {
-                return Err(corrupted(*b"ODIS", "disabled records require typed snapshots"));
-            }
-            LifecycleRecordPayload::JetAis(_) => {
-                return Err(corrupted(*b"JTAI", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::ChinookAis(_) => {
-                return Err(corrupted(*b"CHNK", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::HackerIncome(_) => {
-                return Err(corrupted(*b"HKIN", "hacker-income records require typed snapshots"));
-            }
-            LifecycleRecordPayload::CombatContinuation(_) | LifecycleRecordPayload::CombatProjectiles(_) => {
-                return Err(corrupted(*b"CPRJ", "projectile continuation has no legacy writer"));
-            }
-            LifecycleRecordPayload::PartitionContinuation(_) => {
-                return Err(corrupted(*b"PCOI", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::NativeLifecycle(_) => {
-                return Err(corrupted(*b"NLFC", "native lifecycle requires typed snapshots"));
-            }
-            LifecycleRecordPayload::NativeDies(_) => {
-                return Err(corrupted(*b"NDIE", "native Die requires typed snapshots"));
-            }
-            LifecycleRecordPayload::SpecialPowerCooldowns(record) => {
-                let payload = super::special_power_cooldown_persist::encode_typed_payload(
-                    self.version, record,
-                )?;
-                body.extend_from_slice(&payload);
-            }
-            LifecycleRecordPayload::HotkeySquads(_) => {
-                return Err(corrupted(*b"HSQD", "control groups require a typed record"));
-            }
-            LifecycleRecordPayload::BoobyTraps(_) => {
-                return Err(corrupted(*b"BTRY", "booby-trap records require typed snapshots"));
-            }
-            LifecycleRecordPayload::WeaponSets(_) => {
-                return Err(corrupted(*b"WSFL", "weapon sets use typed records"));
-            }
-            LifecycleRecordPayload::AbilityHijacks(_) => {
-                return Err(corrupted(*b"SABL", "ability records require typed snapshots"));
-            }
-            LifecycleRecordPayload::DeliverPayloads(_) => {
-                return Err(corrupted(*b"DPLS", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::AiTeams(_) => {
-                return Err(corrupted(*b"TMAI", "AI teams use typed records"));
-            }
-            LifecycleRecordPayload::ObjectModuleXfer(_) => {
-                return Err(corrupted(*b"OXFR", "module continuations require typed snapshots"));
-            }
-            LifecycleRecordPayload::ObjectXfer(_) => {
-                return Err(corrupted(*b"OXOB", "object continuations require typed snapshots"));
-            }
-            LifecycleRecordPayload::ModuleRuntimes(_) => {
-                return Err(corrupted(*b"MSRT", "fixture must supply typed records"));
-            }
-            LifecycleRecordPayload::ScoreKeepers(_) => {
-                return Err(corrupted(*b"SCKP", "score keepers use typed records"));
-            }
-            LifecycleRecordPayload::BridgeBehavior(_) => {
-                return Err(corrupted(*b"BRBH", "fixture must supply typed records"));
-            }
-        }
-        Ok(body)
-    }
 }
 
 impl Default for LifecycleRecordSnapshot {
     fn default() -> Self {
-        Self::length_prefixed(0, Vec::new())
+        Self {
+            version: 0,
+            payload: LifecycleRecordPayload::LengthPrefixed(Vec::new()),
+        }
     }
 }
 
@@ -1334,160 +978,52 @@ impl LifecycleRecordSnapshots {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct LifecycleRecord<'a> {
-    tag: [u8; 4],
-    version: u32,
-    payload: &'a [u8],
-    typed_payload: Option<&'a LifecycleRecordPayload>,
-    #[cfg(test)]
-    positional_start: usize,
-    #[cfg(test)]
-    positional_end: usize,
-    #[cfg(test)]
-    has_position: bool,
-}
+pub(super) struct LifecycleRecord<'a>(&'a LifecycleRecordSnapshot);
 
 impl<'a> LifecycleRecord<'a> {
-    #[cfg(test)]
-    fn legacy(tag: [u8; 4], offset: usize, bytes: &'a [u8], footer_len: usize) -> Self {
-        // `bytes` includes the four-byte tag. record_lengths has already
-        // validated the corresponding header before this constructor is used.
-        let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-        let payload_offset = if &tag == b"SPCD" { 8 } else { 12 };
-        Self {
-            tag,
-            version,
-            payload: &bytes[payload_offset..],
-            typed_payload: None,
-            positional_start: offset,
-            positional_end: offset + bytes.len() + footer_len,
-            has_position: true,
-        }
-    }
-
-    fn typed(tag: [u8; 4], snapshot: &'a LifecycleRecordSnapshot) -> Self {
-        Self {
-            tag,
-            version: snapshot.version,
-            payload: snapshot.opaque_payload_bytes().unwrap_or(&[]),
-            typed_payload: Some(&snapshot.payload),
-            #[cfg(test)]
-            positional_start: 0,
-            #[cfg(test)]
-            positional_end: 0,
-            #[cfg(test)]
-            has_position: false,
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn range(self) -> Range<usize> {
-        assert!(
-            self.has_position,
-            "typed lifecycle fields do not have legacy byte positions"
-        );
-        self.positional_start..self.positional_end
-    }
-
     pub(super) fn version(self) -> u32 {
-        self.version
+        self.0.version
     }
 
-    /// Module-owned payload bytes after the typed framing. For regular
-    /// records this is the length-prefixed payload with its redundant legacy
-    /// length removed; for SPCD it is the counted-table byte stream.
-    pub(super) fn payload(self) -> &'a [u8] {
-        self.payload
-    }
-
-    /// Typed serde representation when this record came from schema-61+
-    /// fields. Legacy positional input has no typed representation.
     pub(super) fn typed_payload(self) -> Option<&'a LifecycleRecordPayload> {
-        self.typed_payload
-    }
-
-    pub(super) fn decode<T: DeserializeOwned>(self, version: u32) -> SaveLoadResult<T> {
-        if self.version() != version {
-            return Err(SaveLoadError::Corrupted(format!(
-                "unknown {} suffix version {}",
-                String::from_utf8_lossy(&self.tag),
-                self.version(),
-            )));
+        match self.0.payload {
+            LifecycleRecordPayload::LengthPrefixed(_) | LifecycleRecordPayload::CountedTables(_) => None,
+            _ => Some(&self.0.payload),
         }
-        self.decode_payload()
-    }
-
-    pub(super) fn decode_payload<T: DeserializeOwned>(self) -> SaveLoadResult<T> {
-        use bincode_legacy::Options;
-        bincode_legacy::DefaultOptions::new()
-            .deserialize(self.payload())
-            .map_err(|error| corrupted(self.tag, error))
     }
 }
 
 pub(super) enum LifecycleRecords<'a> {
     #[cfg(test)]
-    Legacy {
-        by_tag: HashMap<[u8; 4], LifecycleRecord<'a>>,
-    },
-    Typed {
-        records: &'a LifecycleRecordSnapshots,
-    },
+    Empty,
+    Typed(&'a LifecycleRecordSnapshots),
 }
 
 #[cfg(test)]
 impl Default for LifecycleRecords<'_> {
     fn default() -> Self {
-        Self::Legacy {
-            by_tag: HashMap::new(),
-        }
+        Self::Empty
     }
 }
 
 impl<'a> LifecycleRecords<'a> {
-    /// Read detached positional records used by the remaining component fixtures.
-    #[cfg(test)]
-    pub(super) fn parse(mut rest: &'a [u8]) -> SaveLoadResult<Self> {
-        let mut start = 0;
-        let mut by_tag = HashMap::new();
-        while let Some(tag) = rest.get(..4).filter(|tag| is_tagged_record(tag)) {
-            let tag: [u8; 4] = tag.try_into().unwrap();
-            let (len, footer_len) = record_lengths(tag, rest)?;
-            let (record, next) = rest.split_at(len + footer_len);
-            let entry = LifecycleRecord::legacy(tag, start, &record[..len], footer_len);
-            if by_tag.insert(tag, entry).is_some() {
-                return Err(corrupted(tag, "duplicate lifecycle record"));
-            }
-            start += record.len();
-            rest = next;
-        }
-        Ok(Self::Legacy {
-            by_tag,
-        })
-    }
-
-    /// Index the typed schema-61 fields without materializing positional
-    /// bytes. The capsule bodies are validated here so restore cannot panic
-    /// on a handcrafted truncated field.
+    /// Validate each typed module record before creating a receiving world.
     pub(super) fn from_typed(records: &'a LifecycleRecordSnapshots) -> SaveLoadResult<Self> {
         for (tag, field) in records.typed_entries() {
             if let Some(record) = field {
                 validate_typed_snapshot(tag, record)?;
             }
         }
-        Ok(Self::Typed { records })
+        Ok(Self::Typed(records))
     }
 
     pub(super) fn get(&self, tag: &[u8; 4]) -> Option<LifecycleRecord<'a>> {
         match self {
             #[cfg(test)]
-            Self::Legacy { by_tag, .. } => by_tag.get(tag).copied(),
-            Self::Typed { records } => records
-                .get_typed(tag)
-                .map(|record| LifecycleRecord::typed(*tag, record)),
+            Self::Empty => None,
+            Self::Typed(records) => records.get_typed(tag).map(LifecycleRecord),
         }
     }
-
 }
 
 fn validate_promoted<T: ?Sized>(
@@ -2209,159 +1745,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::rebuild_hole_persist::validate_typed_payload,
         );
     }
-    if is_semantic_payload(&record.payload) {
-        return Err(corrupted(tag, "semantic payload on the wrong record"));
-    }
-    match (&record.payload, &tag == b"SPCD") {
-        (LifecycleRecordPayload::CountedTables(payload), true) => {
-            let mut framed = Vec::with_capacity(payload.len() + 8);
-            framed.extend_from_slice(&tag);
-            framed.extend_from_slice(&record.version.to_le_bytes());
-            framed.extend_from_slice(payload);
-            let len = super::special_power_cooldown_persist::record_len(&framed)?;
-            if len != framed.len() {
-                return Err(corrupted(tag, "trailing counted-table bytes"));
-            }
-            Ok(())
-        }
-        (LifecycleRecordPayload::CountedTables(_), false) => Err(corrupted(
-            tag,
-            "counted-table payload on a length-prefixed record",
-        )),
-        (LifecycleRecordPayload::LengthPrefixed(payload), false) => {
-            if u32::try_from(payload.len()).is_err() {
-                return Err(corrupted(tag, "payload exceeds legacy u32 framing"));
-            }
-            Ok(())
-        }
-        (LifecycleRecordPayload::LengthPrefixed(_), true) => Err(corrupted(
-            tag,
-            "length-prefixed payload on the counted-table record",
-        )),
-        (
-            LifecycleRecordPayload::BodyKinds(_)
-            | LifecycleRecordPayload::ObjectOrder(_)
-            | LifecycleRecordPayload::ObjectLayers(_)
-            | LifecycleRecordPayload::GeometryShapes(_)
-            | LifecycleRecordPayload::RepairDocks(_)
-            | LifecycleRecordPayload::TransportExits(_)
-            | LifecycleRecordPayload::WeaponLeeches(_)
-            | LifecycleRecordPayload::WarehouseCrippling(_)
-            | LifecycleRecordPayload::CleanupHazards(_)
-            | LifecycleRecordPayload::PowerPlantRods(_)
-            | LifecycleRecordPayload::RebuildHoles(_)
-            | LifecycleRecordPayload::ProductionDoors(_)
-            | LifecycleRecordPayload::StealthDetectors(_)
-            | LifecycleRecordPayload::TurretAims(_)
-            | LifecycleRecordPayload::StealthGrants(_)
-            | LifecycleRecordPayload::InfernoFires(_)
-            | LifecycleRecordPayload::GpsScramblers(_)
-            | LifecycleRecordPayload::AngryMobs(_)
-            | LifecycleRecordPayload::FireWalls(_)
-            | LifecycleRecordPayload::HelixNapalm(_)
-            | LifecycleRecordPayload::CarpetBombDrops(_)
-            | LifecycleRecordPayload::NeutronSlowDeaths(_)
-            | LifecycleRecordPayload::SubdualRows(_)
-            | LifecycleRecordPayload::SupplyDropZones(_)
-            | LifecycleRecordPayload::PlayerGeneralNames(_)
-            | LifecycleRecordPayload::PointDefenseRows(_)
-            | LifecycleRecordPayload::MoneyCrates(_)
-            | LifecycleRecordPayload::DynamicShroud(_)
-            | LifecycleRecordPayload::BattlePlans(_)
-            | LifecycleRecordPayload::DockQueues(_)
-            | LifecycleRecordPayload::GarrisonFirepoints(_)
-            | LifecycleRecordPayload::ProjectileStreams(_)
-            | LifecycleRecordPayload::AutoDeposits(_)
-            | LifecycleRecordPayload::OriginalDisabled(_)
-            | LifecycleRecordPayload::JetAis(_)
-            | LifecycleRecordPayload::ChinookAis(_)
-            | LifecycleRecordPayload::HackerIncome(_)
-            | LifecycleRecordPayload::CombatProjectiles(_)
-            | LifecycleRecordPayload::CombatContinuation(_)
-            | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeLifecycle(_)
-            | LifecycleRecordPayload::NativeDies(_)
-            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
-            | LifecycleRecordPayload::HotkeySquads(_)
-            | LifecycleRecordPayload::BoobyTraps(_)
-            | LifecycleRecordPayload::WeaponSets(_)
-            | LifecycleRecordPayload::AbilityHijacks(_)
-            | LifecycleRecordPayload::DeliverPayloads(_)
-            | LifecycleRecordPayload::AiTeams(_)
-            | LifecycleRecordPayload::ObjectModuleXfer(_)
-            | LifecycleRecordPayload::ObjectXfer(_)
-            | LifecycleRecordPayload::ModuleRuntimes(_)
-            | LifecycleRecordPayload::ScoreKeepers(_)
-            | LifecycleRecordPayload::BridgeBehavior(_),
-            _,
-        ) => {
-            unreachable!("handled above")
-        }
-    }
-}
-
-#[cfg(test)]
-fn record_lengths(tag: [u8; 4], rest: &[u8]) -> SaveLoadResult<(usize, usize)> {
-    // SPCD has counted tables instead of the regular payload length.
-    if &tag == b"SPCD" {
-        let len = super::special_power_cooldown_persist::record_len(rest)?;
-        return Ok((len, 0));
-    }
-
-    let header = rest
-        .get(4..12)
-        .ok_or_else(|| corrupted(tag, "truncated header"))?;
-    let version = u32::from_le_bytes(header[..4].try_into().unwrap());
-    let payload_len = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
-    let len = 12usize
-        .checked_add(payload_len)
-        .filter(|len| *len <= rest.len())
-        .ok_or_else(|| {
-            SaveLoadError::Corrupted(format!(
-                "lifecycle record payload truncated ({})",
-                String::from_utf8_lossy(&tag),
-            ))
-        })?;
-    if &tag != b"OXFR" || version < 9 {
-        return Ok((len, 0));
-    }
-
-    // The OXFR locator belongs to the positional record and is not preserved
-    // in typed fields: named serde identity makes it unnecessary.
-    let footer = rest[len..]
-        .get(..8)
-        .ok_or_else(|| corrupted(tag, "truncated locator"))?;
-    if footer[..4] != header[4..] || &footer[4..] != b"OXFE" {
-        return Err(corrupted(tag, "invalid length or footer locator"));
-    }
-    Ok((len, footer.len()))
-}
-
-#[cfg(test)]
-fn is_tagged_record(tag: &[u8]) -> bool {
-    matches!(
-        tag,
-        b"CPRJ"
-            | b"NLFC"
-            | b"NDIE"
-            | b"SPCD"
-            | b"PGNM"
-            | b"BPPL"
-            | b"BTRY"
-            | b"CBPD"
-            | b"PDRP"
-            | b"DZRP"
-            | b"SABL"
-            | b"OXFR"
-            | b"ADPS"
-            | b"HKIN"
-            | b"PDLS"
-            | b"PJST"
-            | b"OXOB"
-            | b"WLCH"
-            | b"SCKP"
-            | b"GFPT"
-    )
+    Err(corrupted(tag, "unrecognized typed lifecycle field"))
 }
 
 fn corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
@@ -2375,32 +1759,6 @@ fn corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
 mod tests {
     use super::*;
 
-    fn append(bytes: &mut Vec<u8>, tag: &[u8; 4], version: u32, payload: &[u8]) {
-        bytes.extend_from_slice(tag);
-        bytes.extend_from_slice(&version.to_le_bytes());
-        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(payload);
-    }
-
-    #[test]
-    fn object_module_locator_preserves_the_following_record_boundary() {
-        let mut bytes = Vec::new();
-        append(&mut bytes, b"OXFR", 9, b"STLG");
-        bytes.extend_from_slice(&4u32.to_le_bytes());
-        bytes.extend_from_slice(b"OXFE");
-        let score_offset = bytes.len();
-        append(&mut bytes, b"SCKP", 1, b"PPRD");
-        let records = LifecycleRecords::parse(&bytes).unwrap();
-        let module = records.get(b"OXFR").unwrap();
-        assert_eq!(module.payload(), b"STLG");
-        assert_eq!(module.range(), 0..score_offset);
-        assert_eq!(records.get(b"SCKP").unwrap().payload(), b"PPRD");
-        assert!(records.get(b"STLG").is_none());
-        assert!(records.get(b"PPRD").is_none());
-
-        bytes[score_offset - 1] = b'!';
-        assert!(LifecycleRecords::parse(&bytes).is_err());
-    }
     #[test]
     fn typed_records_round_trip() {
         let snapshot = crate::save_load::snapshot::WorldSnapshot::default();
