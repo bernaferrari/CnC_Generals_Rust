@@ -383,7 +383,11 @@ impl CnCGameEngine {
         application_paths
             .initialize_with_admitted_paths(|| {
                 subsystem_manager
-                    .initialize_for_user_data(Some(application_paths.root()), application_services)
+                    .initialize_for_user_data(
+                        Some(application_paths.root()),
+                        application_services,
+                        archive_images,
+                    )
             })
             .map_err(|err| warn!("Subsystem manager initialization failed: {err}"))
             .ok();
@@ -430,7 +434,13 @@ impl CnCGameEngine {
         // C++ Eva::init loads these definitions before they are used. Each
         // application admits its own source into its own mutable speaker.
         #[cfg(feature = "game_client")]
-        let eva_speaker = match Self::load_startup_ini_texts(&["Data/INI/Eva.ini"], None).await {
+        let eva_speaker = match Self::load_startup_ini_texts_with_images(
+            &["Data/INI/Eva.ini"],
+            None,
+            archive_images,
+        )
+        .await
+        {
             Ok(sources) if sources.is_empty() => {
                 warn!("Eva.ini is unavailable at startup");
                 game_client::eva::Eva::new()

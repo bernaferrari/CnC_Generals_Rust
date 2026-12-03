@@ -1,3 +1,4 @@
+use crate::assets::archive::ArchiveImage;
 use crate::config::GlobalData;
 use crate::game_results_queue;
 use crate::input_system::InputSystem;
@@ -149,6 +150,7 @@ macro_rules! impl_bootstrap_subsystem {
 
 /// File System subsystem - manages BIG files and local files
 pub struct FileSystemSubsystem {
+    startup_archives: Vec<ArchiveImage>,
     archive_system: Option<crate::assets::archive::ArchiveFileSystem>,
     local_file_system: Option<crate::assets::LocalFileSystem>,
     initialized: bool,
@@ -163,6 +165,7 @@ impl Default for FileSystemSubsystem {
 impl FileSystemSubsystem {
     pub fn new() -> Self {
         Self {
+            startup_archives: Vec::new(),
             archive_system: None,
             local_file_system: None,
             initialized: false,
@@ -177,6 +180,14 @@ impl FileSystemSubsystem {
     pub(crate) fn mount_common_files(
         file_system: &mut FileSystem,
         application: &game_engine::common::common_services::ApplicationChannels,
+    ) -> Result<()> {
+        Self::mount_common_files_with_images(file_system, application, &[])
+    }
+
+    fn mount_common_files_with_images(
+        file_system: &mut FileSystem,
+        application: &game_engine::common::common_services::ApplicationChannels,
+        startup_archives: &[ArchiveImage],
     ) -> Result<()> {
         // Initialize the shared Common file system used by INI/map/texture loaders.
         let mut search_paths = vec![
@@ -251,7 +262,19 @@ impl FileSystemSubsystem {
         CommonSubsystemInterface::init(file_system)
             .map_err(|error| anyhow!("Initializing Common FileSystem: {error}"))?;
 
-        if file_system.does_file_exist("INIZH.big") {
+        if !startup_archives.is_empty() {
+            let big_backend = file_system.ensure_backend(BigArchiveBackend::new);
+            for archive in startup_archives {
+                big_backend
+                    .mount_archive_bytes(&archive.name, Arc::clone(&archive.bytes))
+                    .map_err(|error| anyhow!("Mounting {} in Common FileSystem: {error}", archive.name))?;
+            }
+            file_system.clear_cache();
+        }
+
+        if file_system.does_file_exist("Data/INI/GameData.ini")
+            || file_system.does_file_exist("INIZH.big")
+        {
             info!("Common FileSystem: INIZH.big detected");
         } else {
             warn!("Common FileSystem: INIZH.big not detected in configured search paths");
@@ -273,7 +296,11 @@ impl SubsystemInterface for FileSystemSubsystem {
             let mut file_system = services.application.file_system
                 .lock()
                 .map_err(|_| anyhow!("Failed to lock Common FileSystem"))?;
-            Self::mount_common_files(&mut file_system, &services.application)?;
+            Self::mount_common_files_with_images(
+                &mut file_system,
+                &services.application,
+                &self.startup_archives,
+            )?;
         }
 
         // Create local file system first (matches C++ order)
@@ -2456,12 +2483,13 @@ impl SubsystemManager {
         &mut self,
         user_data_root: Option<&std::path::Path>,
         application_services: &mut ApplicationServices,
+        startup_archives: &[ArchiveImage],
     ) -> Result<()> {
         if let Some(root) = user_data_root {
             application_services.admit_user_data_root(root)?;
         }
         if self.subsystems.is_empty() {
-            self.register_default_subsystems(user_data_root);
+            self.register_default_subsystems(user_data_root, startup_archives);
         }
         admit_global_data_user_data_root(self, user_data_root);
         if !self.is_initialized() {
@@ -2474,8 +2502,14 @@ impl SubsystemManager {
         Ok(())
     }
 
-    fn register_default_subsystems(&mut self, user_data_root: Option<&std::path::Path>) {
-        let _ = self.add_subsystem(FileSystemSubsystem::new());
+    fn register_default_subsystems(
+        &mut self,
+        user_data_root: Option<&std::path::Path>,
+        startup_archives: &[ArchiveImage],
+    ) {
+        let mut files = FileSystemSubsystem::new();
+        files.startup_archives.extend_from_slice(startup_archives);
+        let _ = self.add_subsystem(files);
         let _ = self.add_subsystem(GlobalDataSubsystem::with_user_data_root(user_data_root));
         let _ = self.add_subsystem(ScienceStoreSubsystem::new());
         let _ = self.add_subsystem(TerrainTypesSubsystem::new());

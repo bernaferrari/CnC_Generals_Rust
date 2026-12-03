@@ -1657,6 +1657,11 @@ impl BigArchiveBackend {
         }
     }
 
+    /// Mount an application-supplied BIG image in the Common filesystem.
+    pub fn mount_archive_bytes(&mut self, name: &str, bytes: Arc<[u8]>) -> io::Result<()> {
+        self.big_system.mount_archive_bytes(name, bytes)
+    }
+
     pub fn virtual_paths(&self) -> Vec<String> {
         self.big_system.virtual_paths()
     }

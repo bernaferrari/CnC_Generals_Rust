@@ -50,6 +50,7 @@ pub(crate) fn loose_bootstrap_ini_paths(file: &str, loose_dirs: &[&str]) -> Vec<
 }
 
 /// An archive supplied by the application instead of a native install path.
+#[derive(Clone)]
 pub struct ArchiveImage {
     pub name: String,
     pub bytes: Arc<[u8]>,
