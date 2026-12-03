@@ -659,6 +659,15 @@ impl AudioLoader {
         path: &Path,
         settings: AudioLoadSettings,
     ) -> Result<AssetHandle, AudioError> {
+        self.decode_and_cache_audio(data, path, settings)
+    }
+
+    pub(super) fn decode_and_cache_audio(
+        &self,
+        data: &[u8],
+        path: &Path,
+        settings: AudioLoadSettings,
+    ) -> Result<AssetHandle, AudioError> {
         let start_time = Instant::now();
         let handle = AssetHandle::new();
 
@@ -681,16 +690,15 @@ impl AudioLoader {
         // Create sound data based on settings
         let sound_data = if settings.enable_streaming && data.len() > 1024 * 1024 {
             // Stream large audio files
-            self.create_streaming_sound(data, format).await?
+            self.create_streaming_sound(data, format)?
         } else {
             // Load into memory for smaller files
-            self.create_memory_sound(data, format).await?
+            self.create_memory_sound(data, format)?
         };
 
         // Extract metadata from decoded sound data
         let (duration, sample_rate, channels, bit_depth) = self
-            .analyze_audio_metadata(data, format, &sound_data)
-            .await?;
+            .analyze_audio_metadata(data, format, &sound_data)?;
 
         // Create audio asset
         let audio_asset = AudioAsset {
@@ -732,10 +740,6 @@ impl AudioLoader {
             store.assets.insert(handle, asset_arc);
             store.index.insert(path.to_path_buf(), handle);
             store.sound_data.insert(handle, sound_data);
-        }
-
-        // Update statistics
-        {
             let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
             stats.cache_misses += 1;
             stats.total_assets += 1;
@@ -756,15 +760,27 @@ impl AudioLoader {
         Ok(handle)
     }
 
+    pub(super) fn forget_decoded_audio(&self, path: &Path) {
+        let mut store = self.store.write().unwrap_or_else(|error| error.into_inner());
+        if let Some(handle) = store.index.remove(path) {
+            store.sound_data.remove(&handle);
+            if let Some(asset) = store.assets.remove(&handle) {
+                let mut stats = self.stats.write().unwrap_or_else(|error| error.into_inner());
+                stats.memory_used_mb =
+                    (stats.memory_used_mb - asset.file_size as f32 / (1024.0 * 1024.0)).max(0.0);
+            }
+        }
+    }
+
     /// Analyze decoded audio to extract metadata.
-    async fn analyze_audio_metadata(
+    fn analyze_audio_metadata(
         &self,
         data: &[u8],
         format: AudioFormat,
         decoded_sound: &StaticSoundData,
     ) -> Result<(Duration, u32, u16, u16), AudioError> {
         match format {
-            AudioFormat::Wav => self.parse_wav_header(data).await,
+            AudioFormat::Wav => self.parse_wav_header(data),
             _ => Ok((
                 decoded_sound.duration(),
                 decoded_sound.sample_rate,
@@ -775,7 +791,7 @@ impl AudioLoader {
     }
 
     /// Parse WAV file header
-    async fn parse_wav_header(&self, data: &[u8]) -> Result<(Duration, u32, u16, u16), AudioError> {
+    fn parse_wav_header(&self, data: &[u8]) -> Result<(Duration, u32, u16, u16), AudioError> {
         if data.len() < 44 {
             return Err(AudioError::DecodingFailed {
                 path: "wav_data".to_string(),
@@ -814,7 +830,7 @@ impl AudioLoader {
     }
 
     /// Create streaming sound for large audio files
-    async fn create_streaming_sound(
+    fn create_streaming_sound(
         &self,
         data: &[u8],
         format: AudioFormat,
@@ -832,7 +848,7 @@ impl AudioLoader {
     }
 
     /// Create memory-based sound for smaller audio files
-    async fn create_memory_sound(
+    fn create_memory_sound(
         &self,
         data: &[u8],
         format: AudioFormat,

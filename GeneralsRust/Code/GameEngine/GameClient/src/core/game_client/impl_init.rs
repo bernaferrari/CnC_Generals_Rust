@@ -752,21 +752,30 @@ impl GameClient {
         log::debug!("Initializing asset management systems");
         let mut asset_config = AssetConfig::default();
 
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let data_path = cwd.join("Data");
-        asset_config.base_path = if data_path.exists() { data_path } else { cwd };
+        let configured_root = std::env::var_os("GENERALS_ASSETS_DIR")
+            .or_else(|| std::env::var_os("GENERALS_RETAIL_DIR"))
+            .map(PathBuf::from);
+        let root = configured_root.clone()
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let data_path = root.join("Data");
+        asset_config.base_path = if configured_root.is_none() && data_path.is_dir() {
+            data_path.clone()
+        } else {
+            root.clone()
+        };
 
-        if let Ok(entries) = std::fs::read_dir(&asset_config.base_path) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path
-                    .extension()
+        for directory in [&root, &data_path] {
+            let Ok(entries) = std::fs::read_dir(directory) else {
+                continue;
+            };
+            let mut archives = entries.flatten().map(|entry| entry.path()).filter(|path| {
+                path.is_file() && path.extension()
                     .and_then(|ext| ext.to_str())
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("big"))
-                {
-                    asset_config.archive_paths.push(path);
-                }
-            }
+            }).collect::<Vec<_>>();
+            archives.sort_by_cached_key(|path| path.to_string_lossy().to_ascii_lowercase());
+            asset_config.archive_paths.extend(archives);
         }
 
         asset_config.cache_size_mb = 512;
@@ -776,6 +785,9 @@ impl GameClient {
         if self.subsystem_manager.asset_manager.is_none() {
             let asset_manager = AssetManager::new(asset_config).map_err(|e| {
                 GameClientError::SubsystemError(format!("Asset manager initialization failed: {e}"))
+            })?;
+            asset_manager.load_archives().map_err(|e| {
+                GameClientError::SubsystemError(format!("Asset archive initialization failed: {e}"))
             })?;
 
             let asset_manager = Arc::new(asset_manager);

@@ -28,7 +28,7 @@ use tokio::sync::{Notify, RwLock as AsyncRwLock, Semaphore};
 use crate::audio::*;
 use crate::display::texture_system::{TextureHandle, TextureManager};
 use crate::drawable::drawable_draw_pipeline::{
-    DecodedTexturePixels, DrawableDrawPipeline, MeshVertex,
+    DecodedTexturePixels, DrawableDrawPipeline, MeshTextureRange, MeshVertex,
 };
 use crate::system::SubsystemInterface;
 use glam::Vec3;
@@ -229,6 +229,7 @@ impl AssetData {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetConfig {
     pub base_path: PathBuf,
+    /// Archives in lookup order. The first mount containing a member wins.
     pub archive_paths: Vec<PathBuf>,
     pub cache_size_mb: u32,
     pub max_concurrent_loads: usize,
@@ -274,7 +275,7 @@ pub struct AssetManager {
     cache: RwLock<AssetCache>,
 
     // Archive management
-    big_archives: Arc<RwLock<HashMap<PathBuf, Arc<BigArchive>>>>,
+    big_archives: Arc<RwLock<Vec<Arc<BigArchive>>>>,
 
     // Loading system
     loading_semaphore: Arc<Semaphore>,
@@ -343,14 +344,18 @@ struct AssetCache {
 
 struct CachedAsset {
     payload: Arc<AssetData>,
+    used_fallback: bool,
     references: u32,
     idle_since: Option<Instant>,
 }
 
 impl AssetCache {
-    fn acquire(&mut self, path: &Path) -> Option<AssetHandle> {
+    fn acquire(&mut self, path: &Path, allow_fallback: bool) -> Option<AssetHandle> {
         let handle = *self.by_path.get(path)?;
         let asset = self.assets.get_mut(&handle)?;
+        if asset.used_fallback && !allow_fallback {
+            return None;
+        }
         asset.references += 1;
         asset.idle_since = None;
         self.stats.cache_hits += 1;
@@ -383,7 +388,10 @@ impl AssetCache {
         for &dependency in &asset.payload.descriptor.dependencies {
             self.release(dependency);
         }
-        self.by_path.remove(&asset.payload.descriptor.path);
+        let path = &asset.payload.descriptor.path;
+        if self.by_path.get(path) == Some(&handle) {
+            self.by_path.remove(path);
+        }
         self.stats.memory_used -= asset.payload.descriptor.size_bytes;
         Some(asset.payload.descriptor.size_bytes)
     }
@@ -394,10 +402,10 @@ enum DrawablePipelineRegistration {
         keys: Vec<String>,
         vertices: Vec<MeshVertex>,
         indices: Vec<u32>,
-        texture: Option<String>,
+        draws: Arc<[MeshTextureRange]>,
     },
     Texture {
-        label: String,
+        keys: Vec<String>,
         pixels: Arc<DecodedTexturePixels>,
     },
 }
@@ -410,25 +418,32 @@ struct DrawablePipelineOwner {
     registrations: Vec<(AssetHandle, Vec<DrawablePipelineRegistration>)>,
 }
 
-fn apply_drawable_registration(
-    pipeline: &mut DrawableDrawPipeline,
-    registration: &DrawablePipelineRegistration,
-) {
-    match registration {
-        DrawablePipelineRegistration::Mesh {
-            keys,
-            vertices,
-            indices,
-            texture,
-        } => pipeline.replace_mesh_with_texture(
-            &keys.iter().map(String::as_str).collect::<Vec<_>>(),
-            vertices,
-            indices,
-            texture.clone(),
-        ),
-        DrawablePipelineRegistration::Texture { label, pixels } => {
-            if !pipeline.upload_texture_pixels(&label.to_lowercase(), pixels) {
-                log::warn!("Drawable pipeline could not upload texture {label}");
+impl DrawablePipelineRegistration {
+    fn keys(&self) -> &[String] {
+        match self {
+            Self::Mesh { keys, .. } | Self::Texture { keys, .. } => keys,
+        }
+    }
+
+    fn is_texture(&self) -> bool {
+        matches!(self, Self::Texture { .. })
+    }
+
+    fn apply(&self, pipeline: &mut DrawableDrawPipeline, only: Option<&HashSet<(bool, String)>>) {
+        let keys: Vec<_> = self.keys().iter().filter(|key| {
+            only.is_none_or(|keys| keys.contains(&(self.is_texture(), key.to_lowercase())))
+        }).map(String::as_str).collect();
+        if keys.is_empty() {
+            return;
+        }
+        match self {
+            Self::Mesh { vertices, indices, draws, .. } => {
+                pipeline.replace_mesh_with_materials(&keys, vertices, indices, Arc::clone(draws));
+            }
+            Self::Texture { pixels, .. } => {
+                if !pipeline.upload_texture_aliases(&keys, pixels) {
+                    log::warn!("Drawable pipeline could not upload texture {}", keys[0]);
+                }
             }
         }
     }
@@ -489,7 +504,7 @@ impl AssetManager {
         let manager = Self {
             config: config.clone(),
             cache: RwLock::new(AssetCache::default()),
-            big_archives: Arc::new(RwLock::new(HashMap::new())),
+            big_archives: Arc::new(RwLock::new(Vec::new())),
             loading_semaphore: Arc::new(Semaphore::new(config.max_concurrent_loads)),
             w3d_loader,
             audio_loader: OnceCell::new(),
@@ -519,7 +534,7 @@ impl AssetManager {
         let mut guard = pipeline.lock().unwrap_or_else(|error| error.into_inner());
         for (_, registrations) in &owner.registrations {
             for registration in registrations {
-                apply_drawable_registration(&mut guard, registration);
+                registration.apply(&mut guard, None);
             }
         }
         owner.pipeline = Some(Arc::downgrade(&pipeline));
@@ -543,20 +558,47 @@ impl AssetManager {
         if let Some(pipeline) = owner.pipeline.as_ref().and_then(Weak::upgrade) {
             let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
             for registration in &registrations {
-                apply_drawable_registration(&mut pipeline, registration);
+                registration.apply(&mut pipeline, None);
             }
         }
         owner.registrations.push((handle, registrations));
     }
 
     fn forget_drawable_registrations(&self, handles: &[AssetHandle]) {
-        if !handles.is_empty() {
-            let handles: HashSet<_> = handles.iter().copied().collect();
-            self.drawable_pipeline
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .registrations
-                .retain(|(handle, _)| !handles.contains(handle));
+        if handles.is_empty() {
+            return;
+        }
+        let handles: HashSet<_> = handles.iter().copied().collect();
+        let mut owner = self.drawable_pipeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut removed = HashSet::new();
+        owner.registrations.retain(|(handle, registrations)| {
+            if !handles.contains(handle) {
+                return true;
+            }
+            for registration in registrations {
+                removed.extend(registration.keys().iter().map(|key| {
+                    (registration.is_texture(), key.to_lowercase())
+                }));
+            }
+            false
+        });
+
+        if !removed.is_empty()
+            && let Some(pipeline) = owner.pipeline.as_ref().and_then(Weak::upgrade)
+        {
+            let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
+            for (is_texture, key) in &removed {
+                if *is_texture {
+                    pipeline.remove_cached_texture(key);
+                } else {
+                    pipeline.remove_cached_mesh(key);
+                }
+            }
+            for (_, registrations) in &owner.registrations {
+                for registration in registrations {
+                    registration.apply(&mut pipeline, Some(&removed));
+                }
+            }
         }
     }
 
@@ -589,17 +631,26 @@ impl AssetManager {
         &self,
         handle: AssetHandle,
     ) -> Result<AssetHandle, AudioError> {
-        let asset = self
-            .get_asset(handle)
+        // Hold the generation in place until the decoder has published its
+        // path entry. Reload and eviction invalidate it under the write lock.
+        let cache = self.cache.read().unwrap_or_else(|error| error.into_inner());
+        let asset = cache.assets.get(&handle)
+            .map(|entry| &entry.payload)
             .filter(|asset| asset.descriptor.asset_type == AssetType::Audio)
-            .ok_or_else(|| AudioError::EngineError("Asset not found".to_string()))?;
-        self.audio_loader()?
-            .load_audio_asset(
-                &asset.data,
-                &asset.descriptor.path,
-                AudioLoadSettings::default(),
-            )
-            .await
+            .ok_or_else(|| AudioError::EngineError("Asset not found".into()))?;
+        self.audio_loader()?.decode_and_cache_audio(
+            &asset.data,
+            &asset.descriptor.path,
+            AudioLoadSettings::default(),
+        )
+    }
+
+    fn forget_decoded_audio(&self, descriptor: &AssetDescriptor) {
+        if descriptor.asset_type == AssetType::Audio
+            && let Some(loader) = self.audio_loader.get()
+        {
+            loader.forget_decoded_audio(&descriptor.path);
+        }
     }
 
     pub(super) fn play_decoded_audio_asset(
@@ -650,7 +701,7 @@ impl AssetManager {
         self.texture_manager = Some(texture_manager);
 
         // Load BIG archives
-        self.load_archives().await?;
+        self.load_archives()?;
 
         // Initialize localization
         self.localization.initialize().await?;
@@ -671,31 +722,29 @@ impl AssetManager {
     }
 
     /// Load BIG archives from configured paths
-    async fn load_archives(&self) -> Result<(), AssetError> {
-        let archive_paths = self.config.archive_paths.clone();
-        let mut archives = self.big_archives.write().unwrap_or_else(|e| e.into_inner());
-
-        for archive_path in archive_paths {
-            if archive_path.exists() {
-                log::info!("Loading BIG archive: {}", archive_path.display());
-
-                let archive = BigArchive::load(&archive_path).await.map_err(|e| {
-                    AssetError::InvalidArchive {
-                        archive: archive_path.to_string_lossy().to_string(),
-                        error: e.to_string(),
-                    }
-                })?;
-
-                archives.insert(archive_path.clone(), Arc::new(archive));
-
-                // Update stats
-                let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
-                cache.stats.archives_loaded += 1;
-            } else {
-                log::warn!("Archive not found: {}", archive_path.display());
+    pub(crate) fn load_archives(&self) -> Result<(), AssetError> {
+        let mut mounted = Vec::new();
+        let mut seen = HashSet::new();
+        for path in &self.config.archive_paths {
+            if !seen.insert(path) {
+                continue;
+            }
+            match BigArchive::open(path) {
+                Ok(archive) => mounted.push(Arc::new(archive)),
+                Err(big_archive::BigError::Io(error))
+                    if error.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    log::warn!("Archive not found: {}", path.display());
+                }
+                Err(error) => return Err(AssetError::InvalidArchive {
+                    archive: path.display().to_string(),
+                    error: error.to_string(),
+                }),
             }
         }
-
+        let count = mounted.len() as _;
+        *self.big_archives.write().unwrap_or_else(|e| e.into_inner()) = mounted;
+        self.cache.write().unwrap_or_else(|e| e.into_inner()).stats.archives_loaded = count;
         Ok(())
     }
 
@@ -726,8 +775,8 @@ impl AssetManager {
         let mut matching_assets = Vec::new();
 
         // Search in BIG archives
-        let archives = self.big_archives.read().unwrap_or_else(|e| e.into_inner());
-        for archive in archives.values() {
+        let archives = self.big_archives.read().unwrap_or_else(|e| e.into_inner()).clone();
+        for archive in archives {
             let archive_matches = archive.find_matching_entries(pattern).await?;
             matching_assets.extend(archive_matches);
         }
@@ -758,19 +807,25 @@ impl AssetManager {
         path: P,
         priority: AssetPriority,
     ) -> Result<AssetHandle, AssetError> {
-        let path = path.as_ref().to_path_buf();
+        self.load_asset_path(path.as_ref(), priority, true).await
+    }
 
+    async fn load_asset_path(
+        &self,
+        path: &Path,
+        priority: AssetPriority,
+        allow_fallback: bool,
+    ) -> Result<AssetHandle, AssetError> {
         if let Some(handle) = self
             .cache
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .acquire(&path)
+            .acquire(path, allow_fallback)
         {
             return Ok(handle);
         }
 
-        // Load the asset
-        self.load_asset_internal(path, priority).await
+        self.load_asset_internal(path, priority, allow_fallback).await
     }
 
     /// Load asset asynchronously with callback
@@ -796,12 +851,13 @@ impl AssetManager {
     }
 
     /// Internal asset loading implementation
-    async fn load_asset_internal<P: AsRef<Path>>(
+    async fn load_asset_internal(
         &self,
-        path: P,
+        path: &Path,
         priority: AssetPriority,
+        allow_fallback: bool,
     ) -> Result<AssetHandle, AssetError> {
-        let path = path.as_ref().to_path_buf();
+        let path = path.to_path_buf();
         let load_start = Instant::now();
 
         // Acquire loading semaphore
@@ -819,14 +875,9 @@ impl AssetManager {
             AssetType::from_extension(path.extension().and_then(|s| s.to_str()).unwrap_or(""));
 
         // Try to load from archives first, then file system
-        let (data, source_size, last_modified, compression) = self.load_raw_data(&path).await?;
+        let (data, used_fallback, last_modified, compression) = self.load_raw_data(&path, allow_fallback).await?;
 
-        // Validate if enabled
-        if self.config.enable_validation {
-            self.validator
-                .validate_asset(&path, &data, asset_type)
-                .await?;
-        }
+        self.validate_loaded_asset(&path, &data, asset_type).await?;
 
         let model = self.decode_model(asset_type, &path, &data).await?;
         let texture = Self::decode_texture(asset_type, &path, &data)?;
@@ -837,7 +888,7 @@ impl AssetManager {
         let (handle, asset_data) = {
             let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
             // Another request may have published the same path during I/O.
-            if let Some(handle) = cache.acquire(&path) {
+            if let Some(handle) = cache.acquire(&path, used_fallback) {
                 drop(cache);
                 return Ok(handle);
             }
@@ -862,6 +913,7 @@ impl AssetManager {
                 handle,
                 CachedAsset {
                     payload: Arc::clone(&asset),
+                    used_fallback,
                     references: 1,
                     idle_since: None,
                 },
@@ -905,6 +957,30 @@ impl AssetManager {
         Ok(handle)
     }
 
+    async fn validate_loaded_asset(
+        &self,
+        path: &Path,
+        data: &[u8],
+        asset_type: AssetType,
+    ) -> Result<(), AssetError> {
+        if !self.config.enable_validation {
+            return Ok(());
+        }
+        let verdict = self.validator.validate_asset(path, data, asset_type).await?;
+        if verdict.is_valid {
+            return Ok(());
+        }
+
+        Err(AssetError::ValidationFailed {
+            path: path.display().to_string(),
+            reason: verdict.issues.iter()
+                .filter(|issue| issue.severity >= validation::ValidationSeverity::Error)
+                .map(|issue| issue.message.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        })
+    }
+
     /// Reload an already loaded asset in place
     pub async fn reload_asset(&self, handle: AssetHandle, path: &Path) -> Result<(), AssetError> {
         let existing = self.get_asset(handle).ok_or_else(|| AssetError::NotFound {
@@ -913,12 +989,8 @@ impl AssetManager {
         let load_start = Instant::now();
         let asset_type = existing.descriptor.asset_type;
 
-        let (data, _source_size, last_modified, compression) = self.load_raw_data(path).await?;
-        if self.config.enable_validation {
-            self.validator
-                .validate_asset(path, &data, asset_type)
-                .await?;
-        }
+        let (data, used_fallback, last_modified, compression) = self.load_raw_data(path, true).await?;
+        self.validate_loaded_asset(path, &data, asset_type).await?;
 
         let model = self.decode_model(asset_type, path, &data).await?;
         let texture = Self::decode_texture(asset_type, path, &data)?;
@@ -951,6 +1023,8 @@ impl AssetManager {
                 });
             };
             entry.payload = Arc::clone(&asset_data);
+            entry.used_fallback = used_fallback;
+            self.forget_decoded_audio(&existing.descriptor);
             for &dependency in &existing.descriptor.dependencies {
                 cache.release(dependency);
             }
@@ -1043,16 +1117,15 @@ impl AssetManager {
                     }
                 }
             }
-            let registrations = [path.file_name(), path.file_stem()]
+            let keys = [path.file_name(), path.file_stem()]
                 .into_iter()
                 .flatten()
-                .filter_map(|name| name.to_str())
-                .map(|label| DrawablePipelineRegistration::Texture {
-                    label: label.to_owned(),
-                    pixels: Arc::clone(&pixels),
-                })
+                .filter_map(|name| name.to_str().map(str::to_owned))
                 .collect();
-            self.register_drawable_pipeline_data(asset.descriptor.handle, registrations);
+            self.register_drawable_pipeline_data(
+                asset.descriptor.handle,
+                vec![DrawablePipelineRegistration::Texture { keys, pixels }],
+            );
         }
     }
 
@@ -1068,9 +1141,11 @@ impl AssetManager {
 
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
-        let texture_name = model.textures.first().cloned();
+        let mut draws: Vec<MeshTextureRange> = Vec::new();
 
         for mesh in &model.meshes {
+            let stage = mesh.material_passes.first()
+                .and_then(|pass| pass.texture_stages.first());
             let Ok(base_vertex) = u32::try_from(vertices.len()) else {
                 return;
             };
@@ -1081,11 +1156,7 @@ impl AssetManager {
                     .get(index)
                     .copied()
                     .or_else(|| {
-                        mesh.material_passes
-                            .first()?
-                            .texture_stages
-                            .first()?
-                            .tex_coords
+                        stage?.tex_coords
                             .get(index)
                             .copied()
                     })
@@ -1097,7 +1168,30 @@ impl AssetManager {
                     color: [1.0; 4],
                 }
             }));
-            for triangle in &mesh.triangles {
+            for (polygon, triangle) in mesh.triangles.iter().enumerate() {
+                let texture_id = match stage.map(|stage| stage.texture_ids.as_slice()) {
+                    Some([only]) => Some(*only),
+                    Some(ids) if !ids.is_empty() => ids.get(polygon).copied(),
+                    _ => Some(0),
+                };
+                let texture = texture_id.and_then(|id| mesh.textures.get(id as usize))
+                    .map(|texture| &texture.name);
+                let Ok(index_start) = u32::try_from(indices.len()) else {
+                    return;
+                };
+                let Some(index_end) = index_start.checked_add(3) else {
+                    return;
+                };
+                if let Some(draw) = draws.last_mut()
+                    && draw.texture.as_ref() == texture
+                {
+                    draw.indices.end = index_end;
+                } else {
+                    draws.push(MeshTextureRange {
+                        indices: index_start..index_end,
+                        texture: texture.cloned(),
+                    });
+                }
                 for &index in triangle {
                     if index as usize >= mesh.vertices.len() {
                         return;
@@ -1125,7 +1219,7 @@ impl AssetManager {
                 keys,
                 vertices,
                 indices,
-                texture: texture_name,
+                draws: draws.into(),
             }],
         );
     }
@@ -1153,7 +1247,7 @@ impl AssetManager {
             manager: self,
             handles: Vec::new(),
         };
-        for name in model.into_iter().flat_map(|model| &model.textures) {
+        'texture: for name in model.into_iter().flat_map(|model| &model.textures) {
             let normalized = name.trim().replace('\\', "/");
             let filename = Path::new(&normalized);
             if filename.as_os_str().is_empty()
@@ -1186,7 +1280,7 @@ impl AssetManager {
                 .join(&self.config.localization_language)
                 .join("Art/Textures");
             let mut seen = HashSet::new();
-            'candidate: for directory in [
+            for directory in [
                 base_dir,
                 Path::new(""),
                 &localized,
@@ -1207,15 +1301,26 @@ impl AssetManager {
                         continue;
                     }
                     let result =
-                        Box::pin(self.load_asset(&candidate_path, AssetPriority::Low)).await;
+                        Box::pin(self.load_asset_path(&candidate_path, AssetPriority::Low, false)).await;
                     if let Ok(handle) = result {
                         if dependencies.handles.contains(&handle) {
                             self.release_asset(handle);
                         } else {
                             dependencies.handles.push(handle);
                         }
-                        break 'candidate;
+                        continue 'texture;
                     }
+                }
+            }
+            if let Some(candidate) = names.first()
+                && self.config.fallback_assets.contains_key(&AssetType::Texture)
+                && let Ok(handle) =
+                    Box::pin(self.load_asset_path(&base_dir.join(candidate), AssetPriority::Low, true)).await
+            {
+                if dependencies.handles.contains(&handle) {
+                    self.release_asset(handle);
+                } else {
+                    dependencies.handles.push(handle);
                 }
             }
         }
@@ -1305,6 +1410,9 @@ impl AssetManager {
                     );
                     (0, inferred_type)
                 };
+                // A streaming record is eligible for eviction. Only callers
+                // that acquire the asset themselves retain a cache reference.
+                asset_manager.release_asset(handle);
                 Ok(streaming::StreamingLoadResult {
                     handle,
                     size_bytes,
@@ -1330,34 +1438,7 @@ impl AssetManager {
 
     /// Load raw data by exact path without falling back to substitute assets.
     pub async fn load_raw_data_exact(&self, path: &Path) -> Result<Vec<u8>, AssetError> {
-        let archives: Vec<_> = {
-            let guard = self.big_archives.read().unwrap_or_else(|e| e.into_inner());
-            guard.values().cloned().collect()
-        };
-
-        for archive in &archives {
-            if archive.get_file_info(path).is_some() {
-                if let Ok(data) = archive.extract_file(path).await {
-                    return Ok(data);
-                }
-            }
-        }
-
-        let full_path = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            self.config.base_path.join(path)
-        };
-        if full_path.exists() {
-            return std::fs::read(&full_path).map_err(|e| AssetError::LoadingFailed {
-                path: path.to_string_lossy().to_string(),
-                error: e.to_string(),
-            });
-        }
-
-        Err(AssetError::NotFound {
-            path: path.to_string_lossy().to_string(),
-        })
+        self.load_raw_data(path, false).await.map(|(data, _, _, _)| data)
     }
 
     /// Enumerate known asset paths with a given extension across archives and filesystem.
@@ -1372,7 +1453,7 @@ impl AssetManager {
 
         let archives: Vec<_> = {
             let guard = self.big_archives.read().unwrap_or_else(|e| e.into_inner());
-            guard.values().cloned().collect()
+            guard.clone()
         };
 
         for archive in &archives {
@@ -1426,7 +1507,8 @@ impl AssetManager {
     async fn load_raw_data(
         &self,
         path: &Path,
-    ) -> Result<(Vec<u8>, u64, Option<std::time::SystemTime>, CompressionType), AssetError> {
+        allow_fallback: bool,
+    ) -> Result<(Vec<u8>, bool, Option<std::time::SystemTime>, CompressionType), AssetError> {
         use std::collections::HashSet;
 
         let mut visited = HashSet::new();
@@ -1441,33 +1523,30 @@ impl AssetManager {
                 });
             }
 
-            let archives: Vec<_> = {
-                let guard = self.big_archives.read().unwrap_or_else(|e| e.into_inner());
-                guard.values().cloned().collect()
-            };
-
-            for archive in &archives {
-                if let Some(info) = archive.get_file_info(&current) {
-                    if let Ok(data) = archive.extract_file(&current).await {
-                        let size = info.size;
-                        let last_modified = std::fs::metadata(archive.archive_path())
-                            .ok()
-                            .and_then(|m| m.modified().ok());
-                        return Ok((data, size, last_modified, info.compression));
-                    }
+            // Loose files take precedence over registered archives.
+            let full_path = self.config.base_path.join(&current);
+            match std::fs::read(&full_path) {
+                Ok(data) => {
+                    let last_modified = std::fs::metadata(&full_path).ok()
+                        .and_then(|metadata| metadata.modified().ok());
+                    return Ok((data, current != path, last_modified, CompressionType::None));
                 }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(AssetError::LoadingFailed {
+                    path: current.display().to_string(),
+                    error: error.to_string(),
+                }),
             }
 
-            let full_path = self.config.base_path.join(&current);
-            if full_path.exists() {
-                let data = std::fs::read(&full_path).map_err(|e| AssetError::LoadingFailed {
-                    path: current.to_string_lossy().to_string(),
-                    error: e.to_string(),
-                })?;
-                let metadata = std::fs::metadata(&full_path).ok();
-                let last_modified = metadata.and_then(|m| m.modified().ok());
-                let size = data.len() as u64;
-                return Ok((data, size, last_modified, CompressionType::None));
+            let archives = self.big_archives.read().unwrap_or_else(|e| e.into_inner()).clone();
+            for archive in &archives {
+                if let Some(info) = archive.get_file_info(&current)
+                    && let Ok(data) = archive.extract_file(&current).await
+                {
+                    let last_modified = std::fs::metadata(archive.archive_path()).ok()
+                        .and_then(|metadata| metadata.modified().ok());
+                    return Ok((data, current != path, last_modified, info.compression));
+                }
             }
 
             let asset_type = current
@@ -1476,7 +1555,9 @@ impl AssetManager {
                 .map(AssetType::from_extension)
                 .unwrap_or(AssetType::Unknown);
 
-            if let Some(fallback_path) = self.config.fallback_assets.get(&asset_type) {
+            if allow_fallback
+                && let Some(fallback_path) = self.config.fallback_assets.get(&asset_type)
+            {
                 if log::log_enabled!(log::Level::Warn) {
                     log::warn!(
                         "Asset not found, using fallback: {} -> {}",
@@ -1547,7 +1628,10 @@ impl AssetManager {
             .collect();
         let freed: u64 = expired
             .iter()
-            .filter_map(|&handle| cache.remove(handle))
+            .filter_map(|&handle| {
+                self.forget_decoded_audio(&cache.assets.get(&handle)?.payload.descriptor);
+                cache.remove(handle)
+            })
             .sum();
         self.retire_registrations(&expired);
         if !expired.is_empty() {
@@ -1606,6 +1690,9 @@ impl AssetManager {
                     error: "asset still referenced".to_string(),
                 });
             }
+        }
+        if let Some(asset) = cache.assets.get(&handle) {
+            self.forget_decoded_audio(&asset.payload.descriptor);
         }
         let Some(bytes) = cache.remove(handle) else {
             return Ok(0);
@@ -1722,7 +1809,7 @@ mod audio_tests {
             manager.register_drawable_pipeline_data(
                 asset.descriptor.handle,
                 vec![DrawablePipelineRegistration::Texture {
-                    label: "unit".into(),
+                    keys: vec!["unit".into()],
                     pixels: Arc::new(DecodedTexturePixels {
                         rgba: vec![0; 4],
                         width: 1,
@@ -1846,6 +1933,73 @@ mod audio_tests {
     }
 
     #[tokio::test]
+    async fn invalid_asset_cannot_enter_or_replace_the_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let path = Path::new("unit.ini");
+        let full_path = root.path().join(path);
+        std::fs::write(&full_path, b"").unwrap();
+        let manager = AssetManager::new(AssetConfig {
+            base_path: root.path().into(),
+            enable_hot_reload: false,
+            enable_validation: true,
+            ..AssetConfig::default()
+        }).unwrap();
+        assert!(matches!(
+            manager.load_asset(path, AssetPriority::Normal).await,
+            Err(AssetError::ValidationFailed { .. })
+        ));
+
+        let valid = b"Object Test\nEnd\n";
+        std::fs::write(&full_path, valid).unwrap();
+        let handle = manager.load_asset(path, AssetPriority::Normal).await.unwrap();
+        std::fs::write(&full_path, b"").unwrap();
+        assert!(matches!(
+            manager.reload_asset(handle, path).await,
+            Err(AssetError::ValidationFailed { .. })
+        ));
+        assert_eq!(manager.get_asset(handle).unwrap().data, valid);
+    }
+
+    #[tokio::test]
+    async fn archive_reads_share_configured_precedence() {
+        let root = tempfile::tempdir().unwrap();
+        let name = b"Art\\Example.dat\0";
+        let offset = 24 + name.len() as u32;
+        let archives = [("first.big", b"first"), ("second.big", b"other")]
+            .map(|(archive, contents)| {
+                let mut bytes = b"BIGF".to_vec();
+                bytes.extend_from_slice(&(offset + contents.len() as u32).to_le_bytes());
+                for value in [1, offset, offset, contents.len() as u32] {
+                    bytes.extend_from_slice(&value.to_be_bytes());
+                }
+                bytes.extend_from_slice(name);
+                bytes.extend_from_slice(contents);
+                let path = root.path().join(archive);
+                std::fs::write(&path, bytes).unwrap();
+                path
+            });
+        let manager = AssetManager::new(AssetConfig {
+            base_path: root.path().into(),
+            archive_paths: archives.into(),
+            enable_hot_reload: false,
+            enable_validation: false,
+            ..AssetConfig::default()
+        }).unwrap();
+        manager.load_archives().unwrap();
+        let member = Path::new("art/example.dat");
+        assert_eq!(manager.load_raw_data_exact(member).await.unwrap(), b"first");
+        let handle = manager.load_asset(member, AssetPriority::Normal).await.unwrap();
+        assert_eq!(manager.get_asset(handle).unwrap().data, b"first");
+        manager.release_asset(handle);
+        manager.evict_asset(handle).await.unwrap();
+        std::fs::create_dir(root.path().join("art")).unwrap();
+        std::fs::write(root.path().join(member), b"loose").unwrap();
+        assert_eq!(manager.load_raw_data_exact(member).await.unwrap(), b"loose");
+        let handle = manager.load_asset(member, AssetPriority::Normal).await.unwrap();
+        assert_eq!(manager.get_asset(handle).unwrap().data, b"loose");
+    }
+
+    #[tokio::test]
     async fn textured_model_updates_the_bound_and_rebound_display() {
         use ww3d_core::W3DChunkType;
 
@@ -1857,7 +2011,7 @@ mod audio_tests {
             ]
             .concat()
         }
-        fn model(triangles: u32) -> Vec<u8> {
+        fn model(triangles: u32, texture_name: &[u8]) -> Vec<u8> {
             let mut header = [0; 120];
             header[40..44].copy_from_slice(&triangles.to_le_bytes());
             header[44..48].copy_from_slice(&3u32.to_le_bytes());
@@ -1874,7 +2028,7 @@ mod audio_tests {
                         W3DChunkType::Textures,
                         &chunk(
                             W3DChunkType::Texture,
-                            &chunk(W3DChunkType::TextureName, b"skin.png\0"),
+                            &chunk(W3DChunkType::TextureName, texture_name),
                         ),
                     ),
                 ]
@@ -1899,14 +2053,26 @@ mod audio_tests {
         let root = tempfile::tempdir().unwrap();
         let path = Path::new("unit.w3d");
         let full_path = root.path().join(path);
-        std::fs::write(&full_path, model(1)).unwrap();
+        std::fs::write(
+            &full_path,
+            [model(1, b"skin.png\0"), model(2, b"detail.png\0")].concat(),
+        ).unwrap();
+        let texture_dir = root.path().join("Art/Textures");
+        std::fs::create_dir_all(&texture_dir).unwrap();
         image::RgbaImage::from_pixel(1, 1, image::Rgba([100, 230, 30, 255]))
-            .save(root.path().join("skin.png"))
+            .save(texture_dir.join("skin.png"))
+            .unwrap();
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([25, 64, 255, 255]))
+            .save(texture_dir.join("detail.png"))
+            .unwrap();
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]))
+            .save(root.path().join("fallback.png"))
             .unwrap();
         let manager = AssetManager::new(AssetConfig {
             base_path: root.path().into(),
             max_concurrent_loads: 1,
             enable_hot_reload: false,
+            fallback_assets: HashMap::from([(AssetType::Texture, "fallback.png".into())]),
             ..AssetConfig::default()
         })
         .unwrap();
@@ -1916,21 +2082,34 @@ mod audio_tests {
             .load_asset(path, AssetPriority::Normal)
             .await
             .unwrap();
-        assert_eq!(
-            manager
-                .get_asset(handle)
-                .unwrap()
-                .descriptor
-                .dependencies
-                .len(),
-            1
-        );
+        let asset = manager.get_asset(handle).unwrap();
+        let mut paths = asset.descriptor.dependencies.iter()
+            .map(|&handle| manager.get_asset(handle).unwrap().descriptor.path.clone())
+            .collect::<Vec<_>>();
+        paths.sort_unstable();
+        assert_eq!(paths, [
+            PathBuf::from("Art/Textures/detail.png"),
+            PathBuf::from("Art/Textures/skin.png"),
+        ]);
+        {
+            let owner = manager.drawable_pipeline.lock().unwrap();
+            let (_, registrations) = owner.registrations.iter()
+                .find(|(registered, _)| *registered == handle)
+                .unwrap();
+            let [DrawablePipelineRegistration::Mesh { draws, .. }] = registrations.as_slice()
+                else { panic!("expected a mesh registration") };
+            assert_eq!(draws.len(), 2);
+            assert_eq!(draws[0].indices, 0..3);
+            assert_eq!(draws[0].texture.as_deref(), Some("skin.png"));
+            assert_eq!(draws[1].indices, 3..9);
+            assert_eq!(draws[1].texture.as_deref(), Some("detail.png"));
+        }
         assert_eq!(
             first.lock().unwrap().textured_mesh_index_count("unit"),
-            Some(3)
+            Some(9)
         );
 
-        std::fs::write(&full_path, model(2)).unwrap();
+        std::fs::write(&full_path, model(2, b"skin.png\0")).unwrap();
         manager.reload_asset(handle, path).await.unwrap();
         assert_eq!(
             first.lock().unwrap().textured_mesh_index_count("unit"),
@@ -1942,6 +2121,13 @@ mod audio_tests {
             rebound.lock().unwrap().textured_mesh_index_count("unit"),
             Some(6)
         );
+
+        manager.release_asset(handle);
+        assert!(manager.evict_asset(handle).await.unwrap() > 0);
+        assert!(!rebound.lock().unwrap().has_mesh("unit"));
+        let after_eviction = pipeline();
+        manager.bind_drawable_pipeline(Arc::clone(&after_eviction));
+        assert!(!after_eviction.lock().unwrap().has_mesh("unit"));
     }
 
     #[tokio::test]

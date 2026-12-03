@@ -647,7 +647,11 @@ impl StreamingManager {
 
         if let Ok(load_result) = result.as_ref() {
             let mut assets = streaming_assets.write().await;
-            if load_result.handle != request_handle {
+            if load_result.handle != request_handle
+                && assets.get(&request_handle).is_some_and(|info| {
+                    info.memory_residency == MemoryResidency::NotResident
+                })
+            {
                 assets.remove(&request_handle);
             }
             let info = assets
@@ -656,7 +660,7 @@ impl StreamingManager {
                     handle: load_result.handle,
                     path: path.clone(),
                     asset_type: load_result.asset_type,
-                    total_size: load_result.size_bytes,
+                    total_size: 0,
                     lod_levels: Vec::new(),
                     current_lod: 0,
                     target_lod,
@@ -669,6 +673,11 @@ impl StreamingManager {
                     memory_residency: MemoryResidency::Full,
                 });
 
+            let previous_size = if info.memory_residency == MemoryResidency::NotResident {
+                0
+            } else {
+                info.total_size
+            };
             info.total_size = load_result.size_bytes;
             info.asset_type = load_result.asset_type;
             info.path = path.clone();
@@ -680,7 +689,9 @@ impl StreamingManager {
             info.streaming_state = StreamingState::Loaded;
             info.memory_residency = MemoryResidency::Full;
 
-            memory_used.fetch_add(load_result.size_bytes, Ordering::Relaxed);
+            let _ = memory_used.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                Some(used.saturating_sub(previous_size).saturating_add(load_result.size_bytes))
+            });
         }
 
         if let Some(callback) = callback {
@@ -877,36 +888,38 @@ impl StreamingManager {
                     break;
                 }
 
-                let freed = {
+                let evicted = {
                     let handler = evict_handler
                         .read()
                         .unwrap_or_else(|e| e.into_inner())
                         .clone();
                     if let Some(handler) = handler {
                         match handler(handle).await {
-                            Ok(bytes) => bytes,
+                            Ok(_) => true,
                             Err(err) => {
                                 log::warn!("Eviction failed for {:?}: {}", handle, err);
-                                0
+                                false
                             }
                         }
                     } else {
                         log::warn!("No eviction handler registered for streaming cleanup");
-                        0
+                        false
                     }
                 };
 
-                if freed > 0 {
-                    bytes_to_free = bytes_to_free.saturating_sub(freed);
-                    memory_used.fetch_sub(freed, Ordering::Relaxed);
-                    if let Some(info) = streaming_assets
-                        .write()
-                        .await
-                        .get_mut(&handle)
-                    {
-                        info.streaming_state = StreamingState::NotLoaded;
-                        info.memory_residency = MemoryResidency::NotResident;
+                if evicted
+                    && let Some(info) = streaming_assets.write().await.get_mut(&handle)
+                {
+                    if info.memory_residency != MemoryResidency::NotResident {
+                        bytes_to_free = bytes_to_free.saturating_sub(info.total_size);
+                        let _ = memory_used.fetch_update(
+                            Ordering::Relaxed,
+                            Ordering::Relaxed,
+                            |used| Some(used.saturating_sub(info.total_size)),
+                        );
                     }
+                    info.streaming_state = StreamingState::NotLoaded;
+                    info.memory_residency = MemoryResidency::NotResident;
                 }
             }
         }
@@ -1209,5 +1222,42 @@ mod tests {
 
         let score = StreamingManager::calculate_eviction_score(&info);
         assert!(score > 0.0);
+    }
+
+    #[tokio::test]
+    async fn repeated_requests_account_for_one_resident_asset() {
+        let handle = AssetHandle(1);
+        let assets = AsyncRwLock::new(HashMap::new());
+        let bytes = AtomicU64::new(0);
+        let load: StreamingLoadHandler = Arc::new(move |_| {
+            Box::pin(async move {
+                Ok(StreamingLoadResult {
+                    handle,
+                    asset_type: AssetType::Texture,
+                    size_bytes: 1024,
+                })
+            })
+        });
+        let loader = RwLock::new(Some(load));
+        for id in [2, 3, 4] {
+            StreamingManager::process_streaming_request(
+                StreamingRequest {
+                    handle: AssetHandle(id),
+                    path: "sample.png".into(),
+                    request_type: StreamingRequestType::Load,
+                    priority: AssetPriority::Low,
+                    target_lod: 0,
+                    distance_hint: 0.0,
+                    submitted_time: Instant::now(),
+                    deadline: None,
+                    callback: None,
+                },
+                &assets,
+                &bytes,
+                &loader,
+            ).await.unwrap();
+            assert_eq!(bytes.load(Ordering::Relaxed), 1024);
+        }
+        assert_eq!(assets.read().await.len(), 1);
     }
 }

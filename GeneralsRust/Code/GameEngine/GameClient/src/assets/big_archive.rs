@@ -9,13 +9,14 @@
 //! - Integrity checking and validation
 
 use bytemuck::{Pod, Zeroable, cast_slice, from_bytes};
+use game_engine::common::system::big_file_system::BigFile;
 use std::convert::TryFrom;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Mutex;
 use thiserror::Error;
 
 use super::{AssetError, CompressionType};
@@ -95,7 +96,11 @@ pub enum BigVersion {
 impl BigArchive {
     /// Load BIG archive from file
     pub async fn load<P: AsRef<Path>>(path: P) -> Result<Self, BigError> {
-        let path = path.as_ref().to_path_buf();
+        Self::open(path.as_ref())
+    }
+
+    pub(super) fn open(path: &Path) -> Result<Self, BigError> {
+        let path = path.to_path_buf();
 
         log::info!("Loading BIG archive: {}", path.display());
 
@@ -110,7 +115,12 @@ impl BigArchive {
             ));
         }
         file.read_exact(&mut header_bytes)?;
-        let header: BigHeader = *from_bytes(&header_bytes);
+        let mut header: BigHeader = *from_bytes(&header_bytes);
+        if header.signature == *b"BIGF" {
+            header.archive_size = u32::from_le(header.archive_size);
+            header.num_files = u32::from_be(header.num_files);
+            header.first_file_offset = u32::from_be(header.first_file_offset);
+        }
 
         let version = match &header.signature {
             b"BIGF" => BigVersion::Standard,
@@ -140,7 +150,9 @@ impl BigArchive {
             );
         }
 
-        if header.first_file_offset as u64 >= archive_len {
+        if header.first_file_offset < header_bytes.len() as u32
+            || header.first_file_offset as u64 > archive_len
+        {
             return Err(BigError::InvalidStructure(
                 "Invalid first file offset".to_string(),
             ));
@@ -151,50 +163,22 @@ impl BigArchive {
         let mut name_lookup = BTreeMap::new();
         let mut total_uncompressed_size = 0u64;
 
-        // Calculate positions
-        let entries_start = std::mem::size_of::<BigHeader>();
-        let entries_size = (num_files as usize)
-            .checked_mul(std::mem::size_of::<BigFileEntry>())
-            .ok_or_else(|| BigError::InvalidStructure("File entries overflow".to_string()))?;
-        let name_table_start = entries_start.checked_add(entries_size)
-            .ok_or_else(|| BigError::InvalidStructure("File entries overflow".to_string()))?;
-        let first_file_offset = header.first_file_offset as usize;
-
-        if name_table_start > first_file_offset {
-            return Err(BigError::InvalidStructure(
-                "Name table beyond file bounds".to_string(),
-            ));
-        }
-
-        // Read only the archive index; file contents stay on disk until requested.
-        let mut index = vec![0u8; first_file_offset - entries_start];
-        file.read_exact(&mut index)?;
-        let file_entries: &[BigFileEntry] = cast_slice(&index[..entries_size]);
-        let name_table = &index[entries_size..];
-
-        for (i, entry) in file_entries.iter().enumerate() {
-            let name_offset = entry.name_offset;
-            let entry_size = entry.size;
-            let entry_offset = entry.offset;
-
-            // Extract filename from name table
-            let name_start = name_offset as usize;
-            if name_start >= name_table.len() {
-                log::error!("Invalid name offset for entry {}: {}", i, name_offset);
-                continue;
+        let entries = if version == BigVersion::Standard {
+            let index_len = header.first_file_offset - header_bytes.len() as u32;
+            if header.num_files > index_len / 9 {
+                return Err(BigError::InvalidStructure("File entries exceed index".into()));
             }
-
-            let name_bytes = &name_table[name_start..];
-            let name_end = name_bytes
-                .iter()
-                .position(|&b| b == 0)
-                .unwrap_or(name_bytes.len());
-
-            let name = String::from_utf8_lossy(&name_bytes[..name_end]).to_string();
-
-            // Determine compression type
+            let mut archive = BigFile::new();
+            archive.open(&path)?;
+            archive.entries().iter().map(|entry| {
+                (entry.filename.clone(), entry.offset, entry.size)
+            }).collect()
+        } else {
+            Self::read_extended_index(&mut file, header)?
+        };
+        for (name, entry_offset, entry_size) in entries {
             let compression = if is_compressed {
-                CompressionType::Zlib // Most common for BIG archives
+                CompressionType::Zlib
             } else {
                 CompressionType::None
             };
@@ -226,7 +210,7 @@ impl BigArchive {
             files.insert(name.clone(), file_info);
 
             // Store lowercase for case-insensitive lookup
-            name_lookup.insert(name.to_lowercase(), name);
+            name_lookup.insert(name.replace('\\', "/").to_lowercase(), name);
         }
 
         log::info!(
@@ -246,6 +230,31 @@ impl BigArchive {
             is_compressed,
             total_uncompressed_size,
         })
+    }
+
+    fn read_extended_index(
+        file: &mut File,
+        header: BigHeader,
+    ) -> Result<Vec<(String, u32, u32)>, BigError> {
+        let header_len = std::mem::size_of::<BigHeader>();
+        let index_len = (header.first_file_offset as usize)
+            .checked_sub(header_len)
+            .ok_or_else(|| BigError::InvalidStructure("Index overlaps header".into()))?;
+        let entries_len = (header.num_files as usize)
+            .checked_mul(std::mem::size_of::<BigFileEntry>())
+            .filter(|&len| len <= index_len)
+            .ok_or_else(|| BigError::InvalidStructure("File entries exceed index".into()))?;
+        let mut index = vec![0; index_len];
+        file.read_exact(&mut index)?;
+        let entries: &[BigFileEntry] = cast_slice(&index[..entries_len]);
+        let names = &index[entries_len..];
+        entries.iter().map(|entry| {
+            let name = names.get(entry.name_offset as usize..)
+                .and_then(|bytes| bytes.split_inclusive(|&byte| byte == 0).next())
+                .and_then(|bytes| bytes.strip_suffix(&[0]))
+                .ok_or_else(|| BigError::InvalidStructure("Invalid index filename".into()))?;
+            Ok((String::from_utf8_lossy(name).into_owned(), entry.offset, entry.size))
+        }).collect()
     }
 
     /// Extract file data from archive
@@ -563,29 +572,45 @@ mod tests {
     fn archive_bytes(data_offset: u32, data_size: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"BIGF");
-        bytes.extend_from_slice(&39u32.to_ne_bytes());
-        bytes.extend_from_slice(&1u32.to_ne_bytes());
-        bytes.extend_from_slice(&34u32.to_ne_bytes());
-        bytes.extend_from_slice(&data_offset.to_ne_bytes());
-        bytes.extend_from_slice(&data_size.to_ne_bytes());
-        bytes.extend_from_slice(&0u32.to_ne_bytes());
+        bytes.extend_from_slice(&35u32.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_be_bytes());
+        bytes.extend_from_slice(&30u32.to_be_bytes());
+        bytes.extend_from_slice(&data_offset.to_be_bytes());
+        bytes.extend_from_slice(&data_size.to_be_bytes());
         bytes.extend_from_slice(b"a.txt\0hello");
         bytes
     }
 
     #[tokio::test]
+    #[ignore = "requires a retail installation selected by GENERALS_ASSETS_DIR"]
+    async fn mounts_installed_big_archives() {
+        let root = std::env::var_os("GENERALS_ASSETS_DIR")
+            .map(PathBuf::from)
+            .expect("set GENERALS_ASSETS_DIR to the retail installation");
+        for name in ["INIZH.big", "EnglishZH.big", "W3DZH.big"] {
+            let path = [root.join(name), root.join("Data").join(name)]
+                .into_iter()
+                .find(|path| path.is_file())
+                .unwrap_or_else(|| panic!("missing {name}"));
+            let archive = BigArchive::load(path).await.unwrap();
+            let member = archive.list_files().into_iter().next().expect("nonempty index");
+            assert!(!archive.extract_file(member).await.unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
     async fn extracts_lazily_and_handles_modified_backing_file() {
         let mut file = NamedTempFile::new().unwrap();
-        file.write_all(&archive_bytes(34, 5)).unwrap();
+        file.write_all(&archive_bytes(30, 5)).unwrap();
         let archive = BigArchive::load(file.path()).await.unwrap();
         assert!(!archive.get_stats().is_memory_mapped);
         assert_eq!(archive.extract_file("A.TXT").await.unwrap(), b"hello");
 
-        file.seek(SeekFrom::Start(34)).unwrap();
+        file.seek(SeekFrom::Start(30)).unwrap();
         file.write_all(b"world").unwrap();
         assert_eq!(archive.extract_file("a.txt").await.unwrap(), b"world");
 
-        file.as_file().set_len(34).unwrap();
+        file.as_file().set_len(30).unwrap();
         assert!(matches!(archive.extract_file("a.txt").await, Err(BigError::Io(_))));
     }
 
@@ -597,10 +622,11 @@ mod tests {
         );
         encoder.write_all(b"hello").unwrap();
         let compressed = encoder.finish().unwrap();
-        let mut bytes = archive_bytes(34, compressed.len() as u32);
-        bytes[..4].copy_from_slice(b"BIGC");
-        bytes[4..8].copy_from_slice(&((34 + compressed.len()) as u32).to_ne_bytes());
-        bytes.truncate(34);
+        let mut bytes = b"BIGC".to_vec();
+        for value in [34 + compressed.len() as u32, 1, 34, 34, compressed.len() as u32, 0] {
+            bytes.extend_from_slice(&value.to_ne_bytes());
+        }
+        bytes.extend_from_slice(b"a.txt\0");
         bytes.extend_from_slice(&compressed);
         let mut file = NamedTempFile::new().unwrap();
         file.write_all(&bytes).unwrap();
@@ -612,7 +638,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_invalid_index_and_out_of_bounds_entry() {
         let mut file = NamedTempFile::new().unwrap();
-        let mut bytes = archive_bytes(34, 6);
+        let mut bytes = archive_bytes(30, 6);
         file.write_all(&bytes).unwrap();
         let archive = BigArchive::load(file.path()).await.unwrap();
         assert!(matches!(
@@ -620,8 +646,8 @@ mod tests {
             Err(BigError::InvalidStructure(_))
         ));
 
-        // The name table cannot begin after the first file offset.
-        bytes[12..16].copy_from_slice(&20u32.to_ne_bytes());
+        // The directory cannot fit in the declared index.
+        bytes[12..16].copy_from_slice(&20u32.to_be_bytes());
         file.seek(SeekFrom::Start(0)).unwrap();
         file.write_all(&bytes).unwrap();
         assert!(matches!(

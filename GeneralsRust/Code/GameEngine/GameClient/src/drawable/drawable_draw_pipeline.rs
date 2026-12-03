@@ -131,12 +131,16 @@ pub struct ObjectUniforms {
 // Mesh buffer cache entry
 // ---------------------------------------------------------------------------
 
+pub(crate) struct MeshTextureRange {
+    pub indices: std::ops::Range<u32>,
+    pub texture: Option<String>,
+}
+
 #[derive(Clone)]
 struct MeshBuffers {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
-    index_count: u32,
-    texture_name: Option<String>,
+    draws: Arc<[MeshTextureRange]>,
 }
 
 fn object_color_tint(state: &render_bridge::RenderStateOverrides) -> [f32; 4] {
@@ -600,33 +604,24 @@ impl DrawableDrawPipeline {
         let key = submission.model_name.to_lowercase();
         // Clone the cheap Arc buffer handles out so the lazy texture resolve
         // below can take &mut self while the mesh cache stays borrowed.
-        let Some((texture_name, vertex_buffer, index_buffer, index_count)) =
-            self.mesh_cache.get(&key).map(|mesh| {
-                (
-                    mesh.texture_name.clone(),
-                    mesh.vertex_buffer.clone(),
-                    mesh.index_buffer.clone(),
-                    mesh.index_count,
-                )
-            })
-        else {
+        let Some(mesh) = self.mesh_cache.get(&key).cloned() else {
             return;
         };
-        let texture_bind_group: &wgpu::BindGroup = match texture_name.as_deref() {
-            Some(name) => {
-                // First visible use resolves through the host archive provider
-                // (C++ WW3DAssetManager::Get_Texture); hits and misses both cache.
-                self.ensure_texture_bind_group(name);
-                self.texture_bind_groups
-                    .get(&name.trim().to_lowercase())
-                    .unwrap_or(&self.default_texture_bind_group)
-            }
-            None => &self.default_texture_bind_group,
-        };
-        pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-        pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.set_bind_group(2, texture_bind_group, &[]);
-        pass.draw_indexed(0..index_count, 0, 0..1);
+        pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+        pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+        for draw in mesh.draws.iter() {
+            let texture_bind_group = match draw.texture.as_deref() {
+                Some(name) => {
+                    self.ensure_texture_bind_group(name);
+                    self.texture_bind_groups
+                        .get(&name.trim().to_lowercase())
+                        .unwrap_or(&self.default_texture_bind_group)
+                }
+                None => &self.default_texture_bind_group,
+            };
+            pass.set_bind_group(2, texture_bind_group, &[]);
+            pass.draw_indexed(draw.indices.clone(), 0, 0..1);
+        }
     }
 
     /// Resolve one authored texture through the host archive provider on first
@@ -675,6 +670,17 @@ impl DrawableDrawPipeline {
         key: &str,
         pixels: &DecodedTexturePixels,
     ) -> bool {
+        self.upload_texture_aliases(&[key], pixels)
+    }
+
+    pub(crate) fn upload_texture_aliases(
+        &mut self,
+        keys: &[&str],
+        pixels: &DecodedTexturePixels,
+    ) -> bool {
+        let Some(key) = keys.first() else {
+            return false;
+        };
         if pixels.rgba.is_empty() || pixels.width == 0 || pixels.height == 0 {
             return false;
         }
@@ -717,7 +723,9 @@ impl DrawableDrawPipeline {
             &self.texture_sampler,
             &texture,
         );
-        self.texture_bind_groups.insert(key.to_string(), bind_group);
+        for key in keys {
+            self.texture_bind_groups.insert(key.to_lowercase(), bind_group.clone());
+        }
         true
     }
 
@@ -734,16 +742,24 @@ impl DrawableDrawPipeline {
         texture_name: Option<String>,
     ) {
         if !self.has_mesh(model_name) {
-            self.replace_mesh_with_texture(&[model_name], &vertices, &indices, texture_name);
+            self.replace_mesh_with_materials(
+                &[model_name],
+                &vertices,
+                &indices,
+                Arc::from([MeshTextureRange {
+                    indices: 0..indices.len() as u32,
+                    texture: texture_name,
+                }]),
+            );
         }
     }
 
-    pub(crate) fn replace_mesh_with_texture(
+    pub(crate) fn replace_mesh_with_materials(
         &mut self,
         names: &[&str],
         vertices: &[MeshVertex],
         indices: &[u32],
-        texture_name: Option<String>,
+        draws: Arc<[MeshTextureRange]>,
     ) {
         if vertices.is_empty() || indices.is_empty() {
             return;
@@ -771,12 +787,19 @@ impl DrawableDrawPipeline {
         let mesh = MeshBuffers {
             vertex_buffer,
             index_buffer,
-            index_count: indices.len() as u32,
-            texture_name,
+            draws,
         };
         for name in names {
             self.mesh_cache.insert(name.to_lowercase(), mesh.clone());
         }
+    }
+
+    pub(crate) fn remove_cached_mesh(&mut self, key: &str) {
+        self.mesh_cache.remove(key);
+    }
+
+    pub(crate) fn remove_cached_texture(&mut self, key: &str) {
+        self.texture_bind_groups.remove(key);
     }
 
     /// Check if a mesh is already cached.
@@ -787,10 +810,15 @@ impl DrawableDrawPipeline {
     #[cfg(test)]
     pub(crate) fn textured_mesh_index_count(&self, model_name: &str) -> Option<u32> {
         let mesh = self.mesh_cache.get(&model_name.to_lowercase())?;
-        let texture = mesh.texture_name.as_ref()?.trim().to_lowercase();
-        self.texture_bind_groups
-            .contains_key(&texture)
-            .then_some(mesh.index_count)
+        let mut count = 0;
+        for draw in mesh.draws.iter() {
+            let texture = draw.texture.as_deref()?.trim().to_lowercase();
+            if !self.texture_bind_groups.contains_key(&texture) {
+                return None;
+            }
+            count += draw.indices.end - draw.indices.start;
+        }
+        Some(count)
     }
 
     pub fn load_texture(
