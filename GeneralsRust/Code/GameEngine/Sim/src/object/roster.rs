@@ -6,8 +6,7 @@
 
 use generals_game_domain::ObjectId;
 use rustc_hash::FxHashMap;
-use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasher, Hash};
+use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
 pub trait RosterEntry {
@@ -45,6 +44,8 @@ pub struct ObjectRoster<T> {
     // Keep the ID table compact and retire each Object in its original allocation.
     map: FxHashMap<ObjectId, Box<T>>,
     registration_order: Vec<ObjectId>,
+    /// Reused across ordered mutable scans while list membership is stable.
+    registration_positions: Option<FxHashMap<ObjectId, usize>>,
     // Test instrumentation for passes that must avoid mutable Object loans.
     #[cfg(any(test, feature = "test-object-roster"))]
     mutation_count: u64,
@@ -73,6 +74,7 @@ impl<T> Default for ObjectRoster<T> {
         Self {
             map: FxHashMap::default(),
             registration_order: Vec::new(),
+            registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
             mutation_count: 0,
             constructor_world: Weak::new(),
@@ -209,7 +211,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             "new Object admission cannot replace a live lifetime"
         );
         self.mark_objects_mutably_accessed();
-        self.registration_order.insert(0, id);
+        self.prepend_registered(id);
         if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_mut() {
             hidden.remove(&id);
         }
@@ -222,9 +224,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn insert(&mut self, id: ObjectId, object: T) -> Option<T> {
         self.mark_objects_mutably_accessed();
         if !self.map.contains_key(&id) {
-            self.registration_order.insert(0, id);
+            self.prepend_registered(id);
         }
         self.map.insert(id, Box::new(object)).map(|object| *object)
+    }
+
+    fn prepend_registered(&mut self, id: ObjectId) {
+        self.registration_order.insert(0, id);
+        self.registration_positions = None;
     }
 
     #[cfg(any(test, feature = "test-object-roster"))]
@@ -235,7 +242,11 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<T>> {
         let object = self.map.remove(id)?;
         self.mark_objects_mutably_accessed();
+        let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
+        if self.registration_order.len() != count {
+            self.registration_positions = None;
+        }
         Some(object)
     }
 
@@ -243,6 +254,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.mark_objects_mutably_accessed();
         self.map.clear();
         self.registration_order.clear();
+        self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
     }
 
@@ -388,7 +400,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             return Err(ConstructorLookupError::AlreadyRegistered);
         }
         self.mark_objects_mutably_accessed();
-        self.registration_order.insert(0, receipt.id);
+        self.prepend_registered(receipt.id);
         Ok(())
     }
 
@@ -402,8 +414,23 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// This allocation holds references only, never competing gameplay state.
     pub fn registered_mut(&mut self) -> impl Iterator<Item = (&ObjectId, &mut T)> {
         self.mark_objects_mutably_accessed();
-        registered_mut_in_order(&mut self.map, &self.registration_order)
-            .map(|(id, object)| (id, object.as_mut()))
+        let order = self.registration_positions.get_or_insert_with(|| {
+            self.registration_order
+                .iter()
+                .enumerate()
+                .map(|(index, &id)| (id, index))
+                .collect()
+        });
+
+        let mut rows: Vec<_> = std::iter::repeat_with(|| None)
+            .take(self.registration_order.len())
+            .collect();
+        for (id, object) in &mut self.map {
+            if let Some(&index) = order.get(id) {
+                rows[index] = Some((id, object.as_mut()));
+            }
+        }
+        rows.into_iter().flatten()
     }
 }
 
@@ -421,24 +448,90 @@ impl<T: RosterEntry> std::ops::IndexMut<&ObjectId> for ObjectRoster<T> {
     }
 }
 
-fn registered_mut_in_order<'a, K: Copy + Eq + Hash, V, S: BuildHasher>(
-    map: &'a mut HashMap<K, V, S>,
-    registration_order: &[K],
-) -> impl Iterator<Item = (&'a K, &'a mut V)> {
-    let order: FxHashMap<_, _> = registration_order
-        .iter()
-        .enumerate()
-        .map(|(index, id)| (*id, index))
-        .collect();
-    // An object may exist in the lookup map before its constructor registers
-    // it in the C++ object list. Such entries are excluded from traversal.
-    let mut rows: Vec<_> = std::iter::repeat_with(|| None)
-        .take(registration_order.len())
-        .collect();
-    for (id, object) in map.iter_mut() {
-        if let Some(&index) = order.get(id) {
-            rows[index] = Some((id, object));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Entry {
+        id: ObjectId,
+        token: Arc<()>,
+        hits: usize,
+    }
+
+    impl Entry {
+        fn new(id: ObjectId) -> Self {
+            Self {
+                id,
+                token: Arc::new(()),
+                hits: 0,
+            }
         }
     }
-    rows.into_iter().flatten()
+
+    impl RosterEntry for Entry {
+        fn roster_identity(&self) -> ObjectIdentity<'_> {
+            ObjectIdentity {
+                id: self.id,
+                generation: 1,
+                token: &self.token,
+            }
+        }
+    }
+
+    #[test]
+    fn ordered_reference_cache_tracks_retirement_and_constructor_registration() {
+        let world = Arc::new(());
+        let mut roster = ObjectRoster::new_for_world(&world);
+        for n in 1..=130 {
+            let id = ObjectId(n * 100);
+            roster.admit(id, Entry::new(id));
+        }
+        assert_eq!(roster.registered_mut().count(), 130);
+        let surviving_id = ObjectId(10_000);
+        let surviving_address = std::ptr::from_ref(roster.get(&surviving_id).unwrap());
+        let constructor_id = ObjectId(99_999);
+        let receipt = roster
+            .admit_constructor_lookup(Entry::new(constructor_id))
+            .ok()
+            .unwrap();
+        let address = std::ptr::from_ref(roster.lookup(&constructor_id).unwrap());
+        for n in 1..=80 {
+            roster.remove_owned(&ObjectId(n * 100)).unwrap();
+        }
+        assert_eq!(roster.registered_mut().count(), 50);
+        assert_eq!(
+            std::ptr::from_ref(roster.get(&surviving_id).unwrap()),
+            surviving_address
+        );
+        assert_eq!(
+            roster.registered_keys().copied().collect::<Vec<_>>(),
+            (81..=130)
+                .rev()
+                .map(|n| ObjectId(n * 100))
+                .collect::<Vec<_>>()
+        );
+        assert!(roster.get_registered(&constructor_id).is_none());
+
+        let [Some(birth), None, Some(survivor)] =
+            roster.get_disjoint_mut([&constructor_id, &ObjectId(1), &surviving_id])
+        else {
+            panic!("constructor and linked slot must be independently mutable");
+        };
+        birth.hits += 20;
+        survivor.hits += 10;
+        roster.register_constructor_lookup(&receipt).unwrap();
+        assert_eq!(roster.ordered_ids()[0], constructor_id);
+        assert_eq!(
+            std::ptr::from_ref(roster.get_registered(&constructor_id).unwrap()),
+            address
+        );
+
+        let order = roster.ordered_ids().to_vec();
+        for ((id, entry), expected) in roster.registered_mut().zip(order) {
+            assert_eq!(*id, expected);
+            entry.hits += 1;
+        }
+        assert_eq!(roster.get(&surviving_id).unwrap().hits, 11);
+        assert_eq!(roster.get(&constructor_id).unwrap().hits, 21);
+    }
 }
