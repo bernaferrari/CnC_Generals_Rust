@@ -174,9 +174,19 @@ fn parse_level(level: &str) -> LevelFilter {
 /// 6. Initialize subsystems in correct order
 /// 7. Run game loop (GameMain)
 /// 8. Clean shutdown
+#[cfg(feature = "network")]
 #[cfg_attr(target_arch = "wasm32", tokio::main(flavor = "current_thread"))]
 #[cfg_attr(not(target_arch = "wasm32"), tokio::main)]
 async fn main() {
+    run_application().await;
+}
+
+#[cfg(not(feature = "network"))]
+fn main() {
+    pollster::block_on(run_application());
+}
+
+async fn run_application() {
     let _main_services_scope = generals_main::main_services::MainServicesScope::new();
     if let Err(err) = set_working_directory_to_executable() {
         warn!(

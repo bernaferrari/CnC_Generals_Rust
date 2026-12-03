@@ -225,9 +225,8 @@ pub fn process_rss() -> (u64, u64) {
 
 /// Run `options.instances` engines and composite them until done.
 ///
-/// Must be called on the main thread (winit owns it on macOS). The current
-/// tokio runtime handle is entered by every instance thread so engine code
-/// that spawns tasks finds a runtime, as it does under `generals`.
+/// Call on the main thread because winit owns it on macOS. Network-enabled
+/// instances enter the caller's networking runtime.
 pub fn run_multi_instance(
     event_loop: EventLoop<()>,
     options: MultiInstanceOptions,
@@ -243,6 +242,7 @@ pub fn run_multi_instance(
         .as_ref()
         .map_or(options.userdata_root.as_path(), tempfile::TempDir::path);
     log::info!("multi-instance user data at {}", userdata_root.display());
+    #[cfg(feature = "network")]
     let runtime = tokio::runtime::Handle::try_current().ok();
     let (iw, ih) = options.instance_size;
     let gpu_config = ww3d_engine::EngineConfig {
@@ -347,6 +347,7 @@ pub fn run_multi_instance(
                             ),
                             update_interval: (options.update_hz > 0)
                                 .then(|| Duration::from_secs_f64(1.0 / f64::from(options.update_hz))),
+                            #[cfg(feature = "network")]
                             runtime: runtime.clone(),
                             boot_gate: Arc::clone(&boot_gate),
                             shared_retail: shared_retail.clone(),

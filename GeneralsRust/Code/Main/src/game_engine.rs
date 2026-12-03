@@ -187,7 +187,7 @@ impl CrossPlatformGameEngine {
             // Frame rate limiting
             let frame_duration = timing.frame_start.elapsed();
             if frame_duration < self.target_frame_time {
-                tokio::time::sleep(self.target_frame_time - frame_duration).await;
+                crate::util::sleep(self.target_frame_time - frame_duration).await;
             }
 
             // Check for exit conditions
@@ -377,7 +377,7 @@ impl GameEngine for SimpleGameEngine {
     async fn execute(&mut self) -> Result<()> {
         info!("Executing simple game engine");
         // Simple implementation that just waits a bit then exits
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        crate::util::sleep(Duration::from_millis(100)).await;
         Ok(())
     }
 

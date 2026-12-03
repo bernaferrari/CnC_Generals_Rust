@@ -13,7 +13,7 @@ default = ["game_client"]
 
 # Core features
 game_client = ["dep:game_client"]
-network = ["dep:game_network"]
+network = ["dep:game_network", "dep:tokio"]
 
 # Platform-specific features
 windows = []
@@ -59,6 +59,7 @@ hot-reload = []
 compressed-assets = []
 
 [dependencies]
+async-lock = "3.4"
 tempfile = { workspace = true }
 flate2 = { workspace = true }
 generals_map = { path = "../GameEngine/Map" }
@@ -270,9 +271,17 @@ objc = { workspace = true }
 rustix = { version = "1.1.4", features = ["time"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+async-io = "2.6"
 blocking = "1.6.2"
-tokio = { workspace = true }
+tokio = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-tokio = { version = "1.53.1", default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+tokio = { version = "1.53.1", optional = true, default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }
 web-time = "1.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+tokio = { version = "1.53.1", default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }

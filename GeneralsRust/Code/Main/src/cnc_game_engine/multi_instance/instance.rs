@@ -199,6 +199,7 @@ pub struct InstanceSpawn {
     /// Host update cadence (one update per interval); `None` runs updates
     /// back to back to measure an instance's capacity.
     pub update_interval: Option<Duration>,
+    #[cfg(feature = "network")]
     pub runtime: Option<tokio::runtime::Handle>,
     pub boot_gate: Arc<BootGate>,
     /// Read-only retail content every instance of this host shares.
@@ -415,6 +416,7 @@ fn run_instance(
     shared: &Shared,
     boot_admitted: Sender<()>,
 ) -> Result<(), String> {
+    #[cfg(feature = "network")]
     let _runtime = spawn.runtime.as_ref().map(tokio::runtime::Handle::enter);
     // This thread's own service bags; nothing published here is visible to
     // any other instance (docs/instance_binding.md, rule 2).

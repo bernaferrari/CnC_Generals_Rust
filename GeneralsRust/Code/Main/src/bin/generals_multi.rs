@@ -158,9 +158,19 @@ impl HeadlessCheck for MultiInstanceOptions {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "network"))]
 #[tokio::main]
 async fn main() {
+    run();
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "network")))]
+fn main() {
+    run();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
         .filter_module(
             "generals_main::cnc_game_engine::multi_instance",

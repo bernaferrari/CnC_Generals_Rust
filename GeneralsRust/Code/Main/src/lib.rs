@@ -61,8 +61,8 @@ pub mod input_test;
 pub mod network;
 #[cfg(not(feature = "network"))]
 pub mod network {
+    use async_lock::RwLock;
     use std::sync::Arc;
-    use tokio::sync::RwLock;
 
     #[derive(Debug, Clone)]
     pub struct NetworkInterface;

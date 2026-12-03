@@ -3730,6 +3730,8 @@ name = "generals_main"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-io",
+ "async-lock",
  "async-trait",
  "bincode",
  "bincode_legacy",
@@ -3752,6 +3754,7 @@ dependencies = [
  "generals_presentation",
  "generals_save",
  "glam",
+ "gloo-timers",
  "hex",
  "image",
  "libc",

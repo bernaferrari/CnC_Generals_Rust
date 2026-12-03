@@ -604,7 +604,7 @@ impl EffectsIntegration {
         let lod_manager = self.performance_manager.get_lod_manager();
         if !lod_manager.should_skip_secondary_effects(position) {
             // Add debris trail
-            tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+            crate::util::sleep(std::time::Duration::from_millis(500)).await;
             self.create_environmental_effect("dust_trail", position, 3.0, None)
                 .await?;
         }
