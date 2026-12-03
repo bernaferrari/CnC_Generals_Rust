@@ -1,10 +1,10 @@
 //! Actual receiving map foundation; CPP Team.cpp198 / PlayerList.cpp159.
 use super::*;
 use game_engine::common::well_known_keys::*;
+use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::scripting::program::{
     Parameter, ParameterType, Script, ScriptAction, ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
 
 fn isolated(name: &str, run: impl FnOnce()) {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), name, run);
@@ -178,33 +178,45 @@ fn prepared_authored_default_retains_configuration_and_callback_order() {
             let mut neutral = Player::new(9, Team::Neutral, "Neutral", false);
             neutral.map_side.role = PlayerSideRole::Neutral;
             world.add_player(neutral);
-            world.install_owned_script_engine(callback_engine());
-            let mut side = Dict::new();
-            side.set_ascii_string(key_player_name(), "MapOwner");
-            side.set_ascii_string(key_player_faction(), "FactionAmerica");
-            let mut definitions = Vec::new();
-            for (name, callback) in [("teamMapOwner", "First"), ("AuthoredSecond", "Second")] {
-                let mut team = Dict::new();
-                team.set_ascii_string(key_team_name(), name);
-                team.set_ascii_string(key_team_owner(), "MapOwner");
-                team.set_bool(key_team_is_singleton(), name != "teamMapOwner");
-                team.set_ascii_string(key_team_production_condition(), callback);
-                team.set_bool(key_team_executes_actions_on_create(), true);
-                definitions.push(team);
-            }
+            world.with_own_services_mut(|world| {
+                let engine = callback_engine();
+                world.install_owned_script_engine(engine);
+            });
+            let (side, definitions) = world.with_own_services(|| {
+                let mut side = Dict::new();
+                side.set_ascii_string(key_player_name(), "MapOwner");
+                side.set_ascii_string(key_player_faction(), "FactionAmerica");
+                let mut definitions = Vec::new();
+                for (name, callback) in [("teamMapOwner", "First"), ("AuthoredSecond", "Second")] {
+                    let mut team = Dict::new();
+                    team.set_ascii_string(key_team_name(), name);
+                    team.set_ascii_string(key_team_owner(), "MapOwner");
+                    team.set_bool(key_team_is_singleton(), name != "teamMapOwner");
+                    team.set_ascii_string(key_team_production_condition(), callback);
+                    team.set_bool(key_team_executes_actions_on_create(), true);
+                    definitions.push(team);
+                }
+                (side, definitions)
+            });
             // validateSides repairs only the default singleton flag; it must not
             // replace this authored definition with a new inert default.
-            let prepared = world.sync_legacy_sides_list_from_dicts(&[side], &definitions, &[], &[], None);
-            assert_eq!(
-                prepared[0].get_ascii_string(key_team_name()),
-                "teamMapOwner"
-            );
-            assert!(prepared[0].get_bool(key_team_is_singleton()));
-            assert_eq!(
-                prepared[0].get_ascii_string(key_team_production_condition()),
-                "First"
-            );
-            assert!(world.sync_legacy_team_factory_from_team_dicts(&prepared));
+            let prepared = world.with_own_services_mut(|world| {
+                world.sync_legacy_sides_list_from_dicts(&[side], &definitions, &[], &[], None)
+            });
+            world.with_own_services(|| {
+                assert_eq!(
+                    prepared[0].get_ascii_string(key_team_name()),
+                    "teamMapOwner"
+                );
+                assert!(prepared[0].get_bool(key_team_is_singleton()));
+                assert_eq!(
+                    prepared[0].get_ascii_string(key_team_production_condition()),
+                    "First"
+                );
+            });
+            assert!(world.with_own_services_mut(|world| {
+                world.sync_legacy_team_factory_from_team_dicts(&prepared)
+            }));
             let mut factory = world.team_factory.lock().unwrap();
             let names = factory.prototype_names();
             assert_eq!(&names[..2], ["teamMapOwner", "AuthoredSecond"]);

@@ -41,31 +41,38 @@ fn map_rows(named: &str, include_neutral: bool) -> (Vec<Dict>, Vec<ScriptList>) 
 }
 
 fn prepare(world: &mut GameLogic, name: &str, include_neutral: bool) -> Vec<Dict> {
-    let (rows, scripts) = map_rows(name, include_neutral);
-    let source_index = if include_neutral { 2 } else { 1 };
-    let builds = [super::script_loader::SideBuildEntry {
-        building_name: "SourceBase".into(),
-        template: "GLACommandCenter".into(),
-        position: generals_sim::scripting::program::Coord3D::new(40.0, 70.0, 0.0),
-        angle: 0.75,
-        initially_built: true,
-        num_rebuilds: 2,
-        side_index: source_index,
-        script_name: Some("BuildSource".into()),
-        health: Some(80),
-        whiner: Some(false),
-        unsellable: Some(true),
-        repairable: Some(true),
-    }];
-    world.sync_legacy_sides_list_from_dicts(&rows, &[], &builds, &scripts, None)
+    world.with_own_services_mut(|world| {
+        let (rows, scripts) = map_rows(name, include_neutral);
+        let source_index = if include_neutral { 2 } else { 1 };
+        let builds = [super::script_loader::SideBuildEntry {
+            building_name: "SourceBase".into(),
+            template: "GLACommandCenter".into(),
+            position: generals_sim::scripting::program::Coord3D::new(40.0, 70.0, 0.0),
+            angle: 0.75,
+            initially_built: true,
+            num_rebuilds: 2,
+            side_index: source_index,
+            script_name: Some("BuildSource".into()),
+            health: Some(80),
+            whiner: Some(false),
+            unsellable: Some(true),
+            repairable: Some(true),
+        }];
+        world.sync_legacy_sides_list_from_dicts(&rows, &[], &builds, &scripts, None)
+    })
 }
 
 // The direct snapshot API receives an already-loaded map foundation, exactly
 // as the production stage admits saved initial slots then loads map definitions.
 fn prepare_restore_foundation(world: &mut GameLogic) {
-    world.install_owned_script_engine(gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap());
+    world.with_own_services_mut(|world| {
+        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        world.install_owned_script_engine(engine);
+    });
     let definitions = prepare(world, "PlyrCivilian", false);
-    assert!(world.sync_legacy_team_factory_from_team_dicts(&definitions));
+    assert!(world.with_own_services_mut(|world| {
+        world.sync_legacy_team_factory_from_team_dicts(&definitions)
+    }));
 }
 
 fn retained(world: &GameLogic, name: &str) -> u32 {
@@ -75,6 +82,21 @@ fn retained(world: &GameLogic, name: &str) -> u32 {
         .find(|p| p.map_side.map_player_name == name)
         .unwrap_or_else(|| panic!("missing retained owner {name}"))
         .id
+}
+
+fn prepared_row_names(world: &GameLogic) -> Vec<String> {
+    world.with_own_services(|| {
+        (0..world.prepared_map_sides().get_num_sides())
+            .map(|i| {
+                world
+                    .prepared_map_sides()
+                    .get_side_info(i)
+                    .unwrap()
+                    .get_dict()
+                    .get_ascii_string(key_player_name())
+            })
+            .collect()
+    })
 }
 
 #[test]
@@ -103,34 +125,36 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
         ScriptEngine::new_with_services(&peer.world_services).unwrap(),
     );
 
-    for (side, name) in [("player3", "DelayedThird"), ("player0", "DelayedFirst")] {
-        let mut condition = Condition::new(ConditionType::ConditionTrue);
-        for team in ["Alpha", "Beta"] {
-            condition
-                .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
-                .unwrap();
+    owner.with_own_services_mut(|owner| {
+        for (side, name) in [("player3", "DelayedThird"), ("player0", "DelayedFirst")] {
+            let mut condition = Condition::new(ConditionType::ConditionTrue);
+            for team in ["Alpha", "Beta"] {
+                condition
+                    .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
+                    .unwrap();
+            }
+            let mut branch = OrCondition::new();
+            branch.first_and = Some(Box::new(condition));
+            let mut script = Script::new();
+            script.script_name = name.into();
+            script.delay_evaluation_seconds = 2;
+            script.condition = Some(Box::new(branch));
+            let mut list = ScriptList::new();
+            list.append_script(Box::new(script));
+            let sides = &mut owner.prepared_map_sides;
+            let row = sides.find_side_info(side, key_player_name).unwrap();
+            sides
+                .get_side_info_mut(row)
+                .unwrap()
+                .set_script_list(Some(Box::new(list)));
         }
-        let mut branch = OrCondition::new();
-        branch.first_and = Some(Box::new(condition));
-        let mut script = Script::new();
-        script.script_name = name.into();
-        script.delay_evaluation_seconds = 2;
-        script.condition = Some(Box::new(branch));
-        let mut list = ScriptList::new();
-        list.append_script(Box::new(script));
-        let sides = &mut owner.prepared_map_sides;
-        let row = sides.find_side_info(side, key_player_name).unwrap();
-        sides
-            .get_side_info_mut(row)
-            .unwrap()
-            .set_script_list(Some(Box::new(list)));
-    }
+    });
 
     owner.logic_random.seed_random(81);
     peer.logic_random.seed_random(19);
     let expected = SessionRandom::from_state(owner.logic_random.snapshot());
     let peer_before = peer.logic_random.seed_words();
-    owner.install_skirmish_side_scripts();
+    owner.with_own_services_mut(|owner| owner.install_skirmish_side_scripts());
 
     for (slot, name) in [(0, "DelayedFirst"), (3, "DelayedThird")] {
         let installed = owner
@@ -145,7 +169,10 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
             expected.next_int(0, 60) as u32
         );
         assert_eq!(
-            owner.loaded_script_lists[slot].get_script().unwrap().script_name,
+            owner.loaded_script_lists[slot]
+                .get_script()
+                .unwrap()
+                .script_name,
             name
         );
         assert!(
@@ -167,52 +194,54 @@ fn prepared_map_adapter_calibration_preserves_source_order_and_scripts() {
         || {
             let mut world = configured();
             prepare(&mut world, "PlyrCivilian", false);
-            let sides = world.prepared_map_sides();
-            let names: Vec<_> = (0..sides.get_num_sides())
-                .map(|i| {
+            world.with_own_services(|| {
+                let sides = world.prepared_map_sides();
+                let names: Vec<_> = (0..sides.get_num_sides())
+                    .map(|i| {
+                        sides
+                            .get_side_info(i)
+                            .unwrap()
+                            .get_dict()
+                            .get_ascii_string(key_player_name())
+                    })
+                    .collect();
+                assert_eq!(
+                    names,
+                    ["PlyrCivilian", "player0", "player3", "ReplayObserver", ""],
+                    "missing neutral is appended, never normalized to row zero"
+                );
+                assert!(
                     sides
-                        .get_side_info(i)
-                        .unwrap()
-                        .get_dict()
-                        .get_ascii_string(key_player_name())
-                })
-                .collect();
-            assert_eq!(
-                names,
-                ["PlyrCivilian", "player0", "player3", "ReplayObserver", ""],
-                "missing neutral is appended, never normalized to row zero"
-            );
-            assert!(
-                sides
-                    .find_side_info(
+                        .find_side_info(
+                            "MapFactionSource",
+                            game_engine::common::well_known_keys::key_player_name
+                        )
+                        .is_none()
+                );
+                let source = sides
+                    .find_skirmish_side_info(
                         "MapFactionSource",
-                        game_engine::common::well_known_keys::key_player_name
+                        game_engine::common::well_known_keys::key_player_name,
                     )
-                    .is_none()
-            );
-            let source = sides
-                .find_skirmish_side_info(
-                    "MapFactionSource",
-                    game_engine::common::well_known_keys::key_player_name,
-                )
-                .unwrap();
-            assert!(
-                sides
+                    .unwrap();
+                assert!(
+                    sides
+                        .get_skirmish_side_info(source)
+                        .unwrap()
+                        .get_script_list()
+                        .unwrap()
+                        .get_script()
+                        .is_some()
+                );
+                let build = sides
                     .get_skirmish_side_info(source)
                     .unwrap()
-                    .get_script_list()
-                    .unwrap()
-                    .get_script()
-                    .is_some()
-            );
-            let build = sides
-                .get_skirmish_side_info(source)
-                .unwrap()
-                .get_build_list()
-                .unwrap();
-            assert_eq!(build.get_template_name().as_str(), "GLACommandCenter");
-            assert_eq!(build.get_angle(), 0.75);
-            assert_eq!(build.get_script().as_str(), "BuildSource");
+                    .get_build_list()
+                    .unwrap();
+                assert_eq!(build.get_template_name().as_str(), "GLACommandCenter");
+                assert_eq!(build.get_angle(), 0.75);
+                assert_eq!(build.get_script().as_str(), "BuildSource");
+            });
             assert_eq!(world.players[&3].map_side.map_player_name, "player3");
         },
     );
@@ -345,7 +374,9 @@ fn prepared_admission_roles_survive_encoded_snapshot_restore() {
             prepare(&mut foreign, "ForeignCivilian", true);
             foreign.reset();
             let mut restored = crate::skirmish_config::lobby_definition_tests::slot_world();
-            restored.start_new_game_for_restore(GameMode::Skirmish).unwrap();
+            restored
+                .start_new_game_for_restore(GameMode::Skirmish)
+                .unwrap();
             crate::save_load::snapshot::initial_skirmish::read_for_restore(&decoded, None)
                 .unwrap()
                 .expect("resolved initial admission")
@@ -396,15 +427,16 @@ fn retry_with_different_map_retires_previous_authored_owners() {
             let mut world = configured();
             // Seed through the existing dictionary admission boundary so OLD also
             // owns the first map. The control must detect retirement itself.
-            let (rows, _) = map_rows("FirstCivilian", true);
-            world.apply_host_players_from_side_dicts(&rows, false, None);
+            let rows = world.with_own_services(|| map_rows("FirstCivilian", true).0);
+            world.with_own_services_mut(|world| {
+                world.apply_host_players_from_side_dicts(&rows, false, None);
+            });
             prepare(&mut world, "FirstCivilian", false);
             let previous = retained(&world, "FirstCivilian");
-            world
-                .players
-                .get_mut(&0)
-                .unwrap()
-                .set_map_relationship(previous, game_engine::common::game_common::Relationship::Enemies);
+            world.players.get_mut(&0).unwrap().set_map_relationship(
+                previous,
+                game_engine::common::game_common::Relationship::Enemies,
+            );
             let lobby_team_id = world.players[&0].default_team_id.unwrap();
             let lobby_team = world
                 .team_factory
@@ -451,32 +483,34 @@ fn retry_with_different_map_retires_previous_authored_owners() {
                 None,
                 "retired team override does not attach to reused identity"
             );
-            let sides = world.prepared_map_sides();
-            assert!(
-                sides
-                    .find_side_info(
-                        "FirstCivilian",
-                        game_engine::common::well_known_keys::key_player_name
-                    )
-                    .is_none(),
-                "old map owner must not be emitted as a lobby slot"
-            );
-            assert!(
-                sides
-                    .find_team_info(
-                        "teamFirstCivilian",
-                        game_engine::common::well_known_keys::key_team_name
-                    )
-                    .is_none()
-            );
-            assert!(
-                sides
-                    .find_side_info(
-                        "SecondCivilian",
-                        game_engine::common::well_known_keys::key_player_name
-                    )
-                    .is_some()
-            );
+            world.with_own_services(|| {
+                let sides = world.prepared_map_sides();
+                assert!(
+                    sides
+                        .find_side_info(
+                            "FirstCivilian",
+                            game_engine::common::well_known_keys::key_player_name
+                        )
+                        .is_none(),
+                    "old map owner must not be emitted as a lobby slot"
+                );
+                assert!(
+                    sides
+                        .find_team_info(
+                            "teamFirstCivilian",
+                            game_engine::common::well_known_keys::key_team_name
+                        )
+                        .is_none()
+                );
+                assert!(
+                    sides
+                        .find_side_info(
+                            "SecondCivilian",
+                            game_engine::common::well_known_keys::key_player_name
+                        )
+                        .is_some()
+                );
+            });
             assert_eq!(world.players[&3].map_side.map_player_name, "player3");
         },
     );
@@ -508,16 +542,7 @@ fn receiving_prepared_sides_survive_peer_reset_restore_and_busy_global_adapter()
 
             let mut receiving = configured();
             prepare_restore_foundation(&mut receiving);
-            let original_rows: Vec<_> = (0..receiving.prepared_map_sides().get_num_sides())
-                .map(|i| {
-                    receiving
-                        .prepared_map_sides()
-                        .get_side_info(i)
-                        .unwrap()
-                        .get_dict()
-                        .get_ascii_string(key_player_name())
-                })
-                .collect();
+            let original_rows = prepared_row_names(&receiving);
             assert_eq!(
                 original_rows,
                 ["PlyrCivilian", "player0", "player3", "ReplayObserver", ""],
@@ -530,17 +555,7 @@ fn receiving_prepared_sides_survive_peer_reset_restore_and_busy_global_adapter()
             peer.reset();
             assert_eq!(peer.prepared_map_sides().get_num_sides(), 0);
             drop(peer);
-            assert_eq!(
-                (0..receiving.prepared_map_sides().get_num_sides())
-                    .map(|i| receiving
-                        .prepared_map_sides()
-                        .get_side_info(i)
-                        .unwrap()
-                        .get_dict()
-                        .get_ascii_string(key_player_name()))
-                    .collect::<Vec<_>>(),
-                original_rows
-            );
+            assert_eq!(prepared_row_names(&receiving), original_rows);
             assert!(
                 foreign
                     .find_side_info(
@@ -554,7 +569,9 @@ fn receiving_prepared_sides_survive_peer_reset_restore_and_busy_global_adapter()
             let encoded = bincode_legacy::serialize(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             let mut restored = crate::skirmish_config::lobby_definition_tests::slot_world();
-            restored.start_new_game_for_restore(GameMode::Skirmish).unwrap();
+            restored
+                .start_new_game_for_restore(GameMode::Skirmish)
+                .unwrap();
             crate::save_load::snapshot::initial_skirmish::read_for_restore(&decoded, None)
                 .unwrap()
                 .expect("resolved initial admission")
@@ -565,17 +582,7 @@ fn receiving_prepared_sides_survive_peer_reset_restore_and_busy_global_adapter()
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(retained(&restored, "PlyrCivilian"), owner);
-            assert_eq!(
-                (0..restored.prepared_map_sides().get_num_sides())
-                    .map(|i| restored
-                        .prepared_map_sides()
-                        .get_side_info(i)
-                        .unwrap()
-                        .get_dict()
-                        .get_ascii_string(key_player_name()))
-                    .collect::<Vec<_>>(),
-                original_rows
-            );
+            assert_eq!(prepared_row_names(&restored), original_rows);
             restored.reset();
             assert_eq!(restored.prepared_map_sides().get_num_sides(), 0);
             assert!(
