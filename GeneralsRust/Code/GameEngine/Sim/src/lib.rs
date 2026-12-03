@@ -56,6 +56,7 @@ pub mod stealth_upgrade;
 pub mod stealth_validation;
 pub mod supply_drop_zone;
 pub mod step;
+pub mod structure_topple;
 pub mod target_acquisition;
 pub mod team;
 pub mod team_area;

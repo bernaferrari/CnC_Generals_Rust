@@ -300,7 +300,9 @@ impl Object {
             Some(Err(_)) => return false,
             None => &default_definition,
         };
-        data.bind_crushing_weapon(&definition.fx.weapon);
+        let (damage, radius) =
+            crate::game_logic::host_structure_topple::resolve_crushing_weapon(&definition.fx.weapon);
+        data.bind_crushing_weapon(&definition.fx.weapon, damage, radius);
         data.crushing_fx = definition.fx.fx.clone();
         data.bind_topple_fx(&definition.fx);
         data.structural_decay = definition.decay;
@@ -1125,7 +1127,7 @@ impl Object {
         let player = self.owner_player_id.map(|p| p as i32).unwrap_or(-1);
         let id = self.id.0;
         if let Some(st) = self.structure_topple_data.as_mut() {
-            st.dispatch_pending_fx(id, pos, ori, player);
+            crate::game_logic::host_structure_topple::dispatch_pending_fx(st, id, pos, ori, player);
         }
     }
 

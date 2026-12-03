@@ -15,7 +15,7 @@ pub(crate) struct StructureToppleDefinition {
     pub max_delay: u32,
     pub integrity: f32,
     pub decay: f32,
-    pub fx: AuthoredStructureTopplePeel,
+    pub fx: StructureToppleEffects,
     pub die_mux: ObjectDeathDieMux,
     pub damage_fx_types: generals_sim::damage::DamageTypeFlags,
 }
@@ -26,7 +26,7 @@ impl Default for StructureToppleDefinition {
             max_delay: 0,
             integrity: 0.1,
             decay: 0.0,
-            fx: AuthoredStructureTopplePeel::default(),
+            fx: StructureToppleEffects::default(),
             die_mux: ObjectDeathDieMux::ALL,
             damage_fx_types: generals_sim::damage::DamageTypeFlags::all_flags(),
         }
@@ -154,7 +154,7 @@ impl StructureToppleDefinition {
             max_delay: duration(module, "MaxToppleDelay")?,
             integrity: real(module, "StructuralIntegrity", 0.1)?,
             decay: real(module, "StructuralDecay", 0.0)?,
-            fx: AuthoredStructureTopplePeel {
+            fx: StructureToppleEffects {
                 weapon: name(module, "CrushingWeaponName"),
                 fx: name(module, "CrushingFX"),
                 start_fx: name(module, "ToppleStartFX"),

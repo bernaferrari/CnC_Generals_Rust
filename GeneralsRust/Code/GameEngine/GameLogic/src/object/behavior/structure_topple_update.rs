@@ -1,6 +1,10 @@
 //! StructureToppleUpdate - Building topple and crushing behavior
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
+use generals_sim::structure_topple::{
+    STRUCTURE_TOPPLE_THETA_CEILING, crushing_distances, damage_line_offsets, facing_width,
+    max_crush_distance,
+};
 use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Coord2D, Coord3D, GameLogicRandomValue, GameLogicRandomValueReal, Matrix3D,
@@ -39,91 +43,6 @@ fn dual_world_registry_unavailable() -> bool {
 const ST_PHASE_COUNT: usize = 3;
 const MAX_IDX: usize = 32;
 const TOPPLE_ACCELERATION_FACTOR: Real = 0.02;
-pub const LEFTOVER_STRUCTURE_TOPPLE_THETA_CEILING: Real = std::f32::consts::PI / 6.0;
-pub const LEFTOVER_WEAPON_SPACING_PERPENDICULAR: Real = 25.0;
-pub const LEFTOVER_WEAPON_SPACING_PARALLEL: Real = 25.0;
-const THETA_CEILING: Real = LEFTOVER_STRUCTURE_TOPPLE_THETA_CEILING;
-const WEAPON_SPACING_PERPENDICULAR: Real = LEFTOVER_WEAPON_SPACING_PERPENDICULAR;
-const WEAPON_SPACING_PARALLEL: Real = LEFTOVER_WEAPON_SPACING_PARALLEL;
-
-/// C++ StructureToppleUpdate.cpp:355-364 facingWidth from geometry projection.
-pub fn leftover_structure_topple_facing_width(
-    orientation_angle: Real,
-    topple_angle: Real,
-    major_radius: Real,
-    minor_radius: Real,
-) -> Real {
-    let angle = orientation_angle - topple_angle;
-    let minor_component = minor_radius * angle.cos();
-    let major_component = major_radius * angle.sin();
-    (major_component * major_component + minor_component * minor_component).sqrt() * 0.5
-}
-
-/// C++ StructureToppleUpdate.cpp:373 `maxDistance = height * (1 - sin(theta))`.
-pub fn leftover_structure_topple_max_crush_distance(building_height: Real, theta: Real) -> Real {
-    building_height * (1.0 - theta.sin())
-}
-
-/// C++ applyCrushingDamage j-loop (not including the final maxDistance line).
-/// Returns `(j values to fire, m_lastCrushedLocation after the for-loop)`.
-pub fn leftover_apply_crushing_damage_js(
-    last_crushed: Real,
-    max_distance: Real,
-) -> (Vec<Real>, Real) {
-    let mut js = Vec::new();
-    let mut j = last_crushed;
-    while j < max_distance {
-        js.push(j);
-        j += WEAPON_SPACING_PERPENDICULAR;
-    }
-    (js, j)
-}
-
-/// C++ doDamageLine i-loop + edge offsets (StructureToppleUpdate.cpp:409-427).
-pub fn leftover_do_damage_line_offsets(
-    facing_width: Real,
-    topple_angle: Real,
-) -> Vec<(Real, Real)> {
-    let sin_t = topple_angle.sin();
-    let cos_t = topple_angle.cos();
-    let mut out = Vec::new();
-    let mut i = -facing_width;
-    while i < facing_width {
-        out.push((i * sin_t, i * cos_t));
-        i += WEAPON_SPACING_PARALLEL;
-    }
-    out.push((facing_width * sin_t, facing_width * cos_t));
-    out
-}
-
-/// World-space C++ applyCrushingDamage + doDamageLine fire points (ground x/y).
-pub fn leftover_structure_topple_crush_points(
-    building_x: Real,
-    building_y: Real,
-    last_crushed: Real,
-    max_distance: Real,
-    facing_width: Real,
-    topple_angle: Real,
-) -> (Vec<(Real, Real)>, Real) {
-    let (js, new_last) = leftover_apply_crushing_damage_js(last_crushed, max_distance);
-    let offsets = leftover_do_damage_line_offsets(facing_width, topple_angle);
-    let cos_t = topple_angle.cos();
-    let sin_t = topple_angle.sin();
-    let mut pts = Vec::with_capacity((js.len() + 1) * offsets.len());
-    for j in js {
-        let jcos = j * cos_t;
-        let jsin = j * sin_t;
-        for &(ox, oy) in &offsets {
-            pts.push((building_x + jcos + ox, building_y + jsin + oy));
-        }
-    }
-    let jcos = max_distance * cos_t;
-    let jsin = max_distance * sin_t;
-    for &(ox, oy) in &offsets {
-        pts.push((building_x + jcos + ox, building_y + jsin + oy));
-    }
-    (pts, new_last)
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructureTopplePhaseType {
@@ -916,7 +835,7 @@ impl StructureToppleUpdate {
             return;
         }
 
-        if theta > THETA_CEILING {
+        if theta > STRUCTURE_TOPPLE_THETA_CEILING {
             return;
         }
 
@@ -935,7 +854,7 @@ impl StructureToppleUpdate {
         let orientation_angle = building.get_orientation();
         let topple_angle = self.topple_direction.y.atan2(self.topple_direction.x);
         let geo = building.get_geometry_info();
-        let facing_width = leftover_structure_topple_facing_width(
+        let facing_width = facing_width(
             orientation_angle,
             topple_angle,
             geo.get_major_radius(),
@@ -955,9 +874,9 @@ impl StructureToppleUpdate {
         };
 
         let max_distance =
-            leftover_structure_topple_max_crush_distance(self.building_height, theta);
+            max_crush_distance(self.building_height, theta);
         let (js, new_last) =
-            leftover_apply_crushing_damage_js(self.last_crushed_location, max_distance);
+            crushing_distances(self.last_crushed_location, max_distance);
         for j in js {
             let jcos = j * topple_angle.cos();
             let jsin = j * topple_angle.sin();
@@ -992,7 +911,7 @@ impl StructureToppleUpdate {
         let source_id = building.get_id();
 
         let data = self.module_data.read();
-        for (ox, oy) in leftover_do_damage_line_offsets(facing_width, topple_angle) {
+        for (ox, oy) in damage_line_offsets(facing_width, topple_angle) {
             let mut target = Coord3D::new(
                 building.get_position().x + jcos + ox,
                 building.get_position().y + jsin + oy,

@@ -401,9 +401,6 @@ pub use sticky_bomb_update::{
 };
 pub use structure_topple_update::{
     StructureToppleUpdate, StructureToppleUpdateFactory, StructureToppleUpdateModuleData,
-    leftover_apply_crushing_damage_js, leftover_do_damage_line_offsets,
-    leftover_structure_topple_crush_points, leftover_structure_topple_facing_width,
-    leftover_structure_topple_max_crush_distance,
 };
 pub use wave_guide_update::{
     LeftoverWaveGuideAudio, WAVE_GUIDE_LOOPING_SOUND, WAVE_GUIDE_RANDOM_SPLASH_FREQUENCY,
