@@ -39,7 +39,7 @@ pub fn normalize_pitch_radians(raw: f32) -> f32 {
 /// After destroying a target (esp. mines), look for another similar object
 /// controlled by the same player within this radius of the original victim pos.
 /// C++ PATHFIND_CELL_SIZE residual (world units; Sage default cell).
-pub const PATHFIND_CELL_SIZE: f32 = 10.0;
+pub const PATHFIND_CELL_SIZE: f32 = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
 /// C++ approach standoff fudge for non-contact weapons.
 pub const ATTACK_RANGE_APPROACH_FUDGE: f32 = 0.9;
 
@@ -49,8 +49,7 @@ pub const ATTACK_RANGE_APPROACH_FUDGE: f32 = 0.9;
 /// → contact when authored range < 12.5. The `#else ATTACK_RANGE_FUDGE=1.05`
 /// branch is not compiled.
 pub fn is_contact_weapon_range(attack_range: f32) -> bool {
-    const UNDERSIZE: f32 = PATHFIND_CELL_SIZE * 0.25;
-    (attack_range - UNDERSIZE) < PATHFIND_CELL_SIZE
+    generals_sim::weapon::is_contact_weapon(attack_range)
 }
 
 /// Contact check on leftover `get_attack_range` (already −¼ cell).
@@ -211,21 +210,20 @@ pub fn is_goal_pos_within_attack_range(
     source_radius: f32,
     target_radius: f32,
 ) -> bool {
-    let dx = goal.x - target.x;
-    let dz = goal.z - target.z;
-    let center = (dx * dx + dz * dz).sqrt();
-    let dist = (center - source_radius - target_radius).max(0.0);
-    let fudge = PATHFIND_CELL_SIZE * 0.25;
-    // `attack_range` is already getAttackRange (one undersize). C++ subtracts
-    // another quarter cell and squares it, so a negative remainder stays in range.
-    let max_delta = attack_range - fudge;
-    // `min_range` is the raw template minimum. getMinimumAttackRange is
-    // max(0, raw - fudge); the goal check adds fudge back.
-    let min_r = (min_range - fudge).max(0.0) + fudge;
-    if dist * dist < min_r * min_r {
-        return false;
-    }
-    dist * dist <= max_delta * max_delta
+    let dist = generals_sim::weapon::boundary_distance_2d(
+        (goal.x, goal.z),
+        source_radius,
+        (target.x, target.z),
+        target_radius,
+    );
+    // `attack_range` is already getAttackRange (one undersize). `min_range`
+    // remains the raw template minimum here, so rationalize it once before
+    // the sim applies the C++ goal-destination oversize.
+    generals_sim::weapon::within_goal_destination_attack_range_squared(
+        dist * dist,
+        attack_range,
+        generals_sim::weapon::minimum_attack_range(min_range),
+    )
 }
 
 pub fn seed_continue_attack_range_for(name: &str) -> f32 {

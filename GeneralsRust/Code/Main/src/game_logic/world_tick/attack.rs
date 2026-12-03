@@ -2025,16 +2025,11 @@ impl GameLogic {
                     let actual = if len > 0.0 { (v.y / len).asin() } else { 0.0 };
                     let mut desired = actual.max(min_pitch);
                     if ground_pitch > 0.0 && (!has_object || victim_immobile || victim_ground) {
-                        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
                         let range = u
                             .selected_weapon_slot()
                             .and_then(|s| {
                                 u.weapon_slot(s).map(|w| {
-                                    (u.effective_weapon_range_with_solo_set(
-                                        w.range,
-                                        &self.solo_weapon_bonus_set,
-                                    ) - under)
-                                        .max(0.0)
+                                    u.attack_range_with_solo_set(w.range, &self.solo_weapon_bonus_set)
                                 })
                             })
                             .unwrap_or(1.0)
@@ -2968,22 +2963,14 @@ impl GameLogic {
                     let (min_r, max_r) = w
                         .map(|w| {
                             (
-                                w.min_range,
-                                u.effective_weapon_range_with_solo_set(
-                                    w.range,
-                                    &self.solo_weapon_bonus_set,
-                                ),
+                                generals_sim::weapon::minimum_attack_range(w.min_range),
+                                u.attack_range_with_solo_set(w.range, &self.solo_weapon_bonus_set),
                             )
                         })
                         .unwrap_or((0.0, 0.0));
-                    let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
-                    let min_r = (min_r - under).max(0.0);
-                    let max_r = (max_r - under).max(0.0);
                     let raw_range = w.map(|w| w.range).unwrap_or(0.0);
                     // C++ Weapon.cpp:531 isContactWeapon: authored range only.
-                    let contact = crate::game_logic::weapon_bootstrap::is_contact_effective_range(
-                        raw_range - under,
-                    );
+                    let contact = generals_sim::weapon::is_contact_weapon(raw_range);
                     (
                         min_r,
                         max_r,

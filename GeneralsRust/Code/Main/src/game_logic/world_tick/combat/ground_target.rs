@@ -341,18 +341,12 @@ impl GameLogic {
         }) {
             let planned = self.objects.get(&attacker_id).map(|attacker| {
                 let slot = ground_slot.unwrap_or(0);
-                let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
                 let (min_range, max_range) = attacker
                     .weapon_slot(slot)
                     .map(|w| {
                         (
-                            (w.min_range - under).max(0.0),
-                            (attacker.effective_weapon_range_for_slot_with_solo_set(
-                                slot,
-                                w.range,
-                                &self.solo_weapon_bonus_set,
-                            ) - under)
-                                .max(0.0),
+                            generals_sim::weapon::minimum_attack_range(w.min_range),
+                            attacker.attack_range_for_slot_with_solo_set(slot, w.range, &self.solo_weapon_bonus_set),
                         )
                     })
                     .unwrap_or((0.0, 0.0));
@@ -406,18 +400,12 @@ impl GameLogic {
         }) {
             let planned = self.objects.get(&attacker_id).map(|attacker| {
                 let slot = ground_slot.unwrap_or(0);
-                let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
                 let (min_range, max_range) = attacker
                     .weapon_slot(slot)
                     .map(|w| {
                         (
-                            (w.min_range - under).max(0.0),
-                            (attacker.effective_weapon_range_for_slot_with_solo_set(
-                                slot,
-                                w.range,
-                                &self.solo_weapon_bonus_set,
-                            ) - under)
-                                .max(0.0),
+                            generals_sim::weapon::minimum_attack_range(w.min_range),
+                            attacker.attack_range_for_slot_with_solo_set(slot, w.range, &self.solo_weapon_bonus_set),
                         )
                     })
                     .unwrap_or((0.0, 0.0));

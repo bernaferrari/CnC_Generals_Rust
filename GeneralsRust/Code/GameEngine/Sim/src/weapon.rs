@@ -48,8 +48,9 @@ pub use ini::{
 };
 pub use range::{
     attack_range_with_multiplier, boundary_distance_2d, boundary_distance_squared_2d,
-    bridge_abutment_distance_2d,
+    bridge_abutment_distance_2d, goal_destination_attack_range, goal_destination_minimum_range,
     within_attack_range_exact, within_attack_range_with_tolerances,
+    within_goal_destination_attack_range_squared,
 };
 pub use selection::{
     WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSelectionDecision,

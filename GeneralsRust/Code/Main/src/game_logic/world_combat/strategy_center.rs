@@ -484,28 +484,17 @@ impl GameLogic {
         }
         let team = attacker.team;
         let fire_pos = attacker.get_position();
-        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
         let ground_range = attacker
             .weapon
             .as_ref()
             .map(|w| {
-                (attacker.effective_weapon_range_for_slot_with_solo_set(
-                    0,
-                    w.range,
-                    &self.solo_weapon_bonus_set,
-                ) - under)
-                    .max(0.0)
+                attacker.attack_range_for_slot_with_solo_set(0, w.range, &self.solo_weapon_bonus_set)
             })
             .unwrap_or(0.0);
         let air_range = attacker
             .weapon_slot(air_slot)
             .map(|w| {
-                (attacker.effective_weapon_range_for_slot_with_solo_set(
-                    air_slot,
-                    w.range,
-                    &self.solo_weapon_bonus_set,
-                ) - under)
-                    .max(0.0)
+                attacker.attack_range_for_slot_with_solo_set(air_slot, w.range, &self.solo_weapon_bonus_set)
             })
             .unwrap_or(0.0);
         // Scan range residual: dual-slot defenses use max(primary, secondary) so AA

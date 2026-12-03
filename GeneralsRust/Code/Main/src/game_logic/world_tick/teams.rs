@@ -171,16 +171,10 @@ impl GameLogic {
         };
         let mut range = obj.vision_range * modifier;
         if obj.contained_by.is_some() {
-            let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
             return (0u8..8)
                 .filter_map(|slot| {
                     obj.weapon_slot(slot).map(|weapon| {
-                        (obj.effective_weapon_range_for_slot_with_solo_set(
-                            slot,
-                            weapon.range,
-                            &self.solo_weapon_bonus_set,
-                        ) - under)
-                            .max(0.0)
+                        obj.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set)
                     })
                 })
                 .fold(-1.0_f32, f32::max);

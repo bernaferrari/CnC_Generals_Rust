@@ -1262,12 +1262,13 @@ impl GameLogic {
         let Some(attacker) = self.objects.lookup(&attacker_id) else {
             return target_pos;
         };
-        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
-        let raw_gap = attacker
+        let contact = attacker
             .selected_weapon_slot()
             .and_then(|slot| attacker.weapon_slot(slot))
-            .map(|w| w.range - under)
-            .unwrap_or(weapon_range);
+            .map(|w| generals_sim::weapon::is_contact_weapon(w.range))
+            .unwrap_or_else(|| {
+                crate::game_logic::weapon_bootstrap::is_contact_effective_range(weapon_range)
+            });
         let src = attacker.get_position();
         let src_r = (*attacker.geometry_info()).bounding_circle_radius();
         let tgt_r = target_id
@@ -1281,7 +1282,6 @@ impl GameLogic {
             return src;
         }
         // C++ Weapon.cpp:531 isContactWeapon: authored range only.
-        let contact = crate::game_logic::weapon_bootstrap::is_contact_effective_range(raw_gap);
         if contact {
             return target_pos;
         }

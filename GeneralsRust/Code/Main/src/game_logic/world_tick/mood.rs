@@ -1534,7 +1534,6 @@ impl GameLogic {
         };
 
         let solo_set = &self.solo_weapon_bonus_set;
-        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
         let mut slot_facts = [None, None, None];
         let mut total_anti_mask = 0u32;
         let mut has_damage_weapon = false;

@@ -127,6 +127,44 @@ pub fn bridge_abutment_distance_2d(
     }
 }
 
+/// C++ `Weapon::isGoalPosWithinAttackRange` maximum-range adjustment
+/// (Weapon.cpp:2241-2251): even with `RATIONALIZE_ATTACK_RANGE`, the
+/// destination goal is undersized by another quarter cell so it does not sit
+/// exactly on the firing boundary. The input is the already rationalized
+/// `getAttackRange` value.
+///
+/// C++ squares this signed delta directly. Do not clamp it here: a negative
+/// remainder still squares to a positive maximum in the original arithmetic.
+pub fn goal_destination_attack_range(rationalized_attack_range: f32) -> f32 {
+    rationalized_attack_range - RANGE_UNDERSIZE
+}
+
+/// C++ `Weapon::isGoalPosWithinAttackRange` minimum-range adjustment
+/// (Weapon.cpp:2268-2274): the already rationalized
+/// `getMinimumAttackRange` is oversized by one quarter cell for the same
+/// edge-of-range reason.
+pub fn goal_destination_minimum_range(rationalized_minimum_range: f32) -> f32 {
+    rationalized_minimum_range + RANGE_UNDERSIZE
+}
+
+/// Squared-distance form of the C++ goal-destination range predicate
+/// (Weapon.cpp:2241-2287). Inputs are boundary distances and the already
+/// rationalized weapon ranges. The comparison order is minimum rejection,
+/// then maximum admission; Leech Range is handled by callers before this
+/// scalar predicate is needed.
+pub fn within_goal_destination_attack_range_squared(
+    distance_squared: f32,
+    rationalized_attack_range: f32,
+    rationalized_minimum_range: f32,
+) -> bool {
+    let maximum = goal_destination_attack_range(rationalized_attack_range);
+    let minimum = goal_destination_minimum_range(rationalized_minimum_range);
+    if distance_squared < minimum * minimum {
+        return false;
+    }
+    distance_squared <= maximum * maximum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +211,16 @@ mod tests {
             9.99995, 10.0, 100.0, false, 0.0001, 0.0
         ));
         assert!(!within_attack_range_exact(9.99995, 10.0, 100.0, false));
+    }
+
+    #[test]
+    fn goal_destination_window_applies_second_signed_quarter_cell() {
+        assert!(within_goal_destination_attack_range_squared(10.0 * 10.0, 97.5, 7.5));
+        assert!(!within_goal_destination_attack_range_squared(9.99 * 9.99, 97.5, 7.5));
+        assert!(within_goal_destination_attack_range_squared(95.0 * 95.0, 97.5, 7.5));
+        assert!(!within_goal_destination_attack_range_squared(95.01 * 95.01, 97.5, 7.5));
+        assert_eq!(goal_destination_attack_range(1.0), -1.5);
+        assert!(within_goal_destination_attack_range_squared(1.5 * 1.5, 1.0, 0.0));
     }
 
     #[test]

@@ -343,17 +343,11 @@ impl AIDecisionSystem {
 
         // Check if target is in range
         let distance = attacker.get_position().distance(target.get_position());
-        let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
         let attack_range = attacker
             .weapon
             .as_ref()
             .map(|w| {
-                (attacker.effective_weapon_range_for_slot_with_solo_set(
-                    0,
-                    w.range,
-                    &game_logic.solo_weapon_bonus_set,
-                ) - under)
-                    .max(0.0)
+                attacker.attack_range_for_slot_with_solo_set(0, w.range, &game_logic.solo_weapon_bonus_set)
             })
             .unwrap_or(0.0);
 

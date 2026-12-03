@@ -101,9 +101,7 @@ impl GameLogic {
                 let Some(weapon) = attacker.weapon_slot(slot) else {
                     continue;
                 };
-                let range = (attacker.effective_weapon_range_for_slot_with_solo_set(
-                    slot, weapon.range, &self.solo_weapon_bonus_set,
-                ) - crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25).max(0.0);
+                let range = attacker.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set);
                 let distance = fire_pos.distance(target.get_position());
                 if distance <= range && best.is_none_or(|(_, d, _)| distance < d) {
                     best = Some((id, distance, slot));
@@ -140,8 +138,7 @@ impl GameLogic {
                 continue;
             };
             let range_bonus = self.receiving_weapon_bonus_fields_for_slot(attacker, slot).1;
-            let range = (weapon.range * range_bonus
-                - crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25).max(0.0);
+            let range = generals_sim::weapon::attack_range_with_multiplier(weapon.range, range_bonus);
             let distance = fire_pos.distance(target.get_position());
             if range > 0.0 && distance <= range && best.is_none_or(|(_, d, _)| distance < d) {
                 best = Some((id, distance, slot));

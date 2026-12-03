@@ -125,11 +125,12 @@ fn goal_boundary_dist_sqr(
     target: &Coord3D,
     target_radius: f32,
 ) -> f32 {
-    let dx = goal.x - target.x;
-    let dy = goal.y - target.y;
-    let center = (dx * dx + dy * dy).sqrt();
-    let boundary = (center - source_radius - target_radius).max(0.0);
-    boundary * boundary
+    generals_sim::weapon::boundary_distance_squared_2d(
+        (goal.x, goal.y),
+        source_radius,
+        (target.x, target.y),
+        target_radius,
+    )
 }
 
 impl Weapon {
@@ -973,14 +974,15 @@ impl Weapon {
         if dual_world_registry_unavailable() {
             return false;
         }
-        const CELL_FUDGE: f32 = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F * 0.25;
         let source_radius = crate::object::registry::OBJECT_REGISTRY
             .with_object(source_obj, |guard| {
                 guard.get_geometry_info().get_bounding_circle_radius()
             })
             .unwrap_or(0.0);
-        let attack_range = (self.get_attack_range(source_obj) - CELL_FUDGE).max(0.0);
-        let min_range = self.template.get_minimum_attack_range() + CELL_FUDGE;
+        let attack_range = self.get_attack_range(source_obj);
+        let min_range = self.template.get_minimum_attack_range();
+        let goal_maximum = generals_sim::weapon::goal_destination_attack_range(attack_range);
+        let goal_maximum_sqr = goal_maximum * goal_maximum;
         let dist_sqr = if let Some(target_id) = target_obj {
             let Some((pos, radius, is_bridge)) = crate::object::registry::OBJECT_REGISTRY
                 .with_object(target_id, |guard| {
@@ -999,7 +1001,7 @@ impl Weapon {
                     guard.get_bridge_attack_points(target_id, &mut info);
                 }
                 let d1 = goal_boundary_dist_sqr(goal_pos, source_radius, &info.attack_point1, 0.0);
-                if d1 <= attack_range * attack_range {
+                if d1 <= goal_maximum_sqr {
                     d1
                 } else {
                     goal_boundary_dist_sqr(goal_pos, source_radius, &info.attack_point2, 0.0)
@@ -1012,10 +1014,11 @@ impl Weapon {
         } else {
             return false;
         };
-        if dist_sqr < min_range * min_range {
-            return false;
-        }
-        dist_sqr <= attack_range * attack_range
+        generals_sim::weapon::within_goal_destination_attack_range_squared(
+            dist_sqr,
+            attack_range,
+            min_range,
+        )
     }
 
     /// Load ammo instantly (for newly created units)

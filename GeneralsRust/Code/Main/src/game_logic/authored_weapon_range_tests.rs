@@ -300,13 +300,18 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
         world: &GameLogic,
         source: crate::game_logic::ObjectId,
         target: crate::game_logic::ObjectId,
-    ) -> (f32, bool) {
+    ) -> (f32, f32, bool) {
         let source_object = &world.objects[&source];
         let target_object = &world.objects[&target];
         (
             world
                 .receiving_weapon_bonus_fields_for_slot(source_object, 0)
                 .1,
+            source_object.attack_range_for_slot_with_solo_set(
+                0,
+                source_object.weapon_slot(0).unwrap().range,
+                &world.solo_weapon_bonus_set,
+            ),
             source_object.is_within_attack_range_for_slot_with_solo_set(
                 0,
                 target_object,
@@ -319,12 +324,14 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
     let reduced_result = in_range(&reduced.0, reduced.1, reduced.2);
     assert_eq!(boosted_result.0, 2.0);
     assert_eq!(reduced_result.0, 0.5);
+    assert_eq!(boosted_result.1, 197.5);
+    assert_eq!(reduced_result.1, 47.5);
     assert!(
-        boosted_result.1,
+        boosted_result.2,
         "200% RANGE reaches the same boundary in the boosted receiving world"
     );
     assert!(
-        !reduced_result.1,
+        !reduced_result.2,
         "50% RANGE must not leak the other world's boosted facts"
     );
 }

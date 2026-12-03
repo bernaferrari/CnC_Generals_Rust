@@ -2052,21 +2052,14 @@ impl GameLogic {
             Some(u) => {
                 let slot = u.selected_weapon_slot();
                 let weapon = slot.and_then(|s| u.weapon_slot(s));
-                let under = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
                 let range = weapon
                     .map(|w| {
-                        (u.effective_weapon_range_with_solo_set(
-                            w.range,
-                            &self.solo_weapon_bonus_set,
-                        ) - under)
-                            .max(0.0)
+                        u.attack_range_with_solo_set(w.range, &self.solo_weapon_bonus_set)
                     })
                     .unwrap_or(50.0);
                 let raw_range = weapon.map(|w| w.range).unwrap_or(0.0);
                 // C++ Weapon.cpp:531 isContactWeapon: authored range only.
-                let contact = crate::game_logic::weapon_bootstrap::is_contact_effective_range(
-                    raw_range - under,
-                );
+                let contact = generals_sim::weapon::is_contact_weapon(raw_range);
                 (
                     u.get_position(),
                     range,

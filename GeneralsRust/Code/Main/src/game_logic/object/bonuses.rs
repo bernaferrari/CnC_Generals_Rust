@@ -349,6 +349,40 @@ impl Object {
         base_range * self.weapon_bonus_fields().1
     }
 
+    /// C++ `WeaponTemplate::getAttackRange`: RANGE multiplication followed by
+    /// the sim-owned quarter-cell rationalization.
+    pub fn attack_range_with_bonus(&self, base_range: f32) -> f32 {
+        generals_sim::weapon::attack_range_with_multiplier(
+            base_range,
+            self.weapon_bonus_fields().1,
+        )
+    }
+
+    /// Active-slot rationalized attack range using the receiving session's SOLO set.
+    pub(crate) fn attack_range_with_solo_set(
+        &self,
+        base_range: f32,
+        solo_set: &generals_sim::weapon::WeaponBonusSet,
+    ) -> f32 {
+        generals_sim::weapon::attack_range_with_multiplier(
+            base_range,
+            self.weapon_bonus_fields_with_solo_set(solo_set).1,
+        )
+    }
+
+    /// Concrete-slot rationalized attack range using the receiving session's SOLO set.
+    pub(crate) fn attack_range_for_slot_with_solo_set(
+        &self,
+        slot: u8,
+        base_range: f32,
+        solo_set: &generals_sim::weapon::WeaponBonusSet,
+    ) -> f32 {
+        generals_sim::weapon::attack_range_with_multiplier(
+            base_range,
+            self.weapon_bonus_fields_for_slot_with_solo_set(slot, solo_set).1,
+        )
+    }
+
     /// Active-slot range using the receiving session's SOLO bonus set.
     pub(crate) fn effective_weapon_range_with_solo_set(
         &self,
