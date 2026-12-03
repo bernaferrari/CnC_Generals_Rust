@@ -4,20 +4,17 @@ use crate::presentation_frame::PresentationFrame;
 use anyhow::Result;
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
-use tokio::sync::mpsc;
+use std::sync::mpsc;
 use winit::keyboard::{Key, NamedKey};
 
-/// High-performance async input processor that connects input to game logic
-///
-/// This processor uses Tokio async operations to ensure the game loop never blocks
-/// during input processing, providing maximum performance for real-time gameplay.
+/// Queues input from producers and drains it in the logic frame without blocking.
 pub struct SimpleInputProcessor {
     local_player_id: u32,
     window_size: (f32, f32),
     last_frame: u32,
-    // Async channels for input event processing
-    input_sender: mpsc::UnboundedSender<InputEvent>,
-    input_receiver: mpsc::UnboundedReceiver<InputEvent>,
+    // Input is consumed by the owning logic thread.
+    input_sender: mpsc::Sender<InputEvent>,
+    input_receiver: mpsc::Receiver<InputEvent>,
     control_groups: HashMap<u8, Vec<ObjectId>>, // 0-9 control groups
     last_camera_position: Vec3,
     last_camera_zoom: f32,
@@ -40,7 +37,7 @@ pub enum InputEvent {
 impl SimpleInputProcessor {
     /// Create a new async input processor with event channels
     pub fn new(local_player_id: u32, window_size: (f32, f32)) -> Self {
-        let (input_sender, input_receiver) = mpsc::unbounded_channel();
+        let (input_sender, input_receiver) = mpsc::channel();
 
         Self {
             local_player_id,
@@ -543,7 +540,7 @@ impl SimpleInputProcessor {
     ///
     /// This allows other parts of the game to queue input events for async processing
     /// without blocking the game loop.
-    pub fn get_input_sender(&self) -> mpsc::UnboundedSender<InputEvent> {
+    pub fn get_input_sender(&self) -> mpsc::Sender<InputEvent> {
         self.input_sender.clone()
     }
 

@@ -12,14 +12,12 @@ use std::collections::HashMap;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::archive_file_system as core;
 use log::warn;
-use std::future::Future;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
-use tokio::io::{AsyncRead, ReadBuf};
-use tokio::task::JoinHandle;
+use futures::io::AsyncRead;
 use ww3d_renderer_3d::rendering::texture_system::ArchiveFileReader;
 
 /// Paths used by the loose-INI bootstrap when no receiving catalog is installed.
@@ -978,17 +976,22 @@ pub fn get_archive_file_system() -> Option<Arc<Mutex<ArchiveFileSystem>>> {
         .clone()
 }
 
-/// Adapter that exposes a blocking reader as an `AsyncRead` using `block_in_place`.
+/// Archive stream that uses the native blocking executor for file I/O.
+/// Browser callers only have synchronous in-memory readers.
 pub struct BlockingAsyncReader {
-    inner: Arc<Mutex<Box<dyn Read + Send>>>,
-    in_flight: Option<JoinHandle<io::Result<Vec<u8>>>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    inner: blocking::Unblock<Box<dyn Read + Send>>,
+    #[cfg(target_arch = "wasm32")]
+    inner: futures::io::AllowStdIo<Box<dyn Read + Send>>,
 }
 
 impl BlockingAsyncReader {
     fn new(reader: Box<dyn Read + Send>) -> Self {
         Self {
-            inner: Arc::new(Mutex::new(reader)),
-            in_flight: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            inner: blocking::Unblock::with_capacity(64 * 1024, reader),
+            #[cfg(target_arch = "wasm32")]
+            inner: futures::io::AllowStdIo::new(reader),
         }
     }
 }
@@ -997,57 +1000,9 @@ impl AsyncRead for BlockingAsyncReader {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-
-        if buf.remaining() == 0 {
-            return Poll::Ready(Ok(()));
-        }
-
-        if this.in_flight.is_none() {
-            let inner = this.inner.clone();
-            let to_read = buf.remaining().min(64 * 1024);
-            this.in_flight = Some(tokio::task::spawn_blocking(move || {
-                let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
-                let mut tmp = vec![0u8; to_read];
-                loop {
-                    match guard.read(&mut tmp) {
-                        Ok(0) => {
-                            tmp.clear();
-                            return Ok(tmp);
-                        }
-                        Ok(read) => {
-                            tmp.truncate(read);
-                            return Ok(tmp);
-                        }
-                        Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(err) => return Err(err),
-                    }
-                }
-            }));
-        }
-
-        let Some(handle) = &mut this.in_flight else {
-            return Poll::Ready(Ok(()));
-        };
-
-        match Pin::new(handle).poll(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(join_result) => {
-                this.in_flight = None;
-                match join_result {
-                    Ok(Ok(bytes)) => {
-                        buf.put_slice(&bytes);
-                        Poll::Ready(Ok(()))
-                    }
-                    Ok(Err(err)) => Poll::Ready(Err(err)),
-                    Err(err) => Poll::Ready(Err(io::Error::other(format!(
-                        "blocking reader task failed: {err}"
-                    )))),
-                }
-            }
-        }
+        buf: &mut [u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().inner).poll_read(cx, buf)
     }
 }
 
@@ -1301,10 +1256,10 @@ mod tests {
         assert_eq!(files.open_file_sync(virtual_path).unwrap(), bytes);
     }
 
-    #[tokio::test]
-    async fn archive_system_initializes() {
+    #[test]
+    fn archive_system_initializes() {
         let mut archive_system = ArchiveFileSystem::new();
-        assert!(archive_system.init().await.is_ok());
+        assert!(futures::executor::block_on(archive_system.init()).is_ok());
     }
 
     #[test]
@@ -1315,9 +1270,9 @@ mod tests {
         assert!(result.is_err());
     }
 
-    #[tokio::test]
-    async fn interleaved_archive_owners_read_same_name_from_their_own_local_roots() {
-        use tokio::io::AsyncReadExt;
+    #[test]
+    fn interleaved_archive_owners_read_same_name_from_their_own_local_roots() {
+        use futures::io::AsyncReadExt;
 
         let first_root = tempfile::tempdir().unwrap();
         let second_root = tempfile::tempdir().unwrap();
@@ -1342,8 +1297,8 @@ mod tests {
         let mut second = ArchiveFileSystem::new();
         first.set_local_search_roots(Vec::new());
         second.set_local_search_roots(Vec::new());
-        first.load_big_file(&first_big).await.unwrap();
-        second.load_big_file(&second_big).await.unwrap();
+        futures::executor::block_on(first.load_big_file(&first_big)).unwrap();
+        futures::executor::block_on(second.load_big_file(&second_big)).unwrap();
         assert_eq!(first.open_file_sync(&virtual_path).unwrap(), b"first BIG");
         assert_eq!(second.open_file_sync(&virtual_path).unwrap(), b"second BIG");
 
@@ -1373,15 +1328,14 @@ mod tests {
         let mut first_async_reader = first.open_async_reader(&virtual_path).unwrap();
         let mut second_async_reader = second.open_async_reader(&virtual_path).unwrap();
         let mut first_async = Vec::new();
-        first_async_reader
-            .read_to_end(&mut first_async)
-            .await
-            .unwrap();
-        let mut second_async = Vec::new();
-        second_async_reader
-            .read_to_end(&mut second_async)
-            .await
-            .unwrap();
+        futures::executor::block_on(async {
+            let (first, second) = futures::join!(
+                first_async_reader.read_to_end(&mut first_async),
+                second_async_reader.read_to_end(&mut second_async),
+            );
+            first.unwrap();
+            second.unwrap();
+        });
         assert_eq!(first_async, b"first local owner");
         assert_eq!(second_async, b"second local owner");
     }
@@ -1426,16 +1380,11 @@ mod tests {
 
     #[test]
     fn blocking_async_reader_streams_bytes() {
-        use tokio::io::AsyncReadExt;
+        use futures::io::AsyncReadExt;
 
         let reader = BlockingAsyncReader::new(Box::new(std::io::Cursor::new(b"abc".to_vec())));
 
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-
-        rt.block_on(async move {
+        futures::executor::block_on(async move {
             let mut reader = reader;
             let mut buf = [0u8; 3];
             reader.read_exact(&mut buf).await.unwrap();

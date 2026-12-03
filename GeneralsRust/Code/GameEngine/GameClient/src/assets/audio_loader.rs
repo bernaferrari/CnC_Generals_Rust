@@ -1,35 +1,15 @@
 //! # Advanced Audio System
 //!
-//! Complete audio loading and playback system with:
-//! - Support for all C&C audio formats (WAV, OGG, MP3, custom)
-//! - 3D spatial audio positioning
-//! - Dynamic range compression
-//! - Audio streaming for large files
-//! - Multi-channel surround sound
-//! - Environmental audio effects (reverb, echo)
-//! - Audio asset management and caching
-//! - Real-time mixing and effects processing
+//! Decoded asset cache and instance-owned Rodio playback.
 
-use glam::{Mat3, Quat, Vec3};
-use kira::{
-    AudioManager, AudioManagerSettings, Decibels, Tween,
-    effect::{
-        filter::{FilterBuilder, FilterHandle, FilterMode},
-        reverb::{ReverbBuilder, ReverbHandle},
-    },
-    listener::ListenerHandle,
-    sound::PlaybackState as KiraPlaybackState,
-    sound::static_sound::{StaticSoundData, StaticSoundHandle, StaticSoundSettings},
-    track::{SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
+use glam::Vec3;
+use rodio::{
+    Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source, buffer::SamplesBuffer,
+    mixer::Mixer, source::ChannelVolume,
 };
+#[path = "audio_loader/effects.rs"]
+mod effects;
 
-fn kira_amplitude(amp: f64) -> Decibels {
-    if amp <= 0.0001 {
-        Decibels::SILENCE
-    } else {
-        Decibels(20.0 * (amp as f32).log10())
-    }
-}
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -300,11 +280,12 @@ pub struct AudioInstance {
     pub volume: f32,
     pub pitch: f32,
     pub position: Option<Vec3>,
-    pub sound_handle: Option<StaticSoundHandle>,
-    pub emitter_handle: Option<SpatialTrackHandle>,
     pub start_time: Instant,
     pub fade_target: Option<f32>,
     pub fade_duration: Option<Duration>,
+    voice: Player,
+    category: AudioAssetType,
+    spatial: Option<SpatialVoice>,
 }
 
 impl std::fmt::Debug for AudioInstance {
@@ -316,118 +297,49 @@ impl std::fmt::Debug for AudioInstance {
             .field("volume", &self.volume)
             .field("pitch", &self.pitch)
             .field("position", &self.position)
-            .field("has_sound_handle", &self.sound_handle.is_some())
-            .field("has_emitter_handle", &self.emitter_handle.is_some())
-            .field("start_time", &self.start_time)
-            .field("fade_target", &self.fade_target)
-            .field("fade_duration", &self.fade_duration)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
-/// Kira mixer handles owned outright by the loader.
-///
-/// Kira types every handle mutator as `&mut self` even though the handles are
-/// command writers into the audio thread — the `&mut` is the API's aliasing
-/// convention, not a real mutation — so these handles cannot be shared as
-/// `&TrackHandle`. They are grouped under the loader's single mixer lock
-/// instead of one lock per handle.
-struct Mixer {
-    /// Keeps the audio backend alive: kira stops output when the manager is
-    /// dropped. Playback goes through the track handles below.
-    _audio_manager: AudioManager,
-    music_track: TrackHandle,
-    sfx_track: TrackHandle,
-    voice_track: TrackHandle,
-    ui_track: TrackHandle,
-    sfx_low_pass: FilterHandle,
-    sfx_high_pass: FilterHandle,
-    sfx_reverb: ReverbHandle,
-    spatial_listener: ListenerHandle,
+#[derive(Debug)]
+struct SpatialVoice {
+    position: Vec3,
+    min_distance: f32,
+    max_distance: f32,
+    gains: Arc<Mutex<[f32; 2]>>,
 }
 
-impl Mixer {
-    fn track_mut(&mut self, asset_type: AudioAssetType) -> &mut TrackHandle {
-        match asset_type {
-            AudioAssetType::Music => &mut self.music_track,
-            AudioAssetType::Voice => &mut self.voice_track,
-            AudioAssetType::UI => &mut self.ui_track,
-            _ => &mut self.sfx_track,
-        }
+impl SpatialVoice {
+    fn update(&self, listener: &AudioListener) {
+        let delta = self.position - listener.position;
+        let relative_distance = ((delta.length() - self.min_distance)
+            / (self.max_distance - self.min_distance))
+            .clamp(0.0, 1.0);
+        // Match the authored linear distance curve in decibels.
+        let gain = if relative_distance < 1.0 {
+            10.0_f32.powf(-3.0 * relative_distance)
+        } else {
+            0.0
+        };
+        let right = listener.forward.cross(listener.up).normalize_or_zero();
+        let pan = right.dot(delta.normalize_or_zero()) * 0.375;
+        *self.gains.lock().unwrap_or_else(|e| e.into_inner()) =
+            [gain * (0.625 - pan), gain * (0.625 + pan)];
     }
+}
 
-    /// Play decoded audio on the mixer track for `asset_type`.
-    fn play(
-        &mut self,
-        asset_type: AudioAssetType,
-        sound_data: StaticSoundData,
-    ) -> Result<StaticSoundHandle, AudioError> {
-        self.track_mut(asset_type)
-            .play(sound_data)
-            .map_err(|e| AudioError::EngineError(format!("Failed to play sound: {}", e)))
-    }
+struct AudioOutput {
+    device: MixerDeviceSink,
+    effects: Mixer,
+}
 
-    /// Play decoded audio on a fresh spatial track under the main mix.
-    fn play_spatial(
-        &mut self,
-        sound_data: StaticSoundData,
-        position: Vec3,
-        min_distance: f32,
-        max_distance: f32,
-    ) -> Result<(StaticSoundHandle, SpatialTrackHandle), AudioError> {
-        let listener_id = self.spatial_listener.id();
-        let mut spatial = self
-            ._audio_manager
-            .add_spatial_sub_track(
-                listener_id,
-                mint::Vector3 {
-                    x: position.x,
-                    y: position.y,
-                    z: position.z,
-                },
-                SpatialTrackBuilder::new()
-                    .distances((min_distance, max_distance))
-                    .persist_until_sounds_finish(true),
-            )
-            .map_err(|e| {
-                AudioError::EngineError(format!("Failed to create spatial track: {}", e))
-            })?;
-        let handle = spatial
-            .play(sound_data)
-            .map_err(|e| AudioError::EngineError(format!("Failed to play sound: {}", e)))?;
-        Ok((handle, spatial))
-    }
-
-    fn set_track_volume(&mut self, asset_type: AudioAssetType, volume: f32, master: f32) {
-        self.track_mut(asset_type)
-            .set_volume(kira_amplitude((volume * master) as f64), Tween::default());
-    }
-
-    fn apply_environment(&mut self, environment: &AudioEnvironment) {
-        let low_cutoff = environment.low_pass_cutoff.clamp(20.0, 20000.0);
-        let high_cutoff = environment.high_pass_cutoff.clamp(20.0, 20000.0);
-        let low_mix = if low_cutoff < 19950.0 { 1.0 } else { 0.0 };
-        let high_mix = if high_cutoff > 25.0 { 1.0 } else { 0.0 };
-
-        let _ = self
-            .sfx_low_pass
-            .set_cutoff(low_cutoff as f64, Tween::default());
-        let _ = self.sfx_low_pass.set_mix(low_mix, Tween::default());
-        let _ = self
-            .sfx_high_pass
-            .set_cutoff(high_cutoff as f64, Tween::default());
-        let _ = self.sfx_high_pass.set_mix(high_mix, Tween::default());
-
-        let feedback = (environment.reverb_time / 5.0).clamp(0.0, 0.95);
-        let damping = environment.reverb_decay.clamp(0.0, 1.0);
-        let mix = environment.reverb_density.clamp(0.0, 1.0);
-        let _ = self
-            .sfx_reverb
-            .set_feedback(feedback as f64, Tween::default());
-        let _ = self
-            .sfx_reverb
-            .set_damping(damping as f64, Tween::default());
-        let _ = self.sfx_reverb.set_mix(mix, Tween::default());
+impl AudioOutput {
+    fn open(environment: Arc<Mutex<Option<AudioEnvironment>>>) -> Result<Self, AudioError> {
+        let mut device = DeviceSinkBuilder::open_default_sink()
+            .map_err(|err| AudioError::EngineError(format!("Cannot open asset audio: {err}")))?;
+        device.log_on_drop(false);
+        let effects = effects::connect(device.mixer(), device.config().sample_rate(), environment);
+        Ok(Self { device, effects })
     }
 }
 
@@ -437,7 +349,7 @@ impl Mixer {
 struct AudioStore {
     assets: HashMap<AssetHandle, Arc<AudioAsset>>,
     index: HashMap<PathBuf, AssetHandle>,
-    sound_data: HashMap<AssetHandle, StaticSoundData>,
+    sound_data: HashMap<AssetHandle, SamplesBuffer>,
 }
 
 impl AudioStore {
@@ -452,14 +364,8 @@ impl AudioStore {
 
 /// Complete Audio System
 pub struct AudioLoader {
-    /// Kira mixer handles (tracks, filter/reverb effects, spatial listener and
-    /// the backend itself).
-    // THREAD: audio work runs on tokio worker threads — assets/audio_bridge
-    // spawns one task per sound on the process runtime — while the game thread
-    // polls `is_sound_playing` (audio_bridge `is_playing`) and load tasks
-    // publish decoded assets. Those tasks are the only genuinely concurrent
-    // users of this struct, and this is the one lock they must share.
-    mixer: Mutex<Mixer>,
+    // Open an output on first playback. Decode and cache operations need no device.
+    output: Mutex<Option<AudioOutput>>,
 
     /// Loaded assets: metadata, path index and decoded sound data.
     // THREAD: producer→consumer handoff — load tasks write, play tasks read.
@@ -477,11 +383,10 @@ pub struct AudioLoader {
     /// Monotonic instance-id source (`fetch_add` — no lock needed).
     instance_counter: AtomicU64,
 
-    // 3D audio system — kira's own `ListenerHandle` is the live copy.
     listener: AudioListener,
 
     // Environmental effects
-    current_environment: AudioEnvironment,
+    environment: Arc<Mutex<Option<AudioEnvironment>>>,
     environments: HashMap<String, AudioEnvironment>,
 
     // Configuration
@@ -541,53 +446,6 @@ impl AudioLoader {
     pub fn new() -> Result<Self, AudioError> {
         let config = AudioConfig::default();
 
-        // Initialize Kira audio manager
-        let audio_manager_settings = AudioManagerSettings::default();
-        let mut audio_manager = AudioManager::new(audio_manager_settings).map_err(|e| {
-            AudioError::EngineError(format!("Failed to initialize audio manager: {}", e))
-        })?;
-
-        // Create audio tracks for different types
-        let music_track = audio_manager
-            .add_sub_track(TrackBuilder::new())
-            .map_err(|e| AudioError::TrackFailed(format!("Music track creation failed: {}", e)))?;
-
-        let mut sfx_builder = TrackBuilder::new();
-        let sfx_low_pass =
-            sfx_builder.add_effect(FilterBuilder::new().mode(FilterMode::LowPass).mix(0.0));
-        let sfx_high_pass =
-            sfx_builder.add_effect(FilterBuilder::new().mode(FilterMode::HighPass).mix(0.0));
-        let sfx_reverb = sfx_builder.add_effect(ReverbBuilder::new().mix(0.0));
-        let sfx_track = audio_manager
-            .add_sub_track(sfx_builder)
-            .map_err(|e| AudioError::TrackFailed(format!("SFX track creation failed: {}", e)))?;
-
-        let voice_track = audio_manager
-            .add_sub_track(TrackBuilder::new())
-            .map_err(|e| AudioError::TrackFailed(format!("Voice track creation failed: {}", e)))?;
-
-        let ui_track = audio_manager
-            .add_sub_track(TrackBuilder::new())
-            .map_err(|e| AudioError::TrackFailed(format!("UI track creation failed: {}", e)))?;
-
-        let spatial_listener = audio_manager
-            .add_listener(
-                mint::Vector3 {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 0.0,
-                },
-                mint::Quaternion {
-                    s: 1.0,
-                    v: mint::Vector3 {
-                        x: 0.0,
-                        y: 0.0,
-                        z: 0.0,
-                    },
-                },
-            )
-            .map_err(|e| AudioError::EngineError(format!("Listener creation failed: {}", e)))?;
-
         // Create predefined environments
         let mut environments = HashMap::new();
 
@@ -630,23 +488,13 @@ impl AudioLoader {
         );
 
         Ok(Self {
-            mixer: Mutex::new(Mixer {
-                _audio_manager: audio_manager,
-                music_track,
-                sfx_track,
-                voice_track,
-                ui_track,
-                sfx_low_pass,
-                sfx_high_pass,
-                sfx_reverb,
-                spatial_listener,
-            }),
+            output: Mutex::new(None),
             store: RwLock::new(AudioStore::new()),
             active_instances: RwLock::new(HashMap::new()),
             stats: RwLock::new(AudioStats::default()),
             instance_counter: AtomicU64::new(1),
             listener: AudioListener::default(),
-            current_environment: AudioEnvironment::default(),
+            environment: Arc::default(),
             environments,
             config,
         })
@@ -687,18 +535,27 @@ impl AudioLoader {
         let format =
             AudioFormat::from_extension(path.extension().and_then(|e| e.to_str()).unwrap_or(""));
 
-        // Create sound data based on settings
-        let sound_data = if settings.enable_streaming && data.len() > 1024 * 1024 {
-            // Stream large audio files
-            self.create_streaming_sound(data, format)?
+        let streaming = settings.enable_streaming && data.len() > 1024 * 1024;
+        if streaming && matches!(format, AudioFormat::Custom(_)) {
+            return Err(AudioError::UnsupportedFormat {
+                path: path.display().to_string(),
+                format: format!("{format:?}"),
+            });
+        }
+        let sound_data = Self::decode(data, path)?;
+        let duration = sound_data.total_duration().unwrap_or_default();
+        let sample_rate = sound_data.sample_rate().get();
+        let channels = sound_data.channels().get();
+        // The decoder reports the actual audio layout. The compatibility metadata
+        // still describes bit depth in terms of the original PCM asset where known.
+        let bit_depth = if format == AudioFormat::Wav
+            && data.len() >= 36
+            && data.get(12..16) == Some(b"fmt ")
+        {
+            u16::from_le_bytes([data[34], data[35]])
         } else {
-            // Load into memory for smaller files
-            self.create_memory_sound(data, format)?
+            16
         };
-
-        // Extract metadata from decoded sound data
-        let (duration, sample_rate, channels, bit_depth) = self
-            .analyze_audio_metadata(data, format, &sound_data)?;
 
         // Create audio asset
         let audio_asset = AudioAsset {
@@ -717,7 +574,7 @@ impl AudioLoader {
             bit_depth,
             file_size: data.len() as u64,
             is_looping: settings.looping,
-            is_streaming: settings.enable_streaming && data.len() > 1024 * 1024,
+            is_streaming: streaming,
             quality: settings.quality,
             tags: Vec::new(),
             spatial_settings: settings.spatial_settings,
@@ -761,103 +618,42 @@ impl AudioLoader {
     }
 
     pub(super) fn forget_decoded_audio(&self, path: &Path) {
-        let mut store = self.store.write().unwrap_or_else(|error| error.into_inner());
+        let mut store = self
+            .store
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
         if let Some(handle) = store.index.remove(path) {
             store.sound_data.remove(&handle);
             if let Some(asset) = store.assets.remove(&handle) {
-                let mut stats = self.stats.write().unwrap_or_else(|error| error.into_inner());
+                let mut stats = self
+                    .stats
+                    .write()
+                    .unwrap_or_else(|error| error.into_inner());
                 stats.memory_used_mb =
                     (stats.memory_used_mb - asset.file_size as f32 / (1024.0 * 1024.0)).max(0.0);
             }
         }
     }
 
-    /// Analyze decoded audio to extract metadata.
-    fn analyze_audio_metadata(
-        &self,
-        data: &[u8],
-        format: AudioFormat,
-        decoded_sound: &StaticSoundData,
-    ) -> Result<(Duration, u32, u16, u16), AudioError> {
-        match format {
-            AudioFormat::Wav => self.parse_wav_header(data),
-            _ => Ok((
-                decoded_sound.duration(),
-                decoded_sound.sample_rate,
-                2,  // Kira decodes into stereo frames
-                16, // Most content is 16-bit PCM/decoded to f32 internally
-            )),
-        }
-    }
-
-    /// Parse WAV file header
-    fn parse_wav_header(&self, data: &[u8]) -> Result<(Duration, u32, u16, u16), AudioError> {
-        if data.len() < 44 {
+    fn decode(data: &[u8], path: &Path) -> Result<SamplesBuffer, AudioError> {
+        let source = Decoder::try_from(Cursor::new(data.to_vec())).map_err(|err| {
+            AudioError::DecodingFailed {
+                path: path.display().to_string(),
+                error: err.to_string(),
+            }
+        })?;
+        let channels = source.channels();
+        let rate = source.sample_rate();
+        // Rodio also accepts streams that change rate; cache uniform PCM.
+        let samples: Vec<_> =
+            rodio::source::UniformSourceIterator::new(source, channels, rate).collect();
+        if samples.is_empty() || samples.len() as u64 > u64::MAX / 1_000_000_000 {
             return Err(AudioError::DecodingFailed {
-                path: "wav_data".to_string(),
-                error: "File too small for WAV header".to_string(),
+                path: path.display().to_string(),
+                error: "Decoded audio has an invalid length".into(),
             });
         }
-
-        // Check RIFF signature
-        if &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
-            return Err(AudioError::DecodingFailed {
-                path: "wav_data".to_string(),
-                error: "Invalid WAV signature".to_string(),
-            });
-        }
-
-        // Extract format information
-        let sample_rate = u32::from_le_bytes([data[24], data[25], data[26], data[27]]);
-        let channels = u16::from_le_bytes([data[22], data[23]]);
-        let bits_per_sample = u16::from_le_bytes([data[34], data[35]]);
-        let byte_rate = u32::from_le_bytes([data[28], data[29], data[30], data[31]]);
-
-        // Calculate duration
-        let data_size = data.len() as u32 - 44; // Approximate
-        let duration_secs = if byte_rate > 0 {
-            data_size as f64 / byte_rate as f64
-        } else {
-            0.0
-        };
-
-        Ok((
-            Duration::from_secs_f64(duration_secs),
-            sample_rate,
-            channels,
-            bits_per_sample,
-        ))
-    }
-
-    /// Create streaming sound for large audio files
-    fn create_streaming_sound(
-        &self,
-        data: &[u8],
-        format: AudioFormat,
-    ) -> Result<StaticSoundData, AudioError> {
-        if matches!(format, AudioFormat::Custom(_)) {
-            return Err(AudioError::UnsupportedFormat {
-                path: "streaming".to_string(),
-                format: format!("{:?}", format),
-            });
-        }
-        let cursor = Cursor::new(data.to_vec());
-        StaticSoundData::from_cursor(cursor).map_err(|e| {
-            AudioError::StreamingError(format!("Failed to create streaming sound: {}", e))
-        })
-    }
-
-    /// Create memory-based sound for smaller audio files
-    fn create_memory_sound(
-        &self,
-        data: &[u8],
-        format: AudioFormat,
-    ) -> Result<StaticSoundData, AudioError> {
-        let cursor = Cursor::new(data.to_vec());
-        StaticSoundData::from_cursor(cursor).map_err(|e| AudioError::DecodingFailed {
-            path: "memory_sound".to_string(),
-            error: format!("Failed to create memory sound: {}", e),
-        })
+        Ok(SamplesBuffer::new(channels, rate, samples))
     }
 
     /// Play audio asset
@@ -898,51 +694,75 @@ impl AudioLoader {
             (asset, sound_data, instance_id)
         };
 
-        // Apply volume and play
-        let final_volume = volume.unwrap_or(asset.volume) * self.config.master_volume;
-        let settings = StaticSoundSettings::new()
-            .volume(kira_amplitude(final_volume as f64))
-            .playback_rate(pitch.unwrap_or(asset.pitch) as f64);
-        let sound_data = sound_data.with_settings(settings);
-
-        let (sound_handle, emitter_handle) = if let Some(position) = position {
-            let spatial_settings = asset.spatial_settings.clone().unwrap_or_default();
-            let min_distance = spatial_settings.min_distance.max(1.0);
-            let max_distance = spatial_settings.max_distance.max(min_distance);
-            let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
-            mixer
-                .play_spatial(sound_data, position, min_distance, max_distance)
-                .map(|(handle, emitter)| (handle, Some(emitter)))?
-        } else {
-            let asset_type = asset.asset_type;
-            let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
-            (mixer.play(asset_type, sound_data)?, None)
+        let spatial = position.map(|position| {
+            let settings = asset.spatial_settings.as_ref().cloned().unwrap_or_default();
+            let min_distance = settings.min_distance.max(1.0);
+            let spatial = SpatialVoice {
+                position,
+                min_distance,
+                max_distance: settings
+                    .max_distance
+                    .max(min_distance + f32::EPSILON * min_distance),
+                gains: Arc::default(),
+            };
+            spatial.update(&self.listener);
+            spatial
+        });
+        let volume = volume.unwrap_or(asset.volume);
+        let pitch = pitch.unwrap_or(asset.pitch);
+        if !volume.is_finite()
+            || !pitch.is_finite()
+            || pitch <= 0.0
+            || position.is_some_and(|position| !position.is_finite())
+        {
+            return Err(AudioError::EngineError(
+                "Invalid asset playback parameters".into(),
+            ));
+        }
+        let gain = self.gain(volume, asset.asset_type, spatial.is_some());
+        let voice = {
+            let mut slot = self.output.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.is_none() {
+                *slot = Some(AudioOutput::open(Arc::clone(&self.environment))?);
+            }
+            let output = slot.as_ref().expect("asset audio output initialized");
+            let mixer = if spatial.is_none() && effects::has_environment(asset.asset_type) {
+                &output.effects
+            } else {
+                output.device.mixer()
+            };
+            Self::queue_voice(
+                mixer,
+                sound_data,
+                gain,
+                pitch,
+                asset.is_looping,
+                spatial.as_ref(),
+            )
         };
-
         let instance = AudioInstance {
             id: instance_id,
             asset_handle,
             state: PlaybackState::Playing,
-            volume: volume.unwrap_or(asset.volume),
-            pitch: pitch.unwrap_or(asset.pitch),
+            volume,
+            pitch,
             position,
-            sound_handle: Some(sound_handle),
-            emitter_handle,
             start_time: Instant::now(),
             fade_target: None,
             fade_duration: None,
+            voice,
+            category: asset.asset_type,
+            spatial,
         };
 
-        // Store the instance
-        self.active_instances
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(instance_id, instance);
-
-        // Update statistics
         {
+            let mut live = self
+                .active_instances
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            live.insert(instance_id, instance);
             let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-            stats.active_instances += 1;
+            stats.active_instances = live.len() as u32;
             stats.total_played += 1;
             stats.peak_concurrent_sounds = stats.peak_concurrent_sounds.max(stats.active_instances);
         }
@@ -951,19 +771,73 @@ impl AudioLoader {
         Ok(instance_id)
     }
 
+    fn queue_voice(
+        mixer: &Mixer,
+        source: SamplesBuffer,
+        gain: f32,
+        pitch: f32,
+        looping: bool,
+        spatial: Option<&SpatialVoice>,
+    ) -> Player {
+        let (voice, queue) = Player::new();
+        voice.set_volume(gain);
+        // Set rate in the source before publishing its format to the mixer.
+        let source = source.speed(pitch);
+        if looping {
+            Self::append_voice(&voice, source.repeat_infinite(), spatial);
+        } else {
+            Self::append_voice(&voice, source, spatial);
+        }
+        mixer.add(queue);
+        voice
+    }
+
+    fn append_voice(
+        voice: &Player,
+        source: impl Source + Send + 'static,
+        spatial: Option<&SpatialVoice>,
+    ) {
+        if let Some(spatial) = spatial {
+            let gains = Arc::clone(&spatial.gains);
+            let initial = *gains.lock().unwrap_or_else(|e| e.into_inner());
+            voice.append(
+                ChannelVolume::new(source, initial.to_vec()).periodic_access(
+                    Duration::from_millis(10),
+                    move |source| {
+                        let [left, right] = *gains.lock().unwrap_or_else(|e| e.into_inner());
+                        source.set_volume(0, left);
+                        source.set_volume(1, right);
+                    },
+                ),
+            );
+        } else {
+            voice.append(source);
+        }
+    }
+
+    fn gain(&self, volume: f32, category: AudioAssetType, spatial: bool) -> f32 {
+        let category_gain = if spatial {
+            1.0
+        } else {
+            match category {
+                AudioAssetType::Music => self.config.music_volume,
+                AudioAssetType::Voice => self.config.voice_volume,
+                AudioAssetType::UI => self.config.ui_volume,
+                _ => self.config.sfx_volume,
+            }
+        };
+        volume.max(0.0) * self.config.master_volume * category_gain
+    }
+
     /// Stop playing sound instance
     pub fn stop_sound(&self, instance_id: u64) -> Result<(), AudioError> {
-        if let Some(mut instance) = self
+        if let Some(instance) = self
             .active_instances
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&instance_id)
         {
-            instance.state = PlaybackState::Stopped;
-
-            if let Some(mut handle) = instance.sound_handle.take() {
-                handle.stop(Tween::default());
-            }
+            instance.voice.stop();
 
             let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
             stats.active_instances = stats.active_instances.saturating_sub(1);
@@ -986,9 +860,7 @@ impl AudioLoader {
             .get_mut(&instance_id)
         {
             instance.state = PlaybackState::Paused;
-            if let Some(handle) = instance.sound_handle.as_mut() {
-                handle.pause(Tween::default());
-            }
+            instance.voice.pause();
             log::debug!("Paused sound instance: {}", instance_id);
             Ok(())
         } else {
@@ -1007,9 +879,7 @@ impl AudioLoader {
             .get_mut(&instance_id)
         {
             instance.state = PlaybackState::Playing;
-            if let Some(handle) = instance.sound_handle.as_mut() {
-                handle.resume(Tween::default());
-            }
+            instance.voice.play();
             log::debug!("Resumed sound instance: {}", instance_id);
             Ok(())
         } else {
@@ -1024,12 +894,7 @@ impl AudioLoader {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .get(&instance_id)
-            .and_then(|instance| instance.sound_handle.as_ref())
-            .map(|handle| {
-                let state = handle.state();
-                state == KiraPlaybackState::Playing || state == KiraPlaybackState::Paused
-            })
-            .unwrap_or(false)
+            .is_some_and(|instance| !instance.voice.empty())
     }
 
     /// Update the gain of a playing sound instance.
@@ -1045,12 +910,9 @@ impl AudioLoader {
         let volume = volume.clamp(0.0, 1.0);
         instance.volume = volume;
 
-        if let Some(handle) = instance.sound_handle.as_mut() {
-            handle.set_volume(
-                kira_amplitude((volume * self.config.master_volume) as f64),
-                Tween::default(),
-            );
-        }
+        instance
+            .voice
+            .set_volume(self.gain(volume, instance.category, instance.spatial.is_some()));
 
         Ok(())
     }
@@ -1061,21 +923,13 @@ impl AudioLoader {
         self.listener.forward = forward;
         self.listener.up = up;
 
-        // THREAD: kira's `ListenerHandle` is only reachable behind the mixer
-        // lock; the listener may also be moved from a tokio audio task.
-        if let Ok(mut mixer) = self.mixer.lock() {
-            let _ = mixer.spatial_listener.set_position(
-                mint::Vector3 {
-                    x: position.x,
-                    y: position.y,
-                    z: position.z,
-                },
-                Tween::default(),
-            );
-            if let Some(orientation) = Self::listener_orientation(forward, up) {
-                let _ = mixer
-                    .spatial_listener
-                    .set_orientation(orientation, Tween::default());
+        let instances = self
+            .active_instances
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        for instance in instances.values() {
+            if let Some(spatial) = &instance.spatial {
+                spatial.update(&self.listener);
             }
         }
     }
@@ -1094,15 +948,9 @@ impl AudioLoader {
         {
             instance.position = Some(position);
 
-            if let Some(handle) = instance.emitter_handle.as_mut() {
-                let _ = handle.set_position(
-                    mint::Vector3 {
-                        x: position.x,
-                        y: position.y,
-                        z: position.z,
-                    },
-                    Tween::default(),
-                );
+            if let Some(spatial) = instance.spatial.as_mut() {
+                spatial.position = position;
+                spatial.update(&self.listener);
             }
             Ok(())
         } else {
@@ -1121,111 +969,49 @@ impl AudioLoader {
             });
         };
 
-        self.current_environment = environment.clone();
-
-        // THREAD: the effect handles live behind the mixer lock (see
-        // `Self::mixer`) because play tasks read the same block.
-        if let Ok(mut mixer) = self.mixer.lock() {
-            mixer.apply_environment(&environment);
-        }
+        *self.environment.lock().unwrap_or_else(|e| e.into_inner()) = Some(environment);
         log::info!("Set audio environment: {}", environment_name);
         Ok(())
     }
 
     /// Update audio system (call every frame)
     pub fn update(&self) -> Result<(), AudioError> {
-        let mut finished_instances = Vec::new();
-        {
-            let instances = self
-                .active_instances
-                .read()
-                .unwrap_or_else(|e| e.into_inner());
-            for (id, instance) in instances.iter() {
-                let state = instance.sound_handle.as_ref().map(|handle| handle.state());
-                let finished = state
-                    .map(|s| s != KiraPlaybackState::Playing && s != KiraPlaybackState::Paused)
-                    .unwrap_or(true);
-                if finished {
-                    finished_instances.push(*id);
-                }
-            }
-        }
-
-        if !finished_instances.is_empty() {
-            let mut instances = self
-                .active_instances
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
-
-            for id in finished_instances {
-                instances.remove(&id);
-                stats.active_instances = stats.active_instances.saturating_sub(1);
-            }
-        }
+        let mut instances = self
+            .active_instances
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        instances.retain(|_, instance| !instance.voice.empty());
+        self.stats
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .active_instances = instances.len() as u32;
 
         Ok(())
     }
 
     /// Get audio statistics
     pub fn get_stats(&self) -> AudioStats {
-        let stats = self.stats.read().unwrap_or_else(|e| e.into_inner());
-        let mut result = stats.clone();
-        result.active_instances = self
+        self.stats.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn apply_voice_gains(&self) {
+        let instances = self
             .active_instances
             .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .len() as u32;
-        result
-    }
-
-    fn listener_orientation(forward: Vec3, up: Vec3) -> Option<mint::Quaternion<f32>> {
-        if forward.length_squared() < 0.0001 || up.length_squared() < 0.0001 {
-            return None;
-        }
-        let forward_norm = forward.normalize();
-        let up_norm = up.normalize();
-        if !forward_norm.is_finite() || !up_norm.is_finite() {
-            return None;
-        }
-        let z = forward_norm;
-        let x = up_norm.cross(z).normalize();
-        let y = z.cross(x);
-        if !x.is_finite() || !y.is_finite() {
-            return None;
-        }
-        let rotation = Quat::from_mat3(&Mat3::from_cols(x, y, z));
-        Some(mint::Quaternion {
-            s: rotation.w,
-            v: mint::Vector3 {
-                x: rotation.x,
-                y: rotation.y,
-                z: rotation.z,
-            },
-        })
-    }
-
-    /// Push the configured category volumes onto the mixer tracks.
-    fn apply_track_volumes(&self) {
-        let master = self.config.master_volume;
-        let music = self.config.music_volume;
-        let sfx = self.config.sfx_volume;
-        let voice = self.config.voice_volume;
-        let ui = self.config.ui_volume;
-
-        // THREAD: track handles live behind the mixer lock (see `Self::mixer`).
-        if let Ok(mut mixer) = self.mixer.lock() {
-            mixer.set_track_volume(AudioAssetType::Music, music, master);
-            mixer.set_track_volume(AudioAssetType::SoundEffect, sfx, master);
-            mixer.set_track_volume(AudioAssetType::Voice, voice, master);
-            mixer.set_track_volume(AudioAssetType::UI, ui, master);
+            .unwrap_or_else(|e| e.into_inner());
+        for instance in instances.values() {
+            instance.voice.set_volume(self.gain(
+                instance.volume,
+                instance.category,
+                instance.spatial.is_some(),
+            ));
         }
     }
 
     /// Set master volume
     pub fn set_master_volume(&mut self, volume: f32) {
         self.config.master_volume = volume.clamp(0.0, 1.0);
-        self.apply_track_volumes();
+        self.apply_voice_gains();
     }
 
     /// Set category volumes
@@ -1239,18 +1025,7 @@ impl AudioLoader {
             _ => {}
         }
 
-        let master = self.config.master_volume;
-        let category_volume = match category {
-            AudioAssetType::Music => self.config.music_volume,
-            AudioAssetType::Voice => self.config.voice_volume,
-            AudioAssetType::UI => self.config.ui_volume,
-            _ => self.config.sfx_volume,
-        };
-
-        // THREAD: track handles live behind the mixer lock (see `Self::mixer`).
-        if let Ok(mut mixer) = self.mixer.lock() {
-            mixer.set_track_volume(category, category_volume, master);
-        }
+        self.apply_voice_gains();
     }
 
     /// Cleanup audio resources
@@ -1295,8 +1070,66 @@ impl From<AudioError> for AssetError {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_audio_format_detection() {
+    #[test]
+    fn asset_decode_and_mixer_preserve_ima_audio_and_loop_points() {
+        let loader = AudioLoader::new().unwrap();
+        let path = Path::new("ima_mono.wav");
+        let contents = include_bytes!("../../../Common/src/common/audio/fixtures/ima_mono.wav");
+        let settings = AudioLoadSettings::default();
+        let id = loader
+            .decode_and_cache_audio(contents, path, settings.clone())
+            .unwrap();
+        assert_eq!(
+            loader
+                .decode_and_cache_audio(contents, path, settings)
+                .unwrap(),
+            id
+        );
+        assert!(loader.output.lock().unwrap().is_none());
+
+        let store = loader.store.read().unwrap();
+        let pcm = store.sound_data[&id].clone();
+        let decoded = pcm.clone().collect::<Vec<_>>();
+        assert!(decoded.iter().any(|sample| sample.abs() > 0.01));
+        let (mixer, mut callback) = rodio::mixer::mixer(pcm.channels(), pcm.sample_rate());
+        let voice = AudioLoader::queue_voice(&mixer, pcm, 0.5, 1.0, true, None);
+        let played = callback
+            .by_ref()
+            .take(decoded.len() * 2)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            played,
+            decoded
+                .iter()
+                .cycle()
+                .take(decoded.len() * 2)
+                .map(|sample| sample * 0.5)
+                .collect::<Vec<_>>()
+        );
+        voice.stop();
+    }
+
+    #[test]
+    fn spatial_gain_tracks_listener_orientation_and_distance() {
+        let voice = SpatialVoice {
+            position: Vec3::X * 25.0,
+            min_distance: 25.0,
+            max_distance: 100.0,
+            gains: Arc::default(),
+        };
+        let mut listener = AudioListener::default();
+        voice.update(&listener);
+        assert_eq!(*voice.gains.lock().unwrap(), [0.25, 1.0]);
+        listener.forward = Vec3::Z;
+        voice.update(&listener);
+        assert_eq!(*voice.gains.lock().unwrap(), [1.0, 0.25]);
+        listener.position = -Vec3::X * 75.0;
+        voice.update(&listener);
+        assert_eq!(*voice.gains.lock().unwrap(), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn test_audio_format_detection() {
         assert_eq!(AudioFormat::from_extension("wav"), AudioFormat::Wav);
         assert_eq!(AudioFormat::from_extension("mp3"), AudioFormat::Mp3);
         assert_eq!(AudioFormat::from_extension("ogg"), AudioFormat::Ogg);

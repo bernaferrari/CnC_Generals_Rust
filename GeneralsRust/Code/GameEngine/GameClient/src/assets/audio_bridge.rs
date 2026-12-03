@@ -8,11 +8,9 @@ use glam::Vec3;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tokio::runtime::Handle;
 
 pub fn register_audio_playback_bridge(asset_manager: Arc<AssetManager>) {
-    // Rodio is already the live TheAudio hook. Building a second hook just to
-    // discard it drops a nested Tokio runtime inside WinMain `block_on` (exit 101).
+    // The native host owns its playback hook. This bridge is the asset fallback.
     if game_engine::common::audio::game_audio::sound_playback_hook_registered() {
         log::info!("Audio playback hook already registered; keeping TheAudio rodio backend");
         return;
@@ -31,39 +29,23 @@ struct PlaybackRequest {
 struct AssetAudioPlaybackHook {
     asset_manager: Arc<AssetManager>,
     handle_map: Arc<Mutex<HashMap<AudioHandle, PlaybackRequest>>>,
-    /// Fallback Tokio handle when no ambient runtime is active. Owned per hook
-    /// so multiple game instances do not share a process OnceLock.
-    fallback_runtime: std::sync::OnceLock<tokio::runtime::Runtime>,
-}
-
-impl AssetAudioPlaybackHook {
-    fn audio_fallback_handle(&self) -> Handle {
-        use tokio::runtime::Builder;
-        self.fallback_runtime
-            .get_or_init(|| {
-                #[cfg(not(target_arch = "wasm32"))]
-                let runtime = Builder::new_multi_thread()
-                    .worker_threads(1)
-                    .enable_all()
-                    .thread_name("audio-playback")
-                    .build()
-                    .expect("Failed to create audio playback runtime");
-                #[cfg(target_arch = "wasm32")]
-                let runtime = Builder::new_current_thread()
-                    .enable_time()
-                    .build()
-                    .expect("Failed to create audio playback runtime");
-                runtime
-            })
-            .handle()
-            .clone()
-    }
+    #[cfg(not(target_arch = "wasm32"))]
+    workers: once_cell::sync::OnceCell<futures::executor::ThreadPool>,
 }
 
 impl Drop for AssetAudioPlaybackHook {
     fn drop(&mut self) {
-        if let Some(runtime) = self.fallback_runtime.take() {
-            runtime.shutdown_background();
+        let requests = std::mem::take(
+            &mut *self
+                .handle_map
+                .lock()
+                .unwrap_or_else(|err| err.into_inner()),
+        );
+        for instance in requests
+            .into_values()
+            .filter_map(|request| request.instance)
+        {
+            let _ = self.asset_manager.stop_audio_instance(instance);
         }
     }
 }
@@ -79,13 +61,25 @@ impl AssetAudioPlaybackHook {
         Self {
             asset_manager,
             handle_map: Arc::new(Mutex::new(HashMap::new())),
-            fallback_runtime: std::sync::OnceLock::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            workers: once_cell::sync::OnceCell::new(),
         }
     }
 
-    fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
-        let handle = Handle::try_current().unwrap_or_else(|_| self.audio_fallback_handle());
-        handle.spawn(task);
+    fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.workers
+            .get_or_try_init(|| {
+                futures::executor::ThreadPoolBuilder::new()
+                    .pool_size(1)
+                    .name_prefix("audio-playback-")
+                    .create()
+            })
+            .map_err(|err| format!("Cannot start asset audio worker: {err}"))?
+            .spawn_ok(task);
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(task);
+        Ok(())
     }
 
     fn resolve_paths(&self, event: &AudioEventRts) -> Vec<PathBuf> {
@@ -192,7 +186,8 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
         let asset_manager = Arc::clone(&self.asset_manager);
         let handle_map = Arc::clone(&self.handle_map);
 
-        self.spawn(async move {
+        let request_token = Arc::clone(&token);
+        let started = self.spawn(async move {
             for path in paths {
                 if !handle_map
                     .lock()
@@ -257,8 +252,16 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
                 requests.remove(&handle);
             }
         });
-
-        Ok(())
+        if started.is_err() {
+            let mut requests = self.handle_map.lock().unwrap_or_else(|e| e.into_inner());
+            if requests
+                .get(&handle)
+                .is_some_and(|request| Arc::ptr_eq(&request.token, &request_token))
+            {
+                requests.remove(&handle);
+            }
+        }
+        started
     }
 
     fn stop(&self, handle: AudioHandle) {
@@ -285,12 +288,9 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             return;
         };
 
-        let asset_manager = Arc::clone(&self.asset_manager);
-        self.spawn(async move {
-            if let Err(err) = asset_manager.pause_audio_instance(instance_id) {
-                log::debug!("Failed to pause audio instance {}: {}", instance_id, err);
-            }
-        });
+        if let Err(err) = self.asset_manager.pause_audio_instance(instance_id) {
+            log::debug!("Failed to pause audio instance {instance_id}: {err}");
+        }
     }
 
     fn resume(&self, handle: AudioHandle) {
@@ -305,12 +305,9 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             return;
         };
 
-        let asset_manager = Arc::clone(&self.asset_manager);
-        self.spawn(async move {
-            if let Err(err) = asset_manager.resume_audio_instance(instance_id) {
-                log::debug!("Failed to resume audio instance {}: {}", instance_id, err);
-            }
-        });
+        if let Err(err) = self.asset_manager.resume_audio_instance(instance_id) {
+            log::debug!("Failed to resume audio instance {instance_id}: {err}");
+        }
     }
 
     fn is_playing(&self, handle: AudioHandle) -> bool {
@@ -344,17 +341,12 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
         };
 
         let volume = event.get_volume().clamp(0.0, 1.0);
-        let asset_manager = Arc::clone(&self.asset_manager);
-        self.spawn(async move {
-            if let Err(err) = asset_manager.set_audio_instance_volume(instance_id, volume) {
-                log::debug!(
-                    "Failed to update audio instance {} volume to {}: {}",
-                    instance_id,
-                    volume,
-                    err
-                );
-            }
-        });
+        if let Err(err) = self
+            .asset_manager
+            .set_audio_instance_volume(instance_id, volume)
+        {
+            log::debug!("Failed to set audio instance {instance_id} volume to {volume}: {err}");
+        }
     }
 }
 
@@ -405,6 +397,16 @@ mod tests {
             .await
             .unwrap();
         manager.release_asset(handle);
-        assert!(manager.evict_asset(handle).await.unwrap() > 0);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            // Completion is recorded before the worker releases its cache reference.
+            loop {
+                if manager.evict_asset(handle).await.is_ok_and(|size| size > 0) {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
     }
 }

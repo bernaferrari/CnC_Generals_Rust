@@ -59,7 +59,6 @@ chrono = { workspace = true }
 # 3D Math and linear algebra  
 glam = {workspace = true, features = ["serde"]}
 ultraviolet = {workspace = true, features = ["serde", "bytemuck"]}
-mint = {workspace = true}
 
 # Graphics and rendering (wgpu is the device backend; do not add Direct3D crates)
 wgpu = {workspace = true, features = ["wgsl", "spirv"]}
@@ -79,8 +78,6 @@ naga = {workspace = true, features = ["wgsl-in", "spv-out", "hlsl-out"]}
 image = {workspace = true, features = ["png", "tga", "jpeg", "bmp", "dds"]}
 
 # Audio support
-# Single comprehensive game audio library (replaces cpal + rodio + hound)
-kira = {workspace = true, features = ["symphonia", "wav", "ogg", "flac", "mp3"]}
 realfft = { workspace = true }
 num_cpus = {workspace = true}
 
@@ -113,7 +110,7 @@ dashmap = {workspace = true}
 
 # Platform-specific dependencies
 # Windows `windows` crate (Foundation / Direct3D / DXGI / WASAPI / input) is unused.
-# Production GameClient talks to the OS through wgpu + winit + kira only.
+# Production GameClient talks to the OS through wgpu, winit and Rodio.
 
 # Linux Platform - X11/Wayland, ALSA/PulseAudio, Vulkan support
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
@@ -219,10 +216,12 @@ harness = false
 path = "benches/rendering.rs"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+futures = { workspace = true, features = ["thread-pool"] }
 rodio = { workspace = true }
 tokio = { workspace = true }
 spirv-reflect = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
 rodio = { workspace = true, features = ["wasm-bindgen"] }
 tokio = { version = "1.53.1", default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }

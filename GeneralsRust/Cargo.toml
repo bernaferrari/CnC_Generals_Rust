@@ -123,7 +123,6 @@ scoped-tls = "1.0.1"
 rand = { version = "0.10.2", features = ["std", "std_rng"] }
 glam = { version = "0.33.7", features = ["serde", "bytemuck"] }
 ultraviolet = { version = "0.10.0", features = ["serde", "bytemuck"] }
-mint = "0.5.9"
 wide = "1.7.0"
 
 # UI & graphics
@@ -142,8 +141,7 @@ font8x8 = "0.3.1"
 spirv-reflect = "0.2.3"
 
 # Audio / input
-kira = { version = "0.12.4", features = ["mp3", "ogg", "flac", "wav"] }
-rodio = { version = "0.22.2", features = ["playback", "wav", "symphonia"] }
+rodio = { version = "0.22.2", features = ["playback", "wav", "symphonia", "symphonia-adpcm"] }
 cpal = "0.18.2"
 hound = "3.5.1"
 symphonia = { version = "0.6.1", features = ["all"] }

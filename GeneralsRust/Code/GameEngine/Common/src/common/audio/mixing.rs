@@ -443,6 +443,7 @@ struct DelayLine {
     read_pos: usize,
     write_pos: usize,
     feedback: f32,
+    damped: f32,
 }
 
 struct AllPassFilter {
@@ -470,10 +471,11 @@ impl SimpleReverb {
         for &length in &delay_lengths {
             let adjusted_length = (length as f32 * sample_rate / 44100.0) as usize;
             reverb.delay_lines.push(DelayLine {
-                buffer: vec![0.0; adjusted_length],
+                buffer: vec![0.0; adjusted_length.max(1)],
                 read_pos: 0,
                 write_pos: 0,
                 feedback: 0.84,
+                damped: 0.0,
             });
         }
 
@@ -482,7 +484,7 @@ impl SimpleReverb {
         for &length in &allpass_lengths {
             let adjusted_length = (length as f32 * sample_rate / 44100.0) as usize;
             reverb.all_pass_filters.push(AllPassFilter {
-                buffer: vec![0.0; adjusted_length],
+                buffer: vec![0.0; adjusted_length.max(1)],
                 read_pos: 0,
                 write_pos: 0,
                 feedback: 0.5,
@@ -527,8 +529,9 @@ impl AudioEffect for SimpleReverb {
 
                 // Write input + feedback to delay line
                 let input_sample = if i % 2 == 0 { input_left } else { input_right };
+                delay_line.damped += (1.0 - self.damping) * (delay_output - delay_line.damped);
                 delay_line.buffer[delay_line.write_pos] =
-                    input_sample + delay_output * delay_line.feedback;
+                    input_sample + delay_line.damped * delay_line.feedback;
 
                 delay_line.read_pos = (delay_line.read_pos + 1) % delay_line.buffer.len();
                 delay_line.write_pos = (delay_line.write_pos + 1) % delay_line.buffer.len();
@@ -553,6 +556,11 @@ impl AudioEffect for SimpleReverb {
         match name {
             "room_size" => self.room_size = value.clamp(0.0, 1.0),
             "damping" => self.damping = value.clamp(0.0, 1.0),
+            "feedback" => {
+                for line in &mut self.delay_lines {
+                    line.feedback = value.clamp(0.0, 0.95);
+                }
+            }
             "wet_level" => self.wet_level = value.clamp(0.0, 1.0),
             "dry_level" => self.dry_level = value.clamp(0.0, 1.0),
             _ => {}
@@ -562,6 +570,7 @@ impl AudioEffect for SimpleReverb {
     fn reset(&mut self) {
         for delay_line in &mut self.delay_lines {
             delay_line.buffer.fill(0.0);
+            delay_line.damped = 0.0;
             delay_line.read_pos = 0;
             delay_line.write_pos = 0;
         }
