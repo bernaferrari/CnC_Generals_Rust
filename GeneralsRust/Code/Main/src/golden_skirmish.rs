@@ -2072,7 +2072,7 @@ fn run_map_world_skirmish(
         .map(|event| u64::from(event.carried_amount))
         .sum();
     let retail_gather_ok = gathered && retail_supply_target && carried_income > 0;
-    debug!("retail supply collector {gatherer:?} deposited {carried_income} in cash");
+    log::debug!("retail supply collector {gatherer:?} deposited {carried_income} in cash");
 
     let save_load_ok = mid_match_save_load_ok(logic, map_identity, definitions);
 
