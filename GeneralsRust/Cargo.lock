@@ -3823,6 +3823,9 @@ dependencies = [
 [[package]]
 name = "generals_ui"
 version = "0.1.0"
+dependencies = [
+ "web-time",
+]
 
 [[package]]
 name = "generator"

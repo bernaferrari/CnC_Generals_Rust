@@ -1,7 +1,11 @@
 //! Policies from C++ ProcessAnimateWindow.cpp and AnimateWindowManager.cpp.
 use crate::{AnimationType, Coord2D, Coord2DF};
 use std::cmp::min;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+pub use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+pub use web_time::Instant;
 
 mod no_op;
 use no_op::ProcessAnimateWindowNoOp;

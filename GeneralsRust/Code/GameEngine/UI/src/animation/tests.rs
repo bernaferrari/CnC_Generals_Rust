@@ -1,7 +1,7 @@
 use crate::{AnimateWindowManager, AnimationTarget, AnimationType};
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 // An observable geometry adapter used only by tests. The model itself adds no Rc or cell.
 #[derive(Clone)]

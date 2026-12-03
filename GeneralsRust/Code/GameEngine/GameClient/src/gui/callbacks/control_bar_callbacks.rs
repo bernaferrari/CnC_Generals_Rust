@@ -390,13 +390,13 @@ impl ControlBarCallbacks {
         parent: Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        self.update_window_animations_at(parent, std::time::Instant::now(), receiving_manager);
+        self.update_window_animations_at(parent, generals_ui::animation::Instant::now(), receiving_manager);
     }
 
     pub fn update_window_animations_at(
         &mut self,
         parent: Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>,
-        now: std::time::Instant,
+        now: generals_ui::animation::Instant,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
         self.animate_manager.update_at(now);
@@ -1809,7 +1809,7 @@ mod tests {
             assert_eq!(peer.borrow().get_position(), initial);
             initial
         });
-        let now = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let now = generals_ui::animation::Instant::now() + std::time::Duration::from_secs(1);
         owner.with_manager(|manager| {
             callbacks.update_window_animations_at(Some(parent.clone()), now, manager);
             assert_ne!(parent.borrow().get_position(), initial);
