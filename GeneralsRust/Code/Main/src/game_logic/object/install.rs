@@ -311,28 +311,11 @@ impl Object {
     /// C++ ActiveBody::onSubdualChange → ProjectileUpdateInterface::projectileNowJammed.
     /// DumbProjectileBehavior is empty; MissileAIUpdate scatters and loses lock.
     pub(crate) fn projectile_now_jammed(&mut self) {
-        use crate::game_logic::host_ecm_jam::{
-            ecm_missile_scatter_offset_with, is_dumb_projectile_shell_name,
-            is_ecm_jam_projectile_flags,
-        };
-        let proj = self.is_kind_of(KindOf::Projectile);
-        if !is_ecm_jam_projectile_flags(proj, &self.template_name, false) {
-            return;
-        }
-        if is_dumb_projectile_shell_name(&self.template_name)
-            || self.technical_cannon_shell_projectile
-        {
-            return;
-        }
-        let pos = self.get_position();
-        // Draws come from the world's scoped logic stream (GameLogicRandomValue).
-        let (sx, sz) = ecm_missile_scatter_offset_with(
-            game_engine::common::random_value::get_game_logic_random_value,
-        );
-        // MissileAIUpdate.cpp:777-809 never assigns m_isJammed.  The two
-        // scatter draws are the Object-edge observable remaining here; the
-        // authored combat projectile owns the actual machine-goal mutation.
-        let _scattered_aim = [pos.x + sx, 0.0, pos.z + sz];
+        // MissileAIUpdate.cpp:777-809 consumes two logic-random draws only
+        // while scattering the live MoveTo goal. Object does not own that
+        // machine state; GameLogic performs the draw and combat-projectile
+        // mutation at the same ActiveBody subdued edge. Keeping no draw here
+        // avoids a duplicate non-C++ RNG consumption before that owner runs.
     }
 
     pub fn set_disabled_subdued(

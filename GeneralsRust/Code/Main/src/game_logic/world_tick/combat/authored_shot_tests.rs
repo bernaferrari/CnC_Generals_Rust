@@ -539,7 +539,7 @@ fn authored_ecm_primary_only_pulses_its_target_and_stops_with_fire() {
     for frame in 100..104 {
         world.set_current_frame(frame);
         step(&mut world, &[source, first, second]);
-        world.update_ecm_missile_jam();
+        world.update_ecm_missile_jam().unwrap();
     }
     assert_eq!(world.objects[&first].subdual_damage, 0.0);
     assert_eq!(world.objects[&second].subdual_damage, 0.0);
@@ -604,7 +604,7 @@ fn authored_ecm_missile_jammer_uses_slot_shot_and_world_owned_delay() {
     assert!(second.objects[&foreign_missile].is_subdued());
     first.set_current_frame(u64::from(last) + 29);
     first.tick_native_lifecycle(source).unwrap();
-    first.update_ecm_missile_jam();
+    first.update_ecm_missile_jam().unwrap();
     assert!(!first.objects[&missile].is_subdued());
     first.set_current_frame(u64::from(last) + 30);
     first.tick_native_lifecycle(source).unwrap();

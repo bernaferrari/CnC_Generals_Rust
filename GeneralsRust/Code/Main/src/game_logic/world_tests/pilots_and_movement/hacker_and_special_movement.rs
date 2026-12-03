@@ -2210,7 +2210,7 @@ fn disable_vehicle_hack_rejects_non_lotus() {
 #[test]
 fn ecm_missile_jam_scatters_in_flight_projectile() {
     use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
-    use crate::game_logic::host_ecm_jam::HOST_ECM_JAM_RADIUS;
+    use crate::game_logic::host_ecm_jam::{ECM_MISSILE_JAMMER_DELAY_FRAMES, HOST_ECM_JAM_RADIUS};
 
     // Weapon.cpp:1077-1127 constructs the retail Tomahawk projectile;
     // ActiveBody.cpp:471-487 and 1280-1286 route SUBDUAL_MISSILE accumulation to
@@ -2263,11 +2263,45 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     );
     let hp_before = logic.objects[&missile].health.current;
     logic.logic_random.script_raw([0x8000_0000; 8]);
-    logic.update_ecm_missile_jam();
 
+    // Retail TomahawkMissile: MaxHealth 200, SubdualDamageCap 400. One 100-
+    // point pulse is only accumulation; the second 650ms pulse crosses the
+    // ActiveBody isSubdued threshold and owns the scatter edge.
+    let rng_before = logic.logic_random.seed_words();
+    logic.update_ecm_missile_jam().unwrap();
+    assert_eq!(logic.objects[&missile].subdual_damage, 100.0);
+    assert_eq!(logic.ecm_missiles_jammed, 0);
+    assert_eq!(logic.logic_random.seed_words(), rng_before);
+    assert_eq!(
+        logic.combat_system.projectiles_snapshot().iter().find(|shot| shot.id == missile).unwrap().target_id,
+        Some(target),
+        "sub-threshold accumulation must not clear the object lock"
+    );
+
+    logic.frame += ECM_MISSILE_JAMMER_DELAY_FRAMES - 1;
+    logic.update_ecm_missile_jam().unwrap();
+    assert_eq!(logic.objects[&missile].subdual_damage, 100.0);
+    logic.frame += 1;
+    let mut expected_random = logic.logic_random.clone();
+    let _ = expected_random.next_int(-75, 75);
+    let _ = expected_random.next_int(-75, 75);
+    logic.update_ecm_missile_jam().unwrap();
+    assert_eq!(
+        logic.logic_random.seed_words(),
+        expected_random.seed_words(),
+        "the subdued edge consumes exactly the two retail scatter draws"
+    );
+
+    assert_eq!(logic.objects[&missile].subdual_damage, 200.0);
     assert!(logic.ecm_missiles_jammed > 0);
     let object = logic.objects.get(&missile).expect("missile still exists");
     assert!(object.is_alive(), "jam must not explode the missile");
+    assert_ne!(
+        object.model_condition_bits
+            & (1u128 << crate::game_logic::host_enum_table_residual::jammed_model_bit()),
+        0,
+        "MissileAIUpdate.cpp:784 sets MODELCONDITION_JAMMED"
+    );
     assert!(
         (object.health.current - hp_before).abs() < 1e-3,
         "SUBDUAL_MISSILE must not deal HP, before={hp_before} after={}",

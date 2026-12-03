@@ -320,7 +320,7 @@ impl GameLogic {
         self.update_horde_modules();
 
         // Authored primary shots use normal combat; the missile jammer is independent.
-        self.update_ecm_missile_jam();
+        self.update_ecm_missile_jam()?;
 
         // Host America Microwave Tank residual: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
