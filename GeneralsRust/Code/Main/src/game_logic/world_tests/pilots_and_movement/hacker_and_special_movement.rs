@@ -2221,9 +2221,12 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
         "TomahawkMissileWeapon",
         "TomahawkMissile",
         "TomahawkMissileLocomotor",
-        |_, _, objects_ini| {
+        |weapon_ini, _, objects_ini| {
+            weapon_ini.push_str(
+                "\nWeapon ECMTankMissileJammer\n  PrimaryDamage = 100\n  PrimaryDamageRadius = 150\n  AttackRange = 15\n  MinimumAttackRange = 10\n  DamageType = SUBDUAL_MISSILE\n  DeathType = NORMAL\n  WeaponSpeed = 600\n  DelayBetweenShots = 650\n  RadiusDamageAffects = ENEMIES NEUTRALS\n  FireFX = FX_ECMTankMissileJammerPulse\nEnd\n",
+            );
             objects_ini.push_str(
-                "Object ChinaTankECM\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody Body\nMaxHealth = 300\nInitialHealth = 300\nEnd\nBehavior = AIUpdateInterface AI\nEnd\nEnd\n",
+                "Object ChinaTankECM\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody Body\nMaxHealth = 300\nInitialHealth = 300\nEnd\nBehavior = AIUpdateInterface AI\nEnd\nBehavior = FireWeaponUpdate Jammer\n Weapon = ECMTankMissileJammer\n ExclusiveWeaponDelay = 1000\nEnd\nEnd\n",
             );
         },
     );
@@ -2268,7 +2271,8 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     // point pulse is only accumulation; the second 650ms pulse crosses the
     // ActiveBody isSubdued threshold and owns the scatter edge.
     let rng_before = logic.logic_random.seed_words();
-    logic.update_ecm_missile_jam().unwrap();
+    logic.tick_native_lifecycle(ecm).unwrap();
+    logic.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(logic.objects[&missile].subdual_damage, 100.0);
     assert_eq!(logic.ecm_missiles_jammed, 0);
     assert_eq!(logic.logic_random.seed_words(), rng_before);
@@ -2279,13 +2283,15 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     );
 
     logic.frame += ECM_MISSILE_JAMMER_DELAY_FRAMES - 1;
-    logic.update_ecm_missile_jam().unwrap();
+    logic.tick_native_lifecycle(ecm).unwrap();
+    logic.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(logic.objects[&missile].subdual_damage, 100.0);
     logic.frame += 1;
     let mut expected_random = logic.logic_random.clone();
     let _ = expected_random.next_int(-75, 75);
     let _ = expected_random.next_int(-75, 75);
-    logic.update_ecm_missile_jam().unwrap();
+    logic.tick_native_lifecycle(ecm).unwrap();
+    logic.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(
         logic.logic_random.seed_words(),
         expected_random.seed_words(),

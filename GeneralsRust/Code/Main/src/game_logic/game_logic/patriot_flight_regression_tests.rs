@@ -41,7 +41,14 @@ pub(in crate::game_logic) fn world_for_with(
     let mut objects_ini = format!("Object PatriotRegressionCarrier\nKindOf = VEHICLE SELECTABLE CAN_ATTACK\nWeaponSet\nConditions = None\nWeapon = PRIMARY {weapon_name}\nEnd\nBody = ActiveBody Body\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\nBehavior = AIUpdateInterface AI\nEnd\nEnd\nObject PatriotRegressionTarget\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody Body\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\nBehavior = AIUpdateInterface AI\nEnd\nGeometry = Sphere\nGeometryMajorRadius = 0\nEnd\n");
     configure(&mut weapon_ini, &mut projectile_ini, &mut objects_ini);
     let mut weapons = HashMap::new();
-    assert_eq!(parse_weapon_definitions_ini_into(&mut weapons, &weapon_ini, WeaponDefinitionLoadType::Normal), 1);
+    let expected_weapon_rows = weapon_ini
+        .lines()
+        .filter(|line| line.trim_start().to_ascii_lowercase().starts_with("weapon "))
+        .count();
+    assert_eq!(
+        parse_weapon_definitions_ini_into(&mut weapons, &weapon_ini, WeaponDefinitionLoadType::Normal),
+        expected_weapon_rows,
+    );
     assert_eq!(weapons[&weapon_name.to_ascii_lowercase()].projectile_name, projectile_name);
 
     let mut parser = crate::assets::IniParser::new();

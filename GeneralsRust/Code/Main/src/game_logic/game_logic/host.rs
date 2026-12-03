@@ -567,10 +567,6 @@ pub struct GameLogic {
     pub(super) point_defense_residual_intercepts: u32,
     /// Honesty: ECMTankMissileJammer missiles jammed/scattered residual.
     pub(super) ecm_missiles_jammed: u32,
-    /// Legacy fallback private-weapon cadence for ECM jammers whose fixture
-    /// omitted the authored FireWeaponUpdate module. Retail-authored modules
-    /// own this state themselves; this is only the bounded residual path.
-    pub(super) ecm_legacy_jammer_next_pulse: std::collections::HashMap<ObjectId, u32>,
     /// Honesty: ECMDisableStream laser beams spawned residual.
     pub(super) ecm_laser_beams_spawned: u32,
     /// Honesty: PointDefenseLaserBeam objects spawned on intercept residual.

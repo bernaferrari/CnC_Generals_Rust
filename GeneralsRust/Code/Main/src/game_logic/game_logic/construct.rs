@@ -305,7 +305,6 @@ impl GameLogic {
             base_defense_residual_fires: 0,
             point_defense_residual_intercepts: 0,
             ecm_missiles_jammed: 0,
-            ecm_legacy_jammer_next_pulse: std::collections::HashMap::new(),
             ecm_laser_beams_spawned: 0,
             point_defense_laser_beams_spawned: 0,
             avenger: crate::game_logic::host_avenger::HostAvengerRegistry::new(),
@@ -1180,7 +1179,6 @@ impl GameLogic {
         self.base_defense_residual_fires = 0;
         self.point_defense_residual_intercepts = 0;
         self.ecm_missiles_jammed = 0;
-        self.ecm_legacy_jammer_next_pulse.clear();
         self.ecm_laser_beams_spawned = 0;
         self.point_defense_laser_beams_spawned = 0;
         self.avenger.clear();
