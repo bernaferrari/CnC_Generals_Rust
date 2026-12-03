@@ -232,7 +232,7 @@ fn special_power_from_template_name(name: &str) -> Option<SpecialPowerType> {
     }
 }
 
-fn special_power_from_object_template(template_name: &str) -> Option<SpecialPowerType> {
+pub(crate) fn special_power_from_object_template(template_name: &str) -> Option<SpecialPowerType> {
     let n = template_name.to_ascii_lowercase();
     if n.contains("scudstorm") {
         Some(SpecialPowerType::ScudStorm)
@@ -314,7 +314,10 @@ fn nonempty_ini(value: Option<&str>) -> Option<String> {
 
 /// Retail residual when leftover ThingFactory is empty.
 pub fn residual_missile_launcher_ini(template_name: &str) -> Option<HostMissileLauncherIni> {
-    let power = special_power_from_object_template(template_name)?;
+    residual_ini_for_power(special_power_from_object_template(template_name)?)
+}
+
+fn residual_ini_for_power(power: SpecialPowerType) -> Option<HostMissileLauncherIni> {
     let mut ini = HostMissileLauncherIni::default();
     match power {
         SpecialPowerType::ScudStorm => {
@@ -341,9 +344,50 @@ pub fn missile_launcher_ini_for_template(template_name: &str) -> Option<HostMiss
         .or_else(|| residual_missile_launcher_ini(template_name))
 }
 
+impl crate::game_logic::Object {
+    pub(crate) fn missile_launcher_ini(&self) -> Option<HostMissileLauncherIni> {
+        leftover_missile_launcher_module_data(&self.template_name)
+            .or_else(|| residual_ini_for_power(self.residual_missile_launcher_power()?))
+    }
+
+    pub(crate) fn installed_missile_launcher_power(&self) -> Option<SpecialPowerType> {
+        leftover_missile_launcher_module_data(&self.template_name)
+            .and_then(|ini| special_power_from_template_name(&ini.special_power_template_name))
+            .or_else(|| self.residual_missile_launcher_power())
+    }
+
+    fn residual_missile_launcher_power(&self) -> Option<SpecialPowerType> {
+        self.get_template()
+            .legacy_traits_for_name(&self.template_name)
+            .map_or_else(
+                || special_power_from_object_template(&self.template_name),
+                |traits| traits.missile_launcher.clone(),
+            )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_object_uses_its_effective_missile_launcher_name() {
+        use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
+        let mut object = Object::new(
+            ThingTemplate::new("KernelMissileAliasNuclearMissile"),
+            ObjectId(1),
+            Team::China,
+        );
+        assert_eq!(object.installed_missile_launcher_power(), Some(SpecialPowerType::NuclearMissile));
+
+        object.template_name = "KernelMissileAliasScudStorm".into();
+        assert_eq!(object.installed_missile_launcher_power(), Some(SpecialPowerType::ScudStorm));
+        assert_eq!(object.missile_launcher_ini().unwrap().special_power_template_name, "SuperweaponScudStorm");
+
+        object.template_name = "KernelMissileAliasInfantry".into();
+        assert!(object.installed_missile_launcher_power().is_none());
+        assert!(object.missile_launcher_ini().is_none());
+    }
 
     fn ini_with_door_fx() -> HostMissileLauncherIni {
         let mut ini = residual_missile_launcher_ini("GLAScudStorm").unwrap();

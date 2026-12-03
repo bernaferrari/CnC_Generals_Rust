@@ -53,15 +53,16 @@ pub(crate) struct ReceivingDrawModels {
     transition_particle_modules: Box<[(u32, String)]>,
     /// Selection is a pure function of (immutable modules, bits); every object
     /// of this template asks for the same few condition masks every frame.
-    select_cache: SelectCache,
+    select_cache: SelectCache<DrawSelection>,
+    first_model_cache: SelectCache<String>,
 }
 
 /// Memo of `ReceivingDrawModels::select`. A copy starts empty and the cache is
 /// never part of the value's identity.
-#[derive(Debug, Default)]
-struct SelectCache(
+#[derive(Debug)]
+struct SelectCache<T>(
     std::sync::Mutex<
-        game_engine::common::fast_hash::FxHashMap<u128, DrawSelection>,
+        game_engine::common::fast_hash::FxHashMap<u128, T>,
     >,
 );
 
@@ -89,18 +90,37 @@ impl DrawSelection {
     }
 }
 
-impl SelectCache {
+impl<T: Clone> SelectCache<T> {
     /// Distinct condition masks per template are few; bound it regardless.
     const MAX_ENTRIES: usize = 256;
+
+    fn get(&self, bits: u128) -> Option<T> {
+        self.0.lock().ok()?.get(&bits).cloned()
+    }
+
+    fn insert(&self, bits: u128, value: &T) {
+        if let Ok(mut cache) = self.0.lock() {
+            if cache.len() >= Self::MAX_ENTRIES {
+                cache.clear();
+            }
+            cache.insert(bits, value.clone());
+        }
+    }
 }
 
-impl Clone for SelectCache {
+impl<T> Default for SelectCache<T> {
+    fn default() -> Self {
+        Self(Default::default())
+    }
+}
+
+impl<T> Clone for SelectCache<T> {
     fn clone(&self) -> Self {
         Self::default()
     }
 }
 
-impl PartialEq for SelectCache {
+impl<T> PartialEq for SelectCache<T> {
     fn eq(&self, _: &Self) -> bool {
         true
     }
@@ -150,10 +170,8 @@ impl ReceivingDrawModels {
     }
 
     fn native_render_selection(&self, bits: u128) -> std::result::Result<DrawSelection, ()> {
-        if let Ok(cache) = self.select_cache.0.lock() {
-            if let Some(hit) = cache.get(&bits) {
-                return Ok(hit.clone());
-            }
+        if let Some(hit) = self.select_cache.get(bits) {
+            return Ok(hit);
         }
         let rows = crate::assets::ObjectDefinition::select_native_render_draws_from_modules(
             &self.modules,
@@ -161,12 +179,7 @@ impl ReceivingDrawModels {
             self.base_model.as_deref(),
         )?;
         let selected = DrawSelection::new(rows);
-        if let Ok(mut cache) = self.select_cache.0.lock() {
-            if cache.len() >= SelectCache::MAX_ENTRIES {
-                cache.clear();
-            }
-            cache.insert(bits, selected.clone());
-        }
+        self.select_cache.insert(bits, &selected);
         Ok(selected)
     }
 
@@ -223,8 +236,14 @@ impl ReceivingDrawModels {
 
     /// First model key of `select`, without cloning the selected states.
     pub(crate) fn first_model_key(&self, bits: u128) -> String {
-        crate::assets::ObjectDefinition::first_selected_model_key_from_modules(&self.modules, bits)
-            .unwrap_or_else(|| self.base_model.clone().unwrap_or_default())
+        if let Some(hit) = self.first_model_cache.get(bits) {
+            return hit;
+        }
+        let key =
+            crate::assets::ObjectDefinition::first_selected_model_key_from_modules(&self.modules, bits)
+                .unwrap_or_else(|| self.base_model.clone().unwrap_or_default());
+        self.first_model_cache.insert(bits, &key);
+        key
     }
 
     pub(crate) fn select(&self, bits: u128) -> Arc<[AuthoredDrawModel]> {
@@ -782,12 +801,19 @@ pub(crate) struct LegacyTemplateTraits {
     pub(crate) wave_guide: bool,
     pub(crate) ecm_jammer: bool,
     pub(crate) ambulance_healer: bool,
+    pub(crate) black_market: bool,
+    pub(crate) fake_black_market: bool,
+    pub(crate) oil_derrick: bool,
+    pub(crate) supply_drop_zone: bool,
+    pub(crate) missile_launcher: Option<crate::command_system::SpecialPowerType>,
 }
 
 impl LegacyTemplateTraits {
     fn from_name(name: &str) -> Self {
         use crate::game_logic::{
-            host_ecm_jam, host_fire_weapon_when_damaged, host_heal, host_wave_guide,
+            host_black_market, host_ecm_jam, host_fire_weapon_when_damaged, host_heal,
+            host_missile_launcher_building_update, host_oil_derrick, host_supply_drop_zone,
+            host_wave_guide,
         };
 
         Self {
@@ -797,6 +823,11 @@ impl LegacyTemplateTraits {
             wave_guide: host_wave_guide::is_wave_guide_template(name),
             ecm_jammer: host_ecm_jam::is_ecm_jammer(name),
             ambulance_healer: host_heal::is_ambulance_healer(name),
+            black_market: host_black_market::is_black_market_template(name),
+            fake_black_market: host_black_market::is_fake_black_market_template(name),
+            oil_derrick: host_oil_derrick::is_oil_derrick_template(name),
+            supply_drop_zone: host_supply_drop_zone::is_supply_drop_zone_template(name),
+            missile_launcher: host_missile_launcher_building_update::special_power_from_object_template(name),
         }
     }
 }
@@ -2382,6 +2413,7 @@ impl ThingTemplate {
         self.authored_draw_modules = Some(std::sync::Arc::new(ReceivingDrawModels {
             base_model: self.model_name.clone(),
             select_cache: SelectCache::default(),
+            first_model_cache: SelectCache::default(),
             modules: modules.to_vec().into_boxed_slice(),
             transition_particle_modules: modules.iter().enumerate().filter_map(|(index, module)| {
                 let has_transition = module.condition_states.iter().any(|state| state.is_transition);

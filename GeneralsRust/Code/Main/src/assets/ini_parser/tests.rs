@@ -346,13 +346,22 @@ fn compiled_particle_draws_follow_conditions_and_installed_draw_ownership() {
     parser.parse_ini_content(r#"
 Object ParticleProbe
   Draw = W3DModelDraw ParticleDraw
+    IgnoreConditionStates = DAMAGED
     DefaultConditionState
       Model = DefaultProbe
       ParticleSysBone = turret IdleParticles
     End
+    ConditionState = DAMAGED
+      Model = IgnoredProbe
+      ParticleSysBone = turret IgnoredParticles
+    End
     ConditionState = MOVING
       Model = MobileProbe
       ParticleSysBone = turret MovingParticles
+    End
+    ConditionState = ATTACKING REALLYDAMAGED
+      Model = AttackProbe
+      ParticleSysBone = turret AttackParticles
     End
     TransitionState = TRANS_Standing TRANS_Moving
       Model = TransitionProbe
@@ -370,9 +379,19 @@ End
     let draws = definition.compile_particle_draws();
     assert_eq!(draws.len(), 1);
 
-    let unrelated = model_condition_bit("DAMAGED");
+    let ignored = model_condition_bit("DAMAGED");
     let moving = model_condition_bit("MOVING");
-    for (bits, expected) in [(0, "IdleParticles"), (unrelated, "IdleParticles"), (moving, "MovingParticles")] {
+    let attacking = model_condition_bit("ATTACKING");
+    let damaged = model_condition_bit("REALLYDAMAGED");
+    for (bits, expected) in [
+        (0, "IdleParticles"),
+        (ignored, "IdleParticles"),
+        (moving, "MovingParticles"),
+        (moving | ignored, "MovingParticles"),
+        (attacking | damaged, "AttackParticles"),
+        (attacking, "AttackParticles"),
+        (attacking | moving, "MovingParticles"),
+    ] {
         let selected = definition.particle_sys_bones_for_compiled_draws(&draws, bits, |_| false);
         assert!(selected.iter().any(|(_, system)| system == expected));
         assert_eq!(selected, definition.particle_sys_bones_for_conditions(bits));

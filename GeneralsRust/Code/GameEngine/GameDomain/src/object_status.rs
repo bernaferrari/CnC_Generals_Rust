@@ -24,10 +24,8 @@ impl ObjectShroudStatus {
 }
 
 pub fn object_status_bit_by_name(name: &str) -> Option<u64> {
-    STATUS_FLAG_LOOKUP
-        .iter()
-        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
-        .map(|(_, bit)| *bit)
+    let index = object_status_bit_name_index(name)?;
+    (index != 0).then_some(1 << index)
 }
 
 /// Parse a sequence of status-bit tokens into a mask.
@@ -120,49 +118,105 @@ where
     Ok(mask)
 }
 
-const STATUS_FLAG_LOOKUP: &[(&str, u64)] = &[
-    ("DESTROYED", 1 << 1),
-    ("CAN_ATTACK", 1 << 2),
-    ("UNDER_CONSTRUCTION", 1 << 3),
-    ("UNSELECTABLE", 1 << 4),
-    ("NO_COLLISIONS", 1 << 5),
-    ("NO_ATTACK", 1 << 6),
-    ("AIRBORNE_TARGET", 1 << 7),
-    ("PARACHUTING", 1 << 8),
-    ("REPULSOR", 1 << 9),
-    ("HIJACKED", 1 << 10),
-    ("AFLAME", 1 << 11),
-    ("BURNED", 1 << 12),
-    ("WET", 1 << 13),
-    ("IS_FIRING_WEAPON", 1 << 14),
-    ("IS_BRAKING", 1 << 15),
-    ("STEALTHED", 1 << 16),
-    ("DETECTED", 1 << 17),
-    ("CAN_STEALTH", 1 << 18),
-    ("SOLD", 1 << 19),
-    ("UNDERGOING_REPAIR", 1 << 20),
-    ("RECONSTRUCTING", 1 << 21),
-    ("MASKED", 1 << 22),
-    ("IS_ATTACKING", 1 << 23),
-    ("USING_ABILITY", 1 << 24),
-    ("IS_AIMING_WEAPON", 1 << 25),
-    ("NO_ATTACK_FROM_AI", 1 << 26),
-    ("IGNORING_STEALTH", 1 << 27),
-    ("IS_CARBOMB", 1 << 28),
-    ("DECK_HEIGHT_OFFSET", 1 << 29),
-    ("STATUS_RIDER1", 1 << 30),
-    ("STATUS_RIDER2", 1 << 31),
-    ("STATUS_RIDER3", 1 << 32),
-    ("STATUS_RIDER4", 1 << 33),
-    ("STATUS_RIDER5", 1 << 34),
-    ("STATUS_RIDER6", 1 << 35),
-    ("STATUS_RIDER7", 1 << 36),
-    ("STATUS_RIDER8", 1 << 37),
-    ("FAERIE_FIRE", 1 << 38),
-    ("KILLING_SELF", 1 << 39),
-    ("REASSIGN_PARKING", 1 << 40),
-    ("BOOBY_TRAPPED", 1 << 41),
-    ("IMMOBILE", 1 << 42),
-    ("DISGUISED", 1 << 43),
-    ("DEPLOYED", 1 << 44),
+/// C++ ObjectStatusMaskType::s_bitNameList, in bit order.
+pub const OBJECT_STATUS_BIT_NAME_LIST: &[&str] = &[
+    "NONE",
+    "DESTROYED",
+    "CAN_ATTACK",
+    "UNDER_CONSTRUCTION",
+    "UNSELECTABLE",
+    "NO_COLLISIONS",
+    "NO_ATTACK",
+    "AIRBORNE_TARGET",
+    "PARACHUTING",
+    "REPULSOR",
+    "HIJACKED",
+    "AFLAME",
+    "BURNED",
+    "WET",
+    "IS_FIRING_WEAPON",
+    "IS_BRAKING",
+    "STEALTHED",
+    "DETECTED",
+    "CAN_STEALTH",
+    "SOLD",
+    "UNDERGOING_REPAIR",
+    "RECONSTRUCTING",
+    "MASKED",
+    "IS_ATTACKING",
+    "USING_ABILITY",
+    "IS_AIMING_WEAPON",
+    "NO_ATTACK_FROM_AI",
+    "IGNORING_STEALTH",
+    "IS_CARBOMB",
+    "DECK_HEIGHT_OFFSET",
+    "STATUS_RIDER1",
+    "STATUS_RIDER2",
+    "STATUS_RIDER3",
+    "STATUS_RIDER4",
+    "STATUS_RIDER5",
+    "STATUS_RIDER6",
+    "STATUS_RIDER7",
+    "STATUS_RIDER8",
+    "FAERIE_FIRE",
+    "KILLING_SELF",
+    "REASSIGN_PARKING",
+    "BOOBY_TRAPPED",
+    "IMMOBILE",
+    "DISGUISED",
+    "DEPLOYED",
 ];
+
+/// A token must match its first ASCII letter and length before its full name
+/// can match. Each bit in the index denotes the original status ordinal.
+const STATUS_NAMES_BY_INITIAL: [u64; 26] = {
+    let mut masks = [0; 26];
+    let mut i = 0;
+    while i < OBJECT_STATUS_BIT_NAME_LIST.len() {
+        let initial = (OBJECT_STATUS_BIT_NAME_LIST[i].as_bytes()[0] - b'A') as usize;
+        masks[initial] |= 1 << i;
+        i += 1;
+    }
+    masks
+};
+const STATUS_NAMES_BY_LENGTH: [u64; 32] = {
+    let mut masks = [0; 32];
+    let mut i = 0;
+    while i < OBJECT_STATUS_BIT_NAME_LIST.len() {
+        masks[OBJECT_STATUS_BIT_NAME_LIST[i].len()] |= 1 << i;
+        i += 1;
+    }
+    masks
+};
+
+/// Find a C++ name ordinal, including the special bit-zero `NONE` name.
+pub fn object_status_bit_name_index(name: &str) -> Option<usize> {
+    let initial = name.as_bytes().first()?.to_ascii_uppercase().wrapping_sub(b'A');
+    let mut candidates =
+        STATUS_NAMES_BY_INITIAL.get(initial as usize)? & STATUS_NAMES_BY_LENGTH.get(name.len())?;
+    while candidates != 0 {
+        let index = candidates.trailing_zeros() as usize;
+        if OBJECT_STATUS_BIT_NAME_LIST[index].eq_ignore_ascii_case(name) {
+            return Some(index);
+        }
+        candidates &= candidates - 1;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_name_index_preserves_ordinals_and_none_policy() {
+        for (index, name) in OBJECT_STATUS_BIT_NAME_LIST.iter().enumerate() {
+            assert_eq!(object_status_bit_name_index(name), Some(index));
+            assert_eq!(object_status_bit_name_index(&name.to_ascii_lowercase()), Some(index));
+            assert_eq!(object_status_bit_by_name(name), (index != 0).then_some(1 << index));
+        }
+        for miss in ["", "STATuS_RIDER0", "DEPLOYE!", "StealthEd ", "é", "ＷＥＴ"] {
+            assert_eq!(object_status_bit_name_index(miss), None);
+        }
+    }
+}

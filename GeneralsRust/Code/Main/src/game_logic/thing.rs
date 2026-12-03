@@ -192,6 +192,9 @@ pub struct Thing {
     cached_angle: f32,
     cached_dir_vector: Vec3,
     cache_valid: bool,
+    /// Exact X/Z components used for the last matrix-derived yaw.
+    #[serde(skip)]
+    cached_yaw_facing: Option<[u32; 2]>,
 }
 
 impl Thing {
@@ -205,6 +208,7 @@ impl Thing {
             cached_angle: 0.0,
             cached_dir_vector: Vec3::X,
             cache_valid: false,
+            cached_yaw_facing: None,
         };
         thing.update_cache();
         thing
@@ -221,7 +225,7 @@ impl Thing {
     pub fn set_position(&mut self, position: Vec3) {
         // CPP Thing.cpp:145–161 preserves the complete rotation/scale basis.
         self.transform.w_axis = position.extend(1.0);
-        self.refresh_cache_given_angle(self.cached_angle);
+        self.refresh_position_cache();
     }
 
     pub fn set_orientation(&mut self, angle: f32) {
@@ -272,16 +276,27 @@ impl Thing {
         // setTransformMatrix and raw serde restoration derive yaw from the
         // facing matrix; they do not carry a caller-supplied cached angle.
         let forward = self.transform.x_axis.truncate();
-        let angle = (-forward.z).atan2(forward.x);
-        self.refresh_cache_given_angle(angle);
+        // Compare bits so signed zero keeps its original atan2 quadrant.
+        let facing = [forward.x.to_bits(), forward.z.to_bits()];
+        if self.cached_yaw_facing == Some(facing) {
+            self.refresh_position_cache();
+        } else {
+            self.refresh_cache_given_angle((-forward.z).atan2(forward.x));
+            self.cached_yaw_facing = Some(facing);
+        }
     }
 
     fn refresh_cache_given_angle(&mut self, angle: f32) {
-        self.cached_position = self.transform.w_axis.truncate();
         self.cached_angle = angle;
         self.cached_dir_vector = Vec3::new(angle.cos(), 0.0, -angle.sin());
+        self.cached_yaw_facing = None;
+        self.refresh_position_cache();
+    }
+
+    fn refresh_position_cache(&mut self) {
+        self.cached_position = self.transform.w_axis.truncate();
         self.geometry.position = self.cached_position;
-        self.geometry.rotation = angle;
+        self.geometry.rotation = self.cached_angle;
         self.cache_valid = true;
     }
 
@@ -332,6 +347,7 @@ impl Clone for Thing {
             cached_angle: self.cached_angle,
             cached_dir_vector: self.cached_dir_vector,
             cache_valid: self.cache_valid,
+            cached_yaw_facing: self.cached_yaw_facing,
         }
     }
 }

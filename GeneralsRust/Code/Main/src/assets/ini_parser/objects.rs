@@ -5,6 +5,7 @@ pub(crate) struct CompiledParticleDraw {
     module_index: usize,
     relevant_conditions: u128,
     default_state: Option<usize>,
+    exact_states: game_engine::common::fast_hash::FxHashMap<u128, usize>,
     has_transition: bool,
 }
 
@@ -669,15 +670,23 @@ impl ObjectDefinition {
                     .ok()?
                     .map(|(index, _)| index);
                 let mut relevant_conditions = 0;
-                for state in module.condition_states.iter().filter(|state| !state.is_transition) {
+                let mut exact_states = game_engine::common::fast_hash::FxHashMap::default();
+                for (index, state) in module.condition_states.iter().enumerate() {
+                    if state.is_transition {
+                        continue;
+                    }
                     for &conditions in state.condition_set_masks().iter().flatten() {
                         relevant_conditions |= conditions;
+                        // An exact match has no extra bits. The first state
+                        // with that mask wins every tie in the original scan.
+                        exact_states.entry(conditions).or_insert(index);
                     }
                 }
                 Some(CompiledParticleDraw {
                     module_index,
-                    relevant_conditions,
+                    relevant_conditions: relevant_conditions & !module.ignored_conditions()?,
                     default_state,
+                    exact_states,
                     has_transition: module.condition_states.iter().any(|state| state.is_transition),
                 })
             })
@@ -693,14 +702,18 @@ impl ObjectDefinition {
         let mut bones = Vec::new();
         for draw in draws {
             let module = &self.draw_modules[draw.module_index];
-            let state = if condition_bits & draw.relevant_conditions == 0 {
-                draw.default_state.map(|index| &module.condition_states[index])
+            let query = condition_bits & draw.relevant_conditions;
+            let index = if query == 0 {
+                draw.default_state
+            } else if let Some(&index) = draw.exact_states.get(&query) {
+                Some(index)
             } else {
                 module.selected_condition_state_for_conditions(condition_bits)
                     .ok()
                     .flatten()
-                    .map(|(_, state)| state)
+                    .map(|(index, _)| index)
             };
+            let state = index.map(|index| &module.condition_states[index]);
             module.append_unowned_particles(
                 state,
                 draw.has_transition,
@@ -1121,16 +1134,7 @@ impl DrawModuleDefinition {
         &self,
         condition_bits: u128,
     ) -> std::result::Result<Option<(usize, &DrawConditionStateDefinition)>, ()> {
-        // Flags parsed at INI load; recomputed only when they cannot be
-        // trusted (unknown token, or tokens edited after load).
-        let ignored_bits = match self.ignored_condition_mask {
-            _ if self.ignored_condition_tokens.is_empty() => Some(0),
-            Some(mask) if mask != 0 => Some(mask),
-            _ => ObjectDefinition::condition_tokens_mask(&self.ignored_condition_tokens),
-        };
-        let Some(ignored_bits) = ignored_bits else {
-            return Err(());
-        };
+        let ignored_bits = self.ignored_conditions().ok_or(())?;
         let query_bits = condition_bits & !ignored_bits;
 
         let mut best_state: Option<(usize, &DrawConditionStateDefinition)> = None;
@@ -1162,6 +1166,14 @@ impl DrawModuleDefinition {
         }
 
         Ok(best_state)
+    }
+
+    fn ignored_conditions(&self) -> Option<u128> {
+        match self.ignored_condition_mask {
+            _ if self.ignored_condition_tokens.is_empty() => Some(0),
+            Some(mask) if mask != 0 => Some(mask),
+            _ => ObjectDefinition::condition_tokens_mask(&self.ignored_condition_tokens),
+        }
     }
 
     pub(super) fn authored_draw_model(

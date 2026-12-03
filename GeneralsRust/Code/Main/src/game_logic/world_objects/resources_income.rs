@@ -348,10 +348,17 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                let fake = is_fake_black_market_template(&obj.template_name);
+                let traits = obj.get_template().legacy_traits_for_name(&obj.template_name);
+                let fake = traits.map_or_else(
+                    || is_fake_black_market_template(&obj.template_name),
+                    |traits| traits.fake_black_market,
+                );
                 let is_bm = fake
                     || obj.is_kind_of(KindOf::FSBlackMarket)
-                    || is_black_market_template(&obj.template_name);
+                    || traits.map_or_else(
+                        || is_black_market_template(&obj.template_name),
+                        |traits| traits.black_market,
+                    );
                 if !is_bm {
                     return None;
                 }
@@ -491,7 +498,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !is_oil_derrick_template(&obj.template_name) {
+                if !obj.get_template().legacy_traits_for_name(&obj.template_name).map_or_else(
+                    || is_oil_derrick_template(&obj.template_name),
+                    |traits| traits.oil_derrick,
+                ) {
                     return None;
                 }
                 let alive = obj.is_alive();
@@ -1194,7 +1204,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !is_supply_drop_zone_template(&obj.template_name) {
+                if !obj.get_template().legacy_traits_for_name(&obj.template_name).map_or_else(
+                    || is_supply_drop_zone_template(&obj.template_name),
+                    |traits| traits.supply_drop_zone,
+                ) {
                     return None;
                 }
                 let is_neutral = obj.team == Team::Neutral;

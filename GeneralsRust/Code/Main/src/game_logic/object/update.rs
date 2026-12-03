@@ -220,18 +220,15 @@ impl Object {
         if self.status.under_construction {
             return (None, false);
         }
-        use crate::game_logic::host_missile_launcher_building_update::{
-            HostMissileLauncherBuildingUpdateData, missile_launcher_ini_for_template,
-            missile_launcher_special_power,
-        };
+        use crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData;
         if self.missile_launcher_building.is_none() {
-            let Some(ini) = missile_launcher_ini_for_template(&self.template_name) else {
+            let Some(ini) = self.missile_launcher_ini() else {
                 return (None, false);
             };
             self.missile_launcher_building =
                 Some(HostMissileLauncherBuildingUpdateData::from_ini(ini));
         }
-        let power = missile_launcher_special_power(&self.template_name);
+        let power = self.installed_missile_launcher_power();
         let (ready_frame, is_ready) = if let Some(power) = power.as_ref() {
             let rem = self.special_power_countdown_seconds(power);
             let ready = rem <= 0.0 && self.is_special_power_ready(power);

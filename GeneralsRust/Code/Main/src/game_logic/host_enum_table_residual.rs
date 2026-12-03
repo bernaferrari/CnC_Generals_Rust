@@ -899,54 +899,9 @@ pub fn weapon_bonus_condition_name_index(name: &str) -> Option<usize> {
 /// C++ `OBJECT_STATUS_COUNT` residual (ObjectStatusTypes.h).
 pub const OBJECT_STATUS_COUNT: u32 = 45;
 
-/// Ordered C++ `ObjectStatusMaskType::s_bitNameList` residual (excluding NULL).
-pub const OBJECT_STATUS_BIT_NAME_LIST: &[&str] = &[
-    "NONE",
-    "DESTROYED",
-    "CAN_ATTACK",
-    "UNDER_CONSTRUCTION",
-    "UNSELECTABLE",
-    "NO_COLLISIONS",
-    "NO_ATTACK",
-    "AIRBORNE_TARGET",
-    "PARACHUTING",
-    "REPULSOR",
-    "HIJACKED",
-    "AFLAME",
-    "BURNED",
-    "WET",
-    "IS_FIRING_WEAPON",
-    "IS_BRAKING",
-    "STEALTHED",
-    "DETECTED",
-    "CAN_STEALTH",
-    "SOLD",
-    "UNDERGOING_REPAIR",
-    "RECONSTRUCTING",
-    "MASKED",
-    "IS_ATTACKING",
-    "USING_ABILITY",
-    "IS_AIMING_WEAPON",
-    "NO_ATTACK_FROM_AI",
-    "IGNORING_STEALTH",
-    "IS_CARBOMB",
-    "DECK_HEIGHT_OFFSET",
-    "STATUS_RIDER1",
-    "STATUS_RIDER2",
-    "STATUS_RIDER3",
-    "STATUS_RIDER4",
-    "STATUS_RIDER5",
-    "STATUS_RIDER6",
-    "STATUS_RIDER7",
-    "STATUS_RIDER8",
-    "FAERIE_FIRE",
-    "KILLING_SELF",
-    "REASSIGN_PARKING",
-    "BOOBY_TRAPPED",
-    "IMMOBILE",
-    "DISGUISED",
-    "DEPLOYED",
-];
+pub use generals_game_domain::object_status::{
+    OBJECT_STATUS_BIT_NAME_LIST, object_status_bit_name_index,
+};
 
 /// C++ OBJECT_STATUS_FAERIE_FIRE residual ordinal.
 pub const OBJECT_STATUS_FAERIE_FIRE: u32 = 38;
@@ -956,13 +911,6 @@ pub const OBJECT_STATUS_IS_CARBOMB: u32 = 28;
 pub const OBJECT_STATUS_STEALTHED: u32 = 16;
 /// C++ OBJECT_STATUS_DEPLOYED residual ordinal.
 pub const OBJECT_STATUS_DEPLOYED: u32 = 44;
-
-/// Lookup ObjectStatus bit-name index residual.
-pub fn object_status_bit_name_index(name: &str) -> Option<usize> {
-    OBJECT_STATUS_BIT_NAME_LIST
-        .iter()
-        .position(|&n| n.eq_ignore_ascii_case(name))
-}
 
 #[cfg(test)]
 mod tests {

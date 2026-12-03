@@ -359,11 +359,9 @@ impl Object {
         let trigger = changed && self.affects_script_object_count();
         #[cfg(feature = "game_client")]
         let tree_move = if trigger && collect_tree_fx {
-            self.terrain_tree_move_observation().and_then(|unit| {
-                effects
-                    .terrain
-                    .as_deref_mut()
-                    .and_then(|terrain| terrain.begin_tree_move(unit, frame))
+            effects.terrain.as_deref_mut().and_then(|terrain| {
+                self.terrain_tree_move_observation()
+                    .and_then(|unit| terrain.begin_tree_move(unit, frame))
             })
         } else {
             if trigger {
@@ -557,10 +555,9 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if let (Some(unit), Some(terrain)) = (
-            self.terrain_tree_move_observation(),
-            effects.terrain.as_deref_mut(),
-        ) {
+        if let Some(terrain) = effects.terrain.as_deref_mut()
+            && let Some(unit) = self.terrain_tree_move_observation()
+        {
             terrain.unit_moved(unit, frame);
         }
     }

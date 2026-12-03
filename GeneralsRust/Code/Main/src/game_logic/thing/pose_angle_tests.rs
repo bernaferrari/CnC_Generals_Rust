@@ -67,6 +67,33 @@ fn thing_position_preserves_matrix_basis_and_transform_setter_derives_yaw() {
 }
 
 #[test]
+fn matrix_yaw_reuse_respects_restored_orientation_and_signed_zero() {
+    let mut thing = thing();
+    let mut matrix = Mat4::IDENTITY;
+    matrix.x_axis.x = -1.0;
+    matrix.x_axis.z = 0.0;
+    let expected = |matrix: Mat4| (-matrix.x_axis.z).atan2(matrix.x_axis.x).to_bits();
+    thing.set_transform_matrix(matrix);
+    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
+
+    matrix.w_axis.x = 10.0;
+    thing.set_transform_matrix(matrix);
+    assert_eq!(thing.get_position().x, 10.0);
+    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
+
+    thing.restore_transform_and_orientation(matrix, 0.125);
+    thing.set_position(Vec3::splat(2.0));
+    assert_eq!(thing.get_orientation(), 0.125);
+    thing.set_transform_matrix(matrix);
+    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
+
+    matrix.x_axis.z = -0.0;
+    thing.set_transform_matrix(matrix);
+    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
+    assert_eq!(thing.geometry.rotation.to_bits(), expected(matrix));
+}
+
+#[test]
 fn thing_orientation_extreme_and_nonfinite_inputs_are_bounded() {
     for angle in [
         f32::MAX,

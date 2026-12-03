@@ -261,7 +261,7 @@ impl GameLogic {
                     (object.topple_data.is_some() || object.structure_collapse_data.is_some()
                         || (!object.status.under_construction
                             && (object.missile_launcher_building.is_some()
-                                || crate::game_logic::host_missile_launcher_building_update::missile_launcher_ini_for_template(&object.template_name).is_some())))
+                                || object.missile_launcher_ini().is_some())))
                         .then(|| self.observe_object_fx_environment_for(object_id))
                 });
                 let Some(obj) = self.objects.get_mut(&object_id) else {

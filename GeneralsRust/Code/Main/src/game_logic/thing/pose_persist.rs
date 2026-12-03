@@ -27,6 +27,7 @@ impl<'de> Deserialize<'de> for Thing {
             cached_angle: persisted.cached_angle,
             cached_dir_vector: persisted.cached_dir_vector,
             cache_valid: persisted.cache_valid,
+            cached_yaw_facing: None,
         };
         // Raw predecessor Thing records contain only legacy bounds caches.
         // The complete WorldSnapshot GMSH tail restores a changed live shape.
