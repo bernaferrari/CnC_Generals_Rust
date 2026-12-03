@@ -9,8 +9,24 @@ use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "../../GameNetwork/src/game_info/mod.rs"]
 mod game_info_port;
+
+#[cfg(target_arch = "wasm32")]
+mod game_info_port {
+    // Keep the shared lobby implementation in place while supplying the
+    // timestamp source needed by the offline browser client.
+    mod std {
+        pub use ::std::*;
+
+        pub mod time {
+            pub use web_time::{SystemTime, UNIX_EPOCH};
+        }
+    }
+
+    include!("../../GameNetwork/src/game_info/mod.rs");
+}
 
 pub use game_info_port::{
     FirewallBehaviorType, GameInfo, GameSlot, MAX_SLOTS, Money, PLAYERTEMPLATE_MIN,

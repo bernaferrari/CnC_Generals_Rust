@@ -228,6 +228,7 @@ spirv-reflect = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
+web-time = "1.1"
 gloo-timers = { version = "0.3", features = ["futures"] }
 rodio = { workspace = true, features = ["wasm-bindgen"] }
 tokio = { version = "1.53.1", optional = true, default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }

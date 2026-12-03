@@ -3516,6 +3516,7 @@ dependencies = [
  "url",
  "walkdir",
  "wasm-bindgen-futures",
+ "web-time",
  "wgpu",
  "winit",
  "ww3d-animation",
